@@ -741,25 +741,28 @@ private struct UpdateStatus: View {
             return AttributedString(current + " (local build) · update it with ") + command
         }
         let doing: String? =
-            switch updates.state {
-            case .unknown: nil
+            switch updates.phase {
+            case .idle: nil
             case .checking: "checking…"
             case .upToDate: "up to date"
-            case .downloading(let version): "downloading \(version)…"
-            case .ready(let version): "\(version) is ready"
-            case .available(let version): "\(version) is available"
-            case .failed: "could not check"
+            case .downloading(let offer, _): "downloading \(offer.version)…"
+            case .ready(let offer): "\(offer.version) is ready"
+            case .available(let offer): "\(offer.version) is available"
+            case .checkFailed: "could not check"
+            case .downloadFailed(let offer, _, _): "could not download \(offer.version)"
             }
         return AttributedString([current, doing].compactMap(\.self).joined(separator: " · "))
     }
 
+    /// Each link opens the update window: on a check, or on the update in hand.
     private var link: (title: String, action: () -> Void)? {
         guard !updates.isLocalBuild else { return nil }
-        return switch updates.state {
-        case .unknown, .upToDate: ("Check now", updates.check)
-        case .failed: ("Try again", updates.check)
-        case .ready: ("Restart…", updates.showUpdate)
-        case .available: ("Install…", updates.showUpdate)
+        return switch updates.phase {
+        case .idle, .upToDate: ("Check now", updates.checkForUpdates)
+        case .checkFailed: ("Try again", updates.checkForUpdates)
+        case .ready: ("Restart…", updates.showWindow)
+        case .available: ("Install…", updates.showWindow)
+        case .downloadFailed: ("Retry…", updates.showWindow)
         case .checking, .downloading: nil
         }
     }

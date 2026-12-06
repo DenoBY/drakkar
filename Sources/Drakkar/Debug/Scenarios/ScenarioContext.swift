@@ -23,6 +23,8 @@ struct Scenario {
     let needsServer: Bool
     /// Whether the app looks like the official build (``OfficialBuildLook``): pictures for the website.
     let looksOfficial: Bool
+    /// Whether the app runs an official build's version with ``PlayedUpdater``, which the scenario plays an update on.
+    let playsUpdates: Bool
     /// How long the whole run may take, ``ScenarioRun/timeLimit`` when `nil`.
     ///
     /// Only a tool that waits for real agents (``Scenarios/tools``) takes longer.
@@ -38,6 +40,7 @@ struct Scenario {
         launches: Int = 1,
         needsServer: Bool = false,
         looksOfficial: Bool = false,
+        playsUpdates: Bool = false,
         timeLimit: Duration? = nil,
         file: String = #filePath,
         body: @escaping @MainActor (ScenarioContext) async throws -> Void
@@ -52,6 +55,7 @@ struct Scenario {
         self.launches = max(1, launches)
         self.needsServer = needsServer
         self.looksOfficial = looksOfficial
+        self.playsUpdates = playsUpdates
         self.timeLimit = timeLimit
         self.body = body
     }

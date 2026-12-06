@@ -7,7 +7,7 @@ import DrakkarState
 /// source, which never starts it. Any other harness state: nothing checked yet.
 final class HarnessUpdater: AppUpdater {
     var onEvent: ((AppUpdaterEvent) -> Void)?
-    private let shown: AppUpdaterEvent?
+    private let shown: [AppUpdaterEvent]
 
     /// The version a harness state shows as running.
     static func version(for state: String) -> String {
@@ -15,26 +15,32 @@ final class HarnessUpdater: AppUpdater {
     }
 
     init(state: String) {
-        let newer = "0.2.0"
+        let newer = UpdateSample.offer("0.2.0")
         shown =
             switch state {
-            case "settings-general-update-uptodate": .upToDate
-            case "settings-general-update-checking": .checking
-            case "settings-general-update-downloading": .downloading(version: newer)
-            case "settings-general-update-ready": .ready(version: newer, quiet: false)
-            case "settings-general-update-available": .available(version: newer, quiet: false)
-            case "settings-general-update-failed": .failed
-            default: nil
+            case "settings-general-update-uptodate": [.upToDate]
+            case "settings-general-update-checking": [.checking]
+            case "settings-general-update-downloading":
+                [
+                    .downloadingInBackground(newer), .downloadStarted(expected: newer.size),
+                    .downloaded(bytes: 76_200_000),
+                ]
+            case "settings-general-update-ready": [.ready(newer)]
+            case "settings-general-update-available": [.found(newer, downloaded: false, userAsked: true)]
+            case "settings-general-update-failed":
+                [.failed(UpdateFailure(.check, reason: "drakkar.run did not answer: this Mac is offline."))]
+            default: []
             }
     }
 
     func start(automatic: Bool) {
-        if let shown { onEvent?(shown) }
+        shown.forEach { onEvent?($0) }
     }
 
     func setAutomatic(_ automatic: Bool) {}
-    func checkQuietly() {}
-    func checkShowingWindows() {}
-    func showUpdate() {}
+    func check() {}
+    func choose(_ choice: UpdateChoice) {}
+    func cancel() {}
+    func restart() {}
 }
 #endif

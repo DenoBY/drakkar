@@ -14,13 +14,15 @@ package final class ActivityBar: Surface {
             needsLayout = true
         }
     }
-    private let fill = Surface(background: Theme.Color.statusWorking, cornerRadius: ActivityBarMetrics.radius)
+    private let fill: Surface
     /// The track's width the running segment last started across.
     private var runWidth: CGFloat?
 
-    package init() {
-        super.init(background: Theme.Color.borderControl, cornerRadius: ActivityBarMetrics.radius)
-        addSubview(fill)
+    /// Makes a bar in the activities' colours, or in `track` and `fill`, such as an update's download.
+    package init(track: RGBA = Theme.Color.borderControl, fill: RGBA = Theme.Color.statusWorking) {
+        self.fill = Surface(background: fill, cornerRadius: ActivityBarMetrics.radius)
+        super.init(background: track, cornerRadius: ActivityBarMetrics.radius)
+        addSubview(self.fill)
         updateRun()
     }
 

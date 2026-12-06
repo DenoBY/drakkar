@@ -40,17 +40,7 @@ struct BusyAgentsDialog {
         tasks: [Activity] = [],
         extra: [NSView] = []
     ) {
-        var parts: [NSView] = [
-            TextLabel(
-                Self.summary(places, consequence: consequence, note: note, tasks: tasks.count),
-                style: DesignTokens.Text.body,
-                color: Theme.Color.textBody
-            )
-            .wraps()
-        ]
-        if !places.isEmpty { parts.append(PlaceList(places)) }
-        if !tasks.isEmpty { parts.append(TaskList(tasks)) }
-        parts += extra
+        let parts = Self.parts(places, consequence: consequence, note: note, tasks: tasks) + extra
         cancel = ChromeButton("Cancel", style: .plain)
         confirm = ChromeButton(action, style: .destructive)
         dialog = DialogView(
@@ -60,6 +50,28 @@ struct BusyAgentsDialog {
             hint: [.confirm("\(action.lowercased())"), .cancel],
             buttons: [cancel, confirm]
         )
+    }
+
+    /// The summary, the places and the background activities under it, as the dialog's body shows them.
+    ///
+    /// - Parameters:
+    ///   - places: The places with busy agents to list.
+    ///   - consequence: What the action does to the agents, after the count of them.
+    ///   - note: What else works, such as "2 agent worktrees still working".
+    ///   - tasks: The background activities the action stops.
+    /// - Returns: The views, top to bottom.
+    static func parts(_ places: [BusyPlace], consequence: String, note: String?, tasks: [Activity]) -> [NSView] {
+        var parts: [NSView] = [
+            TextLabel(
+                summary(places, consequence: consequence, note: note, tasks: tasks.count),
+                style: DesignTokens.Text.body,
+                color: Theme.Color.textBody
+            )
+            .wraps()
+        ]
+        if !places.isEmpty { parts.append(PlaceList(places)) }
+        if !tasks.isEmpty { parts.append(TaskList(tasks)) }
+        return parts
     }
 
     /// "4 agents are still working or waiting for you." followed by `consequence`.

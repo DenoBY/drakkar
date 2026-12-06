@@ -11,6 +11,8 @@ import Foundation
 struct ScenarioApp {
     let delegate: AppDelegate
     let launched: LaunchedApp
+    /// The updater the scenario plays an update with (``Scenario/playsUpdates``).
+    var playedUpdater: PlayedUpdater?
 
     var store: AppStore { launched.store }
     var pool: TerminalPool { launched.pool }
@@ -71,6 +73,10 @@ final class ScenarioRun {
         if scenario.looksOfficial {
             environment.officialLook = OfficialBuildLook(folder: environment.folder)
             // Its updater is the stand-in, which asks nobody.
+            environment.checksForUpdates = true
+        }
+        if scenario.playsUpdates {
+            environment.playedUpdates = (PlayedUpdater(), PlayedUpdater.installed)
             environment.checksForUpdates = true
         }
         self.environment = environment

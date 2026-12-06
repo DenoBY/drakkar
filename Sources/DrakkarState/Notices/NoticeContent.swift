@@ -119,8 +119,8 @@ package enum NoticeContent: Sendable, Hashable {
     case agentFilesCarry(AgentFilesCarryNotice)
     /// A message of Welcome, such as a folder that is gone.
     case welcome(String)
-    /// A newer Drakkar is downloaded, or found and not downloaded.
-    case update(AvailableUpdate)
+    /// A newer Drakkar is downloaded or found, or its background download failed.
+    case update(UpdateNotice)
     /// The outcome of a git action in one repository.
     case gitAction(GitActionReport)
     /// The outcome of a git action across the projects of a folder of several repositories.
@@ -170,10 +170,13 @@ package enum NoticeContent: Sendable, Hashable {
     package var awaitsReaction: Bool {
         switch self {
         case .agent, .backlog, .flow, .workspace, .terminal, .command, .setupFailed, .flowDeleted, .placeRemoved,
-            .projectRemoved, .purgeLeftover, .tasksDeleted, .burst, .update, .sharedFiles:
+            .projectRemoved, .purgeLeftover, .tasksDeleted, .burst, .sharedFiles:
             true
         // The answer to the user's own click: its Undo is there for a moment, as Copied is.
         case .excludedFolders:
+            false
+        // A downloaded update installs on quit anyway, and Check for Updates… finds one again: nothing is missed.
+        case .update:
             false
         case .teardown(let notice):
             switch notice.kind {

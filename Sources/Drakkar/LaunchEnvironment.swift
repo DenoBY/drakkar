@@ -45,6 +45,8 @@ struct LaunchEnvironment {
         /// The official build's version, updater and data folder as the website's pictures show them; `nil` shows the
         /// build it is.
         var officialLook: OfficialBuildLook?
+        /// The updater a scenario plays an update with, and the version it says runs; `nil` for none.
+        var playedUpdates: (updater: any AppUpdater, version: String)?
     #endif
 
     /// The user's launch on the data folder `folder`.
@@ -88,10 +90,12 @@ struct LaunchEnvironment {
         }
     #endif
 
-    /// The updater and the version the app shows: `sparkle` and `version`, or those of ``officialLook``.
+    /// The updater and the version the app shows: `sparkle` and `version`, or those of ``officialLook`` or
+    /// ``playedUpdates``.
     func updater(sparkle: (any AppUpdater)?, version: String) -> (updater: (any AppUpdater)?, version: String) {
         #if DEBUG
             if let officialLook { return (officialLook.makeUpdater(), officialLook.version) }
+            if let playedUpdates { return playedUpdates }
         #endif
         return (sparkle, version)
     }

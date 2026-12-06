@@ -85,6 +85,7 @@ enum Scenarios {
         ("merge-many", MergeManyScenario.scenario),
         ("merge-tool-conflict", MergeToolConflictScenario.scenario),
         ("quit-busy", QuitBusyScenario.scenario),
+        ("updates", UpdatesScenario.scenario),
         ("teardown-at-purge", TeardownAtPurgeScenario.scenario),
         ("project-trash", ProjectTrashScenario.scenario),
         ("project-picker-open-folder", ProjectPickerOpenFolderScenario.scenario),

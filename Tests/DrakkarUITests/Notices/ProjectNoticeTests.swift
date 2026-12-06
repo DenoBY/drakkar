@@ -1,4 +1,5 @@
 import AppKit
+import DrakkarCore
 import DrakkarModel
 import DrakkarTestSupport
 import Testing
@@ -358,30 +359,51 @@ struct NoticePresenterTests {
         #expect(told)
     }
 
-    @Test("A downloaded update: ready, installs on quit, Restart… opens the updater's window; one found: Install…")
-    func update() throws {
+    @Test("A downloaded update: its first change and +N more, Restart now, What's new, installs on quit in the history")
+    func readyUpdate() throws {
         let fixture = try Fixture()
         defer { fixture.remove() }
-        let updater = ShowCounter()
+        let ready = try #require(fixture.post(.update(UpdateNotice(.ready, offer: Self.offer))))
+        let face = fixture.presenter.face(of: ready)
+        #expect(face.title == "Drakkar 0.2.0 is ready")
+        #expect(face.text == "One")
+        #expect(face.textMore == "+1 more")
+        #expect(face.textLines == 1)
+        #expect(fixture.links(of: ready) == ["Restart now", "What’s new", "(or it installs when you quit)"])
+        let row = fixture.presenter.face(of: ready, inHistory: true)
+        #expect(row.text == "Installs when you quit Drakkar")
+        #expect(row.textMore == nil)
+        #expect(fixture.links(of: ready, inHistory: true) == ["Restart now", "What’s new"])
+    }
+
+    @Test("A found update: Install… opens the update window; a failed background download: Retry")
+    func availableAndFailedUpdate() throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        let updater = FakeUpdates()
         let updates = AppUpdates(updater: updater, currentVersion: "0.1.0", app: fixture.app)
         fixture.app.updates = updates
         updates.start()
-        let ready = try #require(
-            fixture.post(.update(AvailableUpdate(version: "0.2.0", isReady: true, installed: "0.1.0")))
-        )
-        let face = fixture.presenter.face(of: ready)
-        #expect(face.title == "Drakkar 0.2.0 is ready")
-        #expect(face.text == "Installs when you quit Drakkar")
-        #expect(fixture.links(of: ready) == ["Restart…"])
-        try fixture.run("Restart…", of: ready)
-        #expect(updater.shown == 1)
-        let found = try #require(
-            fixture.post(.update(AvailableUpdate(version: "0.2.0", isReady: false, installed: "0.1.0")))
-        )
+        let found = try #require(fixture.post(.update(UpdateNotice(.available, offer: Self.offer))))
         #expect(fixture.presenter.face(of: found).title == "Drakkar 0.2.0 is available")
-        #expect(fixture.presenter.face(of: found).text == nil)
-        #expect(fixture.links(of: found) == ["Install…"])
+        #expect(fixture.links(of: found) == ["Install…", "What’s new"])
+        try fixture.run("Install…", of: found)
+        #expect(updates.isWindowShown)
+        let reason = "The download stopped: the connection was lost."
+        let failed = try #require(
+            fixture.post(.update(UpdateNotice(.downloadFailed(reason: reason), offer: Self.offer)))
+        )
+        let face = fixture.presenter.face(of: failed)
+        #expect(face.title == "Could not download Drakkar 0.2.0")
+        #expect(face.mark == .dot(.error))
+        #expect(face.text == reason)
+        #expect(fixture.links(of: failed) == ["Retry"])
     }
+
+    private static let offer = UpdateOffer(
+        version: "0.2.0",
+        notes: ReleaseNotes(groups: [.init(heading: "Fixed", lines: ["One", "Two"])])
+    )
 
     private static func renamed(_ origin: BranchRenameOrigin) -> BranchRenameResult {
         BranchRenameResult(
@@ -413,13 +435,13 @@ private final class RetryGate {
     }
 }
 
-/// An updater that counts the times its window was asked for.
-private final class ShowCounter: AppUpdater {
+/// An updater that finds nothing and records nothing.
+private final class FakeUpdates: AppUpdater {
     var onEvent: ((AppUpdaterEvent) -> Void)?
-    private(set) var shown = 0
     func start(automatic: Bool) {}
     func setAutomatic(_ automatic: Bool) {}
-    func checkQuietly() {}
-    func checkShowingWindows() {}
-    func showUpdate() { shown += 1 }
+    func check() {}
+    func choose(_ choice: UpdateChoice) {}
+    func cancel() {}
+    func restart() {}
 }

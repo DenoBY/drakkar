@@ -11,9 +11,10 @@ final class NoUpdates: AppUpdater {
     var onEvent: ((AppUpdaterEvent) -> Void)?
     func start(automatic: Bool) {}
     func setAutomatic(_ automatic: Bool) {}
-    func checkQuietly() { onEvent?(.upToDate) }
-    func checkShowingWindows() { onEvent?(.upToDate) }
-    func showUpdate() {}
+    func check() { onEvent?(.upToDate) }
+    func choose(_ choice: UpdateChoice) {}
+    func cancel() {}
+    func restart() {}
 }
 
 /// A scan that finds no language servers.

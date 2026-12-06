@@ -1,10 +1,12 @@
+import DrakkarCore
 import DrakkarModel
 import Foundation
 import Observation
 
 /// The app's updater as the update store drives it: Sparkle in the app, a stand-in in tests and harnesses.
 ///
-/// What it does comes back as ``AppUpdaterEvent``s to ``onEvent``.
+/// It shows no window of its own: what it does comes back as ``AppUpdaterEvent``s to ``onEvent``, and Drakkar's update
+/// window shows them.
 package protocol AppUpdater: AnyObject {
     /// Receives what the updater does; set before ``start(automatic:)``.
     var onEvent: ((AppUpdaterEvent) -> Void)? { get set }
@@ -12,85 +14,203 @@ package protocol AppUpdater: AnyObject {
     func start(automatic: Bool)
     /// Turns the daily check and the background download on or off.
     func setAutomatic(_ automatic: Bool)
-    /// Checks without windows of its own: what it finds comes only as events.
-    func checkQuietly()
-    /// Checks with the updater's own windows, as the menu's Check for Updates… does.
-    func checkShowingWindows()
-    /// Shows the update found in the updater's own window, with its notes and Install.
-    func showUpdate()
+    /// Checks now, as the user asked: what it finds, or why it could not, comes back as events.
+    func check()
+    /// Answers the update found or downloaded.
+    func choose(_ choice: UpdateChoice)
+    /// Stops the check or the download that runs.
+    func cancel()
+    /// Installs the downloaded update and relaunches Drakkar.
+    func restart()
+}
+
+/// The user's answer to an update the updater found.
+package enum UpdateChoice: Sendable, Hashable {
+    /// Download it, or install a downloaded one.
+    case install
+    /// Not now: a downloaded update still installs when Drakkar quits.
+    case later
+    /// Never offer this version again.
+    case skip
 }
 
 /// What the updater tells the update store.
 package enum AppUpdaterEvent: Sendable, Hashable {
+    /// A check the user asked for started.
     case checking
+    /// The check found nothing newer.
     case upToDate
-    /// The check or the download failed; the reason is in the log.
-    case failed
-    case downloading(version: String)
-    /// A newer version is downloaded and checked: it installs when Drakkar quits.
-    ///
-    /// `quiet` is true when the updater leaves telling the user to Drakkar: a check without its windows.
-    case ready(version: String, quiet: Bool)
-    /// A newer version was found and not downloaded: the user installs it from the updater's window.
-    ///
-    /// `quiet` is true when the updater leaves telling the user to Drakkar: a check without its windows.
-    case available(version: String, quiet: Bool)
-    /// The user skipped the version found: it is not offered again.
-    case skipped
-    /// The updater closed the window of an update or stopped showing it.
+    /// A newer version was found; `downloaded` once it waits for a restart, `userAsked` for the user's own check.
+    case found(UpdateOffer, downloaded: Bool, userAsked: Bool)
+    /// The update found started downloading in the background, without telling its progress.
+    case downloadingInBackground(UpdateOffer)
+    /// The download started; `expected` bytes when known.
+    case downloadStarted(expected: Int64?)
+    /// The download learned its size.
+    case downloadSize(Int64)
+    /// `bytes` more arrived.
+    case downloaded(bytes: Int64)
+    /// The update is downloaded and checked: a restart installs it, and so does quitting.
+    case ready(UpdateOffer)
+    /// The check or the download failed.
+    case failed(UpdateFailure)
+    /// The updater no longer waits for an answer to the update it found.
     case sessionEnded
-    /// A check, with the download it led to, is over: told after what it found or how it failed, and also when the
-    /// user cancelled it.
-    case cycleEnded
-    /// The user changed the automatic download in the updater's own window.
-    case automaticChanged(Bool)
 }
 
-/// A newer Drakkar the updater found.
-package struct AvailableUpdate: Sendable, Hashable {
-    package var version: String
-    /// True once downloaded: it installs when Drakkar quits.
+/// Why the updater stopped.
+package struct UpdateFailure: Sendable, Hashable {
+    package enum Stage: Sendable, Hashable {
+        case check
+        case download
+    }
+
+    package var stage: Stage
+    /// Why, in the update window's words.
     ///
-    /// False when the user installs it from the updater's window.
-    package var isReady: Bool
-    /// The version running now.
-    package var installed: String
+    /// A whole sentence for a check, such as `drakkar.run did not answer: this Mac is offline.`; the end of one for a
+    /// download, such as `the connection was lost.`
+    package var reason: String
 
-    package init(version: String, isReady: Bool, installed: String) {
+    package init(_ stage: Stage, reason: String) {
+        self.stage = stage
+        self.reason = reason
+    }
+
+    /// Returns the sentence of a download that stopped.
+    ///
+    /// Such as `The download stopped at 76.2 MB of 141.4 MB: the connection was lost.`
+    ///
+    /// - Parameters:
+    ///   - progress: How far it got, when the updater told it.
+    ///   - reason: Why, such as `the connection was lost.`
+    /// - Returns: What the update window and the notice say.
+    package static func downloadStopped(at progress: UpdateProgress?, because reason: String) -> String {
+        guard let progress, UpdateProgress.megabytes(progress.received) != UpdateProgress.megabytes(0) else {
+            return "The download stopped: \(reason)"
+        }
+        return "The download stopped at \(progress.text): \(reason)"
+    }
+}
+
+/// A newer Drakkar the updater found: its version and what changed.
+package struct UpdateOffer: Sendable, Hashable {
+    package var version: String
+    package var notes: ReleaseNotes
+    /// Size of the download in bytes; `nil` when the appcast does not say.
+    package var size: Int64?
+    /// The release date.
+    package var date: Date?
+
+    package init(version: String, notes: ReleaseNotes, size: Int64? = nil, date: Date? = nil) {
         self.version = version
-        self.isReady = isReady
-        self.installed = installed
+        self.notes = notes
+        self.size = size
+        self.date = date
     }
 }
 
-extension AvailableUpdate {
-    /// `Drakkar 0.2.0 is ready`, or `is available` when not downloaded.
-    package var title: String {
-        "Drakkar \(version) is \(isReady ? "ready" : "available")"
+/// How far a download got.
+package struct UpdateProgress: Sendable, Hashable {
+    package var received: Int64
+    /// The whole download in bytes; `nil` while unknown.
+    package var expected: Int64?
+
+    package init(received: Int64, expected: Int64?) {
+        self.received = received
+        self.expected = expected
     }
 
-    /// What happens to a downloaded update; `nil` for one the user installs from the updater's window.
-    package var detail: String? {
-        isReady ? "Installs when you quit Drakkar" : nil
+    /// From 0 to 1; `nil` while the size is unknown.
+    package var fraction: Double? {
+        guard let expected, expected > 0 else { return nil }
+        return min(1, Double(received) / Double(expected))
+    }
+
+    /// `76.2 MB of 141.4 MB`, or `76.2 MB` while the size is unknown.
+    package var text: String {
+        let got = Self.megabytes(received)
+        return expected.map { "\(got) of \(Self.megabytes($0))" } ?? got
+    }
+
+    /// `141.4 MB`.
+    package static func megabytes(_ bytes: Int64) -> String {
+        String(format: "%.1f MB", Double(bytes) / 1_000_000)
     }
 }
 
-/// What the updater is doing, as Settings › General shows it.
-package enum UpdateState: Sendable, Hashable {
-    /// Not checked in this run.
-    case unknown
+/// What the update window and Settings › General show: the update the updater works on and how far it got.
+package enum UpdatePhase: Sendable, Hashable {
+    /// Nothing checked in this run.
+    case idle
     case checking
     case upToDate
-    case downloading(version: String)
-    /// Downloaded: installs when Drakkar quits.
-    case ready(version: String)
     /// Found and not downloaded.
-    case available(version: String)
-    case failed
+    case available(UpdateOffer)
+    /// Downloading; `nil` progress while the updater downloads in the background without telling it.
+    case downloading(UpdateOffer, UpdateProgress?)
+    /// Downloaded: a restart installs it, and so does quitting.
+    case ready(UpdateOffer)
+    case checkFailed(reason: String)
+    case downloadFailed(UpdateOffer, reason: String, progress: UpdateProgress?)
+
+    /// The update the phase is about.
+    package var offer: UpdateOffer? {
+        switch self {
+        case .available(let offer), .downloading(let offer, _), .ready(let offer), .downloadFailed(let offer, _, _):
+            offer
+        case .idle, .checking, .upToDate, .checkFailed: nil
+        }
+    }
 }
 
-/// Updates of the app: drives the updater by Settings › General's switch, keeps what it tells, and tells the user of
-/// a newer version once.
+/// A notice of an update: downloaded, found, or a background download that failed.
+package struct UpdateNotice: Sendable, Hashable {
+    package enum Kind: Sendable, Hashable {
+        /// Downloaded: Restart now, or it installs on quit.
+        case ready
+        /// Found while automatic updates are off: Install… opens the update window.
+        case available
+        /// The background download stopped, for `reason`.
+        case downloadFailed(reason: String)
+    }
+
+    package var kind: Kind
+    package var offer: UpdateOffer
+
+    package init(_ kind: Kind, offer: UpdateOffer) {
+        self.kind = kind
+        self.offer = offer
+    }
+
+    /// `Drakkar 0.2.0 is ready`, `is available`, or `Could not download Drakkar 0.2.0`.
+    package var title: String {
+        switch kind {
+        case .ready: "Drakkar \(offer.version) is ready"
+        case .available: "Drakkar \(offer.version) is available"
+        case .downloadFailed: "Could not download Drakkar \(offer.version)"
+        }
+    }
+
+    /// The first change of the release, or why the download failed.
+    package var detail: String? {
+        switch kind {
+        case .ready, .available: offer.notes.lines.first
+        case .downloadFailed(let reason): reason
+        }
+    }
+
+    /// How many changes the first one leaves out: the `+1 more` after it.
+    package var moreChanges: Int {
+        switch kind {
+        case .ready, .available: max(0, offer.notes.lines.count - 1)
+        case .downloadFailed: 0
+        }
+    }
+}
+
+/// Updates of the app: drives the updater by Settings › General's switch and the update window, keeps what it tells,
+/// and tells the user of a newer version the window does not show.
 ///
 /// A local build (version `0.0.0`) never starts the updater: an update would replace what the user built from
 /// source. Without an updater nothing is checked.
@@ -98,18 +218,27 @@ package enum UpdateState: Sendable, Hashable {
 package final class AppUpdates {
     /// Version of the running app, from the bundle.
     package let currentVersion: String
-    package private(set) var state: UpdateState = .unknown
+    package private(set) var phase: UpdatePhase = .idle
+    /// True while the update window is up; the UI shows and hides it by this.
+    package private(set) var isWindowShown = false
+    /// True once the user chose to restart into the update: quitting for it asks nothing more.
+    package private(set) var isRestarting = false
+    /// Counts the requests to show the window: the UI brings it forward on each, also while it is up.
+    package private(set) var windowRequests = 0
 
     @ObservationIgnored private let updater: (any AppUpdater)?
     @ObservationIgnored private let app: AppStore
     /// The switch as the updater last heard it; `nil` before ``start()``.
     @ObservationIgnored private var told: Bool?
     @ObservationIgnored private var stopped = false
-    /// The state before the check now running, back when the check ends with nothing to tell.
-    @ObservationIgnored private var beforeCheck: UpdateState = .unknown
-    /// The notice of the update the updater shows now, and that update: taken back when it stops showing it, and told
-    /// again when it shows it later.
-    @ObservationIgnored private var notice: (id: UUID, update: AvailableUpdate)?
+    /// True while the updater waits for the user's answer to the update found.
+    @ObservationIgnored private var awaitsChoice = false
+    /// The phase before the check now running, back when the user cancels it.
+    @ObservationIgnored private var beforeCheck: UpdatePhase = .idle
+    /// The version a Retry downloads as soon as the check finds it again.
+    @ObservationIgnored private var installWhenFound: String?
+    /// The notice of an update now up, taken back once the user answered the update another way.
+    @ObservationIgnored private var notice: (id: UUID, notice: UpdateNotice)?
 
     private static let log = DrakkarLog(.system)
     /// `Scripts/package_app.sh` stamps this when no `VERSION` is given: a local build.
@@ -130,6 +259,9 @@ package final class AppUpdates {
         version == unstamped || version.isEmpty
     }
 
+    /// True once the updater runs: the menu's Check for Updates… works.
+    package var isAvailable: Bool { !isLocalBuild && told != nil && updater != nil }
+
     /// Starts the updater with the switch of Settings › General, and passes it each change of the switch.
     package func start() {
         guard let updater, !isLocalBuild, told == nil, !stopped else { return }
@@ -145,22 +277,121 @@ package final class AppUpdates {
         stopped = true
     }
 
-    /// Checks now without the updater's windows, as Check now does: the answer is in ``state``.
-    package func check() {
-        guard !isLocalBuild, told != nil else { return }
-        updater?.checkQuietly()
+    // MARK: - The user's actions
+
+    /// Opens the update window on the update in hand, or checks for one: the menu's Check for Updates… and Settings ›
+    /// General's Check now.
+    package func checkForUpdates() {
+        guard isAvailable else { return }
+        isWindowShown = true
+        windowRequests += 1
+        switch phase {
+        case .downloading, .ready, .downloadFailed: return
+        case .available where awaitsChoice: return
+        default: break
+        }
+        checkStarted()
+        updater?.check()
     }
 
-    /// Checks with the updater's own windows, as the menu does.
-    package func checkShowingWindows() {
-        guard !isLocalBuild, told != nil else { return }
-        updater?.checkShowingWindows()
+    /// Opens the update window on the update a notice or Settings › General names: Install… and Restart….
+    package func showWindow() {
+        checkForUpdates()
     }
 
-    /// Shows the update found in the updater's window, as Restart… and Install… do.
-    package func showUpdate() {
-        guard !isLocalBuild, told != nil else { return }
-        updater?.showUpdate()
+    /// Closes the update window; a download in it goes on.
+    package func hideWindow() {
+        isWindowShown = false
+    }
+
+    /// Downloads the update found, as Install update does.
+    package func install() {
+        guard case .available(let offer) = phase else { return }
+        takeBackNotice()
+        if awaitsChoice {
+            awaitsChoice = false
+            phase = .downloading(offer, UpdateProgress(received: 0, expected: offer.size))
+            updater?.choose(.install)
+        } else {
+            retryDownload(offer)
+        }
+    }
+
+    /// Leaves the update for now: a downloaded one installs when Drakkar quits.
+    package func later() {
+        isWindowShown = false
+        answer(.later)
+    }
+
+    /// Never offers this version again.
+    package func skip() {
+        isWindowShown = false
+        takeBackNotice()
+        answer(.skip)
+        phase = .upToDate
+    }
+
+    /// Stops the check or the download in the window, and closes it.
+    package func cancel() {
+        isWindowShown = false
+        switch phase {
+        case .checking:
+            phase = beforeCheck
+            installWhenFound = nil
+        case .downloading(let offer, let progress) where progress != nil:
+            phase = .available(offer)
+            awaitsChoice = false
+        default: return
+        }
+        updater?.cancel()
+    }
+
+    /// Checks or downloads again after a failure.
+    package func retry() {
+        switch phase {
+        case .checkFailed:
+            phase = .checking
+            updater?.check()
+        case .downloadFailed(let offer, _, _):
+            takeBackNotice()
+            retryDownload(offer)
+        default: break
+        }
+    }
+
+    /// Installs the downloaded update and relaunches Drakkar: the user already confirmed stopping busy agents.
+    package func restart() {
+        guard case .ready = phase else { return }
+        Self.log.notice("Restarting to install the update")
+        takeBackNotice()
+        isRestarting = true
+        awaitsChoice = false
+        updater?.restart()
+    }
+
+    /// The quit the update started was refused, as by an edit the user kept: the next quit asks as ever.
+    package func restartRefused() {
+        isRestarting = false
+    }
+
+    /// Turns automatic updates on or off: the update window's box is Settings › General's switch.
+    package func setAutomatic(_ automatic: Bool) {
+        guard app.settings.checkForUpdates != automatic else { return }
+        var updated = app.settings
+        updated.checkForUpdates = automatic
+        app.saveSettingsSoon(updated)
+    }
+
+    private func answer(_ choice: UpdateChoice) {
+        guard awaitsChoice else { return }
+        awaitsChoice = false
+        updater?.choose(choice)
+    }
+
+    private func retryDownload(_ offer: UpdateOffer) {
+        installWhenFound = offer.version
+        phase = .downloading(offer, UpdateProgress(received: 0, expected: offer.size))
+        updater?.check()
     }
 
     private func followSwitch() {
@@ -175,62 +406,107 @@ package final class AppUpdates {
         updater?.setAutomatic(automatic)
     }
 
+    // MARK: - What the updater tells
+
     private func take(_ event: AppUpdaterEvent) {
         switch event {
-        case .checking: checkStarted()
-        case .upToDate: state = .upToDate
-        case .failed: state = .failed
-        case .downloading(let version): state = .downloading(version: version)
-        case .ready(let version, let quiet): found(version, isReady: true, quiet: quiet)
-        case .available(let version, let quiet): found(version, isReady: false, quiet: quiet)
-        case .skipped:
-            state = .upToDate
-            takeBackNotice()
-        case .sessionEnded: takeBackNotice()
-        case .cycleEnded: cycleEnded()
-        case .automaticChanged(let automatic): automaticChanged(automatic)
+        case .checking:
+            // A Retry of a download checks on its way: the window keeps showing the download.
+            if installWhenFound == nil { checkStarted() }
+        case .upToDate:
+            installWhenFound = nil
+            phase = .upToDate
+        case .found(let offer, let downloaded, let userAsked):
+            found(offer, downloaded: downloaded, userAsked: userAsked)
+        case .downloadingInBackground(let offer): phase = .downloading(offer, nil)
+        case .downloadStarted, .downloadSize, .downloaded: progressed(event)
+        case .ready(let offer): ready(offer)
+        case .failed(let failure): failed(failure)
+        case .sessionEnded: sessionEnded()
         }
+    }
+
+    private func found(_ offer: UpdateOffer, downloaded: Bool, userAsked: Bool) {
+        awaitsChoice = true
+        if downloaded {
+            phase = .ready(offer)
+            if !userAsked { tell(UpdateNotice(.ready, offer: offer)) }
+            return
+        }
+        if installWhenFound == offer.version {
+            installWhenFound = nil
+            phase = .available(offer)
+            install()
+            return
+        }
+        installWhenFound = nil
+        phase = .available(offer)
+        if !userAsked { tell(UpdateNotice(.available, offer: offer)) }
     }
 
     private func checkStarted() {
-        if state != .checking { beforeCheck = state }
-        state = .checking
+        if phase != .checking { beforeCheck = phase }
+        phase = .checking
     }
 
-    /// A check the user cancelled tells nothing else: the state it was in goes back, an unfinished download to the
-    /// version found.
-    private func cycleEnded() {
-        switch state {
-        case .checking: state = beforeCheck
-        case .downloading(let version): state = .available(version: version)
-        default: break
+    private func progressed(_ event: AppUpdaterEvent) {
+        guard case .downloading(let offer, let progress) = phase else { return }
+        var current = progress ?? UpdateProgress(received: 0, expected: offer.size)
+        switch event {
+        case .downloadStarted(let expected): current = UpdateProgress(received: 0, expected: expected ?? offer.size)
+        case .downloadSize(let size): current.expected = size
+        case .downloaded(let bytes): current.received += bytes
+        default: return
+        }
+        phase = .downloading(offer, current)
+    }
+
+    private func ready(_ offer: UpdateOffer) {
+        let wasShown: Bool =
+            if case .ready(let shown) = phase { shown.version == offer.version } else { false }
+        phase = .ready(offer)
+        awaitsChoice = true
+        guard !wasShown else { return }
+        tell(UpdateNotice(.ready, offer: offer))
+    }
+
+    private func failed(_ failure: UpdateFailure) {
+        installWhenFound = nil
+        awaitsChoice = false
+        isRestarting = false
+        switch failure.stage {
+        case .check:
+            phase = .checkFailed(reason: failure.reason)
+        case .download:
+            let offer = phase.offer
+            var progress: UpdateProgress?
+            if case .downloading(_, let shown) = phase { progress = shown }
+            guard let offer else {
+                phase = .checkFailed(reason: failure.reason)
+                return
+            }
+            let sentence = UpdateFailure.downloadStopped(at: progress, because: failure.reason)
+            phase = .downloadFailed(offer, reason: sentence, progress: progress)
+            tell(UpdateNotice(.downloadFailed(reason: sentence), offer: offer))
         }
     }
 
-    /// Keeps the newer `version` found, and tells of it when the updater leaves that to Drakkar: once while its notice
-    /// is up, again when the updater reminds of it after its window was closed.
-    private func found(_ version: String, isReady: Bool, quiet: Bool) {
-        state = isReady ? .ready(version: version) : .available(version: version)
-        let update = AvailableUpdate(version: version, isReady: isReady, installed: currentVersion)
-        guard quiet, notice?.update != update else { return }
+    private func sessionEnded() {
+        awaitsChoice = false
+        if case .available = notice?.notice.kind { takeBackNotice() }
+    }
+
+    /// Posts `told` unless the update window shows it already, in place of the notice of the update before.
+    private func tell(_ told: UpdateNotice) {
+        guard !isWindowShown, notice?.notice != told else { return }
         takeBackNotice()
-        let id = app.noticeCenter.post(.update(update), category: .app, in: app.appNoticeWindow)
-        notice = (id, update)
+        let id = app.noticeCenter.post(.update(told), category: .app, in: app.appNoticeWindow)
+        notice = (id, told)
     }
 
     private func takeBackNotice() {
         guard let notice else { return }
         self.notice = nil
         app.noticeCenter.withdraw(notice.id)
-    }
-
-    /// The box in the updater's window is the same choice as the switch: it is saved in the settings, and the switch
-    /// passes it back to the updater whole, the daily check with the download.
-    private func automaticChanged(_ automatic: Bool) {
-        guard app.settings.checkForUpdates != automatic else { return }
-        Self.log.info("Automatic updates changed in the updater's window", detail: "\(automatic)")
-        var updated = app.settings
-        updated.checkForUpdates = automatic
-        app.saveSettingsSoon(updated)
     }
 }

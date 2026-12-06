@@ -1,3 +1,4 @@
+import DrakkarCore
 import DrakkarTestSupport
 import Foundation
 import Testing
@@ -11,22 +12,30 @@ final class FakeUpdater: AppUpdater {
     private(set) var started: Bool?
     /// Each switch change passed after the start.
     private(set) var automatic: [Bool] = []
-    private(set) var quietChecks = 0
-    private(set) var windowChecks = 0
-    private(set) var shown = 0
+    private(set) var checks = 0
+    private(set) var choices: [UpdateChoice] = []
+    private(set) var cancels = 0
+    private(set) var restarts = 0
 
     func start(automatic: Bool) { started = automatic }
     func setAutomatic(_ automatic: Bool) { self.automatic.append(automatic) }
-    func checkQuietly() { quietChecks += 1 }
-    func checkShowingWindows() { windowChecks += 1 }
-    func showUpdate() { shown += 1 }
+    func check() { checks += 1 }
+    func choose(_ choice: UpdateChoice) { choices.append(choice) }
+    func cancel() { cancels += 1 }
+    func restart() { restarts += 1 }
 
-    func tell(_ event: AppUpdaterEvent) { onEvent?(event) }
+    func tell(_ events: AppUpdaterEvent...) { events.forEach { onEvent?($0) } }
 }
 
 @MainActor
 @Suite("App updates")
 struct AppUpdatesTests {
+    private static let offer = UpdateOffer(
+        version: "0.2.0",
+        notes: ReleaseNotes(groups: [.init(heading: "Fixed", lines: ["One", "Two", "Three"])]),
+        size: 141_400_000
+    )
+
     /// Starts updates of version `version` over a fake updater.
     ///
     /// The updater holds the store weakly, as the app's composition root keeps it: a test that plays events keeps the
@@ -39,137 +48,203 @@ struct AppUpdatesTests {
         return (updates, updater)
     }
 
-    private func updateNotices(_ harness: Harness) -> [AvailableUpdate] {
+    private func updateNotices(_ harness: Harness) -> [UpdateNotice] {
         harness.store.noticeCenter.history.compactMap {
             if case .update(let update) = $0.content { update } else { nil }
         }
     }
 
-    @Test("The updater's news becomes the state: checking, downloading, ready, up to date, failed")
-    func states() {
+    @Test("Check for Updates… opens the window on a check, which finds the update, downloads it and gets it ready")
+    func manualPath() {
         let harness = Harness()
         let (updates, updater) = started(harness)
-        #expect(updates.state == .unknown)
-        updater.tell(.checking)
-        #expect(updates.state == .checking)
-        updater.tell(.downloading(version: "0.2.0"))
-        #expect(updates.state == .downloading(version: "0.2.0"))
-        updater.tell(.ready(version: "0.2.0", quiet: true))
-        #expect(updates.state == .ready(version: "0.2.0"))
-        updater.tell(.upToDate)
-        #expect(updates.state == .upToDate)
-        updater.tell(.failed)
-        #expect(updates.state == .failed)
+        updates.checkForUpdates()
+        #expect(updates.isWindowShown)
+        #expect(updates.phase == .checking)
+        #expect(updater.checks == 1)
+        updater.tell(.checking, .found(Self.offer, downloaded: false, userAsked: true))
+        #expect(updates.phase == .available(Self.offer))
+        updates.install()
+        #expect(updater.choices == [.install])
+        updater.tell(.downloadStarted(expected: nil), .downloadSize(141_400_000), .downloaded(bytes: 76_200_000))
+        #expect(updates.phase == .downloading(Self.offer, UpdateProgress(received: 76_200_000, expected: 141_400_000)))
+        updater.tell(.downloaded(bytes: 65_200_000), .ready(Self.offer))
+        #expect(updates.phase == .ready(Self.offer))
+        updates.restart()
+        #expect(updates.isRestarting)
+        #expect(updater.restarts == 1)
+        // The window shows each step: no notice repeats it.
+        #expect(updateNotices(harness).isEmpty)
     }
 
-    @Test("A version found while the switch is off is available, with its notice")
-    func availableWhenOff() {
+    @Test("The download's line: 76.2 MB of 141.4 MB, the received bytes alone while the size is unknown")
+    func progressText() {
+        #expect(UpdateProgress(received: 76_200_000, expected: 141_400_000).text == "76.2 MB of 141.4 MB")
+        #expect(UpdateProgress(received: 76_200_000, expected: nil).text == "76.2 MB")
+        #expect(UpdateProgress(received: 70_700_000, expected: 141_400_000).fraction == 0.5)
+    }
+
+    @Test("A background download that finished is told once, with the first change and how many more")
+    func backgroundReady() throws {
+        let harness = Harness()
+        let (updates, updater) = started(harness)
+        updater.tell(.downloadingInBackground(Self.offer))
+        #expect(updates.phase == .downloading(Self.offer, nil))
+        #expect(updateNotices(harness).isEmpty)
+        updater.tell(.ready(Self.offer), .ready(Self.offer))
+        let notice = try #require(updateNotices(harness).first)
+        #expect(updateNotices(harness).count == 1)
+        #expect(notice.title == "Drakkar 0.2.0 is ready")
+        #expect(notice.detail == "One")
+        #expect(notice.moreChanges == 2)
+        // A downloaded update installs on quit anyway: leaving it is not missed.
+        #expect(harness.store.noticeCenter.history.first?.countsAsMissed == false)
+    }
+
+    @Test("Check for Updates… with a downloaded update opens Ready at once, and with a download running, Downloading")
+    func menuOnUpdateInHand() {
+        let harness = Harness()
+        let (updates, updater) = started(harness)
+        updater.tell(.downloadingInBackground(Self.offer))
+        updates.checkForUpdates()
+        #expect(updates.phase == .downloading(Self.offer, nil))
+        updates.hideWindow()
+        updater.tell(.ready(Self.offer))
+        updates.checkForUpdates()
+        #expect(updates.isWindowShown)
+        #expect(updates.phase == .ready(Self.offer))
+        #expect(updater.checks == 0)
+    }
+
+    @Test(
+        "Later leaves a downloaded update to install on quit; Restart goes on to the updater, a refused quit undoes it"
+    )
+    func restartFromNotice() {
+        let harness = Harness()
+        let (updates, updater) = started(harness)
+        updater.tell(.ready(Self.offer))
+        updates.later()
+        #expect(updater.choices == [.later])
+        #expect(updates.phase == .ready(Self.offer))
+        updates.restart()
+        #expect(updater.restarts == 1)
+        #expect(updates.isRestarting)
+        updates.restartRefused()
+        #expect(!updates.isRestarting)
+        updates.restart()
+        updater.tell(.failed(UpdateFailure(.download, reason: "its signature did not match.")))
+        #expect(!updates.isRestarting)
+    }
+
+    @Test("With automatic updates off a scheduled check's find is told with Install…, which opens the window on it")
+    func availableWhenOff() throws {
         let harness = Harness()
         harness.store.settings.checkForUpdates = false
         let (updates, updater) = started(harness)
         #expect(updater.started == false)
-        updates.check()
-        #expect(updater.quietChecks == 1)
-        updater.tell(.available(version: "0.2.0", quiet: true))
-        #expect(updates.state == .available(version: "0.2.0"))
-        // No window is open: the notice waits in the history.
-        #expect(updateNotices(harness) == [AvailableUpdate(version: "0.2.0", isReady: false, installed: "0.1.0")])
+        updater.tell(.found(Self.offer, downloaded: false, userAsked: false))
+        let notice = try #require(updateNotices(harness).first)
+        #expect(notice.title == "Drakkar 0.2.0 is available")
+        updates.showWindow()
+        #expect(updates.isWindowShown)
+        #expect(updates.phase == .available(Self.offer))
+        #expect(updater.checks == 0)
+        updates.skip()
+        #expect(updater.choices == [.skip])
+        #expect(updates.phase == .upToDate)
+        #expect(!updates.isWindowShown)
     }
 
-    @Test("A downloaded version is told once; one the updater shows in its own window is not told")
-    func oneNotice() {
+    @Test("A find the user answered Later is checked again when the window opens on it")
+    func laterThenInstall() {
         let harness = Harness()
         let (updates, updater) = started(harness)
-        defer { withExtendedLifetime(updates) {} }
-        updater.tell(.ready(version: "0.2.0", quiet: false))
-        #expect(updateNotices(harness).isEmpty)
-        updater.tell(.ready(version: "0.2.0", quiet: true))
-        updater.tell(.ready(version: "0.2.0", quiet: true))
-        #expect(updateNotices(harness) == [AvailableUpdate(version: "0.2.0", isReady: true, installed: "0.1.0")])
-        #expect(updateNotices(harness).first?.title == "Drakkar 0.2.0 is ready")
-        #expect(updateNotices(harness).first?.detail == "Installs when you quit Drakkar")
-    }
-
-    @Test("When the updater stops showing the update its notice is taken back; a skipped version is up to date")
-    func sessionEnds() throws {
-        let harness = Harness()
-        let (updates, updater) = started(harness)
-        updater.tell(.ready(version: "0.2.0", quiet: true))
-        let notice = try #require(harness.store.noticeCenter.history.first)
-        #expect(notice.countsAsMissed)
+        updates.checkForUpdates()
+        updater.tell(.found(Self.offer, downloaded: false, userAsked: true))
+        updates.later()
         updater.tell(.sessionEnded)
-        #expect(harness.store.noticeCenter.history.first?.countsAsMissed == false)
-        #expect(updates.state == .ready(version: "0.2.0"))
-        updater.tell(.available(version: "0.3.0", quiet: true))
-        updater.tell(.skipped)
-        #expect(updates.state == .upToDate)
+        #expect(!updates.isWindowShown)
+        updates.showWindow()
+        #expect(updater.checks == 2)
+        #expect(updates.phase == .checking)
     }
 
-    @Test("After Remind Me Later the updater's next reminder of the same version is told again")
-    func remindAgain() {
+    @Test("Cancel stops the check and goes back to what was known; Cancel download leaves the update found")
+    func cancel() {
         let harness = Harness()
         let (updates, updater) = started(harness)
-        defer { withExtendedLifetime(updates) {} }
-        let ready = AvailableUpdate(version: "0.2.0", isReady: true, installed: "0.1.0")
-        updater.tell(.ready(version: "0.2.0", quiet: true))
-        updater.tell(.sessionEnded)
-        updater.tell(.ready(version: "0.2.0", quiet: true))
-        #expect(updateNotices(harness) == [ready, ready])
+        updates.checkForUpdates()
+        updates.cancel()
+        #expect(updates.phase == .idle)
+        #expect(!updates.isWindowShown)
+        #expect(updater.cancels == 1)
+        updates.checkForUpdates()
+        updater.tell(.found(Self.offer, downloaded: false, userAsked: true))
+        updates.install()
+        updater.tell(.downloadStarted(expected: 141_400_000), .downloaded(bytes: 1_000_000))
+        updates.cancel()
+        #expect(updater.cancels == 2)
+        #expect(updates.phase == .available(Self.offer))
     }
 
-    @Test("A check cancelled in the updater's window goes back to the state before it")
-    func cancelledCheck() {
+    @Test("A check that failed shows why, and Retry checks again; up to date after it")
+    func checkFailed() {
         let harness = Harness()
         let (updates, updater) = started(harness)
-        updater.tell(.checking)
-        updater.tell(.cycleEnded)
-        #expect(updates.state == .unknown)
-        updater.tell(.ready(version: "0.2.0", quiet: false))
-        updater.tell(.cycleEnded)
-        updates.checkShowingWindows()
-        updater.tell(.checking)
-        updater.tell(.cycleEnded)
-        #expect(updates.state == .ready(version: "0.2.0"))
-    }
-
-    @Test("A download cancelled in the updater's window leaves the version available")
-    func cancelledDownload() {
-        let harness = Harness()
-        let (updates, updater) = started(harness)
-        updater.tell(.checking)
-        updater.tell(.available(version: "0.2.0", quiet: false))
-        updater.tell(.downloading(version: "0.2.0"))
-        updater.tell(.cycleEnded)
-        #expect(updates.state == .available(version: "0.2.0"))
-    }
-
-    @Test("A check that ends after what it found or how it failed keeps that")
-    func finishedCycleKeepsState() {
-        let harness = Harness()
-        let (updates, updater) = started(harness)
-        updater.tell(.checking)
-        updater.tell(.downloading(version: "0.2.0"))
-        updater.tell(.ready(version: "0.2.0", quiet: true))
-        updater.tell(.cycleEnded)
-        #expect(updates.state == .ready(version: "0.2.0"))
-        updater.tell(.checking)
+        updates.checkForUpdates()
+        updater.tell(.failed(UpdateFailure(.check, reason: "drakkar.run did not answer: this Mac is offline.")))
+        #expect(updates.phase == .checkFailed(reason: "drakkar.run did not answer: this Mac is offline."))
+        updates.retry()
+        #expect(updates.phase == .checking)
+        #expect(updater.checks == 2)
         updater.tell(.upToDate)
-        updater.tell(.cycleEnded)
-        #expect(updates.state == .upToDate)
-        updater.tell(.checking)
-        updater.tell(.failed)
-        updater.tell(.cycleEnded)
-        #expect(updates.state == .failed)
+        #expect(updates.phase == .upToDate)
+        #expect(updateNotices(harness).isEmpty)
     }
 
-    @Test("Restart… and the menu reach the updater")
-    func links() {
+    @Test("A download that failed says how far it got; Retry checks and downloads the same version at once")
+    func downloadFailed() {
         let harness = Harness()
         let (updates, updater) = started(harness)
-        updates.showUpdate()
-        updates.checkShowingWindows()
-        #expect(updater.shown == 1)
-        #expect(updater.windowChecks == 1)
+        updates.checkForUpdates()
+        updater.tell(.found(Self.offer, downloaded: false, userAsked: true))
+        updates.install()
+        updater.tell(.downloadStarted(expected: 141_400_000), .downloaded(bytes: 76_200_000))
+        updater.tell(.failed(UpdateFailure(.download, reason: "the connection was lost.")))
+        let reason = "The download stopped at 76.2 MB of 141.4 MB: the connection was lost."
+        let progress = UpdateProgress(received: 76_200_000, expected: 141_400_000)
+        #expect(updates.phase == .downloadFailed(Self.offer, reason: reason, progress: progress))
+        #expect(updateNotices(harness).isEmpty)
+        updates.retry()
+        #expect(updater.checks == 2)
+        updater.tell(.checking, .found(Self.offer, downloaded: false, userAsked: true))
+        #expect(updater.choices == [.install, .install])
+        #expect(updates.phase == .downloading(Self.offer, UpdateProgress(received: 0, expected: 141_400_000)))
+    }
+
+    @Test("A background download that failed is told with the same words, and its Retry downloads again")
+    func backgroundDownloadFailed() throws {
+        let harness = Harness()
+        let (updates, updater) = started(harness)
+        updater.tell(.downloadingInBackground(Self.offer))
+        updater.tell(.failed(UpdateFailure(.download, reason: "the connection was lost.")))
+        let notice = try #require(updateNotices(harness).first)
+        #expect(notice.title == "Could not download Drakkar 0.2.0")
+        #expect(notice.detail == "The download stopped: the connection was lost.")
+        updates.retry()
+        #expect(updater.checks == 1)
+        #expect(!updates.isWindowShown)
+        #expect(updates.phase == .downloading(Self.offer, UpdateProgress(received: 0, expected: 141_400_000)))
+    }
+
+    @Test("The window's box turns automatic updates off and on in the settings")
+    func windowBox() async {
+        let harness = Harness()
+        let (updates, updater) = started(harness)
+        defer { withExtendedLifetime(updates) {} }
+        updates.setAutomatic(false)
+        #expect(harness.store.settings.checkForUpdates == false)
+        #expect(await eventually { updater.automatic == [false] })
     }
 
     @Test("A local build never starts the updater, and its checks do nothing")
@@ -177,11 +252,11 @@ struct AppUpdatesTests {
         let harness = Harness()
         let (updates, updater) = started(harness, version: "0.0.0")
         #expect(updates.isLocalBuild)
+        #expect(!updates.isAvailable)
         #expect(updater.started == nil)
-        updates.check()
-        updates.showUpdate()
-        #expect(updater.quietChecks == 0)
-        #expect(updater.shown == 0)
+        updates.checkForUpdates()
+        #expect(updater.checks == 0)
+        #expect(!updates.isWindowShown)
     }
 
     @Test("The switch reaches the updater as it changes")
@@ -198,16 +273,5 @@ struct AppUpdatesTests {
         changed.dockBadge.toggle()
         await harness.store.saveSettings(changed)
         #expect(updater.automatic == [false])
-    }
-
-    @Test("Automatic download turned off in the updater's window turns the switch off, and the check with it")
-    func automaticFromUpdater() async {
-        let harness = Harness()
-        let (updates, updater) = started(harness)
-        defer { withExtendedLifetime(updates) {} }
-        updater.tell(.automaticChanged(false))
-        #expect(harness.store.settings.checkForUpdates == false)
-        // The box turned off the download alone: the switch turns off the daily check too.
-        #expect(await eventually { updater.automatic == [false] })
     }
 }

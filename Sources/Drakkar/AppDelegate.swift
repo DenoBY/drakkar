@@ -85,7 +85,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         if harness == nil, !AppUpdates.isLocalBuild(Self.version) { sparkle = SparkleUpdater() }
-        NSApp.mainMenu = MainMenu.make(updater: sparkle)
+        var checksForUpdates = sparkle != nil
+        #if DEBUG
+            // A scenario may play an update with a stand-in updater.
+            if harness == ScenarioRun.harness { checksForUpdates = true }
+        #endif
+        NSApp.mainMenu = MainMenu.make(checksForUpdates: checksForUpdates)
         #if DEBUG
             if harness == ScenarioRun.harness {
                 runScenario(resources: resources)
@@ -182,7 +187,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     keepAwake: saved.keepAwakeWhileWorking,
                     environment: environment
                 )
-                await run.perform(on: ScenarioApp(delegate: self, launched: app))
+                let played = environment.playedUpdates?.updater as? PlayedUpdater
+                await run.perform(on: ScenarioApp(delegate: self, launched: app, playedUpdater: played))
             }
         }
     #endif
@@ -471,11 +477,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 if quit {
                     self?.finish(sender)
                 } else {
+                    self?.updates?.restartRefused()
                     sender.reply(toApplicationShouldTerminate: false)
                 }
             } ?? .quit
         switch decision {
         case .stay:
+            updates?.restartRefused()
             return .terminateCancel
         case .quit:
             finish(sender)
@@ -490,6 +498,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Task { [store, filesProvider, updates, channel, servers, serverTerminals, quitFinished, runMarker] in
             // Editor tabs first: unsaved edits are saved, or the user says what to do with them.
             if let files = filesProvider, !(await files.prepareToQuit()) {
+                updates?.restartRefused()
                 sender.reply(toApplicationShouldTerminate: false)
                 return
             }
@@ -540,6 +549,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc func showAbout(_ sender: Any?) {
         screens?.showAbout()
+    }
+
+    /// Opens the update window on a check, or on the update in hand.
+    @objc func checkForUpdates(_ sender: Any?) {
+        updates?.checkForUpdates()
     }
 
     /// Shows or hides the Scratch window (⌘J), from every window of the app.
@@ -1023,5 +1037,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             )
         #endif
         return candidates.compactMap { $0 }.first { FileManager.default.fileExists(atPath: $0.path) }
+    }
+}
+
+extension AppDelegate: NSMenuItemValidation {
+    /// Check for Updates… is grey until the updater runs.
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        guard menuItem.action == #selector(checkForUpdates(_:)) else { return true }
+        return updates?.isAvailable == true
     }
 }

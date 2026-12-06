@@ -8,8 +8,8 @@ import DrakkarUI
 /// Items act on the first responder: project commands land in the front ``ProjectWindowController``,
 /// terminal commands in the focused terminal, Open folder and Settings in the app delegate.
 enum MainMenu {
-    /// Makes the menu; `updater` adds Check for Updates… under About, which a build from source has not.
-    static func make(updater: SparkleUpdater? = nil) -> NSMenu {
+    /// Makes the menu; `checksForUpdates` adds Check for Updates… under About, which a build from source has not.
+    static func make(checksForUpdates: Bool = false) -> NSMenu {
         let menu = NSMenu()
         let app = submenu(
             "Drakkar",
@@ -25,11 +25,9 @@ enum MainMenu {
                 item("Quit Drakkar", #selector(NSApplication.terminate(_:)), "q"),
             ]
         )
-        if let updater {
-            // Sparkle answers it with its own windows; it is grey until Sparkle can check (validateMenuItem).
-            let check = item("Check for Updates…", #selector(SparkleUpdater.checkForUpdates(_:)))
-            check.target = updater
-            app.submenu?.insertItem(check, at: 1)
+        if checksForUpdates {
+            // Grey until the updater runs (validateMenuItem).
+            app.submenu?.insertItem(item("Check for Updates…", #selector(AppDelegate.checkForUpdates(_:))), at: 1)
         }
         menu.addItem(app)
         menu.addItem(

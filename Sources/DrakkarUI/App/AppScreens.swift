@@ -19,6 +19,8 @@ package final class AppScreens {
     private let terminalApp: TerminalApp
     /// State of the Settings window, kept while it is closed.
     package let settingsModel: SettingsModel
+    private let updates: AppUpdates
+    private let updateWindow: UpdateWindow
     private let version: String
     private var settingsWindow: SettingsWindowController?
     private var appliedTerminal: TerminalConfiguration?
@@ -46,6 +48,8 @@ package final class AppScreens {
     ) {
         self.store = store
         self.terminalApp = terminalApp
+        self.updates = updates
+        updateWindow = UpdateWindow(updates: updates, store: store)
         self.version = version
         settingsModel = SettingsModel(
             app: store,
@@ -53,10 +57,12 @@ package final class AppScreens {
             languages: languages,
             settingsPath: settingsPath
         )
+        updateWindow.openGeneralSettings = { [weak self] in self?.openSettings(page: SettingsPage.general.rawValue) }
     }
 
     /// Applies terminal settings and shortcuts as they change.
     package func start() {
+        updateWindow.start()
         loops = [
             ObservationLoop { [weak self] in self?.applySettings() },
             ObservationLoop { [weak self] in self?.showAutomationIfAsked() },
@@ -124,7 +130,8 @@ package final class AppScreens {
         }
     }
 
-    private static var frontWindow: NSWindow? {
+    /// The window a question about the whole app stands over.
+    static var frontWindow: NSWindow? {
         let shown = NSApp.orderedWindows.filter { $0.isVisible && $0.contentView != nil }
         return frontWindow(among: [NSApp.keyWindow, NSApp.mainWindow].compactMap(\.self) + shown)
     }
@@ -177,7 +184,8 @@ package final class AppScreens {
     /// - Parameter answer: Gets true to quit, false to stay, when the question is a dialog in a window.
     /// - Returns: The decision when it is known at once; `.asking` when `answer` will get it later.
     package func confirmQuit(_ answer: @escaping (Bool) -> Void) -> QuitDecision {
-        guard store.settings.askBeforeQuitWhileWorking else { return .quit }
+        // Restart to update asked about the busy agents already.
+        guard store.settings.askBeforeQuitWhileWorking, !updates.isRestarting else { return .quit }
         guard store.hasAgentCopies else { return ask(answer) }
         // Whose work runs in the agents' copies takes a look at the processes: first that, but not for long.
         Task { @MainActor [weak self] in

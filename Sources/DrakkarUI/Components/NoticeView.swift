@@ -65,6 +65,8 @@ package final class NoticeView: Surface {
     private let time = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
     private let closeButton = ChromeButton(icon: .close, style: .toolbar)
     private var text: TextLabel?
+    /// `+1 more` at the right end of the text's first line.
+    private var more: TextLabel?
     /// Red lines under the text, before the links: what went wrong, such as a branch git refused.
     private var alert: TextLabel?
     /// The links, each with the time it has left on a history row, and the notes in place of links.
@@ -126,6 +128,7 @@ package final class NoticeView: Surface {
     private func build() {
         mark.removeFromSuperview()
         text?.removeFromSuperview()
+        more?.removeFromSuperview()
         alert?.removeFromSuperview()
         for link in links {
             link.view.removeFromSuperview()
@@ -148,6 +151,7 @@ package final class NoticeView: Surface {
         closeButton.isHidden = isRow
         time.isHidden = !isRow
         text = Self.textLabel(of: face)
+        more = face.textMore.map { TextLabel($0, style: DesignTokens.Text.small, color: Theme.Color.textMuted) }
         alert = face.alert.map { Self.wrapping([Run($0, color: Theme.Color.statusError)], lines: 0) }
         links = face.links.map { item in
             switch item {
@@ -165,7 +169,7 @@ package final class NoticeView: Surface {
             }
         }
         rebindLinks()
-        ([text, alert].compactMap(\.self) + links.flatMap { [$0.view, $0.timeLeft].compactMap(\.self) })
+        ([text, more, alert].compactMap(\.self) + links.flatMap { [$0.view, $0.timeLeft].compactMap(\.self) })
             .forEach(addSubview)
         toolTip = face.toolTip
     }
@@ -174,7 +178,11 @@ package final class NoticeView: Surface {
         let buttons = links.compactMap { $0.view as? ChromeButton }
         for (button, action) in zip(buttons, face.actions) {
             button.onPress = { [weak self] in
-                action.run()
+                if let runOver = action.runOver, let self {
+                    runOver(self)
+                } else {
+                    action.run()
+                }
                 self?.onAction?(action)
             }
         }
@@ -300,6 +308,7 @@ package final class NoticeView: Surface {
         place(count, x: countX, top: pad.top, height: lineHeight, width: countWidth)
         let arranged = arrangement(width: bounds.width)
         if let text, let frame = arranged.text { text.frame = frame }
+        if let more, let frame = arranged.more { more.frame = frame }
         if let alert, let frame = arranged.alert { alert.frame = frame }
         for (link, frames) in zip(links, arranged.links) {
             link.view.isHidden = frames == nil
@@ -339,6 +348,7 @@ package final class NoticeView: Surface {
     /// Frames under the title and the height they make.
     private struct Arrangement {
         var text: NSRect?
+        var more: NSRect?
         var alert: NSRect?
         /// `nil` for a link left out: one that needs the whole title while the title is cut.
         var links: [(link: NSRect, timeLeft: NSRect?)?] = []
@@ -361,8 +371,14 @@ package final class NoticeView: Surface {
             let breaks = label.stringValue.count { $0 == "\n" }
             let oneLine = label.fittingHeight(width: .greatestFiniteMagnitude) - CGFloat(breaks) * Dims.lineHeight
             let slack = (Dims.lineHeight - oneLine) / 2
-            let height = label.fittingHeight(width: room)
-            result[keyPath: slot] = NSRect(x: x, y: lineTop + slack, width: room, height: height)
+            var width = room
+            if slot == \Arrangement.text, let more {
+                let moreWidth = min(more.fittingWidth, room)
+                width = max(0, room - moreWidth - Dims.titleGap)
+                result.more = NSRect(x: x + room - moreWidth, y: lineTop + slack, width: moreWidth, height: oneLine)
+            }
+            let height = label.fittingHeight(width: width)
+            result[keyPath: slot] = NSRect(x: x, y: lineTop + slack, width: width, height: height)
             lineTop += height + slack * 2
         }
         // A link starts with the text's inset text, not with its frame.
@@ -381,7 +397,17 @@ package final class NoticeView: Surface {
                 lineEnd = nil
             }
             let linkX = lineEnd.map { $0 + Dims.linkGap } ?? lineStart
-            let linkFrame = NSRect(x: linkX, y: lineTop, width: linkWidth, height: Dims.lineHeight)
+            var linkFrame = NSRect(x: linkX, y: lineTop, width: linkWidth, height: Dims.lineHeight)
+            // A note's text sits on the links' baseline, as the text above sits in its line.
+            if let note = link.view as? TextLabel {
+                let height = note.fittingSize.height
+                linkFrame = NSRect(
+                    x: linkX,
+                    y: lineTop + (Dims.lineHeight - height) / 2,
+                    width: linkWidth,
+                    height: height
+                )
+            }
             var leftFrame: NSRect?
             if let timeLeft = link.timeLeft {
                 let size = timeLeft.fittingSize

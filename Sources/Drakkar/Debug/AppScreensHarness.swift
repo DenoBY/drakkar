@@ -15,7 +15,7 @@ import Foundation
 ///
 /// Run with `DRAKKAR_HARNESS=app` and `DRAKKAR_HARNESS_STATE=<state>`: firstrun, firstrun-missing,
 /// welcome, rename, newgroup, renamegroup, search, notices, notices-flows (claude's flow changes), notices-update
-/// (a newer Drakkar downloaded; -available: found, not downloaded),
+/// (a newer Drakkar downloaded; -available: found, not downloaded; -failed: its background download stopped),
 /// settings-general-update-<state> (``HarnessUpdater``; -off: the switch off, nothing checked),
 /// settings-<page> (general, appearance, terminal,
 /// agents, scratch, notifications, git, languages, keymap), settings-notifications-denied (macOS notifications
@@ -448,11 +448,18 @@ final class AppScreensHarness {
         showHeld(notices, from: source)
     }
 
-    /// The notice of a newer Drakkar in the Welcome window's stack: downloaded, or on notices-update-available found.
+    /// The notice of a newer Drakkar in the Welcome window's stack: downloaded, on notices-update-available found, on
+    /// notices-update-failed a background download that stopped.
     private func showUpdateNotice() {
         guard state.hasPrefix("notices-update") else { return }
-        let ready = state == "notices-update"
-        showHeld([.update(AvailableUpdate(version: "0.2.0", isReady: ready, installed: "0.1.0"))], from: .app)
+        let offer = UpdateSample.offer("0.2.0")
+        let kind: UpdateNotice.Kind =
+            switch state {
+            case "notices-update-available": .available
+            case "notices-update-failed": .downloadFailed(reason: "The download stopped: the connection was lost.")
+            default: .ready
+            }
+        showHeld([.update(UpdateNotice(kind, offer: offer))], from: .app)
     }
 
     /// The flow notices claude's flow tools raise, in the Welcome window's stack.

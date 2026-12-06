@@ -204,13 +204,7 @@ package final class NoticePresenter {
         case .welcome(let message):
             return NoticeFace(mark: .dot(.error), title: message, text: "Remove it from the list or open its new place")
         case .update(let update):
-            var face = NoticeFace(mark: .dot(.done), title: update.title, text: update.detail)
-            // The updater's window: its notes, then Install and Relaunch, or Install Update when not downloaded.
-            let show = open(update.isReady ? "Restart…" : "Install…", of: notice) { [store] in
-                store.updates?.showUpdate()
-            }
-            face.links = links([show], of: notice, inHistory)
-            return face
+            return updateFace(update, of: notice, inHistory: inHistory)
         case .copied(let title, let detail):
             return NoticeFace(mark: .dot(.done), title: title, text: detail)
         case .terminal(let title, let body):

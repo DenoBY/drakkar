@@ -37,6 +37,8 @@ package struct NoticeAction {
     /// True for a link shown only while the notice's title is drawn uncut, such as Allow, which approves the
     /// command the title shows.
     package var needsWholeTitle = false
+    /// Runs in place of ``run`` with the notice the link was clicked on, for a popover that stands over it.
+    package var runOver: ((NSView) -> Void)?
 
     package init(_ title: String, role: Role, toolTip: String? = nil, run: @escaping () -> Void) {
         self.title = title
@@ -75,6 +77,8 @@ package struct NoticeFace {
     package var textIsCode = false
     /// Lines the text wraps onto at most: three, or as many as a report has, a line per project.
     package var textLines = NoticeFace.defaultTextLines
+    /// Muted words at the right end of the text's first line, such as `+1 more` after a cut list.
+    package var textMore: String?
     /// Red lines under the text, such as what git refused, a line each; never cut.
     package var alert: String?
     /// The row of links under the text; none, no row.
@@ -104,7 +108,7 @@ package struct NoticeFace {
     var look: [String] {
         var parts = [
             "\(mark)", title, "\(count)", project ?? "", tab ?? "", code ?? "", text ?? "", "\(textIsCode)",
-            "\(textLines)",
+            "\(textLines)", textMore ?? "",
             alert ?? "", toolTip ?? "", "\(onClick != nil)",
         ]
         for item in links {
