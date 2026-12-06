@@ -66,7 +66,13 @@ enum ServerConnectScenario {
 
     // MARK: - First launch
 
-    static func connect(_ server: ScenarioServer, s: ScenarioContext) async throws {
+    /// Connects `server` from Welcome and installs Drakkar there; `atRequirements` runs while the setup shows what the
+    /// server has and lacks, before Install.
+    static func connect(
+        _ server: ScenarioServer,
+        s: ScenarioContext,
+        atRequirements: (@MainActor (NSWindow) async throws -> Void)? = nil
+    ) async throws {
         let welcome = try await lookAtWelcome(s)
         try await s.step("Look at the machines") {
         } expect: {
@@ -138,6 +144,7 @@ enum ServerConnectScenario {
             try s.ui.requireMachineCardFits(in: welcome)
         }
         await s.shot("requirements", of: welcome)
+        try await atRequirements?(welcome)
 
         var hostId = ""
         try await s.step("Click Install", within: .seconds(90)) {

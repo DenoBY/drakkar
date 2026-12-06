@@ -242,8 +242,45 @@ enum SiteShotsScenario {
     static let size = NSSize(width: 1320, height: 860)
     /// The model the automations name.
     static let model = "sonnet"
-    /// The note written in Review, on the line of the health answer's status, else the first line the agent added.
-    static let note = "Return the app's version here too, so the deploy check can read it."
+    /// The notes in Review before its film, each on the line with its words: questions, which the agent answers
+    /// without changing the code later pictures show.
+    static let savedNotes: [ReviewLineNote] = [
+        ReviewLineNote(
+            file: "bookmarks/app.py",
+            line: 9,
+            on: "started = time.monotonic()",
+            text: "Why monotonic() and not time.time()?"
+        ),
+        ReviewLineNote(
+            file: "bookmarks/app.py",
+            line: 18,
+            on: "\"status\": \"ok\"",
+            text: "Should this return the app's version too, for the deploy check?"
+        ),
+        ReviewLineNote(
+            file: "bookmarks/store.py",
+            line: 38,
+            on: "return len(self._items)",
+            text: "Can this race with add() when two requests come at once?"
+        ),
+    ]
+    /// The file Review shows in its picture, the third of the agent's: the film writes ``note`` there.
+    static let reviewedFile = "tests/test_store.py"
+    /// The note the film of Review writes and sends with ``savedNotes``.
+    static let note = ReviewLineNote(
+        file: reviewedFile,
+        line: 23,
+        on: "self.assertEqual(store.count(), 2)",
+        text: "Does an empty Store() count 0? No test checks it."
+    )
+
+    /// A note of Review: the agent's file, the number of its line there, a piece of that line and the note.
+    struct ReviewLineNote {
+        let file: String
+        let line: Int
+        let on: String
+        let text: String
+    }
 
     /// The pictures, in the order they are taken.
     static let shots: [Shot] = [
@@ -253,12 +290,22 @@ enum SiteShotsScenario {
         } play: { _, _ in
             try await pause(4.5)
         },
-        Shot(id: "review", seconds: 8) { site, s in
+        Shot(id: "review", seconds: 14) { site, s in
             try await showReview(site, s: s)
+            try await openUnversioned(site, s: s)
+            for saved in savedNotes { try await writeNote(saved, site, s: s) }
+            try await showChangedFile(reviewedFile, site, s: s)
         } play: { site, s in
             try await pause(1)
-            try await writeNote(site, s: s)
-            try await pause(1.5)
+            try await writeNote(note, site, s: s)
+            try await pause(1)
+            try await sendNotes(site, s: s)
+            try await pause(3)
+        }
+        .filmUntilPlayEnds(),
+        // Here rather than in the docs' stills: the shots after it change what the agent's terminal shows.
+        Shot.still("review-sent") { site, s in
+            try await waitForNotesAnswered(site, s: s)
         },
         Shot(id: "sessions", seconds: 10) { site, s in
             try await s.prepare("The user clicks bookmarks of this Mac in the sidebar") {
@@ -475,6 +522,8 @@ enum SiteShotsScenario {
     )
     /// The ids of Welcome's pictures, taken in the first launch.
     static let welcomeIds: Set<String> = ["first-run", "welcome-list"]
+    /// The picture of the setup's Requirements as the server is connected, cut to its card: the first launch's too.
+    static let requirementsId = "server-requirements"
 
     /// Every shot in the order taken: the site's, then the docs'.
     static var allShots: [Shot] { shots + docShots }
@@ -491,8 +540,9 @@ enum SiteShotsScenario {
         block: .workspaces,
         covers: ScenarioPaths("Scripts/site_shots.sh", "Scripts/replay-claude.py", "Scripts/replay/site.py"),
         summary: "Pictures and films for the website and the docs: three real Claude Code agents in workspaces, "
-            + "Review with a note, Sessions, the Git log, Files, the Backlog, the Inbox, a server, Scratch, Settings › "
-            + "Connections, a claude handing work out with create_workspaces and the notices of agents, each as "
+            + "Review with notes sent to the agent, Sessions, the Git log, Files, the Backlog, the Inbox, a server, "
+            + "Scratch, Settings › Connections, a claude handing work out with create_workspaces and the notices of "
+            + "agents, each as "
             + "<id>.png and <id>.mp4; then stills for the docs: Welcome's first run and list, the history under the "
             + "bell, the Sessions list, Find in files, Commit, Merge, a report in the Inbox, pages of Settings, Workspace "
             + "settings, agents' copies, find in a terminal and the status bar (Scripts/site_shots.sh)",
@@ -504,7 +554,7 @@ enum SiteShotsScenario {
         let server = try await s.prepare("Find the run's server") { try ScenarioServer.ofThisRun() }
         s.ui.exposeSwiftUIAccessibility()
         try await s.prepare("Every shot in SITE_SHOTS_ONLY is one of the run's") {
-            let known = Set(allShots.map(\.id)).union(welcomeIds)
+            let known = Set(allShots.map(\.id)).union(welcomeIds).union([requirementsId])
             let unknown = only.subtracting(known).sorted()
             try s.check(unknown.isEmpty, "known shots", got: unknown.joined(separator: ", "))
         }
@@ -515,7 +565,12 @@ enum SiteShotsScenario {
                 try await server.addPackages(["zsh"])
                 try await server.useLoginShell("/bin/zsh")
             }
-            try await ServerConnectScenario.connect(server, s: s)
+            try await ServerConnectScenario.connect(server, s: s) { welcome in
+                guard takes(requirementsId) else { return }
+                let card = s.ui.views(in: welcome).first { $0.accessibilityIdentifier() == MachineCard.identifier }
+                let found = try s.found(card, "the card of the setup")
+                await cutPicture(requirementsId, of: welcome, to: found.convert(found.bounds, to: nil), s: s)
+            }
             return
         }
         let repo = try await s.prepare("Make bookmarks, a small JSON API, with a few commits") {
@@ -1281,6 +1336,8 @@ enum SiteShotsScenario {
                 try s.check(site.project.activeTab?.commitFile == nil, "the tab closed", got: "still in front")
             }
         }
+        // ⌘W on the strip's last tab brings its left neighbour forward, whichever workspace that is.
+        try await showTab(of: .health, site, s: s)
         try await s.step("Press ⌘9 to hide the Git log, then ⇧⌘E (Files)") {
             try s.user.press("9", .command, in: site.window)
             try s.user.press("E", .command, in: site.window)
@@ -1620,14 +1677,48 @@ enum SiteShotsScenario {
         try await dismissLanguageServers(in: window, s: s)
     }
 
-    /// Writes ``note`` on the line of the health answer's status, as a user types it.
-    private static func writeNote(_ site: Site, s: ScenarioContext) async throws {
+    /// Clicks UNVERSIONED in CHANGED FILES: the agent's new test shows under it.
+    private static func openUnversioned(_ site: Site, s: ScenarioContext) async throws {
         let window = site.window
-        try await s.step("Click the line number of the first added line") {
+        try await s.step("Click UNVERSIONED") {
+            let row = try s.found(
+                s.ui.changedFileRows(in: window).first { $0.name == "Unversioned files" },
+                "the UNVERSIONED row"
+            )
+            try s.user.click(at: try UIProbe.spot(of: row), in: window)
+        } expect: {
+            _ = try s.ui.changedFileRow("tests/test_app.py", in: window)
+        }
+    }
+
+    /// Clicks `path` in CHANGED FILES and waits for its diff.
+    private static func showChangedFile(_ path: String, _ site: Site, s: ScenarioContext) async throws {
+        let window = site.window
+        let review = try s.found(s.app.store.reviews?.store(for: site.project), "the review")
+        guard review.selection?.file.path != path else { return }
+        try await s.step("Click \(path) in CHANGED FILES") {
+            try s.user.press(try s.ui.changedFileRow(path, in: window))
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(review.selection?.file.path, path, "the file shown")
             let diff = try s.ui.diffView(in: window)
-            let scroll = try ReviewWideLineScenario.scrollView(of: diff)
-            let document = try s.found(scroll.documentView, "the diff's rows")
-            let y = try firstAdded(in: diff)
+            try s.check(diff.rows.contains { $0.line?.kind == .added }, "added lines in the diff", got: "none")
+        }
+    }
+
+    /// Writes `note` on its line of its file, as a user types it, and saves it with Return.
+    private static func writeNote(_ note: ReviewLineNote, _ site: Site, s: ScenarioContext) async throws {
+        let window = site.window
+        let review = try s.found(s.app.store.reviews?.store(for: site.project), "the review")
+        try await showChangedFile(note.file, site, s: s)
+        let count = review.notes.count
+        try await s.step("Click the line number of \(note.on)") {
+            let diff = try s.ui.diffView(in: window)
+            let line = try s.found(
+                diff.rows.lazy.compactMap { $0.line?.text }.first { $0.contains(note.on) },
+                "the line \(note.on)"
+            )
+            let document = try s.found(try ReviewWideLineScenario.scrollView(of: diff).documentView, "the diff's rows")
+            let y = try middle(of: line, in: diff, document: document)
             try s.user.click(at: document.convert(NSPoint(x: 40, y: y), to: nil), in: window)
         } expect: {
             try s.check(
@@ -1636,36 +1727,38 @@ enum SiteShotsScenario {
                 got: s.ui.focus(in: window)
             )
         }
-        try await s.step("Type the note and press Save") {
-            for character in note {
+        try await s.step("Type “\(note.text)” and press Return") {
+            for character in note.text {
                 s.user.type(String(character), in: window)
                 try? await Task.sleep(for: .milliseconds(25))
             }
             try? await Task.sleep(for: .milliseconds(400))
-            try s.user.press(try s.ui.button("Save", in: window))
+            s.user.pressInFocus("\r", [], in: window)
         } expect: {
-            let review = try s.found(s.app.store.reviews?.store(for: site.project), "the review")
             try s.check(
-                review.notes.contains { $0.note.text.hasPrefix("Return the app") },
-                "the note saved",
-                got: review.notes.map(\.note.text).joined(separator: " | ")
+                // The editor types an apostrophe as ’, as macOS's smart quotes do.
+                review.notes.count == count + 1
+                    && review.notes.contains {
+                        $0.note.text.replacing("’", with: "'") == note.text && $0.note.line == note.line
+                    },
+                "the note saved on line \(note.line)",
+                got: review.notes.map { "\($0.note.line): \($0.note.text)" }.joined(separator: " | ")
             )
         }
     }
 
-    /// The middle of the first added row, in the diff's document.
-    private static func firstAdded(in diff: DiffView) throws(ScenarioCheckFailure) -> CGFloat {
-        let added = diff.rows.indices.filter { diff.rows[$0].line?.kind == .added }
-        let status = added.first { diff.rows[$0].line?.text.contains("\"status\"") == true }
-        guard let index = status ?? added.first else {
-            throw ScenarioCheckFailure(expected: "an added row", actual: "none")
+    /// The middle of the row of `line` in the diff's document, below the notes and note editors over the rows above.
+    private static func middle(of line: String, in diff: DiffView, document: NSView) throws(ScenarioCheckFailure)
+        -> CGFloat
+    {
+        var y = try ReviewWideLineScenario.middle(of: line, in: diff)
+        let notes = document.subviews.filter { view in
+            !view.isHidden && UIProbe.subtree(view).contains { $0 is SavedNoteView || $0 is NoteEditorView }
         }
-        let metrics = DiffMetrics()
-        let above = diff.rows[..<index].reduce(metrics.topPadding) { y, row in
-            if case .fold = row { return y + metrics.foldHeight }
-            return y + metrics.rowHeight
+        for frame in notes.map(\.frame).sorted(by: { $0.minY < $1.minY }) where frame.minY < y {
+            y += frame.height
         }
-        return above + metrics.rowHeight / 2
+        return y
     }
 
     /// Clicks Send in Review's footer: the notes go to health-endpoint's claude as one message, its tab in front.
@@ -1747,7 +1840,11 @@ enum SiteShotsScenario {
         let scroll = UIProbe.subtree(transcript).compactMap { $0 as? NSScrollView }.first
         let clip = try s.found(scroll?.contentView, "the transcript's scroll view")
         try await s.step("Scroll the transcript up to its prompt") {
-            try s.user.scrollWheel(over: transcript, lines: Int32(scrollTicks * 4))
+            // One wheel event stops short of the top of a long transcript: scroll again until there.
+            for _ in 0..<4 where clip.bounds.minY > 0 {
+                try s.user.scrollWheel(over: transcript, lines: Int32(scrollTicks * 4))
+                try await pause(0.5)
+            }
         } expect: {
             try s.check(clip.bounds.minY <= 0, "the transcript at its top", got: "at \(clip.bounds.minY)")
         }

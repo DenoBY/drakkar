@@ -23,7 +23,10 @@ mkdir -p "$out" || exit 2
 
 # The run's root in /tmp: the pictures show its paths, and there they name nothing of the user's.
 tmp=/tmp
-SITE_SHOTS_ONLY=${SITE_SHOTS_ONLY:-} TMPDIR=$tmp SCENARIO_TIME_LIMIT=1860 Scripts/scenarios.sh --shots site-shots
+# English numbers for the English site (50.59 GB, not 50,59 GB) whatever the Mac's region; en_GB rather than en_US
+# keeps the 24-hour clock and the day before the month the pictures have always had.
+SITE_SHOTS_ONLY=${SITE_SHOTS_ONLY:-} TMPDIR=$tmp SCENARIO_TIME_LIMIT=1860 SCENARIO_LOCALE=en_GB \
+    Scripts/scenarios.sh --shots site-shots
 status=$?
 
 # The second launch takes them: scenarios.sh names a picture <n>-launch-2-<id>.png and a film
@@ -39,8 +42,8 @@ for file in build/scenarios/site-shots/[0-9]*-launch-2-*.png build/scenarios/sit
     name=${name#launch-2-}
     cp "$file" "$out/$name" && count=$((count + 1))
 done
-# Welcome's pictures are the first launch's, taken before Connect a server: <n>-<id>.png.
-for id in first-run welcome-list; do
+# Welcome's pictures and the setup's Requirements are the first launch's: <n>-<id>.png.
+for id in first-run welcome-list server-requirements; do
     for file in build/scenarios/site-shots/[0-9]*-"$id".png; do
         [ -e "$file" ] || continue
         cp "$file" "$out/$id.png" && count=$((count + 1))

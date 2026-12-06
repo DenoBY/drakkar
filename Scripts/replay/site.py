@@ -31,7 +31,7 @@ class HealthTest(unittest.TestCase):
             body = json.load(answer)
         self.assertEqual(body["status"], "ok")
         self.assertGreaterEqual(body["uptime_seconds"], 0)
-        self.assertEqual(body["bookmarks"], len(app.store.all()))
+        self.assertEqual(body["bookmarks"], app.store.count())
 
 
 if __name__ == "__main__":
@@ -168,9 +168,24 @@ HEALTH_ROUTE = '''        if self.path == "/bookmarks":
             self.reply(200, {
                 "status": "ok",
                 "uptime_seconds": int(time.monotonic() - started),
-                "bookmarks": len(store.all()),
+                "bookmarks": store.count(),
             })
         else:
+'''
+STORE_REMOVE = "    def remove(self, bookmark_id: int) -> bool:\n"
+STORE_COUNT = '''    def count(self) -> int:
+        return len(self._items)
+
+    def remove(self, bookmark_id: int) -> bool:
+'''
+REMOVE_ASSERT = "        self.assertFalse(store.remove(bookmark.id))\n"
+COUNT_TEST = '''        self.assertFalse(store.remove(bookmark.id))
+
+    def test_count(self) -> None:
+        store = Store()
+        store.add("https://example.com/a")
+        store.add("https://example.com/b")
+        self.assertEqual(store.count(), 2)
 '''
 DELETE_ROUTE = '''    def do_DELETE(self) -> None:
         prefix = "/bookmarks/"
@@ -272,17 +287,29 @@ LEAD_TASKS = {
 
 TURNS = {
     "bookmarks:feature/health-endpoint": {
+        "# Review comments": [
+            ("think", 1.6, "Pondering"),
+            ("say", "app.py L9: monotonic() never jumps when the clock is set, so the uptime can't go backwards.\n"
+                    "app.py L18: Not yet: the app has no version to return. I can add __version__ for it.\n"
+                    "store.py L38: No: HTTPServer serves one request at a time, so add() never runs during it.\n"
+                    "test_store.py L23: It does: len([]) is 0. I can add the empty case to test_count."),
+            ("done", "Brewed for 7s"),
+        ],
         "Add a GET /health": [
             ("title", "Add GET /health endpoint"),
             ("think", 1.2, "Pondering"),
             ("tool", "Read", "bookmarks/app.py", "Read 48 lines", 0.4),
+            ("tool", "Read", "bookmarks/store.py", "Read 41 lines", 0.3),
+            ("change", "bookmarks/store.py", STORE_REMOVE, STORE_COUNT),
             ("change", "bookmarks/app.py", "import json\n", "import json\nimport time\n"),
             ("change", "bookmarks/app.py", "store = Store()\n", "store = Store()\nstarted = time.monotonic()\n"),
             ("change", "bookmarks/app.py", ROUTES, HEALTH_ROUTE),
+            ("change", "tests/test_store.py", REMOVE_ASSERT, COUNT_TEST),
             ("write", "tests/test_app.py", HEALTH_TEST),
             ("think", 0.8, "Pondering"),
-            ("say", "Added GET /health to bookmarks/app.py: it answers the status, the uptime in seconds and the "
-                    "number of bookmarks. tests/test_app.py checks all three; I ran nothing, as you asked."),
+            ("say", "Added GET /health to bookmarks/app.py: the status, the uptime in seconds and the number of "
+                    "bookmarks, which the new Store.count() gives without copying the list. tests/test_app.py and "
+                    "tests/test_store.py cover both; I ran nothing, as you asked."),
             ("done", "Brewed for 52s"),
         ],
         "AskUserQuestion": [

@@ -104,18 +104,22 @@ extension SiteShotsScenario {
             await s.shot(shot.id, of: window)
             return
         }
-        let part = try crop(site, s)
-        let full = "\(shot.id)-full"
+        await cutPicture(shot.id, of: window, to: try crop(site, s), s: s)
+    }
+
+    /// The picture `id` of `part` of `window`, in its coordinates, the whole window beside it as `<id>-full`.
+    static func cutPicture(_ id: String, of window: NSWindow, to part: NSRect, s: ScenarioContext) async {
+        let full = "\(id)-full"
         await s.shot(full, of: window)
         let files = (try? FileManager.default.contentsOfDirectory(at: s.root.shots, includingPropertiesForKeys: nil))
         // The number before the name grows with each picture: the last of the name is this one.
         let taken = (files ?? []).filter { $0.lastPathComponent.hasSuffix("-\(full).png") }
             .max { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
         guard let taken else { return }
-        let name = taken.lastPathComponent.replacing("-\(full).png", with: "-\(shot.id).png")
+        let name = taken.lastPathComponent.replacing("-\(full).png", with: "-\(id).png")
         let cut = taken.deletingLastPathComponent().appending(path: name)
         if let problem = SiteShotCrop.cut(taken, to: part, of: window.frame.size, into: cut) {
-            s.note("\(shot.id): no cut picture, \(problem)")
+            s.note("\(id): no cut picture, \(problem)")
         }
     }
 
@@ -661,7 +665,7 @@ extension SiteShotsScenario {
 
     // MARK: - Merge
 
-    /// Review of health-endpoint with its note cleared, and Merge into main… with Squash and Delete workspace ticked.
+    /// Review of health-endpoint, and Merge into main… with Squash and Delete workspace ticked.
     static func openMerge(_ site: Site, s: ScenarioContext) async throws {
         let window = site.window
         try await s.step("Choose View › Review", within: .seconds(30)) {
@@ -676,7 +680,6 @@ extension SiteShotsScenario {
             try s.check(merge.isEnabled, "Merge into main… enabled", got: "disabled")
         }
         try await dismissLanguageServers(in: window, s: s)
-        try await clearNotes(site, s: s)
         try await s.step("Click Merge into main…") {
             try s.user.press(try s.ui.button("Merge into main…", in: window))
         } expect: {
@@ -704,39 +707,22 @@ extension SiteShotsScenario {
     private static func closeCommit(_ site: Site, s: ScenarioContext) async throws {
         let review = try s.found(s.app.store.reviews?.store(for: site.project), "the review")
         guard review.shownCommit != nil else { return }
+        let close = {
+            try s.found(
+                s.ui.views(in: site.window).first {
+                    $0.accessibilityLabel() == "Close commit" && UIProbe.isOnScreen($0)
+                },
+                "the × of the commit chip"
+            )
+        }
+        try await s.step("Look at the commit chip") {
+        } expect: {
+            _ = try close()
+        }
         try await s.step("Press × on the commit chip") {
-            let close = s.ui.views(in: site.window).first {
-                $0.accessibilityLabel() == "Close commit" && UIProbe.isOnScreen($0)
-            }
-            try s.user.press(try s.found(close, "the × of the commit chip"))
+            try s.user.press(try close())
         } expect: {
             try s.check(review.shownCommit == nil, "Review on the copy's changes", got: "a commit")
-        }
-    }
-
-    /// Clears the note of the review's film, as the user does with Clear notes or ⋯ › Clear notes.
-    private static func clearNotes(_ site: Site, s: ScenarioContext) async throws {
-        let window = site.window
-        let review = try s.found(s.app.store.reviews?.store(for: site.project), "the review")
-        guard !review.notes.isEmpty else { return }
-        if let clear = try? s.ui.button("Clear notes", in: window), UIProbe.isOnScreen(clear) {
-            try await s.step("Click Clear notes") {
-                try s.user.press(clear)
-            } expect: {
-                try s.check(review.notes.isEmpty, "no notes", got: "\(review.notes.count)")
-            }
-            return
-        }
-        try await s.step("Click ⋯ of the notes") {
-            let more = s.ui.views(in: window).first { $0.accessibilityLabel() == "More note actions" }
-            try s.user.press(try s.found(more, "the ⋯ of the notes"))
-        } expect: {
-            _ = try s.ui.menuItem("Clear notes", in: window)
-        }
-        try await s.step("Click Clear notes") {
-            try s.user.press(try s.ui.menuItem("Clear notes", in: window))
-        } expect: {
-            try s.check(review.notes.isEmpty, "no notes", got: "\(review.notes.count)")
         }
     }
 

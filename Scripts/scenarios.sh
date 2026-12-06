@@ -47,6 +47,9 @@ windows_tool=build/scenario-windows
 recording_tool=build/window-recording
 # The app gives up on its own after 120 s; this only catches a launch that hangs.
 time_limit=${SCENARIO_TIME_LIMIT:-180}
+# SCENARIO_LOCALE=<id> runs the app in that locale (-AppleLocale) instead of the Mac's: numbers and dates in the
+# pictures read the same on any Mac.
+locale=${SCENARIO_LOCALE:-}
 
 listing() {
     DRAKKAR_HARNESS=scenario DRAKKAR_SCENARIO=--list "$1"
@@ -442,7 +445,7 @@ for name in "$@"; do
             DRAKKAR_SSH_CONFIG="$ssh_config" \
             GIT_CONFIG_GLOBAL=/dev/null \
             GIT_CONFIG_NOSYSTEM=1 \
-            "$binary") >>"$out/stdout.log" 2>>"$out/stderr.log" &
+            "$binary" ${locale:+-AppleLocale "$locale"}) >>"$out/stdout.log" 2>>"$out/stderr.log" &
         pid=$!
         while kill -0 "$pid" 2>/dev/null; do
             [ "$shots" = 1 ] && take_shots "$out/stderr.log"
