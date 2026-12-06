@@ -148,12 +148,35 @@ struct ExitStripShownTests {
             strip.frame = NSRect(x: 0, y: 0, width: width, height: PaneMetrics.exitStripHeight)
             strip.needsLayout = true
             strip.layoutSubtreeIfNeeded()
-            let buttons = strip.subviews.filter { $0 is ChromeButton }.map(\.frame.minX)
+            // The Cancel of notes waiting in the pane is a button too, hidden while none wait.
+            let buttons = strip.subviews.filter { !$0.isHidden && $0 is ChromeButton }.map(\.frame.minX)
             let quiet = strip.subviews.filter {
                 !$0.isHidden && !($0 is ChromeButton) && ($0 as? TextLabel)?.stringValue != shown.title
             }
             let reach = quiet.map(\.frame.maxX).max() ?? 0
             #expect(reach > 0 && reach <= (buttons.min() ?? 0), "\(kind) at \(width)")
+        }
+    }
+
+    @Test("Review's notes waiting in a reconnecting pane sit at the right with Cancel; the words give way to them")
+    func waitingNotes() throws {
+        let strip = ExitStrip(.linkQuiet)
+        strip.show(.link(.reconnecting, on: "dev-1"))
+        strip.showWaiting("3 notes wait for dev-1")
+        for width in stride(from: CGFloat(960), through: 240, by: -20) {
+            strip.frame = NSRect(x: 0, y: 0, width: width, height: PaneMetrics.exitStripHeight)
+            strip.needsLayout = true
+            strip.layoutSubtreeIfNeeded()
+            let shown = strip.subviews.filter { !$0.isHidden }
+            let cancel = try #require(shown.first { ($0 as? ChromeButton)?.title == "Cancel" }, "Cancel at \(width)")
+            let waiting = try #require(
+                shown.first { ($0 as? TextLabel)?.stringValue == "3 notes wait for dev-1 · " },
+                "the waiting notes at \(width)"
+            )
+            #expect(cancel.frame.maxX <= width && waiting.frame.maxX <= cancel.frame.minX, "at \(width)")
+            if let reach = shown.filter({ $0 !== cancel && $0 !== waiting }).map(\.frame.maxX).max() {
+                #expect(reach <= waiting.frame.minX, "at \(width)")
+            }
         }
     }
 }

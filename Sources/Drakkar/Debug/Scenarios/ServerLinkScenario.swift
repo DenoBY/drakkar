@@ -188,7 +188,7 @@ enum ServerLinkScenario {
     }
 
     /// Clicks Reconnect of the sidebar's banner and waits for the server and the pane without its strip.
-    private static func reconnect(_ server: ScenarioServer, in window: NSWindow, s: ScenarioContext) async throws {
+    static func reconnect(_ server: ScenarioServer, in window: NSWindow, s: ScenarioContext) async throws {
         let store = s.app.store
         try await s.step("Click Reconnect", within: .seconds(60)) {
             try s.user.press(try s.found(reconnectLink(in: window, s: s), "Reconnect in the sidebar"))
@@ -202,7 +202,7 @@ enum ServerLinkScenario {
     }
 
     /// The Reconnect link of the window, shown.
-    private static func reconnectLink(in window: NSWindow, s: ScenarioContext) -> ChromeButton? {
+    static func reconnectLink(in window: NSWindow, s: ScenarioContext) -> ChromeButton? {
         s.ui.views(in: window).compactMap { $0 as? ChromeButton }
             .first { $0.title == "Reconnect" && !$0.isHiddenOrHasHiddenAncestor }
     }
@@ -237,7 +237,7 @@ enum ServerLinkScenario {
     }
 
     /// The pane shown in the window.
-    private static func paneView(in window: NSWindow, s: ScenarioContext) throws -> PaneView {
+    static func paneView(in window: NSWindow, s: ScenarioContext) throws -> PaneView {
         let panes = s.ui.views(in: window).compactMap { $0 as? PaneView }.filter { !$0.isHiddenOrHasHiddenAncestor }
         return try s.found(panes.first, "the pane")
     }
@@ -257,11 +257,11 @@ enum ServerLinkScenario {
     }
 
     /// The texts on screen in the pane of the window, its header and strips.
-    private static func paneTexts(in window: NSWindow, s: ScenarioContext) throws -> [String] {
+    static func paneTexts(in window: NSWindow, s: ScenarioContext) throws -> [String] {
         texts(of: try paneView(in: window, s: s))
     }
 
-    private static func texts(of view: NSView) -> [String] {
+    static func texts(of view: NSView) -> [String] {
         UIProbe.subtree(view).compactMap { $0 as? NSTextField }
             .filter { !$0.isHiddenOrHasHiddenAncestor && !$0.stringValue.isEmpty }.map(\.stringValue)
     }

@@ -4,8 +4,8 @@ import DrakkarServices
 import Foundation
 
 /// Review of a place whose server does not answer: the notes written meanwhile wait on this Mac, kept with what the
-/// window last knew of the server, and Send when … is back queues them for the copy's agent; both go once the
-/// server answers again.
+/// window last knew of the server, and the notes Send gives an agent there wait in its pane; both go once the server
+/// answers again.
 extension ReviewStore {
     /// True while the place Review shows is on a server that does not answer.
     var isPlaceOffline: Bool {
@@ -13,47 +13,83 @@ extension ReviewStore {
         return project.isServerPlace && !project.isPlaceLive
     }
 
-    /// True when the target's notes wait for its server to answer before they go to its agent; notes on a commit
-    /// shown are not queued.
-    package var isTargetQueued: Bool {
-        guard comparison.commit == nil else { return false }
-        return target.map { queuedCopies.contains(Self.key($0)) } ?? false
-    }
-
     /// The notes that wait on this Mac for the server, as the cache of the server keeps them; `nil` when none do.
     package var heldNotes: HeldReviewNotes? {
-        guard let base = heldBase else { return nil }
-        return HeldReviewNotes(base: base, notes: currentNotes(), queued: queuedCopies.sorted())
+        // Notes Send gave wait in the agent's pane even once the server took the others: they are nowhere else.
+        guard heldBase != nil || !waitingNotes.isEmpty else { return nil }
+        return HeldReviewNotes(base: heldBase ?? keptNotes, notes: currentNotes(), waiting: waitingNotes)
     }
 
-    /// Send when … is back: the target's notes go to its agent once its server answers; at once when it does now.
-    package func queueNotes() {
-        guard let target, notesMarkdown != nil else { return }
-        // Notes on a commit live only in this window: they go now or stay.
-        guard isPlaceOffline, comparison.commit == nil else {
-            sendNotes()
-            return
+    /// How many notes Send gave `pane`'s agent wait in it for its server to answer.
+    package func waitingNoteCount(of pane: PaneModel) -> Int {
+        waitingNotes.filter { waits($0, in: pane) }.reduce(0) { $0 + $1.notes.count }
+    }
+
+    /// Cancel of the notes waiting in `pane`: they go back to Review, unsent.
+    package func cancelWaitingNotes(of pane: PaneModel) {
+        let cancelled = waitingNotes.filter { waits($0, in: pane) }
+        guard !cancelled.isEmpty else { return }
+        waitingNotes.removeAll { waits($0, in: pane) }
+        cancelled.forEach(giveBack)
+        notesChanged()
+        heldNotesChanged()
+    }
+
+    /// Send while the place's server does not answer: the window goes to the agent's pane, as Send's does, and the
+    /// notes of `copy` leave Review to wait there for the server, after those sent to it before.
+    func wait(notesOf copy: WorkspaceModel, for agent: PaneModel?) {
+        let notes = notes(of: copy)
+        guard !notes.isEmpty, let project else { return }
+        guard let pane = sendingAgent(agent, of: copy), let tab = project.tab(of: pane) else {
+            return refuseNotRunning(in: copy)
         }
+        project.paneFocused(pane)
+        project.activate(tab)
         holdNotes()
-        queuedCopies.insert(Self.key(target))
+        let key = Self.key(copy)
+        if let index = waitingNotes.firstIndex(where: { $0.copy == key && $0.pane == pane.id }) {
+            waitingNotes[index].notes += notes
+        } else {
+            waitingNotes.append(WaitingReviewNotes(copy: key, pane: pane.id, notes: notes))
+        }
+        notesByCopy[key] = nil
+        notesChanged()
         heldNotesChanged()
     }
 
-    /// Cancel of the waiting notes: they stay on the target, unsent.
-    package func cancelQueuedNotes() {
-        guard let target, queuedCopies.remove(Self.key(target)) != nil else { return }
-        heldNotesChanged()
+    /// True when the notes of `waiting` wait in `pane`: those of a Drakkar before panes held them wait in the
+    /// running agent of their copy.
+    private func waits(_ waiting: WaitingReviewNotes, in pane: PaneModel) -> Bool {
+        if let id = waiting.pane { return id == pane.id }
+        return copy(withKey: waiting.copy).flatMap(runningAgent(of:)) === pane
+    }
+
+    /// The notes of `waiting` back among their copy's in Review, before those written since.
+    private func giveBack(_ waiting: WaitingReviewNotes) {
+        let written = notesByCopy[waiting.copy] ?? []
+        let back = waiting.notes.filter { note in !written.contains { $0.id == note.id } }
+        notesByCopy[waiting.copy] = back + written
+    }
+
+    /// The project's copy whose ``key(_:)`` is `key`, `nil` when it is gone.
+    private func copy(withKey key: String) -> WorkspaceModel? {
+        guard let project else { return nil }
+        return ([project.main] + project.workspaces).first { Self.key($0) == key }
     }
 
     /// Takes what this Mac held for the place from the last run: the notes as they were, what the server had, the
-    /// queue.
+    /// notes waiting for their agents.
     func adoptHeld(_ held: HeldReviewNotes) {
         heldBase = held.base
         keptNotes = held.base
         notesByCopy = held.notes.mapValues(\.notes).filter { !$0.value.isEmpty }
         draftPlaces = held.notes.mapValues { $0.drafts.mapValues(\.place) }.filter { !$0.value.isEmpty }
         draftTexts = held.notes.mapValues { $0.drafts.mapValues(\.text) }.filter { !$0.value.isEmpty }
-        queuedCopies = Set(held.queued)
+        // A Drakkar before kept queued notes among the copy's own: they wait for the copy's agent now.
+        let queued = held.queued.compactMap { key in
+            notesByCopy.removeValue(forKey: key).map { WaitingReviewNotes(copy: key, pane: nil, notes: $0) }
+        }
+        waitingNotes = held.waiting + queued
     }
 
     /// Starts holding the notes on this Mac: from now on a change waits here, from what the server last kept.
@@ -67,7 +103,7 @@ extension ReviewStore {
     }
 
     /// The place's server answers again and its place was read: the notes written meanwhile go to it, then the
-    /// queued ones to their agents.
+    /// waiting ones to their agents.
     func placeAnswers() async {
         await notesReady()
         // Re-check after await: the server may have gone again.
@@ -79,30 +115,55 @@ extension ReviewStore {
             store.keep(copies, project: PathKey.normalized(project.project.root), previous: base)
         }
         heldNotesChanged()
-        for key in queuedCopies.sorted() {
-            // Re-check after await: the server may have gone again, the project closed, the copy gone.
+        for (key, pane) in waitingNotes.map({ ($0.copy, $0.pane) }) {
+            // Re-check after await: the server may have gone again, the project closed.
             guard project.isPlaceLive, !project.isClosed else { return }
-            guard let copy = ([project.main] + project.workspaces).first(where: { Self.key($0) == key }) else {
-                queuedCopies.remove(key)
-                continue
-            }
-            // The agent's pane attaches to its session again as the server answers: text typed before is lost.
-            if let pane = runningAgent(of: copy), pane.serverSession != nil,
-                let terminals = project.services.serverTerminals,
-                await !terminals.waitAttached(pane: pane.id, within: Self.attachLimit)
-            {
-                // Still waiting for the pane: the notes stay queued, Cancel and Send are the user's.
-                Self.log.error("A pane did not attach again in time; queued notes wait")
-                continue
-            }
-            guard project.isPlaceLive, !project.isClosed, queuedCopies.contains(key) else { continue }
-            queuedCopies.remove(key)
-            send(notesOf: copy, activating: false)
+            await deliverWaiting(copy: key, pane: pane)
         }
         heldNotesChanged()
     }
 
-    /// How long queued notes wait for their agent's pane to attach after its server answers: a protection.
+    /// Types the notes waiting for the agent `pane` of the copy `key` into its prompt once its pane attached again;
+    /// they go back to Review when it cannot take them, a notice saying why.
+    private func deliverWaiting(copy key: String, pane id: UUID?) async {
+        func current() -> Int? { waitingNotes.firstIndex { $0.copy == key && $0.pane == id } }
+        guard let index = current() else { return }
+        guard let copy = copy(withKey: key) else {
+            // The copy is gone, its notes with it.
+            waitingNotes.remove(at: index)
+            return
+        }
+        let agent: PaneModel?
+        if let id {
+            agent = runningAgents(of: copy).first { $0.id == id }
+        } else {
+            agent = runningAgent(of: copy)
+        }
+        var attached = true
+        // The agent's pane attaches to its session again as the server answers: text typed before is lost.
+        if let agent, agent.serverSession != nil, let terminals = project?.services.serverTerminals,
+            await !terminals.waitAttached(pane: agent.id, within: Self.attachLimit)
+        {
+            Self.log.error("A pane did not attach again in time; its waiting notes go back to Review")
+            attached = false
+        }
+        // Re-check after await: the server may have gone again, the project closed, Cancel or another Send changed
+        // the notes; while the server is away they wait on.
+        guard let project, project.isPlaceLive, !project.isClosed, let index = current() else { return }
+        let waiting = waitingNotes.remove(at: index)
+        let sent: Bool
+        if let agent, attached, let markdown = ReviewMarkdown.render(waiting.notes) {
+            sent = deliver(markdown, to: copy, agent: agent, activating: false)
+        } else {
+            sent = false
+            if agent == nil { refuseNotRunning(in: copy) } else { refuseNotReady(in: copy) }
+        }
+        guard !sent else { return }
+        giveBack(waiting)
+        notesChanged()
+    }
+
+    /// How long waiting notes wait for their agent's pane to attach after its server answers: a protection.
     static let attachLimit: Duration = .seconds(60)
 
     /// True for the failure of a call to a server that does not answer.

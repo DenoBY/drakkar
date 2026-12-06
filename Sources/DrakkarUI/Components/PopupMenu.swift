@@ -49,6 +49,8 @@ private enum MenuMetrics {
     static let searchFieldRight = Scale.length(38)
     /// Gap between the anchor and the menu.
     static let anchorGap = Scale.length(4)
+    /// Gap between a split button and the menu of its `⌄` above it.
+    static let splitGap = Scale.length(6)
     /// Divider: `height: 1px; margin: 5px 4px`.
     static let dividerInset = Scale.length(4)
     static let dividerMargin = Scale.length(5)
@@ -162,6 +164,8 @@ package struct MenuItem {
     package var makeLeading: (() -> NSView)?
     /// A status dot right after the title, as on a tab.
     package var titleDot: DotStyle?
+    /// A status at the far right, its word, when it says one, before its dot: an agent's in Send to.
+    package var status: (word: String?, dot: DotStyle)?
     /// Small muted text after the title and its dot: `3 panes`, a file's copy.
     package var detail: String?
     /// ``detail`` in mono, as copy names are.
@@ -295,6 +299,8 @@ package final class PopupMenu: Surface, OverlayMenu {
         case belowTrailing
         /// Over the anchor, left edges aligned: for a control at the window's bottom, as in the status bar.
         case aboveLeading
+        /// Over a split button in a footer, right edges aligned: the menu opens from its `⌄`.
+        case aboveTrailing
         /// At a point, such as the mouse for a context menu.
         case at(NSPoint)
     }
@@ -505,6 +511,9 @@ package final class PopupMenu: Surface, OverlayMenu {
         case .aboveLeading:
             let rect = host.convert(anchor ?? .zero, from: nil)
             origin = NSPoint(x: rect.minX, y: rect.minY - MenuMetrics.anchorGap - height)
+        case .aboveTrailing:
+            let rect = host.convert(anchor ?? .zero, from: nil)
+            origin = NSPoint(x: rect.maxX - menuWidth, y: rect.minY - MenuMetrics.splitGap - height)
         case .at(let point):
             origin = host.convert(point, from: nil)
         }
@@ -1019,8 +1028,8 @@ package final class PopupMenu: Surface, OverlayMenu {
 }
 
 extension PopupMenu {
-    /// The width a menu of `items` needs to show each row whole, within `range`: rows with an icon or glyph, a
-    /// title and a note or key, as a branch's menu has.
+    /// The width a menu of `items` needs to show each row whole, within `range`: rows with a tick, an icon or glyph,
+    /// a title, a note or key and a status, as a branch's menu has.
     ///
     /// - Parameters:
     ///   - items: The rows that must fit; headers and dividers fit any width.
@@ -1036,6 +1045,13 @@ extension PopupMenu {
                 width += side + TextLabel(note, style: DesignTokens.Text.monoSmall).fittingWidth
             }
             if item.showsMore { width += MenuMetrics.moreColumn + side }
+            if item.tick != nil { width += MenuMetrics.tickColumn + side }
+            if let status = item.status {
+                width += side + Metrics.dotMedium
+                if let word = status.word {
+                    width += DesignTokens.Space.s6 + TextLabel(word, style: DesignTokens.Text.small).fittingWidth
+                }
+            }
             return width.rounded(.up)
         }
         return min(max(needed.max() ?? range.lowerBound, range.lowerBound), range.upperBound)
@@ -1125,6 +1141,8 @@ final class MenuRowView: Surface {
     private let iconView: NSView?
     private let title: TextLabel
     private let titleDot: StatusDotView?
+    private let statusWord: TextLabel?
+    private let statusDot: StatusDotView?
     private let detail: TextLabel?
     private let note: TextLabel?
     private let tagView: MenuTagView?
@@ -1197,6 +1215,8 @@ final class MenuRowView: Surface {
         }
         titleDot = item.titleDot.map { StatusDotView($0, diameter: Metrics.dotMedium) }
         let quiet = disabled ?? Theme.Color.textMuted
+        statusWord = item.status?.word.map { TextLabel($0, style: DesignTokens.Text.small, color: quiet) }
+        statusDot = item.status.map { StatusDotView($0.dot, diameter: Metrics.dotMedium) }
         detail = item.detail.map {
             TextLabel(
                 $0,
@@ -1231,8 +1251,8 @@ final class MenuRowView: Surface {
         }
         super.init(cornerRadius: DesignTokens.Radius.sm)
         toolTip = item.hint
-        [disclosure, iconView, title, titleDot, detail, note, tagView, more, tick, subtitle].compactMap(\.self)
-            .forEach(addSubview)
+        [disclosure, iconView, title, titleDot, statusWord, statusDot, detail, note, tagView, more, tick, subtitle]
+            .compactMap(\.self).forEach(addSubview)
         background = isLit ? Theme.Color.surfaceSelected : nil
         showsPointingHand = item.isEnabled
         showStar()
@@ -1317,6 +1337,7 @@ final class MenuRowView: Surface {
             place(more, x: right - MenuMetrics.moreColumn, top: top, height: height, width: MenuMetrics.moreColumn)
             right -= MenuMetrics.moreColumn + DesignTokens.Space.s8
         }
+        right = layoutStatus(right: right, top: top, height: height)
         if let note {
             // A long note gives way to a title up to half the row: `Delete  checked out in a wor…`, not `De…`.
             let titleRoom = max(MenuMetrics.titleReserve, min(title.fittingWidth, (right - x) / 2))
@@ -1346,6 +1367,20 @@ final class MenuRowView: Surface {
         }
         if let starTipTag { removeToolTip(starTipTag) }
         starTipTag = starArea.map { addToolTip($0, owner: self, userData: nil) }
+    }
+
+    /// Lays out the status at the far right, its word before its dot.
+    ///
+    /// - Returns: Where the room left of it ends.
+    private func layoutStatus(right: CGFloat, top: CGFloat, height: CGFloat) -> CGFloat {
+        guard let statusDot else { return right }
+        let side = Metrics.dotMedium
+        statusDot.frame = NSRect(x: right - side, y: top + (height - side) / 2, width: side, height: side)
+        let left = right - side - DesignTokens.Space.s6
+        guard let statusWord else { return left - DesignTokens.Space.s2 }
+        let width = statusWord.fittingWidth
+        place(statusWord, x: left - width, top: top, height: height, width: width)
+        return left - width - DesignTokens.Space.s8
     }
 
     /// The title, then its dot and detail right after it; a long title gives way to them.

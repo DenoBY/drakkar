@@ -32,8 +32,9 @@ package final class ProjectStore: Identifiable {
     package internal(set) var shownPlace: ProjectStore?
     /// True while this store of a server's place follows its machine: its host answers and it read the place since.
     @ObservationIgnored var isPlaceLive = false
-    /// Review notes the last run held for this place's server, until its Review takes them.
-    @ObservationIgnored var cachedHeldNotes: HeldReviewNotes?
+    /// Review notes the last run held for this place's server, until its Review takes them; observed, as the panes
+    /// show the notes waiting in them from here until then.
+    package var cachedHeldNotes: HeldReviewNotes?
     /// The sessions of this place on its server as the Sessions list last read them, or as the last run kept them:
     /// what the list shows while the server does not answer; `nil` before either.
     package internal(set) var listedSessions: [SessionSummary]?

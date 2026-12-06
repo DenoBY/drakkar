@@ -1,6 +1,7 @@
 #if DEBUG
 import AppKit
 import DrakkarModel
+import DrakkarServices
 import DrakkarState
 import DrakkarUI
 import Foundation
@@ -9,7 +10,8 @@ import Foundation
 ///
 /// `DRAKKAR_HARNESS=window` with:
 ///
-/// - remote-labels (ring-buffer on dev-1, the branch button on it), remote-reconnecting, remote-offline,
+/// - remote-labels (ring-buffer on dev-1, the branch button on it), remote-reconnecting, remote-notes-waiting (the
+///   same with three Review notes waiting in its pane), remote-offline,
 ///   remote-offline-menu, remote-lost, remote-signin, remote-updating (ring-buffer's link to dev-1), remote-moving
 ///   (fix-reattach on its way, its row);
 /// - remote-move-<check, working, noplace, nospace, many, notpushed, progress, lost, failed, clauderr, done,
@@ -96,7 +98,7 @@ final class RemoteScreensHarness {
         case "remote-offline", "remote-offline-menu", "remote-inbox-offline": dev1.health = .offline(since: "14:20")
         case "remote-signin": dev1.health = .failed(.signInExpired)
         case "remote-updating": dev1.health = .updating
-        case "remote-reconnecting": dev1.health = .connecting
+        case "remote-reconnecting", "remote-notes-waiting": dev1.health = .connecting
         default: break
         }
         var dev3 = MachinesHarnessFixture.dev3
@@ -149,6 +151,7 @@ final class RemoteScreensHarness {
         marks.places[.workspace(ring.path.path)] = "dev-1"
         marks.places[.branch(project.project.root.path)] = "dev-1"
         if let tab = project.tab(for: ring) { project.activate(tab) }
+        holdNotes(for: ring, in: project)
         showLink(of: ring.path.path)
         if state == "remote-moving" { marks.moves[fix.path.path] = MoveMark(target: "dev-1", share: 0.62) }
         if state == "remote-offline-menu" { sidebar?.showMenu(forWorkspace: "ring-buffer") }
@@ -174,7 +177,7 @@ final class RemoteScreensHarness {
     private func showLink(of path: String) {
         let link: PaneLink? =
             switch state {
-            case "remote-reconnecting": .reconnecting
+            case "remote-reconnecting", "remote-notes-waiting": .reconnecting
             case "remote-offline", "remote-offline-menu": .detached(since: "14:20")
             case "remote-lost": .lost(at: "03:12")
             case "remote-signin": .signInExpired
@@ -182,6 +185,20 @@ final class RemoteScreensHarness {
             default: nil
             }
         marks.links["dev-1"] = link
+    }
+
+    /// Three Review notes Send gave ring-buffer's agent while dev-1 reconnects, for remote-notes-waiting.
+    private func holdNotes(for ring: WorkspaceModel, in project: ProjectStore) {
+        guard state == "remote-notes-waiting", let pane = project.tab(for: ring)?.agentPane else { return }
+        let notes = ["uptime() in seconds, say so in the key", "a test for a restart", "keep the old field"].enumerated()
+            .map { index, text in
+                LineNote(
+                    note: ReviewNote(path: "app/health.py", line: 12 + index, code: "", text: text, isOnRemovedLine: false),
+                    onRemovedLine: false
+                )
+            }
+        let waiting = WaitingReviewNotes(copy: PathKey.normalized(ring.path), pane: pane.id, notes: notes)
+        project.cachedHeldNotes = HeldReviewNotes(base: [:], notes: [:], waiting: [waiting])
     }
 
     /// ring-buffer's agent the server did not start, for the remote-startfail states.

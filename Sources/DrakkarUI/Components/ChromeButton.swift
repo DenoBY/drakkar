@@ -15,6 +15,9 @@ private enum ButtonMetrics {
     static let iconButtonIcon: CGFloat = 16
     /// Icons are drawn on a 24-point grid.
     static let iconGrid: CGFloat = 24
+    /// How much of `backdrop` darkens a filled button while ``ChromeButton/isOn``: the ⌄ of a primary split whose
+    /// menu is open (Git board, Review footer: `inset 0 0 0 32px rgba(27,28,29,.18)`).
+    static let filledOnShade = 0.18
 }
 
 /// A button drawn in the Drakkar style.
@@ -128,6 +131,15 @@ package class ChromeButton: NSControl {
     /// The gap between the icon and the title in place of the style's.
     package var iconTitleGap: CGFloat? {
         didSet { contentChanged() }
+    }
+    /// The side where the button meets the other half of a split button, drawn square; `nil` rounds all four corners.
+    package var joinedSide: JoinedSide? {
+        didSet { needsDisplay = true }
+    }
+
+    /// A side of a button that meets another.
+    package enum JoinedSide: Sendable {
+        case leading, trailing
     }
 
     package let style: Style
@@ -285,10 +297,15 @@ package class ChromeButton: NSControl {
     override package func draw(_ dirtyRect: NSRect) {
         let small = style == .tabClose || style == .statusIcon
         let radius = CGFloat(small ? DesignTokens.Radius.xs : DesignTokens.Radius.sm)
-        let shape = NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius)
+        let shape = joinedSide.map { Self.shape(bounds, radius: radius, square: $0) }
+            ?? NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius)
         if let fill = backgroundColor {
             fill.nsColor.setFill()
             shape.fill()
+            if isOn, isEnabled, isFilled {
+                Theme.Color.backdrop.opacity(ButtonMetrics.filledOnShade).nsColor.setFill()
+                shape.fill()
+            }
         }
         if [.secondary, .destructive, .outline].contains(style) {
             let border = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: radius, yRadius: radius)
@@ -297,6 +314,40 @@ package class ChromeButton: NSControl {
             border.stroke()
         }
         drawContent()
+    }
+
+    /// `rect` with rounded corners but on the `square` side.
+    private static func shape(_ rect: NSRect, radius: CGFloat, square: JoinedSide) -> NSBezierPath {
+        let path = NSBezierPath()
+        let left = square == .leading ? 0 : radius
+        let right = square == .trailing ? 0 : radius
+        path.move(to: NSPoint(x: rect.minX + left, y: rect.minY))
+        path.line(to: NSPoint(x: rect.maxX - right, y: rect.minY))
+        path.appendArc(
+            from: NSPoint(x: rect.maxX, y: rect.minY),
+            to: NSPoint(x: rect.maxX, y: rect.minY + right),
+            radius: right
+        )
+        path.line(to: NSPoint(x: rect.maxX, y: rect.maxY - right))
+        path.appendArc(
+            from: NSPoint(x: rect.maxX, y: rect.maxY),
+            to: NSPoint(x: rect.maxX - right, y: rect.maxY),
+            radius: right
+        )
+        path.line(to: NSPoint(x: rect.minX + left, y: rect.maxY))
+        path.appendArc(
+            from: NSPoint(x: rect.minX, y: rect.maxY),
+            to: NSPoint(x: rect.minX, y: rect.maxY - left),
+            radius: left
+        )
+        path.line(to: NSPoint(x: rect.minX, y: rect.minY + left))
+        path.appendArc(
+            from: NSPoint(x: rect.minX, y: rect.minY),
+            to: NSPoint(x: rect.minX + left, y: rect.minY),
+            radius: left
+        )
+        path.close()
+        return path
     }
 
     private var backgroundColor: RGBA? {

@@ -284,9 +284,8 @@ final class ReviewView: FlippedView, DiffViewDelegate {
             isLoading: store.isLoading
         )
         // Notes on a commit go now or stay: they never wait for the server.
-        let server: (offline: String?, queuedOn: String?) =
-            store.shownCommit == nil ? (offline?.name, offline?.name ?? queuedMachine(of: project)) : (nil, nil)
-        footer.show(store: store, target: target, notes: notes, drafts: drafts.count, server: server)
+        let waitsFor = store.shownCommit == nil ? offline?.name : nil
+        footer.show(store: store, target: target, notes: notes, drafts: drafts.count, offline: waitsFor)
         footer.isHidden = !store.showsFooter
         diffView.rollsBackBlocks = store.rollsBackBlocks
         diffView.rollbackRefusal = offline?.refusal ?? store.blockRollbackRefusal
@@ -309,12 +308,6 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         }
         offlineStrip.isHidden = machine == nil
         if changed { needsLayout = true }
-    }
-
-    /// The server the target's queued notes wait for, once it answers again and before they go.
-    private func queuedMachine(of project: ProjectStore) -> String? {
-        guard store.isTargetQueued else { return nil }
-        return actions.machines()?.machine(of: .branch(project.project.root.path))?.name
     }
 
     /// Reconnect of the strip and of Merge's notice.
@@ -899,11 +892,8 @@ final class ReviewView: FlippedView, DiffViewDelegate {
     // MARK: - Actions
 
     private func wireFooter() {
-        footer.send.onPress = { [weak self] in
-            guard let self else { return }
-            if self.offline != nil { self.store.queueNotes() } else { self.store.sendNotes() }
-        }
-        footer.queued.onCancel = { [weak store] in store?.cancelQueuedNotes() }
+        footer.send.main.onPress = { [weak store] in store?.sendNotes() }
+        footer.send.more.onPress = { [weak self] in self?.showSendMenu() }
         offlineStrip.onReconnect = { [weak self] in self?.reconnect() }
         // Merge looks off while the server does not answer; a click says why, once.
         footer.split.main.onPressWhileOff = { [weak self] in
@@ -1031,6 +1021,33 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         menu.show(in: window, anchor: anchor.convert(anchor.bounds, to: nil), placement: .belowLeading)
     }
 
+    /// The running agents of the target above Send's `⌄`, ✓ at the one Send names: a pick sends the notes to it.
+    private func showSendMenu() {
+        guard let window else { return }
+        let chosen = store.targetAgent
+        // A server that does not answer tells no live status: every dot is grey.
+        let answers = offline == nil
+        let items = store.sendAgents.map { agent in
+            let pane = agent.pane
+            var item = MenuItem(agent.label, glyph: pane.kind.mark) { [weak store, weak pane] in
+                guard let pane else { return }
+                store?.sendNotes(to: pane)
+            }
+            item.iconColor = pane.kind.markColor
+            item.tick = pane === chosen
+            let status = pane.displayStatus
+            item.status = answers ? (status.isCalm ? nil : status.wordParts.word, status.dotStyle) : (nil, .quiet)
+            return item
+        }
+        let width = PopupMenu.width(fitting: items, in: ReviewMetrics.sendMenuWidth...ReviewMetrics.sendMenuMaxWidth)
+        let menu = PopupMenu([.header("SEND TO")] + items.map(MenuEntry.item), width: width)
+        let send = footer.send
+        send.more.isOn = true
+        menu.show(in: window, anchor: send.convert(send.bounds, to: nil), placement: .aboveTrailing) { [weak send] in
+            send?.more.isOn = false
+        }
+    }
+
     /// Copy and Clear of the notes, above the ⋯ that stands in for them in a narrow footer.
     private func showNoteMenu() {
         guard let window else { return }
@@ -1042,7 +1059,7 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         let menu = PopupMenu(entries, width: ReviewMetrics.noteMenuWidth)
         let rect = anchor.convert(anchor.bounds, to: nil)
         let height = ReviewMetrics.menuPadding * 2 + Metrics.menuRowHeight * 2
-        let top = NSPoint(x: rect.minX, y: rect.maxY + ReviewMetrics.endMenuGap + height)
+        let top = NSPoint(x: rect.minX, y: rect.maxY + ReviewMetrics.noteMenuGap + height)
         anchor.isOn = true
         menu.show(in: window, anchor: nil, placement: .at(top)) { [weak anchor] in anchor?.isOn = false }
     }
@@ -1433,7 +1450,7 @@ enum ReviewNotesLabel {
 ///
 /// An agent's copy and an external worktree end only with Delete: Merge and Push are for workspaces.
 private final class ReviewFooter: Surface {
-    let send = ChromeButton("", style: .primary)
+    let send = SendNotesButton()
     let copy = ChromeButton("Copy as markdown", style: .secondary)
     let clear = ChromeButton("Clear notes", style: .plain)
     let delete = ChromeButton("Delete workspace…", style: .plain)
@@ -1448,8 +1465,6 @@ private final class ReviewFooter: Surface {
         "Ask \(AgentKind.defaultAgent.mark) \(AgentKind.defaultAgent.name) to resolve",
         style: .primary
     )
-    /// In Send's place while the notes wait for the place's server: `Waiting for dev-1 to send 2 notes · Cancel`.
-    let queued = QueuedNotesView()
     /// Copy and Clear when the footer is too narrow for them.
     let more = ChromeButton(icon: .more, style: .secondary)
     private let notesLabel = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textBody)
@@ -1462,10 +1477,8 @@ private final class ReviewFooter: Surface {
     private let stoppedDot = StatusDotView(.error, diameter: Metrics.dotMedium)
     private enum Kind { case workspace, merged, main, copy, conflict }
     private var kind = Kind.workspace
-    /// Send's whole title; a narrow footer shows `Send` with it in the tooltip.
+    /// Send's whole title: `Send to ✻ claude`, `Send to ✻ claude · tests` among several; a narrow footer shows `Send`.
     private var sendTitle = ""
-    /// The notes wait for the place's server: the waiting line stands where Send does.
-    private var isQueued = false
     private static let shortSend = "Send"
     /// Measures Send's titles without touching the shown button.
     private let sendMeasure = ChromeButton("", style: .primary)
@@ -1493,7 +1506,7 @@ private final class ReviewFooter: Surface {
         more.setAccessibilityLabel("More note actions")
         split.more.toolTip = "Merge or push"
         [
-            notesLabel, send, queued, copy, clear, delete, openTerminal, split, copyMain, more, mergedDot, mergedLabel,
+            notesLabel, send, copy, clear, delete, openTerminal, split, copyMain, more, mergedDot, mergedLabel,
             deleteMerged, stoppedLabel, stoppedDot, resolveMine, askAgent,
         ]
         .forEach(addSubview)
@@ -1504,16 +1517,9 @@ private final class ReviewFooter: Surface {
         fatalError("init(coder:) is not supported")
     }
 
-    /// Shows the footer of `target`; `server` names the place's server while it does not answer, and the one the
-    /// target's queued notes wait for until they go.
-    func show(
-        store: ReviewStore,
-        target: WorkspaceModel,
-        notes: [LineNote],
-        drafts: Int,
-        server: (offline: String?, queuedOn: String?)
-    ) {
-        let (offline, queuedOn) = server
+    /// Shows the footer of `target`; `offline` names the place's server while it does not answer and the notes Send
+    /// gives wait for it.
+    func show(store: ReviewStore, target: WorkspaceModel, notes: [LineNote], drafts: Int, offline: String?) {
         kind = Self.kind(of: target, store: store)
         delete.isHidden = kind != .workspace && kind != .copy
         split.isHidden = kind != .workspace
@@ -1538,16 +1544,10 @@ private final class ReviewFooter: Surface {
         // Your branch has a footer only with notes, so its label never says "No notes yet".
         hasNotes = !notes.isEmpty
         showsNotesLabel = kind != .merged && (kind != .main || hasNotes)
-        let canSend = kind != .merged && hasNotes && store.targetAgent != nil
-        isQueued = canSend && store.isTargetQueued && queuedOn != nil
-        send.isHidden = !canSend || isQueued
-        queued.isHidden = !isQueued
-        if isQueued, let queuedOn { queued.show(notes: notes.count, machine: queuedOn) }
+        let chosen = store.targetAgent
+        send.isHidden = kind == .merged || !hasNotes || chosen == nil
         notesLabel.attributedStringValue = ReviewNotesLabel.text(notes: notes, drafts: drafts)
-        let agent = store.targetAgent?.kind ?? .defaultAgent
-        sendTitle =
-            offline.map { "Send when \($0) is back" }
-            ?? "Send to \(agent.mark) \(agent.name) in \(store.name(of: target))"
+        showSend(agents: store.sendAgents, chosen: chosen, place: store.name(of: target), offline: offline)
         more.toolTip = "\(noteCopy.title), \(clear.title)"
         send.isEnabled = !store.isRunning
         let into = store.mergeTarget(of: target).name
@@ -1595,6 +1595,16 @@ private final class ReviewFooter: Surface {
         stoppedLabel.isHidden = false
     }
 
+    /// Send's title and tooltip: the chosen agent, named among several, and the place; with several, its `⌄`.
+    private func showSend(agents: [SendAgent], chosen: PaneModel?, place: String, offline: String?) {
+        let kind = chosen?.kind ?? .defaultAgent
+        let named = agents.count > 1 ? agents.first { $0.pane === chosen } : nil
+        send.isSplit = agents.count > 1
+        sendTitle = "Send to \(kind.mark) " + (named?.shortLabel ?? kind.name)
+        let waits = offline.map { " · \($0) doesn't answer: they wait in its pane" } ?? ""
+        send.main.toolTip = "Send the notes to \(named?.label ?? kind.name) in \(place)" + waits
+    }
+
     /// The copy button of the notes: Copy as markdown, or Copy notes as markdown on your branch.
     var noteCopy: ChromeButton { kind == .main ? copyMain : copy }
 
@@ -1635,13 +1645,13 @@ private final class ReviewFooter: Surface {
         func layoutNotes() {
             let budget = right - x
             sendMeasure.title = sendTitle
-            let full = sendMeasure.intrinsicContentSize.width
+            let full = send.width(main: sendMeasure.intrinsicContentSize.width)
             sendMeasure.title = Self.shortSend
-            let waiting = queued.fittingWidth
+            let short = send.width(main: sendMeasure.intrinsicContentSize.width)
             let widths = ReviewFooterFit.Widths(
                 label: showsNotesLabel ? notesLabel.fittingWidth : 0,
-                send: isQueued ? waiting : send.isHidden ? nil : full,
-                shortSend: isQueued ? waiting : sendMeasure.intrinsicContentSize.width,
+                send: send.isHidden ? nil : full,
+                shortSend: short,
                 copy: width(of: noteCopy),
                 clear: width(of: clear),
                 more: ReviewMetrics.footerButtonHeight
@@ -1651,13 +1661,8 @@ private final class ReviewFooter: Surface {
             notesLabel.toolTip = (fit.label ?? 0) < widths.label ? notesLabel.stringValue : nil
             left(notesLabel, width: fit.label ?? 0)
             let title = fit.shortSend ? Self.shortSend : sendTitle
-            if send.title != title { send.title = title }
-            send.toolTip = fit.shortSend ? sendTitle : nil
-            left(send, width: fit.shortSend ? widths.shortSend : full)
-            if isQueued {
-                queued.frame = NSRect(x: x, y: 0, width: waiting, height: bounds.height)
-                x += waiting + gap
-            }
+            if send.main.title != title { send.main.title = title }
+            left(send, width: fit.shortSend ? short : full)
             let other = noteCopy === copy ? copyMain : copy
             other.isHidden = true
             noteCopy.isHidden = !hasNotes || fit.folds
@@ -1699,7 +1704,7 @@ private final class ReviewFooter: Surface {
         case .main:
             layoutNotes()
         case .merged:
-            [notesLabel, send, queued, copy, copyMain, clear].forEach { $0.isHidden = true }
+            [notesLabel, send, copy, copyMain, clear].forEach { $0.isHidden = true }
             left(mergedDot, width: Metrics.dotMedium)
             x -= gap - DesignTokens.Space.s6
             trailing(deleteMerged)

@@ -59,10 +59,34 @@ struct MachineCacheStoreTests {
         )
         let copy = "/home/dev/.drakkar/worktrees/sundial/ws-1"
         var place = PlaceSnapshot(root: "/home/dev/projects/sundial", home: "/home/dev", branch: "main")
-        place.heldNotes = HeldReviewNotes(base: [:], notes: [copy: CopyReviewNotes(notes: [note])], queued: [copy])
+        place.heldNotes = HeldReviewNotes(
+            base: [:],
+            notes: [copy: CopyReviewNotes(notes: [note])],
+            waiting: [WaitingReviewNotes(copy: copy, pane: UUID(), notes: [note])]
+        )
         await store.save(MachineCache(places: [place]), for: host)
         let read = try #require(await store.load(host))
         #expect(read.places.first?.heldNotes == place.heldNotes)
+    }
+
+    @Test func aCacheOfTheLayoutBeforeWaitingNotesReadsAndIsWrittenInTheCurrentOne() async throws {
+        let folder = try TempFolder()
+        let host = HostID(rawValue: "6f1c")
+        let file = folder.url.appending(path: "machines/6f1c/cache.json")
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let earlier = #"{"version":5,"places":[{"root":"/srv/sundial","home":"/home/dev","additions":0,"deletions":0,"workspaces":[]}]}"#
+        try Data(earlier.utf8).write(to: file)
+        let store = FileMachineCache(folder: AppSupportFolder(url: folder.url))
+        let read = try #require(await store.load(host))
+        #expect(read.places.first?.root == "/srv/sundial")
+        #expect(read.version == MachineCache.currentVersion)
+    }
+
+    @Test func heldNotesWrittenBeforeNotesWaitedInPanesReadWithTheirQueue() throws {
+        let earlier = #"{"base":{},"notes":{"/srv/ws-1":{"notes":[]}},"queued":["/srv/ws-1"]}"#
+        let held = try JSONDecoder().decode(HeldReviewNotes.self, from: Data(earlier.utf8))
+        #expect(held.queued == ["/srv/ws-1"])
+        #expect(held.waiting.isEmpty)
     }
 
     @Test func theNoticesPlaceTheInboxAndTheAutomationsReadBack() async throws {
@@ -137,7 +161,7 @@ struct MachineCacheStoreTests {
         await store.save(cache, for: host)
         let read = try #require(await store.load(host))
         #expect(read == cache)
-        #expect(read.version == 5)
+        #expect(read.version == MachineCache.currentVersion)
 
         // A cache of another layout reads as nothing and is not written over: it may hold notes for the server.
         let file = folder.url.appending(path: "machines/6f1c/cache.json")
@@ -159,7 +183,7 @@ struct MachineCacheStoreTests {
         let host = HostID(rawValue: "6f1c")
         let file = folder.url.appending(path: "machines/6f1c/cache.json")
         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        let newer = #"{"version":6,"places":{"sundial":{"heldNotes":[]}}}"#
+        let newer = #"{"version":7,"places":{"sundial":{"heldNotes":[]}}}"#
         try Data(newer.utf8).write(to: file)
         let store = FileMachineCache(folder: AppSupportFolder(url: folder.url))
         #expect(await store.load(host) == nil)

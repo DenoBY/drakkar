@@ -37,8 +37,21 @@ extension ProjectStore {
         app?.keepCacheSoon(of: id)
     }
 
+    /// How many Review notes Send gave the agent of `pane` wait in it for the place's server; also those the last
+    /// run left, before Review takes them.
+    package func waitingNoteCount(in pane: PaneModel) -> Int {
+        if let review { return review.waitingNoteCount(of: pane) }
+        let waiting = cachedHeldNotes?.waiting.filter { $0.pane == pane.id } ?? []
+        return waiting.reduce(0) { $0 + $1.notes.count }
+    }
+
+    /// Cancel of the Review notes waiting in `pane`: they go back to Review, unsent.
+    package func cancelWaitingNotes(in pane: PaneModel) {
+        (review ?? app?.reviews?.store(for: self))?.cancelWaitingNotes(of: pane)
+    }
+
     /// The place's server answers again and its place was read: the Review notes held for it go there, and the
-    /// queued ones to their agents, its Review opened for them when the last run held them; the edits of Files
+    /// waiting ones to their agents, its Review opened for them when the last run held them; the edits of Files
     /// that waited are saved.
     func placeAnswers() async {
         if review == nil, cachedHeldNotes != nil { _ = app?.reviews?.store(for: self) }

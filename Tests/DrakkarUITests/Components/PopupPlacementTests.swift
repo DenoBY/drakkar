@@ -67,6 +67,17 @@ struct PopupPlacementTests {
         #expect(frame(menu: menu, rowTop: 60, side: .right).minY == 0)
     }
 
+    @Test("A split button's menu opens 6 above it, its right edge on the button's")
+    func aboveTrailing() throws {
+        let anchor = NSRect(x: 500, y: 40, width: 180, height: 32)
+        let menu = PopupMenu([.item(MenuItem("claude"))], width: 240)
+        menu.show(in: window, anchor: anchor, placement: .aboveTrailing)
+        let frame = try onScreen(menu)
+        let button = window.convertToScreen(anchor)
+        #expect(frame.maxX == button.maxX)
+        #expect(frame.minY == button.maxY + 6)
+    }
+
     // MARK: - How it behaves
 
     /// A menu like the branch menu: a search field, two branch rows whose actions open on the right.

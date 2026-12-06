@@ -253,7 +253,7 @@ final class ProjectRowMenu {
         if let onNewGroup {
             entries.append(.item(MenuItem("New group…", icon: .plus) { onNewGroup(root) }))
         }
-        entries.insert(.header("Move to group"), at: 0)
+        entries.insert(.header("MOVE TO GROUP"), at: 0)
         return PopupMenu(entries, width: WelcomeMetrics.submenuWidth)
     }
 }

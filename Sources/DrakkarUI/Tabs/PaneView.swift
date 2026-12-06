@@ -593,6 +593,11 @@ extension PaneView {
         status.show(DotStyle.error, word: word, color: Theme.Color.statusError)
     }
 
+    /// `3 notes wait for dev-1`, `1 note waits for dev-1`.
+    static func waitingWords(_ count: Int, for machine: String) -> String {
+        (count == 1 ? "1 note waits" : "\(count) notes wait") + " for \(machine)"
+    }
+
     /// When a server restarted, as the Lost strip says it: `03:12` today, `3 Sep 03:12` before.
     static func lostTime(_ date: Date, now: Date = Date(), calendar: Calendar = .current) -> String {
         let formatter = DateFormatter()
@@ -626,6 +631,13 @@ extension PaneView {
         }
         guard let shown, let link, let machine, let strip = linkStrips[shown.strip] else { return }
         strip.show(shown.shown)
+        // Review's notes Send gave the agent while its server does not answer wait here, in the quiet strip.
+        let waiting = shown.strip == .linkQuiet ? project.waitingNoteCount(in: pane) : 0
+        strip.showWaiting(waiting > 0 ? Self.waitingWords(waiting, for: machine.name) : nil)
+        strip.onCancelWaiting = { [weak self] in
+            guard let self else { return }
+            self.project?.cancelWaitingNotes(in: self.pane)
+        }
         // A quiet link's words are the strip's alone: the header keeps the agent's status.
         if let word = shown.headerWord { Self.showLink(word, in: status) }
         strip.onPrimary = { [weak self] in

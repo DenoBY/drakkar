@@ -28,7 +28,6 @@ enum ServerOfflineScenario {
             "Sources/DrakkarServices/Persistence/MachineCacheStore.swift",
             "Sources/DrakkarUI/Machines/OfflineStrip.swift",
             "Sources/DrakkarUI/Machines/MachineBannerView.swift",
-            "Sources/DrakkarUI/Review/QueuedNotesView.swift",
             "Sources/DrakkarUI/Components/SpinnerView.swift",
             "Sources/DrakkarUI/Files/FilesWorkArea.swift",
             "Sources/DrakkarUI/Files/FilesStatusBar.swift",

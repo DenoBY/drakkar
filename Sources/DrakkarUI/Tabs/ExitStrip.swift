@@ -189,6 +189,8 @@ final class ExitStrip: Surface {
 
     var onPrimary: (() -> Void)?
     var onSecondary: (() -> Void)?
+    /// Cancel of the Review notes that wait in the pane.
+    var onCancelWaiting: (() -> Void)?
     private let glyph = TextLabel("", font: Typography.glyph, color: Theme.Color.accent)
     private let dot = StatusDotView(.done, diameter: Metrics.dotLarge)
     private let title = TextLabel("", style: DesignTokens.Text.bodyStrong, color: Theme.Color.textPrimary)
@@ -197,6 +199,9 @@ final class ExitStrip: Surface {
     private let key: KeyHintLine
     private let primary: ChromeButton?
     private let secondary: ChromeButton?
+    /// The Review notes that wait in the pane for its server, at the right: `3 notes wait for dev-1 · `, then Cancel.
+    private let waiting = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textBody)
+    private let cancelWaiting = ChromeButton("Cancel", style: .link)
     /// A quiet strip without a dot starts with its words.
     private var isLeadless = false
 
@@ -209,8 +214,11 @@ final class ExitStrip: Surface {
         dividers = [.top]
         primary?.onPress = { [weak self] in self?.onPrimary?() }
         secondary?.onPress = { [weak self] in self?.onSecondary?() }
-        let parts: [NSView?] = [glyph, dot, title, detail, note, key, secondary, primary]
+        cancelWaiting.textFont = DesignTokens.Text.small.nsFont
+        cancelWaiting.onPress = { [weak self] in self?.onCancelWaiting?() }
+        let parts: [NSView?] = [glyph, dot, title, detail, note, key, secondary, primary, waiting, cancelWaiting]
         parts.compactMap(\.self).forEach(addSubview)
+        showWaiting(nil)
     }
 
     @available(*, unavailable)
@@ -240,11 +248,31 @@ final class ExitStrip: Surface {
         needsLayout = true
     }
 
+    /// Shows `words` of the Review notes that wait in the pane, such as `3 notes wait for dev-1`, with Cancel;
+    /// `nil` for none.
+    func showWaiting(_ words: String?) {
+        waiting.stringValue = words.map { $0 + " · " } ?? ""
+        waiting.isHidden = words == nil
+        cancelWaiting.isHidden = words == nil
+        needsLayout = true
+    }
+
     override func layout() {
         super.layout()
         let height = bounds.height
         let gap = DesignTokens.Space.s10 - PaneMetrics.stripSlack
         var x = DesignTokens.Space.s16
+        var right = bounds.width - DesignTokens.Space.s12
+        // The waiting notes stay as the strip narrows: its sentence goes first, then its title.
+        if !waiting.isHidden {
+            let link = cancelWaiting.intrinsicContentSize
+            right -= link.width
+            cancelWaiting.frame = NSRect(x: right, y: (height - link.height) / 2, width: link.width, height: link.height)
+            let width = waiting.fittingWidth
+            right -= width
+            place(waiting, x: right, height: height, width: width)
+            right -= gap
+        }
         if isLeadless {
         } else if dot.isHidden {
             let width = glyph.fittingWidth
@@ -256,9 +284,9 @@ final class ExitStrip: Surface {
             x += side + DesignTokens.Space.s10
         }
         let titleWidth = title.fittingWidth
+        title.isHidden = !waiting.isHidden && x + titleWidth > right
         place(title, x: x, height: height, width: titleWidth)
         x += titleWidth + gap
-        var right = bounds.width - DesignTokens.Space.s12
         for button in [primary, secondary].compactMap(\.self) {
             let width = button.intrinsicContentSize.width
             let buttonHeight = PaneMetrics.buttonHeight

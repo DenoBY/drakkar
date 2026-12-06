@@ -251,11 +251,8 @@ package final class ReviewCoordinator {
     private func showEndMenu(merge: MenuItem, push: MenuItem, anchor: NSView, window: NSWindow) {
         let entries: [MenuEntry] = [.item(merge), .divider, .item(push)]
         let menu = PopupMenu(entries, width: ReviewMetrics.endMenuWidth)
-        let rect = anchor.convert(anchor.bounds, to: nil)
-        let height = ReviewMetrics.menuPadding * 2 + Metrics.menuRowHeight * 2 + ReviewMetrics.menuDivider
-        let top = NSPoint(x: rect.maxX - ReviewMetrics.endMenuWidth, y: rect.maxY + ReviewMetrics.endMenuGap + height)
         if let split = anchor as? FooterSplitButton { split.more.isOn = true }
-        menu.show(in: window, anchor: nil, placement: .at(top)) {
+        menu.show(in: window, anchor: anchor.convert(anchor.bounds, to: nil), placement: .aboveTrailing) {
             (anchor as? FooterSplitButton)?.more.isOn = false
         }
     }

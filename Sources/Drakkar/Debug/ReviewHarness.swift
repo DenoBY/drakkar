@@ -14,7 +14,8 @@ import Foundation
 /// The project window on a real throwaway repository with workspaces, in the Review mode.
 ///
 /// Run with `DRAKKAR_HARNESS=review`, `DRAKKAR_DEMO_ROOT=<empty folder>` and `DRAKKAR_HARNESS_STATE`:
-/// review, nonotes (fix-reattach without notes), notes, final, main, mainnotes (main with a note and a
+/// review, nonotes (fix-reattach without notes), notes, sendmany (main with a note and a second claude tab, the two
+/// named tests and api-docs, Send's menu of agents open), final, main, mainnotes (main with a note and a
 /// claude tab), mainnoclaude (main with a note, no claude in its tabs), ring, endmenu, merge, mergemany (40 commits,
 /// folded), mergemanyall (the same after Show all), squash,
 /// conflict, delete, rollback (Rollback Changes from the daemon folder of main), rollbackmenu (the menu of
@@ -167,9 +168,18 @@ final class ReviewHarness {
             project.open(workspace)
             await settle(0.4)
         }
+        if state == "sendmany" { addSecondAgent(to: project) }
         await settle()
         injectStatus(project)
         await apply(state, to: project)
+    }
+
+    /// `sendmany`: a second claude tab on your branch, the two named tests and api-docs.
+    private func addSecondAgent(to project: ProjectStore) {
+        guard let first = project.mainTabs.first(where: { $0.agentPane != nil }) else { return }
+        let second = project.newTab(.claude)
+        project.rename(first, to: "tests")
+        project.rename(second, to: "api-docs")
     }
 
     private func workspace(_ name: String, in project: ProjectStore) -> WorkspaceModel? {
@@ -180,7 +190,7 @@ final class ReviewHarness {
         let reviewStore = center.store(for: project)
         let target =
             [
-                "main", "mainnotes", "mainnoclaude", "rollback", "rollbackmenu", "mergeddeleted", "tree", "treekeys",
+                "main", "mainnotes", "mainnoclaude", "sendmany", "rollback", "rollbackmenu", "mergeddeleted", "tree", "treekeys",
                 "treefolder",
                 "statuses", "empty", "hunkhover", "hunkdone", "unversioned", "unversionedmenu", "compare",
             ].contains(state)
@@ -210,6 +220,7 @@ final class ReviewHarness {
         case "gitlog":
             project.isGitLogOpen = true
         default:
+            pressSendMore(state)
             leaveDraft(state, store: reviewStore)
             await showWorkspaceMenu(state, in: project)
             await rewriteNotedLines(state, store: reviewStore)
@@ -620,7 +631,7 @@ final class ReviewHarness {
     /// The notes on fix-reattach, unless the state has none, and a note on main for its states.
     private func addNotes(for state: String, reviewed: String, store reviewStore: ReviewStore) {
         if reviewed == "fix-reattach", state != "nonotes" { addBoardNotes(reviewStore) }
-        if ["mainnotes", "mainnoclaude"].contains(state) { addMainNote(reviewStore) }
+        if ["mainnotes", "mainnoclaude", "sendmany"].contains(state) { addMainNote(reviewStore) }
     }
 
     /// A note on your branch's uncommitted change in daemon/__init__.py.
@@ -639,6 +650,8 @@ final class ReviewHarness {
         for tab in project.tabs {
             guard let pane = tab.agentPane else { continue }
             let name = project.workspace(of: tab).folderName
+            // sendmany's api-docs asks; its tests works on.
+            let asks = state == "sendmany" && tab.customTitle == "api-docs"
             let session = pane.sessionID ?? UUID().uuidString
             let title = name == "fix-reattach" ? "Fix reattach after ssh drop" : nil
             func send(_ event: ClaudeHookEvent.Name, tool: String? = nil) {
@@ -656,6 +669,8 @@ final class ReviewHarness {
             send(.userPromptSubmit)
             switch name {
             // A rebase is refused while the workspace's agent works: its turn has ended for conflicts-rebase.
+            case _ where asks:
+                send(.permissionRequest, tool: "Bash: npm run docs")
             case "fix-reattach" where state != "conflicts-rebase" && state != "stopped-rebase":
                 send(.permissionRequest, tool: "Bash: python3 -m pytest")
             case "fix-reattach", "docs-update": send(.stop)
@@ -742,6 +757,15 @@ final class ReviewHarness {
         }
         let chip = views(of: ReviewTargetChip.self, in: window.contentView).first { !$0.isHiddenOrHasHiddenAncestor }
         chip?.onPress?()
+    }
+
+    /// `sendmany`: opens the menu of Send's `⌄`.
+    private func pressSendMore(_ state: String) {
+        guard state == "sendmany",
+            let window = NSApp.windows.first(where: { $0.windowController is ProjectWindowController })
+        else { return }
+        let send = views(of: SendNotesButton.self, in: window.contentView).first { !$0.isHiddenOrHasHiddenAncestor }
+        send?.more.onPress?()
     }
 
     private func pressSplitMore() {

@@ -9,9 +9,11 @@ import Foundation
 /// exception: they wait here for the server, which takes them when it answers.
 package struct MachineCache: Codable, Sendable, Hashable {
     /// The layout this Drakkar writes.
-    package static let currentVersion = 5
+    package static let currentVersion = 6
+    /// The layouts this Drakkar reads: 5 differs only by the Review notes Send gave agents, which it lacks.
+    package static let readableVersions = 5...currentVersion
 
-    /// The layout the file was written in; a file of another layout is not read.
+    /// The layout the file was written in; a file of a layout outside ``readableVersions`` is not read.
     package var version: Int
     package var places: [PlaceSnapshot]
     /// The place in the machine's journal of notices this Mac read up to; `nil` before it read any.
@@ -139,17 +141,26 @@ package struct HeldReviewNotes: Codable, Sendable, Hashable {
     package var base: [String: CopyReviewNotes]
     /// The notes and drafts now, by the normalized path of their copy.
     package var notes: [String: CopyReviewNotes]
-    /// The copies whose notes go to their agent once the server answers: Send when … is back.
+    /// The copies whose notes, still among ``notes``, go to their agent once the server answers, as Drakkar wrote
+    /// them before the notes Send gave waited in the agent's pane (``waiting``); empty in what this Drakkar writes.
     package var queued: [String]
+    /// The notes Send gave agents of the place while the server did not answer: they go to them once it does.
+    package var waiting: [WaitingReviewNotes]
 
-    package init(base: [String: CopyReviewNotes], notes: [String: CopyReviewNotes], queued: [String] = []) {
+    package init(
+        base: [String: CopyReviewNotes],
+        notes: [String: CopyReviewNotes],
+        queued: [String] = [],
+        waiting: [WaitingReviewNotes] = []
+    ) {
         self.base = base
         self.notes = notes
         self.queued = queued
+        self.waiting = waiting
     }
 
     private enum CodingKeys: String, CodingKey {
-        case base, notes, queued
+        case base, notes, queued, waiting
     }
 
     package init(from decoder: any Decoder) throws {
@@ -157,6 +168,24 @@ package struct HeldReviewNotes: Codable, Sendable, Hashable {
         base = try container.decodeIfPresent([String: CopyReviewNotes].self, forKey: .base) ?? [:]
         notes = try container.decodeIfPresent([String: CopyReviewNotes].self, forKey: .notes) ?? [:]
         queued = try container.decodeIfPresent([String].self, forKey: .queued) ?? []
+        // Notes this Drakkar cannot read cost only their own wait.
+        waiting = try container.decodeEachIfPresent(WaitingReviewNotes.self, forKey: .waiting) ?? []
+    }
+}
+
+/// Review's notes Send gave an agent whose server did not answer: they wait in its pane until the server does.
+package struct WaitingReviewNotes: Codable, Sendable, Hashable {
+    /// The copy the notes were written on, by its normalized path.
+    package var copy: String
+    /// The agent's pane; `nil` for the copy's running agent, as the notes a Drakkar queued before were.
+    package var pane: UUID?
+    /// The notes, in the order they were sent.
+    package var notes: [LineNote]
+
+    package init(copy: String, pane: UUID?, notes: [LineNote]) {
+        self.copy = copy
+        self.pane = pane
+        self.notes = notes
     }
 }
 
@@ -201,14 +230,17 @@ package actor FileMachineCache: MachineCacheStoring {
         guard let url = url(of: host), let data = try? Data(contentsOf: url) else { return nil }
         // The layout first: the rest of a file of another layout may not decode at all.
         if let header = try? JSONDecoder().decode(Header.self, from: data),
-            header.version != MachineCache.currentVersion
+            !MachineCache.readableVersions.contains(header.version)
         {
             Self.log.error("A server's cache is of layout \(header.version); left as it is")
             keptFiles.insert(host)
             return nil
         }
         do {
-            return try JSONDecoder().decode(MachineCache.self, from: data)
+            var cache = try JSONDecoder().decode(MachineCache.self, from: data)
+            // Written back in this layout: an earlier Drakkar must not read it and drop what it does not know.
+            cache.version = MachineCache.currentVersion
+            return cache
         } catch {
             // The server's answer makes a new copy, but the notes it may hold have no other.
             Self.log.error("A server's cache does not read", error: error)

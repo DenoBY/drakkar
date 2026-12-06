@@ -117,8 +117,9 @@ package final class ReviewStore {
     /// What the server of the place last kept while the notes wait on this Mac for it to answer; `nil` while they go
     /// to it as they change.
     @ObservationIgnored var heldBase: [String: CopyReviewNotes]?
-    /// The copies whose notes go to their agent once the place's server answers again, by ``key(_:)``.
-    var queuedCopies: Set<String> = []
+    /// The notes Send gave agents while the place's server did not answer: they wait in the agent's pane and go
+    /// to it once the server answers again.
+    var waitingNotes: [WaitingReviewNotes] = []
     @ObservationIgnored private var diffs: [String: FileDiff] = [:]
     /// Lines of files read for the diff, by path: new files, the selected file and files with notes.
     @ObservationIgnored var fileLines: [String: [String]] = [:]
@@ -313,6 +314,15 @@ package final class ReviewStore {
     /// A workspace's is the agent of its tab; your branch's is the agent of its tabs that had focus last.
     package var targetAgent: PaneModel? {
         target.flatMap(runningAgent(of:))
+    }
+
+    /// The running agents the target's notes can go to, in tab order, named as Send and its menu name them.
+    package var sendAgents: [SendAgent] {
+        guard let target, let project else { return [] }
+        return runningAgents(of: target).enumerated().map { index, pane in
+            let names = [project.tab(of: pane)?.customTitle, pane.sessionTitle].compactMap(\.self)
+            return SendAgent(pane: pane, name: names.first { !$0.isEmpty }, number: index + 1)
+        }
     }
 
     static func key(_ workspace: WorkspaceModel) -> String {
@@ -903,53 +913,85 @@ package final class ReviewStore {
         notesChanged()
     }
 
-    /// Types all notes shown as one message into the prompt of ``targetAgent`` and switches to its pane.
+    /// Types all notes shown as one message into the prompt of `agent`, or of ``targetAgent`` for `nil`, and
+    /// switches to its pane, which so becomes the agent Send picks next.
     ///
-    /// The notes are cleared once sent; without a running agent a notice says why nothing was sent.
-    package func sendNotes() {
+    /// The notes are cleared once sent; while the place's server does not answer they wait in the agent's pane for
+    /// it. Without a running agent a notice says why nothing was sent.
+    package func sendNotes(to agent: PaneModel? = nil) {
         guard let target else { return }
-        guard comparison.commit != nil else { return send(notesOf: target, activating: true) }
-        guard let markdown = notesMarkdown, deliver(markdown, to: target, activating: true) else { return }
-        clearNotes()
+        // Notes on a commit live only in this window: they go now or stay.
+        if comparison.commit != nil {
+            guard let markdown = notesMarkdown, deliver(markdown, to: target, agent: agent, activating: true) else {
+                return
+            }
+            clearNotes()
+        } else if isPlaceOffline {
+            wait(notesOf: target, for: agent)
+        } else {
+            send(notesOf: target, activating: true, agent: agent)
+        }
     }
 
     /// Types the notes of `copy` as one message into the prompt of its running agent and clears them.
     ///
     /// - Parameters:
     ///   - copy: The copy whose notes go.
-    ///   - activating: Switches to the agent's pane, as Send does; notes queued while the server was away go
-    ///     without taking the window.
-    func send(notesOf copy: WorkspaceModel, activating: Bool) {
+    ///   - activating: Switches to the agent's pane, as Send does.
+    ///   - agent: The agent they go to; `nil` for the copy's ``runningAgent(of:)``.
+    func send(notesOf copy: WorkspaceModel, activating: Bool, agent: PaneModel? = nil) {
         guard let markdown = ReviewMarkdown.render(notes(of: copy)),
-            deliver(markdown, to: copy, activating: activating)
+            deliver(markdown, to: copy, agent: agent, activating: activating)
         else { return }
         notesByCopy[Self.key(copy)] = nil
         notesChanged()
     }
 
-    /// Types `markdown` into the prompt of the running agent of `copy`; a notice says why when it cannot.
+    /// Types `markdown` into the prompt of a running agent of `copy`; a notice says why when it cannot.
     ///
+    /// - Parameters:
+    ///   - markdown: The message.
+    ///   - copy: The copy the notes were written on.
+    ///   - agent: The agent it goes to; `nil` for the copy's ``runningAgent(of:)``.
+    ///   - activating: Switches to the agent's pane, as Send does.
     /// - Returns: True when the text went to the agent.
-    private func deliver(_ markdown: String, to copy: WorkspaceModel, activating: Bool) -> Bool {
+    func deliver(_ markdown: String, to copy: WorkspaceModel, agent: PaneModel?, activating: Bool) -> Bool {
         guard let project else { return false }
-        let name = name(of: copy)
-        guard let pane = runningAgent(of: copy), let tab = project.tab(of: pane) else {
-            let agent = AgentKind.defaultAgent.name
-            notice = .failure(
-                title: "\(agent) is not running",
-                detail: "Nothing was sent; the notes stay. Start \(agent) in \(name), then send again."
-            )
+        guard let pane = sendingAgent(agent, of: copy), let tab = project.tab(of: pane) else {
+            refuseNotRunning(in: copy)
             return false
         }
         if activating {
-            tab.focusedPaneID = pane.id
+            // Focus makes it the agent Send picks next.
+            project.paneFocused(pane)
             project.activate(tab)
         }
         guard center?.sendToAgent?(project, pane, markdown) == true else {
-            notice = .failure(title: "Notes not sent", detail: "The terminal of \(name) is not ready yet.")
+            refuseNotReady(in: copy)
             return false
         }
         return true
+    }
+
+    /// Says the notes were not sent to `copy`, as its agent's terminal cannot take them yet.
+    func refuseNotReady(in copy: WorkspaceModel) {
+        notice = .failure(title: "Notes not sent", detail: "The terminal of \(name(of: copy)) is not ready yet.")
+    }
+
+    /// The agent the notes of `copy` go to: `agent` while it runs there, or the copy's ``runningAgent(of:)`` for
+    /// `nil`; `nil` when that one does not run.
+    func sendingAgent(_ agent: PaneModel?, of copy: WorkspaceModel) -> PaneModel? {
+        guard let agent else { return runningAgent(of: copy) }
+        return runningAgents(of: copy).first { $0 === agent }
+    }
+
+    /// Says nothing was sent to `copy`, as no agent runs there to take the notes.
+    func refuseNotRunning(in copy: WorkspaceModel) {
+        let agent = AgentKind.defaultAgent.name
+        notice = .failure(
+            title: "\(agent) is not running",
+            detail: "Nothing was sent; the notes stay. Start \(agent) in \(name(of: copy)), then send again."
+        )
     }
 
     // MARK: - Notices and dialogs
@@ -960,14 +1002,18 @@ package final class ReviewStore {
     /// running one that had focus last. Return typed into an exited pane restarts the agent,
     /// so text is only sent to a running one.
     func runningAgent(of workspace: WorkspaceModel) -> PaneModel? {
-        guard let project else { return nil }
+        // `max` keeps the first of equals: before any focus, the first agent in tab order.
+        runningAgents(of: workspace).max { $0.focusOrder < $1.focusOrder }
+    }
+
+    /// The running agents of a copy in tab order: a workspace's of its tabs, your branch's of all its panes.
+    func runningAgents(of workspace: WorkspaceModel) -> [PaneModel] {
+        guard let project else { return [] }
         let agents =
             workspace.isMain
             ? project.mainTabs.flatMap(\.orderedPanes).filter { $0.kind.isAgent }
             : project.tabs(for: workspace).compactMap(\.agentPane)
-        // `max` keeps the first of equals: before any focus, the first agent in tab order.
         return agents.filter { $0.command != nil && $0.exit == nil && $0.agentMissing == nil }
-            .max { $0.focusOrder < $1.focusOrder }
     }
 
     /// Closes the dialog shown as `generation`; a dialog opened since stays.

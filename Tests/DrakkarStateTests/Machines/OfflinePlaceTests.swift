@@ -4,6 +4,7 @@ import DrakkarProtocol
 import DrakkarServices
 import DrakkarTestSupport
 import Foundation
+import Observation
 import Synchronization
 import Testing
 
@@ -67,6 +68,10 @@ struct OfflinePlaceTests {
     }
 
     private static func review(of place: ProjectStore, typed: Typed? = nil) -> ReviewStore {
+        center(typed: typed).store(for: place)
+    }
+
+    private static func center(typed: Typed? = nil) -> ReviewCenter {
         let center = ReviewCenter(
             services: ReviewServices(
                 trash: { _ in },
@@ -81,74 +86,159 @@ struct OfflinePlaceTests {
         }
         // The center lives with the review in these tests: the window keeps it in the app.
         held.append(center)
-        return center.store(for: place)
+        return center
     }
 
     private static var held: [ReviewCenter] = []
 
-    @Test func notesWrittenOfflineWaitHereAndGoWithTheQueuedSendOnceTheServerAnswers() async throws {
-        let opened = try await opened()
+    /// The place's workspace with an agent whose pane takes what Send types, reviewed by `typed`'s review.
+    private struct Agent {
+        let workspace: WorkspaceModel
+        let key: String
+        let pane: PaneModel
+        let review: ReviewStore
+    }
+
+    private func agent(in opened: Opened, typed: Typed?) async throws -> Agent {
         let place = opened.place
         let workspace = place.workspaces[0]
-        let key = PathKey.normalized(workspace.path)
-        // An agent runs in the workspace: its pane takes what Send types.
-        let agent = try #require(
+        let pane = try #require(
             place.addTab(in: workspace.path, kind: .defaultAgent, start: .new(sessionID: UUID())).orderedPanes.first
         )
-        #expect(await eventually { agent.status == .error })
-        agent.command = PaneCommand(command: "attach s-9", directory: URL(filePath: "/"))
-        let typed = Typed()
+        #expect(await eventually { pane.status == .error })
+        pane.command = PaneCommand(command: "attach s-9", directory: URL(filePath: "/"))
         let review = Self.review(of: place, typed: typed)
         await review.notesReady()
         review.review(workspace)
+        return Agent(workspace: workspace, key: PathKey.normalized(workspace.path), pane: pane, review: review)
+    }
+
+    @Test func sendWhileTheServerIsAwayLeavesReviewAndWaitsInTheAgentsPaneUntilItAnswers() async throws {
+        let opened = try await opened()
+        let typed = Typed()
+        let agent = try await agent(in: opened, typed: typed)
+        let review = agent.review
+        let key = agent.key
         review.addNote(path: "a.py", line: 1, onRemovedLine: false, code: "one", text: "Seen online")
         #expect(opened.server.notes.texts(of: key) == ["Seen online"])
 
         opened.harness.store.machines.noteUnreached(opened.server.name)
-        #expect(!place.isPlaceLive)
+        #expect(!opened.place.isPlaceLive)
         review.addNote(path: "a.py", line: 1, onRemovedLine: false, code: "one", text: "Written offline")
         // Nothing reaches the server: the note waits here, over what the server last kept.
         #expect(opened.server.notes.texts(of: key) == ["Seen online"])
         let held = try #require(review.heldNotes)
         #expect(held.base[key]?.notes.map(\.note.text) == ["Seen online"])
         #expect(held.notes[key]?.notes.map(\.note.text) == ["Seen online", "Written offline"])
-        review.queueNotes()
-        #expect(review.isTargetQueued)
+        review.sendNotes()
         #expect(typed.texts.isEmpty)
+        #expect(review.notes(of: agent.workspace).isEmpty)
+        #expect(review.waitingNoteCount(of: agent.pane) == 2)
+        #expect(opened.place.activeTab === opened.place.tab(of: agent.pane))
+        // A second Send adds to them.
+        review.addNote(path: "a.py", line: 2, onRemovedLine: false, code: "two", text: "One more")
+        review.sendNotes()
+        #expect(review.waitingNoteCount(of: agent.pane) == 3)
+        #expect(opened.place.waitingNoteCount(in: agent.pane) == 3)
         // The cache of the server holds them for a relaunch.
         let cached = await eventually {
-            await opened.server.cache.saved[opened.result.hostId]?.places.first?.heldNotes?.queued == [key]
+            let held = await opened.server.cache.saved[opened.result.hostId]?.places.first?.heldNotes
+            return held?.waiting.map(\.pane) == [agent.pane.id] && held?.waiting.first?.notes.count == 3
         }
         #expect(cached)
 
         let changesBefore = opened.server.notes.changes.withLock { $0 }
         opened.server.answers(opened.harness, opened.result)
-        // The note goes to the server first, then the queued notes to the agent, both of them, leaving the copy as
-        // Send does: two changes there.
+        // The notes the server kept leave it, as after Send, and the waiting ones go to the agent in one message.
         #expect(await eventually { typed.texts.count == 1 })
         #expect(typed.texts.first?.contains("Seen online") == true)
         #expect(typed.texts.first?.contains("Written offline") == true)
-        #expect(await eventually { opened.server.notes.changes.withLock { $0 } == changesBefore + 2 })
-        #expect(await eventually { review.notes(of: workspace).isEmpty && !review.isTargetQueued })
-        #expect(await eventually { opened.server.notes.texts(of: key).isEmpty })
+        #expect(typed.texts.first?.contains("One more") == true)
+        #expect(await eventually { opened.server.notes.changes.withLock { $0 } == changesBefore + 1 })
+        #expect(await eventually { review.waitingNoteCount(of: agent.pane) == 0 })
+        #expect(opened.server.notes.texts(of: key).isEmpty)
+        #expect(review.notes(of: agent.workspace).isEmpty)
         #expect(review.heldNotes == nil)
         await opened.server.client.disconnect()
     }
 
-    @Test func cancelLeavesTheNotesUnsentAndSendGoesAtOnceWhileTheServerAnswers() async throws {
+    @Test func cancelReturnsTheWaitingNotesToReviewUnsent() async throws {
+        let opened = try await opened()
+        let agent = try await agent(in: opened, typed: nil)
+        let review = agent.review
+        opened.harness.store.machines.noteUnreached(opened.server.name)
+        review.addNote(path: "a.py", line: 2, onRemovedLine: false, code: "two", text: "Later")
+        review.sendNotes()
+        review.addNote(path: "a.py", line: 3, onRemovedLine: false, code: "three", text: "Written after")
+        #expect(review.waitingNoteCount(of: agent.pane) == 1)
+        opened.place.cancelWaitingNotes(in: agent.pane)
+        #expect(review.waitingNoteCount(of: agent.pane) == 0)
+        #expect(review.notes(of: agent.workspace).map(\.note.text) == ["Later", "Written after"])
+        #expect(review.heldNotes?.waiting == [])
+        #expect(review.notice == nil)
+        await opened.server.client.disconnect()
+    }
+
+    @Test func cancelInAPaneBeforeReviewOpenedTakesTheNotesTheLastRunLeftAndTellsThePane() async throws {
         let opened = try await opened()
         let place = opened.place
         let workspace = place.workspaces[0]
+        let key = PathKey.normalized(workspace.path)
+        let pane = try #require(
+            place.addTab(in: workspace.path, kind: .defaultAgent, start: .new(sessionID: UUID())).orderedPanes.first
+        )
+        let note = LineNote(
+            note: ReviewNote(path: "a.py", line: 1, code: "one", text: "Sent last run", isOnRemovedLine: false),
+            onRemovedLine: false
+        )
+        opened.harness.store.machines.noteUnreached(opened.server.name)
+        opened.harness.store.reviews = Self.center()
+        place.cachedHeldNotes = HeldReviewNotes(
+            base: [:],
+            notes: [:],
+            waiting: [WaitingReviewNotes(copy: key, pane: pane.id, notes: [note])]
+        )
+        #expect(place.waitingNoteCount(in: pane) == 1)
+        let changed = Mutex(false)
+        withObservationTracking {
+            _ = place.waitingNoteCount(in: pane)
+        } onChange: {
+            changed.withLock { $0 = true }
+        }
+        place.cancelWaitingNotes(in: pane)
+        #expect(changed.withLock { $0 })
+        #expect(place.waitingNoteCount(in: pane) == 0)
+        let review = try #require(place.review)
+        #expect(review.notes(of: workspace).map(\.note.text) == ["Sent last run"])
+        await opened.server.client.disconnect()
+    }
+
+    @Test func notesQueuedByAnEarlierDrakkarWaitForTheCopysAgent() async throws {
+        let opened = try await opened()
+        let place = opened.place
+        let workspace = place.workspaces[0]
+        let key = PathKey.normalized(workspace.path)
+        let pane = try #require(
+            place.addTab(in: workspace.path, kind: .defaultAgent, start: .new(sessionID: UUID())).orderedPanes.first
+        )
+        #expect(await eventually { pane.status == .error })
+        pane.command = PaneCommand(command: "attach s-9", directory: URL(filePath: "/"))
+        let note = LineNote(
+            note: ReviewNote(path: "a.py", line: 1, code: "one", text: "Queued before", isOnRemovedLine: false),
+            onRemovedLine: false
+        )
+        opened.harness.store.machines.noteUnreached(opened.server.name)
+        place.cachedHeldNotes = HeldReviewNotes(
+            base: [:],
+            notes: [key: CopyReviewNotes(notes: [note])],
+            queued: [key]
+        )
+        #expect(place.waitingNoteCount(in: pane) == 0)
         let review = Self.review(of: place)
         await review.notesReady()
-        review.review(workspace)
-        opened.harness.store.machines.noteUnreached(opened.server.name)
-        review.addNote(path: "a.py", line: 2, onRemovedLine: false, code: "two", text: "Later")
-        review.queueNotes()
-        #expect(review.isTargetQueued)
-        review.cancelQueuedNotes()
-        #expect(!review.isTargetQueued)
-        #expect(review.heldNotes?.queued == [])
+        #expect(review.notesByCopy[key] == nil)
+        #expect(review.waitingNoteCount(of: pane) == 1)
+        #expect(review.heldNotes?.waiting.first?.pane == nil)
         await opened.server.client.disconnect()
     }
 
