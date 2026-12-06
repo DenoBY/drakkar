@@ -284,6 +284,14 @@ package final class ConnectionsStore {
         snapshot.missingConnection(ofTools: automation.tools)
     }
 
+    /// The connections of the automation's tools and secrets that Connections lacks.
+    ///
+    /// Such a connection was deleted, or renamed outside Drakkar. Empty until the list is read.
+    package func missingConnections(of automation: Automation) -> [String] {
+        guard isRead else { return [] }
+        return snapshot.missingConnections(ofTools: automation.tools)
+    }
+
     /// True when a value of `secret` is in Keychain.
     ///
     /// - Throws: `AutomationActionError.refused`, with why Keychain can't tell.

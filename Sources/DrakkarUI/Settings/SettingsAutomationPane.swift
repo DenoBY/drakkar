@@ -229,6 +229,7 @@ private struct AutomationEntryPane: View {
     private var automations: AutomationsStore { model.app.automations }
     private var id: UUID? { entry.automation?.id }
     private var run: AutomationRun? { id.flatMap { automations.runningRuns(of: $0).first } }
+    private var missing: [String] { automations.missingConnections(of: entry) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -266,7 +267,8 @@ private struct AutomationEntryPane: View {
             mode: automations.mode,
             running: run,
             lastRun: id.flatMap { state.runs[$0]?.first },
-            stopReason: automations.stopReason(of: entry)
+            stopReason: automations.stopReason(of: entry),
+            missingConnections: missing
         )
     }
 
@@ -289,9 +291,11 @@ private struct AutomationEntryPane: View {
         }
     }
 
-    /// The next run beside the status: none without a tick, while it waits, or with `Off`.
+    /// The next run beside the status, when ``AutomationsPage/showsNext(of:mode:missingConnections:)``.
     private func nextWords(_ shown: AutomationRowState) -> String? {
-        guard entry.isEnabled, entry.isRunnable, automations.mode != .off, let automation = entry.automation else {
+        guard AutomationsPage.showsNext(of: entry, mode: automations.mode, missingConnections: missing),
+            let automation = entry.automation
+        else {
             return nil
         }
         let now = Date()
@@ -306,12 +310,16 @@ private struct AutomationEntryPane: View {
 
     private var sections: some View {
         let tools = entry.automation?.tools ?? []
+        let missingWords = AutomationsPage.missingWords(missing)
         return SettingsSegmented(
             options: AutomationSection.allCases.map { section in
-                SettingsSegment(
+                let isTools = section == .tools
+                return SettingsSegment(
                     id: section.rawValue,
                     label: section.title,
-                    count: section == .tools ? "\(AutomationsPage.toolRowsOn(in: tools))" : nil
+                    hint: isTools ? missingWords : nil,
+                    count: isTools ? "\(AutomationsPage.toolRowsOn(in: tools))" : nil,
+                    dot: isTools && missingWords != nil ? Theme.Color.statusError : nil
                 )
             },
             selected: state.section.rawValue,

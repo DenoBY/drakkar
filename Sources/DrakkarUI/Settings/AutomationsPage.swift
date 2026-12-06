@@ -52,10 +52,14 @@ struct AutomationToolGroup: Equatable {
     /// Who the connection is bound to when the automation's project is not among them, empty for no one: only its
     /// tools still on show, to be turned off.
     var onlyFor: String?
+    /// True for a connection not in Connections, deleted or renamed outside Drakkar: only its tools still on show.
+    var isMissing = false
 
-    /// What its row says when the automation can't take it: `Shop only`, or `not bound` for one bound to no one.
+    /// What its row says when the automation can't take it: `missing`, `Shop only`, or `not bound` for one bound to
+    /// no one.
     var blockedWords: String? {
-        onlyFor.map { $0.isEmpty ? "not bound" : "\($0) only" }
+        if isMissing { return "missing" }
+        return onlyFor.map { $0.isEmpty ? "not bound" : "\($0) only" }
     }
     /// The variable of a plain secret, which is one switch: `env` on its row and no tools under it; `nil` for a server.
     var variable: String?
@@ -269,7 +273,8 @@ package enum AutomationsPage {
         mode: AutomationRunMode,
         running: AutomationRun?,
         lastRun: AutomationRun?,
-        stopReason: String? = nil
+        stopReason: String? = nil,
+        missingConnections: [String] = []
     ) -> AutomationRowState {
         if let reason = entry.brokenReason {
             return AutomationRowState(dot: .error, line: "failed: \(reason)", word: "failed: \(reason)", tone: .error)
@@ -285,6 +290,10 @@ package enum AutomationsPage {
                 tone: .working,
                 runningSince: running.startedAt
             )
+        }
+        // Without the cause: the dot on Tools and the connection's group there name it.
+        if !missingConnections.isEmpty {
+            return AutomationRowState(dot: .error, line: "failed", word: "failed", tone: .error)
         }
         if let stopReason {
             return AutomationRowState(
@@ -303,6 +312,18 @@ package enum AutomationsPage {
         return entry.isEnabled
             ? AutomationRowState(dot: .done, line: schedule, word: "scheduled")
             : AutomationRowState(dot: .idle, line: schedule, word: "not scheduled")
+    }
+
+    /// Whether the status names the next run: not without a tick, while it waits, with `Off`, or while a connection it
+    /// uses is missing, as that run would not go.
+    static func showsNext(of entry: AutomationEntry, mode: AutomationRunMode, missingConnections: [String]) -> Bool {
+        entry.isEnabled && entry.isRunnable && mode != .off && missingConnections.isEmpty
+    }
+
+    /// The tooltip of Tools while the automation uses connections not in Connections: `TOKEN is missing`.
+    static func missingWords(_ names: [String]) -> String? {
+        guard !names.isEmpty else { return nil }
+        return "\(ConnectionsStore.sentence(names)) \(names.count == 1 ? "is" : "are") missing"
     }
 
     /// The schedule in words, as a row shows it.
@@ -563,13 +584,15 @@ package enum AutomationsPage {
     ///   - folders: The folders of the connections, which the name of a tool turned on may start with.
     ///   - boundElsewhere: Who the connections not bound to the automation's project are bound to, by connection, as
     ///     `Shop` or `Shop, Primrose`, empty for no one.
+    ///   - missing: The connections the automation uses that are not in Connections; their groups come first.
     /// - Returns: The groups, those with no tools left out.
     static func toolGroups(
         connections: [Connection],
         statuses: [String: MCPServerStatus],
         turnedOn: [String],
         folders: Set<String> = [],
-        boundElsewhere: [String: String] = [:]
+        boundElsewhere: [String: String] = [:],
+        missing: [String] = []
     ) -> [AutomationToolGroup] {
         var left = turnedOn.filter { !isBuiltIn($0) }
         var groups: [AutomationToolGroup] = []
@@ -615,6 +638,7 @@ package enum AutomationsPage {
             if case .failed = statuses[connection.name] { isFailed = true }
             groups.append(AutomationToolGroup(name: connection.name, tools: tools, failed: isFailed))
         }
+        groups.insert(contentsOf: missingGroups(missing, left: &left), at: 0)
         let others = Dictionary(grouping: left) { name in
             guard case .server(let server, _)? = AutomationToolName(name, folders: folders) else { return name }
             return server
@@ -624,6 +648,49 @@ package enum AutomationsPage {
             groups.append(AutomationToolGroup(name: name, tools: tools))
         }
         return groups
+    }
+
+    /// The groups of `missing`, each by the connection's name with its tools in `left`, which loses them.
+    private static func missingGroups(_ missing: [String], left: inout [String]) -> [AutomationToolGroup] {
+        var groups: [AutomationToolGroup] = []
+        for name in missing {
+            let secret = AutomationToolName.secret(name).name
+            let tools = left.filter { $0 == secret || $0.hasPrefix("\(name).") }
+            guard !tools.isEmpty else { continue }
+            left.removeAll(where: tools.contains)
+            groups.append(
+                AutomationToolGroup(
+                    name: name,
+                    tools: tools.map { AutomationToolGroup.Tool(name: $0, about: "") },
+                    isMissing: true,
+                    variable: tools == [secret] ? ConnectionEnv.variable(of: name) : nil
+                )
+            )
+        }
+        return groups
+    }
+
+    /// What Add connection opens with for the missing connection of `group`: its name, in its folder while that is
+    /// there, and its kind as far as its tools tell.
+    ///
+    /// - Parameters:
+    ///   - group: The group of a connection not in Connections.
+    ///   - folders: The folders of the connections.
+    /// - Returns: The form's first values.
+    static func addDraft(forMissing group: AutomationToolGroup, folders: Set<String>) -> ConnectionAddDraft {
+        var draft = ConnectionAddDraft(name: group.name)
+        if let folder = ConnectionName.folder(of: group.name), folders.contains(folder) {
+            draft.folder = folder
+            draft.name = ConnectionName.short(of: group.name)
+        }
+        let sshTools = ["exec", SSHFileTool.downloadName, SSHFileTool.uploadName].map { "\(group.name).\($0)" }
+        if group.variable != nil {
+            draft.mode = .secret
+        } else if group.tools.allSatisfy({ sshTools.contains($0.name) }) {
+            // An MCP server's name comes from the JSON pasted in: only SSH has a field for it.
+            draft.mode = .ssh
+        }
+        return draft
     }
 
     private static func offered(by connection: Connection, status: MCPServerStatus?) -> [AutomationToolGroup.Tool] {

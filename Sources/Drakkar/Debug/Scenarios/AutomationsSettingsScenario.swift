@@ -16,7 +16,8 @@ import Foundation
 /// for Allow with its tick inactive, the yellow block in groups Added, Removed and Changed; the prompt in
 /// Split, Preview and Editor; a long prompt of wrapped lines keeps still as it scrolls; the mode; the servers asked
 /// only on entering Tools; a tool of a folder bound to another project, marked, with the automation standing until it
-/// is off; Built-in in Tools: the commands the agent listed, × and the Commands box; Delete and its
+/// is off; a secret not in Connections: failed without the next run, the dot on Tools, its group first, marked
+/// missing, Add connection… filled in with it, unticked to go on; Built-in in Tools: the commands the agent listed, × and the Commands box; Delete and its
 /// Undo; with a project open, a run's report opens in the Inbox or Archive, a
 /// run with none shows its page, and Show output shows the page of any.
 ///
@@ -83,7 +84,7 @@ enum AutomationsSettingsScenario {
             + "group with its filter, the "
             + "file tree, a file changed from outside waits for Allow with the tick inactive, the prompt in Split, "
             + "Preview and Editor, a long wrapped prompt keeps still as it scrolls, the mode, Tools with a tool of a "
-            + "folder bound to another project, Delete and Undo, "
+            + "folder bound to another project, a connection missing from Connections, Delete and Undo, "
             + "a run's report in the Inbox, an earlier failure to Archive quietly after a run that went well, a file "
             + "typed in while another program changes or deletes it: nothing written, the bar of Files over the "
             + "editor, Keep mine and Take the disk version"
@@ -1037,6 +1038,7 @@ enum AutomationsSettingsScenario {
         }
         await s.shot("tools", of: settings)
         try await boundElsewhere(s, settings: settings)
+        try await missingConnection(s, settings: settings)
     }
 
     /// A tool still on of a folder bound to another project than this automation's, which it may not reach: its group

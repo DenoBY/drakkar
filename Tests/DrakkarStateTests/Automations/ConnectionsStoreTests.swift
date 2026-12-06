@@ -100,6 +100,10 @@ struct ConnectionsStoreTests {
         let stopped = try await fixture.connections.delete("tracker")
 
         #expect(Set(stopped) == ["By tool", "By secret"])
+        for id in [used.byTool, used.bySecret, used.other] {
+            let entry = try #require(fixture.automations.entry(id: id))
+            #expect(fixture.automations.missingConnections(of: entry) == (id == used.other ? [] : ["tracker"]))
+        }
         #expect(try stopReason(used.byTool, fixture) == "connection tracker deleted")
         #expect(try stopReason(used.bySecret, fixture) == "connection tracker deleted")
         #expect(try stopReason(used.other, fixture) == nil)
@@ -121,6 +125,8 @@ struct ConnectionsStoreTests {
         #expect(fixture.connections.entry(named: "tracker")?.allowed == Self.tracker)
         #expect(try stopReason(used.byTool, fixture) == nil)
         #expect(try stopReason(used.bySecret, fixture) == nil)
+        let entry = try #require(fixture.automations.entry(id: used.bySecret))
+        #expect(fixture.automations.missingConnections(of: entry).isEmpty)
         fixture.connections.stop()
     }
 

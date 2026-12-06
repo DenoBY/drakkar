@@ -572,6 +572,76 @@ struct AutomationsPageTests {
         #expect(failed.first?.failed == true)
     }
 
+    @Test("A connection not in Connections fails the automation without a cause and hides the next run")
+    func missingConnectionState() {
+        let state = AutomationsPage.rowState(
+            of: entry(),
+            mode: .always,
+            running: nil,
+            lastRun: nil,
+            stopReason: "connection TOKEN deleted",
+            missingConnections: ["TOKEN"]
+        )
+        #expect(state == AutomationRowState(dot: .error, line: "failed", word: "failed", tone: .error))
+        #expect(!AutomationsPage.showsNext(of: entry(), mode: .always, missingConnections: ["TOKEN"]))
+        #expect(AutomationsPage.showsNext(of: entry(), mode: .always, missingConnections: []))
+        #expect(AutomationsPage.missingWords([]) == nil)
+        #expect(AutomationsPage.missingWords(["TOKEN"]) == "TOKEN is missing")
+        #expect(AutomationsPage.missingWords(["TOKEN", "logs"]) == "TOKEN and logs are missing")
+    }
+
+    @Test("A missing connection's group is named by it, first among the connections, marked missing")
+    func toolGroupsMissing() {
+        let chats = Connection(name: "chats", kind: .mcpStdio(MCPStdioServer(command: "/bin/sh")))
+        let groups = AutomationsPage.toolGroups(
+            connections: [chats],
+            statuses: [:],
+            turnedOn: ["chats.read", "secret(SELF_ZABBIX_TOKEN)", "prod.exec", "prod.upload"],
+            missing: ["SELF_ZABBIX_TOKEN", "prod"]
+        )
+        #expect(groups.map(\.name) == ["SELF_ZABBIX_TOKEN", "prod", "chats"])
+        #expect(groups.map(\.isMissing) == [true, true, false])
+        #expect(groups[0].blockedWords == "missing")
+        #expect(groups[0].variable == "SELF_ZABBIX_TOKEN")
+        #expect(groups[0].tools.map(\.name) == ["secret(SELF_ZABBIX_TOKEN)"])
+        #expect(groups[1].variable == nil)
+        #expect(groups[1].tools.map(\.name) == ["prod.exec", "prod.upload"])
+
+        let unticked = AutomationsPage.toolGroups(
+            connections: [chats],
+            statuses: [:],
+            turnedOn: ["chats.read"],
+            missing: []
+        )
+        #expect(unticked.map(\.name) == ["chats"])
+    }
+
+    @Test("Add connection for a missing one opens with its name, its folder while there, and its kind")
+    func addDraftForMissing() {
+        func group(_ name: String, _ tools: [String], variable: String? = nil) -> AutomationToolGroup {
+            AutomationToolGroup(
+                name: name,
+                tools: tools.map { AutomationToolGroup.Tool(name: $0, about: "") },
+                isMissing: true,
+                variable: variable
+            )
+        }
+        let secret = AutomationsPage.addDraft(
+            forMissing: group("SELF_ZABBIX_TOKEN", ["secret(SELF_ZABBIX_TOKEN)"], variable: "SELF_ZABBIX_TOKEN"),
+            folders: []
+        )
+        #expect(secret.mode == .secret && secret.name == "SELF_ZABBIX_TOKEN" && secret.folder == nil)
+        let inFolder = AutomationsPage.addDraft(
+            forMissing: group("primrose.DB", ["secret(primrose.DB)"], variable: "DB"),
+            folders: ["primrose"]
+        )
+        #expect(inFolder.folder == "primrose" && inFolder.name == "DB")
+        let server = AutomationsPage.addDraft(forMissing: group("prod", ["prod.exec", "prod.download"]), folders: [])
+        #expect(server.mode == .ssh && server.name == "prod")
+        let mcp = AutomationsPage.addDraft(forMissing: group("logs", ["logs.search"]), folders: [])
+        #expect(mcp.mode == .mcp && mcp.name == "logs")
+    }
+
     @Test("A connection of a folder bound to another project offers nothing; one still on shows, marked as its")
     func toolGroupsBoundElsewhere() {
         let landing = Connection(name: "primrose.landing", kind: .ssh(SSHServer(host: "l", user: "u", key: .stored)))

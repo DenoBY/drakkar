@@ -123,6 +123,10 @@ enum AutomationsHarnessFixture {
             tools += ["bash(git log)", "bash(git show)"]
         }
         if state == "settings-automations-tools-bound" { tools.append("primrose.landing.exec") }
+        // A secret deleted from Connections, or renamed outside Drakkar.
+        if ["settings-automations-missing", "settings-automations-tools-missing"].contains(state) {
+            tools.append(AutomationToolName.secret("SELF_ZABBIX_TOKEN").name)
+        }
         return Automation(
             id: morningLogs,
             name: "Morning logs",
@@ -559,6 +563,7 @@ enum AutomationsHarnessFixture {
         "settings-automations-tools": { $0.section = .tools },
         "settings-automations-tools-folders": { $0.section = .tools },
         "settings-automations-tools-bound": { $0.section = .tools },
+        "settings-automations-tools-missing": { $0.section = .tools },
         "settings-automations-tools-start": { $0.section = .tools },
         "settings-automations-no-connections": { $0.section = .tools },
         "settings-automations-warn": {

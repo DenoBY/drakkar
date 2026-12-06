@@ -126,6 +126,12 @@ package final class AutomationsStore {
         return entry.automation.flatMap { app?.connections.stopReason(of: $0) }
     }
 
+    /// The connections the automation uses that are not in Connections; a server's are its server's to tell.
+    package func missingConnections(of entry: AutomationEntry) -> [String] {
+        guard rowMachines[entry.slug] == nil, let automation = entry.automation else { return [] }
+        return app?.connections.missingConnections(of: automation) ?? []
+    }
+
     /// The row of `slug`.
     package func entry(slug: String) -> AutomationEntry? {
         entries.first { $0.slug == slug }

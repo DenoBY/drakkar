@@ -776,6 +776,11 @@ extension SettingsModel {
         connectionsPage.dialog = .add(draft)
     }
 
+    /// Opens Add connection filled in with `draft`, such as a connection an automation uses that is missing.
+    func openAddConnection(_ draft: ConnectionAddDraft) {
+        connectionsPage.dialog = .add(draft)
+    }
+
     /// Opens the menu of a row as a right click near its start does.
     package func openConnectionMenu(of name: String) {
         connectionsPage.select(name)

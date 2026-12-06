@@ -109,7 +109,8 @@ struct AutomationToolsTab: View {
             statuses: connections.statuses,
             turnedOn: automation.tools.filter { $0 != Self.startTask },
             folders: connections.snapshot.folderNames,
-            boundElsewhere: boundElsewhere
+            boundElsewhere: boundElsewhere,
+            missing: model.app.automations.missingConnections(of: entry)
         )
     }
 
@@ -291,7 +292,9 @@ struct AutomationToolsTab: View {
         let names = group.tools.map(\.name)
         let onCount = names.count { automation.tools.contains($0) }
         let mark: AutomationToolBox.Mark = onCount == 0 ? .off : onCount == names.count ? .on : .mixed
-        if let variable = group.variable {
+        if group.isMissing {
+            missingGroup(group, names: names, mark: mark)
+        } else if let variable = group.variable {
             groupRow(name: group.name, mark: mark, count: "env", failed: false, blocked: group.blockedWords) {
                 toggle(names)
             }
@@ -321,6 +324,38 @@ struct AutomationToolsTab: View {
         ForEach(group.tools, id: \.name) { tool in
             toolRow(name: tool.name, about: tool.about, isOn: automation.tools.contains(tool.name))
         }
+    }
+
+    /// A connection not in Connections: `missing` on its row, a server's tools still on, then why with Add connection…
+    /// filled in with it.
+    @ViewBuilder private func missingGroup(
+        _ group: AutomationToolGroup,
+        names: [String],
+        mark: AutomationToolBox.Mark
+    ) -> some View {
+        let font = fonts.font(DesignTokens.Text.caption, size: FlowsSettingsMetrics.captionSize)
+        groupRow(name: group.name, mark: mark, count: "", failed: false, blocked: group.blockedWords) {
+            toggle(names)
+        }
+        if group.variable == nil {
+            ForEach(group.tools, id: \.name) { tool in
+                toolRow(name: tool.name, about: tool.about, isOn: automation.tools.contains(tool.name))
+            }
+        }
+        WrappingStack(spacing: DesignTokens.Space.s4, rowSpacing: AutomationsMetrics.hintLineGap) {
+            Text("Not in Connections, so this automation doesn’t run. Untick it, or add it again:")
+                .font(font)
+                .foregroundStyle(Theme.Color.textMuted.color)
+            SettingsLink(title: "Add connection…", font: font, hovers: true) {
+                model.openAddConnection(
+                    AutomationsPage.addDraft(forMissing: group, folders: connections.snapshot.folderNames)
+                )
+            }
+            .fixedSize()
+        }
+        .padding(.leading, AutomationsMetrics.toolHintIndent)
+        .padding(.top, DesignTokens.Space.s2)
+        .padding(.bottom, DesignTokens.Space.s4)
     }
 
     /// Turns all of `names` off when all are on, otherwise on.

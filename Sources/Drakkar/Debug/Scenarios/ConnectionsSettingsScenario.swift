@@ -750,7 +750,8 @@ enum ConnectionsSettingsScenario {
 
     // MARK: - Delete in use
 
-    private static let stoppedReason = "failed: connection tracker deleted"
+    /// Why is on the automation's Tools, not beside the word.
+    private static let stoppedReason = "failed"
 
     private static func deleteUsed(
         _ s: ScenarioContext,
@@ -792,10 +793,20 @@ enum ConnectionsSettingsScenario {
             let records = s.app.store.inbox.items.filter { $0.automationName == automationName }
             try s.check(records.isEmpty, "nothing in the Inbox", got: "\(records.count)")
         }
-        try await s.step("Click Automations: it stands with the reason") {
+        try await s.step("Click Automations: it stands") {
             try s.user.press(try s.ui.accessibleButton("Automations", in: settings))
         } expect: {
             try s.check(s.ui.showsText(stoppedReason, in: settings), "“\(stoppedReason)”", got: "not said")
+            let automations = s.app.store.automations
+            let entry = try s.found(
+                automations.entries.first { $0.automation?.name == automationName },
+                "the automation’s row"
+            )
+            try ScenarioCheckFailure.requireEqual(
+                automations.missingConnections(of: entry),
+                ["tracker"],
+                "what it misses"
+            )
         }
         await s.shot("automation-stopped", of: settings)
         try await s.step("Click Connections") {
