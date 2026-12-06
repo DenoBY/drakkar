@@ -3,7 +3,8 @@ import DrakkarCore
 import DrakkarModel
 import DrakkarState
 
-/// The Git screens: Commit, the branch menu's actions and the Git log panel, whose commits open in Review.
+/// The Git screens: Commit, the branch menu's actions and the Git log panel, whose commits open in Review and whose
+/// commits' files open in tabs of their own.
 ///
 /// The composition root creates one and installs it into the window hooks; each project gets
 /// its own log model, made when first needed.
@@ -56,6 +57,15 @@ package final class GitFeature {
         }
         hooks.showGitLog = { [weak self] project, focus in
             self?.showLog(project, focus: focus)
+        }
+        hooks.tabContent[CommitFileTab.kind] = { [weak self] project, tab in
+            guard case .custom(let content) = tab.content, let file = CommitFileTab(content) else {
+                return NSView()
+            }
+            return CommitDiffTabView(file, tab: tab, project: project) { [weak self, weak project] commit, file in
+                guard let project else { return }
+                self?.openInReview(project, commit: commit, path: file.path, parent: file.parent)
+            }
         }
         hooks.undoBranchDeletion = { [weak self] project, undo, notice in
             self?.undoBranchDeletion(undo, in: project, notice: notice)
@@ -186,6 +196,23 @@ package final class GitFeature {
     /// `path` is in the commit's repository; a merge commit shows against `parent`, its first when `nil`.
     package func openInReview(_ project: ProjectStore, commit: Commit, path: String? = nil, parent: String? = nil) {
         hooks?.reviewCommit?(host(of: project), commit, path, parent)
+    }
+
+    /// Opens a file of a commit of the Git log: in a tab of its own, or in Review of the commit while the window shows
+    /// Review.
+    ///
+    /// - Parameters:
+    ///   - project: The project of the Git log.
+    ///   - commit: The commit.
+    ///   - path: The file's path in the commit's repository.
+    ///   - parent: The parent of a merge commit to show it against; `nil` for its first parent.
+    package func openFile(_ project: ProjectStore, commit: Commit, path: String, parent: String? = nil) {
+        let window = host(of: project)
+        if window.mode == .review {
+            openInReview(project, commit: commit, path: path, parent: parent)
+            return
+        }
+        window.openCommitFile(CommitFileTab(commit: commit, path: path, parent: parent))
     }
 
     /// The Git log of a project, for the harness and the panel.

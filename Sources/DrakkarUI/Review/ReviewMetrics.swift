@@ -28,6 +28,8 @@ enum ReviewMetrics {
     static let commitChipIcon: CGFloat = 12
     static let commitChipClose = Scale.length(16)
     static let commitChipCloseIcon: CGFloat = 10
+    /// The tab of a file of a commit the repository no longer has: `gap: 14px` between its sentence and Close tab.
+    static let missingCommitGap = Scale.length(14)
     /// The dotted underline of the status link.
     static let linkDash: [CGFloat] = [1, 2]
 

@@ -315,9 +315,14 @@ package struct ProjectLayout: Sendable, Hashable, Codable {
     package var places: [PlaceLayout]?
     /// The host id of the server whose place the project's tab showed; `nil` for this Mac's.
     package var shownPlace: String?
+    /// The tabs of files of commits opened from the Git log, in the strip's order; `nil` for none.
+    package var commitDiffs: [CommitDiffLayout]?
+    /// Index in `commitDiffs` of the tab the window showed; `nil` when it showed another.
+    package var selectedCommitDiff: Int?
 
     private enum CodingKeys: String, CodingKey {
         case root, workspaces, selectedWorkspace, mode, review, backlogCardWidth, places, shownPlace
+        case commitDiffs, selectedCommitDiff
     }
 
     package init(
@@ -328,7 +333,9 @@ package struct ProjectLayout: Sendable, Hashable, Codable {
         review: ReviewPosition? = nil,
         backlogCardWidth: Double? = nil,
         places: [PlaceLayout]? = nil,
-        shownPlace: String? = nil
+        shownPlace: String? = nil,
+        commitDiffs: [CommitDiffLayout]? = nil,
+        selectedCommitDiff: Int? = nil
     ) {
         self.root = root
         self.workspaces = workspaces
@@ -338,6 +345,8 @@ package struct ProjectLayout: Sendable, Hashable, Codable {
         self.backlogCardWidth = backlogCardWidth
         self.places = places
         self.shownPlace = shownPlace
+        self.commitDiffs = commitDiffs
+        self.selectedCommitDiff = selectedCommitDiff
     }
 
     package init(from decoder: any Decoder) throws {
@@ -353,6 +362,44 @@ package struct ProjectLayout: Sendable, Hashable, Codable {
         // The servers' tabs come back when they can: a place this Drakkar cannot read leaves this Mac's as they are.
         places = (try? container.decodeIfPresent([Lossy<PlaceLayout>].self, forKey: .places))?.compactMap(\.value)
         shownPlace = try? container.decodeIfPresent(String.self, forKey: .shownPlace)
+        let diffs = try? container.decodeIfPresent([Lossy<CommitDiffLayout>].self, forKey: .commitDiffs)
+        (commitDiffs, selectedCommitDiff) = CommitDiffLayout.readable(
+            diffs,
+            selected: try? container.decodeIfPresent(Int.self, forKey: .selectedCommitDiff)
+        )
+    }
+}
+
+/// A tab of a file of a commit: its diff at that commit, as the Git log opened it.
+package struct CommitDiffLayout: Sendable, Hashable, Codable {
+    /// The commit's whole hash.
+    package var hash: String
+    /// The file's path in the commit's repository.
+    package var path: String
+    /// The parent of a merge commit the diff is against; `nil` for its first parent.
+    package var parent: String?
+    /// The project of a folder of several repositories the commit is from; `nil` in a single repository.
+    package var project: String?
+    /// The commit's subject, for the tab's tooltip.
+    package var subject: String
+
+    package init(hash: String, path: String, parent: String? = nil, project: String? = nil, subject: String) {
+        self.hash = hash
+        self.path = path
+        self.parent = parent
+        self.project = project
+        self.subject = subject
+    }
+
+    /// The saved tabs this Drakkar can read and the index of the selected one among them.
+    ///
+    /// A tab this Drakkar cannot read is left out; the selection follows its tab or falls back.
+    static func readable(_ saved: [Lossy<Self>]?, selected: Int?) -> (tabs: [Self]?, selected: Int?) {
+        let index = selected.flatMap { index -> Int? in
+            guard let saved, saved.indices.contains(index), saved[index].value != nil else { return nil }
+            return saved[..<index].count { $0.value != nil }
+        }
+        return (saved?.compactMap(\.value), index)
     }
 }
 
@@ -363,11 +410,39 @@ package struct PlaceLayout: Sendable, Hashable, Codable {
     /// The place's main checkout on the server.
     package var root: URL
     package var workspaces: [WorkspaceLayout]
+    /// The tabs of files of commits opened from the place's Git log, in the strip's order; `nil` for none.
+    package var commitDiffs: [CommitDiffLayout]?
+    /// Index in `commitDiffs` of the tab the place showed; `nil` when it showed another.
+    package var selectedCommitDiff: Int?
 
-    package init(hostId: String, root: URL, workspaces: [WorkspaceLayout]) {
+    private enum CodingKeys: String, CodingKey {
+        case hostId, root, workspaces, commitDiffs, selectedCommitDiff
+    }
+
+    package init(
+        hostId: String,
+        root: URL,
+        workspaces: [WorkspaceLayout],
+        commitDiffs: [CommitDiffLayout]? = nil,
+        selectedCommitDiff: Int? = nil
+    ) {
         self.hostId = hostId
         self.root = root
         self.workspaces = workspaces
+        self.commitDiffs = commitDiffs
+        self.selectedCommitDiff = selectedCommitDiff
+    }
+
+    package init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        hostId = try container.decode(String.self, forKey: .hostId)
+        root = try container.decode(URL.self, forKey: .root)
+        workspaces = try container.decode([WorkspaceLayout].self, forKey: .workspaces)
+        let diffs = try? container.decodeIfPresent([Lossy<CommitDiffLayout>].self, forKey: .commitDiffs)
+        (commitDiffs, selectedCommitDiff) = CommitDiffLayout.readable(
+            diffs,
+            selected: try? container.decodeIfPresent(Int.self, forKey: .selectedCommitDiff)
+        )
     }
 }
 

@@ -67,6 +67,8 @@ struct ReviewRepository: Sendable {
     var commitDiffs: [String: [FileDiff]] = [:]
     /// Files as a commit left them, by `hash:path`.
     var commitFiles: [String: String] = [:]
+    /// Commits the repository no longer has, by hash: `revision` finds none of them.
+    var missingCommits: Set<String> = []
     /// Branches by folder name, for copies whose branch is not `worktree-<folder>`.
     var branches: [String: String] = [:]
     /// Untracked files of one copy, by folder name, on top of ``untracked``.
@@ -181,6 +183,11 @@ final class ReviewGit: GitClient, Sendable {
     }
 
     func mergeBase(_ first: String, _ second: String, in repository: URL) async throws -> String? { "base-\(first)" }
+
+    func revision(_ name: String, in repository: URL) async throws -> String? {
+        let missing = state.withLock { $0.missingCommits }
+        return missing.contains { name.hasPrefix($0) } ? nil : "base-\(name)"
+    }
 
     func commitCount(_ revisions: String, in repository: URL) async throws -> Int {
         state.withLock {

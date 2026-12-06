@@ -17,7 +17,9 @@ import Foundation
 /// commit-workspace (in the first workspace), commit-tree (one file in and one out), amend,
 /// firstcommit, firstcommit-run, push, push-keys (↓ pressed 7 times in its commits), push-run, push-update, update, update-run, branch, branch-named,
 /// checkout, checkout-query, log, log-filtered, log-none, log-branches, log-users, log-dates, log-paths (each filter's
-/// popover open), log-range (Select… of the dates pressed), log-range-set (the dates popover of a range picked), log-resized, log-toggled, log-scrolled, log-review, log-filemenu;
+/// popover open), log-range (Select… of the dates pressed), log-range-set (the dates popover of a range picked), log-resized, log-toggled, log-scrolled, log-review, log-filemenu,
+/// log-difftab (a file of the newest commit opened in a tab of its own beside a shell, `session.py` when it has one),
+/// log-difftab-gone (a tab of a file of a commit the repository does not have);
 /// commit-abort and log-abort press Abort in the bar of a stopped merge or rebase, for a demo repository with one;
 /// commit-skip and log-skip press Skip there; commit-resolve-<kind> clicks Resolve… of a conflict no edit of the file
 /// resolves (deleted, binary, link, submodule, folder), for a demo repository with a merge stopped on each, and
@@ -213,19 +215,46 @@ final class GitHarness {
             log.select(commit.hash)
             await settle()
             feature.openInReview(project, commit: commit, path: log.selectedFiles.first?.path)
+        case "log-difftab", "log-difftab-gone":
+            await openCommitFile(project, log: log, gone: state == "log-difftab-gone")
         case "log-filemenu":
-            guard let commit = log.commits.first else { return }
-            log.select(commit.hash)
-            await settle()
-            let files = log.selectedFiles.map { ReviewFile(path: $0.path, kind: $0.kind, additions: 0, deletions: 0) }
-            guard let first = ReviewTree.rows(files).first?.path else { return }
-            views(of: ChangedFilesTree.self, in: NSApp.windows.first(where: \.isVisible)?.contentView).first?
-                .showMenu(forRow: first)
+            await showFileMenu(log: log)
         case "log-resized", "log-toggled", "log-scrolled":
             await resizePanels(project, state: state)
         default:
             break
         }
+    }
+
+    /// The menu of the newest commit's first folder in its files tree.
+    private func showFileMenu(log: GitLogStore) async {
+        guard let commit = log.commits.first else { return }
+        log.select(commit.hash)
+        await settle()
+        let files = log.selectedFiles.map { ReviewFile(path: $0.path, kind: $0.kind, additions: 0, deletions: 0) }
+        guard let first = ReviewTree.rows(files).first?.path else { return }
+        views(of: ChangedFilesTree.self, in: NSApp.windows.first(where: \.isVisible)?.contentView).first?
+            .showMenu(forRow: first)
+    }
+
+    /// Opens a file of the newest commit in a tab of its own, as a click on it in the commit's files does; with
+    /// `gone`, a file of a commit the repository does not have, the Git log closed.
+    private func openCommitFile(_ project: ProjectStore, log: GitLogStore, gone: Bool) async {
+        project.newTab(.shell)
+        guard !gone else {
+            project.toggleGitLog()
+            let hash = "a41c9e2" + String(repeating: "0", count: 33)
+            project.openCommitFile(
+                CommitFileTab(hash: hash, path: "daemon/session.py", subject: "feat(daemon): ring buffer per session")
+            )
+            return
+        }
+        guard let commit = log.commits.first else { return }
+        log.select(commit.hash)
+        await settle()
+        let files = log.selectedFiles.map(\.path)
+        guard let path = files.first(where: { $0.hasSuffix("session.py") }) ?? files.first else { return }
+        feature.openFile(project, commit: commit, path: log.repositoryPath(of: path, in: commit))
     }
 
     /// The sizes a drag of the sidebar's and the Git log's edges leaves (`log-resized`); with `log-toggled`, both panels

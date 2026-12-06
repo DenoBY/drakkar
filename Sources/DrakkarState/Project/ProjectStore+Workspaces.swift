@@ -459,6 +459,7 @@ extension ProjectStore {
         }
         let placed = Set(workspaceLayouts.map { PathKey.normalized($0.path) })
         workspaceLayouts += unplacedLayouts.filter { !placed.contains(PathKey.normalized($0.path)) }
+        let commitFiles = commitFileLayouts
         return ProjectLayout(
             root: project.root,
             workspaces: workspaceLayouts,
@@ -468,7 +469,9 @@ extension ProjectStore {
             backlogCardWidth: backlogCardWidth,
             places: placeLayouts(),
             // A server's place on show, or the one still waiting to be shown again.
-            shownPlace: home == nil ? (shownPlace?.place.hostId ?? placeToShow)?.rawValue : nil
+            shownPlace: home == nil ? (shownPlace?.place.hostId ?? placeToShow)?.rawValue : nil,
+            commitDiffs: commitFiles.tabs.isEmpty ? nil : commitFiles.tabs,
+            selectedCommitDiff: commitFiles.selected
         )
     }
 
@@ -476,15 +479,18 @@ extension ProjectStore {
     private func placeLayouts() -> [PlaceLayout]? {
         guard home == nil else { return nil }
         let open = placeStores.map { store in
-            PlaceLayout(
+            let layout = store.layout()
+            return PlaceLayout(
                 hostId: store.place.hostId.rawValue,
                 root: store.project.root,
-                workspaces: store.layout().workspaces
+                workspaces: layout.workspaces,
+                commitDiffs: layout.commitDiffs,
+                selectedCommitDiff: layout.selectedCommitDiff
             )
         }
         let made = Set(open.map { PathKey.normalized($0.root) + "@" + $0.hostId })
         let waiting = pendingPlaceLayouts.filter { !made.contains(PathKey.normalized($0.root) + "@" + $0.hostId) }
-        let layouts = (open + waiting).filter { !$0.workspaces.isEmpty }
+        let layouts = (open + waiting).filter { !$0.workspaces.isEmpty || $0.commitDiffs?.isEmpty == false }
         return layouts.isEmpty ? nil : layouts
     }
 
@@ -497,7 +503,12 @@ extension ProjectStore {
             })
         else { return nil }
         let saved = pendingPlaceLayouts.remove(at: index)
-        return ProjectLayout(root: root, workspaces: saved.workspaces)
+        return ProjectLayout(
+            root: root,
+            workspaces: saved.workspaces,
+            commitDiffs: saved.commitDiffs,
+            selectedCommitDiff: saved.selectedCommitDiff
+        )
     }
 
     /// Opens the saved tabs again, agents resuming their sessions, and the saved mode; a project
@@ -538,7 +549,8 @@ extension ProjectStore {
                 activeCandidate = restored[selected]
             }
         }
-        if let tab = activeCandidate ?? openTabs.first { activate(tab) }
+        let commitFile = reopenCommitFiles(layout.commitDiffs ?? [], selected: layout.selectedCommitDiff)
+        if let tab = commitFile ?? activeCandidate ?? openTabs.first { activate(tab) }
     }
 
     /// Opens the saved tabs of copies that git lists again; drops those of copies it no longer

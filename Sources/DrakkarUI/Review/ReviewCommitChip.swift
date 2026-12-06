@@ -6,7 +6,7 @@ import DrakkarState
 /// The commit chip `◦ a41c9e2 ×`, in the compare switch's track in place of its two sides.
 ///
 /// A merge ends `· vs first parent`, a first commit `· root commit`. Its tooltip has the subject, the author and the
-/// date. The × brings Review back as it was.
+/// date. The × brings Review back as it was; the chip of a commit's file in a tab of its own has none.
 final class ReviewCommitChip: Surface {
     /// The × was pressed.
     var onClose: (() -> Void)?
@@ -16,8 +16,10 @@ final class ReviewCommitChip: Surface {
     private let parent = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
     private let close = ChromeButton(icon: .close, style: .statusIcon)
 
-    init() {
+    /// Creates the chip, with its × when `closes`.
+    init(closes: Bool = true) {
         super.init(background: Theme.Color.surfacePressed, cornerRadius: DesignTokens.Radius.sm)
+        close.isHidden = !closes
         close.iconSize = ReviewMetrics.commitChipCloseIcon
         close.toolTip = "Close commit"
         close.setAccessibilityLabel("Close commit")
@@ -55,8 +57,10 @@ final class ReviewCommitChip: Surface {
     var fittingWidth: CGFloat {
         let gap = DesignTokens.Space.s6
         let note = parent.isHidden ? 0 : parent.fittingWidth + gap
+        let end =
+            close.isHidden ? ReviewMetrics.commitChipLeft - gap : ReviewMetrics.commitChipClose + ReviewMetrics.commitChipRight
         return ReviewMetrics.commitChipLeft + ReviewMetrics.commitChipIcon + gap + shortHash.fittingWidth + gap
-            + note + ReviewMetrics.commitChipClose + ReviewMetrics.commitChipRight
+            + note + end
     }
 
     override func layout() {

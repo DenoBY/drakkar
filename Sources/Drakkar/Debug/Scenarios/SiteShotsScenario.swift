@@ -310,14 +310,17 @@ enum SiteShotsScenario {
             try await pause(1.5)
             try await selectCommit(paginationCommit, showing: "bookmarks/app.py", site, s: s)
             try await pause(1.3)
-            let review = try s.found(s.app.store.reviews?.store(for: site.project), "the review")
             try await s.step("Click bookmarks/app.py in the commit's files", within: .seconds(30)) {
                 try s.user.press(try commitFileRow("bookmarks/app.py", site, s: s))
             } expect: {
-                try ScenarioCheckFailure.requireEqual(site.project.mode, .review, "the mode")
-                try ScenarioCheckFailure.requireEqual(review.shownCommit?.subject, paginationCommit, "the commit")
-                try ScenarioCheckFailure.requireEqual(review.selection?.file.path, "bookmarks/app.py", "the file shown")
-                let diff = try s.ui.diffView(in: site.window)
+                try ScenarioCheckFailure.requireEqual(site.project.mode, .workspaces, "the mode")
+                let file = try s.found(site.project.activeTab?.commitFile, "the tab of the commit's file")
+                try ScenarioCheckFailure.requireEqual(file.subject, paginationCommit, "the commit")
+                try ScenarioCheckFailure.requireEqual(file.path, "bookmarks/app.py", "the file shown")
+                let diff = try s.found(
+                    s.ui.views(in: site.window).compactMap { $0 as? DiffView }.first(where: UIProbe.isOnScreen),
+                    "the diff on screen"
+                )
                 try s.check(diff.rows.contains { $0.line?.kind == .added }, "added lines in the diff", got: "none")
             }
             try await pause(2.5)
@@ -1270,6 +1273,14 @@ enum SiteShotsScenario {
 
     /// Files beside the editor: the tree with its folders open, store.py open.
     private static func showFiles(_ site: Site, s: ScenarioContext) async throws {
+        // The Git log's film left the commit's file in a tab in front; the shots after it are of health's tab.
+        if site.project.activeTab?.commitFile != nil {
+            try await s.step("Press ⌘W to close the tab of the commit's file") {
+                try s.user.press("w", .command, in: site.window)
+            } expect: {
+                try s.check(site.project.activeTab?.commitFile == nil, "the tab closed", got: "still in front")
+            }
+        }
         try await s.step("Press ⌘9 to hide the Git log, then ⇧⌘E (Files)") {
             try s.user.press("9", .command, in: site.window)
             try s.user.press("E", .command, in: site.window)

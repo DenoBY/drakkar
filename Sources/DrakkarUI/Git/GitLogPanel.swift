@@ -1121,8 +1121,8 @@ final class GitLogPanel: FlippedView {
 
     // MARK: - Files of the commit
 
-    /// The files of the selected commit: a click or Return opens Review on the commit at that file, the arrows
-    /// only move, as in the Files tree.
+    /// The files of the selected commit: a click or Return opens the file's diff in a tab of its own (in Review, Review
+    /// moves to the commit at that file), the arrows only move, as in the Files tree.
     private func setUpFiles() {
         setUp(details.tree) { [weak self] path in self?.openFile(path) }
         details.onGroupTree = { [weak self] tree, index in
@@ -1187,10 +1187,10 @@ final class GitLogPanel: FlippedView {
 
     // MARK: - Actions
 
-    /// Opens Review on the selected commit at `path`; a merge commit against `parent`, its first when `nil`.
+    /// Opens the file at `path` of the selected commit; of a merge commit against `parent`, its first when `nil`.
     private func openFile(_ path: String, against parent: String? = nil) {
         guard let commit = store.selected, let project = store.project else { return }
-        feature?.openInReview(project, commit: commit, path: store.repositoryPath(of: path, in: commit), parent: parent)
+        feature?.openFile(project, commit: commit, path: store.repositoryPath(of: path, in: commit), parent: parent)
     }
 
     /// Open in Review of a commit row: its double-click, ↵ and menu.

@@ -129,6 +129,8 @@ package final class StatusBarView: Surface {
     private var locationPath = ""
     private let gridLabel = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
     private let shellLabel = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
+    /// The tab of a commit's file: the file's path left of the commit's hash, where a terminal tab has its shell.
+    private let commitFileLabel = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
     /// Review: the file shown in the diff, relative to the copy, after the branch as a file tab's bar has its path.
     private let fileLabel = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
     private var filePath = ""
@@ -150,7 +152,7 @@ package final class StatusBarView: Surface {
         tasks = project.app.map { ActivityCorner(center: $0.activities) }
         super.init(background: Theme.Color.surfaceTitlebar)
         dividers = [.top]
-        [location, branch, usageLabel, gridLabel, shellLabel, fileLabel].forEach(addSubview)
+        [location, branch, usageLabel, gridLabel, shellLabel, commitFileLabel, fileLabel].forEach(addSubview)
         if let tasks { addSubview(tasks) }
         loop = ObservationLoop { [weak self] in self?.render() }
     }
@@ -188,7 +190,10 @@ package final class StatusBarView: Surface {
         trackResize(of: tab?.focusedPane)
         // The grid and the shell belong to terminal tabs, which Review does not show.
         let inReview = project.mode == .review
-        shellLabel.stringValue = inReview ? "" : PaneView.shellName(project.app?.settings.shell)
+        let commitFile = project.mode == .workspaces ? tab?.commitFile : nil
+        shellLabel.stringValue =
+            inReview ? "" : commitFile?.shortHash ?? PaneView.shellName(project.app?.settings.shell)
+        commitFileLabel.stringValue = commitFile?.path ?? ""
         if let grid = tab?.focusedPane?.terminalGrid, showsGrid, !inReview {
             gridLabel.stringValue = "\(grid.columns)×\(grid.rows)"
         } else {
@@ -299,7 +304,7 @@ package final class StatusBarView: Surface {
         let tasksRoom = tasksStart < barRight ? barRight - tasksStart + Dims.statusGap : 0
         let after = [branch].filter { !$0.attributedStringValue.string.isEmpty }
         let afterWidth = after.reduce(0) { $0 + $1.fittingWidth + gap }
-        let shell = [shellLabel, gridLabel].filter { !$0.stringValue.isEmpty }
+        let shell = [shellLabel, commitFileLabel, gridLabel].filter { !$0.stringValue.isEmpty }
         // A usage with nothing ticked or reported takes no place; without one nothing gives way to it.
         let usage = self.usage.flatMap { usage in
             UsageText.pieces(usage.report, parts: usage.parts).isEmpty ? nil : usage

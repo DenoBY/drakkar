@@ -43,11 +43,17 @@ enum GitLogDetailsScenario {
             "Sources/DrakkarUI/Review/ReviewCommitChip.swift",
             "Sources/DrakkarUI/Review/ReviewParts.swift",
             "Sources/DrakkarUI/Workspaces/WorkspacesSidebar.swift",
+            "Sources/DrakkarUI/Git/CommitDiffTabView.swift",
+            "Sources/DrakkarUI/Git/GitFeature.swift",
+            "Sources/DrakkarState/Git/CommitFileTab.swift",
+            "Sources/DrakkarState/Git/CommitFileDiff.swift",
         ).adding(Scenarios.hostGit),
         summary:
             "Git log details: a picked commit shows its body without the subject, paragraphs joined, lists and "
-            + "trailers on their own lines, hash, author with email, date and In 2 branches; its row's menu opens it "
-            + "in Review of main with the commit chip, × brings main's changes back, a double-click opens another; "
+            + "trailers on their own lines, hash, author with email, date and In 2 branches; a click on its file opens "
+            + "the file's diff in a tab at the end of the strip, once; its row's menu opens it in Review of main with the "
+            + "commit chip, where a click on its file keeps Review, × brings main's changes back, a double-click opens "
+            + "another; "
             + "Review of the YOUR BRANCH row's menu then shows main's own changes without the chip"
     ) { s in
         let (repo, hash) = try await s.prepare(
@@ -143,7 +149,47 @@ enum GitLogDetailsScenario {
                 "the hash, author and date"
             )
         }
+        try await openFileTab(hash, project: project, window: window, s: s)
         try await openInReview(hash, project: project, window: window, s: s)
+    }
+
+    /// A click on a file of the commit opens its diff at the commit in a tab at the end of the strip: the window stays
+    /// in Workspaces with the Git log open; the same click again brings that tab forward, no second one.
+    private static func openFileTab(
+        _ hash: String,
+        project: ProjectStore,
+        window: NSWindow,
+        s: ScenarioContext
+    ) async throws {
+        var tab: TabModel?
+        try await s.step("Click receipt.txt in the commit's files", within: .seconds(20)) {
+            try s.user.press(try logFileRow("receipt.txt", in: window, s: s))
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(project.mode, .workspaces, "the mode")
+            try s.check(project.isGitLogOpen, "the Git log still open", got: "closed")
+            let active = try s.found(project.activeTab, "the tab in front")
+            try ScenarioCheckFailure.requireEqual(active.commitFile?.path, "receipt.txt", "the file of the tab in front")
+            try ScenarioCheckFailure.requireEqual(active.commitFile?.hash, hash, "the commit of the tab")
+            try s.check(project.openTabs.last === active, "the tab last in the strip", got: "another place")
+            try ScenarioCheckFailure.requireEqual(project.title(of: active), "receipt.txt", "the tab's title")
+            let diff = try shownDiff(in: window, s: s)
+            try s.check(diff.rows.contains { $0.line?.kind == .added }, "added lines in the diff", got: "none")
+            try s.check(
+                UIProbe.isOnScreen(try s.ui.label("Open commit in Review", in: window)),
+                "Open commit in Review in the tab's header",
+                got: "off screen"
+            )
+            tab = active
+        }
+        await s.shot("commit-file-tab", of: window)
+
+        let count = project.openTabs.count
+        try await s.step("Click receipt.txt again") {
+            try s.user.press(try logFileRow("receipt.txt", in: window, s: s))
+        } expect: {
+            try s.check(project.activeTab === tab, "the same tab in front", got: "another tab")
+            try ScenarioCheckFailure.requireEqual(project.openTabs.count, count, "the tabs in the strip")
+        }
     }
 
     /// The commit's row menu opens it in Review of main, which it is not part of; the chip names it, the Git log
@@ -175,6 +221,16 @@ enum GitLogDetailsScenario {
             try s.check(!review.showsFooter, "no footer", got: "a footer")
         }
         await s.shot("commit-in-review", of: window)
+
+        let tabs = project.openTabs.count
+        try await s.step("Click receipt.txt in the Git log while Review shows the commit") {
+            try s.user.press(try logFileRow("receipt.txt", in: window, s: s))
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(project.mode, .review, "the mode")
+            try ScenarioCheckFailure.requireEqual(review.shownCommit?.hash, hash, "the commit Review shows")
+            try ScenarioCheckFailure.requireEqual(review.selection?.file.path, "receipt.txt", "the file shown")
+            try ScenarioCheckFailure.requireEqual(project.openTabs.count, tabs, "the tabs in the strip")
+        }
 
         try await s.step("Press × on the commit chip") {
             try s.user.press(try closeButton(in: window, s: s))
@@ -238,6 +294,28 @@ enum GitLogDetailsScenario {
             },
             "the YOUR BRANCH row"
         )
+    }
+
+    /// The row of `path` in the files of the commit the Git log shows, not in Review's CHANGED FILES.
+    private static func logFileRow(_ path: String, in window: NSWindow, s: ScenarioContext) throws -> AccessibleElement {
+        let lists = s.ui.views(in: window).compactMap { $0 as? ReviewFileList }
+        let tree = try s.found(
+            s.ui.views(in: window).compactMap { $0 as? ChangedFilesTree }.first { tree in
+                UIProbe.isOnScreen(tree) && !lists.contains { tree.isDescendant(of: $0) }
+            },
+            "the files of the commit in the Git log"
+        )
+        let rows = s.ui.changedFileRows(in: window, inside: tree)
+        return try s.found(
+            rows.first { $0.name.hasPrefix("\(path) · ") },
+            "the row of \(path)",
+            got: rows.map(\.name).joined(separator: " | ")
+        )
+    }
+
+    /// The diff on screen, not one of a tab in the background.
+    private static func shownDiff(in window: NSWindow, s: ScenarioContext) throws -> DiffView {
+        try s.found(s.ui.views(in: window).compactMap { $0 as? DiffView }.first(where: UIProbe.isOnScreen), "a diff")
     }
 
     /// The middle of the log's row `name`, in window coordinates.

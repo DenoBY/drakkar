@@ -64,6 +64,8 @@ package final class DiffView: NSView {
         case none
         /// Cursor, selection, copy keys, notes on lines and ranges, and opening the editor (Review).
         case review
+        /// Cursor, selection and copy keys, without notes or the editor (a commit's file in a tab of its own).
+        case read
     }
 
     /// What the view shows around the rows.

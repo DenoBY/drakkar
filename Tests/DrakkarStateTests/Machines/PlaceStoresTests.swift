@@ -296,6 +296,41 @@ struct PlaceStoresTests {
         await server.client.disconnect()
     }
 
+    @Test func aPlacesTabsOfCommitsFilesComeBackOnTheNextLaunchAGoneCommitsSayingSo() async throws {
+        let server = Server(workspaces: ["ring-buffer"])
+        let harness = Harness(servers: server.parts)
+        let project = await harness.open()
+        let result = try await server.add(to: harness, project: project)
+        server.answers(harness, result)
+        let place = try #require(project.placeStores.first)
+        #expect(await eventually { !place.workspaces.isEmpty })
+        let first = CommitFileTab(hash: "a41c9e2f00", path: "daemon/session.py", subject: "Ring buffer")
+        let merge = CommitFileTab(hash: "9b4f310e00", path: "README.md", parent: "77aa", subject: "Merge")
+        place.openCommitFile(first)
+        place.openCommitFile(merge)
+
+        // The place has no terminal tabs: its diff tabs alone keep its layout.
+        let saved = try #require(project.layout().places?.first)
+        #expect(saved.workspaces.isEmpty)
+        #expect(saved.commitDiffs?.map(\.path) == ["daemon/session.py", "README.md"])
+        #expect(saved.selectedCommitDiff == 1)
+
+        let relaunch = Harness(servers: server.parts)
+        let reopened = await relaunch.open()
+        reopened.pendingPlaceLayouts = [saved]
+        let again = try await server.add(to: relaunch, project: reopened)
+        server.answers(relaunch, again)
+        let restored = try #require(reopened.placeStores.first)
+        #expect(await eventually { restored.openTabs.count == 2 })
+        #expect(restored.openTabs.compactMap(\.commitFile) == [first, merge])
+        #expect(restored.activeTab?.commitFile == merge)
+        // The server's repository has no such commit.
+        let diff = CommitFileDiff(merge, project: restored)
+        diff.load()
+        #expect(await eventually { diff.phase == .missing })
+        await server.client.disconnect()
+    }
+
     @Test func theHostsLogInAWindowOfItsOwnRunsInASessionThereUntilClosed() async throws {
         let server = Server(workspaces: [])
         let harness = Harness(servers: server.parts)

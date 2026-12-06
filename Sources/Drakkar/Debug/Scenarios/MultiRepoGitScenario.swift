@@ -8,8 +8,8 @@ import Foundation
 /// The branch button and git actions of a folder of several repositories: Update all projects ⌥⌘T pulls each
 /// project and tells how each went, the projects' other Git actions off while it runs and on as soon as it tells;
 /// New branch in all projects… makes one branch everywhere and the button
-/// names it; a project's submenu acts on that project alone, so the button reads `release +1`; the Git log
-/// opens a commit of a project in Review at the file clicked, read from that project's repository.
+/// names it; a project's submenu acts on that project alone, so the button reads `release +1`; a file of a
+/// project's commit in the Git log opens in a tab of its diff, read from that project's repository.
 enum MultiRepoGitScenario {
     static let rootName = "ivroshe"
     static let projects = ["api", "infra", "web"]
@@ -33,13 +33,14 @@ enum MultiRepoGitScenario {
             "Sources/DrakkarUI/Git/GitViews.swift",
             "Sources/DrakkarUI/Components/PopupMenu.swift",
             "Sources/DrakkarUI/Components/SubmenuPanel.swift",
+            "Sources/DrakkarState/Git/CommitFileDiff.swift",
         ).adding(Scenarios.notices),
         summary:
             "A folder of api, infra and web, each with an origin: the button reads main; ⌥⌘T pulls web's new "
             + "commit, Checkout, Rebase and Merge of web's docs off while it runs, and the notice says Updated 1 of 3 "
             + "projects with a line per project; ⌥⌘N opens right after; New branch in all projects… makes "
             + "\(allBranch) everywhere; web's submenu makes \(webBranch) in web alone and the button "
-            + "reads \(allBranch) +1; the Git log opens web's commit in Review at its file"
+            + "reads \(allBranch) +1; the Git log opens a file of web's commit in a tab of its diff"
     ) { s in
         let (root, webOrigin) = try await s.prepare(
             "Make \(rootName) without git, holding \(projects.joined(separator: ", ")), each with an origin, web with a "
@@ -237,7 +238,7 @@ enum MultiRepoGitScenario {
         await s.shot("two-branches", of: window)
     }
 
-    /// ⌘9, the teammate's commit, its file: Review shows the commit at that file, read from web's repository.
+    /// ⌘9, the teammate's commit, its file: a tab shows the file's diff in the commit, read from web's repository.
     private static func commitDiff(project: ProjectStore, window: NSWindow, s: ScenarioContext) async throws {
         try await s.step("Press ⌘9 (Git Log)", within: .seconds(30)) {
             try s.user.press("9", .command, in: window)
@@ -258,17 +259,20 @@ enum MultiRepoGitScenario {
         try await s.step("Click web/README.md", within: .seconds(30)) {
             try s.user.press(try s.ui.changedFileRow("web/README.md", in: window))
         } expect: {
-            let review = try s.found(s.app.store.reviews?.store(for: project), "the folder's review")
-            try ScenarioCheckFailure.requireEqual(project.mode, .review, "the mode")
-            try ScenarioCheckFailure.requireEqual(review.shownCommit?.subject, teammateSubject, "the commit in Review")
-            try ScenarioCheckFailure.requireEqual(review.files.map(\.path), ["web/README.md"], "CHANGED FILES")
-            try ScenarioCheckFailure.requireEqual(review.selection?.file.path, "web/README.md", "the file shown")
-            try s.check(
-                review.selection?.newFileLines != nil,
-                "web/README.md read from web's repository",
-                got: "no lines"
+            try ScenarioCheckFailure.requireEqual(project.mode, .workspaces, "the mode")
+            let file = try s.found(project.activeTab?.commitFile, "a tab of a commit's file in front")
+            try ScenarioCheckFailure.requireEqual(file.path, "README.md", "the file in web's repository")
+            try ScenarioCheckFailure.requireEqual(file.project, "web", "the project of the commit")
+            try ScenarioCheckFailure.requireEqual(file.subject, teammateSubject, "the commit")
+            let diff = try s.found(
+                s.ui.views(in: window).compactMap { $0 as? DiffView }.first(where: UIProbe.isOnScreen),
+                "the diff on screen"
             )
-            _ = try s.ui.diffView(in: window)
+            try s.check(
+                diff.rows.contains { $0.line?.kind == .added },
+                "web/README.md read from web's repository",
+                got: "no added lines"
+            )
             let added = s.ui.views(in: window).compactMap { $0 as? NSTextField }.map(\.stringValue)
             try s.check(
                 !added.contains { $0.contains("not a git repository") },
@@ -276,7 +280,7 @@ enum MultiRepoGitScenario {
                 got: added.filter { $0.contains("git") }.joined(separator: " | ")
             )
         }
-        await s.shot("commit-in-review", of: window)
+        await s.shot("commit-file-tab", of: window)
     }
 }
 #endif

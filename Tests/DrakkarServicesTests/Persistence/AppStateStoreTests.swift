@@ -690,6 +690,42 @@ struct AppStateStoreTests {
         #expect(workspace.selectedTab == 1)
     }
 
+    @Test("A project's layout without tabs of commits' files reads as before; an unreadable one is dropped")
+    func commitDiffTabs() throws {
+        let before = #"{"root": "file:///Users/dev/Projects/sundial/", "workspaces": [], "mode": "workspaces"}"#
+        let old = try JSONDecoder().decode(ProjectLayout.self, from: Data(before.utf8))
+        #expect(old.commitDiffs == nil)
+        #expect(old.selectedCommitDiff == nil)
+        let text = #"""
+            {"root": "file:///Users/dev/Projects/sundial/", "workspaces": [], "selectedCommitDiff": 2,
+             "commitDiffs": [{"hash": "a41c9e2f00", "path": "a.py", "subject": "Add a"}, {"hash": 7},
+                             {"hash": "9b4f310e00", "path": "b.py", "parent": "77aa", "subject": "Merge"}]}
+            """#
+        let layout = try JSONDecoder().decode(ProjectLayout.self, from: Data(text.utf8))
+        #expect(layout.commitDiffs?.map(\.path) == ["a.py", "b.py"])
+        #expect(layout.commitDiffs?.last?.parent == "77aa")
+        #expect(layout.selectedCommitDiff == 1)
+        let again = try JSONDecoder().decode(ProjectLayout.self, from: try JSONEncoder().encode(layout))
+        #expect(again == layout)
+    }
+
+    @Test("A place's layout without tabs of commits' files reads as before; an unreadable one is dropped")
+    func placeCommitDiffTabs() throws {
+        let before = #"{"hostId": "h-1", "root": "file:///home/dev/sundial/", "workspaces": []}"#
+        let old = try JSONDecoder().decode(PlaceLayout.self, from: Data(before.utf8))
+        #expect(old == PlaceLayout(hostId: "h-1", root: URL(filePath: "/home/dev/sundial/"), workspaces: []))
+        let text = #"""
+            {"hostId": "h-1", "root": "file:///home/dev/sundial/", "workspaces": [], "selectedCommitDiff": 2,
+             "commitDiffs": [{"hash": "a41c9e2f00", "path": "a.py", "subject": "Add a"}, {"path": 7},
+                             {"hash": "9b4f310e00", "path": "b.py", "parent": "77aa", "subject": "Merge"}]}
+            """#
+        let layout = try JSONDecoder().decode(PlaceLayout.self, from: Data(text.utf8))
+        #expect(layout.commitDiffs?.map(\.path) == ["a.py", "b.py"])
+        #expect(layout.selectedCommitDiff == 1)
+        let again = try JSONDecoder().decode(PlaceLayout.self, from: try JSONEncoder().encode(layout))
+        #expect(again == layout)
+    }
+
     @Test("A setup command or workspace names that cannot be read are dropped, keeping the project's other preferences")
     func unreadablePreferences() throws {
         let text = #"""

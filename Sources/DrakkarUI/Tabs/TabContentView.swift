@@ -42,8 +42,12 @@ final class TabContentView: FlippedView {
         fatalError("init(coder:) is not supported")
     }
 
-    /// Gives keyboard focus to the focused pane's terminal, while the tab is shown.
+    /// Gives keyboard focus to the focused pane's terminal, or to the view of a custom tab, while the tab is shown.
     func focus() {
+        if let custom = custom as? CustomTabView {
+            if !isHiddenOrHasHiddenAncestor { custom.takeKeyboard() }
+            return
+        }
         guard !isHiddenOrHasHiddenAncestor, let pane = tab.focusedPane,
             let view = paneViews[pane.id]?.terminalView
         else { return }

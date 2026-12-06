@@ -9,7 +9,7 @@ import Foundation
 /// The files of a merge commit in the Git log: on top what the merge changed against every
 /// parent, a conflict resolved by hand; under them a closed group per parent, `Changes to <hash> <subject>  N files`;
 /// a clean merge has none of its own, FILES without a number and `merged cleanly` under its message; a file of the
-/// second parent's group opens Review against that parent.
+/// second parent's group opens a tab of its diff against that parent.
 enum GitLogMergeFilesScenario {
     static let scenario = Scenario(
         block: .git,
@@ -21,10 +21,12 @@ enum GitLogMergeFilesScenario {
             "Sources/DrakkarHost/Git/CLIGitClient+Details.swift",
             "Sources/DrakkarState/Review/ReviewStore+Commit.swift",
             "Sources/DrakkarUI/Review/ReviewCommitChip.swift",
+            "Sources/DrakkarUI/Git/CommitDiffTabView.swift",
+            "Sources/DrakkarState/Git/CommitFileDiff.swift",
         ).adding(Scenarios.hostGit),
         summary:
             "Git log merge commit: a hand-resolved file on top, a closed group per parent; a clean merge shows FILES, "
-            + "merged cleanly and its groups; a file of the second parent's group opens Review against that parent"
+            + "merged cleanly and its groups; a file of the second parent's group opens a tab against that parent"
     ) { s in
         let (repo, fixParent) = try await s.prepare(
             "Make shop: main merges fix cleanly, then clash with README.md resolved by hand"
@@ -106,10 +108,16 @@ enum GitLogMergeFilesScenario {
         try await s.step("Click m.txt in it") {
             try s.user.press(try s.ui.drawnRow("m.txt · added", inListLabeled: "Changes to \(short)", in: window))
         } expect: {
-            try s.check(project.mode == .review, "Review", got: "\(project.mode)")
-            _ = try s.found(s.ui.labels("· vs \(short)", in: window).first, "the commit chip · vs \(short)")
+            try ScenarioCheckFailure.requireEqual(project.mode, .workspaces, "the mode")
+            let file = try s.found(project.activeTab?.commitFile, "a tab of a commit's file in front")
+            try ScenarioCheckFailure.requireEqual(file.path, "m.txt", "the file of the tab")
+            try ScenarioCheckFailure.requireEqual(file.parent, fixParent, "the parent the diff is against")
+            _ = try s.found(
+                s.ui.labels("· vs \(short)", in: window).first(where: UIProbe.isOnScreen),
+                "the commit chip · vs \(short)"
+            )
         }
-        await s.shot("review-vs-parent", of: window)
+        await s.shot("tab-vs-parent", of: window)
     }
 
     /// The rows of the groups of the selected merge commit, top to bottom.

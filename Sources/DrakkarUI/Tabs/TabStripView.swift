@@ -718,6 +718,19 @@ package final class TabStripView: Surface {
                 entries.append(.item(item))
                 continue
             }
+            if let file = tab.commitFile {
+                item.makeLeading = {
+                    FileIconView(
+                        FileIconContent(fileName: file.name),
+                        outlineSize: FilesMetrics.tabIcon,
+                        outlineColor: Theme.Color.textBody
+                    )
+                }
+                item.detail = file.shortHash
+                item.monoDetail = true
+                entries.append(.item(item))
+                continue
+            }
             switch tab.content {
             case .custom(let content):
                 item.glyph = content.glyph
@@ -947,10 +960,11 @@ private final class TabButton: Surface {
             isSelected
             ? Theme.Color.textPrimary : (tab.primaryKind == .shell ? Theme.Color.textMuted : Theme.Color.textBody)
         let document = tab.isFile ? project.files?.document(id: tab.id) : nil
+        let commitFile = tab.commitFile
         switch tab.content {
-        case .custom where document != nil:
+        case .custom where document != nil || commitFile != nil:
             icon = FileIconView(
-                FileIconContent(fileName: document?.name ?? ""),
+                FileIconContent(fileName: document?.name ?? commitFile?.name ?? ""),
                 outlineSize: FilesMetrics.tabIcon,
                 outlineColor: nameColor
             )
@@ -991,6 +1005,10 @@ private final class TabButton: Surface {
         if let document, let files = project.files {
             machine.stringValue = FileTabLook.copyName(of: document, in: files)
             toolTip = FileTabLook.toolTip(of: document, in: files)
+        } else if let commitFile {
+            // The short hash marks a commit's diff, where a file's tab names its copy.
+            machine.stringValue = commitFile.shortHash
+            toolTip = commitFile.toolTip
         } else {
             showMachine(of: project, marks: hooks.machines)
             toolTip = name.fittingWidth > StripMetrics.nameMaxWidth ? name.stringValue : nil
