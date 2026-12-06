@@ -68,6 +68,31 @@ struct BacklogToolBrokerScratchTests {
         #expect(!add.description.contains("this project's"))
     }
 
+    @Test("Its notice of a task added stays while Scratch is looked at, given the keyboard back, and hidden")
+    func noticeOutlivesScratch() async throws {
+        let fixture = try await fixture()
+        let app = fixture.disk.app
+        let scratch = app.scratch
+        app.isActive = true
+        scratch.windowKeyChanged(true)
+        #expect(scratch.isVisible)
+        let added = await fixture.call(
+            BacklogMCPTools.backlogAdd,
+            ["backlog_of": .string(fixture.project.project.name), "title": "Show the Todo count"]
+        )
+        #expect(!added.isError, "\(added.text)")
+        #expect(app.notices.map(\.title) == ["Task added"])
+
+        // A click in the project's window: Scratch, still on screen, gives up the keyboard.
+        scratch.windowKeyChanged(false)
+        #expect(app.notices.map(\.title) == ["Task added"])
+        scratch.toggle()
+        scratch.windowKeyChanged(true)
+        scratch.toggle()
+        #expect(!scratch.isShown)
+        #expect(app.notices.map(\.title) == ["Task added"])
+    }
+
     @Test("It works in no project: a task can't go in progress with it, but it can be finished and deleted")
     func cannotTake() async throws {
         let fixture = try await fixture()

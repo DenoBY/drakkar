@@ -419,14 +419,14 @@ package final class NoticeCenter {
     ///
     /// The Undo of a backlog delete stays both on screen and missed: a look at the tab is no answer to it.
     package func tabSeen(_ tab: UUID) {
-        for notice in stacks.values.joined() where notice.source.tab == tab && notice.content.goesWhenTabSeen {
+        for notice in stacks.values.joined() where notice.source.tab == tab && notice.goesWhenTabSeen {
             dismiss(notice.id, reason: .seen)
         }
         for index in history.indices
         where history[index].source.tab == tab && !history[index].content.isBacklogDeletion {
             history[index].isMissed = false
             history[index].countsAsMissed = false
-            if history[index].content.goesWhenTabSeen { answered(history[index]) }
+            if history[index].goesWhenTabSeen { answered(history[index]) }
         }
     }
 

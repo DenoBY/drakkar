@@ -206,6 +206,15 @@ package struct Notice: Identifiable, Sendable, Hashable {
         content.awaitsReaction
     }
 
+    /// True when opening the source tab takes it off the stack.
+    ///
+    /// Scratch's backlog changes stay: Scratch on screen shows its agent's answer, not the backlog of the project
+    /// the agent changed, and it counts as seen again at every change of what the user sees while it floats.
+    var goesWhenTabSeen: Bool {
+        if source.isScratch, case .backlog = content { return false }
+        return content.goesWhenTabSeen
+    }
+
     /// How long Undo and Retry wait for the user once a notice left the stack.
     package static let actionWindow = Duration.seconds(120)
 }
