@@ -144,6 +144,11 @@ final class TreeRowLook {
         count > 0 ? TreeRowText("● \(count)", .mono, Theme.Color.accentText) : nil
     }
 
+    /// An open folding row leaves its notes to the files listed under it, which show them already.
+    private static func notes(_ count: Int, open: Bool) -> TreeRowText? {
+        open ? nil : notes(count)
+    }
+
     private static func spoken(_ parts: [String?]) -> String? {
         let said = parts.compactMap { $0 }.filter { !$0.isEmpty }
         return said.isEmpty ? nil : said.joined(separator: ", ")
@@ -162,7 +167,7 @@ final class TreeRowLook {
             folds: open,
             name: TreeRowText(name, .folder, Theme.Color.textPrimary),
             count: count.map { TreeRowText("\($0)", .mono, Theme.Color.textMuted) },
-            notes: Self.notes(notes),
+            notes: Self.notes(notes, open: open),
             label: row.path,
             value: spoken([
                 open ? "open" : "closed", count.map { ReviewNaming.plural($0, "file", "files") }, spokenNotes(notes),
@@ -195,7 +200,7 @@ final class TreeRowLook {
             depth: 0,
             folds: open,
             name: TreeRowText(project.name, .folder, Theme.Color.textPrimary),
-            notes: Self.notes(notes),
+            notes: Self.notes(notes, open: open),
             stat: TreeRowText(stat, .body),
             base: project.base.map { "vs \($0)" },
             baseHint: project.base.map { "Compared with \($0): click to pick another base" },
@@ -213,7 +218,7 @@ final class TreeRowLook {
             depth: depth,
             folds: open,
             name: TreeRowText(project.name, .folder, Theme.Color.textPrimary),
-            notes: Self.notes(notes),
+            notes: Self.notes(notes, open: open),
             icon: .folder,
             label: "Unversioned files in \(project.name)",
             value: spoken([open ? "open" : "closed", spokenNotes(notes)])
