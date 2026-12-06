@@ -3,7 +3,8 @@ import DrakkarCore
 import DrakkarModel
 import DrakkarState
 
-/// The Inbox of a project window: the list on the left and, on the right, a card or the terminal of its session.
+/// The Inbox of a project window: the list on the left and, on the right, a card or the terminal of its session; with
+/// several items selected, what they are and what to do with all of them.
 ///
 /// It covers the side panel and the work area, which stay as they were under it: the mode does not change.
 final class InboxScreen: FlippedView, InboxCardActions {
@@ -43,7 +44,7 @@ final class InboxScreen: FlippedView, InboxCardActions {
         super.init(frame: .zero)
         list.onSelect = { [weak self] id in self?.select(id) }
         list.onMenu = { [weak self] id, event in self?.showRowMenu(of: id, at: event) }
-        list.onDelete = { [weak self] id in self?.delete(id) }
+        list.onDelete = { [weak self] ids in self?.delete(ids) }
         list.onClose = { [weak project] in project?.closeInbox() }
         scroll.drawsBackground = true
         scroll.backgroundColor = Theme.Color.surfaceTerminal.nsColor
@@ -76,8 +77,14 @@ final class InboxScreen: FlippedView, InboxCardActions {
         let inbox = store.inbox
         let panes = store.inboxPanes
         list.render()
+        if inbox.selection.isSeveral {
+            statusBar.render(showsHints: true, several: true)
+            showSeveral()
+            needsLayout = true
+            return
+        }
         let selected = inbox.visibleItems.first { $0.id == inbox.selectedID }
-        statusBar.render(showsHints: selected.map { !panes.showsTerminal(ofItem: $0.id) } ?? true)
+        statusBar.render(showsHints: selected.map { !panes.showsTerminal(ofItem: $0.id) } ?? true, several: false)
         if let selected, panes.showsTerminal(ofItem: selected.id), let session = panes.pane(ofItem: selected.id) {
             showTerminal(of: selected, session: session)
         } else if let selected {
@@ -151,27 +158,54 @@ final class InboxScreen: FlippedView, InboxCardActions {
     }
 
     private func showEmpty() {
+        let inbox = store.inbox
+        if inbox.filter != .any {
+            showState(.noMatch)
+        } else if inbox.view == .archive {
+            showState(.archive)
+        } else if store.automations.entries.isEmpty {
+            showState(.noAutomations)
+        } else {
+            showState(.nothing(nextRun: nextRunLine()))
+        }
+    }
+
+    /// Several items selected: their terminals go on out of sight, and the right side says what they are.
+    private func showSeveral() {
+        let inbox = store.inbox
+        showState(
+            .several(
+                count: list.selectedRows.count,
+                summary: inbox.selectionSummary,
+                inArchive: inbox.view == .archive
+            )
+        )
+    }
+
+    private func showState(_ kind: InboxEmptyState.Kind) {
         pane.isHidden = true
         pane.letGo()
         scroll.isHidden = true
-        let inbox = store.inbox
         let hadTerminal = terminalItem != nil
         terminalItem = nil
-        let kind: InboxEmptyState.Kind
-        if inbox.filter != .any {
-            kind = .noMatch
-        } else if inbox.view == .archive {
-            kind = .archive
-        } else if store.automations.entries.isEmpty {
-            kind = .noAutomations
-        } else {
-            kind = .nothing(nextRun: nextRunLine())
-        }
         if kind != emptyKind {
             removeEmpty()
             let state = InboxEmptyState(kind: kind)
+            let inbox = store.inbox
             state.onClearFilter = { [weak inbox] in inbox?.setFilter(.any) }
             state.onAutomations = { [weak hooks] in hooks?.openSettings?(InboxScreen.automationsPage) }
+            state.onArchive = { [weak self] in
+                guard let self else { return }
+                archive(list.selectedRows)
+            }
+            state.onRestore = { [weak self] in
+                guard let self else { return }
+                restore(list.selectedRows)
+            }
+            state.onDelete = { [weak self] in
+                guard let self else { return }
+                delete(list.selectedRows)
+            }
             addSubview(state)
             empty = state
             emptyKind = kind
@@ -229,42 +263,56 @@ final class InboxScreen: FlippedView, InboxCardActions {
     // MARK: - InboxCardActions
 
     func archive(_ item: InboxItem) {
-        guard store.inbox.archive(item.id) == .asksFirst else { return }
-        askBeforeStopping(item, deleting: false)
+        archive([item.id])
     }
 
-    /// `Delete`: to the Trash with Undo; a working session or task asks first, as Archive does.
-    private func delete(_ id: UUID) {
-        guard let item = store.inbox.item(id), store.inbox.delete(id) == .asksFirst else { return }
-        askBeforeStopping(item, deleting: true)
+    /// `Archive` of the items, one notice for all; working sessions among them ask first, once.
+    private func archive(_ ids: [UUID]) {
+        guard store.inbox.archive(ids) == .asksFirst else { return }
+        askBeforeStopping(ids, deleting: false)
     }
 
-    private func askBeforeStopping(_ item: InboxItem, deleting: Bool) {
-        guard let window, let place = busyPlace(of: item) else { return }
-        let confirmation =
+    /// `Delete`: to the Trash with Undo, one notice for all; a working session or task asks first, as Archive does.
+    private func delete(_ ids: [UUID]) {
+        guard store.inbox.delete(ids) == .asksFirst else { return }
+        askBeforeStopping(ids, deleting: true)
+    }
+
+    private func restore(_ ids: [UUID]) {
+        store.inbox.restore(ids)
+    }
+
+    /// One question for every agent that would stop: `Delete 3 items and stop 2 agents?`.
+    private func askBeforeStopping(_ chosen: [UUID], deleting: Bool) {
+        let inbox = store.inbox
+        // Those of a server that does not answer stay as they are: the question names only what goes.
+        let ids = inbox.reachable(chosen)
+        let places = ids.filter { deleting ? inbox.deleteStopsAgent($0) : inbox.archiveStopsAgent($0) }
+            .compactMap { inbox.item($0).flatMap(busyPlace(of:)) }
+        guard let window, !places.isEmpty else { return }
+        let verb = deleting ? "Delete" : "Archive"
+        let several = places.count > 1
+        let agents = several ? "\(places.count) agents" : "the agent"
+        let stops = several ? "These agents stop" : "This agent stops"
+        let consequence =
             deleting
-            ? BusyAgentsDialog(
-                title: "Delete and stop the agent?",
-                consequence: "This agent stops, and the item goes to the Trash.",
-                places: [],
-                action: "Delete",
-                extra: [place]
-            )
-            : BusyAgentsDialog(
-                title: "Archive and stop the agent?",
-                consequence: "This agent stops. You can continue its session in the terminal from Archive.",
-                places: [],
-                action: "Archive",
-                extra: [place]
-            )
+            ? "\(stops), and the \(ids.count > 1 ? "items go" : "item goes") to the Trash."
+            : "\(stops). You can continue \(several ? "their sessions" : "its session") in the terminal from Archive."
+        let confirmation = BusyAgentsDialog(
+            title: ids.count > 1 ? "\(verb) \(ids.count) items and stop \(agents)?" : "\(verb) and stop \(agents)?",
+            consequence: consequence,
+            places: [],
+            action: verb,
+            extra: places
+        )
         let dialog = confirmation.dialog
         let cancel: () -> Void = { [weak dialog] in dialog?.close() }
         let accept: () -> Void = { [weak dialog, weak self] in
             dialog?.close()
             if deleting {
-                self?.store.inbox.delete(item.id, confirmed: true)
+                self?.store.inbox.delete(chosen, confirmed: true)
             } else {
-                self?.store.inbox.archive(item.id, confirmed: true)
+                self?.store.inbox.archive(chosen, confirmed: true)
             }
         }
         confirmation.cancel.onPress = cancel
@@ -302,8 +350,15 @@ final class InboxScreen: FlippedView, InboxCardActions {
 
     // MARK: - Row menu
 
+    /// The menu of the row: of all the items selected when it is one of several, else of its own item, which leaves the
+    /// selection as it is.
     private func showRowMenu(of id: UUID, at event: NSEvent) {
         guard let window, let item = store.inbox.item(id) else { return }
+        let selection = store.inbox.selection
+        if selection.isSeveral, selection.ids.contains(id) {
+            showSeveralMenu(at: event, in: window)
+            return
+        }
         let menu = InboxRowMenu.menu(
             for: item,
             hasSession: store.inboxPanes.pane(ofItem: id) != nil,
@@ -314,7 +369,7 @@ final class InboxScreen: FlippedView, InboxCardActions {
                 },
                 archive: { [weak self] in self?.archive(item) },
                 restore: { [weak self] in self?.restore(item) },
-                delete: { [weak self] in self?.delete(id) }
+                delete: { [weak self] in self?.delete([id]) }
             ),
             keymap: store.settings.keymap
         )
@@ -322,6 +377,23 @@ final class InboxScreen: FlippedView, InboxCardActions {
         menu.show(in: window, anchor: nil, placement: .at(event.locationInWindow)) { [weak self] in
             self?.list.showsMenu(of: id, false)
         }
+    }
+
+    private func showSeveralMenu(at event: NSEvent, in window: NSWindow) {
+        let ids = list.selectedRows
+        let entries = InboxRowMenu.entries(
+            forSeveral: ids.count,
+            inArchive: store.inbox.view == .archive,
+            actions: InboxRowMenu.Actions(
+                openTerminal: {},
+                archive: { [weak self] in self?.archive(ids) },
+                restore: { [weak self] in self?.restore(ids) },
+                delete: { [weak self] in self?.delete(ids) }
+            ),
+            keymap: store.settings.keymap
+        )
+        PopupMenu(entries, width: InboxMetrics.rowMenuWidth)
+            .show(in: window, anchor: nil, placement: .at(event.locationInWindow)) {}
     }
 
     func openTerminal(of item: InboxItem) {
@@ -564,51 +636,78 @@ final class InboxEmptyState: FlippedView {
         case archive
         case noAutomations
         case nothing(nextRun: String?)
+        /// Several items selected: how many, what they are, and whether they are in Archive.
+        case several(count: Int, summary: String, inArchive: Bool)
     }
 
     var onClearFilter: (() -> Void)?
     var onAutomations: (() -> Void)?
+    /// `Archive` of the items selected.
+    var onArchive: (() -> Void)?
+    /// `Restore to Inbox` of the items selected.
+    var onRestore: (() -> Void)?
+    /// `Delete` of the items selected.
+    var onDelete: (() -> Void)?
     private let icon: IconView
     private let title: TextLabel
     private let detail: TextLabel?
-    private let action: ChromeButton?
+    /// The buttons, side by side under the words.
+    private var actions: [ChromeButton] = []
 
     init(kind: Kind) {
         let icon = kind == .noMatch ? Icon.search : .inbox
         self.icon = IconView(icon, size: InboxMetrics.emptyIcon, color: Theme.Color.borderControl)
         var words: String?
-        var action: ChromeButton?
         var titleText = ""
         switch kind {
         case .noMatch:
             titleText = "No items match"
-            action = ChromeButton("Clear filters", style: .secondary)
         case .archive:
             titleText = "Archive is empty"
         case .noAutomations:
             titleText = "No automations yet"
             words = "An automation runs a prompt on a schedule and leaves its result here."
-            action = ChromeButton("Automations", style: .link)
         case .nothing(let nextRun):
             titleText = "Nothing in the Inbox"
             words = ["Reports, questions and failed runs land here.", nextRun].compactMap(\.self).joined(
                 separator: "\n"
             )
-            action = ChromeButton("Automations", style: .link)
+        case .several(let count, let summary, _):
+            titleText = "\(count) items selected"
+            words = summary
         }
         title = TextLabel(titleText, style: DesignTokens.Text.title, color: Theme.Color.textPrimary)
         detail = words.map { TextLabel($0, style: DesignTokens.Text.body, color: Theme.Color.textMuted).wraps() }
-        self.action = action
         super.init(frame: .zero)
         detail?.alignment = .center
         title.alignment = .center
         [self.icon, title].forEach(addSubview)
         if let detail { addSubview(detail) }
-        if let action {
-            addSubview(action)
-            action.onPress = { [weak self] in
-                if kind == .noMatch { self?.onClearFilter?() } else { self?.onAutomations?() }
-            }
+        actions = buttons(of: kind)
+        actions.forEach(addSubview)
+    }
+
+    private func buttons(of kind: Kind) -> [ChromeButton] {
+        func button(_ title: String, _ style: ChromeButton.Style, _ action: @escaping (InboxEmptyState) -> Void)
+            -> ChromeButton
+        {
+            let button = ChromeButton(title, style: style)
+            button.onPress = { [weak self] in if let self { action(self) } }
+            return button
+        }
+        switch kind {
+        case .noMatch:
+            return [button("Clear filters", .secondary) { $0.onClearFilter?() }]
+        case .archive:
+            return []
+        case .noAutomations, .nothing:
+            return [button("Automations", .link) { $0.onAutomations?() }]
+        case .several(_, _, let inArchive):
+            let first =
+                inArchive
+                ? button("Restore to Inbox", .secondary) { $0.onRestore?() }
+                : button("Archive", .secondary) { $0.onArchive?() }
+            return [first, button("Delete", .secondary) { $0.onDelete?() }]
         }
     }
 
@@ -631,11 +730,11 @@ final class InboxEmptyState: FlippedView {
         let side = Dims.emptyIcon
         let titleHeight = title.fittingSize.height
         let detailHeight = detail?.fittingHeight(width: textWidth) ?? 0
-        let actionHeight = action == nil ? 0 : Metrics.dialogButtonHeight
+        let actionHeight = actions.isEmpty ? 0 : Metrics.dialogButtonHeight
         let gap = DesignTokens.Space.s6
         let total =
             side + DesignTokens.Space.s8 + titleHeight + (detail == nil ? 0 : gap + detailHeight)
-            + (action == nil ? 0 : DesignTokens.Space.s8 + actionHeight)
+            + (actions.isEmpty ? 0 : DesignTokens.Space.s8 + actionHeight)
         var y = ((bounds.height - total) / 2).rounded()
         icon.frame = NSRect(x: (bounds.width - side) / 2, y: y, width: side, height: side)
         y += side + DesignTokens.Space.s8
@@ -646,22 +745,29 @@ final class InboxEmptyState: FlippedView {
             detail.frame = NSRect(x: (bounds.width - textWidth) / 2, y: y, width: textWidth, height: detailHeight)
             y += detailHeight
         }
-        if let action {
-            y += DesignTokens.Space.s8
-            let width = action.intrinsicContentSize.width
-            action.frame = NSRect(x: (bounds.width - width) / 2, y: y, width: width, height: actionHeight)
+        guard !actions.isEmpty else { return }
+        y += DesignTokens.Space.s8
+        let buttonGap = DesignTokens.Space.s8
+        let widths = actions.map(\.intrinsicContentSize.width)
+        var x = ((bounds.width - widths.reduce(0, +) - buttonGap * CGFloat(actions.count - 1)) / 2).rounded()
+        for (button, width) in zip(actions, widths) {
+            button.frame = NSRect(x: x, y: y, width: width, height: actionHeight)
+            x += width + buttonGap
         }
     }
 }
 
 /// The status bar while the Inbox is open: where it is, its keys and the corner of background activities.
 final class InboxStatusBar: Surface {
+    private static let oneHints = [KeyHint("↑↓", "select"), KeyHint("Esc", "close")]
+    private static let severalHints = [KeyHint("↑↓", "select"), KeyHint("⇧↑↓", "extend"), KeyHint("Esc", "close")]
     private let location = TextLabel(
         "This Mac · Inbox",
         style: DesignTokens.Text.monoSmall,
         color: Theme.Color.textMuted
     )
-    private let hints = KeyHintLine([KeyHint("↑↓", "select"), KeyHint("Esc", "close")])
+    private let hints = KeyHintLine(InboxStatusBar.oneHints)
+    private var showsSeveral = false
     private let tasks: ActivityCorner
 
     init(activities: ActivityCenter) {
@@ -676,9 +782,14 @@ final class InboxStatusBar: Surface {
         fatalError("init(coder:) is not supported")
     }
 
-    /// While a terminal holds the keyboard, the keys of the list don't apply.
-    func render(showsHints: Bool) {
+    /// While a terminal holds the keyboard, the keys of the list don't apply; with several items selected ⇧↑↓ joins
+    /// them.
+    func render(showsHints: Bool, several: Bool) {
         hints.isHidden = !showsHints
+        if several != showsSeveral {
+            showsSeveral = several
+            hints.show(several ? Self.severalHints : Self.oneHints)
+        }
         needsLayout = true
     }
 

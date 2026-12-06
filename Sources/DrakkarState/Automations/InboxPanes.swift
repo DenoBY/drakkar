@@ -294,7 +294,9 @@ package final class InboxPanes: InboxSessions {
         guard !pane.isQuietAfterRestore, let app, let id = item(of: pane), let item = app.inbox.item(id) else {
             return nil
         }
-        let inSight = app.isActive && app.inbox.isScreenOpen && app.inbox.selectedID == id && showsTerminal(ofItem: id)
+        let inSight =
+            app.isActive && app.inbox.isScreenOpen && app.inbox.selectedID == id
+            && !app.inbox.selection.isSeveral && showsTerminal(ofItem: id)
         guard !inSight else { return nil }
         let tone: NoticeMessage.Tone =
             switch kind {

@@ -10,7 +10,7 @@ import Testing
 
 /// A session of `Continue in terminal` as a test says it is.
 @MainActor
-private final class ScriptedSessions: InboxSessions {
+final class ScriptedSessions: InboxSessions {
     var states: [UUID: InboxSessionState] = [:]
     var ended: [UUID] = []
 

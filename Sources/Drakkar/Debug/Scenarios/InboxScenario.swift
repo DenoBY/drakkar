@@ -34,6 +34,7 @@ enum InboxScenario {
             "Sources/DrakkarState/Automations/InboxStore+TakenPoints.swift",
             "Sources/DrakkarState/Automations/InboxStore+Tasks.swift",
             "Sources/DrakkarState/Automations/InboxStore+Delete.swift",
+            "Sources/DrakkarState/Automations/InboxStore+Selection.swift",
             "Sources/DrakkarState/Automations/AutomationServices.swift",
             "Sources/Drakkar/Debug/Scenarios/InboxScenario+Agents.swift",
             "Sources/DrakkarState/Automations/AutomationNotice.swift",
@@ -52,7 +53,8 @@ enum InboxScenario {
             + "unfolds its lines, the API error red, and Copy raw output copies what it printed; Continue in terminal "
             + "runs the session with its run's flags and a config outside the run files; with all read and answered "
             + "the segment has no number, the icon no dot, a failure read a grey dot and its red word; Esc goes to "
-            + "the agent; "
+            + "the agent; ⌘-click and ⇧-click select several, the right side says what they are, their menu, Archive "
+            + "and ⌘⌫ act on all of them with one notice and one Undo, ⌘A selects every row and ↓ leaves one; "
             + "Archive asks about a busy agent and ends an idle one quietly; a banner's click with no project window "
             + "opens the last project and the Inbox; a report of problems shows cards whose Details opens in place and "
             + "whose Start agent puts a workspace on them, while a report with a plain plan stays as it was; deleting "
@@ -75,6 +77,7 @@ enum InboxScenario {
         try await noProject(run)
         try await question(run)
         try await otherCards(run)
+        try await severalAtOnce(run)
         try await allRead(run)
         try await problemCards(run)
         try await problemNoProject(run)

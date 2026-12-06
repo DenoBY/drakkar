@@ -5,17 +5,19 @@ import DrakkarState
 
 /// The left side of the Inbox: `Inbox | Archive`, the Project chip and the rows.
 ///
-/// It keeps the keyboard while no terminal does: ↑↓ move the selection, Esc closes the Inbox.
+/// It keeps the keyboard while no terminal does: ↑↓ move the selection, ⇧↑↓ extend it, ⌘A selects every row, Esc
+/// closes the Inbox. A click selects one row, ⌘-click adds or takes one away, ⇧-click selects the run from the last
+/// row clicked.
 final class InboxListColumn: Surface {
     private let store: AppStore
-    /// Asks to select an item, which may bring back its terminal.
+    /// Asks to select an item alone, which may bring back its terminal.
     var onSelect: ((UUID) -> Void)?
     /// Esc.
     var onClose: (() -> Void)?
     /// A right click on a row.
     var onMenu: ((UUID, NSEvent) -> Void)?
-    /// Delete of the trees (⌘⌫, or what Settings › Keymap gives it) on the selected item.
-    var onDelete: ((UUID) -> Void)?
+    /// Delete of the trees (⌘⌫, or what Settings › Keymap gives it) on the selected items, in the list's order.
+    var onDelete: (([UUID]) -> Void)?
     private let head = Surface()
     private let segments = SegmentedControl([Segment("Inbox"), Segment("Archive")], selectedIndex: 0, size: .compact)
     private let shown = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
@@ -58,6 +60,10 @@ final class InboxListColumn: Surface {
         scroll.hasVerticalScroller = true
         scroll.documentView = rows
         rows.onKey = { [weak self] event in self?.key(event) ?? false }
+        rows.onSelectAll = { [weak self] in
+            guard let self else { return }
+            store.inbox.selectAll(in: order)
+        }
         rows.pressesDelete = { [weak self] event in self?.pressesDelete(event) ?? false }
         addSubview(head)
         addSubview(scroll)
@@ -87,7 +93,7 @@ final class InboxListColumn: Surface {
                 ?? {
                     let new = InboxRowView()
                     let id = item.id
-                    new.onPress = { [weak self] in self?.onSelect?(id) }
+                    new.onSelect = { [weak self] modifiers in self?.click(id, holding: modifiers) }
                     new.onMenu = { [weak self] event in self?.onMenu?(id, event) }
                     rows.addSubview(new)
                     return new
@@ -100,7 +106,7 @@ final class InboxListColumn: Surface {
                 now: now,
                 machine: machines?.machine(of: .inboxItem(item.id.uuidString))
             )
-            row.isSelected = item.id == inbox.selectedID
+            row.isSelected = inbox.selection.ids.contains(item.id)
             kept[item.id] = row
         }
         for (id, row) in rowViews where kept[id] == nil { row.removeFromSuperview() }
@@ -112,6 +118,22 @@ final class InboxListColumn: Surface {
     /// Lights the row of `id` while its menu is open.
     func showsMenu(of id: UUID, _ isOpen: Bool) {
         rowViews[id]?.isMenuOpen = isOpen
+    }
+
+    /// The items selected among the rows, top to bottom.
+    var selectedRows: [UUID] {
+        order.filter(store.inbox.selection.ids.contains)
+    }
+
+    private func click(_ id: UUID, holding modifiers: NSEvent.ModifierFlags) {
+        if modifiers.contains(.command) {
+            store.inbox.toggleSelection(id, in: order)
+        } else if modifiers.contains(.shift) {
+            store.inbox.extendSelection(to: id, in: order)
+        } else {
+            onSelect?(id)
+        }
+        window?.makeFirstResponder(rows)
     }
 
     /// The items the Machine filter leaves.
@@ -254,9 +276,14 @@ final class InboxListColumn: Surface {
             deleteSelected()
             return true
         }
+        let flags = event.modifierFlags.intersection([.command, .shift, .option, .control])
         switch event.keyCode {
         case BacklogKey.escape:
             onClose?()
+        case BacklogKey.down where flags == .shift:
+            extend(by: 1)
+        case BacklogKey.up where flags == .shift:
+            extend(by: -1)
         case BacklogKey.down:
             move(by: 1)
         case BacklogKey.up:
@@ -272,17 +299,24 @@ final class InboxListColumn: Surface {
     }
 
     private func deleteSelected() {
-        guard let id = store.inbox.selectedID, order.contains(id) else { return }
-        onDelete?(id)
+        let selected = selectedRows
+        guard !selected.isEmpty else { return }
+        onDelete?(selected)
     }
 
+    /// Moves to the next row, leaving it alone selected; past either end several become the one at the lead.
     private func move(by step: Int) {
         guard !order.isEmpty else { return }
         let current = order.firstIndex { $0 == store.inbox.selectedID }
         let next = current.map { min(max($0 + step, 0), order.count - 1) } ?? 0
-        guard next != current else { return }
+        guard next != current || store.inbox.selection.isSeveral else { return }
         onSelect?(order[next])
         if let row = rowViews[order[next]] { rows.scrollToVisible(row.frame) }
+    }
+
+    private func extend(by step: Int) {
+        store.inbox.extendSelection(by: step, in: order)
+        if let lead = store.inbox.selectedID, let row = rowViews[lead] { rows.scrollToVisible(row.frame) }
     }
 
     override func layout() {
@@ -356,24 +390,54 @@ final class InboxListColumn: Surface {
             )
             y += height + DesignTokens.Space.s12
         }
+        let selected = store.inbox.selection.ids
+        var highlights: [NSRect] = []
+        var joinsAbove = false
         for id in order {
-            rowViews[id]?.frame = NSRect(
+            let frame = NSRect(
                 x: Dims.rowsInset,
                 y: y,
                 width: documentWidth - Dims.rowsInset * 2,
                 height: Dims.rowHeight
             )
+            rowViews[id]?.frame = frame
+            if selected.contains(id), let last = highlights.last, joinsAbove {
+                highlights[highlights.count - 1] = last.union(frame)
+            } else if selected.contains(id) {
+                highlights.append(frame)
+            }
+            joinsAbove = selected.contains(id)
             y += Dims.rowHeight + Dims.rowGap
         }
+        rows.highlights = highlights
         rows.setFrameSize(NSSize(width: documentWidth, height: max(y + Dims.rowsInset, scroll.contentSize.height)))
     }
 }
 
-/// The document of the rows, which takes the keys of the list.
+/// The document of the rows, which takes the keys of the list and lights the selected rows.
 private final class InboxRowsView: FlippedView {
     var onKey: ((NSEvent) -> Bool)?
     /// Whether a key presses Delete as Settings › Keymap has it.
     var pressesDelete: ((NSEvent) -> Bool)?
+    /// Select All of the menu bar (⌘A).
+    var onSelectAll: (() -> Void)?
+    /// The runs of selected rows, each lit as one: rows selected one under another have no gap and no round corners
+    /// between them.
+    var highlights: [NSRect] = [] {
+        didSet { if highlights != oldValue { needsDisplay = true } }
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        Theme.Color.surfaceSelected.nsColor.setFill()
+        let radius = DesignTokens.Radius.sm
+        for run in highlights where run.intersects(dirtyRect) {
+            NSBezierPath(roundedRect: run, xRadius: radius, yRadius: radius).fill()
+        }
+    }
+
+    override func selectAll(_ sender: Any?) {
+        onSelectAll?()
+    }
 
     override var acceptsFirstResponder: Bool { true }
 
@@ -396,9 +460,12 @@ private final class InboxRowsView: FlippedView {
 
 /// A row of the list: the dot, the title and the time; under them the word, the automation and the project.
 final class InboxRowView: PressControl {
+    /// Lit by the list behind it, with the selected rows next to it.
     var isSelected = false {
         didSet { if isSelected != oldValue { restyle() } }
     }
+    /// A click, with ⌘ and ⇧ as they were held.
+    var onSelect: ((NSEvent.ModifierFlags) -> Void)?
     /// A right click, or ⌃-click.
     var onMenu: ((NSEvent) -> Void)?
     /// Lit while its menu is open, so the menu shows which row it is for; the pointer alone lights nothing:
@@ -492,7 +559,14 @@ final class InboxRowView: PressControl {
             swallowsMouseUp = false
             return
         }
-        super.mouseUp(with: event)
+        if bounds.contains(convert(event.locationInWindow, from: nil)) {
+            onSelect?(event.modifierFlags.intersection([.command, .shift]))
+        }
+    }
+
+    override func accessibilityPerformPress() -> Bool {
+        onSelect?([])
+        return true
     }
 
     override func rightMouseDown(with event: NSEvent) {
@@ -522,9 +596,8 @@ final class InboxRowView: PressControl {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        let fill = isSelected ? Theme.Color.surfaceSelected : (isMenuOpen ? Theme.Color.surfaceSelectedInactive : nil)
-        guard let fill else { return }
-        fill.nsColor.setFill()
+        guard isMenuOpen, !isSelected else { return }
+        Theme.Color.surfaceSelectedInactive.nsColor.setFill()
         let radius = DesignTokens.Radius.sm
         NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius).fill()
     }
@@ -604,6 +677,34 @@ enum InboxRowMenu {
         }
         let delete = row("Delete", .trash, key: Keymap.keys(of: .delete, in: keymap), actions.delete)
         return entries + [.divider, delete]
+    }
+
+    /// Returns the items of the menu of several selected items: `Archive 3 items`, in Archive `Restore 3 items to
+    /// Inbox`; then `Delete 3 items` with the trees' key.
+    ///
+    /// - Parameters:
+    ///   - count: How many are selected.
+    ///   - inArchive: They are in Archive.
+    ///   - actions: What the items do; `openTerminal` is not offered.
+    ///   - keymap: Settings › Keymap, for the key of `Delete`.
+    /// - Returns: The items, a divider before `Delete`.
+    static func entries(
+        forSeveral count: Int,
+        inArchive: Bool,
+        actions: Actions,
+        keymap: [String: String] = [:]
+    ) -> [MenuEntry] {
+        func row(_ title: String, _ icon: Icon, key: String? = nil, _ action: @escaping () -> Void) -> MenuEntry {
+            var row = MenuItem(title, icon: icon, key: key, action: action)
+            row.iconColor = Theme.Color.textMuted
+            return .item(row)
+        }
+        let first =
+            inArchive
+            ? row("Restore \(count) items to Inbox", .rollback, actions.restore)
+            : row("Archive \(count) items", .archive, actions.archive)
+        let delete = row("Delete \(count) items", .trash, key: Keymap.keys(of: .delete, in: keymap), actions.delete)
+        return [first, .divider, delete]
     }
 
     /// Returns the menu of `item`.

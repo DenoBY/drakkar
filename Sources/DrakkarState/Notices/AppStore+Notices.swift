@@ -24,6 +24,8 @@ extension AppStore: NoticeDomain {
         switch notice {
         case .archived(let item, _, _): inbox.canUndoArchive(item)
         case .inboxDeleted(let deletion): inbox.canUndoDelete(deletion)
+        case .archivedItems(let group): inbox.canUndoArchive(group)
+        case .inboxDeletedItems(let group): inbox.canUndoDelete(group)
         case .connectionDeleted(let name, _): connections.canUndoDelete(name)
         default: true
         }
@@ -198,7 +200,8 @@ extension AppStore {
             connections.showPage()
         case .callFailed(let connection, _):
             connections.showPage(connection)
-        case .inboxDeleted, .deleted, .filesDeleted, .connectionDeleted, .bound, .movedIntoBound:
+        case .inboxDeleted, .archivedItems, .inboxDeletedItems, .deleted, .filesDeleted, .connectionDeleted, .bound,
+            .movedIntoBound:
             break
         }
     }

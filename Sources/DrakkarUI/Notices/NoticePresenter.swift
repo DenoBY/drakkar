@@ -135,18 +135,20 @@ package final class NoticePresenter {
         var face = NoticeFace(mark: Self.mark(of: Self.tone(of: told)), title: words.title, text: words.detail)
         let action: NoticeAction
         switch told {
-        case .changed, .inboxItem:
-            action = open("Show", of: notice) { [store] in store.show(told) }
-        case .foldersRenamed:
-            action = open("Open Connections", of: notice) { [store] in store.show(told) }
-        case .callFailed:
-            action = open("Open", of: notice) { [store] in store.show(told) }
+        case .changed, .inboxItem, .foldersRenamed, .callFailed:
+            action = open(Self.showTitle(of: told), of: notice) { [store] in store.show(told) }
         case .archived(let item, _, let clearsAnswer):
             action = self.action("Undo", .undo, of: notice, undone: true) { [store] in
                 store.inbox.undoArchive(item, clearsAnswer: clearsAnswer)
             }
         case .inboxDeleted(let deletion):
             action = undo(deletion.title, of: notice) { [store] in try await store.inbox.undoDelete(deletion) }
+        case .archivedItems(let group):
+            action = self.action("Undo", .undo, of: notice, undone: true) { [store] in store.inbox.undoArchive(group) }
+        case .inboxDeletedItems(let group):
+            action = undo("Deleted items", of: notice) { [store] in
+                try await store.inbox.undoDelete(group)
+            }
         case .deleted(let deletion):
             action = undo(deletion.name, of: notice) { [store] in try await store.automations.undoDelete(deletion) }
         case .filesDeleted(let deletion):
@@ -162,6 +164,15 @@ package final class NoticePresenter {
         }
         face.links = links([action], of: notice, inHistory)
         return face
+    }
+
+    /// What the link of a notice that leads to its thing says.
+    private static func showTitle(of told: AutomationNotice) -> String {
+        switch told {
+        case .foldersRenamed: "Open Connections"
+        case .callFailed: "Open"
+        default: "Show"
+        }
     }
 
     /// An Undo the store may refuse, as when the Trash no longer holds the file: the reason follows in this window.
@@ -184,8 +195,8 @@ package final class NoticePresenter {
         case .changed: .waiting
         case .callFailed: .error
         case .inboxItem(_, _, _, let tone): tone
-        case .archived, .inboxDeleted, .deleted, .filesDeleted, .connectionDeleted, .foldersRenamed, .bound,
-            .movedIntoBound:
+        case .archived, .inboxDeleted, .archivedItems, .inboxDeletedItems, .deleted, .filesDeleted,
+            .connectionDeleted, .foldersRenamed, .bound, .movedIntoBound:
             .done
         }
     }

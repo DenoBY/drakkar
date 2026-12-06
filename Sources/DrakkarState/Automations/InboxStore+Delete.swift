@@ -70,13 +70,33 @@ extension InboxStore {
     package func delete(_ id: UUID, confirmed: Bool = false) -> InboxDeleteOutcome {
         // A server that does not answer takes no Delete: its item stays as it was read.
         guard let item = item(id), services != nil, let target = inbox(of: id) else { return .deleted }
+        if deleteStopsAgent(id), !confirmed { return .asksFirst }
+        let deletion = moveToTrash(item, from: target)
+        endDeletedTasks()
+        pumpQueue()
+        pickVisible()
+        tell(.inboxDeleted(deletion))
+        return .deleted
+    }
+
+    /// True when Delete of `id` stops an agent, which asks the user first: its session's, or its running task's.
+    package func deleteStopsAgent(_ id: UUID) -> Bool {
         let session = sessions?.state(ofItem: id) ?? .noSession
-        var running: InboxStartedTask?
-        if case .started(let task) = item.kind, task.holdsPlace { running = task }
-        let isBusy = session == .busy || session == .needsYou || running != nil
-        if isBusy, !confirmed { return .asksFirst }
-        if session != .noSession { sessions?.end(ofItem: id) }
-        if var running {
+        if session == .busy || session == .needsYou { return true }
+        if case .started(let task)? = item(id)?.kind { return task.holdsPlace }
+        return false
+    }
+
+    /// Ends the item's session and agent, takes it out of the list and the queue here, and its file to the Trash.
+    ///
+    /// - Parameters:
+    ///   - item: The item.
+    ///   - target: The Inbox of its machine.
+    /// - Returns: What its Undo puts back.
+    func moveToTrash(_ item: InboxItem, from target: HostInbox) -> InboxDeletion {
+        let id = item.id
+        if (sessions?.state(ofItem: id) ?? .noSession) != .noSession { sessions?.end(ofItem: id) }
+        if case .started(var running) = item.kind, running.holdsPlace {
             endingTasks[id] = EndingTask(
                 automation: item.automationID,
                 path: running.path,
@@ -94,7 +114,7 @@ extension InboxStore {
             item: id,
             title: item.title,
             list: item.archivedAt == nil ? .inbox : .archive,
-            wasSelected: selectedID == id,
+            wasSelected: selection.ids.contains(id),
             queuePlace: queuePlace
         )
         trashedMachines[id] = machine(of: id)
@@ -114,18 +134,7 @@ extension InboxStore {
                 Self.log.error("An Inbox item was not deleted", error: error)
             }
         }
-        endDeletedTasks()
-        pumpQueue()
-        pickVisible()
-        if let app {
-            app.noticeCenter.post(
-                .automation(.inboxDeleted(deletion)),
-                category: nil,
-                in: app.appNoticeWindow,
-                actionsLastUntil: app.noticeCenter.now + Notice.actionWindow
-            )
-        }
-        return .deleted
+        return deletion
     }
 
     /// Undo of ``delete(_:confirmed:)``: the file is back from the Trash, the item where it was, a task in the queue.
@@ -133,6 +142,16 @@ extension InboxStore {
     /// - Parameter deletion: What the Delete said.
     /// - Throws: `InboxActionError.refused` when the Trash no longer holds the file.
     package func undoDelete(_ deletion: InboxDeletion) async throws(InboxActionError) {
+        try await bringBack(deletion, showingIn: deletion.wasSelected ? deletion.list : nil)
+    }
+
+    /// Brings a deleted item's file back from the Trash, and the item where it was.
+    ///
+    /// - Parameters:
+    ///   - deletion: What the Delete said.
+    ///   - list: The list to show it selected in; `nil` keeps the selection.
+    /// - Throws: `InboxActionError.refused` when the Trash no longer holds the file.
+    func bringBack(_ deletion: InboxDeletion, showingIn list: InboxView?) async throws(InboxActionError) {
         let id = deletion.item
         let gone = InboxActionError.refused(reason: "The Trash no longer holds “\(deletion.title)”.")
         await writesEnded()
@@ -157,7 +176,7 @@ extension InboxStore {
         trashedMachines[id] = nil
         // Re-check after await: a read may have listed it already.
         if let host { putBack(restored, on: host) }
-        putBack(restored, showingIn: deletion.wasSelected ? deletion.list : nil)
+        putBack(restored, showingIn: list)
         if let place = deletion.queuePlace, !queue.contains(id), case .started(let task)? = item(id)?.kind,
             task.status == .queued
         {

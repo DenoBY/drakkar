@@ -179,8 +179,14 @@ package final class InboxStore {
     @ObservationIgnored var serverInboxes: [HostID: ServerInbox] = [:]
     /// True once the folder is read.
     package private(set) var isLoaded = false
-    /// The item the screen shows.
-    package internal(set) var selectedID: UUID?
+    /// The rows selected in the list.
+    package internal(set) var selection = InboxSelection(single: nil)
+    /// The item the screen shows while one is selected, and the row the arrows move from; setting it leaves it alone
+    /// selected.
+    package internal(set) var selectedID: UUID? {
+        get { selection.lead }
+        set { selection = InboxSelection(single: newValue) }
+    }
     /// Which list the screen shows.
     package private(set) var view = InboxView.inbox
     /// Which projects' items the list shows.
@@ -581,15 +587,26 @@ package final class InboxStore {
         guard isScreenOpen else { return }
         let list = visibleItems
         let awaitsRerun = selectedID.map { rerunRuns[$0] != nil } ?? false
-        if !awaitsRerun, !list.contains(where: { $0.id == selectedID }) { selectedID = list.first?.id }
-        if let selectedID { markSeen(selectedID) }
+        if !awaitsRerun, !list.contains(where: { $0.id == selectedID }) {
+            selectedID = list.first?.id
+        } else if selection.isSeveral {
+            let shown = selection.ids.intersection(list.map(\.id))
+            if shown != selection.ids { selection.ids = shown.union(selectedID.map { [$0] } ?? []) }
+        }
+        markSeenIfAlone()
     }
 
-    /// Selects a row; a digest that was read leaves for Archive as the selection moves on, with Undo.
+    /// Marks the selected item as looked at when it is the only one: several show none of their cards.
+    func markSeenIfAlone() {
+        if !selection.isSeveral, let selectedID { markSeen(selectedID) }
+    }
+
+    /// Selects a row alone; a digest that was read leaves for Archive as the selection moves on, with Undo, when it
+    /// was selected alone: one of several stays.
     ///
     /// - Parameter id: The item.
     package func select(_ id: UUID?) {
-        let previous = selectedItem
+        let previous = selection.isSeveral ? nil : selectedItem
         selectedID = id
         if let id { markSeen(id) }
         if let previous, previous.id != id, case .digest = previous.kind, previous.archivedAt == nil,
@@ -755,16 +772,16 @@ package final class InboxStore {
     @discardableResult
     package func archive(_ id: UUID, confirmed: Bool = false) -> InboxArchiveOutcome {
         guard let item = item(id), !isOffline(id) else { return .archived }
-        switch sessions?.state(ofItem: id) ?? .noSession {
-        case .busy where !confirmed, .needsYou where !confirmed:
-            return .asksFirst
-        case .busy, .needsYou, .idle:
-            sessions?.end(ofItem: id)
-        case .noSession:
-            break
-        }
+        if archiveStopsAgent(id), !confirmed { return .asksFirst }
+        if (sessions?.state(ofItem: id) ?? .noSession) != .noSession { sessions?.end(ofItem: id) }
         moveToArchive(item, clearsAnswer: false)
         return .archived
+    }
+
+    /// True when Archive of `id` stops the agent of its session, which asks the user first.
+    package func archiveStopsAgent(_ id: UUID) -> Bool {
+        let state = sessions?.state(ofItem: id) ?? .noSession
+        return state == .busy || state == .needsYou
     }
 
     /// `Not a task`: the question goes to Archive with no agent told; Undo opens it again.
@@ -778,18 +795,17 @@ package final class InboxStore {
     package nonisolated static let notATaskLabel = "Not a task"
 
     private func moveToArchive(_ item: InboxItem, clearsAnswer: Bool) {
-        let moment = services?.now() ?? Date()
-        change(item.id) { $0.archivedAt = moment }
-        // Archived by hand, the failure no longer waits for its Run again item to take the selection over.
-        rerunRuns[item.id] = nil
+        markArchived(item.id)
         pickVisible()
-        guard let app else { return }
-        app.noticeCenter.post(
-            .automation(.archived(item: item.id, title: item.title, clearsAnswer: clearsAnswer)),
-            category: nil,
-            in: app.appNoticeWindow,
-            actionsLastUntil: app.noticeCenter.now + Notice.actionWindow
-        )
+        tell(.archived(item: item.id, title: item.title, clearsAnswer: clearsAnswer))
+    }
+
+    /// Moves an item to Archive here and in its file, with no notice and the selection as it was.
+    func markArchived(_ id: UUID) {
+        let moment = services?.now() ?? Date()
+        change(id) { $0.archivedAt = moment }
+        // Archived by hand, the failure no longer waits for its Run again item to take the selection over.
+        rerunRuns[id] = nil
     }
 
     /// Undo of Archive: the item is back where it was and selected.
