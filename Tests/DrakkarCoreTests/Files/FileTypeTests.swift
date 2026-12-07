@@ -25,7 +25,9 @@ struct FileTypeTests {
             ("app.scss", .sass), ("yarn.lock", .lock), ("Cargo.lock", .lock), ("logo.PNG", .image),
             ("icon.svg", .svg), ("notes.txt", .text), ("laravel.log", .log), ("schema.sql", .database),
             ("deploy.sh", .shell), ("Package.swift", .swift), ("CHANGELOG.md", .markdown),
-            ("orders.csv", .table), ("stock.TSV", .table),
+            ("orders.csv", .table), ("stock.TSV", .table), ("budget.xlsx", .table), ("macros.XLSM", .table),
+            ("report.xltx", .table), ("demo.mp4", .video), ("clip.MOV", .video), ("talk.m4v", .video),
+            ("intro.webm", .video), ("movie.mkv", .video), ("old.avi", .video),
         ]
     )
     func byExtension(name: String, type: FileType) {

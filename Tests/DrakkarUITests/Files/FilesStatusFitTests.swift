@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 import Testing
 
@@ -107,6 +108,44 @@ struct FilesStatusFitTests {
         #expect(narrow.path == "OpenAiApi.php")
         picture.available = 38 + 10 + 25
         #expect(StatusBarFit.fit(picture, path: path, measure: measure).path == path)
+    }
+
+    @Test("A video's size and duration stand before its type and bytes; until the player found them, only those")
+    func videoInfo() {
+        let film = VideoFacts(width: 1920, height: 1080, duration: .seconds(134))
+        #expect(
+            StatusFileInfo.text(video: film, type: "MP4", bytes: 48_200_000) == "1920 × 1080 · 2:14 · MP4 · 48.2 MB"
+        )
+        #expect(StatusFileInfo.text(video: nil, type: "MP4", bytes: 48_200_000) == "MP4 · 48.2 MB")
+        #expect(StatusFileInfo.text(video: nil, type: "WEBM", bytes: 3_100_000) == "WEBM · 3.1 MB")
+    }
+
+    @Test("A workbook's sheet: its rows and columns, the filter's rows of all, before the type and the bytes")
+    func spreadsheetInfo() {
+        let sheet = SpreadsheetFacts(rows: 10, columns: 5)
+        let text = StatusFileInfo.text(spreadsheet: sheet, type: "XLSX", bytes: 84_000)
+        #expect(text == "10 rows × 5 cols · XLSX · 84 kB")
+        let filtered = SpreadsheetFacts(rows: 10, columns: 5, shownRows: 4)
+        #expect(
+            StatusFileInfo.text(spreadsheet: filtered, type: "XLSX", bytes: 84_000)
+                == "4 of 10 rows × 5 cols · XLSX · 84 kB"
+        )
+        let empty = SpreadsheetFacts(rows: 0, columns: 0)
+        #expect(StatusFileInfo.text(spreadsheet: empty, type: "XLSM", bytes: 84_000) == "0 rows · XLSM · 84 kB")
+        #expect(StatusFileInfo.text(spreadsheet: nil, type: "XLSX", bytes: 72_400_000) == "XLSX · 72.4 MB")
+        #expect(UnreadableText.typeName(of: "data/report.xltx") == "XLTX")
+    }
+
+    @Test("A duration reads m:ss under an hour and h:mm:ss from an hour, to the nearest second")
+    func videoClock() {
+        #expect(StatusFileInfo.clock(.zero) == "0:00")
+        #expect(StatusFileInfo.clock(.milliseconds(4_600)) == "0:05")
+        #expect(StatusFileInfo.clock(.seconds(41)) == "0:41")
+        #expect(StatusFileInfo.clock(.seconds(605)) == "10:05")
+        #expect(StatusFileInfo.clock(.seconds(3599)) == "59:59")
+        #expect(StatusFileInfo.clock(.seconds(3600)) == "1:00:00")
+        #expect(StatusFileInfo.clock(.seconds(3725)) == "1:02:05")
+        #expect(StatusFileInfo.clock(.seconds(36_000)) == "10:00:00")
     }
 
     @Test("A save problem's word never gives way: the format goes for it")

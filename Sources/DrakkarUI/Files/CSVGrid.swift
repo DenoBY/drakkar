@@ -111,7 +111,8 @@ final class CSVGrid: NSView, NSViewToolTipOwner, NSMenuItemValidation {
 
     // MARK: - Tooltips
 
-    /// Gives each cell in view whose text is cut its whole text as a tooltip.
+    /// Gives each cell in view whose text is cut its whole text as a tooltip, and a worksheet's cell with a formula
+    /// its formula.
     func updateToolTips() {
         removeAllToolTips()
         guard let layout else { return }
@@ -123,7 +124,8 @@ final class CSVGrid: NSView, NSViewToolTipOwner, NSMenuItemValidation {
             let row = layout.order[position]
             for column in columns {
                 let characters = layout.table.cell(row, column).count
-                guard CGFloat(characters) * advance > layout.columnWidth(column) - padding else { continue }
+                let isCut = CGFloat(characters) * advance > layout.columnWidth(column) - padding
+                guard isCut || layout.table.formula(row, column) != nil else { continue }
                 addToolTip(rect(position: position, column: column), owner: self, userData: nil)
             }
         }
@@ -138,7 +140,8 @@ final class CSVGrid: NSView, NSViewToolTipOwner, NSMenuItemValidation {
         guard let layout, let column = layout.column(at: point.x) else { return "" }
         let position = Int(point.y / CSVLayout.rowHeight)
         guard position >= 0, position < layout.order.count else { return "" }
-        return layout.table.cell(layout.order[position], column)
+        let row = layout.order[position]
+        return layout.table.formula(row, column) ?? layout.table.cell(row, column)
     }
 
     // MARK: - Mouse and keys

@@ -11,7 +11,7 @@ struct PictureKindTests {
             ("spin.gif", .raster), ("a.webp", .raster), ("a.bmp", .raster), ("scan.tif", .raster),
             ("scan.tiff", .raster), ("IMG_1.HEIC", .raster), ("favicon.ico", .raster), ("App.icns", .raster),
             ("assets/mark.svg", .svg), ("docs/spec.pdf", .pdf), ("notes.txt", nil), ("Makefile", nil),
-            (".png", nil), ("archive.zip", nil),
+            (".png", nil), ("archive.zip", nil), ("budget.xlsx", nil), ("demo.mp4", nil), ("intro.webm", nil),
         ]
     )
     func kinds(path: String, kind: PictureKind?) {

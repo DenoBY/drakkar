@@ -281,11 +281,11 @@ extension FilesStore {
         // Re-check after await: tabs may have changed while the file moved.
         for document in tabs(under: path, in: copy) {
             let oldPath = Self.serverPath(of: document)
-            let wasViewOnly = document.pictureKind?.isViewOnly == true
+            let old = document.readsAs
             document.path = target + document.path.dropFirst(path.count)
             let language = SyntaxLanguage.forPath(document.path)
             if document.language != language { document.language = language }
-            let readsAgain = renamed(document, wasViewOnly: wasViewOnly)
+            let readsAgain = renamed(document, from: old)
             let earlier = moves.tabs[document.id]
             moves.tabs[document.id] = RenameMoves.Tab(
                 oldPath: earlier?.oldPath ?? oldPath,

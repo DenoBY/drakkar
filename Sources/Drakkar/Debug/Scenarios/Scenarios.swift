@@ -57,6 +57,8 @@ enum Scenarios {
         ("markdown-scroller", MarkdownScrollerScenario.scenario),
         ("files-image-viewer", FilesImageViewerScenario.scenario),
         ("files-csv-table", FilesCSVTableScenario.scenario),
+        ("files-spreadsheet", FilesSpreadsheetScenario.scenario),
+        ("files-video", FilesVideoScenario.scenario),
         ("files-compare", FilesCompareScenario.scenario),
         ("find-toggle-keys", FindToggleKeysScenario.scenario),
         ("excluded-folders", ExcludedFoldersScenario.scenario),

@@ -16,8 +16,20 @@ package final class EditorDocument: Identifiable {
         case text
         /// An image or a PDF the viewer shows from ``picture``.
         case picture
+        /// A file the viewer of its kind shows, never edited: a workbook from ``picture``; a video played from
+        /// ``url`` on this Mac and from ``picture`` on a server; a video macOS does not play, of which it shows only
+        /// that.
+        case viewer(ViewerKind)
         /// The file is binary, not UTF-8, too large or unreadable; the words say which.
         case unreadable(String)
+
+        /// True for a file a viewer shows from its bytes or its URL, not the editor: a picture, a workbook, a video.
+        package var isViewed: Bool {
+            switch self {
+            case .picture, .viewer: true
+            case .loading, .text, .unreadable: false
+            }
+        }
     }
 
     /// Whether the text on screen is on disk.
@@ -78,8 +90,11 @@ package final class EditorDocument: Identifiable {
     package internal(set) var caret = BufferPosition(line: 0, column: 0)
     /// Length of the selection in UTF-16 units; 0 for a caret.
     package internal(set) var selectionLength = 0
-    /// The bytes of an image or a PDF the viewer shows, while ``content`` is ``Content/picture``.
+    /// The bytes the viewer shows: an image or a PDF while ``content`` is ``Content/picture``; a workbook, or a video
+    /// on a server, while it is ``Content/viewer(_:)``. `nil` for a video on this Mac: the player reads ``url`` itself.
     package internal(set) var picture: PictureBytes?
+    /// Grows every time a video is read new or changed on disk, on this Mac or on a server: the player loads it again.
+    package internal(set) var videoVersion = 0
     /// Size of the file on disk when it was last read, for the status bar; `nil` when it is not there.
     package internal(set) var fileSize: Int?
     /// True when the file reads as binary, not as text in another encoding or too large: the status
@@ -89,6 +104,10 @@ package final class EditorDocument: Identifiable {
     package internal(set) var viewerFacts: ViewerFacts?
     /// What the table of a CSV or TSV file shows, for the status bar; `nil` until the table is read.
     package internal(set) var tableFacts: TableFacts?
+    /// What the table of a workbook shows, for the status bar; `nil` until the viewer read it.
+    package internal(set) var spreadsheetFacts: SpreadsheetFacts?
+    /// What the player found in the video, for the status bar; `nil` until it loaded it.
+    package internal(set) var videoFacts: VideoFacts?
     /// The malformed row of the table the next click on the status bar's warning goes to, counting from the first.
     package internal(set) var nextMalformed = 0
 
@@ -101,6 +120,9 @@ package final class EditorDocument: Identifiable {
     /// The bytes on disk when the file was last read or written; a write goes through only
     /// while the disk still holds them.
     @ObservationIgnored var savedSnapshot: DiskSnapshot = .missing
+    /// The size and date of a file the viewer shows without reading its bytes, when it was last measured; `nil` while
+    /// it is not on disk.
+    @ObservationIgnored var measured: MeasuredFile?
     /// What `.editorconfig` last said about the file; read again with every save.
     @ObservationIgnored var editorConfig = EditorConfigSettings()
     /// The text came from Undo or Redo, so a save writes it as it is until the next typed edit: cleaning it would
@@ -172,6 +194,22 @@ package final class EditorDocument: Identifiable {
         PictureKind.of(path)
     }
 
+    /// How the viewer shows a workbook or a video, by its extension; `nil` for any other file.
+    package var viewerKind: ViewerKind? {
+        ViewerKind.of(path)
+    }
+
+    /// True for a file read as bytes and only viewed, by its name: an image, a PDF, a workbook, a video.
+    package var isViewOnly: Bool {
+        readsAs != .text
+    }
+
+    /// How the file's name has it read and shown.
+    var readsAs: ReadKind {
+        if let kind = viewerKind { return .viewer(kind) }
+        return pictureKind?.isViewOnly == true ? .picture : .text
+    }
+
     /// The folder part with its trailing `/`, empty at the root.
     package var folder: String {
         String(path.dropLast(name.count))
@@ -236,6 +274,28 @@ package final class EditorDocument: Identifiable {
         revealCount += 1
         reveal = TextReveal(id: revealCount, place: place)
     }
+
+    /// Forgets what the viewers found in the file, as it is gone or read again as another kind.
+    func forgetViewerFacts() {
+        viewerFacts = nil
+        spreadsheetFacts = nil
+        videoFacts = nil
+    }
+}
+
+/// How a file is read and shown, by its name: a rename that changes it reads the file again.
+enum ReadKind: Hashable {
+    /// Text in the editor, an SVG too.
+    case text
+    /// An image or a PDF, read as bytes.
+    case picture
+    case viewer(ViewerKind)
+}
+
+/// A file as measured without reading it.
+struct MeasuredFile: Equatable {
+    var size: Int
+    var date: Date?
 }
 
 /// The bytes of an image or a PDF as last read from disk.
@@ -282,6 +342,35 @@ package struct TableFacts: Sendable, Hashable {
         self.malformedLines = malformedLines
         self.delimiter = delimiter
         self.isDetected = isDetected
+    }
+}
+
+/// What the table of a workbook shows, for the status bar.
+package struct SpreadsheetFacts: Sendable, Hashable {
+    /// Rows of the sheet shown under its header row.
+    package var rows: Int
+    package var columns: Int
+    /// Rows the filter leaves; `nil` while nothing is typed in it.
+    package var shownRows: Int?
+
+    package init(rows: Int, columns: Int, shownRows: Int? = nil) {
+        self.rows = rows
+        self.columns = columns
+        self.shownRows = shownRows
+    }
+}
+
+/// What the player found in a video, for the status bar.
+package struct VideoFacts: Sendable, Hashable {
+    /// The picture as shown, turned as the video asks, in pixels.
+    package var width: Int
+    package var height: Int
+    package var duration: Duration
+
+    package init(width: Int, height: Int, duration: Duration) {
+        self.width = width
+        self.height = height
+        self.duration = duration
     }
 }
 

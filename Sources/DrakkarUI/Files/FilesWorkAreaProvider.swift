@@ -1,4 +1,5 @@
 import AppKit
+import DrakkarCore
 import DrakkarState
 
 /// Window-level actions the Files views ask for: panels over the window and Review.
@@ -42,13 +43,16 @@ extension FilesActions {
 /// ``WindowHooks/openFileReference``.
 package final class FilesWorkAreaProvider: WorkAreaProvider, FilesActions {
     private let services: FilesServices
+    private let videoCopies: any VideoCopies
     private weak var hooks: WindowHooks?
     private var stores: [URL: FilesStore] = [:]
     private var workAreas: [URL: WeakView] = [:]
 
-    /// Creates the provider; `hooks` lead to Review.
-    package init(services: FilesServices, hooks: WindowHooks) {
+    /// Creates the provider; `videoCopies` writes the copies of servers' videos the players play, `hooks` lead to
+    /// Review.
+    package init(services: FilesServices, videoCopies: any VideoCopies, hooks: WindowHooks) {
         self.services = services
+        self.videoCopies = videoCopies
         self.hooks = hooks
     }
 
@@ -141,7 +145,7 @@ package final class FilesWorkAreaProvider: WorkAreaProvider, FilesActions {
     }
 
     package func makeWorkArea(for project: ProjectStore) -> NSView {
-        let area = FilesWorkArea(store: store(for: project), actions: self)
+        let area = FilesWorkArea(store: store(for: project), actions: self, videoCopies: videoCopies)
         workAreas[project.id] = WeakView(view: area)
         return area
     }

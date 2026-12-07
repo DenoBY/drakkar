@@ -81,13 +81,23 @@ struct StatusBarWidths {
     var table: CGFloat = 0
 }
 
-/// What the Files status bar says of a CSV file's table.
+/// What the Files status bar says of a CSV file's table and of a workbook's sheet.
 enum TableSize {
     /// `30 rows × 6 cols`, `11 of 30 rows × 6 cols` while the filter has text, `0 rows` for an empty file.
     static func text(_ facts: TableFacts) -> String {
-        guard facts.columns > 0 else { return count(facts.rows, "row") }
-        let rows = facts.shownRows.map { "\(number($0)) of \(count(facts.rows, "row"))" } ?? count(facts.rows, "row")
-        return "\(rows) × \(count(facts.columns, "col"))"
+        text(rows: facts.rows, columns: facts.columns, shownRows: facts.shownRows)
+    }
+
+    /// `10 rows × 5 cols`, `4 of 10 rows × 5 cols` while the filter has text, `0 rows` for an empty sheet.
+    static func text(_ facts: SpreadsheetFacts) -> String {
+        text(rows: facts.rows, columns: facts.columns, shownRows: facts.shownRows)
+    }
+
+    /// The rows under the header and the columns, with the rows the filter leaves while it has text.
+    private static func text(rows: Int, columns: Int, shownRows: Int?) -> String {
+        guard columns > 0 else { return count(rows, "row") }
+        let all = count(rows, "row")
+        return "\(shownRows.map { "\(number($0)) of \(all)" } ?? all) × \(count(columns, "col"))"
     }
 
     /// `1 row`, `200,000 rows`.
@@ -122,7 +132,7 @@ enum TableSize {
 }
 
 /// What the Files status bar says of a file shown other than as text: an image, a PDF, an SVG's
-/// picture, a binary file.
+/// picture, a video, a binary file.
 enum StatusFileInfo {
     /// Returns `1024 × 1024 · PNG · 38 kB`, `Page 3 of 12 · 1.2 MB`, or `PNG · 12 kB` when the
     /// viewer shows no picture.
@@ -141,6 +151,43 @@ enum StatusFileInfo {
             case nil: [type, size]
             }
         return parts.compactMap { $0 }.joined(separator: " · ")
+    }
+
+    /// Returns `10 rows × 5 cols · XLSX · 84 kB`, `4 of 10 rows × 5 cols · XLSX · 84 kB` while the filter has text,
+    /// or `XLSX · 84 kB` while the viewer shows no table.
+    ///
+    /// - Parameters:
+    ///   - spreadsheet: What the table of the sheet shown holds; `nil` until it is read, or when it does not read.
+    ///   - type: The file's type, as `XLSX`.
+    ///   - bytes: The file's size; `nil` when it is unknown.
+    /// - Returns: The text for the right of the bar.
+    static func text(spreadsheet: SpreadsheetFacts?, type: String?, bytes: Int?) -> String {
+        [spreadsheet.map(TableSize.text), type, bytes.map(UnreadableText.size)]
+            .compactMap { $0 }.joined(separator: " · ")
+    }
+
+    /// Returns `1920 × 1080 · 2:14 · MP4 · 48.2 MB`, or `MP4 · 48.2 MB` while the player has found nothing.
+    ///
+    /// - Parameters:
+    ///   - video: What the player found in the video; `nil` until it loaded it, or when it plays none.
+    ///   - type: The file's type, as `MP4`.
+    ///   - bytes: The file's size; `nil` when it is unknown.
+    /// - Returns: The text for the right of the bar.
+    static func text(video: VideoFacts?, type: String?, bytes: Int?) -> String {
+        let parts: [String?] = [
+            video.map { "\($0.width) × \($0.height)" }, video.map { clock($0.duration) }, type,
+            bytes.map(UnreadableText.size),
+        ]
+        return parts.compactMap { $0 }.joined(separator: " · ")
+    }
+
+    /// Returns a duration to the nearest second: `2:14` under an hour, `1:02:05` from an hour.
+    static func clock(_ duration: Duration) -> String {
+        let (seconds, attoseconds) = duration.components
+        let total = max(0, seconds + (attoseconds >= 500_000_000_000_000_000 ? 1 : 0))
+        let (hours, minutes, rest) = (total / 3600, total / 60 % 60, total % 60)
+        let twoDigits = { (value: Int64) in value < 10 ? "0\(value)" : "\(value)" }
+        return hours > 0 ? "\(hours):\(twoDigits(minutes)):\(twoDigits(rest))" : "\(minutes):\(twoDigits(rest))"
     }
 }
 

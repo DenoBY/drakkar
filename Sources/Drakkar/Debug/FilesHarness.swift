@@ -105,6 +105,7 @@ final class FilesHarness {
                     )
                 }
             ),
+            videoCopies: TemporaryVideos(),
             hooks: hooks
         )
         provider.install()

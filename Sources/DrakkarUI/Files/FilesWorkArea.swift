@@ -15,6 +15,8 @@ final class FilesWorkArea: FlippedView {
 
     let store: FilesStore
     private weak var actions: (any FilesActions)?
+    /// Writes the copies of servers' videos the players play.
+    private let videoCopies: any VideoCopies
     private let banner = ConflictBanner()
     private let failedBanner = SaveFailedBanner()
     /// Over the editor while the place's server does not answer: read-only, Reconnect.
@@ -27,6 +29,8 @@ final class FilesWorkArea: FlippedView {
     private let unreadable = TextLabel("", style: DesignTokens.Text.body, color: Theme.Color.textMuted)
     private var panes: [UUID: EditorPane] = [:]
     private var viewers: [UUID: PictureViewer] = [:]
+    private var players: [UUID: VideoViewer] = [:]
+    private var spreadsheets: [UUID: SpreadsheetViewer] = [:]
     private var shown: NSView?
     private var deleteDialog: DialogView?
     /// Rename… or New file… on screen and the form it shows.
@@ -42,9 +46,10 @@ final class FilesWorkArea: FlippedView {
     private var previewMatch: (current: Int?, total: Int) = (nil, 0)
     private var loop: ObservationLoop?
 
-    init(store: FilesStore, actions: any FilesActions) {
+    init(store: FilesStore, actions: any FilesActions, videoCopies: any VideoCopies) {
         self.store = store
         self.actions = actions
+        self.videoCopies = videoCopies
         super.init(frame: .zero)
         wantsLayer = true
         layer?.backgroundColor = Theme.Color.surfaceTerminal.nsColor.cgColor
@@ -196,18 +201,14 @@ final class FilesWorkArea: FlippedView {
             shown = view
         }
         view?.isHidden = false
-        if let viewer = view as? PictureViewer, let active { show(active, in: viewer) }
-        if switched, let keyView = (view as? EditorPane)?.keyView ?? (view as? PictureViewer)?.keyView {
-            focusEditor(keyView)
-        }
+        if let active { show(active, inViewer: view) }
+        if switched, let keyView = Self.keyView(of: view) { focusEditor(keyView) }
         if switched, findBar.isOpen {
             // The bar stays open over another tab: its matches are found there and go from the others.
             for pane in panes.values where pane !== activePane { clearFind(in: pane) }
             updateMatches(moveToNearest: false)
         }
-        if case .unreadable(let message)? = active?.content {
-            unreadable.stringValue = message
-        }
+        if let words = active.flatMap(words(of:)) { unreadable.stringValue = words }
         unreadable.isHidden = view !== unreadable
         presentDeleteDialog()
         presentNameDialog()
@@ -235,13 +236,42 @@ final class FilesWorkArea: FlippedView {
         return store.markdownMode(of: document) == .preview
     }
 
+    /// Gives the file to its viewer, player or workbook viewer, when `view` is one.
+    private func show(_ document: EditorDocument, inViewer view: NSView?) {
+        switch view {
+        case let viewer as PictureViewer: show(document, in: viewer)
+        case let player as VideoViewer: show(document, in: player)
+        case let spreadsheet as SpreadsheetViewer: show(document, in: spreadsheet)
+        default: break
+        }
+    }
+
     /// Gives the viewer the bytes of the file, once read; the viewer decodes each read once.
     private func show(_ document: EditorDocument, in viewer: PictureViewer) {
         guard document.content == .picture, let picture = document.picture else { return }
         viewer.show(picture, name: document.name)
     }
 
-    /// Removes the editors and picture viewers of closed tabs.
+    /// Gives the player the video, from its file or its bytes, or the words for a format macOS does not play.
+    private func show(_ document: EditorDocument, in player: VideoViewer) {
+        switch document.content {
+        case .viewer(.unplayableVideo):
+            player.showUnplayable(name: document.name)
+        case .viewer(.video):
+            let source: VideoViewer.Source = document.picture.map { .bytes($0.data) } ?? .file(document.url)
+            player.show(source, version: document.videoVersion, name: document.name)
+        default:
+            break
+        }
+    }
+
+    /// Gives the workbook's viewer the bytes of the file, once read; the viewer reads each read once.
+    private func show(_ document: EditorDocument, in spreadsheet: SpreadsheetViewer) {
+        guard document.content == .viewer(.spreadsheet), let picture = document.picture else { return }
+        spreadsheet.show(picture, name: document.name)
+    }
+
+    /// Removes the editors, picture viewers, players and workbook viewers of closed tabs.
     private func dropViews(keeping alive: Set<UUID>) {
         for (id, pane) in panes where !alive.contains(id) {
             pane.removeFromSuperview()
@@ -251,6 +281,20 @@ final class FilesWorkArea: FlippedView {
             viewer.removeFromSuperview()
             viewers[id] = nil
         }
+        for id in players.keys where !alive.contains(id) { dropPlayer(of: id) }
+        for id in spreadsheets.keys where !alive.contains(id) { dropSpreadsheet(of: id) }
+    }
+
+    /// Removes the viewer of a workbook, with its sheets' filters and sorts.
+    private func dropSpreadsheet(of id: UUID) {
+        spreadsheets.removeValue(forKey: id)?.removeFromSuperview()
+    }
+
+    /// Stops the player of a tab and removes it, with the copy of a server's video.
+    private func dropPlayer(of id: UUID) {
+        guard let player = players.removeValue(forKey: id) else { return }
+        player.close()
+        player.removeFromSuperview()
     }
 
     /// The bar over a file with conflict markers while a merge or rebase is stopped; Merge… on the version on disk
@@ -262,6 +306,17 @@ final class FilesWorkArea: FlippedView {
             conflictBar.isHidden = false
         } else {
             conflictBar.isHidden = true
+        }
+    }
+
+    /// The view that takes the keyboard as `view` is shown: the code, the picture or the player.
+    private static func keyView(of view: NSView?) -> NSView? {
+        switch view {
+        case let pane as EditorPane: pane.keyView
+        case let viewer as PictureViewer: viewer.keyView
+        case let player as VideoViewer: player.keyView
+        case let spreadsheet as SpreadsheetViewer: spreadsheet.keyView
+        default: nil
         }
     }
 
@@ -296,8 +351,23 @@ final class FilesWorkArea: FlippedView {
             window.makeFirstResponder(pane.keyView)
         } else if let viewer = shown as? PictureViewer {
             window.makeFirstResponder(viewer.keyView)
+        } else if let player = shown as? VideoViewer {
+            window.makeFirstResponder(player.keyView)
+        } else if let spreadsheet = shown as? SpreadsheetViewer {
+            window.makeFirstResponder(spreadsheet.keyView)
         } else {
             window.makeFirstResponder(nil)
+        }
+    }
+
+    /// The words shown in place of the file: why it cannot be shown; none over a workbook, or over a video while it
+    /// loads; `nil` for a file the editor or a viewer shows.
+    private func words(of document: EditorDocument) -> String? {
+        switch document.content {
+        case .unreadable(let message): message
+        case .viewer: ""
+        case .loading where document.viewerKind != nil: ""
+        case .loading, .text, .picture: nil
         }
     }
 
@@ -306,19 +376,71 @@ final class FilesWorkArea: FlippedView {
         switch document.content {
         case .loading:
             if let kind = document.pictureKind, kind.isViewOnly { return viewer(for: document, kind: kind) }
+            if document.viewerKind != nil { return unreadable }
             return pane(for: document)
         case .unreadable:
+            // A video gone from disk is not played on; a workbook gone or too large keeps no sheets.
+            dropPlayer(of: document.id)
+            dropSpreadsheet(of: document.id)
             return unreadable
+        case .viewer(let kind):
+            // A file renamed to a workbook's or a video's name had its code or its picture shown.
+            panes[document.id]?.removeFromSuperview()
+            panes[document.id] = nil
+            viewers[document.id]?.removeFromSuperview()
+            viewers[document.id] = nil
+            switch kind {
+            case .video, .unplayableVideo:
+                dropSpreadsheet(of: document.id)
+                return player(for: document)
+            case .spreadsheet:
+                dropPlayer(of: document.id)
+                return spreadsheet(for: document)
+            }
         case .picture:
             // A file renamed to an image name had its code shown: the viewer takes its place.
             panes[document.id]?.removeFromSuperview()
             panes[document.id] = nil
+            dropPlayer(of: document.id)
+            dropSpreadsheet(of: document.id)
             return viewer(for: document, kind: document.pictureKind ?? .raster)
         case .text:
             viewers[document.id]?.removeFromSuperview()
             viewers[document.id] = nil
+            dropPlayer(of: document.id)
+            dropSpreadsheet(of: document.id)
             return pane(for: document)
         }
+    }
+
+    /// The player of a video, for a format macOS plays or not.
+    private func player(for document: EditorDocument) -> VideoViewer {
+        if let player = players[document.id] { return player }
+        let player = VideoViewer(copies: videoCopies)
+        player.onFacts = { [weak self, weak document] facts in
+            guard let self, let document else { return }
+            self.store.videoShowed(facts, in: document)
+        }
+        player.isHidden = true
+        addSubview(player, positioned: .below, relativeTo: offlineStrip)
+        players[document.id] = player
+        needsLayout = true
+        return player
+    }
+
+    /// The viewer of a workbook.
+    private func spreadsheet(for document: EditorDocument) -> SpreadsheetViewer {
+        if let spreadsheet = spreadsheets[document.id] { return spreadsheet }
+        let spreadsheet = SpreadsheetViewer()
+        spreadsheet.onFacts = { [weak self, weak document] facts in
+            guard let self, let document else { return }
+            self.store.spreadsheetShowed(facts, in: document)
+        }
+        spreadsheet.isHidden = true
+        addSubview(spreadsheet, positioned: .below, relativeTo: offlineStrip)
+        spreadsheets[document.id] = spreadsheet
+        needsLayout = true
+        return spreadsheet
     }
 
     private func pane(for document: EditorDocument) -> EditorPane {
@@ -349,9 +471,15 @@ final class FilesWorkArea: FlippedView {
         return viewer
     }
 
-    /// The editor of the active tab; an image or a PDF has none, so Save and Find stay off.
+    /// The editor of the active tab; an image, a PDF, a workbook or a video has none, so Save and Find stay off.
     var activePane: EditorPane? {
-        store.active.flatMap { $0.content == .picture ? nil : panes[$0.id] }
+        store.active.flatMap { $0.content.isViewed ? nil : panes[$0.id] }
+    }
+
+    /// The viewer of the active tab's workbook, while it is shown; ⌘F filters its sheet.
+    var activeSpreadsheet: SpreadsheetViewer? {
+        guard let active = store.active, active.content == .viewer(.spreadsheet) else { return nil }
+        return spreadsheets[active.id].flatMap { $0 === shown ? $0 : nil }
     }
 
     private func presentDeleteDialog() {
@@ -410,6 +538,8 @@ final class FilesWorkArea: FlippedView {
         let content = NSRect(x: 0, y: y, width: width, height: max(0, bounds.height - y))
         for pane in panes.values { pane.frame = content }
         for viewer in viewers.values { viewer.frame = content }
+        for player in players.values { player.frame = content }
+        for spreadsheet in spreadsheets.values { spreadsheet.frame = content }
         let labelHeight = FilesMetrics.emptyTitleHeight
         unreadable.frame = NSRect(x: 0, y: content.midY - labelHeight / 2, width: width, height: labelHeight)
     }
@@ -641,6 +771,10 @@ extension FilesWorkArea: EditorMenuCommands, NSMenuItemValidation {
     }
 
     func findInFile(_ sender: Any?) {
+        if let spreadsheet = activeSpreadsheet {
+            spreadsheet.focusFilter()
+            return
+        }
         paneWantsFind(replace: false)
     }
 
@@ -650,6 +784,9 @@ extension FilesWorkArea: EditorMenuCommands, NSMenuItemValidation {
 
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         if menuItem.action == #selector(replaceInFile(_:)) { return findBar.allowsReplace }
+        if menuItem.action == #selector(findInFile(_:)), let spreadsheet = activeSpreadsheet {
+            return spreadsheet.canFilter
+        }
         return activePane != nil
     }
 }

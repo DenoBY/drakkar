@@ -144,6 +144,15 @@ package final class FilesStatusBar: Surface {
         case .picture:
             text = StatusFileInfo.text(facts: document.viewerFacts, type: type, bytes: document.fileSize)
             showsSave = false
+        case .viewer(.video):
+            text = StatusFileInfo.text(video: document.videoFacts, type: type, bytes: document.fileSize)
+            showsSave = false
+        case .viewer(.spreadsheet):
+            text = StatusFileInfo.text(spreadsheet: document.spreadsheetFacts, type: type, bytes: document.fileSize)
+            showsSave = false
+        case .viewer:
+            text = StatusFileInfo.text(facts: nil, type: type, bytes: document.fileSize)
+            showsSave = false
         case .unreadable:
             // Text in another encoding or too large has no type to name without an extension.
             let named = type ?? (document.isBinary ? "Binary" : nil)
@@ -152,7 +161,7 @@ package final class FilesStatusBar: Surface {
         case .text where document.isSVG && store.markdownMode(of: document) == .preview:
             // The picture of the text as typed: saved or not, the bytes are the buffer's.
             text = StatusFileInfo.text(facts: document.viewerFacts, type: type, bytes: document.buffer.utf8.count)
-        case .loading where document.pictureKind?.isViewOnly == true:
+        case .loading where document.isViewOnly:
             showsTextFields = false
             showsSave = false
             return
