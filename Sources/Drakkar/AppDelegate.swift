@@ -18,6 +18,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var coordinator: WindowCoordinator?
     private var badge: ObservationLoop?
     private var filesProvider: FilesWorkAreaProvider?
+    /// The copies of servers' videos the Files players play.
+    private let videoCopies = TemporaryVideos()
     private var screens: AppScreens?
     private var updates: AppUpdates?
     /// Sparkle, for a build with a version outside a harness: a build from source is never updated.
@@ -79,7 +81,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Starts the menu and the terminal, then a harness or the app itself.
     private func start(folder: AppSupportFolder, harness: String?) {
         BundledFonts.register()
-        Task { await VideoCopy.removeLeftovers() }
+        Task { [videoCopies] in await videoCopies.removeLeftovers() }
         guard let resources = Self.ghosttyResources() else {
             log.fault("Ghostty resources not found")
             TerminalStartAlert.showAndQuit(.resourcesMissing)
@@ -710,6 +712,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     )
                 }
             ),
+            videoCopies: videoCopies,
             hooks: hooks
         )
         provider.install()

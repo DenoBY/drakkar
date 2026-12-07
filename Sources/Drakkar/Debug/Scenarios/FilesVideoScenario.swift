@@ -33,7 +33,6 @@ enum FilesVideoScenario {
             "Sources/DrakkarState/Files/EditorDocument.swift",
             "Sources/DrakkarUI/Files/VideoViewer.swift",
             "Sources/DrakkarUI/Files/VideoFrame.swift",
-            "Sources/DrakkarUI/Files/VideoCopy.swift",
             "Sources/DrakkarUI/Files/ViewerWords.swift",
             "Sources/DrakkarUI/Files/FilesStatusBar.swift",
             "Sources/DrakkarUI/Files/FilesStatusFit.swift",

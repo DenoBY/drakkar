@@ -15,6 +15,8 @@ final class FilesWorkArea: FlippedView {
 
     let store: FilesStore
     private weak var actions: (any FilesActions)?
+    /// Writes the copies of servers' videos the players play.
+    private let videoCopies: any VideoCopies
     private let banner = ConflictBanner()
     private let failedBanner = SaveFailedBanner()
     /// Over the editor while the place's server does not answer: read-only, Reconnect.
@@ -44,9 +46,10 @@ final class FilesWorkArea: FlippedView {
     private var previewMatch: (current: Int?, total: Int) = (nil, 0)
     private var loop: ObservationLoop?
 
-    init(store: FilesStore, actions: any FilesActions) {
+    init(store: FilesStore, actions: any FilesActions, videoCopies: any VideoCopies) {
         self.store = store
         self.actions = actions
+        self.videoCopies = videoCopies
         super.init(frame: .zero)
         wantsLayer = true
         layer?.backgroundColor = Theme.Color.surfaceTerminal.nsColor.cgColor
@@ -413,7 +416,7 @@ final class FilesWorkArea: FlippedView {
     /// The player of a video, for a format macOS plays or not.
     private func player(for document: EditorDocument) -> VideoViewer {
         if let player = players[document.id] { return player }
-        let player = VideoViewer()
+        let player = VideoViewer(copies: videoCopies)
         player.onFacts = { [weak self, weak document] facts in
             guard let self, let document else { return }
             self.store.videoShowed(facts, in: document)

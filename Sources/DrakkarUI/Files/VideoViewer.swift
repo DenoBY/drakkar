@@ -37,14 +37,18 @@ final class VideoViewer: FlippedView {
     /// The picture's size as played; `nil` until the video is loaded, or for one without a picture.
     private var pictureSize: CGSize?
     private var loading: Task<Void, Never>?
+    /// Writes the copies of servers' videos the player plays.
+    private let copies: any VideoCopies
     /// The copy of a server's video the player plays; `nil` for a video on this Mac.
-    private var copy: VideoCopy?
+    private var copy: (any VideoCopy)?
     private var statusWatch: NSKeyValueObservation?
     /// The place in the video to go back to once its new version is ready to play.
     private var resumeAt: CMTime?
 
-    override init(frame: NSRect) {
-        super.init(frame: frame)
+    /// Creates the player; `copies` writes what it plays of a server's video.
+    init(copies: any VideoCopies) {
+        self.copies = copies
+        super.init(frame: .zero)
         wantsLayer = true
         layer?.backgroundColor = Theme.Color.surfaceTerminal.nsColor.cgColor
         playerView.player = player
@@ -112,13 +116,13 @@ final class VideoViewer: FlippedView {
 
     private func load(_ source: Source, version: Int, name: String, keeping place: CMTime?) async {
         let url: URL
-        var newCopy: VideoCopy?
+        var newCopy: (any VideoCopy)?
         switch source {
         case .file(let file):
             url = file
         case .bytes(let data):
             do {
-                let made = try await VideoCopy.make(data, name: name)
+                let made = try await copies.copy(data, name: name)
                 newCopy = made
                 url = made.url
             } catch {
