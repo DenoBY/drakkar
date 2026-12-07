@@ -65,7 +65,7 @@ extension FilesStore {
     private func measuresOnly(_ kind: ViewerKind) -> Bool {
         switch kind {
         case .spreadsheet: false
-        case .video: project?.isServerPlace != true
+        case .video: project?.isServerPlace == false
         case .unplayableVideo: true
         }
     }
