@@ -64,9 +64,15 @@ extension FilesStore {
     // MARK: - Loading
 
     func load(_ document: EditorDocument) async {
-        if document.pictureKind?.isViewOnly == true {
-            await readPicture(document)
+        switch document.readsAs {
+        case .picture:
+            await readBytes(document, showing: .picture)
             return
+        case .viewer(let kind):
+            await readViewed(document, kind: kind)
+            return
+        case .text:
+            break
         }
         let settings = await filesServices.files.editorConfig(for: document.url)
         let snapshot: DiskSnapshot
@@ -105,8 +111,9 @@ extension FilesStore {
         await openLanguageServer(for: document)
     }
 
-    /// Reads an image or a PDF for the viewer; a missing, too large or unreadable file gets words instead.
-    private func readPicture(_ document: EditorDocument) async {
+    /// Reads the bytes of a file a viewer shows and shows them as `content`: an image, a PDF, a workbook, a video on
+    /// a server. A missing, too large or unreadable file gets words instead.
+    func readBytes(_ document: EditorDocument, showing content: EditorDocument.Content) async {
         let snapshot: DiskSnapshot
         do {
             snapshot = try await filesServices.files.snapshot(document.url, readingAtMost: PictureKind.largestRead)
@@ -114,41 +121,44 @@ extension FilesStore {
             document.content = .unreadable(cannotOpen(document, error))
             return
         }
-        showPicture(snapshot, in: document)
+        showBytes(snapshot, in: document, as: content)
     }
 
-    /// Shows what is on disk in the viewer.
+    /// Shows what is on disk in the viewer, as `content`.
     ///
     /// Nothing can be edited there, so a change on disk is shown at once, never held as a conflict.
-    private func showPicture(_ snapshot: DiskSnapshot, in document: EditorDocument) {
+    func showBytes(_ snapshot: DiskSnapshot, in document: EditorDocument, as content: EditorDocument.Content) {
         document.savedSnapshot = snapshot
         document.fileSize = snapshot.size
         switch snapshot {
         case .bytes(let data):
             document.pictureReads += 1
             document.picture = PictureBytes(data: data, version: document.pictureReads)
-            document.content = .picture
+            if content == .viewer(.video) { document.videoVersion += 1 }
+            document.content = content
         case .missing:
             document.picture = nil
-            document.viewerFacts = nil
+            document.forgetViewerFacts()
             document.content = .unreadable("\(document.name) is not on disk")
         case .tooLarge(let bytes):
             document.picture = nil
-            document.viewerFacts = nil
+            document.forgetViewerFacts()
             let reason = UnreadableText.tooLarge(bytes: bytes).sentence(name: document.name, use: "show")
             document.content = .unreadable(reason)
         }
     }
 
-    /// Reads a renamed file again when its new name shows it another way, as a picture or as text.
+    /// Reads a renamed file again when its new name shows it another way: as text, a picture, a workbook or a video.
     ///
     /// A tab with edits not on disk keeps its text: reading the file again would lose them.
     ///
+    /// - Parameters:
+    ///   - document: The file renamed, under its new name.
+    ///   - old: How its old name had it read.
     /// - Returns: Whether the file is read again, which puts it on its new name's language server too.
     @discardableResult
-    func renamed(_ document: EditorDocument, wasViewOnly: Bool) -> Bool {
-        guard (document.pictureKind?.isViewOnly == true) != wasViewOnly, !document.isDirty,
-            document.conflict == nil, document.diskMerge == nil
+    func renamed(_ document: EditorDocument, from old: ReadKind) -> Bool {
+        guard document.readsAs != old, !document.isDirty, document.conflict == nil, document.diskMerge == nil
         else { return false }
         Task {
             await serialized(document) {
@@ -156,7 +166,8 @@ extension FilesStore {
                 await self.closeLanguageServer(of: document)
                 document.content = .loading
                 document.picture = nil
-                document.viewerFacts = nil
+                document.measured = nil
+                document.forgetViewerFacts()
                 document.changes = nil
                 document.diagnostics = []
                 await self.load(document)
@@ -400,9 +411,17 @@ extension FilesStore {
     }
 
     private func compareWithDiskNow(_ document: EditorDocument) async {
-        if document.pictureKind?.isViewOnly == true, document.content != .text {
-            await comparePictureWithDisk(document)
-            return
+        if document.content != .text {
+            switch document.readsAs {
+            case .picture:
+                await compareBytesWithDisk(document, showing: .picture)
+                return
+            case .viewer(let kind):
+                await compareViewedWithDisk(document, kind: kind)
+                return
+            case .text:
+                break
+            }
         }
         guard document.content == .text else { return }
         let snapshot: DiskSnapshot
@@ -432,9 +451,9 @@ extension FilesStore {
         await refreshChanges(document)
     }
 
-    /// Shows an image or a PDF again after a change on disk: rewritten, deleted, brought back, grown
+    /// Shows a file the viewer has the bytes of again after a change on disk: rewritten, deleted, brought back, grown
     /// or shrunk past the limit.
-    private func comparePictureWithDisk(_ document: EditorDocument) async {
+    func compareBytesWithDisk(_ document: EditorDocument, showing content: EditorDocument.Content) async {
         guard document.content != .loading else { return }
         let snapshot: DiskSnapshot
         do {
@@ -444,7 +463,7 @@ extension FilesStore {
             return
         }
         if snapshot == document.savedSnapshot { return }
-        showPicture(snapshot, in: document)
+        showBytes(snapshot, in: document, as: content)
     }
 
     private func raiseConflict(_ document: EditorDocument, snapshot: DiskSnapshot) {

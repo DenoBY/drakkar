@@ -205,9 +205,7 @@ final class FilesWorkArea: FlippedView {
             for pane in panes.values where pane !== activePane { clearFind(in: pane) }
             updateMatches(moveToNearest: false)
         }
-        if case .unreadable(let message)? = active?.content {
-            unreadable.stringValue = message
-        }
+        if let words = active.flatMap(words(of:)) { unreadable.stringValue = words }
         unreadable.isHidden = view !== unreadable
         presentDeleteDialog()
         presentNameDialog()
@@ -301,13 +299,33 @@ final class FilesWorkArea: FlippedView {
         }
     }
 
+    /// The words shown in place of the file: why it cannot be shown, that macOS does not play the video; none over a
+    /// workbook or a video; `nil` for a file the editor or a picture viewer shows.
+    private func words(of document: EditorDocument) -> String? {
+        switch document.content {
+        case .unreadable(let message): message
+        case .viewer(.unplayableVideo): "\(document.name) can't be played as a video"
+        case .viewer: ""
+        case .loading where document.viewerKind != nil: ""
+        case .loading, .text, .picture: nil
+        }
+    }
+
     private func contentView(for document: EditorDocument?) -> NSView? {
         guard let document else { return nil }
         switch document.content {
         case .loading:
             if let kind = document.pictureKind, kind.isViewOnly { return viewer(for: document, kind: kind) }
+            if document.viewerKind != nil { return unreadable }
             return pane(for: document)
         case .unreadable:
+            return unreadable
+        case .viewer:
+            // A file renamed to a workbook's or a video's name had its code or its picture shown.
+            panes[document.id]?.removeFromSuperview()
+            panes[document.id] = nil
+            viewers[document.id]?.removeFromSuperview()
+            viewers[document.id] = nil
             return unreadable
         case .picture:
             // A file renamed to an image name had its code shown: the viewer takes its place.
@@ -349,9 +367,9 @@ final class FilesWorkArea: FlippedView {
         return viewer
     }
 
-    /// The editor of the active tab; an image or a PDF has none, so Save and Find stay off.
+    /// The editor of the active tab; an image, a PDF, a workbook or a video has none, so Save and Find stay off.
     var activePane: EditorPane? {
-        store.active.flatMap { $0.content == .picture ? nil : panes[$0.id] }
+        store.active.flatMap { $0.content.isViewed ? nil : panes[$0.id] }
     }
 
     private func presentDeleteDialog() {
