@@ -1,6 +1,6 @@
 #!/bin/sh
 # Runs every mechanical check in the order the review skill expects:
-# build, lint, format, tests. Stops at the first failure.
+# build, tokens, lint, format, tests. Stops at the first failure.
 #
 # Prints one line per step, the errors of a failed step and the test summary;
 # the whole output goes to .build/check.log.
@@ -60,9 +60,21 @@ step() {
     exit 1
 }
 
+# The Swift theme and the kit's tokens.css are generated from Design/tokens.json: a token changed without
+# gen_theme.swift leaves the app and the mockups on different values. Regenerates them and fails if either changed.
+tokens_fresh() {
+    generated="Sources/DrakkarCore/Design/DesignTokens+Generated.swift Design/tokens.css"
+    before=$(cat $generated | shasum)
+    swift Scripts/gen_theme.swift || return 1
+    [ "$(cat $generated | shasum)" = "$before" ] && return
+    echo "✘ Design/tokens.json changed without swift Scripts/gen_theme.swift: regenerated $generated, commit them."
+    return 1
+}
+
 if runs build || runs tests; then step ghosttykit Scripts/build_ghosttykit.sh; fi
 if runs build; then step build swift build --explicit-target-dependency-import-check error; fi
 if runs lint; then
+    step tokens tokens_fresh
     step lint swiftlint lint --strict --quiet
     step format swift format lint --strict --recursive Package.swift Sources Tests Scripts
 fi
