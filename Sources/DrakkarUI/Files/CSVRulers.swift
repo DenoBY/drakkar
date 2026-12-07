@@ -215,14 +215,10 @@ final class CSVHeaderRuler: NSRulerView, NSViewToolTipOwner {
 
     // MARK: - Tooltips
 
-    /// Gives each column's header its tooltip: the whole name when it is cut, and what a click does; and the corner
-    /// of a worksheet the header's row.
+    /// Gives each column's header its tooltip: the whole name when it is cut, and what a click does.
     func updateToolTips() {
         removeAllToolTips()
         guard let layout else { return }
-        if layout.table.headerNumber != nil {
-            addToolTip(NSRect(x: 0, y: 0, width: cornerWidth, height: bounds.height), owner: self, userData: nil)
-        }
         let half = FilesMetrics.csvResizeZone / 2
         for column in 0..<layout.columnCount {
             let left = max(cornerWidth, headerX(layout.columnLeft[column]) + half)
@@ -239,7 +235,6 @@ final class CSVHeaderRuler: NSRulerView, NSViewToolTipOwner {
         userData data: UnsafeMutableRawPointer?
     ) -> String {
         guard let layout else { return "" }
-        if point.x < cornerWidth, let number = layout.table.headerNumber { return "Row \(number): the header" }
         guard let column = layout.column(at: gridX(point.x)) else { return "" }
         let label = layout.table.label(ofColumn: column)
         var parts: [String] = []
@@ -354,11 +349,12 @@ final class CSVNumberRuler: NSRulerView, NSViewToolTipOwner {
 
     // MARK: - Tooltips
 
-    /// Gives each number in view its tooltip: the row's line in the file, and what is wrong with a malformed row; a
-    /// worksheet's row, that its number is Excel's.
+    /// Gives each number in view its tooltip: the row's line in the file, and what is wrong with a malformed row.
+    ///
+    /// A worksheet's numbers have none: each is the row's number in Excel already.
     func updateToolTips() {
         removeAllToolTips()
-        guard let layout else { return }
+        guard let layout, !layout.table.isSheet else { return }
         let width = bounds.width - FilesMetrics.gutterDivider
         for position in layout.positions(from: gridY(visibleRect.minY), to: gridY(visibleRect.maxY)) {
             let top = rulerY(CGFloat(position) * CSVLayout.rowHeight)
@@ -377,7 +373,6 @@ final class CSVNumberRuler: NSRulerView, NSViewToolTipOwner {
         guard position >= 0, position < layout.order.count else { return "" }
         let row = layout.order[position]
         let table = layout.table
-        if table.isSheet { return "Row \(table.number(ofRow: row)) of the sheet, as Excel numbers it" }
         let line = "line \(table.lines[row]) in the file"
         guard layout.isMalformed(row) else { return "Line \(layout.table.lines[row]) in the file" }
         let fields = layout.table.fieldCount(ofRow: row)
