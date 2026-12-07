@@ -284,7 +284,6 @@ enum TabRowsScenario {
                 let row = try renameRow(in: window, s: s)
                 let focused = (window.firstResponder as? NSView)?.isDescendant(of: row) == true
                 try s.check(focused, "the field in the row focused", got: "\(window.firstResponder as Any)")
-                _ = try s.ui.label("Empty: back to \(automatic[1])", in: window, inside: row)
                 try s.check(
                     (window.firstResponder as? NSTextView)?.selectedRange().length == name.utf16.count,
                     "\(name) selected",

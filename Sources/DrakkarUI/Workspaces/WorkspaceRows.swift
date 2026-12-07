@@ -877,8 +877,8 @@ package final class TabRowView: Surface, DepthIndented {
     }
 }
 
-/// The row of a tab whose name is being edited, from its row's menu: the field takes the name's place, with what an
-/// empty one gives back under it.
+/// The row of a tab whose name is being edited, from its row's menu: the field takes the name's place; empty, it shows
+/// the name it gives back.
 package final class TabRenameRow: Surface, DepthIndented {
     let field: InlineRenameField
     var depthIndent: CGFloat = 0 {
@@ -891,7 +891,6 @@ package final class TabRenameRow: Surface, DepthIndented {
         field = InlineRenameField(
             text: title,
             placeholder: automatic,
-            note: "Empty: back to \(ProjectStore.shortened(automatic))",
             font: Typography.row,
             allowsEmpty: true
         )
