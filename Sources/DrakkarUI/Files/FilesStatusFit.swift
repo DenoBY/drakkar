@@ -122,7 +122,7 @@ enum TableSize {
 }
 
 /// What the Files status bar says of a file shown other than as text: an image, a PDF, an SVG's
-/// picture, a binary file.
+/// picture, a video, a binary file.
 enum StatusFileInfo {
     /// Returns `1024 × 1024 · PNG · 38 kB`, `Page 3 of 12 · 1.2 MB`, or `PNG · 12 kB` when the
     /// viewer shows no picture.
@@ -141,6 +141,30 @@ enum StatusFileInfo {
             case nil: [type, size]
             }
         return parts.compactMap { $0 }.joined(separator: " · ")
+    }
+
+    /// Returns `1920 × 1080 · 2:14 · MP4 · 48.2 MB`, or `MP4 · 48.2 MB` while the player has found nothing.
+    ///
+    /// - Parameters:
+    ///   - video: What the player found in the video; `nil` until it loaded it, or when it plays none.
+    ///   - type: The file's type, as `MP4`.
+    ///   - bytes: The file's size; `nil` when it is unknown.
+    /// - Returns: The text for the right of the bar.
+    static func text(video: VideoFacts?, type: String?, bytes: Int?) -> String {
+        let parts: [String?] = [
+            video.map { "\($0.width) × \($0.height)" }, video.map { clock($0.duration) }, type,
+            bytes.map(UnreadableText.size),
+        ]
+        return parts.compactMap { $0 }.joined(separator: " · ")
+    }
+
+    /// Returns a duration to the nearest second: `2:14` under an hour, `1:02:05` from an hour.
+    static func clock(_ duration: Duration) -> String {
+        let (seconds, attoseconds) = duration.components
+        let total = max(0, seconds + (attoseconds >= 500_000_000_000_000_000 ? 1 : 0))
+        let (hours, minutes, rest) = (total / 3600, total / 60 % 60, total % 60)
+        let twoDigits = { (value: Int64) in value < 10 ? "0\(value)" : "\(value)" }
+        return hours > 0 ? "\(hours):\(twoDigits(minutes)):\(twoDigits(rest))" : "\(minutes):\(twoDigits(rest))"
     }
 }
 

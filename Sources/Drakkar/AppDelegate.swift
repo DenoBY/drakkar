@@ -79,6 +79,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Starts the menu and the terminal, then a harness or the app itself.
     private func start(folder: AppSupportFolder, harness: String?) {
         BundledFonts.register()
+        Task { await VideoCopy.removeLeftovers() }
         guard let resources = Self.ghosttyResources() else {
             log.fault("Ghostty resources not found")
             TerminalStartAlert.showAndQuit(.resourcesMissing)

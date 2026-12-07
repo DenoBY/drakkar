@@ -27,6 +27,7 @@ final class FilesWorkArea: FlippedView {
     private let unreadable = TextLabel("", style: DesignTokens.Text.body, color: Theme.Color.textMuted)
     private var panes: [UUID: EditorPane] = [:]
     private var viewers: [UUID: PictureViewer] = [:]
+    private var players: [UUID: VideoViewer] = [:]
     private var shown: NSView?
     private var deleteDialog: DialogView?
     /// Rename… or New file… on screen and the form it shows.
@@ -197,9 +198,8 @@ final class FilesWorkArea: FlippedView {
         }
         view?.isHidden = false
         if let viewer = view as? PictureViewer, let active { show(active, in: viewer) }
-        if switched, let keyView = (view as? EditorPane)?.keyView ?? (view as? PictureViewer)?.keyView {
-            focusEditor(keyView)
-        }
+        if let player = view as? VideoViewer, let active { show(active, in: player) }
+        if switched, let keyView = Self.keyView(of: view) { focusEditor(keyView) }
         if switched, findBar.isOpen {
             // The bar stays open over another tab: its matches are found there and go from the others.
             for pane in panes.values where pane !== activePane { clearFind(in: pane) }
@@ -239,7 +239,20 @@ final class FilesWorkArea: FlippedView {
         viewer.show(picture, name: document.name)
     }
 
-    /// Removes the editors and picture viewers of closed tabs.
+    /// Gives the player the video, from its file or its bytes, or the words for a format macOS does not play.
+    private func show(_ document: EditorDocument, in player: VideoViewer) {
+        switch document.content {
+        case .viewer(.unplayableVideo):
+            player.showUnplayable(name: document.name)
+        case .viewer(.video):
+            let source: VideoViewer.Source = document.picture.map { .bytes($0.data) } ?? .file(document.url)
+            player.show(source, version: document.videoVersion, name: document.name)
+        default:
+            break
+        }
+    }
+
+    /// Removes the editors, picture viewers and players of closed tabs.
     private func dropViews(keeping alive: Set<UUID>) {
         for (id, pane) in panes where !alive.contains(id) {
             pane.removeFromSuperview()
@@ -249,6 +262,14 @@ final class FilesWorkArea: FlippedView {
             viewer.removeFromSuperview()
             viewers[id] = nil
         }
+        for id in players.keys where !alive.contains(id) { dropPlayer(of: id) }
+    }
+
+    /// Stops the player of a tab and removes it, with the copy of a server's video.
+    private func dropPlayer(of id: UUID) {
+        guard let player = players.removeValue(forKey: id) else { return }
+        player.close()
+        player.removeFromSuperview()
     }
 
     /// The bar over a file with conflict markers while a merge or rebase is stopped; Merge… on the version on disk
@@ -260,6 +281,16 @@ final class FilesWorkArea: FlippedView {
             conflictBar.isHidden = false
         } else {
             conflictBar.isHidden = true
+        }
+    }
+
+    /// The view that takes the keyboard as `view` is shown: the code, the picture or the player.
+    private static func keyView(of view: NSView?) -> NSView? {
+        switch view {
+        case let pane as EditorPane: pane.keyView
+        case let viewer as PictureViewer: viewer.keyView
+        case let player as VideoViewer: player.keyView
+        default: nil
         }
     }
 
@@ -294,17 +325,18 @@ final class FilesWorkArea: FlippedView {
             window.makeFirstResponder(pane.keyView)
         } else if let viewer = shown as? PictureViewer {
             window.makeFirstResponder(viewer.keyView)
+        } else if let player = shown as? VideoViewer {
+            window.makeFirstResponder(player.keyView)
         } else {
             window.makeFirstResponder(nil)
         }
     }
 
-    /// The words shown in place of the file: why it cannot be shown, that macOS does not play the video; none over a
-    /// workbook or a video; `nil` for a file the editor or a picture viewer shows.
+    /// The words shown in place of the file: why it cannot be shown; none over a workbook, or over a video while it
+    /// loads; `nil` for a file the editor or a viewer shows.
     private func words(of document: EditorDocument) -> String? {
         switch document.content {
         case .unreadable(let message): message
-        case .viewer(.unplayableVideo): "\(document.name) can't be played as a video"
         case .viewer: ""
         case .loading where document.viewerKind != nil: ""
         case .loading, .text, .picture: nil
@@ -319,24 +351,49 @@ final class FilesWorkArea: FlippedView {
             if document.viewerKind != nil { return unreadable }
             return pane(for: document)
         case .unreadable:
+            // A video gone from disk is not played on.
+            dropPlayer(of: document.id)
             return unreadable
-        case .viewer:
+        case .viewer(let kind):
             // A file renamed to a workbook's or a video's name had its code or its picture shown.
             panes[document.id]?.removeFromSuperview()
             panes[document.id] = nil
             viewers[document.id]?.removeFromSuperview()
             viewers[document.id] = nil
-            return unreadable
+            switch kind {
+            case .video, .unplayableVideo:
+                return player(for: document)
+            case .spreadsheet:
+                dropPlayer(of: document.id)
+                return unreadable
+            }
         case .picture:
             // A file renamed to an image name had its code shown: the viewer takes its place.
             panes[document.id]?.removeFromSuperview()
             panes[document.id] = nil
+            dropPlayer(of: document.id)
             return viewer(for: document, kind: document.pictureKind ?? .raster)
         case .text:
             viewers[document.id]?.removeFromSuperview()
             viewers[document.id] = nil
+            dropPlayer(of: document.id)
             return pane(for: document)
         }
+    }
+
+    /// The player of a video, for a format macOS plays or not.
+    private func player(for document: EditorDocument) -> VideoViewer {
+        if let player = players[document.id] { return player }
+        let player = VideoViewer()
+        player.onFacts = { [weak self, weak document] facts in
+            guard let self, let document else { return }
+            self.store.videoShowed(facts, in: document)
+        }
+        player.isHidden = true
+        addSubview(player, positioned: .below, relativeTo: offlineStrip)
+        players[document.id] = player
+        needsLayout = true
+        return player
     }
 
     private func pane(for document: EditorDocument) -> EditorPane {
@@ -428,6 +485,7 @@ final class FilesWorkArea: FlippedView {
         let content = NSRect(x: 0, y: y, width: width, height: max(0, bounds.height - y))
         for pane in panes.values { pane.frame = content }
         for viewer in viewers.values { viewer.frame = content }
+        for player in players.values { player.frame = content }
         let labelHeight = FilesMetrics.emptyTitleHeight
         unreadable.frame = NSRect(x: 0, y: content.midY - labelHeight / 2, width: width, height: labelHeight)
     }

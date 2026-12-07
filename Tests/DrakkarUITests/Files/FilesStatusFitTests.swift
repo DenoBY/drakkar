@@ -109,6 +109,28 @@ struct FilesStatusFitTests {
         #expect(StatusBarFit.fit(picture, path: path, measure: measure).path == path)
     }
 
+    @Test("A video's size and duration stand before its type and bytes; until the player found them, only those")
+    func videoInfo() {
+        let film = VideoFacts(width: 1920, height: 1080, duration: .seconds(134))
+        #expect(
+            StatusFileInfo.text(video: film, type: "MP4", bytes: 48_200_000) == "1920 × 1080 · 2:14 · MP4 · 48.2 MB"
+        )
+        #expect(StatusFileInfo.text(video: nil, type: "MP4", bytes: 48_200_000) == "MP4 · 48.2 MB")
+        #expect(StatusFileInfo.text(video: nil, type: "WEBM", bytes: 3_100_000) == "WEBM · 3.1 MB")
+    }
+
+    @Test("A duration reads m:ss under an hour and h:mm:ss from an hour, to the nearest second")
+    func videoClock() {
+        #expect(StatusFileInfo.clock(.zero) == "0:00")
+        #expect(StatusFileInfo.clock(.milliseconds(4_600)) == "0:05")
+        #expect(StatusFileInfo.clock(.seconds(41)) == "0:41")
+        #expect(StatusFileInfo.clock(.seconds(605)) == "10:05")
+        #expect(StatusFileInfo.clock(.seconds(3599)) == "59:59")
+        #expect(StatusFileInfo.clock(.seconds(3600)) == "1:00:00")
+        #expect(StatusFileInfo.clock(.seconds(3725)) == "1:02:05")
+        #expect(StatusFileInfo.clock(.seconds(36_000)) == "10:00:00")
+    }
+
     @Test("A save problem's word never gives way: the format goes for it")
     func problemKeepsWord() {
         // `Not saved · conflict` is 20 wide, with a gap before it; the format with its gap frees 31.
