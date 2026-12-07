@@ -17,7 +17,7 @@ struct VideoFrameTests {
         #expect(VideoFrame.shownSize(natural: natural, transform: .identity) == natural)
     }
 
-    @Test("The picture fits the view less 24 on every side, in its middle, small ones grown")
+    @Test("The picture fits the view less 24 on every side, in its middle, small ones at their own size")
     func fitted() {
         let area = CGRect(x: 0, y: 0, width: 1048, height: 648)
         let wide = VideoFrame.fitted(CGSize(width: 1920, height: 1080), in: area, margin: 24)
@@ -25,7 +25,7 @@ struct VideoFrameTests {
         let tall = VideoFrame.fitted(CGSize(width: 1080, height: 1920), in: area, margin: 24)
         #expect(tall == CGRect(x: 355, y: 24, width: 338, height: 600))
         let small = VideoFrame.fitted(CGSize(width: 320, height: 240), in: area, margin: 24)
-        #expect(small == CGRect(x: 124, y: 24, width: 800, height: 600))
+        #expect(small == CGRect(x: 364, y: 204, width: 320, height: 240))
         #expect(VideoFrame.fitted(.zero, in: area, margin: 24) == CGRect(x: 24, y: 24, width: 1000, height: 600))
         #expect(
             VideoFrame.fitted(CGSize(width: 16, height: 9), in: CGRect(x: 0, y: 0, width: 40, height: 40), margin: 24)

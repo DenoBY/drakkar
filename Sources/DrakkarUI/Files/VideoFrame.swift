@@ -17,6 +17,8 @@ enum VideoFrame {
 
     /// Returns where the picture stands: as large as fits into `area` less `margin` on every side, in its middle.
     ///
+    /// A picture smaller than the room keeps its own size, as a small image does in the picture viewer.
+    ///
     /// - Parameters:
     ///   - size: The picture's size as played.
     ///   - area: The viewer's bounds.
@@ -29,7 +31,7 @@ enum VideoFrame {
             return CGRect(x: area.midX, y: area.midY, width: 0, height: 0)
         }
         guard size.width > 0, size.height > 0 else { return room }
-        let scale = min(room.width / size.width, room.height / size.height)
+        let scale = min(1, room.width / size.width, room.height / size.height)
         let width = (size.width * scale).rounded()
         let height = (size.height * scale).rounded()
         return CGRect(
