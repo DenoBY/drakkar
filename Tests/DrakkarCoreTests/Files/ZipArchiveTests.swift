@@ -55,6 +55,24 @@ struct ZipArchiveTests {
         #expect(try read(archive, "two.txt") == "second part")
     }
 
+    @Test(
+        "A ZIP64 local header offset far past the end is damaged, not a crash",
+        arguments: [UInt64(Int.max), UInt64(Int.max) - 10, UInt64.max]
+    )
+    func zip64OffsetPastEnd(offset: UInt64) {
+        var builder = ZipBuilder()
+        builder.zip64 = true
+        builder.add("one.txt", "first part")
+        var archive = builder.build()
+        // The offset is the last value of the part's extra field, before the ZIP64 end record and its locator.
+        let field = archive.count - 22 - 20 - 56 - 8
+        var bytes = offset.littleEndian
+        withUnsafeBytes(of: &bytes) { archive.replaceSubrange(field..<(field + 8), with: $0) }
+        #expect(throws: ZipError.damaged("the local header of one.txt is missing")) {
+            try ZipArchive(archive, unpackLimit: 1 << 20)
+        }
+    }
+
     @Test("A deflated part cut short is damaged, not a shorter part")
     func deflateCutShort() {
         var builder = ZipBuilder()

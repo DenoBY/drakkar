@@ -192,7 +192,7 @@ package struct ZipArchive: Sendable {
         sizes.localHeaderOffset = UInt64(offset32)
         try sizes.read(extra: data, from: extraStart, length: extraLength)
         guard let compressed = Int(exactly: sizes.compressed), let uncompressed = Int(exactly: sizes.uncompressed),
-            let local = Int(exactly: sizes.localHeaderOffset), local + 30 <= data.count
+            let local = Int(exactly: sizes.localHeaderOffset), data.count >= 30, local <= data.count - 30
         else { throw .damaged("the local header of \(name) is missing") }
         return Entry(
             name: name,

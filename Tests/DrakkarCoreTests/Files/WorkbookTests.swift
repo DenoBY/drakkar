@@ -280,6 +280,20 @@ struct WorkbookTests {
         #expect(workbook.worksheets.map { $0.cell(row: 0, column: 0).text } == ["1", "2"])
     }
 
+    @Test("A ZIP64 offset near the largest integer makes the workbook unreadable")
+    func zip64OffsetPastEnd() {
+        var builder = ZipBuilder()
+        builder.zip64 = true
+        builder.add("[Content_Types].xml", "<Types/>")
+        var archive = builder.build()
+        // The offset is the last value of the part's extra field, before the ZIP64 end record and its locator.
+        let field = archive.count - 22 - 20 - 56 - 8
+        var offset = UInt64(Int.max - 4).littleEndian
+        withUnsafeBytes(of: &offset) { archive.replaceSubrange(field..<(field + 8), with: $0) }
+        let reason = "The ZIP archive is damaged: the local header of [Content_Types].xml is missing"
+        #expect(failure(archive) == .unreadable(reason))
+    }
+
     @Test("Workbooks packed with data descriptors and ZIP64 records read")
     func packing() throws {
         var book = Self.book(descriptor: true)
