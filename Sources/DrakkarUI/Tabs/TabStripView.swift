@@ -20,7 +20,7 @@ enum StripMetrics {
     static let tabPadding = Scale.length(14)
     static let glyphColumn = Scale.length(14)
     /// The longest a tab's name gets before it ends in "…": a long agent title would take the strip from the others.
-    static let nameMaxWidth = Scale.length(240)
+    static let nameMaxWidth = Scale.length(160)
     /// The rename field inside a tab.
     static let renameMinWidth = Scale.length(180)
     static let renameHeight = Scale.length(24)
