@@ -73,11 +73,11 @@ package final class OverlayHost: FlippedView {
         stack.last?.view
     }
 
-    /// Keeps `controls` live while a menu is shown, as they are without one: the hand over them, and a click on
-    /// one opens its own menu, which closes the shown one. The control of the shown menu takes the arrow.
+    /// Keeps `controls` live while a menu is shown, as they are without one.
     ///
-    /// A control is on (``ChromeButton/isOn``) while its own menu is shown: a click on it then only closes that
-    /// menu. Under a dialog no control is live.
+    /// The hand shows over them, and a click on one opens its own menu, which closes the shown one. The control of
+    /// the shown menu takes the arrow. A control is on (``ChromeButton/isOn``) while its own menu is shown: a click on
+    /// it then only closes that menu. Under a dialog no control is live.
     package func keepLive(_ controls: [ChromeButton]) {
         for control in controls where !liveControls.contains(control) {
             liveControls.add(control)

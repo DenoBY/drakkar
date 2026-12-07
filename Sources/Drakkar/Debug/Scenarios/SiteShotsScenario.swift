@@ -1915,9 +1915,10 @@ enum SiteShotsScenario {
         }
     }
 
-    /// From the Sessions list, opens the transcript of `agent`'s session, goes up to its first prompt and scrolls down
-    /// the agent's work, finds ``foundWord`` and goes to its next match, then jumps to the second prompt, the notes
-    /// Review sent.
+    /// Reads the session of `agent` in its transcript, opened from the Sessions list.
+    ///
+    /// Goes up to its first prompt and scrolls down the agent's work, finds ``foundWord`` and goes to its next match,
+    /// then jumps to the second prompt, the notes Review sent.
     ///
     /// The session still runs in its tab, where ↵ would go: → opens the transcript of any session. A transcript opens
     /// at its last prompt: the first one in PROMPTS brings its start.
