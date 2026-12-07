@@ -74,7 +74,7 @@ package final class OverlayHost: FlippedView {
     }
 
     /// Keeps `controls` live while a menu is shown, as they are without one: the hand over them, and a click on
-    /// one opens its own menu, which closes the shown one.
+    /// one opens its own menu, which closes the shown one. The control of the shown menu takes the arrow.
     ///
     /// A control is on (``ChromeButton/isOn``) while its own menu is shown: a click on it then only closes that
     /// menu. Under a dialog no control is live.
@@ -116,6 +116,17 @@ package final class OverlayHost: FlippedView {
         for presented in stack {
             if let catcher = presented.catcher { window?.invalidateCursorRects(for: catcher) }
         }
+        updateLiveControlCursor()
+    }
+
+    /// A mouse resting on a live control as its menu opens or closes gets no cursor update: the control's arrow
+    /// or hand is set here at once.
+    private func updateLiveControlCursor() {
+        guard let window else { return }
+        let point = convert(window.mouseLocationOutsideOfEventStream, from: nil)
+        guard let control = liveControl(at: point) else { return }
+        let caught = stack.contains { $0.catcher != nil }
+        (control.isOn && caught ? NSCursor.arrow : NSCursor.pointingHand).set()
     }
 
     /// Shows `view` as a modal layer: a scrim (or a transparent click catcher) under it.
@@ -451,10 +462,11 @@ final class ClickCatcher: NSView {
         for rect in arrowRects { addCursorRect(rect, cursor: .arrow) }
     }
 
-    // The control whose menu is shown still shows the hand, though the click on it lands here.
+    // The control whose menu is shown takes the arrow, as the rest of the covered window: its click lands
+    // here and only closes the menu.
     override func cursorUpdate(with event: NSEvent) {
-        if let host, host.liveControl(at: host.convert(event.locationInWindow, from: nil)) != nil {
-            NSCursor.pointingHand.set()
+        if let host, let control = host.liveControl(at: host.convert(event.locationInWindow, from: nil)) {
+            (control.isOn ? NSCursor.arrow : NSCursor.pointingHand).set()
         } else {
             super.cursorUpdate(with: event)
         }
