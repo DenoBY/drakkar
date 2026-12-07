@@ -307,7 +307,7 @@ enum SiteShotsScenario {
         Shot.still("review-sent") { site, s in
             try await waitForNotesAnswered(site, s: s)
         },
-        Shot(id: "sessions", seconds: 10) { site, s in
+        Shot(id: "sessions", seconds: 14) { site, s in
             try await s.prepare("The user clicks bookmarks of this Mac in the sidebar") {
                 site.project.showPlace(site.project)
             }
@@ -319,12 +319,13 @@ enum SiteShotsScenario {
                     .first { $0.hasSuffix(" live") && $0.contains(" sessions · ") }
                 try s.check(count != nil, "the sessions listed", got: "no count under the list")
             }
+            // Another session selected: the film's click on health-endpoint's moves the selection.
+            try await selectSession(of: .pagination, site, s: s)
         } play: { site, s in
             try await readSession(of: .health, site, s: s)
         }
-        .pictureAfterFilm { site, s in
-            try await scrollTranscriptToTop(site, s: s)
-        },
+        .filmUntilPlayEnds()
+        .pictureAfterFilm { _, _ in },
         Shot(id: "git-log", seconds: 11) { site, s in
             try await showTab(of: .health, site, s: s)
             try await s.prepare("The Git log shows its branches, as it does at first") {
@@ -437,8 +438,9 @@ enum SiteShotsScenario {
         Shot(id: "inbox", seconds: 7) { site, s in
             try await showMorningInbox(site, s: s)
         } play: { site, s in
+            try await readTestFlakes(site, s: s)
             try await answerReadmeQuestion(site, s: s)
-            try await pause(3)
+            try await pause(1.4)
             try await waitForReadmeAgent(s: s)
         }
         // The poster, `inbox-start.png`, is the window as the film starts.
@@ -470,11 +472,13 @@ enum SiteShotsScenario {
         },
         Shot(id: "scratch", seconds: 14, in: \.scratch) { site, s in
             try await openScratch(site, s: s)
-            try await askInScratch(scratchQuestions[0], site, s: s)
+            try await askInScratch(scratchHistory, site, s: s)
         } play: { site, s in
             try await pause(1)
-            try await askInScratch(scratchQuestions[1], site, s: s)
-        },
+            try await askInScratch(scratchQuestion, site, s: s)
+            try await pause(2)
+        }
+        .filmUntilPlayEnds(),
         Shot(id: "connections", seconds: 6) { site, s in
             try await showConnections(site, s: s)
         } play: { _, s in
@@ -1451,11 +1455,10 @@ enum SiteShotsScenario {
 
     // MARK: - Scratch
 
-    /// What the user asks the claude in Scratch: one for the picture, one in the film.
-    static let scratchQuestions = [
-        "What does HTTP 422 mean, in one sentence?",
-        "Give me a one-line jq filter that prints the url of each object in a JSON array.",
-    ]
+    /// What the user asked the claude in Scratch before the film: on screen as the film starts.
+    static let scratchHistory = "Give me a one-line jq filter that prints the url of each object in a JSON array."
+    /// What the user asks the claude in Scratch in the film.
+    static let scratchQuestion = "What does HTTP 422 mean, in one sentence?"
 
     /// Opens Scratch with ⌘J, as the user does, at the size of every picture, its claude at its prompt.
     private static func openScratch(_ site: Site, s: ScenarioContext) async throws {
@@ -1800,56 +1803,105 @@ enum SiteShotsScenario {
 
     // MARK: - Sessions
 
-    /// From the Sessions list, selects the session of `agent` with ↓, opens its transcript and scrolls down it.
-    ///
-    /// The session still runs in its tab, where ↵ would go: → opens the transcript of any session.
-    private static func readSession(of agent: Agent, _ site: Site, s: ScenarioContext) async throws {
+    /// Clicks the session of `agent` in the Sessions list.
+    private static func selectSession(of agent: Agent, _ site: Site, s: ScenarioContext) async throws {
         let title = try sessionTitle(of: agent, site, s: s)
-        let selected = {
-            (try? s.ui.drawnRow(title, inListLabeled: "Sessions", in: site.window))?.object
-                .isAccessibilitySelected?() == true
-        }
-        try await pause(1.2)
-        // The list redraws its selection a moment after the key: read only after the pause, or one ↓ too many.
-        for _ in 0..<8 where !selected() {
-            s.user.pressInFocus(String(Arrow.down), [], in: site.window)
-            try await pause(1.2)
-        }
-        try s.check(selected(), "the row “\(title)” selected", got: "\(s.ui.focus(in: site.window))")
-        try await s.step("Press → to read “\(title)”") {
-            s.user.pressInFocus(String(Arrow.right), [], in: site.window)
+        try await s.step("Click the session “\(title)”") {
+            try s.user.press(try s.ui.drawnRow(title, inListLabeled: "Sessions", in: site.window))
         } expect: {
-            _ = try s.ui.label(title, in: site.window)
-            try s.check(s.ui.transcript(in: site.window) != nil, "the transcript", got: s.ui.summary(of: site.window))
+            let row = try s.ui.drawnRow(title, inListLabeled: "Sessions", in: site.window)
+            try s.check(row.isSelected, "the row “\(title)” selected", got: "not selected")
         }
-        try await pause(1.5)
-        let transcript = try s.found(s.ui.transcript(in: site.window), "the transcript")
-        for _ in 0..<scrollTicks {
-            try s.user.scrollWheel(over: transcript, lines: -1)
-            try await pause(0.1)
-        }
-        try await pause(1.5)
     }
 
-    /// Wheel ticks down the transcript in the film of the sessions.
-    private static let scrollTicks = 12
-
-    /// Scrolls the open transcript back up to its prompt with the wheel.
-    private static func scrollTranscriptToTop(_ site: Site, s: ScenarioContext) async throws {
-        let transcript = try s.found(s.ui.transcript(in: site.window), "the transcript")
-        let scroll = UIProbe.subtree(transcript).compactMap { $0 as? NSScrollView }.first
-        let clip = try s.found(scroll?.contentView, "the transcript's scroll view")
-        try await s.step("Scroll the transcript up to its prompt") {
-            // One wheel event stops short of the top of a long transcript: scroll again until there.
-            for _ in 0..<4 where clip.bounds.minY > 0 {
-                try s.user.scrollWheel(over: transcript, lines: Int32(scrollTicks * 4))
-                try await pause(0.5)
+    /// From the Sessions list, opens the transcript of `agent`'s session, goes up to its first prompt and scrolls down
+    /// the agent's work, finds ``foundWord`` and goes to its next match, then jumps to the second prompt, the notes
+    /// Review sent.
+    ///
+    /// The session still runs in its tab, where ↵ would go: → opens the transcript of any session. A transcript opens
+    /// at its last prompt: the first one in PROMPTS brings its start.
+    private static func readSession(of agent: Agent, _ site: Site, s: ScenarioContext) async throws {
+        let window = site.window
+        let title = try sessionTitle(of: agent, site, s: s)
+        try await pause(1)
+        try await selectSession(of: agent, site, s: s)
+        try await pause(0.6)
+        try await s.step("Press → to read “\(title)”") {
+            s.user.pressInFocus(String(Arrow.right), [], in: window)
+        } expect: {
+            _ = try s.ui.label(title, in: window)
+            try s.check(s.ui.transcript(in: window) != nil, "the transcript", got: s.ui.summary(of: window))
+        }
+        try await pause(0.8)
+        let transcript = try s.found(s.ui.transcript(in: window), "the transcript")
+        try await clickPrompt(0, startingWith: "Add a GET /health endpoint", of: transcript, in: window, s: s)
+        try await pause(0.8)
+        let clip = try s.found(
+            UIProbe.subtree(transcript).compactMap { $0 as? NSScrollView }.first?.contentView,
+            "the transcript's scroll view"
+        )
+        try await s.step("Scroll down the agent's work with two fingers") {
+            let over = transcript.convert(NSPoint(x: transcript.bounds.midX, y: transcript.bounds.midY), to: nil)
+            for step in 0...scrollSteps {
+                let phase: CGScrollPhase = step == 0 ? .began : step == scrollSteps ? .ended : .changed
+                let pace = sin(Double(step) / Double(scrollSteps) * .pi)
+                let pixels = step == scrollSteps ? 0 : Int32((Double(scrollStep) * (0.3 + 1.4 * pace)).rounded())
+                try s.user.sendScroll(at: over, by: pixels, phase: phase, in: window)
+                try await pause(1.0 / 60)
             }
         } expect: {
-            try s.check(clip.bounds.minY <= 0, "the transcript at its top", got: "at \(clip.bounds.minY)")
+            try s.check(clip.bounds.minY > 200, "the transcript scrolled down", got: "at \(clip.bounds.minY)")
         }
-        try await pause(1)
+        try await pause(0.8)
+        try await s.step("Press ⌘F and type “\(foundWord)”") {
+            try s.user.press("f", .command, in: window)
+            try await pause(0.4)
+            for character in foundWord {
+                s.user.type(String(character), in: window)
+                try await pause(0.08)
+            }
+        } expect: {
+            try s.check(!transcript.isSearching, "the search done", got: "under way")
+            try s.check(transcript.matchCount > 1, "matches of “\(foundWord)”", got: "\(transcript.matchCount)")
+        }
+        try await pause(1.2)
+        let first = transcript.currentMatch
+        try await s.step("Press Return for the next match") {
+            s.user.type("\n", in: window)
+        } expect: {
+            try s.check(transcript.currentMatch != first, "the next match current", got: "\(String(describing: first))")
+        }
+        try await pause(1.3)
+        try await clickPrompt(1, startingWith: "# Review comments", of: transcript, in: window, s: s)
+        try await pause(2)
     }
+
+    /// Clicks prompt `index` in PROMPTS, the one whose text starts with `start`, and waits for the transcript there.
+    private static func clickPrompt(
+        _ index: Int,
+        startingWith start: String,
+        of transcript: TranscriptView,
+        in window: NSWindow,
+        s: ScenarioContext
+    ) async throws {
+        try await s.step("Click prompt \(index + 1), “\(start)…”, in PROMPTS") {
+            let rows = s.ui.drawnRows(inListLabeled: "Prompts", in: window) ?? []
+            let row = try s.found(
+                rows.first { $0.name.hasPrefix(start) },
+                "the prompt “\(start)…”",
+                got: rows.map(\.name).joined(separator: " | ")
+            )
+            try s.user.press(row)
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(transcript.currentPrompt, index, "the prompt at the top")
+        }
+    }
+
+    /// The word the film of the sessions finds in the transcript: in the agent's edit and in the notes of Review.
+    private static let foundWord = "monotonic"
+    /// Steps of the scroll down the transcript, one a frame, and the points each step's pace is scaled by.
+    private static let scrollSteps = 75
+    private static let scrollStep = 4
 
     /// The title the Sessions list gives the session in the tab of `agent`, read as Drakkar reads it.
     private static func sessionTitle(of agent: Agent, _ site: Site, s: ScenarioContext) throws -> String {

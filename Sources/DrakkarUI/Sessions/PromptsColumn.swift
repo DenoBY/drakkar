@@ -305,6 +305,32 @@ private final class PromptRows: FlippedView {
         if let index = frames.firstIndex(where: { $0.contains(point) }) { onPick?(index) }
     }
 
+    // MARK: - Accessibility
+
+    override func isAccessibilityElement() -> Bool { true }
+
+    override func accessibilityRole() -> NSAccessibility.Role? { .list }
+
+    override func accessibilityLabel() -> String? { "Prompts" }
+
+    /// A ``DrawnRowElement`` a prompt, named by its text on one line; a press picks it as a click does.
+    override func accessibilityChildren() -> [Any]? {
+        guard frames.count == outline.count else { return [] }
+        return outline.indices.map { index in
+            DrawnRowElement(
+                label: oneParagraph(outline[index].text),
+                frame: frames[index],
+                parent: self,
+                isSelected: index == current
+            ) { [weak self] in
+                guard let self, outline.indices.contains(index) else { return false }
+                window?.makeFirstResponder(self)
+                onPick?(index)
+                return true
+            }
+        }
+    }
+
     override func keyDown(with event: NSEvent) {
         let plain = event.modifierFlags.isDisjoint(with: [.command, .control, .option, .shift])
         if plain, event.specialKey == .carriageReturn || event.specialKey == .enter {

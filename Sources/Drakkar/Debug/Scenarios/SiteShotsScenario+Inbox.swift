@@ -9,7 +9,8 @@ import DrakkarUI
 import Foundation
 
 /// The Inbox of the site's tour: the morning's results of four automations of bookmarks, one of each kind the Inbox
-/// has, the report of Test flakes open; in the film the user answers README check's question, and its agent goes on.
+/// has, the report of Test flakes open; in the film the user reads the report down to its tasks and answers README
+/// check's question, and its agent goes on.
 extension SiteShotsScenario {
     /// The report open in the picture.
     static let testFlakesTitle = "Test flakes: the suite takes 41 s, 2 tasks"
@@ -149,20 +150,48 @@ extension SiteShotsScenario {
         try await showPages(in: window, s: s)
     }
 
+    /// Reads the report of Test flakes, as the user does: its title and summary, then a slow scroll down to its tasks.
+    static func readTestFlakes(_ site: Site, s: ScenarioContext) async throws {
+        let window = site.window
+        try await pause(1.2)
+        let scroll = try s.found(
+            s.ui.views(in: window).first { $0 is InboxCardView }?.enclosingScrollView,
+            "the report's card"
+        )
+        let document = try s.found(scroll.documentView, "the report's document")
+        let distance = document.frame.height - scroll.contentView.bounds.height - scroll.contentView.bounds.minY
+        try s.check(distance > 20, "the report taller than the card", got: "\(distance) points more")
+        try await s.step("Scroll down the report to its tasks") {
+            let over = scroll.convert(NSPoint(x: scroll.bounds.midX, y: scroll.bounds.midY), to: nil)
+            // Slow at the start and the end, as a hand moves: the sine's mean over the steps is 2/π.
+            let mean = 0.3 + 1.4 * 2 / Double.pi
+            let step = Double(distance) / Double(reportScrollSteps) / mean
+            var moved = 0.0
+            for index in 0..<reportScrollSteps {
+                let pace = sin((Double(index) + 0.5) / Double(reportScrollSteps) * .pi)
+                let target = moved + step * (0.3 + 1.4 * pace)
+                let pixels = target.rounded() - moved.rounded()
+                moved = target
+                if pixels != 0 { try s.user.scroll(at: over, by: NSSize(width: 0, height: pixels), in: window) }
+                try await pause(1.0 / 60)
+            }
+        } expect: {
+            let left = document.frame.height - scroll.contentView.bounds.maxY
+            try s.check(left < 12, "the report scrolled to its tasks", got: "\(left) points below")
+        }
+        try await pause(0.9)
+    }
+
+    /// Frames of the scroll down the report of Test flakes, one a frame.
+    private static let reportScrollSteps = 60
+
     /// Opens README check's question and picks ``readmeAnswer``, as the user does: the answer goes to the background
     /// program, which resumes the question's session.
     static func answerReadmeQuestion(_ site: Site, s: ScenarioContext) async throws {
         let window = site.window
         let inbox = s.app.store.inbox
-        try await pause(0.5)
-        try await s.step("Click “\(readmeQuestion)”") {
-            try s.user.press(try inboxRow(readmeQuestion, in: window, s: s))
-        } expect: {
-            try ScenarioCheckFailure.requireEqual(inbox.selectedItem?.title, readmeQuestion, "the selection")
-            try requireCardDrawn(in: window, s: s)
-            _ = try answerRow(in: window, s: s)
-        }
-        try await pause(1.4)
+        try await selectInboxItem(readmeQuestion, site, s: s)
+        try await pause(1.2)
         try await s.step("Point at “\(readmeAnswer)”") {
             try s.user.hover(try answerRow(in: window, s: s), entering: true)
         } expect: {
@@ -229,6 +258,19 @@ extension SiteShotsScenario {
             try s.check(inbox.item(result.id)?.archivedAt != nil, "the result in Archive", got: "in the Inbox")
         }
         try await waitForQuiet(window, s: s)
+    }
+
+    /// Clicks the item titled `title` in the Inbox's list, as the user does, and waits for its card.
+    static func selectInboxItem(_ title: String, _ site: Site, s: ScenarioContext) async throws {
+        let window = site.window
+        let inbox = s.app.store.inbox
+        try await s.step("Click “\(title)”") {
+            try s.user.press(try inboxRow(title, in: window, s: s))
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(inbox.selectedItem?.title, title, "the selection")
+            try requireCardDrawn(in: window, s: s)
+            if title == readmeQuestion { _ = try answerRow(in: window, s: s) }
+        }
     }
 
     /// Throws unless the card on show is laid out and each page of its Markdown drawn.
