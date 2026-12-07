@@ -342,9 +342,30 @@ struct ProjectStoreTests {
         let shell = project.newTab(.shell)
         project.openCustomTab(CustomTabContent(kind: "commit-diff", key: "k", title: "a.swift"))
         #expect(project.mainTabs.count == 1)
-        #expect(project.mainNote == "uncommitted · 1 tab")
+        #expect(project.mainNote == "uncommitted")
         project.openMain()
         #expect(project.activeTab === shell)
+    }
+
+    @Test(
+        "The main row with its one tab folded says the state alone, nothing when clean; with more it counts them",
+        arguments: [
+            (FakeRepository(changes: 2), ["uncommitted · no tabs open", "uncommitted", "uncommitted · 2 tabs"]),
+            (FakeRepository(changes: 0), ["no tabs open", "", "2 tabs"]),
+            (
+                FakeRepository(hasCommits: false, changes: 0),
+                ["no commits yet · no tabs open", "no commits yet", "no commits yet · 2 tabs"]
+            ),
+        ]
+    )
+    func mainNoteByTabs(repository: FakeRepository, notes: [String]) async {
+        let project = await Harness(repository: repository).open()
+        var seen = [project.mainNote]
+        project.newTab(.shell)
+        seen.append(project.mainNote)
+        project.newTab(.shell)
+        seen.append(project.mainNote)
+        #expect(seen == notes)
     }
 
     @Test("Custom tabs sit at the end of the strip, after main's and the workspaces' tabs")

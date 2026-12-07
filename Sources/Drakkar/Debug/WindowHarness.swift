@@ -56,7 +56,9 @@ import Synchronization
 /// its tab, one of them +327 −31), tabrows-mixed (tabrows with two more claude tabs, one asking and one done),
 /// tabtitles (main's tabs by every kind of title: a rename, Claude Code's, a first prompt, two new sessions, a shell
 /// running `npm run dev` and one at its prompt), tabtitles-menu (the same with the menu of a tab's row open) and
-/// tabtitles-rename (the same with that row's name in its field).
+/// tabtitles-rename (the same with that row's name in its field), onetab (YOUR BRANCH clean with its one claude tab
+/// folded into its row at 61%, ring-buffer's claude at 81%, fix-reattach's at 58%) and onetab-dirty (the same with
+/// the main checkout uncommitted).
 /// `DRAKKAR_HARNESS_SIDEBAR=<points>` sets the sidebar's width. remote-*: the window
 /// with servers (``RemoteScreensHarness``).
 /// notices-missed and notices-problem: notices-history with the history closed, the bell orange, or red with the
@@ -94,6 +96,7 @@ final class WindowHarness {
             realCommandLines: state == "closepane-live",
             asksFirstWorkspaceSetup: state == "setupquestion",
             visibleToGit: Self.visibleToGit(in: state),
+            cleanMain: state == "onetab",
             backlog: BacklogHarness.storage(for: state),
             losesHookServer: state == "notices-history" || state == "notices-problem"
         )
@@ -237,7 +240,10 @@ final class WindowHarness {
 
     private func fillDrakkar(_ project: ProjectStore) async {
         let shell = project.tabs.first
-        if manyCopies {
+        if state.hasPrefix("onetab") {
+            let claude = project.mainTabs.first { $0.agentPane != nil } ?? project.newTab(.claude)
+            for tab in project.mainTabs where tab !== claude { project.requestClose(tab) }
+        } else if manyCopies {
             let tab = shell ?? project.newTab(.claude)
             project.split(.sideBySide, kind: tab.agentPane == nil ? .claude : .shell, in: tab)
         } else {
@@ -287,7 +293,7 @@ final class WindowHarness {
             case "docs-update": send(.stop)
             default: if manyCopies, project.workspace(of: tab).isMain { send(.stop) }
             }
-            if state == "context", let percent = ["ring-buffer": 81, "fix-reattach": 58, "docs-update": 7][name] {
+            if let percent = contextPercent(of: name, isMain: project.workspace(of: tab).isMain) {
                 let context = AgentUsage.Context(
                     usedTokens: percent * 10_000,
                     windowSize: 1_000_000,
@@ -297,6 +303,15 @@ final class WindowHarness {
             }
         }
         if state != "notices" { project.markAllSeen() }
+    }
+
+    /// The share of its context window the agent of the copy `name` reports in the states that show meters.
+    private func contextPercent(of name: String, isMain: Bool) -> Int? {
+        switch state {
+        case "context": ["ring-buffer": 81, "fix-reattach": 58, "docs-update": 7][name]
+        case _ where state.hasPrefix("onetab"): isMain ? 61 : ["ring-buffer": 81, "fix-reattach": 58][name]
+        default: nil
+        }
     }
 
     private func apply(_ state: String, to project: ProjectStore) async {
@@ -1677,10 +1692,11 @@ private final class DemoServices: Sendable {
         realCommandLines: Bool = false,
         asksFirstWorkspaceSetup: Bool = false,
         visibleToGit: Set<String> = [],
+        cleanMain: Bool = false,
         backlog: (any BacklogStorage)? = nil,
         losesHookServer: Bool = false
     ) {
-        git = DemoGit(root: root)
+        git = DemoGit(root: root, cleanMain: cleanMain)
         locator = DemoLocator(claude: claude)
         worktrees = DemoWorktrees(root: root, git: git, withCopies: withCopies, manyCopies: manyCopies)
         hookServer = DemoHookServer(losesPort: losesHookServer)
@@ -1750,11 +1766,14 @@ private final class DemoServices: Sendable {
 
 private actor DemoGit: GitClient {
     private let root: URL
+    /// The main checkout of drakkar has no changes.
+    private let cleanMain: Bool
     private var initialized: Set<String> = []
     private var committed: Set<String> = []
 
-    init(root: URL) {
+    init(root: URL, cleanMain: Bool = false) {
         self.root = root
+        self.cleanMain = cleanMain
     }
 
     private func name(_ folder: URL) -> String { folder.lastPathComponent }
@@ -1799,7 +1818,7 @@ private actor DemoGit: GitClient {
             head: "a41c9e2",
             upstream: "origin/main",
             ahead: 2,
-            changes: project == "drakkar" ? changes : []
+            changes: project == "drakkar" && !(cleanMain && name(repository) == "drakkar") ? changes : []
         )
     }
 
@@ -1819,7 +1838,9 @@ private actor DemoGit: GitClient {
             "drakkar": (128, 34), "fix-reattach": (56, 8), "ring-buffer": (62, 0), "docs-update": (12, 3),
             "notes": (214, 0),
         ].merging(DemoWorktreeCopies.numbers) { first, _ in first }
-        guard let (additions, deletions) = numbers[name(repository)] else { return [] }
+        guard !(cleanMain && name(repository) == "drakkar"),
+            let (additions, deletions) = numbers[name(repository)]
+        else { return [] }
         return [DiffStat(path: "x", additions: additions, deletions: deletions)]
     }
 

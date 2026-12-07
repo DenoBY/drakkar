@@ -101,7 +101,7 @@ struct WorkspaceRowContent: Equatable {
     var isLocked = false
     /// How many steps the row sits in: 1 for a child workspace, 2 for its child.
     var depth = 0
-    /// `▬ 81%` on a line under the note: an agent of the row has half its context window or more in use.
+    /// `▬ 81%` before the chip: an agent of the row's one tab has half its context window or more in use.
     var context: ContextMeter?
     /// The first line of the setup a × on the right stops while it runs; `nil` hides the ×.
     var runningSetup: String?
@@ -162,6 +162,8 @@ package final class WorkspaceRowView: Surface {
     private var isPressed = false
     private let dot = StatusDotView(diameter: Metrics.dotLarge)
     private let name = TextLabel("", font: DesignTokens.Text.bodyStrong.nsFont, color: Theme.Color.textBody)
+    /// The first letters of the name: how much of it the row keeps showing beside the context meter.
+    private let nameStart = TextLabel("", font: DesignTokens.Text.bodyStrong.nsFont, color: Theme.Color.textBody)
     private let note = TextLabel("", style: DesignTokens.Text.caption, color: Theme.Color.textMuted)
     private let chip = DiffStatChip()
     private let stopSetup = ChromeButton(icon: .close, style: .tabClose)
@@ -203,10 +205,8 @@ package final class WorkspaceRowView: Surface {
         fatalError("init(coder:) is not supported")
     }
 
-    /// The row's height: one line taller while it shows the context meter.
-    var height: CGFloat {
-        Metrics.workspaceRowHeight + (content?.context == nil ? 0 : RowMetrics.noteHeight)
-    }
+    /// The row's height, the same with a note or without one.
+    var height: CGFloat { Metrics.workspaceRowHeight }
 
     /// The row's height at `width`: with links, the name, the note and the links wrapped at `width`.
     func height(forWidth width: CGFloat) -> CGFloat {
@@ -241,9 +241,9 @@ package final class WorkspaceRowView: Surface {
             machineLabel.tone = machine.health.tone
         }
         name.stringValue = content.name
+        nameStart.stringValue = String(content.name.prefix(3))
         note.stringValue = content.note
         note.color = content.noteColor
-        contextMeter.isHidden = content.context == nil
         if let context = content.context { contextMeter.show(context) }
         applySelection()
         chip.isHidden = content.diff == nil
@@ -253,7 +253,6 @@ package final class WorkspaceRowView: Surface {
         stopSetup.isHidden = content.runningSetup == nil
         stopSetup.toolTip = content.runningSetup.map { $0.isEmpty ? "Stop setup" : "Stop setup · \($0)" }
         showProjects(content.projects)
-        toolTip = content.hint
         needsLayout = true
     }
 
@@ -296,24 +295,26 @@ package final class WorkspaceRowView: Surface {
         // With links the dot stays on the name's line, not in the middle of the block.
         let dotY = hasLinks ? Dims.blockPadding + (Dims.nameLine - dotSize) / 2 : (height - dotSize) / 2
         dot.frame = NSRect(x: indent + Dims.dotX, y: dotY, width: dotSize, height: dotSize)
-        // The chip and the × end on the status column's right edge.
+        // The chip and the × end on the status column's right edge; `gap` is what the next thing keeps from them.
         var right = bounds.width - SidebarGridMetrics.rightPadding
+        var gap: CGFloat = 0
         for view in [stopSetup, chip] as [NSView] where !view.isHidden {
             let (width, viewHeight) =
                 view === stopSetup
                 ? (Dims.stopButton, Dims.stopButton) : (chip.fittingSize.width, Dims.chipHeight)
-            view.frame = NSRect(x: right - width, y: (height - viewHeight) / 2, width: width, height: viewHeight)
-            right -= width + DesignTokens.Space.s6
+            right -= gap + width
+            view.frame = NSRect(x: right, y: (height - viewHeight) / 2, width: width, height: viewHeight)
+            gap = DesignTokens.Space.s6
         }
         let textX = indent + WorkspaceRowContent.textX
-        let textWidth = max(0, right - textX)
         let nameHeight = name.fittingSize.height
         let noteHeight = Dims.noteHeight
-        let meterHeight = contextMeter.isHidden ? 0 : noteHeight
+        // Nothing to say under the name: the row is the name alone, in the middle.
+        let hasNote = !note.stringValue.isEmpty || !projectLabels.isEmpty || (content?.projects?.more ?? 0) > 0
         let top =
             hasLinks
             ? Dims.blockPadding + (Dims.nameLine - nameHeight) / 2
-            : (height - nameHeight - noteHeight - meterHeight) / 2
+            : (height - nameHeight - (hasNote ? noteHeight : 0)) / 2
         // What follows the name on its line, each with the gap before it.
         typealias Worktree = WorktreeRowMetrics
         var after: [AfterName] = []
@@ -326,6 +327,8 @@ package final class WorkspaceRowView: Surface {
             after.append(AfterName(machineLabel, gap: DesignTokens.Space.s6, size: size))
         }
         let trailing = after.reduce(0) { $0 + $1.gap + $1.size.width }
+        (right, gap) = layoutContextMeter(right: right, gap: gap, nameRoom: right - gap - textX - trailing)
+        let textWidth = max(0, right - gap - textX)
         let nameWidth = after.isEmpty ? textWidth : min(name.fittingWidth, max(0, textWidth - trailing))
         var x = textX + nameWidth
         for item in after {
@@ -342,17 +345,46 @@ package final class WorkspaceRowView: Surface {
             let linksY = Dims.blockPadding + Dims.nameLine + noteHeight + Dims.linksGap
             links.frame = NSRect(x: 0, y: linksY, width: bounds.width, height: links.height(forWidth: bounds.width))
         }
-        if !contextMeter.isHidden {
-            // Its own line under the note, the bar lined up with the note's text; no wider than it
-            // reads, so its tooltip shows on the meter only.
-            let inset = ContextMeterMetrics.labelInset
-            contextMeter.frame = NSRect(
-                x: textX + inset,
-                y: top + nameHeight + noteHeight,
-                width: min(contextMeter.fittingWidth, max(0, textWidth - inset)),
-                height: meterHeight
-            )
+    }
+
+    /// Places the context meter in the middle of the row, 8 before the chip at `right` (at `right` without one),
+    /// as much of it as `nameRoom`, the room for the name without the meter, keeps: the bar gives way first, then
+    /// the share, as on a tab row (``TabRowFit``); a share the row hides goes to its tooltip.
+    ///
+    /// - Parameters:
+    ///   - right: The left edge of the chip and the ×, or the row's right padding.
+    ///   - gap: What the text keeps from `right`: 6 from the chip, none without it.
+    ///   - nameRoom: The room for the name, from its start to `right` less `gap`.
+    /// - Returns: The left edge of what the text keeps clear of, and the gap it keeps from it.
+    private func layoutContextMeter(right: CGFloat, gap: CGFloat, nameRoom: CGFloat) -> (CGFloat, CGFloat) {
+        guard let context = content?.context else {
+            contextMeter.isHidden = true
+            toolTip = content?.hint
+            return (right, gap)
         }
+        let meterGap = SidebarGridMetrics.countsGap
+        let beforeChip = gap > 0 ? meterGap : 0
+        let meterWidth = contextMeter.fittingWidth + meterGap
+        let shareWidth = contextMeter.shareWidth + meterGap
+        let fit = TabRowFit.choose(
+            available: nameRoom + gap - beforeChip,
+            TabRowFit.Widths(
+                name: name.fittingWidth,
+                minName: nameStart.fittingWidth,
+                meter: meterWidth,
+                meterShare: shareWidth
+            )
+        )
+        contextMeter.isHidden = fit.meter == .hidden
+        toolTip = [content?.hint, fit.meter == .hidden ? ContextMeterView.hint(context) : nil]
+            .compactMap(\.self).joined(separator: " · ")
+        guard fit.meter != .hidden else { return (right, gap) }
+        contextMeter.showsBar = fit.meter == .whole
+        let width = (fit.meter == .whole ? meterWidth : shareWidth) - meterGap
+        let meterHeight = ContextMeterMetrics.height
+        let x = right - beforeChip - width
+        contextMeter.frame = NSRect(x: x, y: (bounds.height - meterHeight) / 2, width: width, height: meterHeight)
+        return (x, meterGap)
     }
 
     /// Lays out the note's line: the note, then the project labels and `+N`.

@@ -555,15 +555,19 @@ package final class ProjectStore: Identifiable {
     }
 
     /// The second line of the main row: `uncommitted · 2 tabs`; untracked files alone do not count.
+    ///
+    /// A single tab is folded into the row, which then says the state alone: `uncommitted`, or nothing.
     package var mainNote: String {
         let count = mainTabs.count
-        let tabsText = count == 0 ? "no tabs open" : (count == 1 ? "1 tab" : "\(count) tabs")
-        switch repository {
-        case .git(hasCommits: false): return "no commits yet · \(tabsText)"
-        case .git where trackedChangeCount > 0, .multiRepo where trackedChangeCount > 0:
-            return "uncommitted · \(tabsText)"
-        default: return tabsText
-        }
+        let state: String? =
+            switch repository {
+            case .git(hasCommits: false): "no commits yet"
+            case .git where trackedChangeCount > 0, .multiRepo where trackedChangeCount > 0: "uncommitted"
+            default: nil
+            }
+        if count == 1 { return state ?? "" }
+        let tabsText = count == 0 ? "no tabs open" : "\(count) tabs"
+        return [state, tabsText].compactMap(\.self).joined(separator: " · ")
     }
 
     // MARK: - Mode and panels

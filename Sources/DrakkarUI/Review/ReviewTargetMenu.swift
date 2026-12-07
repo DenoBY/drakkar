@@ -310,7 +310,7 @@ private final class TargetRow: TargetMenuRow {
         super.init(workspace: workspace, isCurrent: isCurrent)
         counts.attributedStringValue = look.counts(font: DesignTokens.Text.monoSmall.nsFont)
         stat.addSubview(counts)
-        setAccessibilityLabel("\(look.name), \(look.note)")
+        setAccessibilityLabel(look.note.isEmpty ? look.name : "\(look.name), \(look.note)")
         [dot, name, note, stat].forEach(addSubview)
     }
 
@@ -340,7 +340,8 @@ private final class TargetRow: TargetMenuRow {
         let textX = indent + WorkspaceRowContent.textX
         let textWidth = max(0, statX - Dims.targetRowGap - textX)
         let nameHeight = name.fittingSize.height
-        let top = (height - nameHeight - Dims.targetNoteLine) / 2
+        // Without a note the name stands alone in the middle, as on the sidebar's row.
+        let top = (height - nameHeight - (note.stringValue.isEmpty ? 0 : Dims.targetNoteLine)) / 2
         name.frame = NSRect(x: textX, y: top, width: textWidth, height: nameHeight)
         note.frame = NSRect(x: textX, y: top + nameHeight, width: textWidth, height: Dims.targetNoteLine)
     }
