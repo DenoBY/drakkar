@@ -961,7 +961,7 @@ private final class TabButton: Surface {
         self.isSelected = isSelected
         let nameColor =
             isSelected
-            ? Theme.Color.textPrimary : (tab.primaryKind == .shell ? Theme.Color.textMuted : Theme.Color.textBody)
+            ? Theme.Color.textPrimary : (tab.primaryKind.isAgent ? Theme.Color.textBody : Theme.Color.textMuted)
         let document = tab.isFile ? project.files?.document(id: tab.id) : nil
         let commitFile = tab.commitFile
         switch tab.content {
