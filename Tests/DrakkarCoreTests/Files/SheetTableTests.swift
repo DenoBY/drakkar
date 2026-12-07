@@ -116,7 +116,9 @@ struct SheetTableTests {
 
     @Test("Currency with a sign before it sorts by the numbers, a negative one first")
     func currency() throws {
-        let table = try table([[.text("price")], [.number(5, style: 2)], [.number(1234.5, style: 2)], [.number(-20, style: 2)]])
+        let table = try table([
+            [.text("price")], [.number(5, style: 2)], [.number(1234.5, style: 2)], [.number(-20, style: 2)],
+        ])
         #expect(column(table, 0, sortedBy: .ascending) == ["-$20.00", "$5.00", "$1,234.50"])
     }
 

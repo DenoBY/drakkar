@@ -12,15 +12,18 @@ package struct CSVTable: Sendable {
     package let header: [String]
     /// Columns of the widest record: the header's and those rows with more fields add.
     package let columnCount: Int
-    /// The file line each row starts on, one-based: a quoted line break makes a row span more lines. Empty for a
-    /// worksheet, whose rows are its own: ``number(ofRow:)``.
+    /// The file line each row starts on, one-based.
+    ///
+    /// A quoted line break makes a row span more lines. Empty for a worksheet, whose rows are its own:
+    /// ``number(ofRow:)``.
     package let lines: [Int]
     /// The file line the header starts on.
     package let headerLine: Int
     /// The rows with another number of fields than the header, in file order.
     package let malformedRows: [Int]
-    /// True for each column whose cells are all numbers, empty ones aside, and at least one is: it aligns right. A
-    /// worksheet's column by its cells' types, Excel's errors aside.
+    /// True for each column whose cells are all numbers, empty ones aside, and at least one is.
+    ///
+    /// Such a column aligns right. A worksheet's column by its cells' types, Excel's errors aside.
     package let numericColumns: [Bool]
     /// The characters the widest of each column's label and its first ``widthSample`` cells needs, with room for
     /// the sort arrow beside the label.

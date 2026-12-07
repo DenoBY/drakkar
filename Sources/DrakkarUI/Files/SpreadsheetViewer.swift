@@ -131,7 +131,12 @@ final class SpreadsheetViewer: FlippedView {
             let names = Set(sheets.map(\.name))
             for (name, table) in tables where !names.contains(name) { dropTable(table, named: name) }
             for sheet in sheets {
-                tables[sheet.name]?.show(sheet.table, isDetected: true, widths: widths[sheet.name] ?? [:], resets: false)
+                tables[sheet.name]?.show(
+                    sheet.table,
+                    isDetected: true,
+                    widths: widths[sheet.name] ?? [:],
+                    resets: false
+                )
             }
             let index = previous.flatMap { name in sheets.firstIndex { $0.name == name } } ?? book.active
             strip.isHidden = sheets.count < 2

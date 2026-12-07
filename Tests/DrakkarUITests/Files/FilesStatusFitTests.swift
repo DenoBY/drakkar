@@ -123,7 +123,8 @@ struct FilesStatusFitTests {
     @Test("A workbook's sheet: its rows and columns, the filter's rows of all, before the type and the bytes")
     func spreadsheetInfo() {
         let sheet = SpreadsheetFacts(rows: 10, columns: 5)
-        #expect(StatusFileInfo.text(spreadsheet: sheet, type: "XLSX", bytes: 84_000) == "10 rows × 5 cols · XLSX · 84 kB")
+        let text = StatusFileInfo.text(spreadsheet: sheet, type: "XLSX", bytes: 84_000)
+        #expect(text == "10 rows × 5 cols · XLSX · 84 kB")
         let filtered = SpreadsheetFacts(rows: 10, columns: 5, shownRows: 4)
         #expect(
             StatusFileInfo.text(spreadsheet: filtered, type: "XLSX", bytes: 84_000)

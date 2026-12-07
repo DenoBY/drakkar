@@ -162,7 +162,8 @@ enum StatusFileInfo {
     ///   - bytes: The file's size; `nil` when it is unknown.
     /// - Returns: The text for the right of the bar.
     static func text(spreadsheet: SpreadsheetFacts?, type: String?, bytes: Int?) -> String {
-        [spreadsheet.map(TableSize.text), type, bytes.map(UnreadableText.size)].compactMap { $0 }.joined(separator: " · ")
+        [spreadsheet.map(TableSize.text), type, bytes.map(UnreadableText.size)]
+            .compactMap { $0 }.joined(separator: " · ")
     }
 
     /// Returns `1920 × 1080 · 2:14 · MP4 · 48.2 MB`, or `MP4 · 48.2 MB` while the player has found nothing.

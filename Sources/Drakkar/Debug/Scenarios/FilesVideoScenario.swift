@@ -92,7 +92,11 @@ enum FilesVideoScenario {
         } expect: {
             let shown = try s.found(player, "the player")
             try s.check(shown.rate > 0, "playing", got: "rate \(shown.rate)")
-            try s.check(shown.currentTime().seconds > 0.4, "the video going on", got: "\(shown.currentTime().seconds) s")
+            try s.check(
+                shown.currentTime().seconds > 0.4,
+                "the video going on",
+                got: "\(shown.currentTime().seconds) s"
+            )
         }
 
         var pausedAt = 0.0
@@ -126,7 +130,11 @@ enum FilesVideoScenario {
                 "no player",
                 got: "one shown"
             )
-            try FilesImageViewerScenario.requireStatus("WEBM · \(UnreadableText.size(webmBytes.count))", in: window, s: s)
+            try FilesImageViewerScenario.requireStatus(
+                "WEBM · \(UnreadableText.size(webmBytes.count))",
+                in: window,
+                s: s
+            )
         }
         await s.shot("webm", of: window)
     }
@@ -193,7 +201,10 @@ enum FilesVideoScenario {
             let buffer = try picture(frame: frame, of: frames)
             let time = CMTime(value: CMTimeValue(frame), timescale: framesPerSecond)
             guard adaptor.append(buffer, withPresentationTime: time) else {
-                throw ScenarioCheckFailure(expected: "frame \(frame) written", actual: "\(String(describing: writer.error))")
+                throw ScenarioCheckFailure(
+                    expected: "frame \(frame) written",
+                    actual: "\(String(describing: writer.error))"
+                )
             }
         }
         input.markAsFinished()

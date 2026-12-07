@@ -111,8 +111,10 @@ extension FilesStore {
         await openLanguageServer(for: document)
     }
 
-    /// Reads the bytes of a file a viewer shows and shows them as `content`: an image, a PDF, a workbook, a video on
-    /// a server. A missing, too large or unreadable file gets words instead.
+    /// Reads the bytes of a file a viewer shows and shows them as `content`.
+    ///
+    /// That is an image, a PDF, a workbook, a video on a server. A missing, too large or unreadable file gets
+    /// words instead.
     func readBytes(_ document: EditorDocument, showing content: EditorDocument.Content) async {
         let snapshot: DiskSnapshot
         do {

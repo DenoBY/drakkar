@@ -127,7 +127,8 @@ enum FilesSpreadsheetScenario {
             try ScenarioCheckFailure.requireEqual(table.shownRows.count, regions.count, "rows shown")
             try FilesImageViewerScenario.requireStatus("3 rows × 2 cols · XLSX · \(bytes(sales))", in: window, s: s)
             let modes = s.ui.views(in: window).filter {
-                $0.accessibilityRole() == .radioButton && ["Editor", "Split", "Preview"].contains($0.accessibilityLabel())
+                $0.accessibilityRole() == .radioButton
+                    && ["Editor", "Split", "Preview"].contains($0.accessibilityLabel())
             }
             try s.check(modes.isEmpty, "no Editor | Split | Preview", got: "\(modes.count) segments")
             try s.check(table.hasKeyboardForSheet, "the keyboard in the rows", got: s.ui.focus(in: window))
@@ -218,7 +219,11 @@ enum FilesSpreadsheetScenario {
     private static func sort(in window: NSWindow, s: ScenarioContext) async throws {
         let amount = 3
         let ascending = orders.indices.sorted { orders[$0].amount < orders[$1].amount }
-        for (direction, order) in [(CSVSort.Direction.ascending, ascending), (.descending, Array(ascending.reversed()))] {
+        let directions = [
+            (CSVSort.Direction.ascending, ascending),
+            (.descending, Array(ascending.reversed())),
+        ]
+        for (direction, order) in directions {
             try await s.step("Click the amount header (\(direction))") {
                 let table = try requireTable(in: window, s: s)
                 try s.user.click(at: try s.found(table.headerPoint(ofColumn: amount), "the amount header"), in: window)
@@ -393,7 +398,9 @@ enum FilesSpreadsheetScenario {
         }
         let regionRows =
             [row(1, [text("region"), text("orders")])]
-            + regions.enumerated().map { index, region in row(index + 2, [text(region.name), number("\(region.orders)")]) }
+            + regions.enumerated().map { index, region in
+                row(index + 2, [text(region.name), number("\(region.orders)")])
+            }
         let names = sheets.enumerated().map { index, name in
             let state = name == "Secret" ? " state=\"hidden\"" : ""
             return "<sheet name=\"\(name)\" sheetId=\"\(index + 1)\"\(state) r:id=\"rId\(index + 1)\"/>"
@@ -447,13 +454,17 @@ enum FilesSpreadsheetScenario {
 
     /// The parts every workbook here has: the content types, the package's and the workbook's relationships.
     private static func packageParts(workbook: String, sheets: Int, styles: String?) -> [String: Data] {
-        var targets = (1...sheets).map { Relationship(id: "rId\($0)", type: "worksheet", target: "worksheets/sheet\($0).xml") }
+        var targets = (1...sheets).map {
+            Relationship(id: "rId\($0)", type: "worksheet", target: "worksheets/sheet\($0).xml")
+        }
         if styles != nil { targets.append(Relationship(id: "rIdS", type: "styles", target: "styles.xml")) }
         var parts: [String: Data] = [
             "[Content_Types].xml": Data(
                 "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"/>".utf8
             ),
-            "_rels/.rels": Data(relationshipsXML([Relationship(id: "rId1", type: "officeDocument", target: "xl/workbook.xml")]).utf8),
+            "_rels/.rels": Data(
+                relationshipsXML([Relationship(id: "rId1", type: "officeDocument", target: "xl/workbook.xml")]).utf8
+            ),
             "xl/workbook.xml": Data(workbook.utf8),
             "xl/_rels/workbook.xml.rels": Data(relationshipsXML(targets).utf8),
         ]
