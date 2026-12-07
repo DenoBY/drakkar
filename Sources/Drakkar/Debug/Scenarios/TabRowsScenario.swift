@@ -8,7 +8,8 @@ import DrakkarUI
 import Foundation
 import Observation
 
-/// With one claude tab the context meter reads `▬ 53%` on YOUR BRANCH; with a second tab it moves to the
+/// With one claude tab the context meter reads `▬ 53%` in YOUR BRANCH's right column, the row as high as ever and
+/// without `1 tab`; with a second tab it moves to the
 /// row of its own tab, and an agent's copy that tab's claude asked for stands under that tab's row, one
 /// step in, while a copy no tab asked for stands right under YOUR BRANCH, before the tabs, with the hint
 /// “Copies whose tab is closed”.
@@ -86,6 +87,13 @@ enum TabRowsScenario {
                 "no word “context”: the meter reads “53%”",
                 got: "“context 53%”"
             )
+            try s.check(
+                abs(meter.frame.midY - main.bounds.midY) < 1,
+                "the meter in the row's right column, level with its middle",
+                got: "\(meter.frame) in \(main.bounds)"
+            )
+            let texts = main.subviews.compactMap { ($0 as? NSTextField)?.stringValue }.filter { !$0.isEmpty }
+            try s.check(!texts.contains { $0.contains("tab") }, "no “1 tab” under the name", got: "\(texts)")
             mainHeight = main.frame.height
         }
         await s.shot("one-tab", of: window)
@@ -107,9 +115,9 @@ enum TabRowsScenario {
             try s.check(rows.count == 2, "two tab rows", got: "\(rows.count)")
             try s.check(meter.isDescendant(of: rows[0]), "the meter on the first tab's row", got: "elsewhere")
             try s.check(
-                main.frame.height < mainHeight,
-                "YOUR BRANCH back to its usual height",
-                got: "\(main.frame.height) against \(mainHeight) with the meter"
+                main.frame.height == mainHeight,
+                "YOUR BRANCH as high as with its one tab and the meter",
+                got: "\(main.frame.height) against \(mainHeight)"
             )
         }
 

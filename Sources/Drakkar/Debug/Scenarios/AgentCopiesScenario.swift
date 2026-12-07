@@ -169,7 +169,8 @@ enum AgentCopiesScenario {
         } expect: {
             // The copy's row under main reads as in the sidebar: its name, then its counts and state.
             let labels = s.ui.reviewTargets(in: window).compactMap { $0.accessibilityLabel() }
-            try s.check(labels.first?.hasPrefix("main, ") == true, "main first", got: "\(labels)")
+            // Clean with its one tab, main has nothing to say after its name.
+            try s.check(labels.first == "main", "main first", got: "\(labels)")
             let row = s.ui.reviewTargets(in: window).first { $0.accessibilityLabel()?.hasPrefix("\(name), ") == true }
             let copyRow = try s.found(row, "the row of \(name) under main")
             let label = copyRow.accessibilityLabel() ?? ""
