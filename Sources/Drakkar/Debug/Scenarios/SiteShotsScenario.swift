@@ -388,7 +388,10 @@ enum SiteShotsScenario {
             }
             try await pause(2)
         },
-        Shot(id: "backlog", seconds: 6) { site, s in
+        Shot(id: "backlog", seconds: 15) { site, s in
+            try await s.prepare("The user clicks bookmarks of this Mac in the sidebar") {
+                site.project.showPlace(site.project)
+            }
             try await s.step("Press ⌘3 (Backlog)") {
                 try s.user.press("3", .command, in: site.window)
             } expect: {
@@ -401,39 +404,18 @@ enum SiteShotsScenario {
                 )
                 _ = try cardEditButton(in: site.window, s: s)
             }
-            // The card's Markdown is a web page, which a film shows black: its picture is backlog-card.png, and the
-            // film edits the description in the card's own editor, which is text.
             try await waitForPointerAway(from: site.window, s: s)
             try await pause(1.5)
             await s.shot("backlog-card", of: site.window)
-            try await s.step("Press ✎ on the card") {
-                try s.user.press(try cardEditButton(in: site.window, s: s))
-            } expect: {
-                _ = try descriptionEditor(in: site.window, s: s)
-            }
-            // A click into the text would wait in its tracking loop for a mouse-up a posted click never brings: the
-            // description takes the keys as VoiceOver gives them, the caret where the click would put it, at its end.
-            try await s.step("Click after the description's last line") {
-                let editor = try descriptionEditor(in: site.window, s: s)
-                try s.user.focus(editor)
-                editor.setSelectedRange(NSRange(location: (editor.string as NSString).length, length: 0))
-            } expect: {
-                let editor = try descriptionEditor(in: site.window, s: s)
-                try s.check(
-                    site.window.firstResponder === editor
-                        && editor.selectedRange().location == (editor.string as NSString).length,
-                    "the caret at the end of the description",
-                    got: "\(s.ui.focus(in: site.window)) at \(editor.selectedRange()) of \(editor.string.utf16.count)"
-                )
-            }
         } play: { site, s in
             try await pause(1)
-            for character in "\n- an empty file is an error" {
-                s.user.type(String(character), in: site.window)
-                try await pause(0.05)
-            }
-            try await pause(2.5)
+            try await addToDescription(newBullet, site, s: s)
+            try await pause(1)
+            try await addTask(newTask, site, s: s)
+            try await pause(1.5)
         }
+        .filmUntilPlayEnds()
+        .pictureAfterFilm { _, _ in }
         .uncoveredForPicture(),
         Shot(id: "inbox", seconds: 7) { site, s in
             try await showMorningInbox(site, s: s)
@@ -1080,6 +1062,15 @@ enum SiteShotsScenario {
         ),
     ]
 
+    /// The task the user adds in the Backlog's film.
+    static let newTask = BacklogTask(
+        "Export bookmarks as a Netscape file",
+        "feature",
+        "`GET /export` answers the HTML file browsers import."
+    )
+    /// The line the user adds to the selected task's description in the Backlog's film.
+    static let newBullet = "- a file over 5 MB is refused"
+
     /// The user's own home: the pictures show paths under it as `~/…`, as on any Mac.
     static var realHome: URL {
         URL(filePath: NSHomeDirectoryForUser(NSUserName()) ?? NSHomeDirectory(), directoryHint: .isDirectory)
@@ -1630,6 +1621,116 @@ enum SiteShotsScenario {
             s.ui.views(in: window).first { $0.accessibilityLabel() == "Edit" && !$0.isHiddenOrHasHiddenAncestor },
             "the ✎ of the task's card"
         )
+    }
+
+    /// Adds `line` at the end of the selected task's description in its card, as the user does: ✎, a click after
+    /// the last line, the line, then ⌘↵.
+    private static func addToDescription(_ line: String, _ site: Site, s: ScenarioContext) async throws {
+        let window = site.window
+        let store = try s.found(site.project.rootBacklog, "the backlog of bookmarks")
+        let title = backlog[3].title
+        let number = try s.found(store.tasks.first { $0.title == title }, "the task “\(title)”").number
+        let before = try s.found(store.task(number), "the task “\(title)”").body
+        try await s.step("Press ✎ on the card") {
+            try s.user.press(try cardEditButton(in: window, s: s))
+        } expect: {
+            _ = try descriptionEditor(in: window, s: s)
+        }
+        try await pause(0.5)
+        // A click into the text would wait in its tracking loop for a mouse-up a posted click never brings: the
+        // description takes the keys as VoiceOver gives them, the caret where the click would put it, at its end.
+        try await s.step("Click after the description's last line") {
+            let editor = try descriptionEditor(in: window, s: s)
+            try s.user.focus(editor)
+            editor.setSelectedRange(NSRange(location: (editor.string as NSString).length, length: 0))
+        } expect: {
+            let editor = try descriptionEditor(in: window, s: s)
+            try s.check(
+                window.firstResponder === editor
+                    && editor.selectedRange().location == (editor.string as NSString).length,
+                "the caret at the end of the description",
+                got: "\(s.ui.focus(in: window)) at \(editor.selectedRange()) of \(editor.string.utf16.count)"
+            )
+        }
+        try await pause(0.3)
+        try await s.step("Type “\(line)”") {
+            for character in "\n" + line {
+                s.user.type(String(character), in: window)
+                try? await Task.sleep(for: .milliseconds(40))
+            }
+        } expect: {
+            let editor = try descriptionEditor(in: window, s: s)
+            try s.check(editor.string.hasSuffix(line), "the line typed", got: s.tail(editor.string))
+        }
+        try await pause(0.6)
+        try await s.step("Press ⌘↵ to save") {
+            try s.user.press("\r", .command, in: window)
+        } expect: {
+            let task = try s.found(store.task(number), "the task “\(title)”")
+            try ScenarioCheckFailure.requireEqual(task.body, before + "\n" + line, "the saved description")
+            try s.check(
+                (try? descriptionEditor(in: window, s: s)) == nil,
+                "the card out of its editor",
+                got: "still editing"
+            )
+        }
+    }
+
+    /// Adds `task` with New task, as the user does: its title, ↵ to the description, its label, then ⌘↵.
+    private static func addTask(_ task: BacklogTask, _ site: Site, s: ScenarioContext) async throws {
+        let window = site.window
+        let store = try s.found(site.project.rootBacklog, "the backlog of bookmarks")
+        let title = "Add to Backlog"
+        let typed = { (text: String) in
+            for character in text {
+                s.user.type(String(character), in: window)
+                try? await Task.sleep(for: .milliseconds(40))
+            }
+        }
+        try await s.step("Click New task") {
+            try s.user.press(try s.ui.button("New task", in: window))
+        } expect: {
+            _ = try s.ui.requireDialog(title, in: window)
+            try s.check(window.firstResponder is NSTextView, "the title focused", got: s.ui.focus(in: window))
+        }
+        try await pause(0.5)
+        try await s.step("Type the title and press ↵") {
+            await typed(task.title)
+            try? await Task.sleep(for: .milliseconds(300))
+            s.user.type("\n", in: window)
+        } expect: {
+            let editor = try s.found(window.firstResponder as? NSTextView, "a text view focused")
+            try s.check(
+                editor.accessibilityLabel() == "Description",
+                "the description focused",
+                got: s.ui.focus(in: window)
+            )
+        }
+        try await s.step("Type the description") {
+            await typed(task.body)
+        } expect: {
+            let editor = try s.found(window.firstResponder as? NSTextView, "a text view focused")
+            try ScenarioCheckFailure.requireEqual(editor.string, task.body, "the description")
+        }
+        try await pause(0.4)
+        try await s.step("Click the label \(task.label)") {
+            let dialog = try s.ui.requireDialog(title, in: window)
+            try s.user.press(try BacklogScenario.labelSegment(task.label, in: dialog, s: s))
+        } expect: {
+            let dialog = try s.ui.requireDialog(title, in: window)
+            let segment = try BacklogScenario.labelSegment(task.label, in: dialog, s: s)
+            try s.check(segment.accessibilityValue() as? Bool == true, "\(task.label) picked", got: "not picked")
+        }
+        try await pause(0.5)
+        try await s.step("Press ⌘↵ to add") {
+            try s.user.press("\r", .command, in: window)
+        } expect: {
+            try s.check(s.ui.dialog(title, in: window) == nil, "the dialog closed", got: "still open")
+            let added = try s.found(store.tasks.first { $0.title == task.title }, "the new task")
+            try ScenarioCheckFailure.requireEqual(added.status, .todo, "the status of the new task")
+            try ScenarioCheckFailure.requireEqual(added.label?.rawValue, task.label, "the label of the new task")
+            _ = try s.ui.label(task.title, in: window)
+        }
     }
 
     /// The editor of the task's description, once ✎ is pressed: the text with the task's bullets.

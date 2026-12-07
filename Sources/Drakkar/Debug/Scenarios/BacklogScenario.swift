@@ -621,7 +621,7 @@ enum BacklogScenario {
 
     /// The segment of Add to Backlog's Label named `label`.
     @MainActor
-    private static func labelSegment(_ label: String, in dialog: DialogView, s: ScenarioContext) throws -> NSView {
+    static func labelSegment(_ label: String, in dialog: DialogView, s: ScenarioContext) throws -> NSView {
         try s.found(
             UIProbe.subtree(dialog).first {
                 $0.accessibilityRole() == .radioButton && $0.accessibilityLabel() == label
