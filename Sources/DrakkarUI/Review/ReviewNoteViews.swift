@@ -17,6 +17,10 @@ package final class SavedNoteView: Surface {
     var inset: CGFloat {
         didSet { needsLayout = true }
     }
+    /// Room kept clear at the right end, past what lies over the diff's edge.
+    var right: CGFloat {
+        didSet { needsLayout = true }
+    }
     let mark: NoteMarkView
     /// `line changed` and the quoted code of an outdated note, `nil` for a current one.
     package let changed: ChangedCodeView?
@@ -31,8 +35,16 @@ package final class SavedNoteView: Surface {
     ///   - lines: `L47–49` before the text of a current range note.
     ///   - outdated: The note when its code changed: the ring, the caption and the quote show.
     ///   - inset: Where the dot sits.
-    init(text: String, lines: String? = nil, outdated: LineNote? = nil, inset: CGFloat) {
+    ///   - right: Room kept clear at the right end.
+    init(
+        text: String,
+        lines: String? = nil,
+        outdated: LineNote? = nil,
+        inset: CGFloat,
+        right: CGFloat = ReviewMetrics.noteRight
+    ) {
         self.inset = inset
+        self.right = right
         self.text = TextLabel(text, style: DesignTokens.Text.body, color: Theme.Color.textPrimary).wraps()
         mark = NoteMarkView(outdated == nil ? .dot : .ring)
         changed = outdated.map(ChangedCodeView.init)
@@ -59,7 +71,7 @@ package final class SavedNoteView: Surface {
 
     private func textWidth(_ width: CGFloat) -> CGFloat {
         let buttons = ReviewMetrics.noteButton * 2 + DesignTokens.Space.s8 * 2
-        let available = width - inset - mark.fittingWidth - DesignTokens.Space.s8 - buttons - ReviewMetrics.noteRight
+        let available = width - inset - mark.fittingWidth - DesignTokens.Space.s8 - buttons - right
         return max(ReviewMetrics.noteButton, min(ReviewMetrics.noteTextWidth, available))
     }
 
@@ -125,6 +137,10 @@ package final class NoteEditorView: Surface, NSTextViewDelegate {
     var inset: CGFloat {
         didSet { needsLayout = true }
     }
+    /// Room kept clear at the right end, past what lies over the diff's edge.
+    var right: CGFloat {
+        didSet { needsLayout = true }
+    }
     /// What the note is on, as the caption says it: `line 53`, `lines 47–49`.
     var lines: String {
         didSet {
@@ -155,8 +171,17 @@ package final class NoteEditorView: Surface, NSTextViewDelegate {
     ///   - commit: The commit a note on a commit is written on: the caption reads
     ///     `claude in main · line 17 of a41c9e2`.
     ///   - inset: Where the box starts.
-    init(text: String, agent: AgentKind?, lines: String, commit: NoteCommit? = nil, inset: CGFloat) {
+    ///   - right: Room kept clear at the right end.
+    init(
+        text: String,
+        agent: AgentKind?,
+        lines: String,
+        commit: NoteCommit? = nil,
+        inset: CGFloat,
+        right: CGFloat = ReviewMetrics.noteRight
+    ) {
         self.inset = inset
+        self.right = right
         self.agent = agent
         self.lines = lines
         self.noteCommit = commit
@@ -254,7 +279,7 @@ package final class NoteEditorView: Surface, NSTextViewDelegate {
     }
 
     private func boxWidth(_ width: CGFloat) -> CGFloat {
-        let available = width - boxX - ReviewMetrics.noteRight
+        let available = width - boxX - right
         return max(ReviewMetrics.noteTextWidth / 2, min(ReviewMetrics.noteTextWidth, available))
     }
 

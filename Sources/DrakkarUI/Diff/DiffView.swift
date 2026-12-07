@@ -348,13 +348,15 @@ package final class DiffView: NSView {
     }
 
     /// What lies over the right end of the code: the scroller's strip and, left of it, the change map.
-    private var rightOverlays: CGFloat {
+    ///
+    /// A view below a line keeps its content clear of it.
+    package var rightOverlays: CGFloat {
         ScrollerMetrics.strip + changeMapWidth
     }
 
-    /// Width of a view below a line: the visible code, clear of the map and the scroller.
+    /// Width of a view below a line: the visible part, under the map and the scroller to the edge like the bands.
     package var accessoryWidth: CGFloat {
-        max(0, scrollView.contentView.bounds.width - rightOverlays)
+        scrollView.contentView.bounds.width
     }
 
     private func placeScrollAndMap() {

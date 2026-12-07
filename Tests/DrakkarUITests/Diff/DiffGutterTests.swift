@@ -88,16 +88,17 @@ struct DiffGutterTests {
         #expect(clip.bounds.minX == 0)
     }
 
-    @Test("A view below a line stays across the visible part while the code scrolls sideways")
+    @Test("A view below a line stays across the visible part to the edge while the code scrolls sideways")
     func accessoryStaysPut() {
         let view = makeView()
+        let clip = view.scrollView.contentView
         let note = NSView(frame: NSRect(x: 0, y: 0, width: 10, height: 30))
         view.setAccessory(note, below: .new(30))
         #expect(note.frame.minX == 0)
-        #expect(note.frame.width == view.accessoryWidth)
+        #expect(note.frame.maxX == clip.bounds.maxX)
         scroll(view, toX: 300)
         #expect(note.frame.minX == 300)
-        #expect(note.frame.width == view.accessoryWidth)
+        #expect(note.frame.maxX == clip.bounds.maxX)
         view.accessoryLayoutDidChange()
         #expect(note.frame.minX == 300)
         scroll(view, toX: 0)

@@ -538,7 +538,8 @@ final class ReviewView: FlippedView, DiffViewDelegate {
                 text: note.note.text,
                 lines: Self.rangeLabel(note.note),
                 outdated: note.isOutdated ? note : nil,
-                inset: noteInset
+                inset: noteInset,
+                right: noteRight
             )
             view.onEdit = { [weak self] in self?.beginEditing(line, note: self?.notes[line], rowText: nil) }
             view.onDelete = { [weak self] in self?.store.removeNote(note.id) }
@@ -594,11 +595,19 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         return columns.codeX - (diffView.mode == .final ? ReviewMetrics.finalNoteShift : 0)
     }
 
+    /// Room a note keeps at its right end: its margin past the diff's change map and scroller.
+    private var noteRight: CGFloat {
+        ReviewMetrics.noteRight + diffView.rightOverlays
+    }
+
     private func updateNoteInsets() {
         let inset = noteInset
+        let right = noteRight
         for view in noteViews.values {
             (view as? SavedNoteView)?.inset = inset
+            (view as? SavedNoteView)?.right = right
             (view as? NoteEditorView)?.inset = inset
+            (view as? NoteEditorView)?.right = right
         }
         resizeNotes()
     }
@@ -682,7 +691,8 @@ final class ReviewView: FlippedView, DiffViewDelegate {
             agent: target.isMain && store.targetAgent == nil ? nil : store.targetAgent?.kind ?? .defaultAgent,
             lines: lines,
             commit: store.shownCommit.map { NoteCommit(copy: store.name(of: target), hash: GitText.short($0.hash)) },
-            inset: noteInset
+            inset: noteInset,
+            right: noteRight
         )
         editor.showChanged(outdated)
         self.editing = editing
