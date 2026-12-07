@@ -1,0 +1,894 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Drakkar kit</title>
+<meta name="claude:search" content="Component kit of the Drakkar macOS app for drawing interface drafts: window chrome, dialog, menu, buttons, fields, tree and list rows, tabs, status dots, notices, empty state, key hints and error boxes. Dark Darcula look built from design tokens, each block labelled to copy into a mockup. A UI kit or style guide page.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:ital,wght@0,400;0,700;1,400;1,700&display=swap" rel="stylesheet">
+<!-- Tokens: generated from Design/tokens.json by `swift Scripts/gen_theme.swift`. Never copy hex by hand. -->
+<link rel="stylesheet" href="tokens.css">
+
+<!--
+  KIT CSS — copy this whole <style id="kit"> block into a draft, next to the tokens.css link.
+  Sizes are the app's at Interface font size 13 (Metrics.swift, ChromeButton, PopupMenu, Dialog, WorkspaceRows).
+-->
+<style id="kit">
+  /* Resets sit in :where() so every component class below wins over them. */
+  :where(.k), :where(.k) * { box-sizing: border-box; }
+  .k { font: 400 13px/18px var(--font-sans); color: var(--text-body); -webkit-font-smoothing: antialiased; }
+  :where(.k) button { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; cursor: pointer; text-align: left; }
+  :where(.k) input { font: inherit; padding: 0; }
+  .k .mono { font-family: var(--font-mono); }
+  .k .ic { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .k .ic-12 { width: 12px; height: 12px; } .k .ic-14 { width: 14px; height: 14px; } .k .ic-10 { width: 10px; height: 10px; stroke-width: 2.4; }
+  .k .claude { width: 12.5px; height: 12.5px; flex: none; fill: var(--claude-mark); }
+  .k .grow { flex: 1 1 auto; min-width: 0; }
+  .k .ell { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  /* ── Status dot: 8 sidebar rows and project tabs, 7 tabs and sub-rows, 6 pane header ── */
+  .dot { display: inline-block; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--status-idle); }
+  .dot.d7 { width: 7px; height: 7px; } .dot.d6 { width: 6px; height: 6px; }
+  .dot.working { background: var(--status-working); box-shadow: var(--shadow-working-halo); }
+  .dot.needs { background: var(--status-waiting); }
+  .dot.done { background: var(--status-done); }
+  .dot.error { background: var(--status-error); }
+  .dot.limit { background: var(--status-idle); }
+  .dot.idle { background: transparent; border: 1.5px solid var(--status-idle); }
+  .dot.waiting { background: transparent; border: 1.5px solid var(--status-working); }
+  .dot.unseen { outline: 1.5px solid currentColor; outline-offset: 1.5px; }
+  .dot.unseen.done { color: var(--status-done); } .dot.unseen.needs { color: var(--status-waiting); } .dot.unseen.error { color: var(--status-error); }
+  .status { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; font-size: 11px; }
+  .status.needs { color: var(--status-waiting); } .status.error, .status.limit { color: var(--text-muted); }
+
+  /* ── Window ── */
+  .win { position: relative; display: flex; flex-direction: column; overflow: hidden; border-radius: 10px; border: 1px solid var(--border-control); background: var(--surface-terminal); }
+  .titlebar { position: relative; display: flex; align-items: stretch; height: var(--size-titlebar); background: var(--surface-titlebar); border-bottom: 1px solid var(--border-divider); }
+  .lights { display: flex; align-items: center; gap: 8px; padding: 0 16px; }
+  .lights i { width: 12px; height: 12px; border-radius: 50%; }
+  .lights i:nth-child(1) { background: var(--mac-close); } .lights i:nth-child(2) { background: var(--mac-minimize); } .lights i:nth-child(3) { background: var(--mac-zoom); }
+  .ptab { display: flex; align-items: center; gap: 8px; min-width: 160px; padding: 0 8px 0 16px; border-right: 1px solid var(--border-divider); font-size: 13px; color: var(--text-body); }
+  .ptab.on { background: var(--surface-chrome); }
+  .ptab.on .name { color: var(--text-primary); font-weight: 500; }
+  .ptab .count { font: 400 11px/16px var(--font-mono); color: var(--text-muted); }
+  .x { display: flex; align-items: center; justify-content: center; width: 20px; height: 20px; margin-left: auto; border-radius: 4px; color: var(--text-muted); }
+  .x:hover { color: var(--text-primary); background: var(--surface-pressed); }
+  .newproj { display: flex; align-items: center; justify-content: center; width: 44px; color: var(--text-muted); }
+  .branchbtn { display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 10px; border-radius: 6px; border: 1px solid transparent; color: var(--text-body); }
+  .branchbtn.open { background: var(--surface-selected); }
+  .branchbtn .ic { stroke: var(--status-remote); width: 14px; height: 14px; }
+  .branchbtn .ic.ic-10 { width: 10px; height: 10px; }
+  .branchbtn .name { font: 400 12.5px/18px var(--font-mono); }
+  .bell { display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 6px; color: var(--text-muted); }
+  .bell.missed { color: var(--accent-text); } .bell.problem { color: var(--status-error); }
+  .body { display: flex; flex: 1 1 auto; min-height: 0; }
+  .rail { flex: none; width: var(--size-rail); display: flex; flex-direction: column; gap: 4px; padding: 3.5px 0 12px 6px; background: var(--surface-sidebar); }
+  .rail.left { border-right: 1px solid var(--border-divider); }
+  .rail.right { border-left: 1px solid var(--border-divider); }
+  .rail-btn { position: relative; display: flex; align-items: center; justify-content: center; width: var(--size-rail-button); height: var(--size-rail-button); border-radius: 6px; color: var(--text-body); }
+  .rail-btn.on { background: var(--surface-selected); color: var(--text-primary); }
+  .rail-btn.on-hidden { background: var(--surface-selected-inactive); color: var(--text-primary); }
+  .rail-btn .dot { position: absolute; top: 4px; right: 4px; width: 7px; height: 7px; box-shadow: 0 0 0 2px var(--surface-sidebar); }
+  .rail .gap4 { flex: none; height: 4px; }
+  .sidebar { flex: none; width: 280px; display: flex; flex-direction: column; padding: 3.5px 11px 0 12px; background: var(--surface-sidebar); border-right: 1px solid var(--border-divider); overflow: hidden; }
+  .sb-head { display: flex; align-items: center; height: 28px; padding: 0 10px; color: var(--text-muted); }
+  .sb-head .caps { font: 600 11px/16px var(--font-sans); letter-spacing: .1em; }
+  .sb-head .n { margin-left: auto; font: 400 11px/16px var(--font-sans); }
+  .sb-gap { height: 12px; flex: none; }
+  /* Workspace row 44: dot column 10 at x14, text at x30, chip or status 10 from the right */
+  .wsrow { display: flex; align-items: center; height: 44px; padding: 0 10px 0 14px; border-radius: 6px; }
+  .wsrow.sel, .wsrow.sel-inactive, .tabrow.sel { background-clip: content-box; border-top: 1px solid transparent; border-bottom: 1px solid transparent; }
+  .wsrow.sel { background: var(--surface-selected); }
+  .wsrow.sel .name { color: var(--text-primary); }
+  .wsrow.sel-inactive { background: var(--surface-selected-inactive); }
+  .wsrow > .col { flex: none; width: 10px; display: flex; justify-content: center; margin-right: 6px; }
+  .wsrow .name { font-size: 13px; font-weight: 500; color: var(--text-body); line-height: 18px; }
+  .wsrow .note { font-size: 11px; line-height: 16px; color: var(--text-muted); }
+  .wsrow .note.needs { color: var(--status-waiting); }
+  .chip { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 4px; border-radius: 4px; border: 1px solid var(--border-control); font: 400 11px/16px var(--font-mono); color: var(--text-muted); }
+  .chip .add { color: var(--status-done); } .chip .del { color: var(--status-error); }
+  /* Tab row 26 under a place: icon column 14 at x30 (the parent's text), name 3 after, status dot 10 from the right */
+  .tabrow { display: flex; align-items: center; height: 26px; padding: 0 10px 0 30px; border-radius: 6px; font-size: 12.5px; color: var(--text-body); }
+  .tabrow.sel { background: var(--surface-selected); }
+  .tabrow > .glyph { flex: none; width: 14px; display: flex; justify-content: center; margin-right: 3px; color: var(--text-muted); }
+  .tabrow .word { margin-left: 8px; margin-right: 6px; font-size: 11px; color: var(--text-muted); }
+  .tabrow.sel .word { color: var(--text-body); }
+  .newws { display: flex; align-items: center; height: 32px; margin-top: 4px; padding: 0 10px 0 10px; border-radius: 6px; color: var(--accent-text); font-size: 13px; }
+  .newws .ic { margin-right: 10px; }
+  .newws .more { margin-left: auto; margin-right: -10px; width: 28px; height: 28px; display: flex; align-items: center; justify-content: center; border-radius: 6px; color: var(--text-muted); }
+  .work { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
+  .tabstrip { flex: none; display: flex; overflow: hidden; align-items: stretch; height: 36px; background: var(--surface-sidebar); border-bottom: 1px solid var(--border-divider); }
+  .tab { position: relative; display: flex; align-items: center; gap: 8px; max-width: 240px; padding: 0 8px 0 14px; border-right: 1px solid var(--border-divider); font-size: 13px; color: var(--text-body); white-space: nowrap; }
+  .tab > .glyph { flex: none; width: 14px; display: flex; justify-content: center; color: var(--text-muted); }
+  .tab .count { font: 400 11px/16px var(--font-sans); color: var(--text-muted); }
+  .tab.shell { color: var(--text-muted); }
+  .newtab { flex: none; align-self: center; display: flex; align-items: center; justify-content: center; width: 28px; height: 26px; margin-left: 4px; border-radius: 6px; color: var(--text-muted); }
+  .newtab .ic { width: 13px; height: 13px; }
+  .tab.on { background: var(--surface-terminal); color: var(--text-primary); }
+  .tab.on::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 2px; background: var(--accent); }
+  .tab .x { margin-left: 0; }
+  .tab .pad { width: 20px; flex: none; }
+  .strip-tools { margin-left: auto; display: flex; align-items: center; gap: 2px; padding: 0 8px 0 0; }
+  .tool { display: flex; align-items: center; justify-content: center; gap: 4px; height: 28px; min-width: 32px; padding: 0 6px; border-radius: 6px; color: var(--text-muted); }
+  .tool:hover, .tool.on { background: var(--surface-selected); }
+  .tool .ic { width: 13px; height: 13px; }
+  .panehead { flex: none; display: flex; align-items: center; gap: 8px; height: 26px; padding: 0 12px; background: var(--surface-sidebar); border-bottom: 1px solid var(--border-divider); font-size: 12px; }
+  .panehead .who { color: var(--text-primary); }
+  .panehead .path { font: 400 11px/16px var(--font-mono); color: var(--text-muted); }
+  .panehead .status { margin-left: auto; }
+  .term { flex: 1 1 auto; padding: 12px 16px; background: var(--term-background); color: var(--term-foreground); font: 400 12px/1.55 var(--font-mono); overflow: hidden; }
+  .statusbar { flex: none; display: flex; align-items: center; gap: 18px; height: 26px; padding: 0 14px; background: var(--surface-titlebar); border-top: 1px solid var(--border-divider); font: 400 11px/16px var(--font-mono); color: var(--text-muted); white-space: nowrap; }
+  .statusbar .push { margin-left: auto; }
+
+  /* ── Buttons: 30 tall, radius 6. Primary pads 14, the rest 12 ── */
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 30px; padding: 0 12px; border-radius: 6px; font-size: 12.5px; white-space: nowrap; color: var(--text-body); }
+  .btn.primary { padding: 0 14px; background: var(--accent); color: var(--backdrop); font-weight: 600; }
+  .btn.secondary { border: 1px solid var(--border-control); }
+  .btn.destructive { border: 1px solid var(--border-control); color: var(--status-error); }
+  .btn.danger { padding: 0 12px; background: var(--status-error); color: var(--backdrop); font-weight: 600; }
+  .btn.plain { }
+  .btn.link { padding: 0; color: var(--accent-text); }
+  .btn.link:hover { color: var(--accent-text-hover); }
+  .btn.outline { padding: 0 10px; border: 1px solid var(--border-control); color: var(--text-primary); font-size: 12px; }
+  .btn.primary:disabled, .btn.danger:disabled { background: var(--fill-disabled); color: var(--text-muted); cursor: default; }
+  .btn:disabled:not(.primary):not(.danger) { color: var(--text-disabled); cursor: default; }
+  .btn.icon { width: 26px; height: 26px; padding: 0; color: var(--text-muted); }
+  .btn.icon:hover, .btn.icon.on { background: var(--surface-selected); color: var(--text-body); }
+  /* Split button: the main part and ⌄ share one border; ⌄ opens its menu from itself, right edges aligned */
+  .split { display: inline-flex; }
+  .split > .btn:first-child { height: 32px; border-radius: 6px 0 0 6px; color: var(--text-primary); }
+  .split > .more { display: flex; align-items: center; justify-content: center; width: 28px; height: 32px; border: 1px solid var(--border-control); border-left: 0; border-radius: 0 6px 6px 0; color: var(--text-muted); }
+  .split > .more:hover, .split > .more.on { background: var(--surface-selected); background-clip: padding-box; }
+  .split.primary > .btn:first-child { height: 30px; border: 0; color: var(--backdrop); }
+  .split.primary > .more { height: 30px; }
+  .split.primary > .more, .split.primary > .more:hover { border: 0; margin-left: 1px; background: var(--accent); color: var(--backdrop); }
+  .split.primary > .more.on { box-shadow: inset 0 0 0 32px rgba(27,28,29,.18); }
+
+  /* ── Fields ── */
+  .field { display: flex; align-items: center; gap: 8px; height: var(--size-field); padding: 0 10px; border-radius: 6px; border: 1px solid var(--border-control); background: var(--surface-terminal); color: var(--text-primary); font-size: 13px; }
+  .field input { flex: 1 1 auto; min-width: 0; background: transparent; border: 0; outline: none; color: inherit; }
+  .field input::placeholder { color: var(--text-muted); }
+  .field.focus { border-color: var(--accent); }
+  .field.invalid { border-color: var(--status-error); }
+  .field .key { font: 400 11px/16px var(--font-mono); color: var(--text-muted); }
+  .field.mono input { font-family: var(--font-mono); font-size: 12.5px; }
+  .flabel { display: block; margin-bottom: 6px; font-size: 12px; color: var(--text-muted); }
+  .fnote { margin-top: 6px; font-size: 12px; color: var(--text-muted); }
+  .fnote.err { color: var(--status-error); }
+  .check { display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--text-body); }
+  .check i { width: 14px; height: 14px; border-radius: 4px; border: 1px solid var(--border-control); background: none; display: flex; align-items: center; justify-content: center; }
+  .check.on i { background: var(--accent); border-color: var(--accent); color: var(--backdrop); }
+  .seg { display: inline-flex; gap: 2px; height: var(--size-field); padding: 2px; border-radius: 8px; border: 1px solid var(--border-control); background: var(--surface-terminal); }
+  .seg button { padding: 0 12px; border-radius: 6px; font-size: 12.5px; color: var(--text-body); }
+  .seg button.on { background: var(--surface-pressed); color: var(--text-primary); }
+  .seg .k { margin-left: 6px; font: 400 11px/16px var(--font-mono); color: var(--text-muted); }
+  .seg.panel { height: 26px; padding: 1px; gap: 1px; border-color: var(--border-divider); }
+  .seg.panel button { padding: 0 7px; border-radius: 5px; font-size: 11.5px; }
+  .seg.review { height: 30px; padding: 2px; border-color: var(--border-divider); }
+  .seg.review button { padding: 0 10px; font-size: 12px; }
+
+  /* ── Menu / popover: padding 6, rows 28 r6, ✓ column 16, icon column 16, header 26 caps ── */
+  .menu { display: flex; flex-direction: column; width: 260px; padding: 6px; border-radius: 10px; background: var(--surface-chrome); border: 1px solid var(--border-control); box-shadow: 0 8px 24px var(--shadow-menu); }
+  .menu-head { display: flex; align-items: center; height: 26px; padding: 0 8px; font: 600 11px/16px var(--font-sans); letter-spacing: .1em; color: var(--text-muted); }
+  .mi { display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 8px; border-radius: 6px; font-size: 13px; color: var(--text-primary); }
+  .mi.hl { background: var(--surface-selected); }
+  .mi .tick { flex: none; width: 16px; text-align: center; font-size: 11px; color: var(--text-body); }
+  .mi .mic { flex: none; width: 16px; display: flex; justify-content: center; color: var(--text-muted); }
+  .mi .mic .ic { width: 14px; height: 14px; }
+  .mi .key { margin-left: auto; padding-left: 8px; font: 400 11px/16px var(--font-mono); color: var(--text-muted); }
+  .mi .sub { margin-left: auto; color: var(--text-muted); }
+  .mi.off, .mi.off .mic, .mi.off .key { color: var(--text-disabled); }
+  .mi.off .why { margin-left: auto; padding-left: 8px; font: 400 11px/16px var(--font-mono); color: var(--text-disabled); }
+  .mi.danger, .mi.danger .mic { color: var(--status-error); }
+  .msep { height: 1px; margin: 5px 4px; background: var(--border-divider); }
+  .mhint { display: flex; align-items: center; height: 24px; margin: 5px -6px -6px; padding: 0 14px; border-top: 1px solid var(--border-divider); }
+  .msearch { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 8px; color: var(--text-muted); }
+
+  /* ── Dialog over scrim: title row 44, body 14 16 0, footer 14 16, buttons 8 apart ── */
+  .scrim { position: absolute; inset: 0; z-index: 10; display: flex; align-items: center; justify-content: center; background: var(--scrim); }
+  .dialog { display: flex; flex-direction: column; width: 480px; border-radius: 10px; background: var(--surface-chrome); border: 1px solid var(--border-control); }
+  .dlg-title { display: flex; align-items: center; gap: 6px; height: 44px; padding: 0 16px; border-bottom: 1px solid var(--border-divider); font: 600 15px/20px var(--font-sans); color: var(--text-primary); }
+  .dlg-title .acc { font: 400 12.5px/18px var(--font-mono); color: var(--text-body); }
+  .dlg-body { display: flex; flex-direction: column; gap: 12px; padding: 14px 16px 0; font-size: 13px; color: var(--text-body); }
+  .dlg-foot { display: flex; align-items: center; gap: 8px; padding: 14px 16px; }
+  .dlg-foot .hint { margin-right: auto; }
+  .dlg-body.scrolls + .dlg-foot { border-top: 1px solid var(--border-divider); }
+
+  /* ── Key hint line: mono-small muted, key first, " · " between ── */
+  .hint { font: 400 11px/16px var(--font-mono); color: var(--text-muted); white-space: nowrap; }
+
+  /* ── Tree rows (Files, Review CHANGED FILES): 26 tall; chevron 10, 3, icon 16, 3, name; each level +16 ── */
+  .tree { display: flex; flex-direction: column; gap: 1px; padding: 0 8px; }
+  .tree-head { display: flex; align-items: center; height: 26px; padding-left: 8px; margin-bottom: 4px; color: var(--text-muted); }
+  .tree-head .caps { font: 600 11px/16px var(--font-sans); letter-spacing: .1em; }
+  .tree-head .n { margin-left: 8px; font: 400 11px/16px var(--font-mono); }
+  .tc { width: 24px; height: 24px; display: flex; align-items: center; justify-content: center; border-radius: 4px; color: var(--text-muted); }
+  .tc:hover { background: var(--surface-selected); color: var(--text-primary); }
+  .tc:disabled { color: var(--text-disabled); }
+  .tr { display: flex; align-items: center; height: 26px; padding: 0 8px 0 calc(8px + var(--lvl, 0) * 16px); border-radius: 6px; font-size: 12.5px; color: var(--text-body); }
+  .tr.sel { background: var(--surface-selected); }
+  .tr.sel-inactive { background: var(--surface-selected-inactive); }
+  .tr > .chev { flex: none; width: 10px; display: flex; justify-content: center; margin-right: 3px; color: var(--text-muted); }
+  .tr > .ficon { flex: none; width: 16px; height: 16px; margin-right: 3px; color: var(--text-muted); }
+  .tr .cnt { margin-left: 8px; font: 400 11px/16px var(--font-mono); color: var(--text-muted); }
+  .tr .cnt .add { color: var(--status-done); } .tr .cnt .del { color: var(--status-error); }
+  .tr.modified .nm { color: var(--status-working); }
+  .tr.added .nm { color: var(--status-done); }
+  .tr.untracked .nm, .tr.conflict .nm { color: var(--status-error); }
+  .tr.ignored .nm { color: var(--ignored); }
+  .tr.deleted .nm { color: var(--text-muted); text-decoration: line-through; }
+
+  /* ── List panel (Inbox): 360 wide on surface-sidebar, head 36, rows 50 inset 6 and 2 apart, padding 8 ── */
+  .lpanel { display: flex; flex-direction: column; width: 360px; background: var(--surface-sidebar); border-right: 1px solid var(--border-divider); }
+  .lhead { display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 12px 0 10px; border-bottom: 1px solid var(--border-divider); }
+  .list { display: flex; flex-direction: column; gap: 2px; padding: 6px; }
+  .lrow { display: flex; align-items: center; gap: 10px; height: 50px; padding: 0 8px; border-radius: 6px; }
+  .lrow.sel { background: var(--surface-selected); }
+  .lrow .t { font-size: 13px; line-height: 18px; color: var(--text-body); }
+  .lrow.sel .t { color: var(--text-primary); }
+  .lrow.unread .t { font-weight: 500; color: var(--text-primary); }
+  .lrow .s { font-size: 12px; line-height: 16px; color: var(--text-muted); }
+  .lrow.sel .s { color: var(--text-body); }
+  .lrow .kind.question { color: var(--status-waiting); } .lrow .kind.report { color: var(--status-done); } .lrow .kind.failed { color: var(--status-error); }
+  .lrow .meta { flex: none; align-self: flex-start; margin-top: 7px; font: 400 11px/18px var(--font-mono); color: var(--text-muted); }
+  .lrow.sel .meta { color: var(--text-body); }
+  .pick { display: inline-flex; align-items: center; gap: 4px; height: 26px; padding: 0 8px; border-radius: 6px; font-size: 12px; color: var(--text-body); }
+  .pick b { font-weight: 500; color: var(--text-primary); }
+  .pick:hover { background: var(--surface-selected); }
+
+  /* ── Notice: 400 wide, padding 10 8 10 14; line 1 is 22, lines under it 16 in ── */
+  .notice { width: 400px; padding: 10px 8px 10px 14px; border-radius: 10px; background: var(--surface-chrome); border: 1px solid var(--border-control); }
+  .n-top { display: flex; align-items: center; height: 22px; }
+  .n-top .n-ic { flex: none; width: 16px; display: flex; align-items: center; }
+  .n-top .n-title { font-size: 13px; font-weight: 500; color: var(--text-primary); }
+  .n-top .rep { margin-left: 8px; font: 400 11px/16px var(--font-mono); color: var(--text-muted); }
+  .n-top .x { width: 22px; height: 22px; }
+  .n-lines { margin-top: 4px; padding-left: 16px; font-size: 12px; line-height: 18px; color: var(--text-muted); }
+  .n-lines .where { color: var(--text-body); }
+  .n-lines .err { color: var(--status-error); }
+  .n-acts { display: flex; gap: 12px; padding-left: 16px; margin-top: 2px; font-size: 12px; line-height: 18px; }
+  .n-acts a { color: var(--accent-text); text-decoration: none; }
+  .n-acts .left { margin-left: -8px; font-family: var(--font-mono); font-size: 11px; color: var(--text-muted); }
+  .stack { display: flex; flex-direction: column; gap: 8px; }
+
+  /* ── Empty state: centred, title, muted narrow text, buttons under it ── */
+  .empty { display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 24px; }
+  .empty .e-ic { width: 40px; height: 40px; margin-bottom: 8px; color: var(--border-control); }
+  .empty .e-title { font: 600 15px/20px var(--font-sans); color: var(--text-primary); }
+  .empty .e-text { max-width: 460px; margin-top: 8px; font-size: 13px; color: var(--text-body); }
+  .empty .e-acts { display: flex; gap: 18px; margin-top: 8px; }
+
+  /* ── Errors: short reason — red box; command or output — red line + dark block with Copy ── */
+  .errbox { padding: 8px 10px; border-radius: 6px; border: 1px solid var(--status-error); background: var(--status-error-fill); font-size: 12.5px; }
+  .errbox .why { color: var(--status-error); }
+  .errbox .fix { margin-top: 2px; color: var(--text-body); }
+  .giterr .line { font-size: 12px; color: var(--status-error); }
+  .gitout { position: relative; margin-top: 6px; padding: 6px 48px 4px 10px; border-radius: 8px; border: 1px solid var(--border-divider); background: var(--surface-terminal); font: 400 11px/16px var(--font-mono); color: var(--text-terminal); white-space: pre; overflow: hidden; }
+  .gitout.one { display: flex; align-items: center; white-space: nowrap; }
+  .gitout .copy, .gitout .all { font-family: var(--font-sans); font-size: 12px; color: var(--accent-text); text-decoration: none; }
+  .gitout .copy { position: absolute; top: 2px; right: 6px; }
+  .gitout .more-foot { display: flex; gap: 10px; margin-top: 4px; font-family: var(--font-sans); font-size: 12px; color: var(--text-muted); }
+
+  /* ── Dropdown (select) 28 tall, switch 28×16 — Settings and sheets ── */
+  .select { display: inline-flex; align-items: center; gap: 8px; width: 260px; height: var(--size-control); padding: 0 10px; border-radius: 6px; border: 1px solid var(--border-control); background: var(--surface-terminal); font-size: 12.5px; color: var(--text-primary); }
+  .select .pre { color: var(--text-body); }
+  .select .ic { margin-left: auto; color: var(--text-muted); }
+  .select.open { border-color: var(--accent); }
+  .switch { display: inline-flex; align-items: center; gap: 10px; min-height: 28px; font-size: 13px; color: var(--text-body); }
+  .switch i { position: relative; width: 28px; height: 16px; border-radius: 8px; background: var(--fill-disabled); }
+  .switch i::after { content: ""; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: var(--text-muted); }
+  .switch.on i { background: var(--accent); }
+  .switch.on i::after { left: 14px; background: var(--text-primary); }
+
+  /* ── Settings window: nav 232, page padding 20 28 28, rows: label 184 + 16 + control, hint under it ── */
+  .settings { display: flex; flex-direction: column; overflow: hidden; border-radius: 10px; border: 1px solid var(--border-control); background: var(--surface-chrome); }
+  .settings .stitle { position: relative; display: flex; align-items: center; justify-content: center; height: 40px; background: var(--surface-titlebar); border-bottom: 1px solid var(--border-divider); font-size: 13px; font-weight: 600; color: var(--text-primary); }
+  .settings .stitle .lights { position: absolute; left: 0; top: 0; bottom: 0; }
+  .snav { flex: none; width: 232px; display: flex; flex-direction: column; gap: 2px; padding: 12px; background: var(--surface-sidebar); border-right: 1px solid var(--border-divider); }
+  .snav .search { display: flex; align-items: center; gap: 8px; height: 28px; margin-bottom: 10px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--border-control); background: var(--surface-terminal); font-size: 12.5px; color: var(--text-muted); }
+  .snav .search .key { margin-left: auto; font: 400 11px/16px var(--font-mono); }
+  .snav .item { display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 10px; border-radius: 6px; font-size: 13px; color: var(--text-body); }
+  .snav .item .ic { width: 15px; height: 15px; color: var(--text-muted); }
+  .snav .item.on { background: var(--surface-selected); color: var(--text-primary); }
+  .snav .gap { height: 10px; }
+  .spage { flex: 1 1 auto; min-width: 0; padding: 20px 28px 28px; display: flex; flex-direction: column; gap: 24px; background: var(--surface-chrome); }
+  .spage .phead { max-width: 640px; }
+  .spage .phead .t-title { color: var(--text-primary); }
+  .spage .phead p { margin: 6px 0 0; font-size: 13px; color: var(--text-muted); }
+  .sgroup { display: flex; flex-direction: column; gap: 12px; }
+  .srow { display: grid; grid-template-columns: 184px minmax(0, 1fr); column-gap: 16px; }
+  .srow > .lbl { padding-top: 5px; font-size: 13px; color: var(--text-muted); }
+  .srow .shint { max-width: 560px; margin-top: 6px; font-size: 12px; color: var(--text-muted); }
+  .sfoot { display: flex; align-items: center; height: 26px; padding: 0 14px; background: var(--surface-titlebar); border-top: 1px solid var(--border-divider); font: 400 11px/16px var(--font-mono); color: var(--text-muted); }
+
+  /* ── Dialog with panes (Commit, Push, Merge): body without padding, panes split by dividers ── */
+  .dlg-panes { display: flex; min-height: 0; border-bottom: 1px solid var(--border-divider); }
+  .dlg-panes > .pane { min-width: 0; overflow: hidden; }
+  .dlg-panes > .pane + .pane { border-left: 1px solid var(--border-divider); }
+  .pane-title { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 12px; border-bottom: 1px solid var(--border-divider); font: 400 12.5px/18px var(--font-mono); color: var(--text-primary); }
+  .pane-title .push { margin-left: auto; font-size: 11px; color: var(--status-working); }
+  .diffline { display: flex; height: 22px; align-items: center; font: 400 12.5px/22px var(--font-mono); color: var(--text-terminal); }
+  .diffline .no { width: 40px; padding-right: 12px; text-align: right; color: var(--text-faint); }
+  .diffline .sg { width: 16px; }
+  .diffline.add { background: var(--diff-add-fill); } .diffline.add .sg { color: var(--status-done); }
+  .diffline.del { background: var(--diff-del-fill); } .diffline.del .sg { color: var(--status-error); }
+
+  /* ── Warning bar: yellow, with the action that settles it at the right ── */
+  .warnbox { display: flex; align-items: flex-start; gap: 8px; padding: 8px 12px; border-radius: 6px; border: 1px solid var(--prompt-border); background: var(--prompt-fill); font-size: 13px; color: var(--text-body); }
+  .warnbox > .ic { width: 14px; height: 14px; margin-top: 2px; color: var(--status-waiting); }
+  .warnbox .act { margin-left: auto; padding-left: 8px; white-space: nowrap; color: var(--accent-text); text-decoration: none; }
+</style>
+
+<!-- Page only: labels and layout of this kit page. Not part of the kit. -->
+<style id="page">
+  :root { color-scheme: dark; }
+  html, body { margin: 0; background: var(--backdrop); }
+  body { padding: 32px 32px 80px; font: 400 13px/20px var(--font-sans); color: var(--text-body); }
+  .page { max-width: 1040px; margin: 0 auto; }
+  .page h1 { margin: 0 0 8px; font: 600 28px/34px var(--font-sans); color: var(--text-primary); }
+  .page > p, .lead li { max-width: 760px; color: var(--text-muted); }
+  .lead { margin: 8px 0 0; padding-left: 18px; }
+  .lead code, .kb-note code { font: 400 12px/18px var(--font-mono); color: var(--text-primary); }
+  .toc { position: sticky; top: 0; z-index: 20; display: flex; flex-wrap: wrap; gap: 2px; margin: 20px -8px 8px; padding: 8px; background: var(--backdrop); border-bottom: 1px solid var(--border-divider); font-size: 12.5px; }
+  .toc a { padding: 3px 8px; border-radius: 6px; color: var(--text-body); text-decoration: none; }
+  .toc a:hover { background: var(--surface-selected); color: var(--text-primary); }
+  .kb { scroll-margin-top: 64px; }
+  .kb-note { padding-left: 18px; }
+  .kb-note li { margin: 2px 0; }
+  figure.v { margin: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+  figure.v > figcaption { font: 400 11px/16px var(--font-mono); color: var(--text-faint); }
+  .vh { margin: 0 0 8px; font: 400 11px/16px var(--font-mono); color: var(--text-faint); }
+  .kb { margin-top: 44px; }
+  .kb-label { display: flex; align-items: baseline; gap: 12px; margin-bottom: 6px; }
+  .kb-label h2 { margin: 0; font: 600 15px/20px var(--font-sans); color: var(--text-primary); }
+  .kb-label .id { font: 400 11px/16px var(--font-mono); color: var(--text-muted); }
+  .kb-note { margin: 0 0 14px; max-width: 820px; font-size: 12.5px; line-height: 19px; color: var(--text-muted); }
+  .kb-note b { color: var(--text-body); font-weight: 500; }
+  .spec { padding: 24px; border-radius: 12px; background: var(--surface-terminal); border: 1px solid var(--border-divider); overflow-x: auto; }
+  .row-wrap { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 24px; }
+  .cap { margin-top: 8px; font: 400 11px/16px var(--font-mono); color: var(--text-faint); }
+  .stage { position: relative; height: 380px; overflow: hidden; border-radius: 10px; border: 1px solid var(--border-control); background: var(--surface-terminal); }
+  .stage .ghost { position: absolute; inset: 0; display: flex; flex-direction: column; }
+  @media (max-width: 720px) { body { padding: 16px 16px 60px; } .spec { padding: 16px; } }
+</style>
+</head>
+<body>
+
+<!-- Icons: paths from Sources/DrakkarUI/Components/Icon.swift (24 grid, stroke 1.8); the claude mark is assets/claude-mark.svg.
+     Copy the sprite with the kit and use <svg class="ic"><use href="#i-NAME"/></svg>. -->
+<svg width="0" height="0" style="position: absolute" aria-hidden="true">
+  <symbol id="i-workspaces" viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5 9-5ZM3 13l9 5 9-5"/></symbol>
+  <symbol id="i-sessions" viewBox="0 0 24 24"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></symbol>
+  <symbol id="i-backlog" viewBox="0 0 24 24"><path d="M3.5 6.5 5 8l3-3.5M11 7h10M11 12.5h10M11 18h10M4.5 12.5h2M4.5 18h2"/></symbol>
+  <symbol id="i-scratch" viewBox="0 0 24 24"><path d="M6 3h12a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM8 10c1.2-1.6 2.6-1.6 4 0s2.8 1.6 4 0M8 16h5"/></symbol>
+  <symbol id="i-inbox" viewBox="0 0 24 24"><path d="M3 13h5l1.5 3h5L16 13h5M5.5 5h13L21 13v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-5z"/></symbol>
+  <symbol id="i-commit" viewBox="0 0 24 24"><path d="M3 12h6M15 12h6M12 9a3 3 0 1 1 0 6 3 3 0 0 1 0-6z"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5"/></symbol>
+  <symbol id="i-review" viewBox="0 0 24 24"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2zM9 10h6M12 13V7M9 17h6"/></symbol>
+  <symbol id="i-branch" viewBox="0 0 24 24"><path d="M6 3v12M21 6a3 3 0 1 1-6 0 3 3 0 0 1 6 0M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0M18 9a9 9 0 0 1-9 9"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 9.5a6 6 0 0 1 12 0c0 4.6 1.3 6.9 2.4 8H3.6C4.7 16.4 6 14.1 6 9.5ZM10 20.6a2.3 2.3 0 0 0 4 0"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" stroke-width="2"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18" stroke-width="2"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5" stroke-width="2"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><path d="M18 11a7 7 0 1 1-14 0 7 7 0 0 1 14 0zm2 9-3.5-3.5" stroke-width="2"/></symbol>
+  <symbol id="i-terminal" viewBox="0 0 24 24"><path d="m5 8 4 4-4 4M12 16h7" stroke-width="2"/></symbol>
+  <symbol id="i-chevron-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" stroke-width="2.4"/></symbol>
+  <symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6" stroke-width="2.4"/></symbol>
+  <symbol id="i-split-right" viewBox="0 0 24 24"><path d="M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM12 4v16"/></symbol>
+  <symbol id="i-split-down" viewBox="0 0 24 24"><path d="M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM3 12h18"/></symbol>
+  <symbol id="i-expand-all" viewBox="0 0 24 24"><path d="m7 9.5 5-5 5 5M7 14.5l5 5 5-5" stroke-width="2"/></symbol>
+  <symbol id="i-collapse-all" viewBox="0 0 24 24"><path d="m7 4.5 5 5 5-5M7 19.5l5-5 5 5" stroke-width="2"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><path d="M9 9h11v11H9zM5 15H4V4h11v1"/></symbol>
+  <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16zM14 6l4 4"/></symbol>
+  <symbol id="i-reveal" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><path d="M7 11V8a5 5 0 0 1 10 0v3M5 11h14v10H5z"/></symbol>
+  <symbol id="i-locate" viewBox="0 0 24 24"><path d="M18 12a6 6 0 1 1-12 0 6 6 0 0 1 12 0zM12 2.5V6M12 18v3.5M2.5 12H6M18 12h3.5M12.7 12a.7.7 0 1 1-1.4 0 .7.7 0 0 1 1.4 0z"/></symbol>
+  <symbol id="i-eye-off" viewBox="0 0 24 24"><path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49M14.084 14.158a3 3 0 0 1-4.242-4.242M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143M2 2l20 20" stroke-width="2"/></symbol>
+  <symbol id="i-warning" viewBox="0 0 24 24"><path d="M12 4 2.5 20h19zM12 10v4M12 17v.5"/></symbol>
+  <symbol id="i-claude" viewBox="0 0 125 125"><path stroke="none" d="M54.375 118.75L56.125 111L58.125 101L59.75 93L61.25 83.125L62.125 79.875L62 79.625L61.375 79.75L53.875 90L42.5 105.375L33.5 114.875L31.375 115.75L27.625 113.875L28 110.375L30.125 107.375L42.5 91.5L50 81.625L54.875 76L54.75 75.25H54.5L21.5 96.75L15.625 97.5L13 95.125L13.375 91.25L14.625 90L24.5 83.125L49.125 69.375L49.5 68.125L49.125 67.5H47.875L43.75 67.25L29.75 66.875L17.625 66.375L5.75 65.75L2.75 65.125L0 61.375L0.25 59.5L2.75 57.875L6.375 58.125L14.25 58.75L26.125 59.5L34.75 60L47.5 61.375H49.5L49.75 60.5L49.125 60L48.625 59.5L36.25 51.25L23 42.5L16 37.375L12.25 34.75L10.375 32.375L9.625 27.125L13 23.375L17.625 23.75L18.75 24L23.375 27.625L33.25 35.25L46.25 44.875L48.125 46.375L49 45.875V45.5L48.125 44.125L41.125 31.375L33.625 18.375L30.25 13L29.375 9.75C29.0417 8.625 28.875 7.375 28.875 6L32.75 0.750006L34.875 0L40.125 0.750006L42.25 2.625L45.5 10L50.625 21.625L58.75 37.375L61.125 42.125L62.375 46.375L62.875 47.75H63.75V47L64.375 38L65.625 27.125L66.875 13.125L67.25 9.125L69.25 4.375L73.125 1.87501L76.125 3.25L78.625 6.875L78.25 9.125L76.875 18.75L73.875 33.875L72 44.125H73.125L74.375 42.75L79.5 36L88.125 25.25L91.875 21L96.375 16.25L99.25 14H104.625L108.5 19.875L106.75 26L101.25 33L96.625 38.875L90 47.75L86 54.875L86.375 55.375H87.25L102.125 52.125L110.25 50.75L119.75 49.125L124.125 51.125L124.625 53.125L122.875 57.375L112.625 59.875L100.625 62.25L82.75 66.5L82.5 66.625L82.75 67L90.75 67.75L94.25 68H102.75L118.5 69.125L122.625 71.875L125 75.125L124.625 77.75L118.25 80.875L109.75 78.875L89.75 74.125L83 72.5H82V73L87.75 78.625L98.125 88L111.25 100.125L111.875 103.125L110.25 105.625L108.5 105.375L97 96.625L92.5 92.75L82.5 84.375H81.875V85.25L84.125 88.625L96.375 107L97 112.625L96.125 114.375L92.875 115.5L89.5 114.875L82.25 104.875L74.875 93.5L68.875 83.375L68.25 83.875L64.625 121.625L63 123.5L59.25 125L56.125 122.625L54.375 118.75Z"/></symbol>
+  <symbol id="fti-d-python" viewBox="0 0 24 24"><path fill="#0288d1" d="M9.86 2A2.86 2.86 0 0 0 7 4.86v1.68h4.29c.39 0 .71.57.71.96H4.86A2.86 2.86 0 0 0 2 10.36v3.781a2.86 2.86 0 0 0 2.86 2.86h1.18v-2.68a2.85 2.85 0 0 1 2.85-2.86h5.25c1.58 0 2.86-1.271 2.86-2.851V4.86A2.86 2.86 0 0 0 14.14 2zm-.72 1.61c.4 0 .72.12.72.71s-.32.891-.72.891c-.39 0-.71-.3-.71-.89s.32-.711.71-.711"/><path fill="#fdd835" d="M17.959 7v2.68a2.85 2.85 0 0 1-2.85 2.859H9.86A2.85 2.85 0 0 0 7 15.389v3.75a2.86 2.86 0 0 0 2.86 2.86h4.28A2.86 2.86 0 0 0 17 19.14v-1.68h-4.291c-.39 0-.709-.57-.709-.96h7.14A2.86 2.86 0 0 0 22 13.64V9.86A2.86 2.86 0 0 0 19.14 7zM8.32 11.513l-.004.004.038-.004zm6.54 7.276c.39 0 .71.3.71.89a.71.71 0 0 1-.71.71c-.4 0-.72-.12-.72-.71s.32-.89.72-.89"/></symbol>
+</svg>
+
+<div class="page">
+  <h1>Drakkar · kit</h1>
+  <p>Parts of the window for drafts. The reference is the app itself; the kit holds only shared components and changes in the same commit as their code.</p>
+  <ul class="lead">
+    <li>Link <code>tokens.css</code> (written by <code>swift Scripts/gen_theme.swift</code> from <code>Design/tokens.json</code>), copy the <code>&lt;style id="kit"&gt;</code> block and the icon sprite.</li>
+    <li>Each block below sits between <code>&lt;!-- KIT: name --&gt;</code> and <code>&lt;!-- /KIT: name --&gt;</code>: copy the markup whole, change only texts and data.</li>
+    <li>Colours, fonts, radii — only <code>var(--token)</code>; sizes are at Interface font size 13.</li>
+    <li>Variant labels (<code>&lt;figcaption&gt;</code>, grey mono) belong to this page only: don't copy them into a draft.</li>
+  </ul>
+  <nav class="toc" aria-label="Blocks">
+    <a href="#window">Window</a><a href="#tabs">Tabs</a><a href="#sidebar-rows">Sidebar</a><a href="#buttons">Buttons</a><a href="#fields">Fields</a><a href="#menu">Menu</a><a href="#dialog">Dialogs</a><a href="#tree">Tree</a><a href="#list">List</a><a href="#settings">Settings</a><a href="#status">Statuses</a><a href="#notice">Notices</a><a href="#empty">Empty</a><a href="#hints">Hints</a><a href="#errors">Errors</a>
+  </nav>
+
+  <!-- ═══════════════════════════════════════════════════════════════ -->
+  <section class="kb" id="window">
+    <div class="kb-label"><h2>Window</h2><span class="id">KIT: window</span></div>
+    <ul class="kb-note"><li>Title bar 40: traffic lights, project tabs (the active one on <code>surface-chrome</code>), «+»; on the right only the branch and the bell.</li><li>Left rail 40: Workspaces, Sessions, Backlog at the top; Scratch, Inbox, Git log at the bottom, 4 apart.</li><li>Sidebar 280 — only in Workspaces and Review.</li><li>Tab strip 36; the active tab is <code>surface-terminal</code> with a 2 px <code>accent</code> line on top.</li><li>Pane header 26.</li><li>Right rail — one button, Files (Workspaces and Review).</li><li>Status bar 26, mono-small: location, <code>⎇ branch → target</code>; on the right the model and usage, the pane grid (only while resizing), the shell.</li><li>The first row of the rails, the sidebar and area headers sits on the tab strip's line (<code>padding-top: 3.5px</code>).</li></ul>
+    <div class="spec">
+<!-- KIT: window -->
+<div class="k win" style="width: 900px; height: 520px">
+  <div class="titlebar">
+    <div class="lights" aria-hidden="true"><i></i><i></i><i></i></div>
+    <div style="display: flex; align-items: stretch; flex: 1 1 auto; min-width: 0" role="tablist" aria-label="Projects">
+      <button class="ptab on" role="tab" aria-selected="true"><span class="dot done unseen"></span><span class="name">drakkar</span><span class="count">5 tabs</span><span class="x" title="Close project"><svg class="ic ic-12"><use href="#i-close"/></svg></span></button>
+      <button class="ptab" role="tab"><span class="dot working"></span><span class="name">backend</span></button>
+      <button class="ptab" role="tab"><span class="dot idle"></span><span class="name">familiar</span></button>
+      <button class="newproj" title="Open a project"><svg class="ic ic-14"><use href="#i-plus"/></svg></button>
+    </div>
+    <div style="display: flex; align-items: center; gap: 4px; padding: 0 8px 0 12px">
+      <button class="branchbtn" title="Branches and git actions"><svg class="ic"><use href="#i-branch"/></svg><span class="name">main</span><svg class="ic ic-10" style="stroke: var(--text-muted)"><use href="#i-chevron-down"/></svg></button>
+      <button class="bell" title="Notifications"><svg class="ic"><use href="#i-bell"/></svg></button>
+    </div>
+  </div>
+  <div class="body">
+    <nav class="rail left" aria-label="Modes">
+      <button class="rail-btn on" title="Workspaces (⌘1)"><svg class="ic"><use href="#i-workspaces"/></svg></button>
+      <button class="rail-btn" title="Sessions (⌘2)"><svg class="ic"><use href="#i-sessions"/></svg></button>
+      <button class="rail-btn" title="Backlog (⌘3)"><svg class="ic"><use href="#i-backlog"/></svg></button>
+      <span class="grow"></span>
+      <button class="rail-btn" title="Scratch (⌘J)"><svg class="ic"><use href="#i-scratch"/></svg></button>
+      <button class="rail-btn" title="Inbox (⌘8)"><svg class="ic"><use href="#i-inbox"/></svg></button>
+      <button class="rail-btn" title="Git log (⌘9)"><svg class="ic"><use href="#i-commit"/></svg></button>
+    </nav>
+    <aside class="sidebar" aria-label="Workspaces">
+      <div class="sb-head"><span class="caps">YOUR BRANCH</span></div>
+      <div class="wsrow"><span class="col"><span class="dot done"></span></span><span class="grow"><div class="name">main</div><div class="note">2 tabs</div></span><span class="chip"><span class="add">+128</span><span class="del">−34</span></span></div>
+      <div class="tabrow"><span class="glyph"><svg class="claude"><use href="#i-claude"/></svg></span><span class="grow ell">Add changelog</span><span class="dot d7 working"></span></div>
+      <div class="tabrow"><span class="glyph"><svg class="ic ic-12"><use href="#i-terminal"/></svg></span><span class="grow ell">shell</span></div>
+      <div class="sb-gap"></div>
+      <div class="sb-head"><span class="caps">WORKSPACES</span><span class="n">3</span></div>
+      <div class="wsrow sel"><span class="col"><span class="dot needs"></span></span><span class="grow"><div class="name">fix-reattach</div><div class="note needs">needs you</div></span><span class="chip"><span class="add">+56</span><span class="del">−8</span></span></div>
+      <div class="wsrow"><span class="col"><span class="dot working"></span></span><span class="grow"><div class="name">ring-buffer</div><div class="note">working</div></span><span class="chip"><span class="add">+62</span></span></div>
+      <div class="wsrow"><span class="col"><span class="dot idle"></span></span><span class="grow"><div class="name">docs-update</div><div class="note">idle</div></span><span class="chip"><span class="add">±0</span></span></div>
+      <div class="newws"><svg class="ic ic-14"><use href="#i-plus"/></svg>New workspace<span class="more" title="New workspace from…"><svg class="ic" style="width: 11px; height: 11px; stroke-width: 2.4"><use href="#i-chevron-down"/></svg></span></div>
+    </aside>
+    <main class="work">
+      <div class="tabstrip" role="tablist">
+        <div class="tab shell"><span class="glyph"><svg class="ic ic-12"><use href="#i-terminal"/></svg></span><span>shell</span><span class="count">2 panes</span><span class="pad"></span></div>
+        <div class="tab on"><span class="glyph"><svg class="claude"><use href="#i-claude"/></svg></span><span>fix-reattach</span><span class="dot d7 needs"></span><span class="x" title="Close tab"><svg class="ic ic-12"><use href="#i-close"/></svg></span></div>
+        <button class="newtab" title="New tab (⌘T)"><svg class="ic"><use href="#i-plus"/></svg></button>
+        <div class="strip-tools">
+          <button class="tool" title="Split right (⌘D)"><svg class="ic"><use href="#i-split-right"/></svg></button>
+          <button class="tool" title="Split down (⇧⌘D)"><svg class="ic"><use href="#i-split-down"/></svg></button>
+        </div>
+      </div>
+      <div class="panehead"><svg class="claude" style="width: 12px; height: 12px"><use href="#i-claude"/></svg><span class="who">claude</span><span class="path ell">~/.drakkar/worktrees/drakkar-1a2b3c4d/ws-1</span><span class="status needs"><span class="dot d6 needs"></span>needs you</span></div>
+      <div class="term">
+        <div><span style="color: var(--text-muted)">❯</span> test_reattach_replays_screen fails — find why and fix it</div>
+        <div><span style="color: var(--ansi-2)">⏺</span> Read <span style="color: var(--ansi-3)">daemon/conn.py</span> <span style="color: var(--text-muted)">(212 lines)</span></div>
+        <div><span style="color: var(--ansi-2)">⏺</span> Update <span style="color: var(--ansi-3)">daemon/conn.py</span></div>
+        <div style="color: var(--text-muted)">  ⎿ <span style="color: var(--ansi-2)">+31</span> <span style="color: var(--ansi-1)">−8</span> reconnect once before failing the attach</div>
+      </div>
+    </main>
+    <nav class="rail right" aria-label="Panels">
+      <button class="rail-btn" title="Files (⇧⌘E)"><svg class="ic"><use href="#i-folder"/></svg></button>
+    </nav>
+  </div>
+  <div class="statusbar">
+    <span>~/.drakkar/worktrees/drakkar-1a2b3c4d/ws-1</span>
+    <span><span style="color: var(--status-remote)">⎇</span> fix-reattach → main</span>
+    <span class="push">Opus 5.5 · medium · 4% of 1M</span><span>zsh</span>
+  </div>
+</div>
+<!-- /KIT: window -->
+    </div>
+  </section>
+
+  <!-- ═══════════════════════════════════════════════════════════════ -->
+  <section class="kb" id="tabs">
+    <div class="kb-label"><h2>Tabs</h2><span class="id">KIT: tabs</span></div>
+    <ul class="kb-note"><li>Strip 36 on <code>surface-sidebar</code>. Tab: padding 14, icon column 14, 8 between parts, name 13 (a shell tab's name is <code>text-muted</code>), dot 7, count in caption; × 20 on the active tab and under the pointer.</li><li><code>+</code> 28×26 sits 4 after the last tab; «▾ all tabs» only when the tabs don't fit, before <code>+</code>; on the right only Split right and Split down, 32×28, 2 apart, 8 from the edge.</li><li>Icon: the claude mark in <code>claude-mark</code>, shell — <code>&gt;_</code>.</li><li>Parts give way in this order: the context bar, the count, the percent, the name; the status never.</li></ul>
+    <div class="spec">
+<!-- KIT: tabs -->
+<div class="k tabstrip" style="width: 820px" role="tablist">
+  <div class="tab shell"><span class="glyph"><svg class="ic ic-12"><use href="#i-terminal"/></svg></span><span>shell</span><span class="count">2 panes</span><span class="pad"></span></div>
+  <div class="tab on"><span class="glyph"><svg class="claude"><use href="#i-claude"/></svg></span><span>fix-reattach</span><span class="dot d7 needs"></span><span class="count">3 panes</span><span class="x"><svg class="ic ic-12"><use href="#i-close"/></svg></span></div>
+  <div class="tab"><span class="glyph"><svg class="claude"><use href="#i-claude"/></svg></span><span>ring-buffer</span><span class="dot d7 working"></span><span class="pad"></span></div>
+  <div class="tab"><span class="glyph"><svg class="claude"><use href="#i-claude"/></svg></span><span>docs-update</span><span class="dot d7 done unseen"></span><span class="pad"></span></div>
+  <button class="newtab" title="All tabs" style="width: auto; padding: 0 6px; gap: 4px"><span class="dot d7 working"></span><svg class="ic ic-10"><use href="#i-chevron-down"/></svg></button>
+  <button class="newtab" title="New tab (⌘T)"><svg class="ic"><use href="#i-plus"/></svg></button>
+  <div class="strip-tools">
+    <button class="tool" title="Split right (⌘D)"><svg class="ic"><use href="#i-split-right"/></svg></button>
+    <button class="tool" title="Split down (⇧⌘D)"><svg class="ic"><use href="#i-split-down"/></svg></button>
+  </div>
+</div>
+<!-- /KIT: tabs -->
+    </div>
+  </section>
+
+  <!-- ═══════════════════════════════════════════════════════════════ -->
+  <section class="kb" id="sidebar-rows">
+    <div class="kb-label"><h2>Sidebar rows</h2><span class="id">KIT: sidebar-rows</span></div>
+    <ul class="kb-note"><li>Section label at x 10, count in caption on the right; 12 between sections.</li><li>Place row 44 (the highlight is inset 1 at top and bottom): dot 8 in a 10 column at x 14, text at x 30, name 13 medium <code>text-body</code> (<code>text-primary</code> when selected), second line — the state (needs you in yellow), chip <code>+N −M</code> 24 on the right, a green <code>±0</code> with no changes.</li><li>Tab row 26: icon in a 14 column under the parent's text, name 3 after it, dot 7 at 10 from the right edge, the word <code>text-muted</code> (<code>text-body</code> on the current row) 6 before the dot.</li><li>«+ New workspace» — 32 tall, 4 below; its <code>⌄</code> is 28 square, 10 from the right edge.</li><li>One row is highlighted — the tab in front: the place row only when it has one tab and no tab rows, otherwise that tab's row (<code>surface-selected</code>).</li></ul>
+    <div class="spec">
+<!-- KIT: sidebar-rows -->
+<div class="k sidebar" style="height: auto; padding-bottom: 12px">
+  <div class="sb-head"><span class="caps">WORKSPACES</span><span class="n">4</span></div>
+  <div class="wsrow"><span class="col"><span class="dot working"></span></span><span class="grow"><div class="name">pagination</div><div class="note">working</div></span><span class="chip"><span class="add">±0</span></span></div>
+  <div class="wsrow"><span class="col"><span class="dot done unseen"></span></span><span class="grow"><div class="name">health-endpoint</div><div class="note">done</div></span><span class="chip"><span class="add">+17</span></span></div>
+  <div class="wsrow"><span class="col"><span class="dot needs"></span></span><span class="grow"><div class="name">validate-urls</div><div class="note needs">needs you</div></span><span class="chip"><span class="add">+4</span><span class="del">−1</span></span></div>
+  <div class="tabrow sel"><span class="glyph"><svg class="claude"><use href="#i-claude"/></svg></span><span class="grow ell">validate-urls</span><span class="word">needs you</span><span class="dot d7 needs"></span></div>
+  <div class="tabrow"><span class="glyph"><svg class="ic ic-12"><use href="#i-terminal"/></svg></span><span class="grow ell">shell</span></div>
+  <div class="wsrow"><span class="col"><span class="dot limit"></span></span><span class="grow"><div class="name">migrate-sqlite</div><div class="note">limit · 20:20</div></span><span class="chip"><span class="add">±0</span></span></div>
+  <div class="newws"><svg class="ic ic-14"><use href="#i-plus"/></svg>New workspace<span class="more"><svg class="ic" style="width: 11px; height: 11px; stroke-width: 2.4"><use href="#i-chevron-down"/></svg></span></div>
+</div>
+<!-- /KIT: sidebar-rows -->
+    </div>
+  </section>
+
+  <!-- ═══════════════════════════════════════════════════════════════ -->
+  <section class="kb" id="buttons">
+    <div class="kb-label"><h2>Buttons</h2><span class="id">KIT: buttons</span></div>
+    <ul class="kb-note"><li>Height 30, radius 6.</li><li><b>primary</b> — the one main action: <code>accent</code> fill, <code>backdrop</code> text, 600.</li><li><b>secondary</b> — <code>border-control</code> border.</li><li><b>plain</b> — Cancel.</li><li><b>destructive</b> — border and red text (Delete, Stop).</li><li><b>danger</b> — red fill: deleting a workspace or a connection, Rollback; every other delete is destructive.</li><li>Disabled — never by transparency: <code>fill-disabled</code> fill or <code>text-disabled</code> text.</li><li>Shortcuts go in the tooltip and the key hint line, never in the button.</li><li>Split: <code>⌄</code> opens its menu from itself, right edges aligned; <code>⌄</code> stays lit while its menu is open: on the primary split it darkens, on the bordered one (Review footer, 32) it gets the <code>surface-selected</code> fill inside the border.</li></ul>
+    <div class="spec">
+<!-- KIT: buttons -->
+<div class="k" style="display: flex; flex-direction: column; gap: 18px">
+  <div style="display: flex; flex-wrap: wrap; align-items: flex-end; gap: 16px">
+    <figure class="v"><button class="btn primary">Push 2 commits</button><figcaption>primary</figcaption></figure>
+    <figure class="v"><button class="btn secondary">New shell tab</button><figcaption>secondary</figcaption></figure>
+    <figure class="v"><button class="btn plain">Cancel</button><figcaption>plain</figcaption></figure>
+    <figure class="v"><button class="btn destructive">Delete anyway</button><figcaption>destructive</figcaption></figure>
+    <figure class="v"><button class="btn danger">Rollback</button><figcaption>danger</figcaption></figure>
+    <figure class="v"><button class="btn link">Show all</button><figcaption>link</figcaption></figure>
+    <figure class="v"><button class="btn outline"><svg class="ic ic-14"><use href="#i-plus"/></svg>Add connection</button><figcaption>outline</figcaption></figure>
+  </div>
+  <div style="display: flex; flex-wrap: wrap; align-items: flex-end; gap: 16px">
+    <figure class="v"><button class="btn primary" disabled>Push 2 commits</button><figcaption>primary, off</figcaption></figure>
+    <figure class="v"><button class="btn secondary" disabled>New shell tab</button><figcaption>secondary, off</figcaption></figure>
+    <figure class="v"><button class="btn destructive" disabled>Delete</button><figcaption>destructive, off</figcaption></figure>
+    <figure class="v"><button class="btn icon" title="Run now"><svg class="ic ic-14"><use href="#i-pencil"/></svg></button><figcaption>icon</figcaption></figure>
+    <figure class="v"><button class="btn icon on" title="Copy"><svg class="ic ic-14"><use href="#i-copy"/></svg></button><figcaption>icon, on</figcaption></figure>
+    <figure class="v"><button class="tool" title="Split right (⌘D)"><svg class="ic"><use href="#i-split-right"/></svg></button><figcaption>toolbar</figcaption></figure>
+  </div>
+  <div style="display: flex; flex-wrap: wrap; align-items: flex-end; gap: 16px">
+    <figure class="v"><div class="split"><button class="btn secondary">Merge into main…</button><button class="more" title="Merge, push or create a PR"><svg class="ic ic-10"><use href="#i-chevron-down"/></svg></button></div><figcaption>split, Review footer</figcaption></figure>
+    <figure class="v"><div class="split"><button class="btn secondary">Merge into main…</button><button class="more on" title="Merge, push or create a PR"><svg class="ic ic-10"><use href="#i-chevron-down"/></svg></button></div><figcaption>split, Review footer, menu open</figcaption></figure>
+    <figure class="v"><div class="split primary"><button class="btn primary">Commit</button><button class="more"><svg class="ic ic-10"><use href="#i-chevron-down"/></svg></button></div><figcaption>primary split</figcaption></figure>
+    <figure class="v"><div class="split primary"><button class="btn primary">Commit</button><button class="more on"><svg class="ic ic-10"><use href="#i-chevron-down"/></svg></button></div><figcaption>primary split, menu open</figcaption></figure>
+  </div>
+</div>
+<!-- /KIT: buttons -->
+    </div>
+  </section>
+
+  <!-- ═══════════════════════════════════════════════════════════════ -->
+  <section class="kb" id="fields">
+    <div class="kb-label"><h2>Fields</h2><span class="id">KIT: fields</span></div>
+    <ul class="kb-note"><li>Form field 34: <code>surface-terminal</code> fill, <code>border-control</code> border; <code>accent</code> with the keyboard; an error — <code>status-error</code> and a red line under it.</li><li>Names, branches, commands — mono.</li><li>Label above a field — small <code>text-muted</code>.</li><li>A search field opened by ⌘F shows <code>⌘F</code> inside on the right.</li><li>Checkbox 14 — <code>accent</code> fill with a dark tick; unchecked has no fill.</li><li>Segments: the chosen one on <code>surface-pressed</code>; form 34 (radius 8); in a panel 26, <code>border-divider</code> border, 11.5 (<code>.panel</code>); in Review's header 30, 12 (<code>.review</code>), the key in mono <code>text-muted</code> after the label.</li><li>Dropdown — 28 tall, 260 wide, chevron 10 on the right, <code>accent</code> border while open; its list looks like a menu.</li><li>Switch 28×16: on — <code>accent</code> with a light knob; its sentence 10 after.</li></ul>
+    <div class="spec">
+<!-- KIT: fields -->
+<div class="k" style="display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 20px 24px; max-width: 900px">
+  <label><span class="flabel">Branch name</span><span class="field mono"><input value="feature/ring-buffer"></span></label>
+  <label><span class="flabel">Branch name</span><span class="field mono focus"><input value="feature/ring-buf"></span></label>
+  <label><span class="flabel">Branch name</span><span class="field mono invalid"><input value="feature ring"></span><div class="fnote err">A branch name can't contain spaces</div></label>
+  <label><span class="flabel">Search</span><span class="field"><svg class="ic ic-14" style="color: var(--text-muted)"><use href="#i-search"/></svg><input placeholder="Text or hash"><span class="key">⌘F</span></span></label>
+  <div style="display: flex; flex-direction: column; gap: 10px">
+    <span class="check on"><i><svg class="ic ic-12"><use href="#i-check"/></svg></i>Delete the workspace after merge</span>
+    <span class="check"><i></i>Push to origin</span>
+  </div>
+  <div style="display: flex; flex-direction: column; gap: 12px; align-items: flex-start">
+    <div class="seg"><button class="on">Editor</button><button>Split</button><button>Preview</button></div>
+    <div class="seg review"><button class="on">Whole file<span class="k">w</span></button><button>Changes<span class="k">c</span></button><button>Final<span class="k">f</span></button></div>
+  </div>
+  <div style="display: flex; flex-direction: column; gap: 10px; align-items: flex-start">
+    <button class="select">No project<svg class="ic ic-10"><use href="#i-chevron-down"/></svg></button>
+    <button class="select open"><span class="pre">Run automations</span>Always<svg class="ic ic-10"><use href="#i-chevron-down"/></svg></button>
+  </div>
+  <div style="display: flex; flex-direction: column; gap: 4px">
+    <span class="switch on"><i></i>Show notifications in the window</span>
+    <span class="switch"><i></i>Play a sound</span>
+  </div>
+</div>
+<!-- /KIT: fields -->
+    </div>
+  </section>
+
+  <!-- ═══════════════════════════════════════════════════════════════ -->
+  <section class="kb" id="menu">
+    <div class="kb-label"><h2>Menu and popover</h2><span class="id">KIT: menu</span></div>
+    <ul class="kb-note"><li><code>surface-chrome</code> fill, <code>border-control</code> border, radius 10, shadow <code>0 8px 24px shadow-menu</code>, padding 6.</li><li>Rows 28, radius 6, the row under the pointer on <code>surface-selected</code>; a menu of actions opens with no row lit, only a choice lights the value it holds.</li><li>Columns: <code>✓</code> 16 (caption <code>text-body</code>, empty on other rows), icon 16 (14, <code>text-muted</code>), on the right a shortcut in mono-small or <code>›</code>.</li><li>Header in caps.</li><li>Unavailable — <code>text-disabled</code>, the reason on the right in mono (<code>Commit first</code>).</li><li>Delete goes last, after a separator, red text and icon.</li><li><code>…</code> only on an item that opens a dialog.</li><li>A hint line at the bottom only when keys do different things.</li></ul>
+    <div class="spec">
+<!-- KIT: menu -->
+<div class="k" style="display: flex; flex-wrap: wrap; align-items: flex-start; gap: 32px">
+  <figure class="v">
+  <div class="menu" role="menu" aria-label="Tab">
+    <button class="mi" role="menuitem"><span class="mic"><svg class="ic"><use href="#i-pencil"/></svg></span>Rename</button>
+    <button class="mi hl" role="menuitem"><span class="mic"><svg class="ic"><use href="#i-copy"/></svg></span>Duplicate<span class="key">⇧⌘D</span></button>
+    <button class="mi" role="menuitem"><span class="mic"><svg class="ic"><use href="#i-split-right"/></svg></span>Move to tab<span class="sub">›</span></button>
+    <button class="mi" role="menuitem"><span class="mic"><svg class="ic"><use href="#i-reveal"/></svg></span>Reveal in Finder</button>
+    <div class="msep"></div>
+    <button class="mi off" role="menuitem" aria-disabled="true"><span class="mic"><svg class="ic"><use href="#i-commit"/></svg></span>Commit…<span class="why">Commit first</span></button>
+    <button class="mi" role="menuitem"><span class="mic"><svg class="ic"><use href="#i-close"/></svg></span>Close tab<span class="key">⌘W</span></button>
+    <div class="msep"></div>
+    <button class="mi danger" role="menuitem"><span class="mic"><svg class="ic"><use href="#i-trash"/></svg></span>Delete workspace…</button>
+  </div>
+  <figcaption>menu of actions: row under the pointer</figcaption></figure>
+  <figure class="v">
+  <div class="menu" role="menu" aria-label="Send to" style="width: 240px">
+    <div class="menu-head">SEND TO</div>
+    <button class="mi hl" role="menuitemradio" aria-checked="true"><span class="tick">✓</span>validate-urls<span class="key">1</span></button>
+    <button class="mi" role="menuitemradio"><span class="tick"></span>pagination<span class="key">2</span></button>
+    <button class="mi" role="menuitemradio"><span class="tick"></span>New claude tab<span class="key">3</span></button>
+    <div class="mhint hint">↵ send · ⇧↵ send and switch</div>
+  </div>
+  <figcaption>choice: ✓ and a hint line</figcaption></figure>
+  <figure class="v">
+  <div class="menu" role="menu" aria-label="Branches and git actions" style="width: 300px">
+    <label class="msearch"><svg class="ic ic-14"><use href="#i-search"/></svg><span style="color: var(--text-muted)">Search branches and actions</span></label>
+    <button class="mi" role="menuitem"><span class="mic"><svg class="ic"><use href="#i-branch"/></svg></span>New branch…<span class="key">⌥⌘N</span></button>
+    <div class="msep"></div>
+    <div class="menu-head">RECENT</div>
+    <button class="mi" role="menuitem"><span class="mic" style="color: var(--status-remote)"><svg class="ic"><use href="#i-branch"/></svg></span><span class="grow ell">worktree-fix</span><span class="key ell" style="max-width: 120px">origin/worktree-fix</span><span class="sub">›</span></button>
+  </div>
+  <figcaption>popover: search and a group</figcaption></figure>
+</div>
+<!-- /KIT: menu -->
+    </div>
+  </section>
+
+  <!-- ═══════════════════════════════════════════════════════════════ -->
+  <section class="kb" id="dialog">
+    <div class="kb-label"><h2>Dialogs</h2><span class="id">KIT: dialog</span></div>
+    <ul class="kb-note"><li>Centred in the window over a <code>scrim</code> that covers the whole window, title bar included.</li><li>Card: <code>surface-chrome</code>, <code>border-control</code> border, radius 10.</li><li>Title row 44: title 15/600, a mono accessory beside it.</li><li>Body — padding 14 16 0, paragraphs 12 apart.</li><li>Footer 14 16: key hint on the left, buttons on the right 8 apart, the main one last. ↵ by default; ⌘↵ with a multi-line field, an action that can't be undone, or a delete.</li><li>Ask for confirmation only when work is lost or an agent is busy.</li><li>A dialog with a list or text (Commit, Push, Merge) — panes without padding, split by <code>border-divider</code>; it resizes from its edges, the list or diff takes the extra room.</li></ul>
+    <div class="spec">
+<div class="vh">dialog — form, ↵</div>
+<!-- KIT: dialog -->
+<div class="k stage" style="width: 900px; height: 300px">
+  <div class="scrim">
+    <div class="dialog" role="dialog" aria-label="Push">
+      <div class="dlg-title">Push<svg class="ic ic-14" style="stroke: var(--status-remote); margin-left: 4px"><use href="#i-branch"/></svg><span class="acc">main → origin/main</span></div>
+      <div class="dlg-body">
+        <div>2 commits go to <span class="mono" style="color: var(--text-primary)">origin/main</span>. Nobody else pushed since your last fetch.</div>
+        <label><span class="flabel">Remote</span><span class="field mono"><input value="origin"></span></label>
+      </div>
+      <div class="dlg-foot"><span class="hint">↵ push · Esc cancel</span><button class="btn plain">Cancel</button><button class="btn primary">Push 2 commits</button></div>
+    </div>
+  </div>
+</div>
+<!-- /KIT: dialog -->
+      <div style="height: 20px"></div>
+<div class="vh">dialog-confirm — losing work, ⌘↵, destructive</div>
+<!-- KIT: dialog-confirm -->
+<div class="k stage" style="width: 900px; height: 300px">
+  <div class="scrim">
+    <div class="dialog" role="dialog" aria-label="Delete 2 branches?" style="width: 440px">
+      <div class="dlg-title">Delete 2 branches?</div>
+      <div class="dlg-body">
+        <div>Undo brings back the local branches for 2 minutes. The ones on origin are deleted for everyone.</div>
+        <div><div>1 on origin — deleted on the server</div><div class="mono" style="color: var(--text-primary)">origin/coupons</div></div>
+      </div>
+      <div class="dlg-foot"><span class="hint">⌘↵ delete · Esc cancel</span><button class="btn plain">Cancel</button><button class="btn destructive">Delete anyway</button></div>
+    </div>
+  </div>
+</div>
+<!-- /KIT: dialog-confirm -->
+      <div style="height: 20px"></div>
+<div class="vh">dialog-panes — Commit: tree with checkboxes | diff, multi-line field → ⌘↵</div>
+<!-- KIT: dialog-panes -->
+<div class="k stage" style="width: 900px; height: 440px">
+  <div class="scrim">
+    <div class="dialog" role="dialog" aria-label="Commit" style="width: 760px">
+      <div class="dlg-title">Commit to<svg class="ic ic-14" style="stroke: var(--status-remote); margin-left: 4px"><use href="#i-branch"/></svg><span class="acc">main</span><span class="mono" style="font-size: 11px; color: var(--text-muted)">3 files · <span style="color: var(--status-done)">+3</span></span></div>
+      <div class="dlg-panes" style="height: 150px">
+        <div class="pane tree" style="width: 280px; padding-top: 6px">
+          <div class="tr" style="--lvl: 0"><span class="chev"><svg class="ic ic-10"><use href="#i-chevron-down"/></svg></span><span class="check on" style="margin-right: 6px"><i><svg class="ic ic-12"><use href="#i-check"/></svg></i></span><span class="t-label-caps" style="color: var(--text-muted)">CHANGES</span><span class="cnt">3 files</span></div>
+          <div class="tr modified sel" style="padding-left: 30px"><span class="check on" style="margin-right: 6px"><i><svg class="ic ic-12"><use href="#i-check"/></svg></i></span><svg class="ic ficon"><use href="#i-file"/></svg><span class="grow ell nm">cart.txt</span><span class="cnt"><span class="add">+1</span></span></div>
+          <div class="tr modified" style="padding-left: 30px"><span class="check on" style="margin-right: 6px"><i><svg class="ic ic-12"><use href="#i-check"/></svg></i></span><svg class="ic ficon"><use href="#i-file"/></svg><span class="grow ell nm">notes.txt</span><span class="cnt"><span class="add">+1</span></span></div>
+        </div>
+        <div class="pane" style="flex: 1 1 auto; background: var(--surface-terminal)">
+          <div class="pane-title">cart.txt<span class="push">modified</span></div>
+          <div class="diffline"><span class="no">1</span><span class="sg"></span>cart.txt</div>
+          <div class="diffline add"><span class="no">2</span><span class="sg">+</span>edited</div>
+        </div>
+      </div>
+      <div class="dlg-body" style="padding-top: 14px">
+        <div class="field focus" style="height: 64px; align-items: flex-start; padding-top: 8px"><span style="color: var(--text-muted)">Commit message</span></div>
+        <span class="check"><i></i>Amend last commit<span class="mono" style="font-size: 11px; color: var(--text-muted)">2613451 Add the files</span></span>
+      </div>
+      <div class="dlg-foot"><span class="hint">⌘↵ commit · ⇥ files · Esc cancel</span><button class="btn plain">Cancel</button><button class="btn primary" disabled>Commit 3 files</button></div>
+    </div>
+  </div>
+</div>
+<!-- /KIT: dialog-panes -->
+    </div>
+  </section>
+
+  <!-- ═══════════════════════════════════════════════════════════════ -->
+  <section class="kb" id="tree">
+    <div class="kb-label"><h2>Tree: Files and Review</h2><span class="id">KIT: tree</span></div>
+    <ul class="kb-note"><li>Row 26, radius 6. Chevron 10, 3, icon 16, 3, name; each level +16 (<code>--lvl</code>); the chevron sits under the centre of the parent's icon; a file leaves the chevron slot empty.</li><li>Folders — the <code>folder</code> outline, never coloured; files — Material icon and the name coloured by git: modified <code>status-working</code>, added <code>status-done</code>, untracked and conflict <code>status-error</code>, ignored <code>ignored</code>, deleted — struck through <code>text-muted</code> with <code>−N</code>.</li><li>Files header (right panel, 280) — segments <code>Project | Changes</code> and TreeControls: Select opened file, Expand all, Collapse all, the eye for ignored files; Review header — <code>CHANGED FILES</code> in <code>label-caps</code>, count in mono, Expand and Collapse. TreeControls 24, 2 apart, no tooltips.</li><li>The Files tree pads 6 on the left and spaces rows 2 apart; Review — 1. Selection without focus — <code>surface-selected-inactive</code>.</li></ul>
+    <div class="spec">
+<!-- KIT: tree -->
+<div class="k" style="display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-start">
+<div class="tree" style="width: 300px; gap: 2px; padding-left: 6px; background: var(--surface-sidebar); padding-top: 4px; padding-bottom: 8px; border-radius: 8px">
+  <div class="tree-head" style="padding-left: 0; height: 36px; margin-top: -4px; margin-bottom: 4px"><div class="seg panel"><button class="on">Project</button><button>Changes</button></div><span class="grow"></span><button class="tc"><svg class="ic"><use href="#i-locate"/></svg></button><button class="tc" style="margin-left: 2px"><svg class="ic"><use href="#i-expand-all"/></svg></button><button class="tc" style="margin-left: 2px"><svg class="ic"><use href="#i-collapse-all"/></svg></button><button class="tc" style="margin-left: 2px"><svg class="ic"><use href="#i-eye-off"/></svg></button></div>
+  <div class="tr" style="--lvl: 0"><span class="chev"><svg class="ic ic-10"><use href="#i-chevron-right"/></svg></span><svg class="ic ficon"><use href="#i-folder"/></svg><span class="grow ell nm">config</span></div>
+  <div class="tr ignored" style="--lvl: 0"><span class="chev"><svg class="ic ic-10"><use href="#i-chevron-right"/></svg></span><svg class="ic ficon"><use href="#i-folder"/></svg><span class="grow ell nm">logs</span></div>
+  <div class="tr" style="--lvl: 0"><span class="chev"><svg class="ic ic-10"><use href="#i-chevron-down"/></svg></span><svg class="ic ficon"><use href="#i-folder"/></svg><span class="grow ell nm">src</span></div>
+  <div class="tr modified sel-inactive" style="--lvl: 1"><span class="chev"></span><svg class="ficon"><use href="#fti-d-python"/></svg><span class="grow ell nm">app.py</span></div>
+  <div class="tr" style="--lvl: 1"><span class="chev"></span><svg class="ficon"><use href="#fti-d-python"/></svg><span class="grow ell nm">models.py</span></div>
+</div>
+<div class="tree" style="width: 300px; background: var(--surface-sidebar); padding-top: 4px; padding-bottom: 8px; border-radius: 8px">
+  <div class="tree-head"><span class="caps">CHANGED FILES</span><span class="n">5 files</span><span class="grow"></span><button class="tc"><svg class="ic"><use href="#i-expand-all"/></svg></button><button class="tc" style="margin-left: 2px"><svg class="ic"><use href="#i-collapse-all"/></svg></button></div>
+  <div class="tr" style="--lvl: 0"><span class="chev"><svg class="ic ic-10"><use href="#i-chevron-down"/></svg></span><svg class="ic ficon"><use href="#i-folder"/></svg><span class="grow ell nm">daemon</span><span class="cnt">3</span></div>
+  <div class="tr modified sel" style="--lvl: 1"><span class="chev"></span><svg class="ficon"><use href="#fti-d-python"/></svg><span class="grow ell nm">ring_buffer.py</span><span class="cnt"><span class="add">+62</span></span></div>
+  <div class="tr added" style="--lvl: 1"><span class="chev"></span><svg class="ficon"><use href="#fti-d-python"/></svg><span class="grow ell nm">session.py</span><span class="cnt"><span class="add">+18</span> <span class="del">−4</span></span></div>
+  <div class="tr deleted" style="--lvl: 1"><span class="chev"></span><svg class="ic ficon"><use href="#i-file"/></svg><span class="grow ell nm">legacy.py</span><span class="cnt"><span class="del">−41</span></span></div>
+  <div class="tr" style="--lvl: 0"><span class="chev"><svg class="ic ic-10"><use href="#i-chevron-right"/></svg></span><svg class="ic ficon"><use href="#i-folder"/></svg><span class="grow ell nm">tests</span><span class="cnt">1</span></div>
+  <div class="tr untracked" style="--lvl: 0"><span class="chev"></span><svg class="ic ficon"><use href="#i-file"/></svg><span class="grow ell nm">notes.txt</span><span class="cnt"><span class="add">+3</span></span></div>
+  <div class="tr ignored" style="--lvl: 0"><span class="chev"></span><svg class="ficon"><use href="#fti-d-python"/></svg><span class="grow ell nm">local_settings.py</span></div>
+</div>
+</div>
+<!-- /KIT: tree -->
+    </div>
+  </section>
+
+  <!-- ═══════════════════════════════════════════════════════════════ -->
+  <section class="kb" id="list">
+    <div class="kb-label"><h2>List (Inbox)</h2><span class="id">KIT: list</span></div>
+    <ul class="kb-note"><li>List panel 360 on <code>surface-sidebar</code>: header 36 on the tab strip's line — 26 segments (<code>Inbox 4 | Archive</code>) and the <code>Project: Any ⌄</code> filter.</li><li>Rows 50, inset 6 from the edges and 2 apart, no lines; the selected row — a rounded <code>surface-selected</code> fill.</li><li>First line — title 13 and the time in mono on the right; second — the kind word in its colour (question yellow, report and digest green, failed red) · automation · project.</li><li>Dot centred on the row, 10 to the text. Unread — title 500 <code>text-primary</code> and a ringed dot; read — title <code>text-body</code> and a grey dot. <code>Project: Any</code> is the Git log's filter chip (12, value 500).</li><li>Key hints (<code>↑↓ select · Esc close</code>) go on the right of the window's status bar (block window), not in the list.</li><li>Row actions — on right-click.</li></ul>
+    <div class="spec">
+<!-- KIT: list -->
+<div class="k" style="display: flex; flex-direction: column; width: 360px; border-radius: 8px; overflow: hidden; border: 1px solid var(--border-divider)">
+  <div class="lpanel" style="border-right: 0">
+    <div class="lhead">
+      <div class="seg panel"><button class="on">Inbox <span style="margin-left: 4px; color: var(--text-body)">4</span></button><button>Archive</button></div>
+      <span class="grow"></span>
+      <button class="pick">Project: <b>Any</b><svg class="ic ic-10" style="color: var(--text-muted)"><use href="#i-chevron-down"/></svg></button>
+    </div>
+    <div class="list">
+      <div class="lrow"><span class="dot needs"></span><div class="grow"><div class="t ell">Which project is this task for?</div><div class="s ell"><span class="kind question">question</span> · Chat requests · no project</div></div><span class="meta">16:11</span></div>
+      <div class="lrow sel"><span class="dot limit"></span><div class="grow"><div class="t ell">3 errors in the night logs</div><div class="s ell"><span class="kind report">report</span> · Morning logs · billing</div></div><span class="meta">16:09</span></div>
+      <div class="lrow unread"><span class="dot error unseen"></span><div class="grow"><div class="t ell">Run failed</div><div class="s ell"><span class="kind failed">failed</span> · Morning logs · billing</div></div><span class="meta">Thu 16:12</span></div>
+      <div class="lrow unread"><span class="dot done unseen"></span><div class="grow"><div class="t ell">Top 5 from Reddit</div><div class="s ell"><span class="kind report">digest</span> · Chat requests · no project</div></div><span class="meta">Thu 14:12</span></div>
+    </div>
+  </div>
+</div>
+<!-- /KIT: list -->
+    </div>
+  </section>
+
+  <!-- ═══════════════════════════════════════════════════════════════ -->
+  <!-- ═══════════════════════════════════════════════════════════════ -->
+  <section class="kb" id="settings">
+    <div class="kb-label"><h2>Settings window</h2><span class="id">KIT: settings</span></div>
+    <ul class="kb-note"><li>A window of its own: «Settings» centred in the title bar.</li><li>Page list on the left, 232 on <code>surface-sidebar</code>: padding 12, search 28 with <code>⌘F</code>, items 32, 2 apart, icon 15, groups split by a gap.</li><li>Page — padding 20 28 28, up to 720 wide: header — title and a muted line up to 640, the page's main choice on the right; groups 24 apart, rows 12 apart.</li><li>Row: label 184 <code>text-muted</code> (5 below the top), 16, the control, a 12 <code>text-muted</code> hint under it up to 560.</li><li>At the bottom — a mono-small status line («Changes apply right away»).</li><li>Settings apply at once, there is no Save button.</li><li>Page icons are their own (<code>SettingsIcon</code>); here — stand-ins from the sprite.</li></ul>
+    <div class="spec">
+<!-- KIT: settings -->
+<div class="k settings" style="width: 900px">
+  <div class="stitle"><div class="lights" aria-hidden="true"><i></i><i></i><i></i></div>Settings</div>
+  <div style="display: flex; height: 430px">
+    <nav class="snav" aria-label="Settings pages">
+      <div class="search"><svg class="ic ic-12"><use href="#i-search"/></svg>Search settings<span class="key">⌘F</span></div>
+      <div class="item"><svg class="ic"><use href="#i-workspaces"/></svg>General</div>
+      <div class="item on"><svg class="ic"><use href="#i-bell"/></svg>Notifications</div>
+      <div class="gap"></div>
+      <div class="item"><svg class="ic"><use href="#i-terminal"/></svg>Terminal</div>
+      <div class="item"><svg class="ic"><use href="#i-scratch"/></svg>Scratch</div>
+      <div class="item"><svg class="ic"><use href="#i-folder"/></svg>Files</div>
+      <div class="gap"></div>
+      <div class="item"><svg class="ic"><use href="#i-inbox"/></svg>Automations</div>
+      <div class="item"><svg class="ic"><use href="#i-branch"/></svg>Workspaces &amp; Git</div>
+    </nav>
+    <main class="spage">
+      <div style="display: flex; gap: 24px; align-items: flex-start">
+        <div class="phead grow"><div class="t-title">Notifications</div><p>Where Drakkar tells you that an agent finished, needs you or failed. macOS banners show only while Drakkar is in the background.</p></div>
+      </div>
+      <div class="sgroup">
+        <div class="srow"><span class="lbl">In window</span><div><span class="switch on"><i></i>Show notices bottom right</span><div class="shint">Up to three at once; older ones go to the history under the bell.</div></div></div>
+        <div class="srow"><span class="lbl">Sound</span><div><button class="select">Glass<svg class="ic ic-10"><use href="#i-chevron-down"/></svg></button></div></div>
+        <div class="srow"><span class="lbl">Keep for</span><div><span class="field mono" style="width: 110px; height: 28px"><input value="8 s"></span><div class="shint">A reply to your own action stays 3 s.</div></div></div>
+      </div>
+    </main>
+  </div>
+  <div class="sfoot">Changes apply right away</div>
+</div>
+<!-- /KIT: settings -->
+    </div>
+  </section>
+
+  <section class="kb" id="status">
+    <div class="kb-label"><h2>Statuses</h2><span class="id">KIT: status</span></div>
+    <ul class="kb-note"><li>Dot: 8 — sidebar rows and project tabs, 7 — tabs and sub-rows, 6 — pane header.</li><li>A word only for needs you (yellow), error and limit (grey <code>status-idle</code> dot, <code>limit · 20:20</code>); working, waiting, idle, done — in the tooltip, except in the pane header.</li><li>An unseen event — a ring in its colour, 1.5 out.</li><li>A summary dot shows the most important: error &gt; needs you &gt; working &gt; waiting &gt; limit &gt; done.</li></ul>
+    <div class="spec">
+<!-- KIT: status -->
+<div class="k" style="display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 16px 24px; max-width: 900px; font-size: 12px">
+  <span style="display: flex; align-items: center; gap: 10px"><span class="dot working"></span>working</span>
+  <span style="display: flex; align-items: center; gap: 10px"><span class="dot waiting"></span>waiting</span>
+  <span style="display: flex; align-items: center; gap: 10px"><span class="dot idle"></span>idle</span>
+  <span style="display: flex; align-items: center; gap: 10px"><span class="dot done"></span>done</span>
+  <span style="display: flex; align-items: center; gap: 10px"><span class="dot needs"></span><span class="status needs">needs you</span></span>
+  <span style="display: flex; align-items: center; gap: 10px"><span class="dot error"></span><span class="status error">error</span></span>
+  <span style="display: flex; align-items: center; gap: 10px"><span class="dot limit"></span><span class="status limit">limit · 20:20</span></span>
+  <span style="display: flex; align-items: center; gap: 10px"><span class="dot done unseen"></span>done, unseen</span>
+  <span style="display: flex; align-items: center; gap: 10px"><span class="dot needs unseen"></span>needs you, unseen</span>
+  <span style="display: flex; align-items: center; gap: 10px"><span class="dot error unseen"></span>error, unseen</span>
+  <span style="display: flex; align-items: center; gap: 10px"><span class="dot d7 working"></span><span class="dot d6 working"></span>7 · 6</span>
+</div>
+<!-- /KIT: status -->
+    </div>
+  </section>
+
+  <!-- ═══════════════════════════════════════════════════════════════ -->
+  <section class="kb" id="notice">
+    <div class="kb-label"><h2>Notice</h2><span class="id">KIT: notice</span></div>
+    <ul class="kb-note"><li>Stack at the bottom right: 16 from the edge, above the status bar, 8 apart, newest at the bottom, up to three.</li><li>Width 400, padding 10 8 10 14. Line 22: icon (dot 8 — an outcome; the claude mark — an agent changed the project; <code>&gt;_</code> — a program), title 13 medium, repeats <code>×N</code> 8 after it, × 22 on the right.</li><li>4 below, indented 16: «project · tab» <code>text-body</code>, text 12 <code>text-muted</code> up to 3 lines, red lines are never cut; action links <code>accent-text</code> on a line of their own, 12 apart; Undo's time left 4 after it.</li><li>Shown 8 s, a reply to your own action 3 s; Undo lasts 2 minutes with the time left.</li></ul>
+    <div class="spec">
+<!-- KIT: notice -->
+<div class="k stack">
+  <div class="notice" role="status">
+    <div class="n-top"><span class="n-ic"><span class="dot needs"></span></span><span class="n-title grow ell">claude needs you</span><button class="x" title="Dismiss"><svg class="ic ic-12"><use href="#i-close"/></svg></button></div>
+    <div class="n-lines"><span class="where">drakkar · validate-urls</span> · Do you want to make this edit to store.py?</div>
+    <div class="n-acts"><a href="#">Go to tab</a></div>
+  </div>
+  <div class="notice" role="status">
+    <div class="n-top"><span class="n-ic"><span class="dot done"></span></span><span class="n-title ell">Deleted 2 branches</span><span class="rep">×2</span><span class="grow"></span><button class="x" title="Dismiss"><svg class="ic ic-12"><use href="#i-close"/></svg></button></div>
+    <div class="n-lines"><span class="where">drakkar</span> · <span class="mono" style="font-size: 11px; color: var(--text-body)">coupons, cart-typo</span></div>
+    <div class="n-acts"><a href="#">Undo</a><span class="left">1:52</span></div>
+  </div>
+  <div class="notice" role="status">
+    <div class="n-top"><span class="n-ic"><span class="dot error"></span></span><span class="n-title grow ell">Push failed</span><button class="x" title="Dismiss"><svg class="ic ic-12"><use href="#i-close"/></svg></button></div>
+    <div class="n-lines"><span class="where">drakkar · main</span><div class="err">! [rejected] main -&gt; main (fetch first)</div></div>
+    <div class="n-acts"><a href="#">Show</a><a href="#">Retry</a></div>
+  </div>
+</div>
+<!-- /KIT: notice -->
+    </div>
+  </section>
+
+  <!-- ═══════════════════════════════════════════════════════════════ -->
+  <section class="kb" id="empty">
+    <div class="kb-label"><h2>Empty state</h2><span class="id">KIT: empty</span></div>
+    <ul class="kb-note"><li>Centred in the panel: an icon only where one exists (Inbox: 40, <code>border-control</code>, class <code>e-ic</code>), title 15/600, 8 below text <code>text-body</code> in a column up to 460 (Inbox: 400 and <code>text-muted</code>), 8 below the buttons, 18 apart, the main one on the right (<code>EmptyStateView</code>).</li></ul>
+    <div class="spec">
+<!-- KIT: empty -->
+<div class="k empty" style="height: 260px; background: var(--surface-terminal)">
+  <div class="e-title">No tab open</div>
+  <div class="e-text">Open a tab with + or ⌘T, or click a workspace in the sidebar.</div>
+  <div class="e-acts"><button class="btn secondary">New shell tab</button><button class="btn primary">New claude tab</button></div>
+</div>
+<!-- /KIT: empty -->
+    </div>
+  </section>
+
+  <!-- ═══════════════════════════════════════════════════════════════ -->
+  <section class="kb" id="hints">
+    <div class="kb-label"><h2>Key hint line</h2><span class="id">KIT: hints</span></div>
+    <ul class="kb-note"><li>One line for the whole app: dialog footers, menus, panels (Open file, Find in files), in-place edits, the status bar of list modes.</li><li>All mono-small <code>text-muted</code>, key before the action, <code> · </code> between hints, keys not coloured.</li><li><code>Esc cancel</code> — the action is not done yet; <code>Esc close</code> — a tool or a view.</li><li>Spelling: <code>↵ Esc ⇥ ↑↓ ⌃⌥⇧⌘</code>.</li><li>An in-place edit short of width puts the hint on a second line under the field.</li></ul>
+    <div class="spec">
+<!-- KIT: hints -->
+<div class="k" style="display: flex; flex-direction: column; gap: 12px">
+  <span class="hint">↵ apply · Esc cancel</span>
+  <span class="hint">⌘↵ commit · ⇥ next field · Esc cancel</span>
+  <span class="hint">↑↓ select · ↵ open · Esc close</span>
+  <div style="width: 260px"><span class="field mono focus" style="height: 26px"><input value="fix-reattach"></span><div class="hint" style="margin-top: 4px">↵ rename · Esc cancel</div></div>
+</div>
+<!-- /KIT: hints -->
+    </div>
+  </section>
+
+  <!-- ═══════════════════════════════════════════════════════════════ -->
+  <section class="kb" id="errors">
+    <div class="kb-label"><h2>Warnings and errors</h2><span class="id">KIT: errors</span></div>
+    <ul class="kb-note"><li>Warning — a yellow bar: <code>prompt-border</code> border, <code>prompt-fill</code> fill, radius 6, icon 14 <code>status-waiting</code>, text <code>text-body</code>, the action that settles it on the right (<code>accent-text</code>).</li><li>A short reason — a red box (<code>ConnectionProblemBox</code>): <code>status-error</code> border, <code>status-error-fill</code> fill, radius 6, the reason in red, what to do in <code>text-body</code>.</li><li>With a command or output — like <code>GitErrorView</code>: a red line on the normal background and a dark <code>surface-terminal</code> block with a <code>border-divider</code> border, no red fill.</li><li>Output in <code>text-terminal</code>, Copy always in the top-right corner; over 8 lines it is cut, with «N more lines» and «Show all» below.</li></ul>
+    <div class="spec">
+<!-- KIT: errors -->
+<div class="k" style="display: flex; flex-direction: column; gap: 22px; max-width: 560px">
+  <div class="warnbox"><svg class="ic"><use href="#i-lock"/></svg><span>Agent wasn't allowed to use <span class="mono" style="color: var(--text-primary)">jira.search</span> — this report may be missing what it would have found.</span><a class="act" href="#">Allow in Tools</a></div>
+  <div class="errbox"><div class="why">Can't reach api.github.com</div><div class="fix">Check the network and the token in Settings › Connections.</div></div>
+  <div class="giterr"><div class="line">git push was rejected</div><div class="gitout one"><span>git pull --rebase origin main</span><a class="copy" href="#">Copy</a></div></div>
+  <div class="giterr"><div class="line">git merge stopped with conflicts</div><div class="gitout many">CONFLICT (content): Merge conflict in daemon/conn.py
+CONFLICT (content): Merge conflict in daemon/session.py
+Automatic merge failed; fix conflicts and then commit the result.<a class="copy" href="#">Copy</a><span class="more-foot">12 more lines<a class="all" href="#">Show all</a></span></div></div>
+</div>
+<!-- /KIT: errors -->
+    </div>
+  </section>
+</div>
+</body>
+</html>
