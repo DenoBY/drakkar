@@ -148,6 +148,13 @@ package struct ClaudeHookTranslator: Sendable {
         }
     }
 
+    /// A prompt: the agent's wake, or the user's with its words as one line.
+    private func promptKind(of event: ClaudeHookEvent) -> AgentEvent.Kind {
+        guard !isWake(event) else { return .promptSubmitted(by: .wake, title: event.sessionTitle) }
+        let line = event.prompt.flatMap(TranscriptText.promptLine)
+        return .promptSubmitted(by: .user, title: event.sessionTitle, line: line)
+    }
+
     private mutating func kind(of event: ClaudeHookEvent) -> AgentEvent.Kind? {
         let main = event.subagentID == nil
         switch event.name {
@@ -156,7 +163,7 @@ package struct ClaudeHookTranslator: Sendable {
         case .sessionEnd:
             return .sessionEnded(reason: Self.endReason(event.reason))
         case .userPromptSubmit:
-            return .promptSubmitted(by: isWake(event) ? .wake : .user, title: event.sessionTitle)
+            return promptKind(of: event)
         case .preToolUse, .permissionRequest, .elicitation, .postToolUse, .postToolUseFailure, .elicitationResult:
             return Self.toolKind(of: event)
         case .stop:

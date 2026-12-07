@@ -20,7 +20,7 @@ extension ReviewStore {
         return HeldReviewNotes(base: heldBase ?? keptNotes, notes: currentNotes(), waiting: waitingNotes)
     }
 
-    /// How many notes Send gave `pane`'s agent wait in it for its server to answer.
+    /// How many notes Send gave the agent of `pane` wait in it for its server to answer.
     package func waitingNoteCount(of pane: PaneModel) -> Int {
         waitingNotes.filter { waits($0, in: pane) }.reduce(0) { $0 + $1.notes.count }
     }

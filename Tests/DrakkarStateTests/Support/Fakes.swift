@@ -950,6 +950,16 @@ final class FakeSessions: SessionStore, Sendable {
         guard !transcriptsUnknown.withLock({ $0 }) else { return nil }
         return !lostTranscripts.withLock { $0.contains(sessionID) }
     }
+
+    /// What each session's transcript calls it, by session.
+    let titles = Mutex<[String: SessionTitle]>([:])
+    /// The sessions whose titles were read, in order.
+    let titleReads = Mutex<[String]>([])
+
+    func title(ofSession sessionID: String, in directory: URL) async -> SessionTitle? {
+        titleReads.withLock { $0.append(sessionID) }
+        return titles.withLock { $0[sessionID] }
+    }
 }
 
 final class FakeSettings: SettingsStore, Sendable {

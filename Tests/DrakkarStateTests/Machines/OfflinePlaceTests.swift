@@ -91,7 +91,7 @@ struct OfflinePlaceTests {
 
     private static var held: [ReviewCenter] = []
 
-    /// The place's workspace with an agent whose pane takes what Send types, reviewed by `typed`'s review.
+    /// The place's workspace with an agent whose pane takes what Send types, reviewed by the review of `typed`.
     private struct Agent {
         let workspace: WorkspaceModel
         let key: String

@@ -88,7 +88,8 @@ struct FilterBarLayoutTests {
 
         for width in stride(from: CGFloat(120), through: 1200, by: 10) {
             let frames = GitLogPanel.filterBar(width: width, chips: chips + [230], toggle: 24, button: 24)
-            let all = [frames.toggle, frames.search].compactMap { $0 } + frames.chips + [frames.button].compactMap { $0 }
+            let all =
+                [frames.toggle, frames.search].compactMap { $0 } + frames.chips + [frames.button].compactMap { $0 }
             for (index, frame) in all.enumerated() {
                 #expect(frame.minX >= 8 && frame.maxX <= width - 8, "width \(width), part \(index): \(frame)")
                 for other in all[(index + 1)...] {

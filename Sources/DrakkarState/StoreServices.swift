@@ -285,7 +285,10 @@ package enum WorkMode: String, Sendable, Hashable, CaseIterable {
 /// A name being edited in place.
 package enum RenameTarget: Sendable, Hashable {
     case workspace(URL)
+    /// A tab, in its button in the strip.
     case tab(UUID)
+    /// A tab, in its row in the sidebar.
+    case tabRow(UUID)
 }
 
 /// What a new workspace starts from (the New workspace form).

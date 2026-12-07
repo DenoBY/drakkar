@@ -219,4 +219,19 @@ struct JSONLineSplitterTests {
         _ = splitter.append(Data("tail".utf8))
         #expect(splitter.finish().flatMap { String(bytes: $0, encoding: .utf8) } == "tail")
     }
+
+    @Test("A live session's title: the last rename, the generated title, else the first prompt without its files")
+    func liveTitle() {
+        let prompt = Fixture.user("u1", "@src/a.ts  Fix   the\nlogin  page  ")
+        let generated: [String: Any] = ["type": "ai-title", "aiTitle": "Login page fix"]
+        let renamed: [String: Any] = ["type": "custom-title", "customTitle": "Login, take two"]
+        let interrupted = Fixture.user("u0", [Fixture.text("[Request interrupted by user]")])
+        func title(_ records: [[String: Any]]) -> SessionTitle? {
+            SessionSummaryReader.title(head: Fixture.jsonl(records), tail: nil)
+        }
+        #expect(title([interrupted, prompt]) == SessionTitle(text: "Fix the login page", source: .firstPrompt))
+        #expect(title([prompt, generated]) == SessionTitle(text: "Login page fix", source: .generated))
+        #expect(title([prompt, renamed, generated]) == SessionTitle(text: "Login, take two", source: .custom))
+        #expect(title([Fixture.user("u1", "@README.md")]) == nil)
+    }
 }

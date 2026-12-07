@@ -42,7 +42,8 @@ package final class TabModel: Identifiable {
     /// moves the tab to the folder it resumes in.
     package internal(set) var workspacePath: URL
     package let content: TabContent
-    /// Title the user gave the tab with Rename.
+    /// Title the user gave the tab with Rename, or the app when it opened the tab for a task; `nil` for the automatic
+    /// one.
     package internal(set) var customTitle: String?
     package internal(set) var tree: PaneTree?
     package internal(set) var panes: [UUID: PaneModel] = [:]
@@ -110,6 +111,15 @@ package final class TabModel: Identifiable {
     /// The first agent pane, whose session the tab shows.
     package var agentPane: PaneModel? {
         orderedPanes.first { $0.kind.isAgent }
+    }
+
+    /// The pane the tab is named after: the agent that had focus last, the first on a tie; without an agent, the pane
+    /// that has focus.
+    package var titlePane: PaneModel? {
+        // Through the observed focus, so the title follows a click into another agent.
+        if let focused = focusedPane, focused.kind.isAgent { return focused }
+        let agents = orderedPanes.filter { $0.kind.isAgent }
+        return agents.max { $0.focusOrder < $1.focusOrder } ?? focusedPane
     }
 
     /// Set when the tab's workspace was deleted and none of its agents resumed since: it keeps only

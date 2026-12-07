@@ -9,6 +9,9 @@ import Foundation
 /// program running, and more tabs than the strip holds (tabs keep their width, the strip scrolls, ▾
 /// after a line lists every tab, "+" after it).
 ///
+/// A shell's tab is `shell`, the command's title while one runs (`sleep 300`); two that read the same are numbered,
+/// `shell 2`, and a tab the user named is not.
+///
 /// A reopened tab comes back to its place, between the tabs it was between. Move pane to tab… puts the only
 /// pane of a tab right of another tab's shell, and its own tab closes.
 enum TabsScenario {
@@ -27,7 +30,8 @@ enum TabsScenario {
             "Sources/DrakkarUI/Tabs/PaneMoving.swift",
         ).adding(Scenarios.tabs),
         summary:
-            "Three shell tabs: the middle one closed comes back to its place with ⇧⌘T; a long name ends in … at 240 points; "
+            "Three shell tabs read sleep 300, shell, shell 2; the middle one closed comes back to its place with ⇧⌘T; a "
+            + "long name ends in … at 240 points; "
             + "Close other tabs asks about sleep 300; a full strip scrolls and ▾ lists every tab; ⇧⌃⌘T lists the "
             + "tabs to move a pane to under ↵ right half · ⇧↵ bottom half · Esc close, and 1 moves it into the first"
     ) { s in
@@ -54,6 +58,14 @@ enum TabsScenario {
         let first = try s.found(project.activeTab, "the first tab")
 
         var sleeper: Int32?
+        // A title the shell sets right as its prompt shows is the prompt's: a command typed at once would not name
+        // the tab.
+        let prompted = Date()
+        try await s.step("Wait a moment at the prompt") {
+        } expect: {
+            let waited = Date().timeIntervalSince(prompted)
+            try s.check(waited > 0.5, "half a second at the prompt", got: "\(waited) s")
+        }
         try await s.step("Type sleep 300 in the first tab") {
             s.user.type("sleep 300\n", in: window)
         } expect: {
@@ -65,6 +77,11 @@ enum TabsScenario {
             sleeper = pid
         }
         let sleep = try s.found(sleeper, "the pid of sleep")
+        try await s.step("Look at the first tab") {
+        } expect: {
+            let strip = try s.ui.tabStrip(in: window)
+            try ScenarioCheckFailure.requireEqual(strip.tabs.map(s.ui.title), ["sleep 300"], "the tabs")
+        }
 
         for count in 2...3 {
             try await s.step("Choose File › New Shell Tab (tab \(count))", within: .seconds(30)) {
@@ -75,14 +92,15 @@ enum TabsScenario {
         }
         let third = try s.found(project.activeTab, "the third tab")
         let middle = try s.found(project.openTabs.dropFirst().first, "the middle tab")
-        let usual = project.title(of: middle)
-        var tabWidth: CGFloat = 0
         try await s.step("Look at the strip") {
         } expect: {
             let strip = try s.ui.tabStrip(in: window)
-            try ScenarioCheckFailure.requireEqual(strip.tabs.map(s.ui.title), [usual, usual, usual], "the tabs")
+            try ScenarioCheckFailure.requireEqual(
+                strip.tabs.map(s.ui.title),
+                ["sleep 300", "shell", "shell 2"],
+                "the tabs"
+            )
             try s.check(!strip.overflows, "every tab in sight, no ▾", got: "▾ shows")
-            tabWidth = strip.tabs[2].frame.width
         }
 
         try await s.step("Right-click the middle tab") {
@@ -104,7 +122,11 @@ enum TabsScenario {
         } expect: {
             try ScenarioCheckFailure.requireEqual(project.title(of: middle), renamed, "the middle tab's title")
             let strip = try s.ui.tabStrip(in: window)
-            try ScenarioCheckFailure.requireEqual(strip.tabs.map(s.ui.title), [usual, renamed, usual], "the tabs")
+            try ScenarioCheckFailure.requireEqual(
+                strip.tabs.map(s.ui.title),
+                ["sleep 300", renamed, "shell"],
+                "the tabs"
+            )
         }
 
         try await s.step("Right-click \(renamed)") {
@@ -123,7 +145,7 @@ enum TabsScenario {
                 got: project.openTabs.map(project.title).joined(separator: ", ")
             )
             let strip = try s.ui.tabStrip(in: window)
-            try ScenarioCheckFailure.requireEqual(strip.tabs.map(s.ui.title), [usual, usual], "the tabs")
+            try ScenarioCheckFailure.requireEqual(strip.tabs.map(s.ui.title), ["sleep 300", "shell"], "the tabs")
         }
 
         var reopened: TabModel?
@@ -149,7 +171,7 @@ enum TabsScenario {
                 got: project.openTabs.map(project.title).joined(separator: ", ")
             )
             let titles = try s.ui.tabStrip(in: window).tabs.map(s.ui.title)
-            try ScenarioCheckFailure.requireEqual(titles, [usual, renamed, usual], "the tabs")
+            try ScenarioCheckFailure.requireEqual(titles, ["sleep 300", renamed, "shell"], "the tabs")
             reopened = tab
         }
         let notes = try s.found(reopened, "the reopened tab")
@@ -189,6 +211,8 @@ enum TabsScenario {
             try ScenarioCheckFailure.requireEqual(try s.ui.tabStrip(in: window).tabs.count, 1, "the tabs in the strip")
         }
 
+        // Each tab's width as it opened, by its title: the tabs of a full strip keep them.
+        var widths: [String: CGFloat] = [:]
         var full = false
         var count = 1
         while !full {
@@ -202,6 +226,10 @@ enum TabsScenario {
                 try ScenarioCheckFailure.requireEqual(project.openTabs.count, count, "the open tabs")
                 let strip = try s.ui.tabStrip(in: window)
                 try ScenarioCheckFailure.requireEqual(strip.tabs.count, count, "the tabs in the strip")
+                let title = try s.found(project.activeTab.map(project.title), "the new tab")
+                try ScenarioCheckFailure.requireEqual(title, count == 2 ? "shell" : "shell \(count - 1)", "its title")
+                let new = try s.found(strip.tabs.last, "the new tab in the strip")
+                widths[title] = new.frame.width
                 full = strip.overflows
             }
         }
@@ -209,8 +237,10 @@ enum TabsScenario {
         try await s.step("Look at the full strip") {
         } expect: {
             let strip = try s.ui.tabStrip(in: window)
-            for (index, tab) in strip.tabs.enumerated() where s.ui.title(of: tab) == usual {
-                try ScenarioCheckFailure.requireEqual(tab.frame.width, tabWidth, "the width of tab \(index + 1)")
+            for tab in strip.tabs {
+                let title = s.ui.title(of: tab)
+                guard let width = widths[title] else { continue }
+                try ScenarioCheckFailure.requireEqual(tab.frame.width, width, "the width of \(title)")
             }
             let last = try s.found(strip.tabs.last, "the last tab")
             try s.check(project.activeTab === project.openTabs.last, "the newest tab in front", got: "another one")
@@ -238,8 +268,11 @@ enum TabsScenario {
                 "the strip moved towards its start",
                 got: "offset \(strip.offset) of \(before)"
             )
-            let widths = Set(strip.tabs.filter { s.ui.title(of: $0) == usual }.map(\.frame.width))
-            try ScenarioCheckFailure.requireEqual(widths, [tabWidth], "the widths of the tabs")
+            for tab in strip.tabs {
+                let title = s.ui.title(of: tab)
+                guard let width = widths[title] else { continue }
+                try ScenarioCheckFailure.requireEqual(tab.frame.width, width, "the width of \(title)")
+            }
         }
 
         try await s.step("Click ▾") {

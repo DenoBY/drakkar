@@ -105,6 +105,9 @@ struct SessionsOverHostTests {
         #expect(await fixture.store.liveSessions().first?.status == .busy)
         #expect(await fixture.store.hasTranscript(ofSession: "11111111-1111-1111-1111-111111111111") == true)
         #expect(await fixture.store.hasTranscript(ofSession: "33333333-3333-3333-3333-333333333333") == false)
+        let titled = await fixture.store.title(ofSession: "11111111-1111-1111-1111-111111111111", in: fixture.root)
+        #expect(titled == SessionTitle(text: "Make the sundial tell the hour", source: .firstPrompt))
+        #expect(await fixture.store.title(ofSession: "33333333-3333-3333-3333-333333333333", in: fixture.root) == nil)
         await #expect(throws: SessionStoreError.self) {
             try await fixture.store.transcript(at: fixture.root.appending(path: "missing.jsonl"))
         }

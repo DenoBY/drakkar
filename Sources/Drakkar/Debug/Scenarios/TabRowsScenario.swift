@@ -21,6 +21,9 @@ import Observation
 ///
 /// Once the second tab closes, every copy shares one row with no hint.
 ///
+/// The rows go by their tabs' titles, `New session` and `New session 2`. A right click on a row opens its tab's menu;
+/// its Rename tab… puts the name field in the row, and an empty name gives the automatic title back.
+///
 /// The other copies are made as the `worktree-create` hook makes them, the marker naming the pane
 /// (`DRAKKAR_AGENT_ID`) and the session of the claude that asked.
 enum TabRowsScenario {
@@ -42,11 +45,15 @@ enum TabRowsScenario {
             "Sources/DrakkarState/Project/ProjectStore+Worktrees.swift",
             "Sources/DrakkarHost/Claude/AgentFiles/WorktreeHooks.swift",
             "Sources/Drakkar/Debug/Scenarios/AgentCopiesScenario.swift",
+            "Sources/DrakkarUI/Workspaces/WorkspaceRows.swift",
+            "Sources/DrakkarUI/Components/InlineRename.swift",
+            "Sources/DrakkarState/Project/ProjectStore+TabTitles.swift",
         ).adding(Scenarios.tabs),
         summary:
             "The context meter and an agent's copies stand under the tab they belong to once there are two tabs; "
             + "a copy worktree-create makes stands under its tab from its first appearance, never under YOUR BRANCH "
-            + "before its marker; with one tab, under YOUR BRANCH"
+            + "before its marker; with one tab, under YOUR BRANCH; a row's right click opens its tab's menu, whose "
+            + "Rename tab… renames it in the row"
     ) { s in
         let repo = try await s.prepare("Make shop") {
             try await s.disk.makeGitRepository("shop")
@@ -105,6 +112,8 @@ enum TabRowsScenario {
                 got: "\(main.frame.height) against \(mainHeight) with the meter"
             )
         }
+
+        try await renameFromRow(project: project, window: window, s: s)
 
         try await s.prepare("The second claude asks for a copy, and a copy nobody in Drakkar asked for appears") {
             let session = try s.found(second.sessionID, "the session Drakkar started the second claude with")
@@ -245,6 +254,70 @@ enum TabRowsScenario {
             try s.check(group.toolTip == nil, "no hint on it", got: group.toolTip ?? "")
         }
         await s.shot("one-tab-copies", of: window)
+    }
+
+    // MARK: - Rename from a row
+
+    /// The automatic titles of the two claude tabs, which nothing was sent to.
+    static let automatic = ["New session", "New session 2"]
+    static let rowName = "tests"
+
+    /// A right click on the second tab's row opens its tab's menu; Rename tab… renames it in the row, and an empty name
+    /// gives its automatic title back.
+    private static func renameFromRow(project: ProjectStore, window: NSWindow, s: ScenarioContext) async throws {
+        try await s.step("Look at the names of the tab rows") {
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(rowNames(in: window, s: s), automatic, "the tab rows")
+        }
+        for (name, typed) in [(automatic[1], "\(rowName)\n"), (rowName, "\u{7f}\n")] {
+            try await s.step("Right-click the row \(name)") {
+                try s.user.rightClick(try s.found(tabRows(in: window, s: s).dropFirst().first, "the second tab's row"))
+            } expect: {
+                for item in ["Rename tab…", "Split right", "Split down", "Close tab", "Close other tabs"] {
+                    _ = try s.ui.menuItem(item, in: window)
+                }
+            }
+            if name == automatic[1] { await s.shot("row-menu", of: window) }
+            try await s.step("Click Rename tab…") {
+                try s.user.press(try s.ui.menuItem("Rename tab…", in: window))
+            } expect: {
+                let row = try renameRow(in: window, s: s)
+                let focused = (window.firstResponder as? NSView)?.isDescendant(of: row) == true
+                try s.check(focused, "the field in the row focused", got: "\(window.firstResponder as Any)")
+                _ = try s.ui.label("Empty: back to \(automatic[1])", in: window, inside: row)
+                try s.check(
+                    (window.firstResponder as? NSTextView)?.selectedRange().length == name.utf16.count,
+                    "\(name) selected",
+                    got: "\((window.firstResponder as? NSTextView)?.selectedRange() as Any)"
+                )
+            }
+            if name == automatic[1] { await s.shot("row-rename", of: window) }
+            let back = name == rowName
+            try await s.step(back ? "Delete the name and press Return" : "Type \(rowName) and press Return") {
+                s.user.type(typed, in: window)
+            } expect: {
+                let names = back ? automatic : [automatic[0], rowName]
+                try ScenarioCheckFailure.requireEqual(rowNames(in: window, s: s), names, "the tab rows")
+                try ScenarioCheckFailure.requireEqual(project.openTabs.map(project.title), names, "the tabs")
+                try s.check(
+                    sidebarViews(in: window, s: s).allSatisfy { !($0 is TabRenameRow) },
+                    "no name field in the sidebar",
+                    got: "still one"
+                )
+            }
+        }
+    }
+
+    /// The names the tab rows under YOUR BRANCH show, top to bottom: each the text its tooltip names.
+    private static func rowNames(in window: NSWindow, s: ScenarioContext) -> [String] {
+        tabRows(in: window, s: s).map { row in
+            UIProbe.subtree(row).compactMap { $0 as? NSTextField }.first { $0.toolTip != nil }?.stringValue ?? ""
+        }
+    }
+
+    /// The row of the tab being renamed.
+    private static func renameRow(in window: NSWindow, s: ScenarioContext) throws(ScenarioCheckFailure) -> NSView {
+        try s.found(sidebarViews(in: window, s: s).first { $0 is TabRenameRow }, "the name field in the sidebar")
     }
 
     // MARK: - A copy the hook makes

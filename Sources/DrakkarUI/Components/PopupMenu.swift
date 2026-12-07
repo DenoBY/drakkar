@@ -1523,7 +1523,11 @@ final class MenuHeaderView: FlippedView {
         let height = bounds.height
         var right = bounds.width - DesignTokens.Space.s8
         if let trailing {
-            let width = trailing.fittingWidth
+            // A long name, such as a tab's first prompt, ends in "…" before it reaches the caps.
+            var others = DesignTokens.Space.s8 + title.fittingWidth + DesignTokens.Space.s8
+            if icon != nil { others += MenuMetrics.headerIcon + DesignTokens.Space.s6 }
+            if let glyph { others += glyph.fittingWidth + DesignTokens.Space.s6 }
+            let width = min(trailing.fittingWidth, max(0, right - others))
             place(trailing, x: right - width, height: height, width: width)
             right -= width + DesignTokens.Space.s6
         }

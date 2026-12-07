@@ -297,7 +297,8 @@ package class ChromeButton: NSControl {
     override package func draw(_ dirtyRect: NSRect) {
         let small = style == .tabClose || style == .statusIcon
         let radius = CGFloat(small ? DesignTokens.Radius.xs : DesignTokens.Radius.sm)
-        let shape = joinedSide.map { Self.shape(bounds, radius: radius, square: $0) }
+        let shape =
+            joinedSide.map { Self.shape(bounds, radius: radius, square: $0) }
             ?? NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius)
         if let fill = backgroundColor {
             fill.nsColor.setFill()

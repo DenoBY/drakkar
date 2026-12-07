@@ -316,13 +316,10 @@ package final class ReviewStore {
         target.flatMap(runningAgent(of:))
     }
 
-    /// The running agents the target's notes can go to, in tab order, named as Send and its menu name them.
+    /// The running agents the target's notes can go to, in tab order, each by its title.
     package var sendAgents: [SendAgent] {
         guard let target, let project else { return [] }
-        return runningAgents(of: target).enumerated().map { index, pane in
-            let names = [project.tab(of: pane)?.customTitle, pane.sessionTitle].compactMap(\.self)
-            return SendAgent(pane: pane, name: names.first { !$0.isEmpty }, number: index + 1)
-        }
+        return runningAgents(of: target).map { SendAgent(pane: $0, label: project.title(of: $0)) }
     }
 
     static func key(_ workspace: WorkspaceModel) -> String {

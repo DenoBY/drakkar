@@ -160,12 +160,9 @@ extension ProjectStore {
         }
         // Re-check after await: the tab may have closed, or this pane resumed already.
         guard pane.retirement == retirement, self.tab(of: pane) === tab else { return }
-        let title = title(of: tab)
         pane.retirement = nil
         pane.directory = folder
         tab.workspacePath = folder
-        // The tab keeps its name in its new folder.
-        if tab.customTitle == nil, self.title(of: tab) != title { tab.rename(title) }
         if !pane.kind.isAgent { pane.kind = .defaultAgent }
         launch(pane, start: .resume(sessionID: session))
         app?.scheduleSave()

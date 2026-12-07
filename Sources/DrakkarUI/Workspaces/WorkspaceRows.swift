@@ -656,6 +656,8 @@ private struct StatusLook {
 /// A tab row under YOUR BRANCH: `❯ shell  2 panes`, `✻ claude  ▬ 53%  1 agent  ● waiting`.
 package final class TabRowView: Surface, DepthIndented {
     var onOpen: (() -> Void)?
+    /// Opens the tab's menu at a point in the window: a right click or ⌃-click on the row.
+    var onMenu: ((NSPoint) -> Void)?
     var depthIndent: CGFloat = 0 {
         didSet { if depthIndent != oldValue { needsLayout = true } }
     }
@@ -693,13 +695,21 @@ package final class TabRowView: Surface, DepthIndented {
         fatalError("init(coder:) is not supported")
     }
 
-    /// Shows `tab` named `title`; `context` is its meter, `nil` under 50%; `unseen`, an event of its
-    /// agent the user has not seen, rings the dot in its colour.
-    func show(tab: TabModel, title: String, isCurrent: Bool, context: ContextMeter?, unseen: AgentStatus? = nil) {
+    /// Shows `tab` named `title`, with `tip` over the name when it says more than the title; `context` is its
+    /// meter, `nil` under 50%; `unseen`, an event of its agent the user has not seen, rings the dot in its colour.
+    func show(
+        tab: TabModel,
+        title: String,
+        tip: String? = nil,
+        isCurrent: Bool,
+        context: ContextMeter?,
+        unseen: AgentStatus? = nil
+    ) {
         self.context = context
         if let context { contextMeter.show(context) }
         glyph.showMark(of: tab.primaryKind)
         name.stringValue = title
+        name.toolTip = tip ?? title
         nameStart.stringValue = String(title.prefix(3))
         background = isCurrent ? Theme.Color.surfaceSelected : nil
         let quiet = isCurrent ? Theme.Color.textBody : Theme.Color.textMuted
@@ -853,10 +863,77 @@ package final class TabRowView: Surface, DepthIndented {
     }
 
     override package func mouseUp(with event: NSEvent) {
+        guard !event.modifierFlags.contains(.control) else { return }
         if bounds.contains(convert(event.locationInWindow, from: nil)) { onOpen?() }
     }
 
-    override package func mouseDown(with event: NSEvent) {}
+    // ⌃-click is a right click on the Mac: it opens the menu instead.
+    override package func mouseDown(with event: NSEvent) {
+        if event.modifierFlags.contains(.control) { rightMouseDown(with: event) }
+    }
+
+    override package func rightMouseDown(with event: NSEvent) {
+        onMenu?(event.locationInWindow)
+    }
+}
+
+/// The row of a tab whose name is being edited, from its row's menu: the field takes the name's place, with what an
+/// empty one gives back under it.
+package final class TabRenameRow: Surface, DepthIndented {
+    let field: InlineRenameField
+    var depthIndent: CGFloat = 0 {
+        didSet { if depthIndent != oldValue { needsLayout = true } }
+    }
+    private let glyph = TextLabel("", font: Typography.glyph, color: Theme.Color.textMuted)
+
+    /// Creates the row of a tab of `kind` named `title`; `automatic` is the title an empty name gives back.
+    init(kind: AgentKind, title: String, automatic: String) {
+        field = InlineRenameField(
+            text: title,
+            placeholder: automatic,
+            note: "Empty: back to \(ProjectStore.shortened(automatic))",
+            font: Typography.row,
+            allowsEmpty: true
+        )
+        super.init(background: Theme.Color.surfaceSelected, cornerRadius: DesignTokens.Radius.sm)
+        glyph.alignment = .center
+        glyph.showMark(of: kind)
+        [glyph, field].forEach(addSubview)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    /// The field's left edge: 8 after the glyph's column, so its border keeps off the glyph.
+    private var fieldX: CGFloat {
+        depthIndent + SidebarGridMetrics.iconX(level: 1) + SidebarGridMetrics.iconColumn + DesignTokens.Space.s8
+    }
+
+    func height(forWidth width: CGFloat) -> CGFloat {
+        RowMetrics.renameTop + field.height(forWidth: width - fieldX - SidebarGridMetrics.rightPadding)
+            + RowMetrics.renameBottom
+    }
+
+    override package func layout() {
+        super.layout()
+        typealias Dims = RowMetrics
+        typealias Grid = SidebarGridMetrics
+        place(
+            glyph,
+            x: depthIndent + Grid.iconX(level: 1),
+            top: Dims.renameTop,
+            height: RenameFieldMetrics.fieldHeight,
+            width: Grid.iconColumn
+        )
+        field.frame = NSRect(
+            x: fieldX,
+            y: Dims.renameTop,
+            width: bounds.width - fieldX - Grid.rightPadding,
+            height: bounds.height - Dims.renameTop - Dims.renameBottom
+        )
+    }
 }
 
 /// The row of a workspace whose name is being edited: its dot is hidden, the field would run over it.

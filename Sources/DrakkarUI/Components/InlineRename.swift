@@ -2,7 +2,7 @@ import AppKit
 import DrakkarCore
 
 /// Sizes of the inline rename field: field 24 tall, hint row in mono 11, `gap: 4px`.
-private enum RenameMetrics {
+enum RenameFieldMetrics {
     static let fieldHeight = Scale.length(24)
     static let hintHeight = Scale.length(16)
     static let gap = Scale.length(4)
@@ -28,7 +28,7 @@ private enum EmptyStateMetrics {
 ///
 /// Below the field: `↵ rename · Esc cancel` and an optional note, as on the workspace row.
 package final class InlineRenameField: FlippedView {
-    /// Runs with the trimmed new name on ↵; not called for an empty name.
+    /// Runs with the trimmed new name on ↵; not called for an empty name unless the field ``allowsEmpty``.
     package var onCommit: ((String) -> Void)?
     /// Runs on Esc and on the cancel link; losing focus leaves the field open.
     package var onCancel: (() -> Void)?
@@ -36,16 +36,27 @@ package final class InlineRenameField: FlippedView {
     private let box: FieldBox
     private let hints = EditKeyHints(action: "rename")
     private let note: TextLabel?
+    /// True for a name that can be emptied, such as a tab's, which gets its automatic one back.
+    private let allowsEmpty: Bool
     private var finished = false
 
     /// Creates the field with `text` selected.
     ///
     /// - Parameters:
     ///   - text: The current name.
+    ///   - placeholder: Muted text shown while the field is empty, such as the name an empty one stands for.
     ///   - note: A line under the hint, such as what the rename changes.
     ///   - font: Font of the name.
-    package init(text: String, note: String? = nil, font: NSFont = DesignTokens.Text.bodyStrong.nsFont) {
-        box = FieldBox(text: text, font: font, padding: DesignTokens.Space.s6)
+    ///   - allowsEmpty: True when ↵ on an empty field commits it.
+    package init(
+        text: String,
+        placeholder: String = "",
+        note: String? = nil,
+        font: NSFont = DesignTokens.Text.bodyStrong.nsFont,
+        allowsEmpty: Bool = false
+    ) {
+        self.allowsEmpty = allowsEmpty
+        box = FieldBox(text: text, placeholder: placeholder, font: font, padding: DesignTokens.Space.s6)
         box.showsFocus = true
         self.note = note.map { TextLabel($0, style: DesignTokens.Text.caption, color: Theme.Color.textMuted).wraps() }
         super.init(frame: .zero)
@@ -69,7 +80,7 @@ package final class InlineRenameField: FlippedView {
 
     /// Height for `width`: field, hint row, note.
     package func height(forWidth width: CGFloat) -> CGFloat {
-        typealias Dims = RenameMetrics
+        typealias Dims = RenameFieldMetrics
         var height = Dims.fieldHeight + Dims.gap + Dims.hintHeight
         if let note { height += Dims.gap + note.fittingHeight(width: width) }
         return height
@@ -77,7 +88,7 @@ package final class InlineRenameField: FlippedView {
 
     override package func layout() {
         super.layout()
-        typealias Dims = RenameMetrics
+        typealias Dims = RenameFieldMetrics
         box.frame = NSRect(x: 0, y: 0, width: bounds.width, height: Dims.fieldHeight)
         hints.frame = NSRect(
             x: 0,
@@ -93,7 +104,7 @@ package final class InlineRenameField: FlippedView {
 
     private func commit() {
         let name = box.field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !name.isEmpty, !finished else { return }
+        guard !name.isEmpty || allowsEmpty, !finished else { return }
         finished = true
         onCommit?(name)
     }

@@ -32,7 +32,7 @@ struct ReviewSendAgentsTests {
         review.addNote(path: "a.py", line: 1, onRemovedLine: false, code: "x", text: text)
     }
 
-    @Test func runningAgentsAreListedInTabOrderByTabNameSessionTitleOrNumber() async throws {
+    @Test func runningAgentsAreListedInTabOrderByTheirTitles() async throws {
         let setup = await reviewedMain()
         let project = setup.project
         let (named, _) = try await claudeTab(in: project)
@@ -44,8 +44,8 @@ struct ReviewSendAgentsTests {
         project.paneExited(exited, code: 1)
         setup.review.review(project.main)
         let agents = setup.review.sendAgents
-        #expect(agents.map(\.label) == ["claude · tests", "claude · Fix login redirect on expired session", "claude 3"])
-        #expect(agents.map(\.shortLabel) == ["claude · tests", "claude · Fix login redirect…", "claude 3"])
+        #expect(agents.map(\.label) == ["tests", "Fix login redirect on expired session", "New session 2"])
+        #expect(agents.map(\.shortLabel) == ["tests", "Fix login redirect…", "New session 2"])
         #expect(agents.last?.pane === plain)
     }
 

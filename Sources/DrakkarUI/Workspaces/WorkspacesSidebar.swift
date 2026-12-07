@@ -52,6 +52,8 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
     /// "creating…" rows of the workspaces being made, by ``PendingWorkspace/id``.
     private var creatingRows: [UUID: WorkspaceRowView] = [:]
     private var renameRow: (URL, WorkspaceRenameRow)?
+    /// The row of the tab being renamed from its row's menu.
+    private var tabRenameRow: (UUID, TabRenameRow)?
     private var errorCard: (WorkspaceCreationError, WorkspaceErrorCard)?
     private let newWorkspace: SplitChromeButton
     private let noGit = NoGitBlock()
@@ -151,6 +153,12 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
             renameRow = nil
         }
 
+        let places = listedPlaces(of: project)
+        if let (id, row) = tabRenameRow, !places.contains(where: { $0.renaming == .tabRow(id) }) {
+            row.removeFromSuperview()
+            tabRenameRow = nil
+        }
+
         let rootRow = project.multiRepoRootRow
         ownTitle.text = isGit && rootRow == nil ? "YOUR BRANCH" : "YOUR FOLDER"
         newWorkspace.main.toolTip = Keymap.tip(
@@ -166,7 +174,6 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
             Slot(ownTitle, WorkspacesSidebarMetrics.labelHeight, banners.isEmpty ? 0 : MachineMetrics.bannerGap)
         )
         // Every place's rows, each with its tabs and copies, in the same order in every place's sidebar.
-        let places = listedPlaces(of: project)
         var shownTabRows = Set<UUID>()
         for store in places {
             appendMain(of: store, into: &order, shown: &shownTabRows)
@@ -514,18 +521,55 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
 
     // MARK: - Row factories
 
-    /// The row of a tab of `store` under its copy's row, named after what it runs unless renamed.
+    /// The row of a tab of `store` under its copy's row, by the tab's title; its rename field while it is renamed
+    /// from the row's menu.
     private func tabRow(_ tab: TabModel, of store: ProjectStore, isCurrent: Bool) -> Slot {
+        if store.renaming == .tabRow(tab.id) {
+            tabRows.removeValue(forKey: tab.id)?.removeFromSuperview()
+            let row = tabRenameRow.flatMap { $0.0 == tab.id ? $0.1 : nil } ?? makeTabRenameRow(tab, of: store)
+            return Slot(row, row.height(forWidth: bounds.width), 0)
+        }
         let row = tabRows[tab.id] ?? makeTabRow(tab, of: store)
-        let kindName = tab.primaryKind.name
         row.show(
             tab: tab,
-            title: tab.customTitle ?? kindName,
+            title: store.title(of: tab),
+            tip: store.titleTip(of: tab),
             isCurrent: isCurrent,
             context: store.contextMeter(of: tab),
             unseen: store.unseenEvent(of: tab)
         )
         return Slot(row, Metrics.subRowHeight, 0)
+    }
+
+    private func makeTabRenameRow(_ tab: TabModel, of store: ProjectStore) -> TabRenameRow {
+        tabRenameRow?.1.removeFromSuperview()
+        let row = TabRenameRow(
+            kind: tab.primaryKind,
+            title: store.title(of: tab),
+            automatic: store.automaticTitle(of: tab)
+        )
+        row.field.onCommit = { [weak store, weak tab] title in
+            guard let store, let tab else { return }
+            store.rename(tab, to: title)
+        }
+        row.field.onCancel = { [weak store] in store?.cancelRename() }
+        tabRenameRow = (tab.id, row)
+        addSubview(row)
+        DispatchQueue.main.async { [weak row] in row?.field.beginEditing() }
+        return row
+    }
+
+    /// The menu of a tab's row: the menu of its tab in the strip, whose Rename tab… edits the name in the row.
+    ///
+    /// A tab of another place shows that place first, as a right click on its tab in the strip does.
+    private func showTabMenu(of tab: TabModel, in store: ProjectStore, at point: NSPoint) {
+        guard let project, let root = window?.contentView else { return }
+        if store !== project { project.showPlace(store) }
+        TabStripView.whenShown(store, in: root) { [weak store, weak tab] strip in
+            // The place may have closed the tab while its view came up.
+            guard let store, let tab, store.tabs.contains(where: { $0 === tab }) else { return }
+            strip.showTabMenu(for: tab, at: point, rename: .tabRow(tab.id))
+        }
     }
 
     /// A click on a tab's row brings the tab forward; another place's shows that place with it, as its tab in the
@@ -540,6 +584,10 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
             } else {
                 store.tabStore.activate(PlaceTab(store: store, tab: tab))
             }
+        }
+        row.onMenu = { [weak self, weak store, weak tab] point in
+            guard let self, let store, let tab else { return }
+            self.showTabMenu(of: tab, in: store, at: point)
         }
         tabRows[tab.id] = row
         addSubview(row)
@@ -708,6 +756,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         if let actions = view as? RowActionsView { return actions.height(forWidth: bounds.width) }
         if let row = view as? WorkspaceRowView { return row.height(forWidth: bounds.width) }
         if let rename = view as? WorkspaceRenameRow { return rename.height(forWidth: bounds.width) }
+        if let rename = view as? TabRenameRow { return rename.height(forWidth: bounds.width) }
         return planned
     }
 

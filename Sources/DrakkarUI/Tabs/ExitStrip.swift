@@ -267,7 +267,12 @@ final class ExitStrip: Surface {
         if !waiting.isHidden {
             let link = cancelWaiting.intrinsicContentSize
             right -= link.width
-            cancelWaiting.frame = NSRect(x: right, y: (height - link.height) / 2, width: link.width, height: link.height)
+            cancelWaiting.frame = NSRect(
+                x: right,
+                y: (height - link.height) / 2,
+                width: link.width,
+                height: link.height
+            )
             let width = waiting.fittingWidth
             right -= width
             place(waiting, x: right, height: height, width: width)

@@ -52,6 +52,7 @@ extension AppStore {
             // Known before the await below, so a second resume of it started meanwhile sees this one.
             pane.sessionID = session
         }
+        if start?.goesOnConversation != true { pane.forgetSessionName() }
         agentStarts(in: pane)
         let start = start ?? .new(sessionID: UUID())
         Task { [weak self] in
@@ -311,5 +312,15 @@ extension TerminalSize {
     init(grid: TerminalGrid?) {
         let clamp = { (cells: Int) in UInt16(clamping: max(cells, 1)) }
         self.init(cols: grid.map { clamp($0.columns) } ?? 80, rows: grid.map { clamp($0.rows) } ?? 24)
+    }
+}
+
+extension AgentStart {
+    /// True for a start that goes on with a conversation the pane had: a resume or a fork of its session.
+    var goesOnConversation: Bool {
+        switch self {
+        case .resume, .fork: true
+        case .new, .request: false
+        }
     }
 }

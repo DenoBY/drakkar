@@ -1094,6 +1094,7 @@ package final class AppStore {
     /// What an agent's `event` means for the project it runs in.
     private func followInProject(_ event: AgentEvent, of place: AgentPlace) {
         let project = place.project
+        project.readSessionTitle(of: place.pane, after: event)
         // An agent's child that stopped working may be merged into its parent already.
         if case .turnEnded = event.kind { project.scheduleMergeChecks(after: [project.workspace(of: place.tab)]) }
         // A turn a host told of before the window followed it is old news, as its ring is.
@@ -1804,10 +1805,18 @@ extension PaneModel {
         if case .needsUser(_, let draft) = event.kind {
             ask = draft?.ask(root: PathKey.normalized(directory), home: Self.home)
         }
+        let sessionBefore = sessionID
         changeTurn { $0.apply(event, ask: ask, limitResetsAt: limitResetsAt, now: Date()) }
         if event.subagentID != nil { return }
         switch event.kind {
-        case .sessionStarted(let reason, _) where reason == .resume || reason == .compact: hasTranscript = true
+        case .sessionStarted(let reason, _):
+            if reason == .resume || reason == .compact { hasTranscript = true }
+            // `/clear` and `/resume` go on in another conversation; a compaction or a fork in the same one.
+            let otherConversation = [.startup, .clear, .resume].contains(reason)
+            if otherConversation, sessionBefore != nil, sessionID != sessionBefore { forgetSessionName() }
+        case .promptSubmitted(by: .user, _, let line):
+            hasTranscript = true
+            if firstPrompt == nil { firstPrompt = line }
         case .promptSubmitted: hasTranscript = true
         default: break
         }

@@ -438,7 +438,7 @@ extension ProjectStore {
         if activeTabID == tab.id { activateNeighbor(of: tab) }
         tabs.removeAll { $0 === tab }
         if lastTabIDs[tab.workspacePath] == tab.id { lastTabIDs[tab.workspacePath] = nil }
-        if renaming == .tab(tab.id) { renaming = nil }
+        if renaming == .tab(tab.id) || renaming == .tabRow(tab.id) { renaming = nil }
         markSeen(tab)
         app?.forgetNotifications(of: tab)
         app?.scheduleSave()
@@ -525,6 +525,7 @@ extension ProjectStore {
         tab.tree = PaneTree.restore(layout.content) { state in
             let pane = PaneModel(kind: state.kind, directory: state.directory)
             pane.lastActivity = state.lastActivity
+            pane.savedName = state.sessionName
             tab.panes[pane.id] = pane
             started.append((pane, state))
             return pane.id
@@ -675,6 +676,7 @@ extension ProjectStore {
     ///   - exitCode: The command's exit status; `nil` when the shell did not tell it.
     ///   - duration: How long the command ran; `nil` when it is not known, as for an agent that exited.
     package func commandFinished(in pane: PaneModel, exitCode: Int? = nil, duration: Duration? = nil) {
+        pane.commandEnded()
         guard pane.isInShell else {
             if let duration { app?.commandFinished(in: pane, of: self, exitCode: exitCode, duration: duration) }
             return
@@ -745,12 +747,13 @@ extension ProjectStore {
         app?.scheduleSave()
     }
 
-    /// Renames only the tab's title; the workspace keeps its name.
+    /// Renames only the tab's title; the workspace and the agent's session keep their names.
+    ///
+    /// An empty title gives the tab back its automatic one.
     package func rename(_ tab: TabModel, to title: String) {
         renaming = nil
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
-        tab.rename(trimmed)
+        tab.rename(trimmed.isEmpty ? nil : trimmed)
         app?.scheduleSave()
     }
 

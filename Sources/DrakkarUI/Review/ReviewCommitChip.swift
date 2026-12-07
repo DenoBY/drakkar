@@ -58,7 +58,8 @@ final class ReviewCommitChip: Surface {
         let gap = DesignTokens.Space.s6
         let note = parent.isHidden ? 0 : parent.fittingWidth + gap
         let end =
-            close.isHidden ? ReviewMetrics.commitChipLeft - gap : ReviewMetrics.commitChipClose + ReviewMetrics.commitChipRight
+            close.isHidden
+            ? ReviewMetrics.commitChipLeft - gap : ReviewMetrics.commitChipClose + ReviewMetrics.commitChipRight
         return ReviewMetrics.commitChipLeft + ReviewMetrics.commitChipIcon + gap + shortHash.fittingWidth + gap
             + note + end
     }

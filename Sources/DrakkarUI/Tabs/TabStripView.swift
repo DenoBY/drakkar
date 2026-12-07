@@ -772,7 +772,8 @@ package final class TabStripView: Surface {
         button.onMenu = { [weak self, weak store] point in
             guard let self, let store else { return }
             self.project?.showPlace(store)
-            self.whenShown(store) { [weak store] strip in
+            guard let root = self.window?.contentView else { return }
+            Self.whenShown(store, in: root) { [weak store] strip in
                 // The place may have closed the tab, or the user shown another place, while its view came up.
                 guard let store, store.tabStore.shownStore === store, store.openTabs.contains(where: { $0 === tab })
                 else { return }
@@ -789,9 +790,9 @@ package final class TabStripView: Surface {
         }
     }
 
-    /// Hands the strip of `store`, another place of the project's tab, `action` once the window shows it.
-    private func whenShown(_ store: ProjectStore, then action: @escaping (TabStripView) -> Void) {
-        guard let root = window?.contentView else { return }
+    /// Hands the strip of `store` under `root`, a window's content, `action` once the window shows it: at once for the
+    /// place shown, after its view comes up for another place of the project's tab.
+    static func whenShown(_ store: ProjectStore, in root: NSView, then action: @escaping (TabStripView) -> Void) {
         // The window shows the place's view as it lays out: at once when it can, else on one of its next passes.
         root.layoutSubtreeIfNeeded()
         if let strip = Self.shownStrip(of: store, in: root) {
@@ -824,14 +825,16 @@ package final class TabStripView: Surface {
         return nil
     }
 
-    private func showTabMenu(for tab: TabModel, at point: NSPoint) {
+    /// The menu of a tab of this strip's place at `point`, from its button or its row in the sidebar: Rename tab…
+    /// edits the name where the menu came from, `rename`.
+    func showTabMenu(for tab: TabModel, at point: NSPoint, rename target: RenameTarget? = nil) {
         guard let project, let window else { return }
         let isWorkspace = !project.workspace(of: tab).isMain
         var rename = MenuItem(
             "Rename tab…",
             icon: .pencil,
             hint: isWorkspace ? "Only the tab title; the workspace keeps its name" : nil
-        ) { [weak project] in project?.beginRename(.tab(tab.id)) }
+        ) { [weak project] in project?.beginRename(target ?? .tab(tab.id)) }
         rename.iconColor = Theme.Color.textBody
         let right = MenuItem("Split right", icon: .splitRight) { [weak self] in
             project.activate(tab)
@@ -1011,7 +1014,8 @@ private final class TabButton: Surface {
             toolTip = commitFile.toolTip
         } else {
             showMachine(of: project, marks: hooks.machines)
-            toolTip = name.fittingWidth > StripMetrics.nameMaxWidth ? name.stringValue : nil
+            toolTip =
+                project.titleTip(of: tab) ?? (name.fittingWidth > StripMetrics.nameMaxWidth ? name.stringValue : nil)
         }
         [icon, name, machine, dot, count, close, accentLine, hoverBar].forEach(addSubview)
         accentLine.isHidden = !isSelected
@@ -1064,7 +1068,13 @@ private final class TabButton: Surface {
 
     private func startRename(_ project: ProjectStore, draft: RenameDraft?) {
         let draft = draft ?? .selectingAll(of: project.title(of: tab))
-        let field = FieldBox(text: draft.text, font: DesignTokens.Text.body.nsFont, padding: DesignTokens.Space.s6)
+        // An empty name gives the tab back the automatic one.
+        let field = FieldBox(
+            text: draft.text,
+            placeholder: project.automaticTitle(of: tab),
+            font: DesignTokens.Text.body.nsFont,
+            padding: DesignTokens.Space.s6
+        )
         field.showsFocus = true
         field.field.delegate = self
         addSubview(field)

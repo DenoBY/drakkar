@@ -72,10 +72,21 @@ package protocol SessionStore: Sendable {
 
     /// Writes what the store keeps between launches now, not after its usual pause; called before quitting.
     func saveIndex() async
+
+    /// Reads what a live session is called from its transcript: its rename, the title the agent gave it, else its
+    /// first prompt.
+    ///
+    /// - Parameters:
+    ///   - sessionID: The session.
+    ///   - directory: The folder the session started in, where its transcript is looked for first.
+    /// - Returns: `nil` while the session has no transcript or nothing to call it by, and when it cannot be told.
+    func title(ofSession sessionID: String, in directory: URL) async -> SessionTitle?
 }
 
 extension SessionStore {
     package func saveIndex() async {}
+
+    package func title(ofSession sessionID: String, in directory: URL) async -> SessionTitle? { nil }
 
     /// Lists the sessions that ran in `directories`, without those of removed workspaces.
     package func sessions(in directories: [URL]) async -> [SessionSummary] {

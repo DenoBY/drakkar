@@ -587,6 +587,7 @@ extension ProjectStore {
                 let id = isServerPlace ? state.agentID.flatMap(UUID.init(uuidString:)) : nil
                 let pane = PaneModel(id: id ?? UUID(), kind: state.kind, directory: state.directory)
                 pane.lastActivity = state.lastActivity
+                pane.savedName = state.sessionName
                 tab.panes[pane.id] = pane
                 panes.append((pane, state))
                 return pane.id

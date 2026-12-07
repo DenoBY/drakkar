@@ -95,7 +95,7 @@ package struct AgentBackground: Sendable, Hashable {
         self.wakeExpected = wakeExpected
     }
 
-    /// Takes the prompt that woke the agent (``AgentEvent/Kind/promptSubmitted(by:title:)`` by `.wake`): the
+    /// Takes the prompt that woke the agent (``AgentEvent/Kind/promptSubmitted(by:title:line:)`` by `.wake`): the
     /// wake it was expecting came.
     package mutating func woke() {
         wakeExpected = false

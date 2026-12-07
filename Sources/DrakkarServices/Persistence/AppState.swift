@@ -579,6 +579,9 @@ package struct PaneState: Sendable, Hashable, Codable {
     /// The session on the server the pane's agent runs in, which goes on while Drakkar is closed; `nil` for a pane of
     /// this Mac and a shell, whose session ends at quit.
     package var serverSession: String?
+    /// What the session was called, which its tab shows until the session tells it again; `nil` for a shell and an
+    /// agent without a name yet.
+    package var sessionName: String?
 
     package init(
         kind: AgentKind,

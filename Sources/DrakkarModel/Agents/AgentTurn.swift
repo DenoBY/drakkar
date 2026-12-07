@@ -317,7 +317,7 @@ package struct AgentTurn: Sendable, Hashable {
     /// Takes what an event of the agent itself tells about its subagents and its turn.
     private mutating func noteBackground(inOwn event: AgentEvent) {
         switch event.kind {
-        case .promptSubmitted(by: .user, _):
+        case .promptSubmitted(by: .user, _, _):
             // The user's prompt: a lost end of a subagent or a task's end must not keep the agent waiting;
             // the next list tells which still run. The agent's own prompt that wakes it with a background
             // task's result continues the work.

@@ -53,7 +53,10 @@ import Synchronization
 /// fix-reattach's shell after long output) and terminal-scroller (the same shell, the pointer over its scroller),
 /// tabrows (main's tabs listed: its first claude at 81% waiting on one agent, a claude at 53% working and a shell), for
 /// the narrow sidebars of `DRAKKAR_HARNESS_SIDEBAR`, tabrows-copies (the same with the first claude's copies open under
-/// its tab, one of them +327 −31), tabrows-mixed (tabrows with two more claude tabs, one asking and one done).
+/// its tab, one of them +327 −31), tabrows-mixed (tabrows with two more claude tabs, one asking and one done),
+/// tabtitles (main's tabs by every kind of title: a rename, Claude Code's, a first prompt, two new sessions, a shell
+/// running `npm run dev` and one at its prompt), tabtitles-menu (the same with the menu of a tab's row open) and
+/// tabtitles-rename (the same with that row's name in its field).
 /// `DRAKKAR_HARNESS_SIDEBAR=<points>` sets the sidebar's width. remote-*: the window
 /// with servers (``RemoteScreensHarness``).
 /// notices-missed and notices-problem: notices-history with the history closed, the bell orange, or red with the
@@ -313,7 +316,8 @@ final class WindowHarness {
             "terminal-find": showTerminalFind, "terminal-scroller": showTerminalFind,
             "notices-history": showNoticeHistory, "notices-missed": showNoticeHistory,
             "notices-problem": showNoticeHistory, "tabrows": showTabRows, "tabrows-copies": showTabRows,
-            "tabrows-mixed": showTabRows,
+            "tabrows-mixed": showTabRows, "tabtitles": showTabTitles, "tabtitles-menu": showTabTitles,
+            "tabtitles-rename": showTabTitles,
         ]
         if let script = scripted[state] {
             await script(project)
@@ -455,6 +459,67 @@ final class WindowHarness {
         for window in NSApp.windows {
             for sidebar in views(of: WorkspacesSidebar.self, in: window.contentView) { sidebar.openWorktreeGroups() }
         }
+    }
+
+    /// Main's tabs by every kind of title, with the menu of the first prompt's row or its rename for the states that
+    /// show them.
+    private func showTabTitles(_ project: ProjectStore) async {
+        func prompt(_ pane: PaneModel?, _ text: String, title: String? = nil) {
+            guard let pane else { return }
+            let session = pane.sessionID ?? UUID().uuidString
+            store.handle(ClaudeHookEvent(name: .sessionStart, sessionID: session, agentID: pane.agentID))
+            store.handle(
+                ClaudeHookEvent(
+                    name: .userPromptSubmit,
+                    sessionID: session,
+                    agentID: pane.agentID,
+                    sessionTitle: title,
+                    prompt: text
+                )
+            )
+        }
+        let renamed = project.tabs.first { project.workspace(of: $0).isMain && $0.agentPane != nil }
+        let titled = project.newTab(.claude)
+        let prompted = project.newTab(.claude)
+        _ = (project.newTab(.claude), project.newTab(.claude))
+        let running = project.newTab(.shell)
+        _ = project.newTab(.shell)
+        try? await Task.sleep(for: .seconds(1.5))
+        if let renamed { project.rename(renamed, to: "api docs") }
+        prompt(titled.agentPane, "Fix the replay", title: "Fix reattach replay after daemon refactor")
+        prompt(
+            prompted.agentPane,
+            "@daemon/conn.py Add ring buffer for scrollback lines\nso reattach replays the screen"
+        )
+        // As zsh titles the tab with the command it runs, past its prompt's own title.
+        running.focusedPane?.terminalTitle = "npm run dev"
+        project.activate(prompted)
+        project.markAllSeen()
+        let controller = NSApp.windows.lazy.compactMap { $0.windowController as? ProjectWindowController }.first
+        guard state != "tabtitles", let window = controller?.window else { return }
+        await settle(0.5)
+        if state == "tabtitles-rename" {
+            project.beginRename(.tabRow(prompted.id))
+            return
+        }
+        let title = project.title(of: prompted)
+        let row = views(of: TabRowView.self, in: window.contentView).first { row in
+            views(of: NSTextField.self, in: row).contains { $0.stringValue == title }
+        }
+        guard let row else { return }
+        let point = row.convert(NSPoint(x: row.bounds.midX, y: row.bounds.midY), to: nil)
+        let event = NSEvent.mouseEvent(
+            with: .rightMouseDown,
+            location: point,
+            modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: window.windowNumber,
+            context: nil,
+            eventNumber: 0,
+            clickCount: 1,
+            pressure: 1
+        )
+        if let event { row.rightMouseDown(with: event) }
     }
 
     /// Strips that scroll: shell tabs after the

@@ -533,14 +533,7 @@ package actor ClaudeSessions: SessionStore {
             var finished = counter
             finished.finish()
 
-            let headBytes = UInt64(SessionSummaryReader.headBytes)
-            let head = try file.read(at: 0, count: Int(min(stamp.size, headBytes)))
-            var tail: Data?
-            if stamp.size > headBytes {
-                // A file between the head and the tail size has no bytes before its tail.
-                let start = max(headBytes, stamp.size - min(stamp.size, UInt64(SessionSummaryReader.tailBytes)))
-                tail = try file.read(at: start, count: Int(stamp.size - start))
-            }
+            let (head, tail) = try headAndTail(of: file, size: stamp.size)
             let summary = SessionSummaryReader.summary(
                 head: head,
                 tail: tail,
@@ -560,6 +553,20 @@ package actor ClaudeSessions: SessionStore {
             log.error("Cannot index a transcript", detail: "\(stamp.url.path(percentEncoded: false)): \(error.reason)")
             return nil
         }
+    }
+
+    /// The bytes ``SessionSummaryReader`` reads of a transcript of `size` bytes: its start, and its end unless the start
+    /// is all of it.
+    private static func headAndTail(
+        of file: TranscriptFile,
+        size: UInt64
+    ) throws(TranscriptFile.Failure) -> (head: Data, tail: Data?) {
+        let headBytes = UInt64(SessionSummaryReader.headBytes)
+        let head = try file.read(at: 0, count: Int(min(size, headBytes)))
+        guard size > headBytes else { return (head, nil) }
+        // A file between the head and the tail size has no bytes before its tail.
+        let start = max(headBytes, size - min(size, UInt64(SessionSummaryReader.tailBytes)))
+        return (head, try file.read(at: start, count: Int(size - start)))
     }
 
     /// The last `SessionIndexEntry.edgeBytes` bytes before `offset`.
@@ -794,6 +801,40 @@ package actor ClaudeSessions: SessionStore {
         let folders = (try? manager.contentsOfDirectory(atPath: root)) ?? []
         return folders.contains { folder in
             manager.fileExists(atPath: root + "/" + folder + "/\(sessionID).jsonl")
+        }
+    }
+
+    package nonisolated func title(ofSession sessionID: String, in directory: URL) async -> SessionTitle? {
+        await Self.title(ofSession: sessionID, in: directory, projects: home.projects)
+    }
+
+    /// Reads the title of the session from `<id>.jsonl` in the folder of `directory`, else in any folder of `projects`.
+    @concurrent
+    private nonisolated static func title(
+        ofSession sessionID: String,
+        in directory: URL,
+        projects: URL
+    ) async -> SessionTitle? {
+        // The id names a file: anything but a UUID could reach outside the transcript folders.
+        guard UUID(uuidString: sessionID) != nil else { return nil }
+        let name = "\(sessionID).jsonl"
+        // By path: FoundationEssentials lists a folder only so.
+        let root = projects.path(percentEncoded: false)
+        var info = stat()
+        let own = root + "/" + ProjectFolderName.encode(directory.path(percentEncoded: false)) + "/" + name
+        var path: String? = stat(own, &info) == 0 ? own : nil
+        if path == nil {
+            // A session that moved into a worktree keeps its transcript in the folder it moved to.
+            let folders = (try? FileManager.default.contentsOfDirectory(atPath: root)) ?? []
+            path = folders.lazy.map { root + "/" + $0 + "/" + name }.first { stat($0, &info) == 0 }
+        }
+        guard let path, info.st_mode & S_IFMT == S_IFREG else { return nil }
+        do {
+            let file = try TranscriptFile(URL(filePath: path))
+            let (head, tail) = try headAndTail(of: file, size: UInt64(info.st_size))
+            return SessionSummaryReader.title(head: head, tail: tail)
+        } catch {
+            return nil
         }
     }
 

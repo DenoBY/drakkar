@@ -455,17 +455,6 @@ package final class ProjectStore: Identifiable {
         return Self.branchSummary(stores.map(\.mainName)) ?? mainName
     }
 
-    /// The title of a tab in the strip.
-    package func title(of tab: TabModel) -> String {
-        if let customTitle = tab.customTitle { return customTitle }
-        if case .custom(let content) = tab.content { return files?.document(id: tab.id)?.name ?? content.title }
-        // Its workspace is gone: the tab keeps the name it had.
-        if let retirement = tab.retirement { return tab.agentPane?.sessionTitle ?? retirement.workspace }
-        let workspace = workspace(of: tab)
-        if workspace.isMain { return mainName }
-        return tab.agentPane?.sessionTitle ?? workspace.name
-    }
-
     /// The second line of a workspace row: `needs you`, `stopped`, `shell`; the agent's word without its
     /// name, which the row's tab already shows.
     package func note(for workspace: WorkspaceModel) -> String {

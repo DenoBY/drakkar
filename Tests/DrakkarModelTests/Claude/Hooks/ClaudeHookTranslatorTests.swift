@@ -62,7 +62,7 @@ struct ClaudeHookTranslatorTests {
         #expect(try kind("SessionStart", #""source":"other""#) == .sessionStarted(reason: .startup, title: nil))
         #expect(try kind("SessionEnd", #""reason":"clear""#) == .sessionEnded(reason: .clear))
         #expect(try kind("SessionEnd", #""reason":"logout""#) == .sessionEnded(reason: .exit))
-        #expect(try kind("UserPromptSubmit", #""prompt":"Hi""#) == .promptSubmitted(by: .user, title: nil))
+        #expect(try kind("UserPromptSubmit", #""prompt":"Hi""#) == .promptSubmitted(by: .user, title: nil, line: "Hi"))
         #expect(
             try kind("UserPromptSubmit", #""prompt":"<task-notification>x""#) == .promptSubmitted(by: .wake, title: nil)
         )
@@ -370,15 +370,21 @@ struct SessionCronTranslatorTests {
     @Test("A prompt that is a listed cron's wakes the agent; another prompt is the user's, and keeps the crons")
     func cronPromptWakes() throws {
         let translator = Translator()
-        #expect(translator.translate(try Self.prompt("say bye"))?.kind == .promptSubmitted(by: .user, title: nil))
+        #expect(
+            translator.translate(try Self.prompt("say bye"))?.kind
+                == .promptSubmitted(by: .user, title: nil, line: "say bye")
+        )
         _ = translator.translate(try Self.stop(crons: Self.crons))
         #expect(translator.translate(try Self.prompt("say hi"))?.kind == .promptSubmitted(by: .wake, title: nil))
-        #expect(translator.translate(try Self.prompt("say hi there"))?.kind == .promptSubmitted(by: .user, title: nil))
+        #expect(
+            translator.translate(try Self.prompt("say hi there"))?.kind
+                == .promptSubmitted(by: .user, title: nil, line: "say hi there")
+        )
         #expect(translator.translate(try Self.prompt("say bye"))?.kind == .promptSubmitted(by: .wake, title: nil))
         // Another session's crons are not this one's.
         #expect(
             translator.translate(try Self.prompt("say bye", session: secondSession))?.kind
-                == .promptSubmitted(by: .user, title: nil)
+                == .promptSubmitted(by: .user, title: nil, line: "say bye")
         )
     }
 
@@ -400,7 +406,10 @@ struct SessionCronTranslatorTests {
         ] as [() throws -> Void] {
             _ = translator.translate(try Self.stop(crons: Self.crons))
             try end()
-            #expect(translator.translate(try Self.prompt("say hi"))?.kind == .promptSubmitted(by: .user, title: nil))
+            #expect(
+                translator.translate(try Self.prompt("say hi"))?.kind
+                    == .promptSubmitted(by: .user, title: nil, line: "say hi")
+            )
             let subagentEnd = try Self.hook("SubagentStop", #""agent_id":"a1","background_tasks":[]"#)
             guard case .subagentEnded(let work?, _) = translator.translate(subagentEnd)?.kind else {
                 Issue.record("No work listed")
@@ -408,5 +417,28 @@ struct SessionCronTranslatorTests {
             }
             #expect(work.tasks.isEmpty)
         }
+    }
+
+    @Test("The user's prompt names the session as one line, without the files, pastes and images it starts with")
+    func promptLine() throws {
+        let translator = Translator()
+        func line(_ prompt: String) throws -> String? {
+            let json = try JSONEncoder().encode(["prompt": prompt])
+            let fields = try #require(String(bytes: json.dropFirst().dropLast(), encoding: .utf8))
+            guard
+                case .promptSubmitted(.user, _, let line) = translator.translate(
+                    try Self.hook("UserPromptSubmit", fields)
+                )?.kind
+            else { return nil }
+            return line
+        }
+        #expect(
+            try line("Write tests for the session index:\n  cover a renamed session")
+                == "Write tests for the session index: cover a renamed session"
+        )
+        #expect(try line("@src/index.ts @README.md explain the index") == "explain the index")
+        #expect(try line("[Pasted text #1 +20 lines] [Image #2] why does this fail?") == "why does this fail?")
+        #expect(try line("@README.md [Image #1]") == nil)
+        #expect(try line(String(repeating: "word ", count: 100))?.count == 200)
     }
 }

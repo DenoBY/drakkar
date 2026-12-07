@@ -97,6 +97,19 @@ package final class PaneModel: Identifiable {
     private var shownWakeOpen = false
     /// Title the session got from the user or the agent.
     package internal(set) var sessionTitle: String?
+    /// What the session's transcript calls it, read once its turn ends: the title the agent gave it, or a rename its
+    /// events have not told yet; `nil` until then.
+    package internal(set) var transcriptTitle: String?
+    /// The user's first prompt in the session as one line, its name until it has a title; `nil` before it.
+    package internal(set) var firstPrompt: String?
+    /// The name the session had when the app last quit, until the session's own names are known again.
+    package internal(set) var savedName: String?
+    /// The command a shell runs, as the title the shell set for it reads; `nil` at its prompt.
+    package internal(set) var runningCommand: String?
+    /// When the shell last showed its prompt: the titles it sets right then are its prompt's, not a command's.
+    @ObservationIgnored var promptShownAt: Date?
+    /// True from a command's end until the shell sets its prompt's title.
+    @ObservationIgnored private var awaitsPromptTitle = false
     /// What the agent last reported for the status line: context and limits; `nil` until its first update
     /// and after it ends.
     package internal(set) var usage: AgentUsage?
@@ -107,6 +120,7 @@ package final class PaneModel: Identifiable {
             // exit tell when it works.
             guard terminalTitle != oldValue, kind == .shell else { return }
             let now = Date()
+            followCommand(titled: terminalTitle, at: now)
             // Titles a shell sets as it starts (its first prompt) come with the start, not with work in
             // it: a restored tab keeps the age it was saved with.
             guard let first = firstTitle, first.generation == generation else {
@@ -120,6 +134,9 @@ package final class PaneModel: Identifiable {
     @ObservationIgnored var firstTitle: (generation: Int, date: Date)?
     /// How long after its first title a process is still starting.
     private static let startTitleWindow: TimeInterval = 2
+    /// How long after the shell shows its prompt the titles it sets are the prompt's: a shell sets one or two of them
+    /// at once, and the user types a command after.
+    private static let promptTitleWindow: TimeInterval = 0.25
     /// When the pane last did something; `nil` until then.
     ///
     /// An agent's status changed, a shell set a new title, or the agent exited. Welcome shows it as
@@ -353,6 +370,7 @@ package final class PaneModel: Identifiable {
         let saved = isInShell && !hasTranscript ? AgentKind.shell : kind
         let session = saved.isAgent && hasTranscript ? sessionID : nil
         var state = PaneState(kind: saved, directory: directory, sessionID: session, lastActivity: lastActivity)
+        if session != nil { state.sessionName = sessionName }
         // An agent of a server goes on there while Drakkar is closed: the next launch shows its session again. One no
         // one spoke to yet has none to show, and ends at quit.
         if saved.isAgent, session != nil, let serverSession {
@@ -408,10 +426,51 @@ package final class PaneModel: Identifiable {
         isInShell = false
         kind = .shell
         turn.leaveShell()
-        sessionTitle = nil
+        forgetSessionName()
         usage = nil
         hasTranscript = false
         isQuietAfterRestore = false
+    }
+
+    /// What the session is called, without Drakkar's own names: its rename, the title the agent gave it, its first
+    /// prompt, or the name it had at the last quit; `nil` before any.
+    package var sessionName: String? {
+        [sessionTitle, transcriptTitle, firstPrompt, savedName].lazy.compactMap(\.self).first { !$0.isEmpty }
+    }
+
+    /// Forgets the names of the session the pane ran: it starts a new conversation.
+    func forgetSessionName() {
+        sessionTitle = nil
+        transcriptTitle = nil
+        firstPrompt = nil
+        savedName = nil
+    }
+
+    /// Takes a title the shell set: the first one after its prompt, past the prompt's own, names the command it runs
+    /// until the shell tells the command ended (``commandEnded(at:)``); the titles the program sets meanwhile do not.
+    private func followCommand(titled title: String, at now: Date) {
+        // The process's first title comes with its first prompt.
+        guard firstTitle?.generation == generation else {
+            promptShownAt = now
+            awaitsPromptTitle = false
+            runningCommand = nil
+            return
+        }
+        guard runningCommand == nil else { return }
+        if awaitsPromptTitle {
+            awaitsPromptTitle = false
+            return
+        }
+        if let shown = promptShownAt, now.timeIntervalSince(shown) < Self.promptTitleWindow { return }
+        let command = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        runningCommand = command.isEmpty ? nil : command
+    }
+
+    /// The shell's command ended: the shell shows its prompt again, and sets its title.
+    func commandEnded(at now: Date = Date()) {
+        promptShownAt = now
+        awaitsPromptTitle = true
+        if runningCommand != nil { runningCommand = nil }
     }
 
     /// The share of the context window in use, from the status line; `nil` until the agent reports one.

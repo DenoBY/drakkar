@@ -448,6 +448,30 @@ struct SessionStoreTests {
         #expect(await store.hasTranscript(ofSession: "0b1c7a3e-2b4d-4e8f-9a01-3c5d7e9f1a2b") == false)
         #expect(await store.hasTranscript(ofSession: "../escape") == false)
     }
+
+    @Test("A live session's title is read from its transcript, in its folder or one it moved to")
+    func title() async throws {
+        let fixture = try Fixture()
+        let id = "6f1c7a3e-2b4d-4e8f-9a01-3c5d7e9f1a2b"
+        let moved = "7a2d8b4f-3c5e-4f90-8b12-4d6e8f0a2b3c"
+        let prompt = Lines.user("u1", "Fix the login page", cwd: fixture.rootPath, at: "2026-10-01T10:00:00.000Z")
+        try fixture.transcript(id, in: fixture.rootPath, lines: [prompt])
+        try fixture.transcript(
+            moved,
+            in: fixture.worktreePath,
+            lines: [prompt, #"{"type":"ai-title","aiTitle":"Login"}"#]
+        )
+        let store = fixture.store()
+        #expect(
+            await store.title(ofSession: id, in: fixture.root)
+                == SessionTitle(text: "Fix the login page", source: .firstPrompt)
+        )
+        #expect(
+            await store.title(ofSession: moved, in: fixture.root) == SessionTitle(text: "Login", source: .generated)
+        )
+        #expect(await store.title(ofSession: "0b1c7a3e-2b4d-4e8f-9a01-3c5d7e9f1a2b", in: fixture.root) == nil)
+        #expect(await store.title(ofSession: "../escape", in: fixture.root) == nil)
+    }
 }
 
 /// The index of transcripts a store keeps on disk between launches.

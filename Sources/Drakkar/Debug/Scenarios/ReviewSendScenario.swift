@@ -8,8 +8,8 @@ import Foundation
 
 /// Review's Send with two claude tabs on your branch.
 ///
-/// A note on the branch's uncommitted change: Send is a split button that names the agent it goes to, `Send to ✻
-/// claude 2`, and its ⌄ lists both agents under Send to, ✓ at that one. Picking the other sends the note to it at
+/// A note on the branch's uncommitted change: Send is a split button that names the agent it goes to by its tab's
+/// title, `Send to ✻ New session 2`, and its ⌄ lists both agents under Send to, ✓ at that one. Picking the other sends the note to it at
 /// once: the window goes to its tab, its prompt gets the notes and Review's are gone. The next note's Send names that
 /// agent, and goes to it.
 enum ReviewSendScenario {
@@ -19,6 +19,8 @@ enum ReviewSendScenario {
     static let edited = "alpha\nbeta\n\(noted)\n"
     static let first = "Say why"
     static let second = "And a test"
+    /// The titles of the two claudes' tabs, which nothing was sent to yet.
+    static let titles = ["New session", "New session 2"]
 
     static let scenario = Scenario(
         block: .review,
@@ -29,8 +31,9 @@ enum ReviewSendScenario {
             "Sources/DrakkarState/Review/ReviewStore.swift",
         ),
         summary:
-            "Send with two claude tabs on your branch is a split button naming its agent; its ⌄ lists both, ✓ at "
-            + "that one, and a pick sends the note to the other at once, its tab shown; the next Send names it"
+            "Send with two claude tabs on your branch is a split button naming its agent by its tab's title; its ⌄ "
+            + "lists both, ✓ at that one, and a pick sends the note to the other at once, its tab shown; the next "
+            + "Send names it"
     ) { s in
         let repo = try await s.prepare("Make shop with \(file), then change its third line, uncommitted") {
             let repo = try await s.disk.makeGitRepository("shop")
@@ -70,18 +73,18 @@ enum ReviewSendScenario {
             let send = try sendButton(in: window, s: s)
             try s.check(send.isSplit, "Send with its ⌄", got: "a plain button")
             let chosen = try s.found(review.targetAgent, "the agent Send names")
-            let number = try s.found(agents.firstIndex { $0 === chosen }, "one of the two claudes") + 1
-            try ScenarioCheckFailure.requireEqual(send.main.title, title("claude \(number)"), "Send's title")
+            let name = titles[try s.found(agents.firstIndex { $0 === chosen }, "one of the two claudes")]
+            try ScenarioCheckFailure.requireEqual(send.main.title, title(name), "Send's title")
             try s.check(
-                send.main.toolTip?.hasPrefix("Send the notes to claude \(number) in ") == true,
-                "the tooltip naming claude \(number) and the place",
+                send.main.toolTip?.hasPrefix("Send the notes to \(AgentKind.claude.mark) \(name) in ") == true,
+                "the tooltip naming \(name) and the place",
                 got: send.main.toolTip ?? "none"
             )
             named = chosen
         }
         let chosen = try s.found(named, "the agent Send names")
         let other = try s.found(agents.first { $0 !== chosen }, "the other claude")
-        let otherName = "claude \(try s.found(agents.firstIndex { $0 === other }, "its place") + 1)"
+        let otherName = titles[try s.found(agents.firstIndex { $0 === other }, "its place")]
         try await s.step("Click Send's ⌄") {
             try s.user.press(try sendButton(in: window, s: s).more)
         } expect: {
@@ -89,7 +92,7 @@ enum ReviewSendScenario {
             let rows = menuRows(in: window, s: s)
             try ScenarioCheckFailure.requireEqual(
                 rows.map { $0.accessibilityLabel() ?? "" },
-                ["claude 1", "claude 2"],
+                titles,
                 "the menu's agents"
             )
             let ticked = rows.filter { $0.isAccessibilitySelected() }.compactMap { $0.accessibilityLabel() }
@@ -122,7 +125,7 @@ enum ReviewSendScenario {
         }
     }
 
-    /// `Send to ✻ claude 2`.
+    /// `Send to ✻ New session 2`.
     private static func title(_ label: String) -> String {
         "Send to \(AgentKind.claude.mark) \(label)"
     }

@@ -63,6 +63,19 @@ package struct SessionSummary: Codable, Sendable, Hashable, Identifiable {
     }
 }
 
+/// What a session is called, as its transcript tells: its rename, the title the agent gave it, else its first prompt
+/// as one line.
+package struct SessionTitle: Codable, Sendable, Hashable {
+    package var text: String
+    /// Never ``SessionSummary/TitleSource/none``: a session with nothing to call it by has no title.
+    package var source: SessionSummary.TitleSource
+
+    package init(text: String, source: SessionSummary.TitleSource) {
+        self.text = text
+        self.source = source
+    }
+}
+
 /// One rendered block of a session transcript, in the order the agent shows it.
 package enum TranscriptItem: Codable, Sendable, Hashable {
     /// A prompt typed by the user; prompts are the navigation stops. `text` is empty when the user

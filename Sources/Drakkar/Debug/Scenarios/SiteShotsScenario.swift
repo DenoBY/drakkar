@@ -1668,6 +1668,43 @@ enum SiteShotsScenario {
         return above + metrics.rowHeight / 2
     }
 
+    /// Clicks Send in Review's footer: the notes go to health-endpoint's claude as one message, its tab in front.
+    private static func sendNotes(_ site: Site, s: ScenarioContext) async throws {
+        let window = site.window
+        let project = site.project
+        let health = try s.found(site.workspaces[.health], "health-endpoint")
+        let tab = try s.found(project.tab(for: health), "the tab of health-endpoint")
+        let pane = try s.found(tab.agentPane, "its claude")
+        try await s.step("Click Send to ✻ health-endpoint", within: .seconds(20)) {
+            let send = s.ui.views(in: window).compactMap { $0 as? ChromeButton }
+                .first { $0.title.hasPrefix("Send") && !$0.isHiddenOrHasHiddenAncestor }
+            try s.user.press(try s.found(send, "Send in Review's footer"))
+        } expect: {
+            let inFront = project.mode == .workspaces && project.activeTab === tab
+            try s.check(inFront, "its claude in front", got: "\(project.mode)")
+            let screen = try s.ui.screen(of: pane)
+            try s.check(screen.contains("# Review comments"), "the notes at its claude", got: s.tail(screen))
+        }
+        try await waitForNotesAnswered(site, s: s)
+    }
+
+    /// Waits for health-endpoint's claude to answer the notes Send gave it.
+    private static func waitForNotesAnswered(_ site: Site, s: ScenarioContext) async throws {
+        let health = try s.found(site.workspaces[.health], "health-endpoint")
+        let tab = try s.found(site.project.tab(for: health), "the tab of health-endpoint")
+        let pane = try s.found(tab.agentPane, "its claude")
+        try await s.step("Wait for its claude to answer the notes", within: .seconds(20)) {
+        } expect: {
+            try s.check(site.project.activeTab === tab, "health-endpoint in front", got: "another tab")
+            try s.check(tab.status == .done, "health-endpoint's claude done", got: "\(tab.status)")
+            let screen = try s.ui.screen(of: pane)
+            try s.check(screen.contains(notesAnswered), "the notes answered", got: s.tail(screen))
+        }
+    }
+
+    /// The words health-endpoint's claude ends its answer to the notes with, in `Scripts/replay/site.py`.
+    private static let notesAnswered = "Brewed for 7s"
+
     // MARK: - Sessions
 
     /// From the Sessions list, selects the session of `agent` with ↓, opens its transcript and scrolls down it.

@@ -48,7 +48,7 @@ struct SessionsService: CallService {
                 try await sessions.rename(session, to: title)
             }
             return .value(Empty())
-        case .hasTranscript, .saveIndex, .projects:
+        case .hasTranscript, .title, .saveIndex, .projects:
             return await lookup(request)
         case .export, .import, .release, .abort:
             return try await move(request)
@@ -85,6 +85,8 @@ struct SessionsService: CallService {
         switch request {
         case .hasTranscript(let sessionID):
             .value(await sessions.hasTranscript(ofSession: sessionID))
+        case .title(let sessionID, let directory):
+            .value(await sessions.title(ofSession: sessionID, in: directory))
         case .projects(let worktreesRoot):
             .streamed(await projects.projects(worktreesRoot: worktreesRoot))
         default:

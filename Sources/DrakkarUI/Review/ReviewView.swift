@@ -1595,14 +1595,14 @@ private final class ReviewFooter: Surface {
         stoppedLabel.isHidden = false
     }
 
-    /// Send's title and tooltip: the chosen agent, named among several, and the place; with several, its `⌄`.
+    /// Send's title and tooltip: the chosen agent by its title, and the place; with several agents, its `⌄`.
     private func showSend(agents: [SendAgent], chosen: PaneModel?, place: String, offline: String?) {
         let kind = chosen?.kind ?? .defaultAgent
-        let named = agents.count > 1 ? agents.first { $0.pane === chosen } : nil
+        let named = agents.first { $0.pane === chosen }
         send.isSplit = agents.count > 1
         sendTitle = "Send to \(kind.mark) " + (named?.shortLabel ?? kind.name)
         let waits = offline.map { " · \($0) doesn't answer: they wait in its pane" } ?? ""
-        send.main.toolTip = "Send the notes to \(named?.label ?? kind.name) in \(place)" + waits
+        send.main.toolTip = "Send the notes to \(kind.mark) \(named?.label ?? kind.name) in \(place)" + waits
     }
 
     /// The copy button of the notes: Copy as markdown, or Copy notes as markdown on your branch.

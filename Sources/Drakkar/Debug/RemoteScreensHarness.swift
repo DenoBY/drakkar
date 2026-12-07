@@ -190,10 +190,17 @@ final class RemoteScreensHarness {
     /// Three Review notes Send gave ring-buffer's agent while dev-1 reconnects, for remote-notes-waiting.
     private func holdNotes(for ring: WorkspaceModel, in project: ProjectStore) {
         guard state == "remote-notes-waiting", let pane = project.tab(for: ring)?.agentPane else { return }
-        let notes = ["uptime() in seconds, say so in the key", "a test for a restart", "keep the old field"].enumerated()
+        let notes = ["uptime() in seconds, say so in the key", "a test for a restart", "keep the old field"]
+            .enumerated()
             .map { index, text in
                 LineNote(
-                    note: ReviewNote(path: "app/health.py", line: 12 + index, code: "", text: text, isOnRemovedLine: false),
+                    note: ReviewNote(
+                        path: "app/health.py",
+                        line: 12 + index,
+                        code: "",
+                        text: text,
+                        isOnRemovedLine: false
+                    ),
                     onRemovedLine: false
                 )
             }

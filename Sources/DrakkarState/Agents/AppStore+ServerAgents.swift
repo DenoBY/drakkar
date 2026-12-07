@@ -12,6 +12,7 @@ extension AppStore {
     func launchServerAgent(in pane: PaneModel, start: AgentStart?, of store: ProjectStore) {
         if case .request = start { pane.turn.launch(withPrompt: true) } else { pane.turn.launch(withPrompt: false) }
         if case .resume = start { pane.hasTranscript = true }
+        if start?.goesOnConversation != true { pane.forgetSessionName() }
         agentStarts(in: pane)
         endServerSessions(of: [pane])
         pane.command = nil

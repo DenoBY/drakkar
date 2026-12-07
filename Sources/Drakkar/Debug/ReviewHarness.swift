@@ -190,9 +190,9 @@ final class ReviewHarness {
         let reviewStore = center.store(for: project)
         let target =
             [
-                "main", "mainnotes", "mainnoclaude", "sendmany", "rollback", "rollbackmenu", "mergeddeleted", "tree", "treekeys",
-                "treefolder",
-                "statuses", "empty", "hunkhover", "hunkdone", "unversioned", "unversionedmenu", "compare",
+                "main", "mainnotes", "mainnoclaude", "sendmany", "rollback", "rollbackmenu", "mergeddeleted", "tree",
+                "treekeys", "treefolder", "statuses", "empty", "hunkhover", "hunkdone", "unversioned",
+                "unversionedmenu", "compare",
             ].contains(state)
             ? "main" : (state == "ring" ? "ring-buffer" : "fix-reattach")
         let reviewed = (state == "merged" ? "docs-update" : target)

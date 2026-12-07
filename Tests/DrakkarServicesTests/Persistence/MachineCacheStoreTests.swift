@@ -74,7 +74,8 @@ struct MachineCacheStoreTests {
         let host = HostID(rawValue: "6f1c")
         let file = folder.url.appending(path: "machines/6f1c/cache.json")
         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        let earlier = #"{"version":5,"places":[{"root":"/srv/sundial","home":"/home/dev","additions":0,"deletions":0,"workspaces":[]}]}"#
+        let earlier =
+            #"{"version":5,"places":[{"root":"/srv/sundial","home":"/home/dev","additions":0,"deletions":0,"workspaces":[]}]}"#
         try Data(earlier.utf8).write(to: file)
         let store = FileMachineCache(folder: AppSupportFolder(url: folder.url))
         let read = try #require(await store.load(host))

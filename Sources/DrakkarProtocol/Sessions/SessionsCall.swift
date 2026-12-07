@@ -31,6 +31,8 @@ package enum SessionsCall: Codable, Hashable, Sendable {
     case rename(session: SessionSummary, title: String)
     /// Whether the transcript of a session is anywhere among the agent's sessions.
     case hasTranscript(sessionID: String)
+    /// What a live session is called, from its transcript, looked for first in the folder it started in.
+    case title(sessionID: String, directory: URL)
     /// Writes what the host keeps of the sessions between runs now.
     case saveIndex
     /// The folders the agent has worked in that still exist, most recently active first, on a stream; none under
@@ -59,6 +61,7 @@ package enum SessionsCall: Codable, Hashable, Sendable {
         case .stop: "sessions.stop"
         case .rename: "sessions.rename"
         case .hasTranscript: "sessions.hasTranscript"
+        case .title: "sessions.title"
         case .saveIndex: "sessions.saveIndex"
         case .projects: "sessions.projects"
         case .export: "sessions.export"
@@ -72,7 +75,9 @@ package enum SessionsCall: Codable, Hashable, Sendable {
     package var changesState: Bool {
         switch self {
         case .rename, .export, .import, .release, .abort: true
-        case .list, .watch, .transcript, .follow, .live, .watchLive, .stop, .hasTranscript, .saveIndex, .projects: false
+        case .list, .watch, .transcript, .follow, .live, .watchLive, .stop, .hasTranscript, .title, .saveIndex,
+            .projects:
+            false
         }
     }
 }

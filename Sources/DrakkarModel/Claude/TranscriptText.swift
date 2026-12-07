@@ -66,6 +66,29 @@ enum TranscriptText {
         text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
     }
 
+    /// The most of a prompt the name of its session keeps: a tab cuts it far sooner.
+    static let promptLineLength = 200
+
+    /// A prompt as the name of a session without a title: what the user typed as one line, without the files,
+    /// pastes and images it starts with; `nil` when nothing else is left.
+    static func promptLine(_ prompt: String) -> String? {
+        var line = singleLine(typedDisplay(sanitize(prompt)))[...]
+        while let first = line.first {
+            if first == "@" {
+                line = line.drop { !$0.isWhitespace }
+            } else if line.hasPrefix("[Pasted text #") || line.hasPrefix("[Image #"),
+                let close = line.firstIndex(of: "]")
+            {
+                line = line[line.index(after: close)...]
+            } else {
+                break
+            }
+            line = line.drop(while: \.isWhitespace)
+        }
+        guard !line.isEmpty else { return nil }
+        return String(line.prefix(promptLineLength))
+    }
+
     /// The prompt as the user typed it, without the wrappers Claude Code adds.
     ///
     /// Slash commands become `/name args`. Returns an empty string for records that are pure noise:

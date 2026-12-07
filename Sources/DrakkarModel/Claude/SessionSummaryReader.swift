@@ -41,17 +41,7 @@ package enum SessionSummaryReader {
         transcript: URL,
         modifiedAt: Date
     ) -> SessionSummary? {
-        var splitter = JSONLineSplitter()
-        var headLines = splitter.append(head)
-        var tailLines: [Data] = []
-        if let tail {
-            tailLines = Array(JSONLineSplitter.lines(in: tail).dropFirst())
-        } else if let last = splitter.finish() {
-            headLines.append(last)
-        }
-        let headRecords = headLines.compactMap(decode)
-        let tailRecords = tailLines.compactMap(decode)
-        let records = headRecords + tailRecords
+        let (headRecords, records) = Self.records(head: head, tail: tail)
 
         let folder = transcript.deletingLastPathComponent().lastPathComponent
         let cwds = records.compactMap(\.cwd).filter { !$0.isEmpty }
@@ -77,6 +67,34 @@ package enum SessionSummaryReader {
         )
     }
 
+    /// Reads what a live session is called: its last rename, the title Claude Code gave it, else its first prompt as one
+    /// line without the files and pastes it starts with.
+    ///
+    /// - Parameters:
+    ///   - head: Bytes from the start of the transcript; a cut last line is ignored.
+    ///   - tail: Bytes from the end; a cut first line is ignored. `nil` when `head` is the whole file.
+    /// - Returns: The title, `nil` while the session has none of them.
+    package static func title(head: Data, tail: Data?) -> SessionTitle? {
+        let (headRecords, records) = Self.records(head: head, tail: tail)
+        if let name = name(of: records) { return name }
+        let prompt = headRecords.lazy.filter(isPrompt).compactMap { TranscriptText.promptLine($0.text()) }.first
+        return prompt.map { SessionTitle(text: $0, source: .firstPrompt) }
+    }
+
+    /// The records of the head and of the whole of what was read, the head's first.
+    private static func records(head: Data, tail: Data?) -> (head: [TranscriptRecord], all: [TranscriptRecord]) {
+        var splitter = JSONLineSplitter()
+        var headLines = splitter.append(head)
+        var tailLines: [Data] = []
+        if let tail {
+            tailLines = Array(JSONLineSplitter.lines(in: tail).dropFirst())
+        } else if let last = splitter.finish() {
+            headLines.append(last)
+        }
+        let headRecords = headLines.compactMap(decode)
+        return (headRecords, headRecords + tailLines.compactMap(decode))
+    }
+
     /// True for `sdk-cli`, `sdk-ts` and other entry points of the SDK and `claude -p`; `cli` and
     /// `claude-desktop` are not, and neither are old transcripts without one.
     private static func isHeadless(entrypoint: String?) -> Bool {
@@ -92,23 +110,35 @@ package enum SessionSummaryReader {
         of records: [TranscriptRecord],
         firstPromptFrom head: [TranscriptRecord]
     ) -> (String, SessionSummary.TitleSource) {
-        if let custom = records.last(where: { $0.customTitle?.isEmpty == false })?.customTitle {
-            return (TranscriptText.singleLine(custom), .custom)
-        }
-        if let generated = records.last(where: { $0.aiTitle?.isEmpty == false })?.aiTitle {
-            return (TranscriptText.singleLine(generated), .generated)
-        }
-        if let prompt = head.lazy.compactMap(firstPrompt).first {
+        if let name = name(of: records) { return (name.text, name.source) }
+        if let prompt = head.lazy.filter(isPrompt).compactMap(firstPrompt).first {
             return (prompt, .firstPrompt)
         }
         return ("(untitled)", .none)
     }
 
-    /// The prompt of a user record, `nil` for tool results, meta records and pure noise.
+    /// The last `/rename`, else the last generated title; `nil` when the session has neither.
+    private static func name(of records: [TranscriptRecord]) -> SessionTitle? {
+        if let custom = records.last(where: { $0.customTitle?.isEmpty == false })?.customTitle {
+            return SessionTitle(text: TranscriptText.singleLine(custom), source: .custom)
+        }
+        if let generated = records.last(where: { $0.aiTitle?.isEmpty == false })?.aiTitle {
+            return SessionTitle(text: TranscriptText.singleLine(generated), source: .generated)
+        }
+        return nil
+    }
+
+    /// The prompt of a user's record as Sessions lists it, `nil` for pure noise.
     private static func firstPrompt(_ record: TranscriptRecord) -> String? {
-        guard record.type == "user", !record.isMeta, !record.isCompactSummary, !record.isSidechain else { return nil }
         let text = TranscriptText.singleLine(TranscriptText.userDisplay(TranscriptText.sanitize(record.text())))
-        return text.isEmpty || text.hasPrefix("[Request interrupted by user") ? nil : text
+        return text.isEmpty ? nil : text
+    }
+
+    /// True for a record of what the user typed: no tool result, meta record, summary, subagent's prompt or interrupt.
+    private static func isPrompt(_ record: TranscriptRecord) -> Bool {
+        guard record.type == "user", !record.isMeta, !record.isCompactSummary, !record.isSidechain else { return false }
+        let text = record.text().drop(while: \.isWhitespace)
+        return !text.hasPrefix("[Request interrupted by user")
     }
 }
 

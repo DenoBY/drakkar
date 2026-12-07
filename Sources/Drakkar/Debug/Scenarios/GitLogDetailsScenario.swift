@@ -168,7 +168,11 @@ enum GitLogDetailsScenario {
             try ScenarioCheckFailure.requireEqual(project.mode, .workspaces, "the mode")
             try s.check(project.isGitLogOpen, "the Git log still open", got: "closed")
             let active = try s.found(project.activeTab, "the tab in front")
-            try ScenarioCheckFailure.requireEqual(active.commitFile?.path, "receipt.txt", "the file of the tab in front")
+            try ScenarioCheckFailure.requireEqual(
+                active.commitFile?.path,
+                "receipt.txt",
+                "the file of the tab in front"
+            )
             try ScenarioCheckFailure.requireEqual(active.commitFile?.hash, hash, "the commit of the tab")
             try s.check(project.openTabs.last === active, "the tab last in the strip", got: "another place")
             try ScenarioCheckFailure.requireEqual(project.title(of: active), "receipt.txt", "the tab's title")
@@ -297,7 +301,11 @@ enum GitLogDetailsScenario {
     }
 
     /// The row of `path` in the files of the commit the Git log shows, not in Review's CHANGED FILES.
-    private static func logFileRow(_ path: String, in window: NSWindow, s: ScenarioContext) throws -> AccessibleElement {
+    private static func logFileRow(
+        _ path: String,
+        in window: NSWindow,
+        s: ScenarioContext
+    ) throws -> AccessibleElement {
         let lists = s.ui.views(in: window).compactMap { $0 as? ReviewFileList }
         let tree = try s.found(
             s.ui.views(in: window).compactMap { $0 as? ChangedFilesTree }.first { tree in

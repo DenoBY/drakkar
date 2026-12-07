@@ -17,7 +17,9 @@ package struct MovedTab: Hashable, Sendable {
         self.title = title
         self.workspace = workspace
         self.content = content.mapPanes { state in
-            PaneState(kind: state.kind, directory: state.directory, sessionID: state.sessionID)
+            var kept = PaneState(kind: state.kind, directory: state.directory, sessionID: state.sessionID)
+            kept.sessionName = state.sessionName
+            return kept
         }
     }
 
@@ -163,6 +165,7 @@ extension ProjectStore {
             var panes: [(PaneModel, String?)] = []
             tab.tree = PaneTree.restore(closed.content) { state in
                 let pane = PaneModel(kind: state.kind, directory: closed.directory(of: state, at: path))
+                pane.savedName = state.sessionName
                 tab.panes[pane.id] = pane
                 panes.append((pane, state.sessionID))
                 return pane.id

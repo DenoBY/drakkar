@@ -16,7 +16,9 @@ package struct AgentEvent: Sendable, Hashable, Codable {
         case sessionStarted(reason: SessionStartReason, title: String?)
         case sessionEnded(reason: SessionEndReason)
         /// A prompt came: the user's, or the agent's own that wakes it with the result of its background work.
-        case promptSubmitted(by: PromptAuthor, title: String?)
+        /// `line` is the user's prompt as one line, for the name of a session that has no title yet; `nil` for a
+        /// wake and for a prompt of nothing but pastes and files.
+        case promptSubmitted(by: PromptAuthor, title: String?, line: String? = nil)
         /// The agent works, such as on a tool; `activity` is what it runs, ready to show, `nil` when the
         /// event does not tell and what it ran before still holds.
         case working(activity: String?)
@@ -120,7 +122,7 @@ package struct AgentEvent: Sendable, Hashable, Codable {
 
     /// True for the user's prompt; the agent's own prompt that wakes it is not one.
     package var isUserPrompt: Bool {
-        if case .promptSubmitted(by: .user, _) = kind { return true }
+        if case .promptSubmitted(by: .user, _, _) = kind { return true }
         return false
     }
 
@@ -142,7 +144,7 @@ package struct AgentEvent: Sendable, Hashable, Codable {
     /// The title the session has, from the start of a session or a prompt; `nil` when the event names none.
     package var sessionTitle: String? {
         switch kind {
-        case .sessionStarted(_, let title), .promptSubmitted(_, let title): title
+        case .sessionStarted(_, let title), .promptSubmitted(_, let title, _): title
         default: nil
         }
     }

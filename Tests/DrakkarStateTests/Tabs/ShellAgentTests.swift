@@ -49,10 +49,14 @@ struct ShellAgentTests {
         )
         #expect(pane.displayStatus == .working)
         #expect(pane.sessionTitle == "Fix login")
-        #expect(
-            pane.persistedState
-                == PaneState(kind: .claude, directory: pane.directory, sessionID: "s1", lastActivity: pane.lastActivity)
+        var saved = PaneState(
+            kind: .claude,
+            directory: pane.directory,
+            sessionID: "s1",
+            lastActivity: pane.lastActivity
         )
+        saved.sessionName = "Fix login"
+        #expect(pane.persistedState == saved)
         store.handle(ClaudeHookEvent(name: .stop, sessionID: "s1", agentID: pane.agentID))
         #expect(await eventually { setup.harness.notifier.posted.withLock { $0.count } == 1 })
 

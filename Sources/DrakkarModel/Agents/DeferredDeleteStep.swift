@@ -40,7 +40,7 @@ extension AgentTurn {
             // The agent waits for the workspaces it created: the last one's release ends the turn.
             if case .turnEnded = event.kind, hold.workspaces > 0 { return .waits }
             return .ending(outcome)
-        case .promptSubmitted(by: .user, _), .sessionEnded:
+        case .promptSubmitted(by: .user, _, _), .sessionEnded:
             return .drops
         default:
             return .waits

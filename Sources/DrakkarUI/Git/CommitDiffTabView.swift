@@ -129,7 +129,12 @@ final class CommitDiffTabView: FlippedView, DiffViewDelegate, CustomTabView {
         super.layout()
         let headerHeight = header.isHidden ? 0 : ReviewMetrics.headerHeight
         header.frame = NSRect(x: 0, y: 0, width: bounds.width, height: headerHeight)
-        diffView.frame = NSRect(x: 0, y: headerHeight, width: bounds.width, height: max(0, bounds.height - headerHeight))
+        diffView.frame = NSRect(
+            x: 0,
+            y: headerHeight,
+            width: bounds.width,
+            height: max(0, bounds.height - headerHeight)
+        )
         empty?.frame = bounds
     }
 
@@ -185,7 +190,8 @@ private final class CommitDiffHeader: Surface {
         icon.content = FileIconContent(fileName: file.name)
         path.stringValue = file.path
         chip.show(shown.commit, against: file.parent)
-        stats.attributedStringValue = RichText.counts(shown.file.additions, shown.file.deletions, font: ReviewType.mono12)
+        stats.attributedStringValue =
+            RichText.counts(shown.file.additions, shown.file.deletions, font: ReviewType.mono12)
             .value
         stats.isHidden = shown.file.unreadable != nil
         needsLayout = true
@@ -200,7 +206,12 @@ private final class CommitDiffHeader: Surface {
         let height = bounds.height - 1
         let modesSize = modes.fittingSize
         let modesX = bounds.width - DesignTokens.Space.s16 - modesSize.width
-        modes.frame = NSRect(x: modesX, y: (height - modesSize.height) / 2, width: modesSize.width, height: modesSize.height)
+        modes.frame = NSRect(
+            x: modesX,
+            y: (height - modesSize.height) / 2,
+            width: modesSize.width,
+            height: modesSize.height
+        )
         var x = DesignTokens.Space.s16
         place(icon, x: x, height: height, width: FileIcon.slot)
         x += FileIcon.slot + DesignTokens.Space.s8
@@ -241,7 +252,8 @@ private final class MissingCommitView: FlippedView {
     init(hash: String, close: @escaping () -> Void) {
         self.close = ChromeButton("Close tab", style: .secondary, onPress: close)
         super.init(frame: .zero)
-        title.attributedStringValue = RichText()
+        title.attributedStringValue =
+            RichText()
             .add("Commit ", ReviewType.strong, Theme.Color.textPrimary)
             .add(hash, Typography.monoRow, Theme.Color.textPrimary)
             .add(" is not in the repository", ReviewType.strong, Theme.Color.textPrimary)
