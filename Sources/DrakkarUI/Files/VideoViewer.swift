@@ -61,9 +61,13 @@ final class VideoViewer: FlippedView {
         fatalError("init(coder:) is not supported")
     }
 
-    /// The view that takes the keyboard when the tab is shown: Space plays and pauses, the arrows step.
+    /// Takes the keyboard until the video is loaded, then hands it to the player.
+    override var acceptsFirstResponder: Bool { true }
+
+    /// The view that takes the keyboard when the tab is shown: the player, where Space plays and pauses and the
+    /// arrows step; the viewer while the video loads, the player hidden until then.
     var keyView: NSView {
-        playerView
+        playerView.isHidden ? self : playerView
     }
 
     // MARK: - Showing
@@ -161,7 +165,9 @@ final class VideoViewer: FlippedView {
         player.replaceCurrentItem(with: item)
         pictureSize = found.size
         words.isHidden = true
+        let hadKeyboard = window?.firstResponder === self
         playerView.isHidden = false
+        if hadKeyboard { window?.makeFirstResponder(playerView) }
         needsLayout = true
         onFacts?(found.facts)
     }
@@ -203,6 +209,10 @@ final class VideoViewer: FlippedView {
         player.replaceCurrentItem(with: nil)
         copy = nil
         pictureSize = nil
+        // The keyboard stays in the viewer for the next video, not in the window.
+        if let responder = window?.firstResponder as? NSView, responder.isDescendant(of: playerView) {
+            window?.makeFirstResponder(self)
+        }
         playerView.isHidden = true
         words.isHidden = true
         needsLayout = true
