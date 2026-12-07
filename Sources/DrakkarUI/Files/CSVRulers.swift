@@ -79,6 +79,16 @@ final class CSVHeaderRuler: NSRulerView, NSViewToolTipOwner {
         // The corner over the numbers covers the columns that scrolled under it.
         Theme.Color.surfaceChrome.nsColor.setFill()
         NSRect(x: 0, y: 0, width: cornerWidth, height: bounds.height).fill()
+        if let number = layout?.table.headerNumber {
+            let room = NSRect(x: 0, y: 0, width: cornerWidth - FilesMetrics.gutterDivider, height: bounds.height - 1)
+            CSVText.draw(
+                String(number),
+                in: room.insetBy(dx: FilesMetrics.numberPadding, dy: 0),
+                font: CSVText.cellFont,
+                color: Theme.Color.textFaint,
+                alignsRight: true
+            )
+        }
         divider.setFill()
         NSRect(x: cornerWidth - 1, y: 0, width: 1, height: bounds.height).fill(using: .sourceOver)
         NSRect(x: 0, y: bounds.height - 1, width: bounds.width, height: 1).fill(using: .sourceOver)
@@ -205,10 +215,14 @@ final class CSVHeaderRuler: NSRulerView, NSViewToolTipOwner {
 
     // MARK: - Tooltips
 
-    /// Gives each column's header its tooltip: the whole name when it is cut, and what a click does.
+    /// Gives each column's header its tooltip: the whole name when it is cut, and what a click does; and the corner
+    /// of a worksheet the header's row.
     func updateToolTips() {
         removeAllToolTips()
         guard let layout else { return }
+        if layout.table.headerNumber != nil {
+            addToolTip(NSRect(x: 0, y: 0, width: cornerWidth, height: bounds.height), owner: self, userData: nil)
+        }
         let half = FilesMetrics.csvResizeZone / 2
         for column in 0..<layout.columnCount {
             let left = max(cornerWidth, headerX(layout.columnLeft[column]) + half)
@@ -224,7 +238,9 @@ final class CSVHeaderRuler: NSRulerView, NSViewToolTipOwner {
         point: NSPoint,
         userData data: UnsafeMutableRawPointer?
     ) -> String {
-        guard let layout, let column = layout.column(at: gridX(point.x)) else { return "" }
+        guard let layout else { return "" }
+        if point.x < cornerWidth, let number = layout.table.headerNumber { return "Row \(number): the header" }
+        guard let column = layout.column(at: gridX(point.x)) else { return "" }
         let label = layout.table.label(ofColumn: column)
         var parts: [String] = []
         let room = layout.columnWidth(column) - FilesMetrics.csvCellPadding * 2
@@ -244,7 +260,8 @@ final class CSVHeaderRuler: NSRulerView, NSViewToolTipOwner {
     }
 }
 
-/// The row numbers left of a table: each row's number in the file, which goes with it through a sort and a filter.
+/// The row numbers left of a table: each row's number in the file, or a worksheet's row as Excel numbers it, which
+/// goes with it through a sort and a filter.
 ///
 /// A malformed row's number is in the warning colour; a click on a number selects its row.
 final class CSVNumberRuler: NSRulerView, NSViewToolTipOwner {
@@ -252,8 +269,8 @@ final class CSVNumberRuler: NSRulerView, NSViewToolTipOwner {
     weak var grid: CSVGrid?
     var layout: CSVLayout? {
         didSet {
-            let rows = layout?.table.rowCount ?? 0
-            let thickness = FilesMetrics.numberColumn(lineCount: rows) + FilesMetrics.gutterDivider
+            let largest = layout?.table.largestNumber ?? 0
+            let thickness = FilesMetrics.numberColumn(lineCount: largest) + FilesMetrics.gutterDivider
             if ruleThickness != thickness { ruleThickness = thickness }
             needsDisplay = true
         }
@@ -312,7 +329,8 @@ final class CSVNumberRuler: NSRulerView, NSViewToolTipOwner {
                     ? Theme.Color.textBody
                     : layout.isMalformed(row) ? Theme.Color.statusWaiting : Theme.Color.textFaint
                 let numbers = band.insetBy(dx: FilesMetrics.numberPadding, dy: 0)
-                CSVText.draw(String(row + 1), in: numbers, font: CSVText.cellFont, color: color, alignsRight: true)
+                let number = String(layout.table.number(ofRow: row))
+                CSVText.draw(number, in: numbers, font: CSVText.cellFont, color: color, alignsRight: true)
                 divider.setFill()
                 NSRect(x: 0, y: band.maxY - 1, width: width, height: 1).fill(using: .sourceOver)
             }
@@ -336,7 +354,8 @@ final class CSVNumberRuler: NSRulerView, NSViewToolTipOwner {
 
     // MARK: - Tooltips
 
-    /// Gives each number in view its tooltip: the row's line in the file, and what is wrong with a malformed row.
+    /// Gives each number in view its tooltip: the row's line in the file, and what is wrong with a malformed row; a
+    /// worksheet's row, that its number is Excel's.
     func updateToolTips() {
         removeAllToolTips()
         guard let layout else { return }
@@ -357,7 +376,9 @@ final class CSVNumberRuler: NSRulerView, NSViewToolTipOwner {
         let position = Int(gridY(point.y) / CSVLayout.rowHeight)
         guard position >= 0, position < layout.order.count else { return "" }
         let row = layout.order[position]
-        let line = "line \(layout.table.lines[row]) in the file"
+        let table = layout.table
+        if table.isSheet { return "Row \(table.number(ofRow: row)) of the sheet, as Excel numbers it" }
+        let line = "line \(table.lines[row]) in the file"
         guard layout.isMalformed(row) else { return "Line \(layout.table.lines[row]) in the file" }
         let fields = layout.table.fieldCount(ofRow: row)
         return "Row \(row + 1): \(fields) of \(layout.table.header.count) fields · \(line)"

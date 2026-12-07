@@ -20,6 +20,14 @@ struct TableSizeTests {
         #expect(TableSize.text(facts(rows: 0, columns: 0)) == "0 rows")
     }
 
+    @Test("A workbook's sheet counts as a CSV file does: rows under the header, the filter's of all")
+    func sheetSize() {
+        #expect(TableSize.text(SpreadsheetFacts(rows: 200_000, columns: 6)) == "200,000 rows × 6 cols")
+        #expect(TableSize.text(SpreadsheetFacts(rows: 10, columns: 5, shownRows: 0)) == "0 of 10 rows × 5 cols")
+        #expect(TableSize.text(SpreadsheetFacts(rows: 0, columns: 3)) == "0 rows × 3 cols")
+        #expect(TableSize.text(SpreadsheetFacts(rows: 0, columns: 0)) == "0 rows")
+    }
+
     @Test("The warning's tooltip names the malformed rows, the first few of many, and the next click's line")
     func malformedHint() {
         let one = TableSize.malformedHint([8], nextLine: 9)

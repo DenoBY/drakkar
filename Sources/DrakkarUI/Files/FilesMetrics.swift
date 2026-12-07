@@ -226,6 +226,18 @@ enum FilesMetrics {
     /// Room past the widest of a column's characters: the cell's padding and 4 more.
     static let csvColumnSlack: CGFloat = 20
 
+    // MARK: - Workbook sheets
+
+    /// The strip of a workbook's sheets under its table: 32 high, `padding: 0 8px`; a sheet's tab 22 high, 2 from the
+    /// next, `padding: 0 10px` around its name in 12.5 pt, and no wider than 200.
+    static let sheetStripHeight: CGFloat = 32
+    static let sheetStripPadding: CGFloat = 8
+    static let sheetTabHeight: CGFloat = 22
+    static let sheetTabGap: CGFloat = 2
+    static let sheetTabPadding: CGFloat = 10
+    static let sheetTabMaxWidth: CGFloat = 200
+    static let sheetTabFont: Double = 12.5
+
     // MARK: - Picture viewer
 
     /// Space around a picture and a PDF's pages: `padding: 24px`; pages 12 apart.

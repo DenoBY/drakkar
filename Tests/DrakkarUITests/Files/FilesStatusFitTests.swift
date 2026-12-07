@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 import Testing
 
@@ -117,6 +118,21 @@ struct FilesStatusFitTests {
         )
         #expect(StatusFileInfo.text(video: nil, type: "MP4", bytes: 48_200_000) == "MP4 · 48.2 MB")
         #expect(StatusFileInfo.text(video: nil, type: "WEBM", bytes: 3_100_000) == "WEBM · 3.1 MB")
+    }
+
+    @Test("A workbook's sheet: its rows and columns, the filter's rows of all, before the type and the bytes")
+    func spreadsheetInfo() {
+        let sheet = SpreadsheetFacts(rows: 10, columns: 5)
+        #expect(StatusFileInfo.text(spreadsheet: sheet, type: "XLSX", bytes: 84_000) == "10 rows × 5 cols · XLSX · 84 kB")
+        let filtered = SpreadsheetFacts(rows: 10, columns: 5, shownRows: 4)
+        #expect(
+            StatusFileInfo.text(spreadsheet: filtered, type: "XLSX", bytes: 84_000)
+                == "4 of 10 rows × 5 cols · XLSX · 84 kB"
+        )
+        let empty = SpreadsheetFacts(rows: 0, columns: 0)
+        #expect(StatusFileInfo.text(spreadsheet: empty, type: "XLSM", bytes: 84_000) == "0 rows · XLSM · 84 kB")
+        #expect(StatusFileInfo.text(spreadsheet: nil, type: "XLSX", bytes: 72_400_000) == "XLSX · 72.4 MB")
+        #expect(UnreadableText.typeName(of: "data/report.xltx") == "XLTX")
     }
 
     @Test("A duration reads m:ss under an hour and h:mm:ss from an hour, to the nearest second")

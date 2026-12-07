@@ -85,6 +85,47 @@ package struct Worksheet: Sendable {
         return result
     }
 
+    /// Reads the number under a cell without formatting it: what a sort compares.
+    ///
+    /// - Parameters:
+    ///   - row: The zero-based row: 0 is the sheet's row 1.
+    ///   - column: The zero-based column: 0 is column A.
+    /// - Returns: The cell's ``SheetCell/sortKey``.
+    package func sortKey(row: Int, column: Int) -> Double? {
+        guard row >= 0, row < rowCount, column >= 0, let index = index(row: row, column: column) else { return nil }
+        let cell = cells[index]
+        switch cell.kind {
+        case .number, .isoDate: return Double(bitPattern: cell.payload)
+        case .bool: return cell.payload == 1 ? 1 : 0
+        case .shared, .text, .error: return nil
+        }
+    }
+
+    /// Reads the kinds of value each column holds from `row` down, without formatting a cell.
+    ///
+    /// A number counts as a date when its cell's format is a date's.
+    ///
+    /// - Parameter row: The zero-based first row read.
+    /// - Returns: ``columnCount`` sets, empty for a column without a value from `row`.
+    package func columnKinds(from row: Int) -> [Set<SheetCell.Kind>] {
+        var kinds = [Set<SheetCell.Kind>](repeating: [], count: columnCount)
+        guard row < rowCount else { return kinds }
+        for index in Int(rowStarts[max(0, row)])..<cells.count {
+            let cell = cells[index]
+            let kind: SheetCell.Kind =
+                switch cell.kind {
+                case .number:
+                    Int(cell.style) < formats.count && formats[Int(cell.style)].isDate ? .date : .number
+                case .isoDate: .date
+                case .shared, .text: .text
+                case .bool: .bool
+                case .error: .error
+                }
+            kinds[Int(cell.column)].insert(kind)
+        }
+        return kinds
+    }
+
     /// The key of a cell in the formulas of a sheet.
     static func position(row: Int, column: Int) -> Int {
         row * WorksheetReader.maximumColumns + column

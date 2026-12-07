@@ -147,6 +147,9 @@ package final class FilesStatusBar: Surface {
         case .viewer(.video):
             text = StatusFileInfo.text(video: document.videoFacts, type: type, bytes: document.fileSize)
             showsSave = false
+        case .viewer(.spreadsheet):
+            text = StatusFileInfo.text(spreadsheet: document.spreadsheetFacts, type: type, bytes: document.fileSize)
+            showsSave = false
         case .viewer:
             text = StatusFileInfo.text(facts: nil, type: type, bytes: document.fileSize)
             showsSave = false

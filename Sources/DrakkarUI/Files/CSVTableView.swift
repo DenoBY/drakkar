@@ -17,6 +17,10 @@ package final class CSVTableView: FlippedView, NSTextFieldDelegate {
     var onScrolled: ((Double) -> Void)?
     /// Runs on Esc in the rows with nothing selected.
     var onEscape: (() -> Void)?
+    /// The words in place of an empty table: a CSV file's by default.
+    var emptyWords = (title: "Nothing to preview", hint: "The file is empty; what you type shows up here.") {
+        didSet { if shown != nil { showEmptyWords() } }
+    }
 
     let grid = CSVGrid()
     private let scroll = ChromeScrollView()
@@ -314,7 +318,8 @@ package final class CSVTableView: FlippedView, NSTextFieldDelegate {
         }
     }
 
-    /// Copies the selected cell, or the selected row as a line of the file, with the notice that says so.
+    /// Copies the selected cell, or the selected row as a line of the file, a worksheet's as its cells joined by tabs,
+    /// with the notice that says so.
     func copySelection() {
         guard let layout = shown, let selection = layout.selection else { return }
         let table = layout.table
@@ -322,7 +327,8 @@ package final class CSVTableView: FlippedView, NSTextFieldDelegate {
             CopyNotice.copy(table.cell(selection.row, column), as: .cell, in: window, pasteboard: pasteboard)
         } else {
             let line = table.line(ofRow: selection.row)
-            CopyNotice.copy(line, as: .row(number: selection.row + 1, line: line), in: window, pasteboard: pasteboard)
+            let number = table.number(ofRow: selection.row)
+            CopyNotice.copy(line, as: .row(number: number, line: line), in: window, pasteboard: pasteboard)
         }
     }
 
@@ -391,8 +397,8 @@ package final class CSVTableView: FlippedView, NSTextFieldDelegate {
         let title: String?
         let hint: String
         if shown?.table.isEmpty ?? true {
-            title = "Nothing to preview"
-            hint = "The file is empty; what you type shows up here."
+            title = emptyWords.title
+            hint = emptyWords.hint
         } else if let layout = shown, layout.query != nil, layout.order.isEmpty {
             let typed = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
             title = "No matching rows"
@@ -534,7 +540,7 @@ package final class CSVTableView: FlippedView, NSTextFieldDelegate {
     /// The source line that goes at the top of the code beside the rows: the one before the top row's, as the
     /// header stands over the rows where the code's first line stands over the rest.
     private var topLine: Double? {
-        guard let layout = shown, !layout.order.isEmpty else { return nil }
+        guard let layout = shown, !layout.table.isSheet, !layout.order.isEmpty else { return nil }
         let clip = scroll.contentView
         let offset = max(0, clip.bounds.minY + clip.contentInsets.top) / CSVLayout.rowHeight
         let position = min(Int(offset), layout.order.count - 1)
@@ -548,7 +554,7 @@ package final class CSVTableView: FlippedView, NSTextFieldDelegate {
     ///
     /// - Parameter line: The code's top line, one-based and fractional.
     func follow(line: Double) {
-        guard let layout = shown, !layout.order.isEmpty else { return }
+        guard let layout = shown, !layout.table.isSheet, !layout.order.isEmpty else { return }
         let lines = layout.table.lines
         let target = line + 1
         var low = 0

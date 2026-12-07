@@ -31,9 +31,9 @@ package struct CSVSort: Sendable, Hashable {
 extension CSVTable {
     /// Puts `rows` in the order of `sort`.
     ///
-    /// A numeric column compares numbers; any other compares text without case or accents, the numbers inside it
-    /// as numbers, so `item2` comes before `item10`. Empty cells go last either way, and equal cells keep the
-    /// file's order.
+    /// A numeric column compares numbers, and a worksheet's column of numbers, dates and booleans the numbers under
+    /// them; any other compares text without case or accents, the numbers inside it as numbers, so `item2` comes
+    /// before `item10`. Empty cells go last either way, Excel's errors too, and equal cells keep the file's order.
     ///
     /// - Parameters:
     ///   - rows: Rows of the table, as the filter leaves them.
@@ -42,9 +42,9 @@ extension CSVTable {
     package func sorted(_ rows: [Int], by sort: CSVSort) -> [Int] {
         guard sort.column < columnCount else { return rows }
         let ascending = sort.direction == .ascending
-        if numericColumns[sort.column] {
+        if keyedColumns[sort.column] {
             var keys = [Double?](repeating: nil, count: rowCount)
-            for row in rows { keys[row] = CSVNumber.value(of: cell(row, sort.column)) }
+            for row in rows { keys[row] = sortKey(row, sort.column) }
             let compare: (Double, Double) -> Int = { $0 < $1 ? -1 : $0 > $1 ? 1 : 0 }
             return rows.sorted { Self.precedes(($0, keys[$0]), ($1, keys[$1]), ascending: ascending, by: compare) }
         }
@@ -148,16 +148,21 @@ package struct CSVSearch: Sendable {
         var bytes: [UInt8] = []
         var starts = [0]
         starts.reserveCapacity(table.rowCount + 1)
+        func add(_ cell: String) {
+            let utf8 = cell.utf8
+            if utf8.allSatisfy({ $0 < 0x80 }) {
+                bytes.append(contentsOf: utf8.map(CSVTable.lowered))
+            } else {
+                bytes.append(contentsOf: cell.lowercased().utf8)
+            }
+            bytes.append(0)
+        }
         for row in 0..<table.rowCount {
-            for column in 0..<table.fieldCount(ofRow: row) {
-                let cell = table.cell(row, column)
-                let utf8 = cell.utf8
-                if utf8.allSatisfy({ $0 < 0x80 }) {
-                    bytes.append(contentsOf: utf8.map(CSVTable.lowered))
-                } else {
-                    bytes.append(contentsOf: cell.lowercased().utf8)
-                }
-                bytes.append(0)
+            // A worksheet's row is read whole, not cell by cell: each cell would look up its row again.
+            if table.isSheet {
+                table.texts(ofRow: row).forEach(add)
+            } else {
+                for column in 0..<table.fieldCount(ofRow: row) { add(table.cell(row, column)) }
             }
             starts.append(bytes.count)
         }
