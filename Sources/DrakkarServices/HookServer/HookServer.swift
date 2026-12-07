@@ -640,10 +640,14 @@ struct RequestHandler: Sendable {
 
 /// The secrets of a shell's `claude`, from the window, read by every connection.
 final class AgentEnvironmentSource: Sendable {
-    private let provider = Mutex<AgentEnvironmentProvider?>(nil)
+    private struct Provider {
+        let call: AgentEnvironmentProvider
+    }
+
+    private let provider = Mutex<Provider?>(nil)
 
     func set(_ provider: @escaping AgentEnvironmentProvider) {
-        self.provider.withLock { $0 = provider }
+        self.provider.withLock { $0 = Provider(call: provider) }
     }
 
     /// The variables the shim sets itself, which a secret never takes the place of.
@@ -653,7 +657,7 @@ final class AgentEnvironmentSource: Sendable {
     /// quoted and each name an env name; empty until a provider is set.
     func response(agentID: String) async -> Data {
         guard let provider = provider.withLock({ $0 }) else { return HTTPStatus.ok.response }
-        let variables = await provider(agentID)
+        let variables = await provider.call(agentID)
         let lines = variables.keys.sorted().compactMap { name -> String? in
             guard SecretReference.isValidName(name), !name.hasPrefix("DRAKKAR_"), !Self.shimsOwn.contains(name),
                 let value = variables[name]
@@ -666,15 +670,19 @@ final class AgentEnvironmentSource: Sendable {
 
 /// The flow check provider, this Mac's host, read by every connection.
 final class FlowCheckSource: Sendable {
-    private let provider = Mutex<FlowCheckProvider?>(nil)
+    private struct Provider {
+        let call: FlowCheckProvider
+    }
+
+    private let provider = Mutex<Provider?>(nil)
 
     func set(_ provider: @escaping FlowCheckProvider) {
-        self.provider.withLock { $0 = provider }
+        self.provider.withLock { $0 = Provider(call: provider) }
     }
 
     /// The check's decision as the hook's JSON output; empty until a provider is set.
     func response(to request: FlowCheckRequest) async -> Data {
-        guard let provider = provider.withLock({ $0 }), let output = await provider(request) else {
+        guard let provider = provider.withLock({ $0 }), let output = await provider.call(request) else {
             return HTTPStatus.ok.response
         }
         return HTTPStatus.ok.response(json: output)
@@ -683,16 +691,20 @@ final class FlowCheckSource: Sendable {
 
 /// The provider of workspace reports, set once the app store is ready and read by every connection.
 final class WorkspaceReportSource: Sendable {
-    private let provider = Mutex<WorkspaceReportsProvider?>(nil)
+    private struct Provider {
+        let call: WorkspaceReportsProvider
+    }
+
+    private let provider = Mutex<Provider?>(nil)
 
     func set(_ provider: @escaping WorkspaceReportsProvider) {
-        self.provider.withLock { $0 = provider }
+        self.provider.withLock { $0 = Provider(call: provider) }
     }
 
     /// The reports for the agent in the pane `agentID` as a plain-text reply once they are in, with what to
     /// call once it is written or not; empty when there are none to wait for, and until a provider is set.
     func response(agentID: String) async -> LongAnswer {
-        guard let provider = provider.withLock({ $0 }), let answer = await provider(agentID) else {
+        guard let provider = provider.withLock({ $0 }), let answer = await provider.call(agentID) else {
             return LongAnswer(HTTPStatus.ok.response)
         }
         return LongAnswer(HTTPStatus.ok.response(text: answer.text), settle: answer.settle)

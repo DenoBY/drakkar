@@ -598,35 +598,43 @@ struct WorkspaceService: CallService {
 /// Where a project's list reads how far the work of the workspaces agents created is: the engine's last count, once
 /// the engine follows it.
 final class WorkspaceWorkSource: Sendable {
-    private let read = Mutex<(@Sendable (URL) async -> [WorkspaceWorkStatus])?>(nil)
+    private struct Read {
+        let call: @Sendable (URL) async -> [WorkspaceWorkStatus]
+    }
+
+    private let read = Mutex<Read?>(nil)
 
     /// Reads the work of a project's workspaces with `read` from now on.
     func follow(_ read: @escaping @Sendable (_ project: URL) async -> [WorkspaceWorkStatus]) {
-        self.read.withLock { $0 = read }
+        self.read.withLock { $0 = Read(call: read) }
     }
 
     /// How far the work of each workspace an agent created in `project` is; `nil` before the engine follows.
     func status(of project: URL) async -> [WorkspaceWorkStatus]? {
         guard let read = read.withLock({ $0 }) else { return nil }
-        return await read(project)
+        return await read.call(project)
     }
 }
 
 /// The engine as `workspace.deleteAfterTurn` and the calls that follow it reach it: it keeps the Deletes, what clients told of
 /// their dialogs and their answers.
 final class WorkspaceDeleteSource: Sendable {
-    private let reach = Mutex<(@Sendable () -> HostEngine?)?>(nil)
+    private struct Reach {
+        let call: @Sendable () -> HostEngine?
+    }
+
+    private let reach = Mutex<Reach?>(nil)
 
     /// Reaches the engine through `reach` from now on.
     func follow(_ reach: @escaping @Sendable () -> HostEngine?) {
-        self.reach.withLock { $0 = reach }
+        self.reach.withLock { $0 = Reach(call: reach) }
     }
 
     /// The engine.
     ///
     /// - Throws: `HostError.offline` before the engine follows or once it is gone.
     func engine() throws(HostError) -> HostEngine {
-        guard let engine = reach.withLock({ $0 })?() else { throw HostError.offline }
+        guard let engine = reach.withLock({ $0 })?.call() else { throw HostError.offline }
         return engine
     }
 }
