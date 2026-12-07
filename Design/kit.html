@@ -139,9 +139,10 @@
   .split { display: inline-flex; }
   .split > .btn:first-child { height: 32px; border-radius: 6px 0 0 6px; color: var(--text-primary); }
   .split > .more { display: flex; align-items: center; justify-content: center; width: 28px; height: 32px; border: 1px solid var(--border-control); border-left: 0; border-radius: 0 6px 6px 0; color: var(--text-muted); }
+  .split > .more:hover, .split > .more.on { background: var(--surface-selected); background-clip: padding-box; }
   .split.primary > .btn:first-child { height: 30px; border: 0; color: var(--backdrop); }
   .split.primary > .more { height: 30px; }
-  .split.primary > .more { border: 0; margin-left: 1px; background: var(--accent); color: var(--backdrop); }
+  .split.primary > .more, .split.primary > .more:hover { border: 0; margin-left: 1px; background: var(--accent); color: var(--backdrop); }
   .split.primary > .more.on { box-shadow: inset 0 0 0 32px rgba(27,28,29,.18); }
 
   /* ── Fields ── */
@@ -523,7 +524,7 @@
   <!-- ═══════════════════════════════════════════════════════════════ -->
   <section class="kb" id="buttons">
     <div class="kb-label"><h2>Buttons</h2><span class="id">KIT: buttons</span></div>
-    <ul class="kb-note"><li>Height 30, radius 6.</li><li><b>primary</b> — the one main action: <code>accent</code> fill, <code>backdrop</code> text, 600.</li><li><b>secondary</b> — <code>border-control</code> border.</li><li><b>plain</b> — Cancel.</li><li><b>destructive</b> — border and red text (Delete, Stop).</li><li><b>danger</b> — red fill: deleting a workspace or a connection, Rollback; every other delete is destructive.</li><li>Disabled — never by transparency: <code>fill-disabled</code> fill or <code>text-disabled</code> text.</li><li>Shortcuts go in the tooltip and the key hint line, never in the button.</li><li>Split: <code>⌄</code> opens its menu from itself, right edges aligned; on the primary split <code>⌄</code> darkens while its menu is open, on the bordered one (Review footer, 32) it does not.</li></ul>
+    <ul class="kb-note"><li>Height 30, radius 6.</li><li><b>primary</b> — the one main action: <code>accent</code> fill, <code>backdrop</code> text, 600.</li><li><b>secondary</b> — <code>border-control</code> border.</li><li><b>plain</b> — Cancel.</li><li><b>destructive</b> — border and red text (Delete, Stop).</li><li><b>danger</b> — red fill: deleting a workspace or a connection, Rollback; every other delete is destructive.</li><li>Disabled — never by transparency: <code>fill-disabled</code> fill or <code>text-disabled</code> text.</li><li>Shortcuts go in the tooltip and the key hint line, never in the button.</li><li>Split: <code>⌄</code> opens its menu from itself, right edges aligned; <code>⌄</code> stays lit while its menu is open: on the primary split it darkens, on the bordered one (Review footer, 32) it gets the <code>surface-selected</code> fill inside the border.</li></ul>
     <div class="spec">
 <!-- KIT: buttons -->
 <div class="k" style="display: flex; flex-direction: column; gap: 18px">
@@ -546,6 +547,7 @@
   </div>
   <div style="display: flex; flex-wrap: wrap; align-items: flex-end; gap: 16px">
     <figure class="v"><div class="split"><button class="btn secondary">Merge into main…</button><button class="more" title="Merge, push or create a PR"><svg class="ic ic-10"><use href="#i-chevron-down"/></svg></button></div><figcaption>split, Review footer</figcaption></figure>
+    <figure class="v"><div class="split"><button class="btn secondary">Merge into main…</button><button class="more on" title="Merge, push or create a PR"><svg class="ic ic-10"><use href="#i-chevron-down"/></svg></button></div><figcaption>split, Review footer, menu open</figcaption></figure>
     <figure class="v"><div class="split primary"><button class="btn primary">Commit</button><button class="more"><svg class="ic ic-10"><use href="#i-chevron-down"/></svg></button></div><figcaption>primary split</figcaption></figure>
     <figure class="v"><div class="split primary"><button class="btn primary">Commit</button><button class="more on"><svg class="ic ic-10"><use href="#i-chevron-down"/></svg></button></div><figcaption>primary split, menu open</figcaption></figure>
   </div>

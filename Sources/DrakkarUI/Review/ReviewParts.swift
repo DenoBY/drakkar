@@ -300,7 +300,8 @@ package final class ReviewCompareSwitch: Surface {
     }
 }
 
-/// `Merge into main… | ▾`: one bordered control, the main action on the left, a menu on the right.
+/// `Merge into main… | ▾`: one bordered control, the main action on the left, a menu on the right; the `▾` stays lit
+/// while its menu is open, so the menu shows where it came from.
 package final class FooterSplitButton: Surface {
     /// The main action: Merge into main….
     package let main: ChromeButton
@@ -311,9 +312,9 @@ package final class FooterSplitButton: Surface {
     init(_ title: String, onMain: @escaping () -> Void, onMore: @escaping (ChromeButton) -> Void) {
         main = ChromeButton(title, style: .plain, onPress: onMain)
         main.textColor = Theme.Color.textPrimary
-        more = ChromeButton(icon: .chevronDown, style: .plain)
+        more = ChromeButton(icon: .chevronDown, style: .toolbar)
         more.iconSize = ReviewMetrics.splitChevronIcon
-        more.textColor = Theme.Color.textMuted
+        more.joinedSide = .leading
         super.init(border: Theme.Color.borderControl, cornerRadius: DesignTokens.Radius.sm)
         more.onPress = { [weak more] in
             guard let more else { return }
@@ -341,7 +342,14 @@ package final class FooterSplitButton: Surface {
         let chevron = ReviewMetrics.splitChevronWidth
         main.frame = NSRect(x: 0, y: 0, width: bounds.width - chevron, height: bounds.height)
         divider.frame = NSRect(x: bounds.width - chevron, y: 0, width: 1, height: bounds.height)
-        more.frame = NSRect(x: bounds.width - chevron + 1, y: 0, width: chevron - 1, height: bounds.height)
+        // Inside the border, so the lit fill keeps the control's outline.
+        let border: CGFloat = 1
+        more.frame = NSRect(
+            x: bounds.width - chevron + border,
+            y: border,
+            width: chevron - border * 2,
+            height: bounds.height - border * 2
+        )
     }
 }
 
