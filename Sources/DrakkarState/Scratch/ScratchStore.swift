@@ -302,9 +302,9 @@ package final class ScratchStore {
         if isKey { hide() } else { show() }
     }
 
-    /// Answers the rail's icon, a plain switch: hides the window whenever it is shown, else shows it.
-    package func switchShown() {
-        if isShown { hide() } else { show() }
+    /// Answers the rail's icon: hides the window shown in front of the project window, else brings it forward.
+    package func switchShown(isInFront: Bool) {
+        if isShown, isInFront { hide() } else { show() }
     }
 
     /// The window came forward as ``show()`` asked.

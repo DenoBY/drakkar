@@ -103,24 +103,6 @@ enum ScratchWindowFrame {
     }
 }
 
-/// How high the Scratch window stands: over the windows it works beside, an ordinary window for the rest.
-enum ScratchWindowLevel {
-    /// What has the keyboard in Drakkar.
-    enum KeyWindow: Equatable {
-        /// A project window, Welcome or the Scratch window itself.
-        case workingWindow
-        /// Settings, the system's panel to pick a file and whatever else has to stay over it.
-        case other
-        /// Nothing: on the way from one window to the next too, so the level does not flip in between.
-        case nothing
-    }
-
-    /// The level for an app that is active or not, with `keyWindow` having the keyboard.
-    static func wanted(isAppActive: Bool, keyWindow: KeyWindow) -> NSWindow.Level {
-        isAppActive && keyWindow != .other ? .floating : .normal
-    }
-}
-
 extension NSRect {
     /// This rect as it is saved.
     var savedFrame: ScratchWindowSavedFrame {

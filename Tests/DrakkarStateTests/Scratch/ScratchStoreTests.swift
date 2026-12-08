@@ -484,16 +484,21 @@ struct ScratchStoreTests {
         #expect(scratch.pane === pane)
     }
 
-    @Test("The rail's icon hides the shown window at once, wherever the keyboard is")
+    @Test("The rail's icon hides the window in front, wherever the keyboard is, and brings forward one behind")
     func railSwitch() async throws {
         let fixture = try await fixture()
         let scratch = fixture.scratch
-        scratch.switchShown()
+        scratch.switchShown(isInFront: false)
         #expect(scratch.isShown)
         let pane = try await fixture.started()
         scratch.keyboardRequestHandled()
 
-        scratch.switchShown()
+        scratch.switchShown(isInFront: false)
+        #expect(scratch.isShown)
+        #expect(scratch.wantsKeyboard)
+        scratch.keyboardRequestHandled()
+
+        scratch.switchShown(isInFront: true)
         #expect(!scratch.isShown)
         #expect(!scratch.wantsKeyboard)
         #expect(scratch.pane === pane)
@@ -512,7 +517,7 @@ struct ScratchStoreTests {
 
         scratch.toggle()
         #expect(scratch.isShown)
-        scratch.switchShown()
+        scratch.switchShown(isInFront: true)
         #expect(scratch.isShown)
         scratch.hide()
         #expect(scratch.isShown)

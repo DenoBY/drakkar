@@ -87,15 +87,6 @@ struct ScratchWindowFrameTests {
         #expect(ScratchWindowFrame.minimumSize == NSSize(width: 460, height: 240))
     }
 
-    @Test("It stands over project windows and Welcome, and comes down for other apps, Settings and a file panel")
-    func level() {
-        #expect(ScratchWindowLevel.wanted(isAppActive: true, keyWindow: .workingWindow) == .floating)
-        #expect(ScratchWindowLevel.wanted(isAppActive: true, keyWindow: .nothing) == .floating)
-        #expect(ScratchWindowLevel.wanted(isAppActive: true, keyWindow: .other) == .normal)
-        #expect(ScratchWindowLevel.wanted(isAppActive: false, keyWindow: .workingWindow) == .normal)
-        #expect(ScratchWindowLevel.wanted(isAppActive: false, keyWindow: .nothing) == .normal)
-    }
-
     @Test("Zoom, Minimize and Enter Full Screen are off in its window, and other commands stay")
     func menuItems() {
         let window = ScratchWindow(

@@ -43,7 +43,7 @@ package final class ModeRail: Surface {
             button.onPick = { [weak project] in project?.pick(mode) }
             addSubview(button)
         }
-        scratch.onPick = { [weak project] in project?.app?.scratch.switchShown() }
+        scratch.onPick = { [weak self] in self?.pickScratch() }
         inbox.onPick = { [weak project] in project?.toggleInbox() }
         gitLog.onPick = { [weak project] in project?.toggleGitLog() }
         scratch.acceptsClickThrough = true
@@ -84,6 +84,21 @@ package final class ModeRail: Surface {
         )
         gitLog.isHidden = !project.repository.hasRepositories
         needsLayout = true
+    }
+
+    /// Hides the Scratch window in front of this one, else brings it over this one, which stays where it is.
+    private func pickScratch() {
+        guard let store = project?.app?.scratch else { return }
+        let isInFront = Self.isScratch(inFrontOf: window)
+        if !isInFront { NSApp.preventWindowOrdering() }
+        store.switchShown(isInFront: isInFront)
+    }
+
+    private static func isScratch(inFrontOf window: NSWindow?) -> Bool {
+        let ordered = NSApp.orderedWindows
+        guard let scratch = ordered.firstIndex(where: { $0 is ScratchWindow && $0.isVisible }) else { return false }
+        guard let window, let own = ordered.firstIndex(of: window) else { return true }
+        return scratch < own
     }
 
     private func renderScratch(of project: ProjectStore, keymap: [String: String]) {
@@ -210,7 +225,8 @@ private final class RailButton: Surface {
     /// The Keymap command of the button, whose shortcut the tooltip names.
     let command: String
     var onPick: (() -> Void)?
-    /// True when a click acts at once while another window has the keyboard, not only bringing this one forward.
+    /// True when a click acts at once while another window has the keyboard; this window comes forward on mouse up,
+    /// unless the pick keeps it where it is (`NSApp.preventWindowOrdering()`).
     var acceptsClickThrough = false
     var selection = Selection.off {
         didSet { if selection != oldValue { restyle() } }
@@ -302,6 +318,7 @@ private final class RailButton: Surface {
     }
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { acceptsClickThrough }
+    override func shouldDelayWindowOrdering(for event: NSEvent) -> Bool { acceptsClickThrough }
 
     override func mouseDown(with event: NSEvent) {
         onPick?()

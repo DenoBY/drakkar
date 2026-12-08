@@ -303,7 +303,7 @@ enum ScratchScenario {
             try s.requireTyping(into: agent, in: scratchWindow)
         }
 
-        try await s.step("Click the Scratch icon on the rail: a plain switch, it hides at once") {
+        try await s.step("Click the Scratch icon on the rail: the window in front hides at once") {
             try s.user.press(try s.ui.railButton(ScratchStore.name, in: window))
         } expect: {
             try run.requireHidden()

@@ -3,9 +3,9 @@ import DrakkarState
 
 /// The window of the Scratch agent, one for the whole app.
 ///
-/// It stands over the windows of Drakkar and behaves as an ordinary window for other apps (``ScratchWindowLevel``).
-/// Red and ⌘W only hide it: the agent goes on, and it comes back where the user left it. It is in the responder
-/// chain of its own window, and it can be main, so the commands of a project do not reach a project behind it.
+/// An ordinary window: a project window clicked comes in front of it, ⌘J brings it back. Red and ⌘W only hide it:
+/// the agent goes on, and it comes back where the user left it. It is in the responder chain of its own window, and
+/// it can be main, so the commands of a project do not reach a project behind it.
 package final class ScratchWindowController: NSWindowController, NSWindowDelegate {
     private let store: AppStore
     private let pool: TerminalPool
@@ -14,7 +14,6 @@ package final class ScratchWindowController: NSWindowController, NSWindowDelegat
     private var loop: ObservationLoop?
     /// The title the agent's history gives the current session, and which session that is.
     private var historyTitle: (session: String, title: String)?
-    private var appliedLevel = NSWindow.Level.normal
     /// True while the window moves to where it opens: that is not where the user left it.
     private var isPlacing = false
 
@@ -55,7 +54,6 @@ package final class ScratchWindowController: NSWindowController, NSWindowDelegat
             return OverlayHost.of(window)?.isPresenting == true || window.attachedSheet != nil
         }
         store.scratch.isOnActiveDesktop = { [weak window] in window?.isOnActiveSpace ?? false }
-        followKeyWindowAndActivity()
         NSWorkspace.shared.notificationCenter.addObserver(
             self,
             selector: #selector(desktopChanged),
@@ -174,7 +172,6 @@ package final class ScratchWindowController: NSWindowController, NSWindowDelegat
         guard let window else { return }
         if !window.isVisible { place() }
         hooks.activateApp()
-        updateLevel()
         window.makeKeyAndOrderFront(nil)
         settleFocus()
     }
@@ -341,45 +338,8 @@ package final class ScratchWindowController: NSWindowController, NSWindowDelegat
         return true
     }
 
-    // MARK: - Level
-
-    private func followKeyWindowAndActivity() {
-        let center = NotificationCenter.default
-        let names = [
-            NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification,
-            NSApplication.didBecomeActiveNotification, NSApplication.didResignActiveNotification,
-        ]
-        for name in names {
-            center.addObserver(self, selector: #selector(keyWindowOrActivityChanged), name: name, object: nil)
-        }
-    }
-
-    @objc private func keyWindowOrActivityChanged() {
-        updateLevel()
-    }
-
     @objc private func desktopChanged() {
         store.scratch.desktopChanged()
-    }
-
-    private func updateLevel() {
-        guard let window else { return }
-        let level = ScratchWindowLevel.wanted(isAppActive: NSApp.isActive, keyWindow: keyWindowKind)
-        guard level != appliedLevel else { return }
-        appliedLevel = level
-        window.level = level
-        // Coming down to the normal level puts the window on top of it, over what has just taken the keyboard.
-        if level == .normal, NSApp.isActive, window.isVisible, let key = NSApp.keyWindow, key !== window {
-            key.orderFront(nil)
-        }
-    }
-
-    private var keyWindowKind: ScratchWindowLevel.KeyWindow {
-        guard let key = NSApp.keyWindow else { return .nothing }
-        switch key.windowController {
-        case is ProjectWindowController, is WelcomeWindowController, is ScratchWindowController: return .workingWindow
-        default: return .other
-        }
     }
 
     // MARK: - Window delegate
