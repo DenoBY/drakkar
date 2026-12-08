@@ -45,7 +45,7 @@ struct AutomationsPageTests {
         #expect(words(nil) == " this Mac's time (Europe/Minsk)")
     }
 
-    @Test("The yellow block names the agent that saved it, and says only that it changed for anything else")
+    @Test("The yellow block says an agent saved it and names it below, and only that it changed for anything else")
     func allowHeadAndAuthor() throws {
         let then = "It runs only after you allow it:"
         let new = AutomationAllowRequest(hash: "h", isNewAutomation: true, changes: [], runs: [])
@@ -55,11 +55,11 @@ struct AutomationsPageTests {
             Calendar.current.date(from: DateComponents(year: 2026, month: 11, day: 4, hour: 11, minute: 2))
         )
         let author = AgentChangeAuthor(agent: .claude, place: "billing", savedAt: saved)
-        #expect(AutomationsPage.allowHead(changed, author: author) == "claude changed this automation. \(then)")
-        #expect(AutomationsPage.allowHead(new, author: author) == "claude created this automation. \(then)")
+        #expect(AutomationsPage.allowHead(changed, author: author) == "An agent changed this automation. \(then)")
+        #expect(AutomationsPage.allowHead(new, author: author) == "An agent created this automation. \(then)")
         #expect(AutomationsPage.allowHead(changed) == "This automation changed. \(then)")
         #expect(AutomationsPage.allowHead(new) == "This automation is new on this Mac. \(then)")
-        #expect(AutomationsPage.authorLine(author, now: saved) == "From the agent in billing · Today 11:02")
+        #expect(AutomationsPage.authorLine(author, now: saved) == "Claude Code in billing · Today 11:02")
     }
 
     private func request(

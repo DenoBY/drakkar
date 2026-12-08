@@ -752,17 +752,17 @@ package enum AutomationsPage {
     /// - Returns: The words.
     static func allowHead(_ request: AutomationAllowRequest, author: AgentChangeAuthor? = nil) -> String {
         let then = "It runs only after you allow it:"
-        if let author {
-            return "\(author.agent.name) \(request.isNewAutomation ? "created" : "changed") this automation. \(then)"
+        if author != nil {
+            return "An agent \(request.isNewAutomation ? "created" : "changed") this automation. \(then)"
         }
         return request.isNewAutomation
             ? "This automation is new on this Mac. \(then)"
             : "This automation changed. \(then)"
     }
 
-    /// The muted line of a yellow block that names who changed it: `From the agent in billing · Today 11:02`.
+    /// The muted line of a yellow block naming the agent that changed it: `Claude Code in billing · Today 11:02`.
     static func authorLine(_ author: AgentChangeAuthor, now: Date, calendar: Calendar = .current) -> String {
-        "From the agent in \(author.place) · \(runDate(author.savedAt, now: now, calendar: calendar))"
+        "\(author.agent.productName) in \(author.place) · \(runDate(author.savedAt, now: now, calendar: calendar))"
     }
 
     /// The lines of the yellow block: what differs from the version last allowed, in its groups, as what was allowed

@@ -282,9 +282,9 @@ package enum ConnectionsPage {
         if entry.change == .removed {
             return "This connection was removed outside Drakkar. It keeps working until you allow that:"
         }
-        if let author {
+        if author != nil {
             let verb = entry.change == .added ? "added" : "changed"
-            return "\(author.agent.name) \(verb) this config. It runs only after you allow it:"
+            return "An agent \(verb) this config. It runs only after you allow it:"
         }
         return "This config changed outside Drakkar. It runs only after you allow it:"
     }

@@ -240,7 +240,7 @@ struct ConnectionsPageTests {
         #expect(box.fix.hasSuffix("The box stays until a call or a test gets through."))
     }
 
-    @Test("The Allow box's head names the agent that saved it, and says outside Drakkar for anything else")
+    @Test("The Allow box's head says an agent saved it, and says outside Drakkar for anything else")
     func allowHead() {
         let was = Connection(name: "logs", kind: .mcpHTTP(MCPHTTPServer(url: "https://a.example")))
         let now = Connection(name: "logs", kind: .mcpHTTP(MCPHTTPServer(url: "https://b.example")))
@@ -248,8 +248,8 @@ struct ConnectionsPageTests {
         let author = AgentChangeAuthor(agent: .claude, place: "Scratch", savedAt: Date())
         let changed = ConnectionEntry(name: "logs", current: now, allowed: was)
         let added = ConnectionEntry(name: "logs", current: now, allowed: nil)
-        #expect(ConnectionsPage.allowHead(of: changed, author: author) == "claude changed this config. \(then)")
-        #expect(ConnectionsPage.allowHead(of: added, author: author) == "claude added this config. \(then)")
+        #expect(ConnectionsPage.allowHead(of: changed, author: author) == "An agent changed this config. \(then)")
+        #expect(ConnectionsPage.allowHead(of: added, author: author) == "An agent added this config. \(then)")
         #expect(ConnectionsPage.allowHead(of: changed) == "This config changed outside Drakkar. \(then)")
     }
 
