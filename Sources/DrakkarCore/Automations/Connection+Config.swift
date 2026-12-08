@@ -167,6 +167,20 @@ extension Connection {
         named name: String,
         _ value: JSONValue
     ) throws(ConnectionConfigError) -> ConnectionKind {
+        let kind = try anyServerKind(named: name, value)
+        if Connection(name: name, kind: kind).secretNames.contains(MCPSignIn.secretName) {
+            throw ConnectionConfigError(
+                message: "\(name): ${\(MCPSignIn.secretName)} is the name Drakkar keeps its sign-in under.",
+                fix: "Give this secret another name."
+            )
+        }
+        return kind
+    }
+
+    private static func anyServerKind(
+        named name: String,
+        _ value: JSONValue
+    ) throws(ConnectionConfigError) -> ConnectionKind {
         let command = value["command"]
         let url = value["url"]
         guard command != nil || url != nil else {
