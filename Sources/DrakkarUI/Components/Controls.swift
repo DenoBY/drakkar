@@ -33,13 +33,28 @@ private enum ControlMetrics {
     static let diffChipHeight = Scale.length(24)
 }
 
+/// The eye of a secure ``FieldBox``: a 16-point icon in a 20-point button, 6 from the right border, the text
+/// stopping 8 before it.
+private enum FieldBoxMetrics {
+    static let revealIcon: CGFloat = 16
+    static let revealSide = Scale.length(20)
+    static let revealInset = DesignTokens.Space.s6
+    static let revealGap = DesignTokens.Space.s8
+}
+
 /// A text field in the form look: 34 points tall, terminal surface, control border, 6-point corners.
 ///
 /// The border turns accent while the field has the keyboard and red when ``isInvalid`` is set.
 package final class FieldBox: FieldSurface {
     /// The editable text field inside.
     package let field: NSTextField
+    /// Whether a secure field shows its value as plain text; flipped by the eye at the right end.
+    package private(set) var isRevealed = false
     private let horizontalPadding: CGFloat
+    private let isLiteral: Bool
+    private let font: NSFont
+    private let placeholder: String
+    private let reveal: ChromeButton?
 
     /// Creates a field.
     ///
@@ -51,37 +66,34 @@ package final class FieldBox: FieldSurface {
     ///   - isSecure: Shows dots for a value that must stay hidden.
     ///   - isLiteral: Takes the text exactly as typed, for a name, host or user: no predictions, completions,
     ///     corrections or replacements.
+    ///   - canReveal: Puts the eye at the right end of a secure field, which shows and hides the value.
     package init(
         text: String = "",
         placeholder: String = "",
         font: NSFont = Typography.monoRow,
         padding: CGFloat = DesignTokens.Space.s10,
         isSecure: Bool = false,
-        isLiteral: Bool = false
+        isLiteral: Bool = false,
+        canReveal: Bool = false
     ) {
         horizontalPadding = padding
+        self.isLiteral = isLiteral
+        self.font = font
+        self.placeholder = placeholder
         field = isSecure ? NSSecureTextField() : NSTextField()
-        if isLiteral, !isSecure {
-            field.cell = LiteralFieldCell(textCell: "")
-            field.isEditable = true
-            field.isSelectable = true
-            // The field turns completion on in any editor it gets.
-            field.isAutomaticTextCompletionEnabled = false
-        }
+        reveal = isSecure && canReveal ? ChromeButton(icon: .eye, style: .statusIcon) : nil
         super.init()
         input = field
-        field.stringValue = text
-        field.font = font
-        field.textColor = Theme.Color.textPrimary.nsColor
-        field.isBordered = false
-        field.drawsBackground = false
         field.focusRingType = .none
-        field.cell?.isScrollable = true
-        field.placeholderAttributedString = NSAttributedString(
-            string: placeholder,
-            attributes: [.foregroundColor: Theme.Color.textMuted.nsColor, .font: font]
-        )
+        if isLiteral, !isSecure { field.cell = LiteralFieldCell(textCell: "") }
+        dressCell(text: text)
         addSubview(field)
+        if let reveal {
+            reveal.iconSize = FieldBoxMetrics.revealIcon
+            reveal.setAccessibilityLabel("Show value")
+            reveal.onPress = { [weak self] in self?.toggleReveal() }
+            addSubview(reveal)
+        }
     }
 
     @available(*, unavailable)
@@ -91,13 +103,60 @@ package final class FieldBox: FieldSurface {
 
     override package func layout() {
         super.layout()
+        var right = horizontalPadding
+        if let reveal {
+            let side = FieldBoxMetrics.revealSide
+            let x = bounds.width - FieldBoxMetrics.revealInset - side
+            reveal.frame = NSRect(x: x, y: (bounds.height - side) / 2, width: side, height: side)
+            right = bounds.width - x + FieldBoxMetrics.revealGap
+        }
         let height = field.fittingSize.height
         field.frame = NSRect(
             x: horizontalPadding,
             y: (bounds.height - height) / 2,
-            width: bounds.width - horizontalPadding * 2,
+            width: max(0, bounds.width - horizontalPadding - right),
             height: height
         )
+    }
+
+    /// Shows a hidden value as plain text, or hides a shown one, keeping the keyboard and the selection.
+    private func toggleReveal() {
+        let editor = field.currentEditor()
+        let hadKeyboard = editor != nil && window?.firstResponder === editor
+        let selection = editor?.selectedRange
+        if hadKeyboard { window?.endEditing(for: field) }
+        let text = field.stringValue
+        let label = field.accessibilityLabel()
+        isRevealed.toggle()
+        field.cell =
+            isRevealed
+            ? (isLiteral ? LiteralFieldCell(textCell: "") : NSTextFieldCell(textCell: ""))
+            : NSSecureTextFieldCell(textCell: "")
+        dressCell(text: text)
+        field.setAccessibilityLabel(label)
+        reveal?.icon = isRevealed ? .eyeOff : .eye
+        reveal?.setAccessibilityLabel(isRevealed ? "Hide value" : "Show value")
+        if hadKeyboard, window?.makeFirstResponder(field) == true, let selection {
+            field.currentEditor()?.selectedRange = selection
+        }
+    }
+
+    /// Gives the field's cell the form look and `text`.
+    private func dressCell(text: String) {
+        field.font = font
+        field.isEditable = true
+        field.isSelectable = true
+        field.isBordered = false
+        field.drawsBackground = false
+        field.textColor = Theme.Color.textPrimary.nsColor
+        field.cell?.isScrollable = true
+        // The cell keeps whether completion is on, and the field turns it on in any editor it gets.
+        if isLiteral { field.isAutomaticTextCompletionEnabled = false }
+        field.placeholderAttributedString = NSAttributedString(
+            string: placeholder,
+            attributes: [.foregroundColor: Theme.Color.textMuted.nsColor, .font: font]
+        )
+        field.stringValue = text
     }
 
     override package func mouseDown(with event: NSEvent) {

@@ -14,7 +14,8 @@ import Foundation
 /// outside waits for Allow
 /// with the editor read-only; the config editor shows every row of its lines wrapped in a narrow window; JSON typed in
 /// the panel that doesn't parse stays there and the last valid config works;
-/// Secret and SSH forms; deleting a connection in use asks, and Undo brings it back; Import copies what the agent has;
+/// Secret and SSH forms; the eye of Change secret shows the typed value and hides it, the keyboard staying in the field;
+/// deleting a connection in use asks, and Undo brings it back; Import copies what the agent has;
 /// a folder made from Add takes a kebab-case name, a connection from its row's menu into its name and collapses, a
 /// taken or Drakkar's own name stays with the reason; a drag onto a folder's header files a row at its end, Esc cancels
 /// a drag, a folder finds no place among the rows outside folders and dragged above another stays there; a connection
@@ -79,7 +80,8 @@ enum ConnectionsSettingsScenario {
             "Settings › Connections: nothing is tested until Test connection, in the card and in Add; the list has no "
             + "status; a failed last call shows in its card with a notice that opens it; JSON with ${NAME} waits for "
             + "its value; invalid JSON gives the reason; a change "
-            + "from outside waits for Allow, read-only; the config's wrapped rows all in sight; Secret, SSH, delete in use with Undo, Import; a new "
+            + "from outside waits for Allow, read-only; the config's wrapped rows all in sight; Secret, the eye of Change "
+            + "secret, SSH, delete in use with Undo, Import; a new "
             + "folder's name takes the keyboard from Search settings; Add connection… of a folder's menu adds into it; folders in "
             + "names, dragging rows and folders, clashes refused, a secret's env name; a folder bound to an open project "
             + "from Bound to… of its menu, asking first while automations of none use it, its chip, the panel's line and "
@@ -101,6 +103,7 @@ enum ConnectionsSettingsScenario {
         try await wrappedConfig(s, settings: settings)
         try await invalidInPanel(s, settings: settings, live: live)
         try await addSecret(s, settings: settings, connections: connections, live: live)
+        try await revealSecret(s, settings: settings)
         try await addSSH(s, settings: settings, connections: connections)
         try await renameInPlace(s, settings: settings, connections: connections)
         try await trustHost(s, settings: settings, connections: connections)
@@ -1607,7 +1610,7 @@ enum ConnectionsSettingsScenario {
         area.insertText(text, replacementRange: NSRange(location: 0, length: (area.string as NSString).length))
     }
 
-    private static func field(_ label: String, _ s: ScenarioContext, in window: NSWindow) throws -> FieldBox {
+    static func field(_ label: String, _ s: ScenarioContext, in window: NSWindow) throws -> FieldBox {
         try s.found(
             s.ui.views(in: window).compactMap { $0 as? FieldBox }.first { $0.field.accessibilityLabel() == label },
             "the field \(label)"

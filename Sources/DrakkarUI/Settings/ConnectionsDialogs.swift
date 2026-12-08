@@ -410,8 +410,8 @@ final class ConnectionsDialogs {
         let isPlain = store.entry(named: connection).flatMap(ConnectionsPage.version(of:))?.kind == .secret
         let row = ConnectionSecretValueRow(secret: name, placeholder: "New value")
         let words =
-            "\(connection) \(isPlain ? "gets the new value on its next run." : "reconnects when you save.") "
-            + "The config keeps only the name."
+            "The value is saved in the macOS Keychain, not in the config. "
+            + "\(connection) \(isPlain ? "gets it on its next run." : "reconnects when you save.")"
         let body = TextDialogBody(
             [ConnectionFieldPart(row), Self.note(words)],
             spacing: DesignTokens.Space.s8

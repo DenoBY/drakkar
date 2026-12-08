@@ -66,7 +66,8 @@ extension FieldBox {
             font: mono ? DesignTokens.Text.monoSmall.resized(to: DesignTokens.Text.small.size) : Typography.row,
             padding: DesignTokens.Space.s8,
             isSecure: isSecure,
-            isLiteral: true
+            isLiteral: true,
+            canReveal: isSecure
         )
         box.field.setAccessibilityLabel(label)
         return box
@@ -393,16 +394,11 @@ final class ConnectionTestRowView: FlippedView {
     }
 }
 
-/// A `${NAME}` with the field of its value and `stored in Keychain`.
+/// A `${NAME}` with the field of its value.
 final class ConnectionSecretValueRow: FlippedView {
     let secret: String
     let box: FieldBox
     private let name: TextLabel
-    private let note = TextLabel(
-        "stored in Keychain",
-        font: DesignTokens.Text.caption.resized(to: ConnectionDialogMetrics.hintSize),
-        color: Theme.Color.textMuted
-    )
 
     /// Creates the row of `secret`.
     init(secret: String, value: String = "", placeholder: String = "Value") {
@@ -420,7 +416,7 @@ final class ConnectionSecretValueRow: FlippedView {
             label: "Value of \(secret)"
         )
         super.init(frame: .zero)
-        [name, box, note].forEach(addSubview)
+        [name, box].forEach(addSubview)
     }
 
     @available(*, unavailable)
@@ -432,7 +428,6 @@ final class ConnectionSecretValueRow: FlippedView {
         super.layout()
         typealias Dims = ConnectionDialogMetrics
         let height = bounds.height
-        let noteWidth = note.fittingWidth
         name.frame = NSRect(
             x: 0,
             y: (height - name.fittingSize.height) / 2,
@@ -443,14 +438,8 @@ final class ConnectionSecretValueRow: FlippedView {
         box.frame = NSRect(
             x: fieldX,
             y: 0,
-            width: max(0, bounds.width - fieldX - Dims.secretGap - noteWidth),
+            width: max(0, bounds.width - fieldX),
             height: height
-        )
-        note.frame = NSRect(
-            x: bounds.width - noteWidth,
-            y: (height - note.fittingSize.height) / 2,
-            width: noteWidth,
-            height: note.fittingSize.height
         )
     }
 }

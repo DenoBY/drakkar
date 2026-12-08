@@ -74,10 +74,10 @@ final class ConnectionAddBody: FlippedView, DialogBody, NSTextFieldDelegate {
     private var environment: ServerEnvironment?
     private let keyText: ConnectionTextArea
     private let valueHint = ConnectionAddBody.hint(
-        "Stored in Keychain. A script you pick in an automation gets it as env under this name."
+        "Saved in the macOS Keychain. A script you pick in an automation gets it as env under this name."
     )
-    private let keyHint = ConnectionAddBody.hint("Stored in Keychain.")
-    private let passphraseHint = ConnectionAddBody.hint("Stored in Keychain.")
+    private let keyHint = ConnectionAddBody.hint("Saved in the macOS Keychain.")
+    private let passphraseHint = ConnectionAddBody.hint("Saved in the macOS Keychain.")
     private let note = TextLabel("", font: Typography.row, color: Theme.Color.textMuted).wraps()
     /// The test row under the last field, which Change key and a secret have not.
     let testRow = ConnectionTestRowView()
@@ -154,7 +154,8 @@ final class ConnectionAddBody: FlippedView, DialogBody, NSTextFieldDelegate {
                 Theme.Color.textPrimary
             )
             .add(
-                " JSON from the server’s README. Drakkar takes the name, kind and command or URL from it.",
+                " JSON from the server’s README. Drakkar takes the name, kind and command or URL from it; "
+                    + "secret values are saved in the macOS Keychain, not in the config.",
                 Typography.row,
                 Theme.Color.textMuted
             )
