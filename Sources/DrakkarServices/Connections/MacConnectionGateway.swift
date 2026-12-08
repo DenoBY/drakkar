@@ -61,7 +61,7 @@ package actor MacConnectionGateway: ConnectionGateway {
         idleLimit: Duration = idleLimit
     ) {
         self.config = config
-        self.client = client.with(timeout: callLimit)
+        self.client = client.with(timeout: callLimit).signingIn(with: config.signIns)
         self.ssh = ssh
         self.journal = journal
         self.callLimit = callLimit
@@ -441,7 +441,7 @@ package actor MacConnectionGateway: ConnectionGateway {
 
     fileprivate static func words(of error: MCPClientError) -> String {
         switch error {
-        case .needsSignIn: "The server asks for a sign-in: ask the user to set its key in Settings › Connections."
+        case .needsSignIn: "Needs sign-in: ask the user to sign in in Settings › Connections."
         default: error.text
         }
     }

@@ -254,6 +254,29 @@ package struct ConnectionSecrets: Sendable {
         }
     }
 
+    /// Reads this Mac's sign-in to the connection's server, `nil` when it never signed in or the record is unreadable.
+    ///
+    /// Apart from ``select(for:)``: its tokens go only to the server, from the channel, never to a config or a script.
+    ///
+    /// - Parameter connection: The connection's full name.
+    /// - Returns: The record.
+    /// - Throws: `KeychainError`.
+    package func signIn(of connection: String) async throws(KeychainError) -> MCPSignIn? {
+        let account = Self.account(connection: connection, secret: MCPSignIn.secretName)
+        guard let text = try await keychain.value(of: account) else { return nil }
+        return try? JSONDecoder().decode(MCPSignIn.self, from: Data(text.utf8))
+    }
+
+    /// Saves this Mac's sign-in to the connection's server, replacing the one before.
+    ///
+    /// - Throws: `KeychainError`.
+    package func setSignIn(_ record: MCPSignIn, of connection: String) async throws(KeychainError) {
+        guard let data = try? JSONEncoder().encode(record), let text = String(bytes: data, encoding: .utf8) else {
+            throw .notText
+        }
+        try await keychain.store(text, for: Self.account(connection: connection, secret: MCPSignIn.secretName))
+    }
+
     private func accounts(of connection: String) async throws(KeychainError) -> [String] {
         let prefix = "\(connection)/"
         return try await keychain.accounts().filter { account in

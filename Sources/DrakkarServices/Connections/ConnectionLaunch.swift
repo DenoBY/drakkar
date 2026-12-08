@@ -115,7 +115,7 @@ extension ConnectionsConfig {
                 continuation.yield(.connecting)
                 do throws(ConnectionRefusal) {
                     let connection = try await resolved(named: name)
-                    continuation.yield(await client.check(connection))
+                    continuation.yield(await client.signingIn(with: signIns).check(connection))
                 } catch {
                     continuation.yield(.failed(reason: error.description))
                 }

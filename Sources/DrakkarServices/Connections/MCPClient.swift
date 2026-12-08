@@ -5,7 +5,8 @@ import Synchronization
 
 /// Why a step of the conversation with a server ended it.
 enum MCPClientError: Error, Sendable, Hashable {
-    case needsSignIn
+    /// A 401 the sign-in, if any, did not get past, with the challenge it came with.
+    case needsSignIn(MCPOAuthChallenge?)
     case failed(String)
     /// A stdio server's program is not there.
     case notFound(program: String)
@@ -51,9 +52,7 @@ enum MCPClientError: Error, Sendable, Hashable {
             return ConnectionFailure(
                 .needsSignIn,
                 detail: "The server asks you to sign in.",
-                fix: "Drakkar cannot sign in yet. Set a key instead: put it in the config as ${NAME}, for example "
-                    + "\"headers\": { \"Authorization\": \"Bearer ${CHATS_KEY}\" }. Drakkar then asks for the value "
-                    + "and keeps it in Keychain."
+                fix: "Sign in to it in Settings › Connections."
             )
         case .notFound(let program):
             return ConnectionFailure(.notFound(program: program), detail: "\(program) was not found.", fix: fix)
@@ -120,6 +119,8 @@ package struct MCPClient: Sendable {
     private let clientVersion: String
     private let environment: @Sendable () -> [String: String]
     private let directory: URL
+    /// This Mac's sign-ins, which an HTTP server whose config sends no `Authorization` gets its token from.
+    private var signIns: ConnectionSignIns?
 
     /// Makes a client.
     ///
@@ -138,6 +139,13 @@ package struct MCPClient: Sendable {
         self.clientVersion = clientVersion
         self.environment = environment
         self.directory = directory
+    }
+
+    /// The same client, sending this Mac's sign-ins to HTTP servers whose config sends no `Authorization`.
+    package func signingIn(with signIns: ConnectionSignIns) -> MCPClient {
+        var client = self
+        client.signIns = signIns
+        return client
     }
 
     /// The same client with another limit on a conversation.
@@ -211,7 +219,11 @@ package struct MCPClient: Sendable {
                 directory: directory
             )
         case .mcpHTTP(let server):
-            return try MCPHTTPChannel(server: server, timeout: timeout)
+            return try MCPHTTPChannel(
+                server: server,
+                timeout: timeout,
+                signIn: signIns.map { MCPSignInSource(signIns: $0, connection: connection.name) }
+            )
         case .ssh, .secret:
             throw .failed("This connection is not an MCP server.")
         }

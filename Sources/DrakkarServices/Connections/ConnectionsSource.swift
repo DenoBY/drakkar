@@ -60,10 +60,10 @@ package struct KeychainConnectionsSource: ConnectionsSourceReading {
 }
 
 extension ConnectionsConfig {
-    /// The secrets that never leave this Mac: an SSH key works only with this Mac's `known_hosts`, and its passphrase
-    /// goes to `ssh` alone.
+    /// The secrets that never leave this Mac: an SSH key works only with this Mac's `known_hosts`, its passphrase
+    /// goes to `ssh` alone, and each machine signs in on its own.
     nonisolated static let unsyncedSecrets: Set<String> = [
-        ConnectionSecrets.sshKeyName, ConnectionSecrets.sshPassphraseName,
+        ConnectionSecrets.sshKeyName, ConnectionSecrets.sshPassphraseName, MCPSignIn.secretName,
     ]
 
     /// Builds what the machines get from the allowed copy alone: a connection waiting for Allow goes as last allowed.

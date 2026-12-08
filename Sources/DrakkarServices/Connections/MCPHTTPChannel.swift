@@ -2,13 +2,23 @@ import DrakkarCore
 import DrakkarModel
 import Foundation
 
+/// Where a channel gets the `Authorization` of each request: this Mac's sign-in to the connection's server.
+struct MCPSignInSource: Sendable {
+    let signIns: ConnectionSignIns
+    let connection: String
+}
+
 /// MCP over Streamable HTTP: a POST per message, answered with JSON or an event stream.
+///
+/// A server whose config sends no `Authorization` of its own gets the sign-in's, read for each request rather than
+/// once: the tokens are renewed while the conversation goes on.
 actor MCPHTTPChannel: MCPChannel {
     /// The most bytes one answer may bring.
     private static let answerLimit = 16 * 1024 * 1024
 
     private let url: URL
     private let headers: [String: String]
+    private let signIn: MCPSignInSource?
     private let session: URLSession
     /// `Mcp-Session-Id` from the answer to `initialize`, sent back on every later message.
     private var sessionID: String?
@@ -17,8 +27,12 @@ actor MCPHTTPChannel: MCPChannel {
 
     /// Prepares the conversation; nothing is sent yet.
     ///
+    /// - Parameters:
+    ///   - server: The server, values in.
+    ///   - timeout: How long a request may take.
+    ///   - signIn: The sign-in to send when the config sends no `Authorization` of its own.
     /// - Throws: `MCPClientError.failed` when the address does not parse.
-    init(server: MCPHTTPServer, timeout: Duration) throws(MCPClientError) {
+    init(server: MCPHTTPServer, timeout: Duration, signIn: MCPSignInSource? = nil) throws(MCPClientError) {
         guard let url = URL(string: server.url), let scheme = url.scheme?.lowercased(),
             ["http", "https"].contains(scheme)
         else {
@@ -26,6 +40,8 @@ actor MCPHTTPChannel: MCPChannel {
         }
         self.url = url
         headers = server.headers
+        let ownsAuthorization = server.headers.keys.contains { $0.lowercased() == "authorization" }
+        self.signIn = ownsAuthorization ? nil : signIn
         let configuration = URLSessionConfiguration.ephemeral
         // Later than the client's own deadline, which comes first and says what happened.
         configuration.timeoutIntervalForRequest = timeout.timeInterval + 5
@@ -52,22 +68,55 @@ actor MCPHTTPChannel: MCPChannel {
     }
 
     func notify(method: String) async throws(MCPClientError) {
-        let (bytes, response) = try await post(.notification(method: method, params: nil))
+        // Only a sign-in matters here, which `post` checks: a server fussy about notifications shows itself on the
+        // next request, if at all.
+        let (bytes, _) = try await post(.notification(method: method, params: nil))
         bytes.task.cancel()
-        // Only a login matters here: a server fussy about notifications shows itself on the next request, if at all.
-        if response.statusCode == 401 { throw .needsSignIn }
     }
 
     func close() {
         session.invalidateAndCancel()
     }
 
+    /// Sends `message` with the sign-in's token; a 401 to a token gets it renewed once and the message sent again.
     private func post(_ message: RPCMessage) async throws(MCPClientError) -> (URLSession.AsyncBytes, HTTPURLResponse) {
+        let token = try await authorization { signIns, connection, address throws(KeychainError) in
+            try await signIns.authorization(for: connection, serverURL: address)
+        }
+        var (bytes, response) = try await send(message, authorization: token)
+        if response.statusCode == 401, let token {
+            bytes.task.cancel()
+            let renewed = try await authorization { signIns, connection, address throws(KeychainError) in
+                try await signIns.authorization(for: connection, serverURL: address, rejected: token)
+            }
+            if let renewed { (bytes, response) = try await send(message, authorization: renewed) }
+        }
+        guard response.statusCode == 401 else { return (bytes, response) }
+        bytes.task.cancel()
+        throw .needsSignIn(response.value(forHTTPHeaderField: "WWW-Authenticate").flatMap(MCPOAuthChallenge.parse))
+    }
+
+    private func authorization(
+        _ read: (ConnectionSignIns, String, String) async throws(KeychainError) -> String?
+    ) async throws(MCPClientError) -> String? {
+        guard let signIn else { return nil }
+        do throws(KeychainError) {
+            return try await read(signIn.signIns, signIn.connection, url.absoluteString)
+        } catch {
+            throw .failed("Keychain did not give the sign-in: \(error.description)")
+        }
+    }
+
+    private func send(
+        _ message: RPCMessage,
+        authorization: String?
+    ) async throws(MCPClientError) -> (URLSession.AsyncBytes, HTTPURLResponse) {
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         for (name, value) in headers {
             request.setValue(value, forHTTPHeaderField: name)
         }
+        if let authorization { request.setValue(authorization, forHTTPHeaderField: "Authorization") }
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("application/json, text/event-stream", forHTTPHeaderField: "Accept")
         if let sessionID { request.setValue(sessionID, forHTTPHeaderField: "Mcp-Session-Id") }
@@ -90,8 +139,6 @@ actor MCPHTTPChannel: MCPChannel {
         switch response.statusCode {
         case 200...299:
             return
-        case 401:
-            throw .needsSignIn
         case 300...399:
             throw .failed("The server redirects somewhere else (\(response.statusCode)). Use the final address.")
         case 404, 405, 406, 415:
@@ -167,7 +214,7 @@ actor MCPHTTPChannel: MCPChannel {
 }
 
 /// Stops a redirect from carrying a connection's secret headers to another address.
-private final class RedirectRefusal: NSObject, URLSessionTaskDelegate, Sendable {
+final class RedirectRefusal: NSObject, URLSessionTaskDelegate, Sendable {
     func urlSession(
         _ session: URLSession,
         task: URLSessionTask,
