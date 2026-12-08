@@ -212,19 +212,27 @@ struct SettingsConnectionsPage: View {
 
     private var list: some View {
         VStack(spacing: 0) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 1) {
-                    ForEach(rows) { row in
-                        rowView(row)
-                            .onGeometryChange(for: CGRect.self) {
-                                $0.frame(in: .named(Self.space))
-                            } action: { frame in
-                                state.rowFrames[row.id] = frame
-                            }
+            ScrollViewReader { scroller in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 1) {
+                        ForEach(rows) { row in
+                            rowView(row)
+                                .id(row.id)
+                                .onGeometryChange(for: CGRect.self) {
+                                    $0.frame(in: .named(Self.space))
+                                } action: { frame in
+                                    state.rowFrames[row.id] = frame
+                                }
+                        }
                     }
+                    .padding(ConnectionsMetrics.listInsets)
+                    .chromeScrollers()
                 }
-                .padding(ConnectionsMetrics.listInsets)
-                .chromeScrollers()
+                .onChange(of: state.folderNaming?.id) { _, id in
+                    guard id != nil, let naming = state.folderNaming else { return }
+                    let row = naming.folder.map { ConnectionListRow.folder(name: $0, count: 0, isExpanded: false).id }
+                    scroller.scrollTo(row ?? ConnectionListRow.newFolder.id)
+                }
             }
             .onGeometryChange(for: CGRect.self) {
                 $0.frame(in: .named(Self.space))
