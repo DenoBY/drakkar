@@ -7,7 +7,7 @@ import DrakkarModel
 #endif
 
 /// How a call of a connection on a host went, as its `connections` topic tells it: the event `connection.call`, key the
-/// connection, and the topic's snapshot, the last call of each.
+/// connection, and the last call of each in the topic's snapshot (``ConnectionsTopicSnapshot``).
 ///
 /// Its words hold no secret's value: the host hides each value the connection was called with, as in its log.
 package struct ConnectionCallNews: Hashable, Sendable {
@@ -103,9 +103,7 @@ extension HostConnections {
     static func news(in delivery: EventDelivery) -> [ConnectionCallNews] {
         switch delivery {
         case .snapshot(_, let snapshots):
-            guard case .array(let items)? = snapshots.first(where: { $0.topic == .connections })?.payload else {
-                return []
-            }
+            let items = snapshots.first(where: { $0.topic == .connections })?.payload["calls"]?.arrayValue ?? []
             return items.compactMap { try? $0.decode(ConnectionCallNews.self) }
         case .event(let event):
             guard event.topic == .connections, event.kind == ConnectionCallNews.kind,

@@ -20,6 +20,7 @@ import DrakkarProtocol
 /// - `connections.json`: the connections by name.
 /// - `secrets/<connection>/<NAME>.json`: a secret's value with the stamp its client made of it. Names are checked
 ///   before they name a file, so none reaches out of the folder.
+/// - `sign-ins/`: the server's own sign-ins to MCP servers (``ConnectionSignIns``), which a sync does not touch.
 ///
 /// Without a folder it keeps them only while the host runs.
 package actor ConnectionStore {
@@ -32,11 +33,28 @@ package actor ConnectionStore {
     private let log: DrakkarLog
     private var connections: [String: SyncedConnection]?
     private var memorySecrets: [SecretKey: SecretFile] = [:]
+    /// The server's own sign-ins.
+    package nonisolated let signIns: ConnectionSignIns
+    /// Tells of each change of the connections or the sign-ins this process makes, which can change a sign-in's state.
+    package nonisolated let changes: AsyncStream<Void>
+    private let changed: AsyncStream<Void>.Continuation
 
     /// Creates the store in `folder`; `nil` keeps everything only while the host runs.
-    package init(folder: URL?, log: DrakkarLog) {
+    ///
+    /// - Parameters:
+    ///   - folder: The folder.
+    ///   - log: Where a file that does not read or write is told.
+    ///   - now: The clock the sign-ins are renewed by.
+    package init(folder: URL?, log: DrakkarLog, now: @escaping @Sendable () -> Date = { Date() }) {
         self.folder = folder
         self.log = log
+        (changes, changed) = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
+        signIns = ConnectionSignIns(
+            folder: folder?.appending(path: ConnectionSignIns.folderName, directoryHint: .isDirectory),
+            log: log,
+            changed: changed,
+            now: now
+        )
     }
 
     /// The connections kept, by name.
@@ -50,10 +68,11 @@ package actor ConnectionStore {
         var connections = try loaded()
         connections[connection.name] = connection
         try save(connections)
+        changed.yield()
     }
 
-    /// Removes connections and their secrets' values.
-    func delete(_ names: [String]) throws(HostError) {
+    /// Removes connections, their secrets' values and the server's sign-ins to them.
+    func delete(_ names: [String]) async throws(HostError) {
         var connections = try loaded()
         for name in names {
             connections[name] = nil
@@ -61,6 +80,29 @@ package actor ConnectionStore {
             try removeSecrets(of: name)
         }
         try save(connections)
+        try await signIns.remove(names)
+        changed.yield()
+    }
+
+    /// The address of the MCP HTTP server of `connection` with its secrets filled in, `nil` when the store keeps no
+    /// such connection.
+    func serverURL(of connection: String) -> String? {
+        guard let kept = try? loaded()[connection], let url = kept.definition["server"]?["url"]?.stringValue else {
+            return nil
+        }
+        var values: [String: String] = [:]
+        for name in SecretReference.names(in: url) {
+            values[name] = (try? value(of: SecretKey(connection: connection, name: name))) ?? nil
+        }
+        return SecretReference.substituting(in: url, values: values)
+    }
+
+    /// The server's sign-ins, without tokens, each against the address of its connection.
+    func signInStates() async -> [ConnectionSignInState] {
+        let records = await signIns.records()
+        return records.keys.sorted().compactMap { name in
+            records[name].map { ConnectionSignInState(connection: name, record: $0, serverURL: serverURL(of: name)) }
+        }
     }
 
     /// The secrets kept, without their values.

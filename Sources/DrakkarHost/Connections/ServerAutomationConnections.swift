@@ -449,6 +449,9 @@ package struct ServerAutomationConnections: AutomationConnectionSource {
         case secret
     }
 
+    /// The server's own sign-ins to the MCP servers of the connections.
+    var signIns: ConnectionSignIns { store.signIns }
+
     /// Who the kept connection `name` goes to; `nil` when there is none.
     func binding(of name: String) async throws(AutomationConnectionRefusal) -> ConnectionBinding? {
         try await kept()[name]?.binding

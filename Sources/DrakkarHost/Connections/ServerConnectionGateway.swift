@@ -365,7 +365,7 @@ package actor ServerConnectionGateway: ConnectionGateway {
         } catch {
             await stop(connection)
             let failed = Self.hiding(error, session.values)
-            return CallAnswer(result: .error(error.description), outcome: CallOutcome(failed))
+            return CallAnswer(result: .error(failed.description), outcome: CallOutcome(failed))
         }
     }
 
@@ -378,8 +378,8 @@ package actor ServerConnectionGateway: ConnectionGateway {
         }
     }
 
-    /// `refusal` with `values` hidden in the words its failure keeps; a 401 of a server sent a key says the key was
-    /// refused.
+    /// `refusal` with `values` hidden in the words its failure keeps; a 401 of a server sent the config's values says
+    /// a key was refused, whatever the sign-in.
     private static func hiding(_ refusal: ConnectionCallRefusal, _ values: [String]) -> ConnectionCallRefusal {
         guard var failure = refusal.failure?.hiding(values) else { return refusal }
         if failure.cause == .needsSignIn, !values.isEmpty {
@@ -388,8 +388,24 @@ package actor ServerConnectionGateway: ConnectionGateway {
                 detail: "The server answered 401: it did not take the key.",
                 fix: "The key may be wrong or expired: set a new one."
             )
+            return ConnectionCallRefusal(
+                "The server did not take its key: ask the user to set a new one in Settings › Connections.",
+                failure: failure
+            )
         }
         return ConnectionCallRefusal(refusal.description, failure: failure)
+    }
+
+    /// The host's own sign-in the server of `connection` is sent, `nil` when its config sends an `Authorization` of
+    /// its own.
+    private func signIn(of connection: String, _ server: MCPHTTPServer) -> ServerSignInAccess? {
+        guard !server.headers.keys.contains(where: { $0.equalsIgnoringCase("Authorization") }) else { return nil }
+        return ServerSignInAccess(
+            connection: connection,
+            serverURL: server.url,
+            signIns: connections.signIns,
+            poster: CurlSignInPoster(processes: processes, folder: folder)
+        )
     }
 
     /// The running server of `connection`, started when there is none or it was started with other settings.
@@ -404,7 +420,13 @@ package actor ServerConnectionGateway: ConnectionGateway {
         case .stdio(let server):
             channel = HostStdioChannel(server: server, environment: server.env, directory: folder, processes: processes)
         case .http(let server):
-            channel = HostHTTPChannel(server: server, processes: processes, timeout: callLimit, folder: folder)
+            channel = HostHTTPChannel(
+                server: server,
+                signIn: signIn(of: connection, server),
+                processes: processes,
+                timeout: callLimit,
+                folder: folder
+            )
         case .ssh, .secret:
             throw ConnectionCallRefusal("\(connection) is not an MCP server.")
         }
