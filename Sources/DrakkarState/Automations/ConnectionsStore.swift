@@ -994,16 +994,10 @@ package final class ConnectionsStore {
         if before != connection {
             let known = Set(snapshot.entries.map(\.name)).union([connection.name])
             let log = AgentChangeLog(folder: services.folder)
-            let failure: PersistenceError? = await readingFiles {
-                do throws(PersistenceError) {
-                    try log.noteSave(of: connection, by: author, known: known)
-                    return nil
-                } catch {
-                    return error
-                }
-            }
-            if let failure {
-                Self.log.error("Who saved a change was not noted", error: failure)
+            do throws(PersistenceError) {
+                try await log.noteSave(of: connection, by: author, known: known)
+            } catch {
+                Self.log.error("Who saved a change was not noted", error: error)
             }
         }
         await refresh()
@@ -1218,16 +1212,10 @@ package final class ConnectionsStore {
     /// Keeps the agent named on a renamed connection's waiting change: the note goes by the connection's name.
     private func noteRename(of connection: Connection, to newName: String, in folder: AppSupportFolder) async {
         let log = AgentChangeLog(folder: folder)
-        let failure: PersistenceError? = await readingFiles {
-            do throws(PersistenceError) {
-                try log.noteRename(of: connection, to: newName)
-                return nil
-            } catch {
-                return error
-            }
-        }
-        if let failure {
-            Self.log.error("A renamed change lost who saved it", error: failure)
+        do throws(PersistenceError) {
+            try await log.noteRename(of: connection, to: newName)
+        } catch {
+            Self.log.error("A renamed change lost who saved it", error: error)
         }
     }
 

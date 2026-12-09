@@ -1,9 +1,12 @@
 import DrakkarCore
+import DrakkarLocalFiles
 import DrakkarModel
 import Foundation
 
 /// Who saved what through Drakkar's tools: the yellow blocks name the agent only for the very version it saved, and
 /// any later change on disk, an agent's own tools included, makes it a change from outside again.
+///
+/// This Mac's host writes the file too: each change is made under its ``FileLock``.
 package struct AgentChangeLog: Sendable {
     private let file: AutomationStateFile<AgentChanges>
 
@@ -20,13 +23,14 @@ package struct AgentChangeLog: Sendable {
     ///   - author: The agent.
     ///   - known: The automations there are, so a gone one's note goes.
     /// - Throws: `PersistenceError.writeFailed`.
+    @concurrent
     package func noteSave(
         ofAutomation id: UUID,
         hash: String,
         by author: AgentChangeAuthor,
         known: Set<UUID>
-    ) throws(PersistenceError) {
-        try file.update { $0.noteSave(ofAutomation: id, hash: hash, by: author, known: known) }
+    ) async throws(PersistenceError) {
+        try await change { $0.noteSave(ofAutomation: id, hash: hash, by: author, known: known) }
     }
 
     /// Notes that an agent saved `connection` as it is.
@@ -36,12 +40,13 @@ package struct AgentChangeLog: Sendable {
     ///   - author: The agent.
     ///   - known: The connections there are, so a gone one's note goes.
     /// - Throws: `PersistenceError.writeFailed`.
+    @concurrent
     package func noteSave(
         of connection: Connection,
         by author: AgentChangeAuthor,
         known: Set<String>
-    ) throws(PersistenceError) {
-        try file.update { changes in
+    ) async throws(PersistenceError) {
+        try await change { changes in
             changes.connections = changes.connections.filter { known.contains($0.key) }
             changes.connections[connection.name] = .init(version: Self.digest(of: connection), author: author)
         }
@@ -53,8 +58,9 @@ package struct AgentChangeLog: Sendable {
     ///   - connection: The settings under the old name, as they were renamed.
     ///   - newName: The new name.
     /// - Throws: `PersistenceError.writeFailed`.
-    package func noteRename(of connection: Connection, to newName: String) throws(PersistenceError) {
-        try file.update { changes in
+    @concurrent
+    package func noteRename(of connection: Connection, to newName: String) async throws(PersistenceError) {
+        try await change { changes in
             // A note left under the new name was for another connection.
             changes.connections[newName] = nil
             guard let note = changes.connections.removeValue(forKey: connection.name),
@@ -64,6 +70,10 @@ package struct AgentChangeLog: Sendable {
             renamed.name = newName
             changes.connections[newName] = .init(version: Self.digest(of: renamed), author: note.author)
         }
+    }
+
+    private func change(_ edit: (inout AgentChanges) -> Void) async throws(PersistenceError) {
+        try await FileLock.holding(file.url) { () throws(PersistenceError) in try file.update(edit) }
     }
 
     /// Returns who saved each of the versions, for those an agent saved as they are.
