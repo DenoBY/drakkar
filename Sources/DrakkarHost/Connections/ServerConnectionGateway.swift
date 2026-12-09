@@ -200,9 +200,9 @@ package actor ServerConnectionGateway: ConnectionGateway {
         }
     }
 
-    private func reach(_ connection: String) async throws(ConnectionCallRefusal) -> (
-        kind: ServerAutomationConnections.Reached, values: [String], sendsKey: Bool
-    ) {
+    private func reach(_ connection: String) async throws(ConnectionCallRefusal)
+        -> ServerAutomationConnections.Reaching
+    {
         do throws(AutomationConnectionRefusal) {
             return try await connections.reached(connection, environment: environment)
         } catch {
