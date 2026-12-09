@@ -86,6 +86,39 @@ struct AttachTests {
     }
 
     @Test
+    func paneWaitsThroughAHostOfAnotherBuildForItsUpdate() async throws {
+        try await client.connect(over: await engine.connectInMemory())
+        try await broker.start()
+        let token = await broker.register("pane", AttachBroker.Pane(client: client, session: session))
+        let helper = try helper(pane: "pane", token: token)
+        #expect(await broker.waitAttached("pane", within: .seconds(30)))
+        await client.disconnect()
+        // The machine answers with a host of another build until Drakkar updates it.
+        let outdated = HostEngine(
+            identity: HostEngine.Identity(hostId: HostID(rawValue: "attach"), build: "older"),
+            platform: PlayedPlatform(terminals: PlayedTerminals()),
+            storage: .inMemory,
+            claude: ClaudeFolders(root: URL(filePath: folder.directory.path + "/no-claude")),
+            agents: AgentRegistry([])
+        )
+        try await client.connect(over: await outdated.connectInMemory())
+        let updateNeeded = if case .connected(_, .hostUpdateNeeded) = await client.state { true } else { false }
+        try #require(updateNeeded)
+        // Two looks: at least one of them saw the host of another build.
+        let looks = await broker.looksAtAwayMachine
+        #expect(await eventually { await broker.looksAtAwayMachine >= looks + 2 })
+        await client.disconnect()
+        try await client.connect(over: await engine.connectInMemory())
+        #expect(await eventually { terminals.attaches.count == 2 })
+        #expect(await broker.waitAttached("pane", within: .seconds(30)))
+        try helper.type("x")
+        #expect(await eventually { terminals.typed == "x" })
+        await terminals.end()
+        #expect(await helper.status() == 0)
+        await broker.stop()
+    }
+
+    @Test
     func brokerTellsWhenAPaneIsAttachedAgain() async throws {
         try await client.connect(over: await engine.connectInMemory())
         try await broker.start()
