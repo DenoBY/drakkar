@@ -45,6 +45,29 @@ struct ConnectionsPageTests {
         #expect(ConnectionsPage.waiting(of: waiting, needsSignIn: true) == "waits for Allow")
     }
 
+    @Test("A row of SIGN-IN says where its machine stands, where it keeps a sign-in and what its link does")
+    func signInWords() {
+        #expect(ConnectionsPage.signInWords(.notSignedIn) == "not signed in")
+        #expect(ConnectionsPage.signInWords(.waiting(browser: nil)) == "waiting for the browser…")
+        #expect(ConnectionsPage.signInWords(.signedIn(at: Date())) == "signed in")
+        #expect(ConnectionsPage.signInWords(.expired) == "sign-in expired")
+        #expect(ConnectionsPage.signInWords(.offline) == "offline")
+        #expect(ConnectionsPage.signInPlace(.thisMac) == "in Keychain")
+        #expect(ConnectionsPage.signInPlace(.server("dev-1")) == "kept on dev-1")
+        #expect([.signIn, .cancel, .signOut].map(ConnectionsPage.signInLink) == ["Sign in…", "Cancel", "Sign out"])
+        #expect(ConnectionsPage.toolsHint(waitsForSignIn: true) == "Tools appear after you sign in")
+        #expect(ConnectionsPage.toolsHint(waitsForSignIn: false) == "Tools appear after a test")
+    }
+
+    @Test("A sign-in box sets each ${NAME} of its words apart")
+    func codeParts() {
+        let parts = ConnectionsPage.codeParts(of: "use a key: put it in the config as ${NAME}.")
+        #expect(parts.map(\.text) == ["use a key: put it in the config as ", "${NAME}", "."])
+        #expect(parts.map(\.isCode) == [false, true, false])
+        #expect(ConnectionsPage.codeParts(of: "Sign in again.").map(\.isCode) == [false])
+        #expect(ConnectionsPage.codeParts(of: "an open ${ brace").map(\.text) == ["an open ${ brace"])
+    }
+
     @Test("A row outside folders names its own binding, or nothing when it is bound to no one")
     func topLevelBinding() {
         #expect(ConnectionsPage.bindingWords(own: ["xyz-shop", "xyz-bot"], folder: nil) == "xyz-shop, xyz-bot")

@@ -91,6 +91,20 @@ package struct ConnectionSignInRow: Hashable, Sendable {
     package var isActionEnabled: Bool
     /// The box under the row: why this machine's last sign-in or Sign out failed.
     package var failure: ConnectionSignInFailure?
+
+    package init(
+        machine: SignInMachine,
+        state: ConnectionSignInRowState,
+        action: ConnectionSignInAction?,
+        isActionEnabled: Bool,
+        failure: ConnectionSignInFailure? = nil
+    ) {
+        self.machine = machine
+        self.state = state
+        self.action = action
+        self.isActionEnabled = isActionEnabled
+        self.failure = failure
+    }
 }
 
 /// The sign-ins of this Mac and of each server that syncs connections to the MCP servers of connections, which no key

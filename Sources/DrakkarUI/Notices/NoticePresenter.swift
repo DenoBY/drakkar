@@ -74,6 +74,7 @@ package final class NoticePresenter {
         case .connectionSignInExpired(let key):
             let words = key.expiryWords(users: store.connections.signIns.users(of: key))
             var face = NoticeFace(mark: .dot(.error), title: words.title, text: words.detail)
+            face.tab = key.machine.name
             face.links = [
                 .link(
                     NoticeAction("Sign in…", role: .open) { [store] in
@@ -173,8 +174,16 @@ package final class NoticePresenter {
                 try await store.connections.move(.connection(move.connection), to: move.back)
             }
         }
+        face.tab = Self.place(of: told)
         face.links = links([action], of: notice, inHistory)
         return face
+    }
+
+    /// What leads the text: the machine whose sign-in expired, `This Mac · Morning digest can't reach it…`; `nil` for
+    /// the notice's own source.
+    private static func place(of told: AutomationNotice) -> String? {
+        guard case .signInExpired(let key, _) = told else { return nil }
+        return key.machine.name
     }
 
     /// What the link of a notice that leads to its thing says.

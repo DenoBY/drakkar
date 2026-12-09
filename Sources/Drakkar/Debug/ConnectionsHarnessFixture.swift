@@ -14,7 +14,8 @@ import Foundation
 /// `-delused`, `-import`, `-empty`; with the folder primrose, `-folder` (its landing waits for Allow), `-folderenv`
 /// (its secret's env name), `-foldermove` (a move refused), `-foldername` (Drakkar's own name typed for a folder),
 /// `-foldersrenamed` (the notice of folders renamed once), `-folderbound` (primrose bound to the project Primrose,
-/// with its notice), `-folderbind` (the question before it) and `-foldermenu` (the bound folder's menu).
+/// with its notice), `-folderbind` (the question before it) and `-foldermenu` (the bound folder's menu);
+/// `-oauth-<stage>`: atlassian, which signs in in the browser, in place of tracker (``ConnectionSignInsHarness``).
 ///
 /// Files stay in the harness's folder, values in memory, launchd untouched, and no server is asked: what a test
 /// would find is set directly.
@@ -87,6 +88,7 @@ final class ConnectionsHarnessFixture {
     }
 
     private var variant: String { state.replacing("settings-connections", with: "").replacing("-", with: "") }
+    private var signIn: ConnectionSignInsHarness.Stage? { ConnectionSignInsHarness.stage(of: state) }
 
     // MARK: - Before the window
 
@@ -104,6 +106,7 @@ final class ConnectionsHarnessFixture {
         await store.automations.refresh()
         showStatuses(of: store.connections)
         applyState(to: store.connections, page: page)
+        if let signIn { ConnectionSignInsHarness.settle(store, stage: signIn) }
         if variant == "lastcall" {
             store.noticeCenter.post(
                 .automation(.callFailed(connection: "prod-logs", reason: "Timed out after 15 s")),
@@ -187,15 +190,22 @@ final class ConnectionsHarnessFixture {
             name: "prod-logs",
             kind: .ssh(SSHServer(host: "example.com", user: "deploy", key: .file("~/.ssh/id_ed25519")))
         )
-        return [
+        let atlassian = Connection(
+            name: ConnectionSignInsHarness.connection,
+            kind: .mcpHTTP(MCPHTTPServer(url: ConnectionSignInsHarness.url))
+        )
+        let signsIn = signIn != nil
+        let seeds: [Seed?] = [
             Seed(logs, "example", tools(("search", "search log lines"))),
             Seed(metrics, nil, tools(("query", "read charts and numbers"))),
             Seed(browser, nil, tools(("open", "open a web page"))),
+            signsIn ? Seed(atlassian, nil, .needsSignIn) : nil,
             Seed(chats, "example", tools(("read", "read messages"), ("post", "send a message"))),
-            Seed(tracker, "example", .needsSignIn),
+            signsIn ? nil : Seed(tracker, "example", .needsSignIn),
             Seed(prodLogs, nil, tools(("exec", "Run a command on this server"))),
             Seed(Connection(name: "TELEGRAM_TOKEN", kind: .secret), "example", tools()),
         ]
+        return seeds.compactMap(\.self)
     }
 
     private func seedConnections() async {
@@ -285,6 +295,10 @@ final class ConnectionsHarnessFixture {
             Automation(id: UUID(), name: "Chat requests", tools: ["chats.read"]),
             Automation(id: UUID(), name: "Weekly news", tools: ["browser.open", "secret(TELEGRAM_TOKEN)"]),
         ]
+        let signInAutomations =
+            signIn == nil
+            ? []
+            : [Automation(id: UUID(), name: ConnectionSignInsHarness.user, tools: ["atlassian.getJiraIssue"])]
         let folderAutomations =
             isFolderState
             ? [
@@ -292,7 +306,7 @@ final class ConnectionsHarnessFixture {
                 Automation(id: UUID(), name: "Weekly report", tools: ["secret(primrose.API_KEY)", "prod.exec"]),
             ] : []
         await store.automations.refresh()
-        for automation in automations + folderAutomations {
+        for automation in automations + folderAutomations + signInAutomations {
             _ = try? await store.automations.create(automation)
         }
     }
@@ -341,7 +355,7 @@ final class ConnectionsHarnessFixture {
     ]
 
     private func applyState(to store: ConnectionsStore, page: ConnectionsPageState) {
-        page.select(Self.selections[variant] ?? "chats")
+        page.select(signIn == nil ? Self.selections[variant] ?? "chats" : ConnectionSignInsHarness.connection)
         let key = SSHHostKey(line: "example.com ssh-ed25519 AAAAexample", fingerprint: Self.fingerprint)
         let server = SSHServer(host: "example.com", user: "deploy", key: .file("~/.ssh/id_ed25519"))
         switch variant {

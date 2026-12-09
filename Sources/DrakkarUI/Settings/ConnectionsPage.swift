@@ -27,6 +27,54 @@ package enum ConnectionsPage {
         "Drakkar runs the command with its key, so the agent never sees the key. What the agent may do is limited by "
         + "that server user, for example no sudo and access to logs only."
     package static let renamedTaken = "Couldn’t save: there is already a connection named "
+    static let signInNote = "Each machine signs in on its own."
+
+    /// Under TOOLS before a test listed them: a server that asks for a sign-in lists them once a machine signed in.
+    static func toolsHint(waitsForSignIn: Bool) -> String {
+        waitsForSignIn ? "Tools appear after you sign in" : "Tools appear after a test"
+    }
+
+    /// What a row of SIGN-IN says of its machine: `not signed in`, `signed in`, `offline`.
+    static func signInWords(_ state: ConnectionSignInRowState) -> String {
+        switch state {
+        case .notSignedIn: "not signed in"
+        case .waiting: "waiting for the browser…"
+        case .signedIn: "signed in"
+        case .expired: "sign-in expired"
+        case .offline: "offline"
+        }
+    }
+
+    /// Where a signed-in machine keeps its tokens: `in Keychain`, `kept on dev-1`.
+    static func signInPlace(_ machine: SignInMachine) -> String {
+        switch machine {
+        case .thisMac: "in Keychain"
+        case .server(let name): "kept on \(name)"
+        }
+    }
+
+    /// The link of a row of SIGN-IN.
+    static func signInLink(_ action: ConnectionSignInAction) -> String {
+        switch action {
+        case .signIn: "Sign in…"
+        case .cancel: "Cancel"
+        case .signOut: "Sign out"
+        }
+    }
+
+    /// `text` cut around each `${NAME}` in it, which shows in the monospaced font.
+    static func codeParts(of text: String) -> [(text: String, isCode: Bool)] {
+        var parts: [(text: String, isCode: Bool)] = []
+        var rest = text[...]
+        while let start = rest.range(of: "${"), let end = rest[start.upperBound...].firstIndex(of: "}") {
+            if start.lowerBound > rest.startIndex { parts.append((String(rest[..<start.lowerBound]), false)) }
+            let close = rest.index(after: end)
+            parts.append((String(rest[start.lowerBound..<close]), true))
+            rest = rest[close...]
+        }
+        if !rest.isEmpty { parts.append((String(rest), false)) }
+        return parts
+    }
 
     /// The rows of the list in the user's order, the connections outside folders first, then each folder with what it
     /// holds unless it is collapsed; the name field of a new folder last.

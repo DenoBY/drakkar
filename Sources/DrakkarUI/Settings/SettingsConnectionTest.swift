@@ -36,7 +36,7 @@ enum ConnectionTestMetrics {
 }
 
 /// The test row under the fields a card tests: `Test connection` on the labels' left edge, and what the test found
-/// beside it, a dot and a caption; a failure's box under it.
+/// beside it, a dot and a caption; a failure's box under it, unless SIGN-IN under the row tells it.
 struct ConnectionTestRow: View {
     var model: SettingsModel
     var entry: ConnectionEntry
@@ -54,11 +54,16 @@ struct ConnectionTestRow: View {
                 Spacer(minLength: 0)
             }
             .frame(height: ConnectionTestMetrics.rowHeight)
-            if let failure = shown.failure { details(failure, shown: shown) }
+            if let failure = shown.failure, !isToldBySignIn(failure) { details(failure, shown: shown) }
         }
         .padding(.top, ConnectionTestMetrics.gap)
         .padding(.horizontal, ConnectionsMetrics.sideInset)
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// Whether SIGN-IN right under the row says what to do, which a box would say again.
+    private func isToldBySignIn(_ failure: ConnectionFailure) -> Bool {
+        failure.cause == .needsSignIn && model.signIns.showsGroup(of: entry.name)
     }
 
     @ViewBuilder private func link(_ shown: ConnectionTestShown) -> some View {
