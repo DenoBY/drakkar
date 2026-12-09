@@ -29,6 +29,7 @@ enum Scenarios {
         ("review-rollback", ReviewRollbackScenario.scenario),
         ("review-wide-line", ReviewWideLineScenario.scenario),
         ("review-image", ReviewImageScenario.scenario),
+        ("git-log-image", GitLogImageScenario.scenario),
         ("review-fold-steps", ReviewFoldStepsScenario.scenario),
         ("merge-wide-line", MergeWideLineScenario.scenario),
         ("merge-resolve-simple", MergeResolveSimpleScenario.scenario),

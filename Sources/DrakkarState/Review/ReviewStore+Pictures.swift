@@ -37,6 +37,24 @@ package nonisolated struct ReviewPictures: Sendable, Hashable {
         case .modified, .renamed, .copied, .conflicted: (true, true)
         }
     }
+
+    /// Reads a version of a picture in git, no more than the picture viewer reads.
+    static func read(_ path: String, at revision: String, in folder: URL, git: any GitClient) async
+        -> ReviewPictureSide
+    {
+        do {
+            // One byte past the limit tells a larger file without reading it whole.
+            let limit = PictureKind.largestRead
+            guard let data = try await git.fileContents(path, at: .ref(revision), in: folder, readingAtMost: limit + 1)
+            else { return .unread }
+            return data.count > limit ? .tooLarge(bytes: nil) : .bytes(data)
+        } catch {
+            log.error("A picture in git unreadable", error: error)
+            return .unread
+        }
+    }
+
+    private static let log = DrakkarLog(.git)
 }
 
 /// Changed images and PDFs in Review: their versions read for the picture viewer, the old one from git and the new
@@ -68,7 +86,7 @@ extension ReviewStore {
             let path = place.path(of: file.oldPath ?? file.path)
             before =
                 if let revision = await revisionBefore(commit: commit, in: target, place: place, git: git) {
-                    await gitPicture(path, at: revision, in: place.folder, git: git)
+                    await ReviewPictures.read(path, at: revision, in: place.folder, git: git)
                 } else {
                     .unread
                 }
@@ -77,7 +95,7 @@ extension ReviewStore {
         if versions.after {
             after =
                 if let commit {
-                    await gitPicture(place.path(of: file.path), at: commit.hash, in: place.folder, git: git)
+                    await ReviewPictures.read(place.path(of: file.path), at: commit.hash, in: place.folder, git: git)
                 } else {
                     await diskPicture(target.path.appending(path: file.path))
                 }
@@ -109,25 +127,6 @@ extension ReviewStore {
         } catch {
             Self.log.error("Review failed to find the fork point of a picture", error: error)
             return nil
-        }
-    }
-
-    /// Reads a version of a picture in git, no more than the picture viewer reads.
-    private func gitPicture(
-        _ path: String,
-        at revision: String,
-        in folder: URL,
-        git: any GitClient
-    ) async -> ReviewPictureSide {
-        do {
-            // One byte past the limit tells a larger file without reading it whole.
-            let limit = PictureKind.largestRead
-            guard let data = try await git.fileContents(path, at: .ref(revision), in: folder, readingAtMost: limit + 1)
-            else { return .unread }
-            return data.count > limit ? .tooLarge(bytes: nil) : .bytes(data)
-        } catch {
-            Self.log.error("Review failed to read a picture in git", error: error)
-            return .unread
         }
     }
 

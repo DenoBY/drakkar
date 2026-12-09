@@ -301,7 +301,7 @@ enum GitLogDetailsScenario {
     }
 
     /// The row of `path` in the files of the commit the Git log shows, not in Review's CHANGED FILES.
-    private static func logFileRow(
+    static func logFileRow(
         _ path: String,
         in window: NSWindow,
         s: ScenarioContext
