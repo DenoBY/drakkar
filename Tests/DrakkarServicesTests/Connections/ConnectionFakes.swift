@@ -16,6 +16,8 @@ final class FakeKeychain: KeychainStore, Sendable {
         var failingAccounts: Set<String> = []
         /// Accounts whose saves fail, each with its error.
         var failingStores: [String: KeychainError] = [:]
+        /// Accounts whose removals fail, each with its error.
+        var failingRemovals: [String: KeychainError] = [:]
     }
 
     private let state = Mutex(State())
@@ -40,6 +42,11 @@ final class FakeKeychain: KeychainStore, Sendable {
     /// Makes saves of `account` fail with `error`, as an item another build owns does; `nil` stops it.
     func failStores(of account: String, with error: KeychainError?) {
         state.withLock { $0.failingStores[account] = error }
+    }
+
+    /// Makes removals of `account` fail with `error`, as an item another build owns does; `nil` stops it.
+    func failRemovals(of account: String, with error: KeychainError?) {
+        state.withLock { $0.failingRemovals[account] = error }
     }
 
     /// Makes reads of `accounts` fail, the rest reading as usual.
@@ -71,11 +78,17 @@ final class FakeKeychain: KeychainStore, Sendable {
     }
 
     func remove(_ account: String) async throws(KeychainError) {
-        _ = state.withLock { $0.items.removeValue(forKey: account) }
+        let failure = state.withLock { state -> KeychainError? in
+            if let failure = state.failingRemovals[account] { return failure }
+            state.items.removeValue(forKey: account)
+            return nil
+        }
+        if let failure { throw failure }
     }
 
+    /// In order of name, so a test knows which account a move reaches last.
     func accounts() async throws(KeychainError) -> [String] {
-        state.withLock { Array($0.items.keys) }
+        state.withLock { $0.items.keys.sorted() }
     }
 }
 

@@ -159,8 +159,10 @@ package struct SystemKeychain: KeychainStore {
         let base = itemQuery(account)
         let calls = calls
         let interaction = interaction
+        let label = "\(label) \(account)"
         try await run { () throws(KeychainError) in
             let status = calls.delete(base.dictionary)
+            if status == errSecInvalidOwnerEdit { throw .heldByAnotherBuild(item: label) }
             guard status == errSecSuccess || status == errSecItemNotFound else {
                 throw Self.error(for: status, interaction: interaction)
             }

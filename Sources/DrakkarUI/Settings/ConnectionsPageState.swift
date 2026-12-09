@@ -304,7 +304,12 @@ package final class ConnectionsPageState {
             changeProblems[rename.to] = changeProblems.removeValue(forKey: rename.from)
             configDrafts[rename.to] = configDrafts.removeValue(forKey: rename.from)
             configProblems[rename.to] = configProblems.removeValue(forKey: rename.from)
-            values[rename.to] = values.removeValue(forKey: rename.from)
+            // A plain secret's value goes by its name in its folder, which the rename changed too.
+            values[rename.to] = values.removeValue(forKey: rename.from).map { known in
+                let old = ConnectionName.short(of: rename.from)
+                guard known.contains(old) else { return known }
+                return known.subtracting([old]).union([ConnectionName.short(of: rename.to)])
+            }
         }
     }
 

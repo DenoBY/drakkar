@@ -199,6 +199,13 @@ struct ConnectionKeychainTests {
         #expect(fake.log.withLock { $0 } == ["delete"])
     }
 
+    @Test func anItemOfAnotherBuildThatCantBeRemovedIsNamed() async throws {
+        let fake = FakeCalls()
+        fake.deleteStatus.withLock { $0 = errSecInvalidOwnerEdit }
+        let held = KeychainError.heldByAnotherBuild(item: "Drakkar connection a/KEY")
+        await #expect(throws: held) { try await fake.keychain(.refused).remove("a/KEY") }
+    }
+
     @Test func aValueThatIsNotTextFails() async throws {
         let fake = FakeCalls()
         fake.copyResult.withLock { $0 = nil }

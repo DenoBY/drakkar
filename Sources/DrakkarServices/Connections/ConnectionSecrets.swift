@@ -126,15 +126,15 @@ package struct ConnectionSecrets: Sendable {
 
     /// Removes every value of a connection, those its settings no longer name too.
     ///
-    /// - Throws: `ConnectionSecretError`.
+    /// - Throws: `ConnectionSecretError`, for the first value that could not go once the others went.
     package func removeAll(of connection: String) async throws(ConnectionSecretError) {
+        let accounts: [String]
         do throws(KeychainError) {
-            for account in try await accounts(of: connection) {
-                try await keychain.remove(account)
-            }
+            accounts = try await self.accounts(of: connection)
         } catch {
             throw .keychain(error)
         }
+        if let failure = await remove(accounts, from: keychain).failure { throw .keychain(failure) }
     }
 
     /// Removes the values of every connection but `kept`, never showing a dialog: nobody asked for this.
@@ -143,28 +143,64 @@ package struct ConnectionSecrets: Sendable {
     ///
     /// - Parameter kept: The connections whose values stay.
     /// - Returns: How many values went.
-    /// - Throws: `ConnectionSecretError`, for the first that could not go; the rest stay for the next try.
+    /// - Throws: `ConnectionSecretError`, for the first value that could not go once the others went; it stays for
+    ///   the next try.
     func removeValues(ofAllBut kept: Set<String>) async throws(ConnectionSecretError) -> Int {
         let quiet = keychain.refusingDialogs()
-        var removed = 0
+        let accounts: [String]
         do throws(KeychainError) {
-            for account in try await quiet.accounts() {
-                guard let slash = account.lastIndex(of: "/"),
-                    SecretReference.isValidName(account[account.index(after: slash)...]),
-                    !kept.contains(String(account[..<slash]))
-                else { continue }
-                try await quiet.remove(account)
-                removed += 1
-            }
+            accounts = try await quiet.accounts()
         } catch {
             throw .keychain(error)
         }
-        return removed
+        let left = accounts.filter { account in
+            guard let slash = account.lastIndex(of: "/") else { return false }
+            return SecretReference.isValidName(account[account.index(after: slash)...])
+                && !kept.contains(String(account[..<slash]))
+        }
+        let outcome = await remove(left, from: quiet)
+        if let failure = outcome.failure { throw .keychain(failure) }
+        return outcome.removed
     }
 
-    /// Moves every value of a connection to its new full name.
+    /// Removes each of `accounts`; one Keychain keeps, such as an item of another build, keeps none of the others.
+    private func remove(
+        _ accounts: [String],
+        from keychain: any KeychainStore
+    ) async -> (removed: Int, failure: KeychainError?) {
+        var removed = 0
+        var failure: KeychainError?
+        for account in accounts {
+            do throws(KeychainError) {
+                try await keychain.remove(account)
+                removed += 1
+            } catch {
+                failure = failure ?? error
+            }
+        }
+        return (removed, failure)
+    }
+
+    /// Why ``move(from:to:isPlainSecret:keepingNewer:)`` stopped, and whether the values it had moved went back.
+    struct MoveFailure: Error {
+        var reason: ConnectionSecretError
+        /// False when a value stayed under the new name, where only a later try can put it back.
+        var isBack: Bool
+    }
+
+    /// A value moved to its new name, with what it takes to put it back.
+    private struct MovedValue {
+        var account: String
+        var target: String
+        var value: String
+    }
+
+    /// Moves every value of a connection to its new full name, all of them or none.
     ///
     /// A plain secret's item is named after the connection's name within its folder, so it takes the new one of that.
+    /// Each value is saved under the new name before its old item goes. Keychain refusing one, such as an item of
+    /// another build that this one can't remove, puts back those already moved: the files still name the connection
+    /// by its old name, and a start removes values no connection has.
     ///
     /// - Parameters:
     ///   - name: The current full name.
@@ -172,14 +208,17 @@ package struct ConnectionSecrets: Sendable {
     ///   - isPlainSecret: Whether the connection is a plain secret.
     ///   - keepingNewer: Whether a value already under the new name stays, the moved one going: a value the user
     ///     set since is newer than one a failed rename left behind.
-    /// - Throws: `ConnectionSecretError`.
+    /// - Throws: `MoveFailure`.
     func move(
         from name: String,
         to newName: String,
         isPlainSecret: Bool,
         keepingNewer: Bool = false
-    ) async throws(ConnectionSecretError) {
+    ) async throws(MoveFailure) {
         let short = ConnectionName.short(of: name)
+        var moved: [MovedValue] = []
+        // A value saved under the new name whose old item is still there.
+        var copy: String?
         do throws(KeychainError) {
             for account in try await accounts(of: name) {
                 let secret = String(account.dropFirst(name.count + 1))
@@ -191,10 +230,25 @@ package struct ConnectionSecrets: Sendable {
                 }
                 guard let value = try await keychain.value(of: account) else { continue }
                 try await keychain.store(value, for: target)
+                copy = target
                 try await keychain.remove(account)
+                copy = nil
+                moved.append(MovedValue(account: account, target: target, value: value))
             }
         } catch {
-            throw .keychain(error)
+            var isBack = true
+            if let copy {
+                do throws(KeychainError) { try await keychain.remove(copy) } catch { isBack = false }
+            }
+            for item in moved.reversed() {
+                do throws(KeychainError) {
+                    try await keychain.store(item.value, for: item.account)
+                    try await keychain.remove(item.target)
+                } catch {
+                    isBack = false
+                }
+            }
+            throw MoveFailure(reason: .keychain(error), isBack: isBack)
         }
     }
 

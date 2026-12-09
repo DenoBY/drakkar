@@ -406,6 +406,12 @@ package final class ConnectionsStore {
         connectionToShow = nil
     }
 
+    /// Waits for the start's removal of values no connection names: a change that moves or keeps values outside the
+    /// files' names, such as a rename, a delete waiting for Undo or an add, would lose them to it.
+    private func waitForLeftValues() async {
+        await leftValues?.value
+    }
+
     private func removeLeftValues(_ config: ConnectionsConfig) -> Task<Void, Never> {
         Task {
             do throws(ConnectionsConfigError) {
@@ -1030,6 +1036,7 @@ package final class ConnectionsStore {
     /// - Throws: `AutomationActionError`.
     @discardableResult
     package func delete(_ name: String) async throws(AutomationActionError) -> [String] {
+        await waitForLeftValues()
         guard let config = services?.connections, let entry = entry(named: name) else { throw .noSuchAutomation }
         let stopped = users(of: name).map(\.name)
         let place = snapshot.layout.place(of: .connection(name))
@@ -1150,6 +1157,7 @@ package final class ConnectionsStore {
         whenRenamed: () -> Void = {}
     ) async throws(AutomationActionError) {
         guard let services else { throw .noSuchAutomation }
+        await waitForLeftValues()
         try await endDeletion(of: newName)
         let before = snapshot
         let rename = ConnectionRename(from: name, to: newName)
@@ -1359,6 +1367,7 @@ package final class ConnectionsStore {
         _ change: (ConnectionsConfig) async throws(ConnectionsConfigError) -> [ConnectionRename]
     ) async throws(AutomationActionError) -> [ConnectionRename] {
         guard let config = services?.connections else { throw .noSuchAutomation }
+        await waitForLeftValues()
         let before = snapshot
         let renames: [ConnectionRename]
         app?.connectionsSync?.renamesStarting()
@@ -1513,6 +1522,7 @@ package final class ConnectionsStore {
     /// - Throws: `AutomationActionError`.
     package func add(_ additions: [Addition], while isWanted: () -> Bool) async throws(AutomationActionError) -> Bool {
         guard let config = services?.connections else { throw .noSuchAutomation }
+        await waitForLeftValues()
         guard isWanted() else { return false }
         let names = additions.map(\.connection.name)
         // Values are written before the settings: those of a connection that has the name would be overwritten.
@@ -1721,6 +1731,7 @@ package final class ConnectionsStore {
     /// - Throws: `AutomationActionError`.
     package func add(_ imported: ImportedConnection) async throws(AutomationActionError) {
         guard let config = services?.connections else { throw .noSuchAutomation }
+        await waitForLeftValues()
         try await endDeletion(of: imported.connection.name)
         do throws(ConnectionsConfigError) {
             try await config.add(imported)

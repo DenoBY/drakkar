@@ -386,11 +386,10 @@ package actor ConnectionsConfig {
         }
         try noteMoving(renames)
         var moved: [ConnectionRename] = []
+        // A rename Keychain stopped halfway that could not put all its values back: the next start does.
+        var isStuck = false
         do throws(ConnectionsConfigError) {
-            for rename in renames {
-                try await moveValues(rename, isPlainSecret: plainSecrets.contains(rename.from))
-                moved.append(rename)
-            }
+            try await moveValues(of: renames, plainSecrets: plainSecrets, moved: &moved, isStuck: &isStuck)
             // Read again: the moves let other calls in.
             allowed = try allowedForWriting()
             live = try readableLive()
@@ -405,7 +404,7 @@ package actor ConnectionsConfig {
         } catch {
             // The files still name the old names: the values go back to them, or a start would take them for left.
             // What could not go back stays noted, for the next start's ``recoverMoves()``.
-            if await moveBack(moved, plainSecrets: plainSecrets) { forgetMoving() }
+            if await moveBack(moved, plainSecrets: plainSecrets), !isStuck { forgetMoving() }
             throw error
         }
         var bindings = allowedBindings().renamed(connections: renames)
@@ -416,6 +415,29 @@ package actor ConnectionsConfig {
             bindings: bindings
         )
         forgetMoving()
+    }
+
+    /// Moves the values of `renames` one connection at a time, noting in `moved` each that went whole; `isStuck` tells
+    /// of one Keychain stopped halfway whose values did not all go back.
+    private func moveValues(
+        of renames: [ConnectionRename],
+        plainSecrets: Set<String>,
+        moved: inout [ConnectionRename],
+        isStuck: inout Bool
+    ) async throws(ConnectionsConfigError) {
+        for rename in renames {
+            do throws(ConnectionSecrets.MoveFailure) {
+                try await secrets.move(
+                    from: rename.from,
+                    to: rename.to,
+                    isPlainSecret: plainSecrets.contains(rename.from)
+                )
+            } catch {
+                isStuck = !error.isBack
+                throw .secrets(error.reason)
+            }
+            moved.append(rename)
+        }
     }
 
     /// Moves the values of `moved` back to their old names, a value the user set there since staying.
@@ -439,7 +461,7 @@ package actor ConnectionsConfig {
         isPlainSecret: Bool,
         keepingNewer: Bool = false
     ) async throws(ConnectionsConfigError) {
-        do throws(ConnectionSecretError) {
+        do throws(ConnectionSecrets.MoveFailure) {
             try await secrets.move(
                 from: rename.from,
                 to: rename.to,
@@ -447,7 +469,7 @@ package actor ConnectionsConfig {
                 keepingNewer: keepingNewer
             )
         } catch {
-            throw .secrets(error)
+            throw .secrets(error.reason)
         }
     }
 

@@ -1,6 +1,7 @@
 import DrakkarModel
 import DrakkarProtocol
 import DrakkarServices
+import DrakkarTestSupport
 import Foundation
 import Synchronization
 
@@ -86,6 +87,7 @@ final class MemoryKeychain: KeychainStore {
         let items = Mutex<[String: String]>([:])
         let needsDialog = Mutex<Set<String>>([])
         let dialogs = Mutex<[String]>([])
+        let quietListing = Mutex<Latch?>(nil)
     }
 
     private let state: State
@@ -108,6 +110,12 @@ final class MemoryKeychain: KeychainStore {
     /// The accounts read with a dialog, in order.
     var dialogs: [String] { state.dialogs.withLock { $0 } }
 
+    /// Makes the listings of the copy that refuses dialogs, as the start's removal of left values makes, wait at
+    /// `gate`.
+    func holdQuietListings(at gate: Latch) {
+        state.quietListing.withLock { $0 = gate }
+    }
+
     func value(of account: String) async throws(KeychainError) -> String? {
         if state.needsDialog.withLock({ $0.contains(account) }) {
             if refusesDialogs { throw .needsPermission }
@@ -129,7 +137,8 @@ final class MemoryKeychain: KeychainStore {
     }
 
     func accounts() async throws(KeychainError) -> [String] {
-        state.items.withLock { Array($0.keys) }
+        if refusesDialogs, let gate = state.quietListing.withLock({ $0 }) { await gate.wait() }
+        return state.items.withLock { Array($0.keys) }
     }
 
     func refusingDialogs() -> any KeychainStore {

@@ -977,6 +977,42 @@ struct AutomationToolBrokerTests {
         #expect(store.entry(named: "fresh") == nil)
     }
 
+    @Test(
+        "An agent's rename into a folder keeps every key, and so does Allow of its change after",
+        arguments: ConnectionKeysSample.allCases
+    )
+    func agentRenameKeepsKeys(_ sample: ConnectionKeysSample) async throws {
+        let setup = try await setup()
+        let fixture = setup.fixture
+        try await fixture.connections.save(try sample.connection(sample.name), replacing: nil)
+        for (account, value) in sample.items(sample.name) { try await fixture.keychain.store(value, for: account) }
+        let renamedTo = "prod.\(sample.newName)"
+
+        let renamed = await setup.call(
+            AutomationMCPTools.connectionSave,
+            ["name": .string(sample.name), "new_name": .string(sample.newName), "folder": "prod"],
+            agent: setup.scratchAgent
+        )
+        #expect(!renamed.isError, "\(renamed.text)")
+        if sample == .ssh {
+            let changed = await setup.call(
+                AutomationMCPTools.connectionSave,
+                ["name": .string(renamedTo), "kind": "ssh", "host": "h2", "user": "u"],
+                agent: setup.scratchAgent
+            )
+            #expect(try json(changed)["waits_for_allow"]?.boolValue == true, "\(changed.text)")
+            try await fixture.connections.allow(renamedTo, shown: fixture.connections.entry(named: renamedTo)?.current)
+            #expect(fixture.connections.entry(named: renamedTo)?.change == nil)
+        }
+
+        for (account, value) in sample.items(renamedTo) {
+            #expect(try await fixture.keychain.value(of: account) == value)
+        }
+        let restart = ConnectionsConfig(folder: fixture.support, keychain: fixture.keychain)
+        #expect(try await restart.removeLeftValues() == 0)
+        #expect(Set(try await fixture.keychain.accounts()) == Set(sample.items(renamedTo).keys))
+    }
+
     @Test("A renamed connection's waiting change still names the agent that proposed it, by new_name or by the page")
     func renameKeepsAuthor() async throws {
         let setup = try await setup()
