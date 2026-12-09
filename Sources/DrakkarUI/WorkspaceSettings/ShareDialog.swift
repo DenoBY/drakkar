@@ -48,10 +48,11 @@ enum ShareDialog {
         )
         var picked: ShareVersion?
         for choice in choices {
-            choice.onClick = {
+            choice.onClick = { [weak choice, weak list, weak confirmButton] in
+                guard let choice, let list else { return }
                 picked = choice.version
-                for other in choices { other.isOn = other === choice }
-                confirmButton.isEnabled = true
+                for other in list.choices { other.isOn = other === choice }
+                confirmButton?.isEnabled = true
             }
         }
         let confirm = {
@@ -90,7 +91,7 @@ private struct ShareWords {
 
 /// The choices of the question, one under another.
 private final class ShareChoiceList: FlippedView {
-    private let choices: [ShareChoiceRow]
+    let choices: [ShareChoiceRow]
 
     init(_ choices: [ShareChoiceRow]) {
         self.choices = choices
@@ -200,10 +201,10 @@ enum SharePartsDialog {
             hint: [.confirm(WorkspaceSettingsForm.shareButtonTitle.lowercased()), .cancel],
             buttons: [cancel, share]
         )
-        let picked = { rows.filter(\.isNew).map(\.part.path) }
+        let picked = { [weak list] in list?.rows.filter(\.isNew).map(\.part.path) ?? [] }
         share.isEnabled = !picked().isEmpty
         for row in rows {
-            row.onChange = { share.isEnabled = !picked().isEmpty }
+            row.onChange = { [weak share] in share?.isEnabled = !picked().isEmpty }
         }
         let confirm = {
             let paths = picked()
@@ -220,7 +221,7 @@ enum SharePartsDialog {
 
 /// The choices of Share parts of `.claude/`, one under another.
 private final class SharePartList: FlippedView {
-    private let rows: [SharePartRow]
+    let rows: [SharePartRow]
 
     init(_ rows: [SharePartRow]) {
         self.rows = rows

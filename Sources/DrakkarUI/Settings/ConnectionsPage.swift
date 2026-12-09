@@ -269,11 +269,6 @@ package enum ConnectionsPage {
         return ("\(who) called it at \(time). \(failure?.detail ?? "")", fix)
     }
 
-    /// `2 tools`.
-    static func toolCount(_ count: Int) -> String {
-        "\(count) tool\(count == 1 ? "" : "s")"
-    }
-
     /// `user@host`, with the port unless it is SSH's own or `withPort` asks for it.
     static func address(of server: SSHServer, withPort: Bool = false) -> String {
         "\(server.user)@\(server.host)\(server.port == 22 && !withPort ? "" : ":\(server.port)")"

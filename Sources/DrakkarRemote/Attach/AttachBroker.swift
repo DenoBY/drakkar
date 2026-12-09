@@ -50,6 +50,8 @@ package actor AttachBroker {
     /// The panes whose session was gone when the machine answered again with a host started anew, with when the
     /// connection dropped.
     private var endedWithMachine: [String: Date] = [:]
+    /// How many times a relay found its machine not ready to attach to and waited.
+    private(set) var looksAtAwayMachine = 0
     private var listener: DispatchSourceRead?
     private static let log = DrakkarLog(.terminal)
 
@@ -244,7 +246,10 @@ package actor AttachBroker {
         var run: UUID?
         while !Task.isCancelled, let registered = panes[pane] {
             let client = registered.pane.client
-            guard case .connected(let host, _) = await client.state else {
+            guard case .connected(let host, let compatibility) = await client.state,
+                !compatibility.hostBeingUpdated
+            else {
+                looksAtAwayMachine += 1
                 try? await Task.sleep(for: Self.reconnectLook)
                 continue
             }
@@ -265,6 +270,10 @@ package actor AttachBroker {
             case .failure(.offline):
                 // The connection dropped between the look and the call: attach again once it is back.
                 continue
+            case .failure(.versionMismatch) where compatibility.hostUpdatedByDrakkar:
+                // A host of another build answered between the look and the call: attach again once it is updated.
+                try? await Task.sleep(for: Self.reconnectLook)
+                continue
             case .failure(let error):
                 // The session ended while the machine was away, or the host refuses it: the pane's stream ends.
                 noteRefused(pane, error, run: run, dropped: dropped)
@@ -272,11 +281,7 @@ package actor AttachBroker {
                 return
             }
             input.use(opened.streams.outbound)
-            // A resize the helper sent while the attach was on its way may have reached the session before it.
-            if let size = panes[pane]?.size, size != params.size {
-                let resize = TerminalResizeParams(sessionId: registered.pane.session, size: size)
-                _ = try? await client.call(.terminalResize, resize)
-            }
+            await resizeIfMoved(pane, from: params.size, of: registered.pane)
             mark(pane, attached: true)
             defer {
                 mark(pane, attached: false)
@@ -298,6 +303,14 @@ package actor AttachBroker {
             }
             if let run { dropped = (Date(), run) }
         }
+    }
+
+    /// Sends the session the pane's size when the helper changed it while the attach was on its way: the resize may
+    /// have reached the session before the attach did.
+    private func resizeIfMoved(_ pane: String, from attached: TerminalSize, of registered: Pane) async {
+        guard let size = panes[pane]?.size, size != attached else { return }
+        let resize = TerminalResizeParams(sessionId: registered.session, size: size)
+        _ = try? await registered.client.call(.terminalResize, resize)
     }
 
     /// Notes why the host refused the attach of `pane` on its run `run`: a session gone with a host that started anew
@@ -401,4 +414,10 @@ private final class HostInput: Sendable {
             // The helper left.
         }
     }
+}
+
+private extension Compatibility {
+    var hostBeingUpdated: Bool { self == .hostUpdateNeeded }
+    /// A host of another protocol is not updated by Drakkar, so a pane waiting for it would wait for ever.
+    var hostUpdatedByDrakkar: Bool { self != .protocolMismatch }
 }

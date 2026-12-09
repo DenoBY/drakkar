@@ -40,14 +40,16 @@ extension ProjectStore {
                 return
             }
             // Agents put their own copies in a folder of the checkout; keep those out of git status.
-            if let exclude = try? await services.git.gitPath("info/exclude", in: root) {
-                for folder in services.agents.copyFolders {
-                    try? await services.workspaceSettings.edit(.folder(folder), excludeFile: exclude)
-                }
+            if let exclude = await excludeFile() {
                 // The repositories inside are projects of their own, not untracked folders of the root's;
                 // their worktrees sit in the root's workspaces the same way.
-                for folder in nested {
-                    try? await services.workspaceSettings.edit(.folder(folder.lastPathComponent), excludeFile: exclude)
+                for folder in services.agents.copyFolders + nested.map(\.lastPathComponent) {
+                    do {
+                        try await services.workspaceSettings.edit(.folder(folder), excludeFile: exclude)
+                    } catch {
+                        // The folder then shows as untracked in Review, which loses nothing.
+                        Self.log.error("Keeping a folder out of git failed", error: error, context: folder)
+                    }
                 }
             }
             // A project whose scripts sat in .drakkar/workspace/ before Drakkar kept them out of git, such as one set

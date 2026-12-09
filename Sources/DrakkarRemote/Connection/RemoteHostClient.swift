@@ -442,12 +442,14 @@ package actor RemoteHostClient {
                 return .attention(.wrongHost(AnotherHost(id: answer.hostId, build: answer.build)))
             }
         } catch {
+            let hostAnsweredOnTheChannel = error != .offline
+            guard !hostAnsweredOnTheChannel else { return Task.isCancelled ? .cancelled : .attention(.refused(error)) }
             // The channel may tell more than the handshake: no drakkar-host there, a refused key.
             let reason = await link.ended(transport)
             guard !Task.isCancelled else { return .cancelled }
             if reason == .commandNotFound { return .install(confirmed: false) }
             if let reason, !reason.retriesOnItsOwn { return .attention(.ssh(reason)) }
-            return error == .offline ? .retry(reason) : .attention(.refused(error))
+            return .retry(reason)
         }
         // The proxy of this build answers only for a daemon of its build: another build there is another binary in
         // this build's folder.

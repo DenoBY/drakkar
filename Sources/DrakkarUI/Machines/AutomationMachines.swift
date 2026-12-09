@@ -101,11 +101,6 @@ package final class AutomationMachines {
         return (connection, "\(connection) is an SSH connection with no key on \(machine.name).")
     }
 
-    /// The status line's addition while it moves: `moving to dev-1 · read-only until it's there`.
-    package func movingNote(of slug: String) -> String? {
-        moving[slug].map { "moving to \($0) · read-only until it's there" }
-    }
-
     /// Where to run picked another machine: the move sheet opens, or the box under the field says why it can't move
     /// now; nothing changes until the move is done.
     package func pick(_ name: String, for slug: String, named automation: String) {

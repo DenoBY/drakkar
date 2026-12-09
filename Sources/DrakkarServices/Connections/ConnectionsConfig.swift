@@ -83,6 +83,10 @@ package struct ConnectionsMigration: Sendable, Hashable {
 /// nothing but this type writes, and which no agent tool reaches. So a changed command gets no secret until the
 /// user has seen it: a change waits, and the old config works meanwhile. Files hold `${NAME}`, values stay in Keychain.
 package actor ConnectionsConfig {
+    /// Clears the new names of a change of folders before the values move to them: a deleted connection's values left
+    /// under one for its Undo would stay beside the moved ones.
+    package typealias NameFreeing = @Sendable ([String]) async throws(ConnectionsConfigError) -> Void
+
     private static let log = DrakkarLog(.automations)
     /// 2 from when a connection's name holds its folder: version 1 kept connections in folders by their names alone.
     private static let formatVersion = 2
@@ -356,11 +360,13 @@ package actor ConnectionsConfig {
     ///
     /// - Parameters:
     ///   - renames: The connections and their new full names, which the caller checked.
+    ///   - freeing: Clears the new names, once they are checked and before values move to them.
     ///   - change: What else changes in the list, after it holds the new names.
     ///   - rebinding: What changes in the bindings of folders, after those of the connections took their new names.
     /// - Throws: `ConnectionsConfigError`.
     private func relocate(
         _ renames: [ConnectionRename],
+        freeing: NameFreeing = { _ in },
         layout change: (inout ConnectionLayout) -> Void,
         bindings rebinding: (inout ConnectionBindings) -> Void = { _ in }
     ) async throws(ConnectionsConfigError) {
@@ -384,6 +390,7 @@ package actor ConnectionsConfig {
             }
             if versions.contains(where: { $0.kind == .secret }) { plainSecrets.insert(rename.from) }
         }
+        try await freeing(renames.map(\.to))
         try noteMoving(renames)
         var moved: [ConnectionRename] = []
         // A rename Keychain stopped halfway that could not put all its values back: the next start does.
@@ -599,12 +606,14 @@ package actor ConnectionsConfig {
     /// - Parameters:
     ///   - name: The folder's name as typed; it is kept kebab-case.
     ///   - connection: A connection that moves into it.
+    ///   - freeing: Clears its new name before its values move there.
     /// - Returns: The connection's new name.
     /// - Throws: `ConnectionsConfigError`; an unreadable file is left for the user to fix.
     @discardableResult
     package func addFolder(
         _ name: String,
-        moving connection: String? = nil
+        moving connection: String? = nil,
+        freeing: NameFreeing = { _ in }
     ) async throws(ConnectionsConfigError) -> [ConnectionRename] {
         try checkFoldersInNames()
         let live = try readableLive()
@@ -628,7 +637,7 @@ package actor ConnectionsConfig {
             from: connection,
             to: ConnectionName.full(ConnectionName.short(of: connection), in: name)
         )
-        try await relocate([rename]) { layout in
+        try await relocate([rename], freeing: freeing) { layout in
             layout.addFolder(name)
             layout.move(.connection(rename.to), to: ConnectionListPlace(folder: name))
         }
@@ -640,12 +649,15 @@ package actor ConnectionsConfig {
     /// - Parameters:
     ///   - name: The current name.
     ///   - newName: The new name as typed; it is kept kebab-case.
+    ///   - freeing: Clears the connections' new names before their values move there.
     /// - Returns: The connections' new names.
     /// - Throws: `ConnectionsConfigError`.
     @discardableResult
-    package func renameFolder(_ name: String, to newName: String) async throws(ConnectionsConfigError)
-        -> [ConnectionRename]
-    {
+    package func renameFolder(
+        _ name: String,
+        to newName: String,
+        freeing: NameFreeing = { _ in }
+    ) async throws(ConnectionsConfigError) -> [ConnectionRename] {
         try checkFoldersInNames()
         let live = try readableLive()
         let all = try everyConnection()
@@ -673,17 +685,27 @@ package actor ConnectionsConfig {
             try changeAllowedBindings(rebinding)
             return []
         }
-        try await relocate(renames, layout: { $0.rename(.folder(name), to: newName) }, bindings: rebinding)
+        try await relocate(
+            renames,
+            freeing: freeing,
+            layout: { $0.rename(.folder(name), to: newName) },
+            bindings: rebinding
+        )
         return renames
     }
 
     /// Removes a folder; what it held stays, outside folders, where the folder stood.
     ///
-    /// - Parameter name: The folder.
+    /// - Parameters:
+    ///   - name: The folder.
+    ///   - freeing: Clears the connections' new names before their values move there.
     /// - Returns: The connections' new names.
     /// - Throws: `ConnectionsConfigError`, `.folderRemoval` when one of them can't move up.
     @discardableResult
-    package func removeFolder(_ name: String) async throws(ConnectionsConfigError) -> [ConnectionRename] {
+    package func removeFolder(
+        _ name: String,
+        freeing: NameFreeing = { _ in }
+    ) async throws(ConnectionsConfigError) -> [ConnectionRename] {
         try checkFoldersInNames()
         let live = try readableLive()
         let all = try everyConnection()
@@ -702,7 +724,7 @@ package actor ConnectionsConfig {
             try changeAllowedBindings(unbinding)
             return []
         }
-        try await relocate(renames, layout: { $0.remove(.folder(name)) }, bindings: unbinding)
+        try await relocate(renames, freeing: freeing, layout: { $0.remove(.folder(name)) }, bindings: unbinding)
         return renames
     }
 
@@ -796,12 +818,15 @@ package actor ConnectionsConfig {
     /// - Parameters:
     ///   - connection: The connection, from either file.
     ///   - folder: The folder, `nil` for none.
+    ///   - freeing: Clears its new name before its values move there.
     /// - Returns: The connection's new name.
     /// - Throws: `ConnectionsConfigError`.
     @discardableResult
-    package func file(_ connection: String, in folder: String?) async throws(ConnectionsConfigError)
-        -> [ConnectionRename]
-    {
+    package func file(
+        _ connection: String,
+        in folder: String?,
+        freeing: NameFreeing = { _ in }
+    ) async throws(ConnectionsConfigError) -> [ConnectionRename] {
         let layout = currentLayout()
         let place =
             folder.map { ConnectionListPlace(folder: $0) }
@@ -810,7 +835,7 @@ package actor ConnectionsConfig {
             try checkFiled(connection, live: try readableLive())
             return []
         }
-        return try await move(.connection(connection), to: place)
+        return try await move(.connection(connection), to: place, freeing: freeing)
     }
 
     /// Moves a connection or a folder to another place in the list; a connection that changes folder takes its name.
@@ -818,12 +843,14 @@ package actor ConnectionsConfig {
     /// - Parameters:
     ///   - item: The connection, from either file, or the folder.
     ///   - place: Where it goes; a folder only goes to the top level.
+    ///   - freeing: Clears the connection's new name before its values move there.
     /// - Returns: The connection's new name when it changed folder.
     /// - Throws: `ConnectionsConfigError`, `.moveProblem` when the folder it goes to has its name.
     @discardableResult
     package func move(
         _ item: ConnectionListItem,
-        to place: ConnectionListPlace
+        to place: ConnectionListPlace,
+        freeing: NameFreeing = { _ in }
     ) async throws(ConnectionsConfigError) -> [ConnectionRename] {
         try checkFoldersInNames()
         let live = try readableLive()
@@ -847,7 +874,7 @@ package actor ConnectionsConfig {
                 from: name,
                 to: ConnectionName.full(ConnectionName.short(of: name), in: place.folder)
             )
-            try await relocate([rename]) { $0.move(.connection(rename.to), to: place) }
+            try await relocate([rename], freeing: freeing) { $0.move(.connection(rename.to), to: place) }
             return [rename]
         }
         guard layout.move(item, to: place) else { return [] }

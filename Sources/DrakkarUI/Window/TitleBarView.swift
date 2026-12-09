@@ -623,7 +623,7 @@ package final class TitleBarView: Surface {
             }
             guard let self else { return }
             // Re-check after await: the project may have closed or another one been selected meanwhile.
-            guard self.window === nsWindow, self.model.selectedProject === root else {
+            guard self.window === nsWindow, self.model.selectedProject?.shownStore === root else {
                 self.branchButton.isOn = false
                 return
             }

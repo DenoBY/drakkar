@@ -343,15 +343,20 @@ extension FilesStore {
                 try? await server.session.synchronize(path: path, text: document.buffer)
                 Task { await refreshSemanticTokens(of: document, on: server) }
             } else {
-                await closeLanguageServer(of: document)
-                document.diagnostics = []
-                document.semanticTokens = []
-                forgetUnusedMembers(of: document)
-                document.languageStatus = .none
-                // Not awaited: a server that takes long to start must not hold back the outcome.
-                Task { await openLanguageServer(for: document) }
+                await reopenLanguageServer(of: document)
             }
         }
+    }
+
+    /// Takes a moved tab off its server and puts it on the one of its new path.
+    func reopenLanguageServer(of document: EditorDocument) async {
+        await closeLanguageServer(of: document)
+        document.diagnostics = []
+        document.semanticTokens = []
+        forgetUnusedMembers(of: document)
+        document.languageStatus = .none
+        // Not awaited: a server that takes long to start must not hold back the outcome.
+        Task { await openLanguageServer(for: document) }
     }
 
     /// Tells each running server, once, about what moved that it wants to hear of.

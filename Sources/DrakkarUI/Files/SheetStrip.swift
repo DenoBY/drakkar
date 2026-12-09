@@ -69,13 +69,6 @@ final class SheetStrip: Surface {
 
     /// The lit tab's index; `nil` when none is.
     var selectedIndex: Int? { tabs.firstIndex(where: \.isLit) }
-
-    /// The middle of a sheet's tab, in window coordinates.
-    func tabPoint(_ index: Int) -> NSPoint? {
-        guard tabs.indices.contains(index) else { return nil }
-        let tab = tabs[index]
-        return tab.convert(NSPoint(x: tab.bounds.midX, y: tab.bounds.midY), to: nil)
-    }
 }
 
 /// A sheet's tab in the strip: its name, lit while its sheet is shown, lit faintly under the pointer.

@@ -16,6 +16,9 @@ package protocol RemoteLink: Sendable {
 
     /// Tells why a transport from `open(interactive:)` ended, and leaves the link ready for the next `open()`.
     ///
+    /// Not asked about a transport whose host refused the handshake: a channel this side closed counts as one that
+    /// went unanswered.
+    ///
     /// - Parameter transport: The transport that ended.
     /// - Returns: Why it ended; `nil` when the host just closed it.
     func ended(_ transport: any HostTransport) async -> SSHFailure?

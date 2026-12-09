@@ -1097,22 +1097,31 @@ package final class ConnectionsStore {
     ///
     /// - Throws: `AutomationActionError.refused` when Keychain kept the values; the name is not to be used then.
     private func endDeletion(of name: String) async throws(AutomationActionError) {
-        if let pending = deleted.removeValue(forKey: name), let config = services?.connections {
-            pending.forget.cancel()
-            erasures[name] = Task { () -> ConnectionSecretError? in
-                do throws(ConnectionSecretError) {
-                    try await config.secrets.removeAll(of: name)
-                    return nil
-                } catch {
-                    return error
-                }
-            }
+        if let failure = await erasingDeletion(of: name) {
+            throw .refused(reason: "The values of the deleted \(name) are still in Keychain: \(failure.description)")
         }
-        guard let erasure = erasures[name] else { return }
+    }
+
+    /// ``endDeletion(of:)`` that gives Keychain's reason when the values stayed.
+    private func erasingDeletion(of name: String) async -> ConnectionSecretError? {
+        if let pending = deleted.removeValue(forKey: name) { erase(pending, of: name) }
+        guard let erasure = erasures[name] else { return nil }
         let failure = await erasure.value
         if erasures[name] == erasure { erasures[name] = nil }
-        if let failure {
-            throw .refused(reason: "The values of the deleted \(name) are still in Keychain: \(failure.description)")
+        return failure
+    }
+
+    /// Starts erasing the values of a deleted connection whose Undo is over.
+    private func erase(_ pending: PendingDeletion, of name: String) {
+        pending.forget.cancel()
+        guard let config = services?.connections else { return }
+        erasures[name] = Task { () -> ConnectionSecretError? in
+            do throws(ConnectionSecretError) {
+                try await config.secrets.removeAll(of: name)
+                return nil
+            } catch {
+                return error
+            }
         }
     }
 
@@ -1132,6 +1141,11 @@ package final class ConnectionsStore {
         do throws(ConnectionsConfigError) {
             try await config.restore(pending.entry, binding: pending.binding, at: pending.place)
         } catch {
+            // The Undo is spent: values left under the name would go to the next connection given it.
+            erase(pending, of: name)
+            if let failure = await erasingDeletion(of: name) {
+                Self.log.error("A deleted connection's values stayed", error: failure)
+            }
             throw .refused(reason: error.description)
         }
         await refresh()
@@ -1184,7 +1198,6 @@ package final class ConnectionsStore {
             if let waiting = before.entry(named: name).flatMap({ $0.change == nil ? nil : $0.current }) {
                 await noteRename(of: waiting, to: newName, in: services.folder)
             }
-            keepValues(of: newName)
             checks[name]?.cancel()
             checks[name] = nil
             listed.remove(name)
@@ -1249,12 +1262,6 @@ package final class ConnectionsStore {
         return isFollowed
     }
 
-    /// Drops the pending removal of a deleted connection's values: a rename gave `name` to one with values of its own.
-    private func keepValues(of name: String) {
-        deleted[name]?.forget.cancel()
-        deleted[name] = nil
-    }
-
     // MARK: - Folders
 
     /// Adds a folder, empty or with a connection moved into it.
@@ -1271,8 +1278,8 @@ package final class ConnectionsStore {
         moving connection: String? = nil,
         whenRenamed: ([ConnectionRename]) -> Void = { _ in }
     ) async throws(AutomationActionError) -> [ConnectionRename] {
-        try await changeFolders(whenRenamed: whenRenamed) { config throws(ConnectionsConfigError) in
-            try await config.addFolder(name, moving: connection)
+        try await changeFolders(whenRenamed: whenRenamed) { config, freeing throws(ConnectionsConfigError) in
+            try await config.addFolder(name, moving: connection, freeing: freeing)
         }
     }
 
@@ -1290,8 +1297,8 @@ package final class ConnectionsStore {
         to newName: String,
         whenRenamed: ([ConnectionRename]) -> Void = { _ in }
     ) async throws(AutomationActionError) -> [ConnectionRename] {
-        try await changeFolders(whenRenamed: whenRenamed) { config throws(ConnectionsConfigError) in
-            try await config.renameFolder(name, to: newName)
+        try await changeFolders(whenRenamed: whenRenamed) { config, freeing throws(ConnectionsConfigError) in
+            try await config.renameFolder(name, to: newName, freeing: freeing)
         }
     }
 
@@ -1307,8 +1314,8 @@ package final class ConnectionsStore {
         _ name: String,
         whenRenamed: ([ConnectionRename]) -> Void = { _ in }
     ) async throws(AutomationActionError) -> [ConnectionRename] {
-        try await changeFolders(whenRenamed: whenRenamed) { config throws(ConnectionsConfigError) in
-            try await config.removeFolder(name)
+        try await changeFolders(whenRenamed: whenRenamed) { config, freeing throws(ConnectionsConfigError) in
+            try await config.removeFolder(name, freeing: freeing)
         }
     }
 
@@ -1326,8 +1333,8 @@ package final class ConnectionsStore {
         to folder: String?,
         whenRenamed: ([ConnectionRename]) -> Void = { _ in }
     ) async throws(AutomationActionError) -> [ConnectionRename] {
-        try await changeFolders(whenRenamed: whenRenamed) { config throws(ConnectionsConfigError) in
-            try await config.file(connection, in: folder)
+        try await changeFolders(whenRenamed: whenRenamed) { config, freeing throws(ConnectionsConfigError) in
+            try await config.file(connection, in: folder, freeing: freeing)
         }
     }
 
@@ -1345,22 +1352,28 @@ package final class ConnectionsStore {
         to place: ConnectionListPlace,
         whenRenamed: ([ConnectionRename]) -> Void = { _ in }
     ) async throws(AutomationActionError) -> [ConnectionRename] {
-        try await changeFolders(whenRenamed: whenRenamed) { config throws(ConnectionsConfigError) in
-            try await config.move(item, to: place)
+        try await changeFolders(whenRenamed: whenRenamed) { config, freeing throws(ConnectionsConfigError) in
+            try await config.move(item, to: place, freeing: freeing)
         }
     }
 
     private func changeFolders(
         whenRenamed: ([ConnectionRename]) -> Void,
-        _ change: (ConnectionsConfig) async throws(ConnectionsConfigError) -> [ConnectionRename]
+        _ change: (ConnectionsConfig, ConnectionsConfig.NameFreeing) async throws(ConnectionsConfigError)
+            -> [ConnectionRename]
     ) async throws(AutomationActionError) -> [ConnectionRename] {
         guard let config = services?.connections else { throw .noSuchAutomation }
         await waitForLeftValues()
         let before = snapshot
         let renames: [ConnectionRename]
+        let eraseDeletedValues: ConnectionsConfig.NameFreeing = { [weak self] names throws(ConnectionsConfigError) in
+            for name in names {
+                if let failure = await self?.erasingDeletion(of: name) { throw .secrets(failure) }
+            }
+        }
         app?.connectionsSync?.renamesStarting()
         do throws(ConnectionsConfigError) {
-            renames = try await change(config)
+            renames = try await change(config, eraseDeletedValues)
         } catch {
             app?.connectionsSync?.renamesEnded([])
             throw .refused(reason: error.description)
@@ -1740,11 +1753,6 @@ package final class ConnectionsStore {
     package func isHostConfirmed(_ server: SSHServer) async -> Bool {
         guard let knownHosts else { return false }
         return await readingFiles { knownHosts.isConfirmed(server) }
-    }
-
-    /// Reads the keys the server offers, for the first connection's fingerprint dialog.
-    package func scanHost(_ server: SSHServer) async -> [SSHHostKey] {
-        await knownHosts?.scan(server) ?? []
     }
 
     /// Trusts keys the user looked at.

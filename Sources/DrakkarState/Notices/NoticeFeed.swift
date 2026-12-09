@@ -14,6 +14,7 @@ final class NoticeFeed {
     static let shortDrop: TimeInterval = 60
     /// How often the feed notes that its host is still connected, to tell how long a drop lasted.
     static let heartbeat = Duration.seconds(5)
+    private static let log = DrakkarLog(.system)
 
     /// What one listing changed.
     struct Delivery: Sendable, Hashable {
@@ -105,7 +106,13 @@ final class NoticeFeed {
     func dismiss(_ ids: [UUID]) {
         guard !ids.isEmpty else { return }
         let notices = HostNotices(client: client)
-        Task { try? await notices.dismiss(ids) }
+        Task {
+            do {
+                try await notices.dismiss(ids)
+            } catch {
+                Self.log.error("Dismissing notices on the host failed", error: error)
+            }
+        }
     }
 
     /// Lists what changed after the place known, once at a time: a change during a listing lists once more after it.
@@ -129,7 +136,14 @@ final class NoticeFeed {
         guard case .connected(let result, .compatible) = await client.state else { return }
         drops.saw(result.hostTime, at: now())
         let position = ledger.position
-        guard let listing = try? await HostNoticeList(client: client).standing(after: position) else { return }
+        let listing: HostNoticeList.Listing
+        do {
+            listing = try await HostNoticeList(client: client).standing(after: position)
+        } catch {
+            // The next change or connect lists again.
+            if !Task.isCancelled { Self.log.error("Listing notices failed", error: error) }
+            return
+        }
         // Re-check after await: the feed may have stopped meanwhile.
         guard !Task.isCancelled, let change = ledger.take(listing) else { return }
         if ledger.position != position, let moved = ledger.position { onPosition?(moved) }

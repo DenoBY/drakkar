@@ -90,15 +90,6 @@ extension ReviewStore {
         }
     }
 
-    /// The squash commit's message before any edit.
-    func defaultSquashMessage(of workspace: WorkspaceModel, commits: [Commit], branch: String, task: String?)
-        -> String
-    {
-        let title = project?.tab(for: workspace)?.agentPane?.sessionTitle
-        let message = ReviewNaming.squashMessage(title: title, commits: commits, branch: branch)
-        return ChildMergeMessage.appendingTask(task, to: message)
-    }
-
     /// Asks the workspace's agent to bring the target in and resolve the conflicts, then shows its tab.
     ///
     /// Synced files get the target's lines between conflict markers first, as `merge_workspace` gives

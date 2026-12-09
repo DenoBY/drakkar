@@ -193,6 +193,24 @@ struct ConnectionsStoreTests {
         store.stop()
     }
 
+    @Test("A refused Undo ends with the deleted connection's values gone, so no new one of its name gets them")
+    func undoRefused() async throws {
+        let fixture = try AutomationsFixture()
+        await fixture.app.start(launchDirectory: nil)
+        let store = fixture.connections
+        try await store.save(Self.tracker, replacing: nil)
+        try await store.setValue("deleted one's", for: "TOKEN", in: "tracker")
+        try await store.delete("tracker")
+        // An agent writes a connection of the name into the file itself, past the store.
+        try await ConnectionsConfig(folder: fixture.support, keychain: fixture.keychain).propose(Self.changed)
+
+        await #expect(throws: AutomationActionError.self) { try await store.undoDelete("tracker") }
+
+        #expect(store.canUndoDelete("tracker") == false)
+        #expect(try await fixture.keychain.accounts().isEmpty)
+        store.stop()
+    }
+
     @Test("Add given up while Keychain answered keeps no value and adds nothing")
     func addGivenUp() async throws {
         let fixture = try AutomationsFixture()

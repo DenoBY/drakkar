@@ -79,13 +79,13 @@ struct ReviewNamingTests {
     func squash() {
         let commits = [commit("2", "test: reattach"), commit("1", "fix: reattach")]
         #expect(
-            ReviewNaming.squashMessage(title: "Fix reattach", commits: commits, branch: "worktree-fix")
+            ChildMergeMessage.squash(title: "Fix reattach", commits: commits, branch: "worktree-fix")
                 == "Fix reattach\n\n- fix: reattach\n- test: reattach"
         )
         #expect(
-            ReviewNaming.squashMessage(title: nil, commits: [commit("1", "fix: one")], branch: "b") == "fix: one"
+            ChildMergeMessage.squash(title: nil, commits: [commit("1", "fix: one")], branch: "b") == "fix: one"
         )
-        #expect(ReviewNaming.squashMessage(title: nil, commits: commits, branch: "worktree-fix").hasPrefix("Squash"))
+        #expect(ChildMergeMessage.squash(title: nil, commits: commits, branch: "worktree-fix").hasPrefix("Squash"))
     }
 }
 

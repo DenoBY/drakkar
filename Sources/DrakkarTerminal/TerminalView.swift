@@ -129,18 +129,11 @@ package final class TerminalView: NSView {
     /// the session around it (a shell a `claude` was typed in), and keeps the surface: its last screen
     /// stays and the exit comes as usual.
     ///
-    /// Groups still there after ``hangUpGrace`` get SIGKILL. Drakkar's own session is never signalled.
+    /// Groups still there after ``hangUpGrace`` get SIGKILL, even when the view is gone by then. Drakkar's own
+    /// session is never signalled.
     package func hangUp() {
         guard !processExited, let pid = foregroundProcessID else { return }
-        let session = getsid(pid)
-        let groups = Set([getpgid(pid), session]).filter { $0 > 1 && $0 != getsid(0) && $0 != getpgrp() }
-        for group in groups { killpg(group, SIGHUP) }
-        Task { [weak self] in
-            try? await Task.sleep(for: Self.hangUpGrace)
-            // Re-check after the wait: the program may have gone, and its group numbers with it.
-            guard let self, !self.processExited, getsid(pid) == session else { return }
-            for group in groups { killpg(group, SIGKILL) }
-        }
+        ProcessHangUp.hangUp(pid, grace: Self.hangUpGrace)
     }
 
     /// Sends text as a paste: bracketed when the program asked for bracketed paste.

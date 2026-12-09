@@ -358,6 +358,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             coordinator?.installInTerminal(command)
         }
         screens.settingsModel.showInstallPane = { [weak coordinator] in coordinator?.showInstallPane() }
+        screens.settingsModel.shells = InstalledShells.onThisMac()
         screens.settingsModel.playSound = environment.playSound { [sounds] in sounds.play($0) }
         screens.settingsModel.flowsFolder = folder.url.appending(
             path: FileFlowStore.folderName,

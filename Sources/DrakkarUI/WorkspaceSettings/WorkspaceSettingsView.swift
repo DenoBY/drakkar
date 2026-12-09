@@ -931,7 +931,7 @@ struct WorkspaceSettingsView: View {
                 }
             }
         }
-        .opacity(drag?.row.id == row.id ? 0.5 : 1)
+        .opacity(drag?.row.id == row.id ? PaneDragMetrics.fadedAlpha : 1)
     }
 
     /// What a shared line says of the machines: `syncing to HardBox`, `HardBox offline · will sync`, `changed on this

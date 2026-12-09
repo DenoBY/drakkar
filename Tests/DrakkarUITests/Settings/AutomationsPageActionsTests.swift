@@ -476,6 +476,20 @@ struct AutomationsPageActionsTests {
         #expect(store.entry(named: "shop.API_KEY") != nil)
     }
 
+    @Test("Stop all that fails says why in the panel's head")
+    func stopAllFailureShows() async throws {
+        let bench = try BenchProject(name: "automations-stop-all")
+        defer { bench.remove() }
+        let app = AppStore(services: bench.store.services, thisMac: .inProcess())
+        let model = SettingsModel(
+            app: app,
+            updates: AppUpdates(updater: NoUpdates(), currentVersion: "0.1.0", app: app),
+            languages: LanguageServersStore(scanner: NoLanguageServers()),
+            settingsPath: "settings.json"
+        )
+        await AutomationRunningLinks.stopAll(in: model)
+        #expect(model.automationsPage.problem == AutomationActionError.noSuchAutomation.description)
+    }
 }
 
 @MainActor

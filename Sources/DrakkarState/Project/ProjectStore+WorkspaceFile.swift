@@ -572,7 +572,8 @@ extension ProjectStore {
         return message(of: error)
     }
 
-    private func excludeFile() async -> URL? {
+    /// The repository's `info/exclude`; `nil` when git does not give it.
+    func excludeFile() async -> URL? {
         do {
             return try await services.git.gitPath("info/exclude", in: project.root)
         } catch {
