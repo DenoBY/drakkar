@@ -7,7 +7,8 @@ import DrakkarModel
 #endif
 
 /// Where a host stands with its own sign-in to a connection's MCP server, without its tokens: the answer to
-/// `connection.signIn.list`, and the event `connection.signIn` of the `connections` topic, key the connection.
+/// `connection.signIn.list`, the event `connection.signIn` of the `connectionSignIns` topic, key the connection, and
+/// an entry of that topic's snapshot.
 package struct ConnectionSignInState: Codable, Hashable, Sendable {
     /// The kind of the topic's event.
     package static let kind = "connection.signIn"
@@ -49,19 +50,7 @@ package struct ConnectionSignInState: Codable, Hashable, Sendable {
     }
 }
 
-/// The snapshot of the `connections` topic: the last call of each connection and the host's sign-ins, apart, so a
-/// reader of one never takes an entry of the other for its own.
-package struct ConnectionsTopicSnapshot: Codable, Hashable, Sendable {
-    package var calls: [ConnectionCallNews]
-    package var signIns: [ConnectionSignInState]
-
-    package init(calls: [ConnectionCallNews], signIns: [ConnectionSignInState]) {
-        self.calls = calls
-        self.signIns = signIns
-    }
-}
-
-/// What a delivery of the `connections` topic tells of the host's sign-ins.
+/// What a delivery of the `connectionSignIns` topic tells of the host's sign-ins.
 package enum ConnectionSignInNews: Hashable, Sendable {
     /// Every sign-in the host keeps, in place of what the client knew: the topic's snapshot.
     case all([ConnectionSignInState])
@@ -80,7 +69,8 @@ extension HostConnections {
         let client = client
         return AsyncStream { continuation in
             let task = Task {
-                for await delivery in client.follow([.connections], afterLag: .fromSnapshots, retryDelay: retryDelay) {
+                let topics: Set<EventTopic> = [.connectionSignIns]
+                for await delivery in client.follow(topics, afterLag: .fromSnapshots, retryDelay: retryDelay) {
                     if let news = Self.signInNews(in: delivery) { continuation.yield(news) }
                 }
                 continuation.finish()
@@ -93,11 +83,11 @@ extension HostConnections {
     static func signInNews(in delivery: EventDelivery) -> ConnectionSignInNews? {
         switch delivery {
         case .snapshot(_, let snapshots):
-            guard let payload = snapshots.first(where: { $0.topic == .connections })?.payload else { return nil }
-            let items = payload["signIns"]?.arrayValue ?? []
+            guard let payload = snapshots.first(where: { $0.topic == .connectionSignIns })?.payload else { return nil }
+            let items = payload.arrayValue ?? []
             return .all(items.compactMap { try? $0.decode(ConnectionSignInState.self) })
         case .event(let event):
-            guard event.topic == .connections, event.kind == ConnectionSignInState.kind,
+            guard event.topic == .connectionSignIns, event.kind == ConnectionSignInState.kind,
                 let state = try? event.payload.decode(ConnectionSignInState.self)
             else { return nil }
             return .changed(state)

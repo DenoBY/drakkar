@@ -61,12 +61,12 @@ struct ConnectionCallNewsTests {
         #expect(failed.failure == ConnectionFailure(.other("Timed out"), detail: ""))
     }
 
-    @Test("A snapshot gives the last call of each connection, an entry it can't read left out; a host's of none none")
+    @Test("A snapshot gives the last call of each connection, an entry it can't read left out; an old host's none")
     func snapshot() throws {
         let hostId = HostID(rawValue: "server")
         let position = EventPosition(hostId: hostId, seq: 4)
         let good = ConnectionCallNews(connection: "tracker", at: Self.at, failure: .keyChanged, caller: "an automation")
-        let items: JSONValue = ["calls": .array([try JSONValue(encoding: good), ["connection": "half"]])]
+        let items: JSONValue = .array([try JSONValue(encoding: good), ["connection": "half"]])
         let delivery = EventDelivery.snapshot(position, [TopicSnapshot(topic: .connections, payload: items)])
         #expect(HostConnections.news(in: delivery) == [good])
         let old = EventDelivery.snapshot(position, [TopicSnapshot(topic: .connections, payload: .null)])

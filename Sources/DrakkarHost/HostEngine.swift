@@ -1092,7 +1092,8 @@ package actor HostEngine {
         case .machine: .object([AwakeStatus.eventKey: (try? JSONValue(encoding: awakeStatus)) ?? .null])
         case .flows: flowsSnapshot()
         case .agentStarts: agentStartsSnapshot()
-        case .connections: connectionsSnapshot()
+        case .connections: connectionCallsSnapshot()
+        case .connectionSignIns: connectionSignInsSnapshot()
         default: .null
         }
     }

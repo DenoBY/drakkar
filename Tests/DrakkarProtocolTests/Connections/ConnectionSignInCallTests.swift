@@ -81,7 +81,7 @@ struct ConnectionSignInCallTests {
         #expect(ConnectionSignInState(connection: "a", record: expired, serverURL: Self.url).status == .expired)
     }
 
-    @Test("The topic's snapshot carries calls and sign-ins apart: neither reads as the other")
+    @Test("Calls and sign-ins have topics of their own, the calls' snapshot a list: neither reads as the other")
     func snapshot() throws {
         let hostId = HostID(rawValue: "server")
         let call = ConnectionCallNews(
@@ -91,24 +91,33 @@ struct ConnectionSignInCallTests {
             caller: "an automation"
         )
         let state = ConnectionSignInState(connection: "atlassian", status: .expired, client: Self.record().client)
-        let payload = try JSONValue(encoding: ConnectionsTopicSnapshot(calls: [call], signIns: [state]))
         let delivery = EventDelivery.snapshot(
             EventPosition(hostId: hostId, seq: 4),
-            [TopicSnapshot(topic: .connections, payload: payload)]
+            [
+                TopicSnapshot(topic: .connections, payload: .array([try JSONValue(encoding: call)])),
+                TopicSnapshot(topic: .connectionSignIns, payload: .array([try JSONValue(encoding: state)])),
+            ]
         )
         #expect(HostConnections.news(in: delivery) == [call])
         #expect(HostConnections.signInNews(in: delivery) == .all([state]))
 
+        let stray = EventDelivery.snapshot(
+            EventPosition(hostId: hostId, seq: 4),
+            [TopicSnapshot(topic: .connections, payload: .array([try JSONValue(encoding: state)]))]
+        )
+        #expect(HostConnections.news(in: stray).isEmpty)
+        #expect(HostConnections.signInNews(in: stray) == nil)
+
         let none = EventDelivery.snapshot(
             EventPosition(hostId: hostId, seq: 4),
-            [TopicSnapshot(topic: .connections, payload: .null)]
+            [TopicSnapshot(topic: .connectionSignIns, payload: .null)]
         )
         #expect(HostConnections.signInNews(in: none) == .all([]))
 
         let event = HostEvent(
             hostId: hostId,
             seq: 5,
-            topic: .connections,
+            topic: .connectionSignIns,
             key: "atlassian",
             kind: ConnectionSignInState.kind,
             payload: try JSONValue(encoding: state),

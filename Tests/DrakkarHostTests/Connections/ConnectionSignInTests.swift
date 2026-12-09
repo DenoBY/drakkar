@@ -8,7 +8,7 @@ import Testing
 @testable import DrakkarHost
 
 /// A server's own sign-ins: kept apart from what the Mac syncs, renewed by whichever process calls, one change at a
-/// time, and told to the clients in the `connections` topic.
+/// time, and told to the clients in the `connectionSignIns` topic.
 @Suite(.hangGuard)
 struct ConnectionSignInTests {
     private static let url = "https://mcp.example.test/v2/mcp"
@@ -355,7 +355,7 @@ struct ConnectionSignInTests {
 
     // MARK: - The topic
 
-    @Test("The topic's snapshot carries the sign-ins beside the last calls; a run's renewal is told as it lands")
+    @Test("The sign-ins have a topic of their own beside the last calls; a run's renewal is told as it lands")
     func topic() async throws {
         let temp = try TempFolder()
         let machine = try temp.folder("machine")

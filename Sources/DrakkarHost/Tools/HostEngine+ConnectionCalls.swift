@@ -56,20 +56,23 @@ extension HostEngine {
         toldConnectionCalls = records
     }
 
-    /// The topic's snapshot: the last call of each connection, and the server's sign-ins as told.
-    func connectionsSnapshot() -> JSONValue {
+    /// The snapshot of `connections`: the last call of each connection.
+    func connectionCallsSnapshot() -> JSONValue {
         let records = connectionCalls?.records() ?? [:]
-        let snapshot = ConnectionsTopicSnapshot(
-            calls: records.sorted(by: { $0.key < $1.key }).map {
-                ConnectionCallNews(connection: $0.key, record: $0.value)
-            },
-            signIns: toldSignIns.keys.sorted().compactMap { toldSignIns[$0] }
-        )
-        return (try? JSONValue(encoding: snapshot)) ?? .null
+        let news = records.sorted(by: { $0.key < $1.key }).map {
+            ConnectionCallNews(connection: $0.key, record: $0.value)
+        }
+        return (try? JSONValue(encoding: news)) ?? .null
     }
 
-    /// Tells the subscribers of `connections` of each change of the server's sign-ins, whoever made it: the daemon's
-    /// calls and renewals at once, a run's renewal through the watch of their folder.
+    /// The snapshot of `connectionSignIns`: the server's sign-ins as told.
+    func connectionSignInsSnapshot() -> JSONValue {
+        let states = toldSignIns.keys.sorted().compactMap { toldSignIns[$0] }
+        return (try? JSONValue(encoding: states)) ?? .null
+    }
+
+    /// Tells the subscribers of `connectionSignIns` of each change of the server's sign-ins, whoever made it: the
+    /// daemon's calls and renewals at once, a run's renewal through the watch of their folder.
     nonisolated func followSignIns(watcher: (any FolderWatcher)?) {
         guard let store = connectionStore else { return }
         let (triggers, trigger) = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
@@ -101,8 +104,8 @@ extension HostEngine {
         }
     }
 
-    /// Tells the subscribers of `connections` of each sign-in that changed since they were last told; `quietly` only
-    /// takes them as told, for a client to get in the topic's snapshot.
+    /// Tells the subscribers of `connectionSignIns` of each sign-in that changed since they were last told; `quietly`
+    /// only takes them as told, for a client to get in the topic's snapshot.
     private func tellSignIns(quietly: Bool) async {
         guard let store = connectionStore else { return }
         let states = Dictionary(
@@ -113,7 +116,7 @@ extension HostEngine {
             for name in Set(states.keys).union(toldSignIns.keys).sorted() where states[name] != toldSignIns[name] {
                 let state = states[name] ?? .none(of: name)
                 guard let payload = try? JSONValue(encoding: state) else { continue }
-                publish(.connections, key: name, kind: ConnectionSignInState.kind, payload: payload)
+                publish(.connectionSignIns, key: name, kind: ConnectionSignInState.kind, payload: payload)
             }
         }
         toldSignIns = states
