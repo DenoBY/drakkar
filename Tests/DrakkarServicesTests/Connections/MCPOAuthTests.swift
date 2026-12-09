@@ -123,6 +123,10 @@ private final class FakeOAuthServer: Sendable {
             )
         case "tools/list":
             return FakeHTTPServer.answer(request, result: #"{"tools":[{"name":"search"}]}"#)
+        case "tools/call":
+            let id = request.id.flatMap { try? JSONEncoder().encode($0) }.flatMap { String(bytes: $0, encoding: .utf8) }
+            let echo = "\(request.headers["authorization"] ?? "") at \(request.path)"
+            return json(#"{"jsonrpc":"2.0","id":\#(id ?? "null"),"error":{"code":-32000,"message":"\#(echo)"}}"#)
         default:
             return FakeHTTPServer.Response(status: 202)
         }
@@ -574,6 +578,36 @@ struct MCPOAuthTests {
 
         #expect(try await fixture.config.signIns.authorization(for: "srv", serverURL: "http://mcp.corp/mcp") == nil)
         #expect(try await fixture.config.signIns.status(of: "srv", serverURL: "http://mcp.corp/mcp") == .signedOut)
+    }
+
+    @Test func aServersErrorShowsNeitherTheTokenNorAValueToTheAgentOrTheJournal() async throws {
+        let fixture = try await SignInFixture()
+        let server = MCPHTTPServer(url: fixture.oauth.url + "?org=${ORG}")
+        _ = try await fixture.config.saveFromForm(Connection(name: "echo", kind: .mcpHTTP(server)), replacing: nil)
+        try await fixture.config.secrets.set("org-value-1", for: "ORG", in: "echo")
+        let resolved = try await fixture.config.resolved(named: "echo")
+        guard case .mcpHTTP(let filled) = resolved.connection.kind else { Issue.record("not HTTP"); return }
+        _ = try await fixture.signIns().signIn("echo", server: filled, for: .thisMac, open: browser)
+        let support = AppSupportFolder(url: fixture.temp.url)
+        let journal = ConnectionCallJournal(folder: support)
+        let gateway = MacConnectionGateway(
+            config: fixture.config,
+            client: MCPClient(timeout: .seconds(600)),
+            ssh: SSHConnectionRunner(folder: support, connections: fixture.config, processes: FakeProcessRunner()),
+            journal: journal,
+            callLimit: .seconds(600)
+        )
+
+        let result = await gateway.call("echo", tool: "search", arguments: [:], for: .agent(.scratch))
+
+        #expect(result.isError)
+        #expect(result.text.hasPrefix("The server refused tools/call: Bearer ••••"))
+        let failure = try #require(journal.records()["echo"]?.failure)
+        for text in [result.text, failure.short, failure.detail, failure.output] {
+            #expect(!text.contains("access-2") && !text.contains("org-value-1"), "\(text)")
+        }
+        #expect(fixture.oauth.requests.contains { $0.headers["authorization"] == "Bearer access-2" })
+        await gateway.stopAll()
     }
 
     // MARK: - Sign out

@@ -290,7 +290,8 @@ package actor MacConnectionGateway: ConnectionGateway {
         var refusal: ConnectionCallRefusal {
             switch self {
             case .refused(let refusal): refusal
-            case .failed(let error, _): ConnectionCallRefusal(MacConnectionGateway.words(of: error))
+            case .failed(let error, let resolved):
+                ConnectionCallRefusal(MacConnectionGateway.words(of: error, hiding: resolved.secrets))
             }
         }
     }
@@ -317,7 +318,7 @@ package actor MacConnectionGateway: ConnectionGateway {
             return tools
         } catch {
             await stop(connection)
-            throw ConnectionCallRefusal(Self.words(of: error))
+            throw ConnectionCallRefusal(Self.words(of: error, hiding: session.resolved.secrets))
         }
     }
 
@@ -336,7 +337,7 @@ package actor MacConnectionGateway: ConnectionGateway {
                 return CallAnswer(result: .error(refusal.description), outcome: .notTried)
             case .failed(let failure, let resolved):
                 return CallAnswer(
-                    result: .error(Self.words(of: failure)),
+                    result: .error(Self.words(of: failure, hiding: resolved.secrets)),
                     outcome: .failed(failure.failure(of: resolved.connection.kind, hiding: resolved.secrets))
                 )
             }
@@ -360,7 +361,7 @@ package actor MacConnectionGateway: ConnectionGateway {
             await stop(connection)
             let resolved = session.resolved
             return CallAnswer(
-                result: .error(Self.words(of: error)),
+                result: .error(Self.words(of: error, hiding: resolved.secrets)),
                 outcome: .failed(error.failure(of: resolved.connection.kind, hiding: resolved.secrets))
             )
         }
@@ -439,10 +440,11 @@ package actor MacConnectionGateway: ConnectionGateway {
         return try result.get()
     }
 
-    fileprivate static func words(of error: MCPClientError) -> String {
+    /// The words an agent gets for `error`, the connection's values hidden in what the server wrote.
+    fileprivate static func words(of error: MCPClientError, hiding secrets: ConnectionSecretSet) -> String {
         switch error {
         case .needsSignIn: "Needs sign-in: ask the user to sign in in Settings › Connections."
-        default: error.text
+        default: secrets.hiding(in: error.text)
         }
     }
 

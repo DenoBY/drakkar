@@ -26,6 +26,18 @@ enum MCPClientError: Error, Sendable, Hashable {
         return method == "initialize" ? .notMCP(words) : .failed(words)
     }
 
+    /// Returns the error with each of `values` hidden in what the server wrote.
+    func hiding(_ values: [String]) -> MCPClientError {
+        guard !values.isEmpty else { return self }
+        let hidden = AutomationScriptSecrets(hidden: values)
+        switch self {
+        case .failed(let words): return .failed(hidden.hiding(in: words))
+        case .notMCP(let words): return .notMCP(hidden.hiding(in: words))
+        case .exited(let code, let output): return .exited(code: code, output: hidden.hiding(in: output))
+        case .needsSignIn, .notFound, .couldNotStart, .timedOut: return self
+        }
+    }
+
     /// The words for whoever reads why, an agent or the user.
     var text: String {
         switch self {

@@ -24,6 +24,8 @@ actor MCPHTTPChannel: MCPChannel {
     private var sessionID: String?
     /// The version the server chose, sent on every later message as HTTP servers expect.
     private var protocolVersion: String?
+    /// The tokens sent, which the words of a failure must not show.
+    private var sentTokens: [String] = []
 
     /// Prepares the conversation; nothing is sent yet.
     ///
@@ -52,6 +54,25 @@ actor MCPHTTPChannel: MCPChannel {
     }
 
     func request(id: Int, method: String, params: JSONValue?) async throws(MCPClientError) -> JSONValue {
+        do throws(MCPClientError) {
+            return try await exchange(id: id, method: method, params: params)
+        } catch {
+            throw error.hiding(sentTokens)
+        }
+    }
+
+    func notify(method: String) async throws(MCPClientError) {
+        do throws(MCPClientError) {
+            // Only a sign-in matters here, which `post` checks: a server fussy about notifications shows itself on
+            // the next request, if at all.
+            let (bytes, _) = try await post(.notification(method: method, params: nil))
+            bytes.task.cancel()
+        } catch {
+            throw error.hiding(sentTokens)
+        }
+    }
+
+    private func exchange(id: Int, method: String, params: JSONValue?) async throws(MCPClientError) -> JSONValue {
         let wanted = RPCRequestID.number(id)
         let (bytes, response) = try await post(.request(id: wanted, method: method, params: params))
         try check(response)
@@ -65,13 +86,6 @@ actor MCPHTTPChannel: MCPChannel {
         case .failure(let error):
             throw .refused(method, error)
         }
-    }
-
-    func notify(method: String) async throws(MCPClientError) {
-        // Only a sign-in matters here, which `post` checks: a server fussy about notifications shows itself on the
-        // next request, if at all.
-        let (bytes, _) = try await post(.notification(method: method, params: nil))
-        bytes.task.cancel()
     }
 
     func close() {
@@ -116,7 +130,11 @@ actor MCPHTTPChannel: MCPChannel {
         for (name, value) in headers {
             request.setValue(value, forHTTPHeaderField: name)
         }
-        if let authorization { request.setValue(authorization, forHTTPHeaderField: "Authorization") }
+        if let authorization {
+            request.setValue(authorization, forHTTPHeaderField: "Authorization")
+            let token = String(authorization.dropFirst("Bearer ".count))
+            if !sentTokens.contains(token) { sentTokens.append(token) }
+        }
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("application/json, text/event-stream", forHTTPHeaderField: "Accept")
         if let sessionID { request.setValue(sessionID, forHTTPHeaderField: "Mcp-Session-Id") }
