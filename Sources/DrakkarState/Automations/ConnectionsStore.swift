@@ -1767,11 +1767,6 @@ package final class ConnectionsStore {
         return await readingFiles { knownHosts.isConfirmed(server) }
     }
 
-    /// Reads the keys the server offers, for the first connection's fingerprint dialog.
-    package func scanHost(_ server: SSHServer) async -> [SSHHostKey] {
-        await knownHosts?.scan(server) ?? []
-    }
-
     /// Trusts keys the user looked at.
     ///
     /// - Throws: `AutomationActionError.refused` when the file can't be written.
