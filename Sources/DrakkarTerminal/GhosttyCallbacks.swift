@@ -37,7 +37,7 @@ enum GhosttyCallbacks {
         Task { @MainActor in token.app?.tick() }
     }
 
-    nonisolated static func action(_: ghostty_app_t?, target: ghostty_target_s, action: ghostty_action_s) -> Bool {
+    nonisolated static func action(_: ghostty_app_t, target: ghostty_target_s, action: ghostty_action_s) -> Bool {
         guard target.tag == GHOSTTY_TARGET_SURFACE,
             let surface = target.target.surface,
             // The action callback carries no userdata, so the token comes from the surface.
@@ -54,11 +54,11 @@ enum GhosttyCallbacks {
     nonisolated static func readClipboard(
         _ userdata: UnsafeMutableRawPointer?,
         _ location: ghostty_clipboard_e,
-        _ state: UnsafeMutableRawPointer?,
+        _ state: UnsafeMutableRawPointer,
         mimes: [String],
         listAvailable: Bool
     ) -> ghostty_clipboard_read_result_e {
-        guard location == GHOSTTY_CLIPBOARD_STANDARD, let token = SurfaceToken.from(userdata), let state else {
+        guard location == GHOSTTY_CLIPBOARD_STANDARD, let token = SurfaceToken.from(userdata) else {
             return GHOSTTY_CLIPBOARD_READ_UNSUPPORTED
         }
         let request = UInt(bitPattern: state)
@@ -69,16 +69,15 @@ enum GhosttyCallbacks {
     }
 
     /// Copies a C array of C strings.
-    nonisolated static func strings(_ pointers: UnsafePointer<UnsafePointer<CChar>?>?, count: Int) -> [String] {
-        guard let pointers else { return [] }
-        return (0..<count).compactMap { pointers[$0].map { String(cString: $0) } }
+    nonisolated static func strings(_ pointers: UnsafePointer<UnsafePointer<CChar>>, count: Int) -> [String] {
+        (0..<count).map { String(cString: pointers[$0]) }
     }
 
     nonisolated static func confirmReadClipboard(
         _ userdata: UnsafeMutableRawPointer?,
-        _ state: UnsafeMutableRawPointer?
+        _ state: UnsafeMutableRawPointer
     ) {
-        guard let token = SurfaceToken.from(userdata), let state else { return }
+        guard let token = SurfaceToken.from(userdata) else { return }
         let request = UInt(bitPattern: state)
         Task { @MainActor in token.view?.denyClipboardRequest(request) }
     }
@@ -86,19 +85,16 @@ enum GhosttyCallbacks {
     nonisolated static func writeClipboard(
         _ userdata: UnsafeMutableRawPointer?,
         _ location: ghostty_clipboard_e,
-        _ contents: UnsafePointer<ghostty_clipboard_content_s>?,
+        _ contents: UnsafePointer<ghostty_clipboard_content_s>,
         _ count: Int,
         _ confirm: Bool
     ) {
-        guard location == GHOSTTY_CLIPBOARD_STANDARD, let token = SurfaceToken.from(userdata), let contents else {
-            return
-        }
+        guard location == GHOSTTY_CLIPBOARD_STANDARD, let token = SurfaceToken.from(userdata) else { return }
         var copied: [ClipboardContent] = []
         for index in 0..<count {
             let content = contents[index]
-            guard let mime = content.mime else { continue }
-            let data = content.data.map { Data(bytes: $0, count: content.len) } ?? Data()
-            copied.append(ClipboardContent(mime: String(cString: mime), data: data))
+            let data = Data(bytes: content.data, count: content.len)
+            copied.append(ClipboardContent(mime: String(cString: content.mime), data: data))
         }
         Task { @MainActor in token.view?.writeClipboard(copied, needsConfirmation: confirm) }
     }

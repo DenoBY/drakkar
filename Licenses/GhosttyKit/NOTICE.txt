@@ -4,7 +4,7 @@ Third-party software inside GhosttyKit
 Drakkar links libghostty (GhosttyKit, see ../Ghostty-MIT.txt) statically. The
 Ghostty build compiles these libraries, Zig packages and fonts into it; their
 licence texts are in this folder. The list matches the macOS build of the
-Ghostty commit pinned in Scripts/build_ghosttykit.sh and is checked against
+Ghostty commit pinned in Scripts/pins.env and is checked against
 the objects in libghostty-internal.a when the pin moves.
 
 Portions of this software are copyright (c) 2023 The FreeType Project
@@ -38,12 +38,13 @@ Zig code
   uucode ................................. uucode/LICENSE.md (MIT), uucode/licenses/LICENSE_unicode
                                            (Unicode License v3), uucode/licenses/LICENSE_Bjoern_Hoehrmann (MIT)
   zf ..................................... zf-MIT.txt
-  z2d 0.12.1 ............................. z2d-MPL-2.0.txt
+  z2d 0.13.2 ............................. z2d-MPL-2.0.txt, z2d-LICENSE.txt (notices for code
+                                           derived from Cairo, Pixman, tiny-skia and W3C material)
 
   z2d is under the Mozilla Public License 2.0, unmodified. Its source is
-  the commit 7dbae85c81784dba9988320bf9543ed9a81350c8 (tag v0.12.1) of
+  the commit 8787d71bac42d9aab00428ccb37a4fd453418761 (tag v0.13.2) of
   https://github.com/vancluever/z2d, the archive Ghostty's build.zig.zon pins:
-  https://deps.files.ghostty.org/z2d-7dbae85c81784dba9988320bf9543ed9a81350c8.tar.gz
+  https://deps.files.ghostty.org/z2d-8787d71bac42d9aab00428ccb37a4fd453418761.tar.gz
 
 Fonts, data and scripts embedded in libghostty or shipped with its resources
   JetBrains Mono ............. JetBrains-Mono-OFL.txt
