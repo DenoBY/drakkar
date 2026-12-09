@@ -60,6 +60,37 @@ struct ConnectionsStoreFolderTests {
         store.stop()
     }
 
+    @Test("A folder's delete or rename onto a deleted connection's name keeps none of its values and ends its Undo")
+    func changeOntoDeletedName() async throws {
+        let fixture = try AutomationsFixture()
+        await fixture.app.start(launchDirectory: nil)
+        let store = fixture.connections
+        let logs = Connection(name: "logs", kind: .mcpHTTP(MCPHTTPServer(url: "http://127.0.0.1:1/logs")))
+        try await store.save(Self.tracker, replacing: nil)
+        try await store.addFolder("prod", moving: "tracker")
+        try await store.setValue("moved", for: "KEY", in: "prod.tracker")
+        try await store.save(logs, replacing: nil)
+        try await store.addFolder("stage", moving: "logs")
+        try await store.setValue("moved", for: "KEY", in: "stage.logs")
+        try await store.save(Self.tracker, replacing: nil)
+        try await store.setValue("deleted one's", for: "TOKEN", in: "tracker")
+        try await store.delete("tracker")
+        try await store.save(logs, replacing: nil)
+        try await store.addFolder("qa", moving: "logs")
+        try await store.setValue("deleted one's", for: "TOKEN", in: "qa.logs")
+        try await store.delete("qa.logs")
+        try await store.deleteFolder("qa")
+
+        try await store.deleteFolder("prod")
+        try await store.renameFolder("stage", to: "qa")
+
+        #expect(store.canUndoDelete("tracker") == false)
+        #expect(store.canUndoDelete("qa.logs") == false)
+        #expect(Set(try await fixture.keychain.accounts()) == ["tracker/KEY", "qa.logs/KEY"])
+        #expect(try await fixture.keychain.value(of: "tracker/KEY") == "moved")
+        store.stop()
+    }
+
     @Test("Remove from Folder puts the row last of those outside folders; a drag's move reaches the list at once")
     func outOfFolder() async throws {
         let fixture = try AutomationsFixture()
