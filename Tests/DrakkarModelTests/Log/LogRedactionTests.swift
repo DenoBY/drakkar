@@ -36,6 +36,16 @@ struct LogRedactionTests {
         #expect(LogRedaction.redacted("GITHUB_TOKEN=ghp_x y", home: nil) == "GITHUB_TOKEN=<redacted> y")
     }
 
+    @Test func aQuotedValueIsMaskedToItsClosingQuote() {
+        #expect(
+            LogRedaction.redacted(#"{"password": "correct horse", "user": "me"}"#, home: nil)
+                == #"{"password": "<redacted>", "user": "me"}"#
+        )
+        #expect(LogRedaction.redacted("token='a b c' rest", home: nil) == "token='<redacted>' rest")
+        #expect(LogRedaction.redacted(#"{"secret": "a \" b"}"#, home: nil) == #"{"secret": "<redacted>"}"#)
+        #expect(LogRedaction.redacted(#"password="never closed"#, home: nil) == #"password="<redacted>"#)
+    }
+
     @Test func aKeyWithoutAValueOrInsideAWordStays() {
         #expect(LogRedaction.redacted("the token expired", home: nil) == "the token expired")
         #expect(LogRedaction.redacted("mytoken=abc", home: nil) == "mytoken=abc")

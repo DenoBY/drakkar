@@ -52,13 +52,21 @@ package enum LogRedaction {
             }
             // The word in its own right, such as "token expired", has no value after it.
             guard assigns, cursor > index, cursor < scalars.count, !ends.contains(scalars[cursor]) else { continue }
+            let quote = quotes.contains(scalars[cursor - 1]) ? scalars[cursor - 1] : nil
             // `Authorization: Bearer abc` masks abc, not Bearer.
             if let scheme = ["bearer ", "basic ", "token "].first(where: { matches($0, in: lowered, at: cursor) }) {
                 cursor += scheme.unicodeScalars.count
             }
             output.append(contentsOf: scalars[index..<cursor])
             output.append(contentsOf: mask.unicodeScalars)
-            while cursor < scalars.count, !ends.contains(scalars[cursor]) { cursor += 1 }
+            if let quote {
+                while cursor < scalars.count, scalars[cursor] != quote, scalars[cursor] != "\n" {
+                    cursor += scalars[cursor] == "\\" ? 2 : 1
+                }
+                cursor = min(cursor, scalars.count)
+            } else {
+                while cursor < scalars.count, !ends.contains(scalars[cursor]) { cursor += 1 }
+            }
             index = cursor
         }
         return String(output)
@@ -81,6 +89,7 @@ package enum LogRedaction {
 
     /// What may come between a secret's key and its value.
     private static let separators: Set<Unicode.Scalar> = ["=", ":", " ", "\"", "'"]
+    private static let quotes: Set<Unicode.Scalar> = ["\"", "'"]
     /// What ends a value.
     private static let ends: Set<Unicode.Scalar> = [" ", "\n", "\t", "\"", "'", ",", "&", ";", "}", ")", "]"]
 
