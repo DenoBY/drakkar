@@ -17,10 +17,16 @@ import DrakkarProtocol
 /// The `connection.*` group: the copy of the Mac's connections a server keeps (``ConnectionStore``).
 struct ConnectionService: CallService {
     let store: ConnectionStore
+    /// Runs `curl` for the revocations of a Sign out and of a deletion.
+    let processes: any ProcessRunner
     /// The host's home folder, which a key's `~/` names, as `drakkar-host mcp-ssh` reads it.
     var home: String = SSHKeyPath.home
 
     var group: String { "connection" }
+
+    private var revocations: CurlSignInPoster {
+        CurlSignInPoster(processes: processes, folder: FileManager.default.temporaryDirectory)
+    }
 
     func answer(_ call: HostCall) async throws -> CallReply {
         let request = try call.params(ConnectionCall.self)
@@ -33,7 +39,7 @@ struct ConnectionService: CallService {
         case .put(let connection):
             try await store.put(connection)
         case .delete(let names):
-            try await store.delete(names)
+            try await store.delete(names, poster: revocations)
         case .secretList:
             return .value(try await store.secrets())
         case .secretPut(let key, let value, let stamp):
@@ -42,6 +48,25 @@ struct ConnectionService: CallService {
             try await store.deleteSecrets(keys)
         case .checkKey(let path):
             return .value(Self.checkKey(at: path, home: home))
+        case .signInList, .signInPut, .signInDelete, .signInRename:
+            return try await answerSignIn(request)
+        }
+        return .value(Empty())
+    }
+
+    /// Answers a call of the server's own sign-ins.
+    private func answerSignIn(_ request: ConnectionCall) async throws(HostError) -> CallReply {
+        switch request {
+        case .signInList:
+            return .value(await store.signInStates())
+        case .signInPut(let connection, let record):
+            try await store.signIns.put(record, of: connection)
+        case .signInDelete(let connection):
+            try await store.signIns.signOut(of: connection, poster: revocations)
+        case .signInRename(let from, let to):
+            try await store.signIns.rename(from: from, to: to)
+        default:
+            break
         }
         return .value(Empty())
     }

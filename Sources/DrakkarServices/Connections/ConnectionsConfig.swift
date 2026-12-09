@@ -94,6 +94,8 @@ package actor ConnectionsConfig {
 
     /// The values in Keychain.
     package nonisolated let secrets: ConnectionSecrets
+    /// This Mac's sign-ins to MCP servers, kept with the values.
+    package nonisolated let signIns: ConnectionSignIns
 
     private let liveFile: URL
     private let allowedFile: URL
@@ -119,6 +121,7 @@ package actor ConnectionsConfig {
         movingFile = folder.file("connections-moving.json")
         followFile = folder.file("connections-to-follow.json")
         secrets = ConnectionSecrets(keychain: keychain)
+        signIns = ConnectionSignIns(secrets: secrets, folder: folder)
     }
 
     // MARK: - Reading
@@ -364,6 +367,9 @@ package actor ConnectionsConfig {
         // One at a time: a second rename of the same name, let in by a move's await, would put the values back.
         await startMoving()
         defer { endMoving() }
+        // A renewal in another process would write its rotated token under the old name, after the move.
+        let signInLocks = await signIns.lock(renames.flatMap { [$0.from, $0.to] })
+        defer { signInLocks?.release() }
         try checkFoldersInNames()
         var allowed = try allowedForWriting()
         var live = try readableLive()

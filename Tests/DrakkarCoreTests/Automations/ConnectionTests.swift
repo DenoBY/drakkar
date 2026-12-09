@@ -91,6 +91,8 @@ struct ConnectionTests {
             (#"{"mcpServers": {"a": {"url": "not a url"}}}"#, "\"url\""),
             (#"{"mcpServers": {"a": {"url": "https://x", "headers": []}}}"#, "\"headers\""),
             (#"{"mcpServers": {"a": {"url": "https://x", "type": "sse"}}}"#, "type"),
+            (#"{"mcpServers": {"a": {"url": "https://x", "headers": {"A": "${DRAKKAR_SIGN_IN}"}}}}"#, "sign-in"),
+            (#"{"mcpServers": {"a": {"command": "x", "env": {"A": "${DRAKKAR_SIGN_IN}"}}}}"#, "sign-in"),
         ]
     )
     func invalid(text: String, word: String) throws {
@@ -340,6 +342,7 @@ struct ConnectionTests {
             #"[{"name": "a", "kind": "mcp", "server": {}}]"#,
             #"[{"name": "a", "kind": "ssh", "host": "-x", "user": "u"}]"#,
             #"[{"name": "1", "kind": "secret"}]"#,
+            #"[{"name": "a", "kind": "mcp", "server": {"url": "https://x/${DRAKKAR_SIGN_IN}"}}]"#,
         ] {
             #expect(throws: DecodingError.self, "\(json)") {
                 try JSONDecoder().decode([Connection].self, from: Data(json.utf8))

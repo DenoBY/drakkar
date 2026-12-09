@@ -47,6 +47,8 @@ struct LaunchEnvironment {
         var officialLook: OfficialBuildLook?
         /// The updater a scenario plays an update with, and the version it says runs; `nil` for none.
         var playedUpdates: (updater: any AppUpdater, version: String)?
+        /// The browser that takes the pages Drakkar opens, a sign-in's among them; `nil` for the user's browser.
+        var browser: ScenarioBrowser?
     #endif
 
     /// The user's launch on the data folder `folder`.
@@ -98,6 +100,14 @@ struct LaunchEnvironment {
             if let playedUpdates { return playedUpdates }
         #endif
         return (sparkle, version)
+    }
+
+    /// What opens a page in the browser: `system`, or the scenario's ``browser``.
+    func openInBrowser(system: @escaping @Sendable (URL) async -> Bool) -> @Sendable (URL) async -> Bool {
+        #if DEBUG
+            if let browser { return { await browser.open($0) } }
+        #endif
+        return system
     }
 
     /// The home folder: `~/` of the Location setting and the `~` Welcome shows.

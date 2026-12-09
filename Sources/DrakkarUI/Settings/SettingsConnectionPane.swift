@@ -211,8 +211,8 @@ struct ConnectionPane: View {
     }
 }
 
-/// The body of a panel for an MCP server: its JSON and the test row under it, a row per secret, and its tools once a
-/// test listed them.
+/// The body of a panel for an MCP server: its JSON and the test row under it, a row per secret, SIGN-IN when its
+/// server asks for one, and its tools once a test listed them.
 private struct ConnectionServerBody: View {
     var model: SettingsModel
     var entry: ConnectionEntry
@@ -248,6 +248,8 @@ private struct ConnectionServerBody: View {
         ForEach(connection?.secretNames ?? [], id: \.self) { secret in
             ConnectionSecretRow(model: model, connection: entry.name, secret: secret)
         }
+        let signsIn = model.signIns.showsGroup(of: entry.name)
+        if signsIn { ConnectionSignInGroup(model: model, connection: entry.name) }
         let tools = store.tools[entry.name]
         ConnectionSectionLabel(title: "Tools") {
             if let tools {
@@ -264,7 +266,7 @@ private struct ConnectionServerBody: View {
             }
             .padding(.bottom, ConnectionsMetrics.toolsBottom)
         } else {
-            Text("Tools appear after a test")
+            Text(ConnectionsPage.toolsHint(waitsForSignIn: signsIn && !model.signIns.isSignedInAnywhere(entry.name)))
                 .font(fonts.font(DesignTokens.Text.caption, size: ConnectionsMetrics.hintSize))
                 .foregroundStyle(Theme.Color.textMuted.color)
                 .padding(.horizontal, ConnectionsMetrics.sideInset)
@@ -677,7 +679,7 @@ private struct ConnectionSecretRow: View {
 }
 
 /// A caps label of a panel's section under a divider, with words or a count after it.
-private struct ConnectionSectionLabel<Note: View>: View {
+struct ConnectionSectionLabel<Note: View>: View {
     var title: String
     @ViewBuilder var note: Note
     @Environment(\.settingsFonts) private var fonts

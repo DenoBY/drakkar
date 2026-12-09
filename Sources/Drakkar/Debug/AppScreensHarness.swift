@@ -286,6 +286,7 @@ final class AppScreensHarness {
         updates.start()
         makeMachines()
         RemoteSettingsHarness.install(state, in: screens.settingsModel)
+        ConnectionSignInsHarness.install(state, in: screens.settingsModel)
         if state.hasPrefix("settings") {
             await prepareSettings()
             showSettings()

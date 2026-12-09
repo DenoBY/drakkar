@@ -79,6 +79,72 @@ extension SiteShotsScenario {
     /// so `${GITHUB_TOKEN}` in the config, Test connection and the row of its value lie close together.
     static let settingsSize = NSSize(width: 860, height: 780)
 
+    // MARK: - Signing in
+
+    /// The connection of the sign-in picture: an MCP server that asks for a sign-in in the browser, as Atlassian's does.
+    static let signInConnection = "atlassian"
+    /// Its server while the run lasts: ``ScenarioOAuthServer`` on 127.0.0.1, which the cut picture leaves out.
+    @MainActor private static var oauthServer: ScenarioOAuthServer?
+
+    /// SIGN-IN of atlassian's card in Settings › Connections, synced to the run's server: This Mac signed in, then the
+    /// server, each in the stand-in browser, and the tools of the test after This Mac's sign-in listed under them.
+    static func showSignIns(_ site: Site, s: ScenarioContext) async throws {
+        let store = s.app.store
+        let name = signInConnection
+        let server = try await s.prepare("Find the run's server") { try ScenarioServer.ofThisRun().name }
+        try await s.prepare("\(name), an MCP server that asks for a sign-in; Sync connections on for \(server)") {
+            let started = try await ScenarioOAuthServer.start()
+            oauthServer = started
+            try await store.connections.save(started.connection(named: name), replacing: nil)
+            store.machines.update(server) { $0.syncConnections = true }
+        }
+        try await openSettings(at: "Connections", site, s: s)
+        let settings = try s.ui.settingsWindow()
+        try await s.step("Click \(name)") {
+            try s.user.press(try s.ui.accessibleButton(name, in: settings))
+        } expect: {
+            let row = try ConnectionsSettingsScenario.connectionRow(name, s, in: settings)
+            try s.check(row.isSelected, "\(name) picked", got: "not")
+        }
+        try await s.step("Click Test connection", within: .seconds(30)) {
+            try s.user.press(try s.ui.accessibleButton("Test connection", in: settings))
+        } expect: {
+            try s.check(store.connections.signIns.showsGroup(of: name), "SIGN-IN shown", got: "not")
+            _ = try s.ui.accessibleButton("Sign in… \(server)", in: settings)
+        }
+        for machine in [SignInMachine.thisMac, .server(server)] {
+            try await s.step("Click Sign in… of \(machine.name)", within: .seconds(60)) {
+                try s.user.press(try s.ui.accessibleButton("Sign in… \(machine.name)", in: settings))
+            } expect: {
+                let row = store.connections.signIns.rows(of: name).first { $0.machine == machine }
+                guard case .signedIn? = row?.state else {
+                    throw ScenarioCheckFailure(
+                        expected: "\(machine.name) signed in",
+                        actual: "\(String(describing: row))"
+                    )
+                }
+                let tools = store.connections.tools[name]?.count ?? 0
+                try s.check(tools == ScenarioOAuthServer.tools.count, "its tools listed", got: "\(tools)")
+            }
+        }
+    }
+
+    /// SIGN-IN and TOOLS of the card, the pane's full width: the config above them names the stand-in's address.
+    static func signInFrame(s: ScenarioContext) throws -> NSRect {
+        let settings = try s.ui.settingsWindow()
+        let elements = s.ui.accessibleElements(in: settings)
+        let label = try s.found(elements.first { $0.role == .staticText && $0.name == "SIGN-IN" }, "SIGN-IN")
+        let tools = elements.filter { $0.role == .staticText && $0.name.hasPrefix("\(signInConnection).") }
+        let last = try s.found(tools.last, "the tools of \(signInConnection)")
+        let top = settings.convertFromScreen(try s.found(label.object.accessibilityFrame?(), "the frame of SIGN-IN"))
+        let bottom = settings.convertFromScreen(try s.found(last.object.accessibilityFrame?(), "the frame of a tool"))
+        let size = settings.frame.size
+        let maxY = min(size.height, top.maxY + 4)
+        let minY = max(0, bottom.minY - cropMargin)
+        let left = top.minX - cropMargin
+        return NSRect(x: left, y: minY, width: size.width - left, height: maxY - minY)
+    }
+
     /// Closes Settings, as the user does with its close button.
     static func closeSettings(s: ScenarioContext) async throws {
         guard let settings = try? s.ui.settingsWindow() else { return }

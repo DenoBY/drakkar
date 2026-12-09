@@ -206,7 +206,8 @@ struct ConnectionMCPClientTests {
         let fixture = try Fixture()
         let resolved = ResolvedConnection(
             connection: Connection(name: "KEY", kind: .secret),
-            secrets: ConnectionSecretSet(values: ["KEY": "v"])
+            secrets: ConnectionSecretSet(values: ["KEY": "v"]),
+            sendsKey: false
         )
         #expect(reason(await fixture.client().check(resolved)) != nil)
     }

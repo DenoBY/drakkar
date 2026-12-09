@@ -43,6 +43,7 @@ enum Scenarios {
         ("flow-sets", FlowSetsScenario.scenario),
         ("inbox", InboxScenario.scenario),
         ("connections-settings", ConnectionsSettingsScenario.scenario),
+        ("connections-oauth", ConnectionsOAuthScenario.scenario),
         ("settings-menu-click", SettingsMenuClickScenario.scenario),
         ("automations-settings", AutomationsSettingsScenario.scenario),
         ("automation-command-sandbox", AutomationCommandSandboxScenario.scenario),

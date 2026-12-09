@@ -87,6 +87,12 @@ package struct Connection: Sendable, Hashable {
         return names.filter { seen.insert($0).inserted }
     }
 
+    /// Whether it is an MCP server whose config sends a key of its own (``MCPHTTPServer/sendsKey``).
+    package var sendsKey: Bool {
+        guard case .mcpHTTP(let server) = kind else { return false }
+        return server.sendsKey
+    }
+
     /// Returns the connection with each `${NAME}` replaced by its value, for starting it.
     ///
     /// - Parameter secrets: The values by name.

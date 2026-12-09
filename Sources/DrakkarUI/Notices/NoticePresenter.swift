@@ -71,6 +71,18 @@ package final class NoticePresenter {
             face.project = conflict.projectName
             face.links = [.link(chooseLink(conflict, of: nil))]
             return face
+        case .connectionSignInExpired(let key):
+            let words = key.expiryWords(users: store.connections.signIns.users(of: key))
+            var face = NoticeFace(mark: .dot(.error), title: words.title, text: words.detail)
+            face.tab = key.machine.name
+            face.links = [
+                .link(
+                    NoticeAction("Sign in…", role: .open) { [store] in
+                        store.connections.signIns.signIn(key.connection, on: key.machine)
+                    }
+                )
+            ]
+            return face
         }
     }
 
@@ -135,8 +147,8 @@ package final class NoticePresenter {
         var face = NoticeFace(mark: Self.mark(of: Self.tone(of: told)), title: words.title, text: words.detail)
         let action: NoticeAction
         switch told {
-        case .changed, .inboxItem, .foldersRenamed, .callFailed:
-            action = open(Self.showTitle(of: told), of: notice) { [store] in store.show(told) }
+        case .changed, .inboxItem, .foldersRenamed, .callFailed, .signInExpired:
+            action = open(Self.showTitle(of: told), of: notice) { [store] in Self.lead(to: told, in: store) }
         case .archived(let item, _, let clearsAnswer):
             action = self.action("Undo", .undo, of: notice, undone: true) { [store] in
                 store.inbox.undoArchive(item, clearsAnswer: clearsAnswer)
@@ -162,8 +174,16 @@ package final class NoticePresenter {
                 try await store.connections.move(.connection(move.connection), to: move.back)
             }
         }
+        face.tab = Self.place(of: told)
         face.links = links([action], of: notice, inHistory)
         return face
+    }
+
+    /// What leads the text: the machine whose sign-in expired, `This Mac · Morning digest can't reach it…`; `nil` for
+    /// the notice's own source.
+    private static func place(of told: AutomationNotice) -> String? {
+        guard case .signInExpired(let key, _) = told else { return nil }
+        return key.machine.name
     }
 
     /// What the link of a notice that leads to its thing says.
@@ -171,8 +191,19 @@ package final class NoticePresenter {
         switch told {
         case .foldersRenamed: "Open Connections"
         case .callFailed: "Open"
+        case .signInExpired: "Sign in…"
         default: "Show"
         }
+    }
+
+    /// Takes the user to what `told` tells of; Sign in… of an expired sign-in opens the browser at once, without a
+    /// visit to Settings.
+    private static func lead(to told: AutomationNotice, in store: AppStore) {
+        guard case .signInExpired(let key, _) = told else {
+            store.show(told)
+            return
+        }
+        store.connections.signIns.signIn(key.connection, on: key.machine)
     }
 
     /// An Undo the store may refuse, as when the Trash no longer holds the file: the reason follows in this window.
@@ -193,7 +224,7 @@ package final class NoticePresenter {
     private static func tone(of told: AutomationNotice) -> NoticeMessage.Tone {
         switch told {
         case .changed: .waiting
-        case .callFailed: .error
+        case .callFailed, .signInExpired: .error
         case .inboxItem(_, _, _, let tone): tone
         case .archived, .inboxDeleted, .archivedItems, .inboxDeletedItems, .deleted, .filesDeleted,
             .connectionDeleted, .foldersRenamed, .bound, .movedIntoBound:

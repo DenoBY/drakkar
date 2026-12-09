@@ -31,6 +31,8 @@ package final class ConnectionsStore {
     package private(set) var isPageToShow = false
     /// The connection whose card the page opens on, as a notice's Open asks; `nil` for the page as it was.
     package private(set) var connectionToShow: String?
+    /// The sign-ins of this Mac and of the servers to the MCP servers that ask for one.
+    package let signIns: ConnectionSignInsStore
 
     @ObservationIgnored weak var app: AppStore?
     @ObservationIgnored private let services: AutomationServices?
@@ -85,6 +87,8 @@ package final class ConnectionsStore {
         self.adapters = adapters
         self.environment = environment
         self.watcher = watcher
+        signIns = ConnectionSignInsStore(services: services)
+        signIns.connections = self
     }
 
     // MARK: - Reading
@@ -173,6 +177,11 @@ package final class ConnectionsStore {
     /// The automations that use the connection `name`.
     func users(of name: String) -> [Automation] {
         entries(using: name).compactMap(\.automation)
+    }
+
+    /// The automations of this Mac that use the connection `name`, by their names.
+    func macAutomations(using name: String) -> [String] {
+        (app?.automations.ownEntries ?? []).compactMap(\.automation).filter { Self.uses($0, name) }.map(\.name)
     }
 
     /// The connections `automation` uses, with a tool on or taking its secret, by their names.
@@ -416,6 +425,7 @@ package final class ConnectionsStore {
         checks = [:]
         testRuns.values.forEach { $0.cancel() }
         testRuns = [:]
+        signIns.stop()
     }
 
     /// Reads the files again.
@@ -613,6 +623,9 @@ package final class ConnectionsStore {
     private func finish(_ name: String, _ outcome: ConnectionTestState) async {
         tests[name] = outcome
         testRuns[name] = nil
+        if case .failed(let failure) = outcome, failure.cause == .needsSignIn {
+            await signIns.readThisMac([name], tellsExpiry: false)
+        }
         guard case .passed = outcome, let services else { return }
         let journal = ConnectionCallJournal(folder: services.folder)
         let caller = Self.testCaller
@@ -671,7 +684,7 @@ package final class ConnectionsStore {
 
     /// A 401 of a server that sends a key says the key was refused; one that sends none asks for a sign-in.
     static func keyFailure(_ failure: ConnectionFailure, of connection: Connection) -> ConnectionFailure {
-        guard failure.cause == .needsSignIn, !connection.secretNames.isEmpty else { return failure }
+        guard failure.cause == .needsSignIn, connection.sendsKey else { return failure }
         return ConnectionFailure(
             .keyNotAccepted,
             detail: "The server answered 401: it did not take the key.",
@@ -716,7 +729,11 @@ package final class ConnectionsStore {
                 let resolved: ResolvedConnection
                 do throws(ConnectionConfigError) {
                     let filled = try server.resolving(secrets: values.filter { !$0.value.isEmpty })
-                    resolved = ResolvedConnection(connection: filled, secrets: ConnectionSecretSet(values: values))
+                    resolved = ResolvedConnection(
+                        connection: filled,
+                        secrets: ConnectionSecretSet(values: values),
+                        sendsKey: server.sendsKey
+                    )
                 } catch {
                     let missing = server.secretNames.first { (values[$0] ?? "").isEmpty } ?? server.name
                     return DraftResult(
@@ -816,9 +833,19 @@ package final class ConnectionsStore {
         let failing = records.filter { $0.value.failure != nil && entry(named: $0.key) != nil }
         let tells = callsRead
         callsRead = true
+        // A call that met a server asking for a sign-in may have found this Mac's expired: it is told as that.
+        let askedForSignIn = failing.filter { name, record in
+            record.failure?.cause == .needsSignIn && failedCalls[name] != record
+        }
+        if !askedForSignIn.isEmpty {
+            await signIns.readThisMac(askedForSignIn.keys.sorted(), tellsExpiry: tells)
+            guard current == callReads else { return }
+        }
         for (name, record) in failing.sorted(by: { $0.key < $1.key }) where toldCalls[name] != record.failingSince {
             toldCalls[name] = record.failingSince
-            if tells, let failure = record.failure { tell(name, failure) }
+            guard tells, let failure = record.failure else { continue }
+            if failure.cause == .needsSignIn, signIns.isExpired(name) { continue }
+            tell(name, failure)
         }
         for name in toldCalls.keys where failing[name] == nil { toldCalls[name] = nil }
         if failing != failedCalls { failedCalls = failing }
@@ -1016,6 +1043,7 @@ package final class ConnectionsStore {
         }
         failedCalls[name] = nil
         toldCalls[name] = nil
+        signIns.forget(name)
         await refresh()
         let until = (app?.noticeCenter.now ?? .now) + Self.undoWindow
         app?.noticeCenter.post(
@@ -1090,6 +1118,7 @@ package final class ConnectionsStore {
             throw .refused(reason: error.description)
         }
         await refresh()
+        await signIns.readThisMac([name], tellsExpiry: false)
     }
 
     /// Renames a connection with its values, keeping whether it was allowed.
@@ -1107,12 +1136,16 @@ package final class ConnectionsStore {
         guard let services else { throw .noSuchAutomation }
         try await endDeletion(of: newName)
         let before = snapshot
+        let rename = ConnectionRename(from: name, to: newName)
+        app?.connectionsSync?.renamesStarting()
         do throws(ConnectionsConfigError) {
             try await services.connections.rename(name, to: newName)
         } catch {
+            app?.connectionsSync?.renamesEnded([])
             throw .refused(reason: error.description)
         }
-        await apply([ConnectionRename(from: name, to: newName)], from: before, whenRenamed: whenRenamed)
+        app?.connectionsSync?.renamesEnded([rename])
+        await apply([rename], from: before, whenRenamed: whenRenamed)
     }
 
     /// Makes what goes by a connection's name follow the new names a change gave.
@@ -1149,6 +1182,7 @@ package final class ConnectionsStore {
             failedCalls[newName] = failedCalls.removeValue(forKey: name)
             toldCalls[newName] = toldCalls.removeValue(forKey: name)
         }
+        signIns.renamed(renames)
         let journal = ConnectionCallJournal(folder: services.folder)
         let moves = renames.map { (from: $0.from, to: $0.to) }
         await readingFiles { journal.rename(moves) }
@@ -1311,11 +1345,14 @@ package final class ConnectionsStore {
         guard let config = services?.connections else { throw .noSuchAutomation }
         let before = snapshot
         let renames: [ConnectionRename]
+        app?.connectionsSync?.renamesStarting()
         do throws(ConnectionsConfigError) {
             renames = try await change(config)
         } catch {
+            app?.connectionsSync?.renamesEnded([])
             throw .refused(reason: error.description)
         }
+        app?.connectionsSync?.renamesEnded(renames)
         await apply(renames, from: before) { whenRenamed(renames) }
         return renames
     }

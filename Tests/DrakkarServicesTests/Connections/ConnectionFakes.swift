@@ -1,4 +1,5 @@
 import DrakkarModel
+import DrakkarTestSupport
 import Foundation
 import Network
 import Synchronization
@@ -190,10 +191,14 @@ enum FakeStdioServer {
 /// An HTTP server on 127.0.0.1 answering one request per connection, as a test says.
 final class FakeHTTPServer: Sendable {
     struct Request: Sendable {
+        /// The HTTP method, such as GET.
+        var verb = "POST"
+        /// The target: the path and the query.
         var path: String
         /// By lowercased name.
         var headers: [String: String]
         var json: JSONValue?
+        var body = Data()
 
         var method: String? { json?["method"]?.stringValue }
         var id: JSONValue? { json?["id"] }
@@ -203,6 +208,8 @@ final class FakeHTTPServer: Sendable {
         var status = 200
         var headers: [String: String] = [:]
         var body = ""
+        /// What the answer waits for, `nil` to go at once.
+        var hold: Latch?
     }
 
     private let listener: NWListener
@@ -234,10 +241,17 @@ final class FakeHTTPServer: Sendable {
             Self.read(connection, into: Data()) { request in
                 received.requests.withLock { $0.append(request) }
                 guard let response = handler(request) else { return }
-                connection.send(
-                    content: Self.bytes(of: response),
-                    completion: .contentProcessed { _ in connection.cancel() }
-                )
+                let send = {
+                    connection.send(
+                        content: Self.bytes(of: response),
+                        completion: .contentProcessed { _ in connection.cancel() }
+                    )
+                }
+                guard let hold = response.hold else { return send() }
+                Task {
+                    await hold.wait()
+                    send()
+                }
             }
         }
         let listener = listener
@@ -303,8 +317,15 @@ final class FakeHTTPServer: Sendable {
         let length = headers["content-length"].flatMap(Int.init) ?? 0
         let body = data[end.upperBound...]
         guard body.count >= length else { return nil }
-        let path = lines.first?.split(separator: " ").dropFirst().first.map(String.init) ?? ""
-        return Request(path: path, headers: headers, json: try? JSONDecoder().decode(JSONValue.self, from: body))
+        let requestLine = lines.first?.split(separator: " ") ?? []
+        let path = requestLine.dropFirst().first.map(String.init) ?? ""
+        return Request(
+            verb: requestLine.first.map(String.init) ?? "",
+            path: path,
+            headers: headers,
+            json: try? JSONDecoder().decode(JSONValue.self, from: body),
+            body: Data(body.prefix(length))
+        )
     }
 
     private static func bytes(of response: Response) -> Data {

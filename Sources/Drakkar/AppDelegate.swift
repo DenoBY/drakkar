@@ -191,7 +191,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     environment: environment
                 )
                 let played = environment.playedUpdates?.updater as? PlayedUpdater
-                await run.perform(on: ScenarioApp(delegate: self, launched: app, playedUpdater: played))
+                await run.perform(
+                    on: ScenarioApp(
+                        delegate: self,
+                        launched: app,
+                        playedUpdater: played,
+                        browser: environment.browser,
+                        keychain: environment.connectionsKeychain
+                    )
+                )
             }
         }
     #endif
@@ -957,6 +965,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let folder = environment.folder
         let isFromApp = BackgroundCommands.isFromApp
         let usesStandardFolder = folder.isStandard
+        let connections = ConnectionsConfig(folder: folder, keychain: environment.connectionsKeychain)
         let agent = AutomationLaunchAgent(
             bundleID: Bundle.main.bundleIdentifier ?? "dev.drakkar",
             launchAgents: environment.home.appending(path: "Library/LaunchAgents", directoryHint: .isDirectory),
@@ -967,7 +976,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             folder: folder,
             host: HostAutomations(client: client),
             inbox: HostInbox(client: client),
-            connections: ConnectionsConfig(folder: folder, keychain: environment.connectionsKeychain),
+            connections: connections,
             background: AutomationBackgroundControl(
                 agent: agent,
                 ownsJob: isFromApp && usesStandardFolder,
@@ -977,9 +986,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             launchAgent: agent,
             isFromApp: isFromApp,
             usesStandardFolder: usesStandardFolder,
-            client: MCPClient(clientVersion: version),
+            client: MCPClient(clientVersion: version).signingIn(with: connections.signIns),
             processes: runner,
-            home: environment.home
+            home: environment.home,
+            openInBrowser: environment.openInBrowser { url in await MainActor.run { NSWorkspace.shared.open(url) } }
         )
     }
 

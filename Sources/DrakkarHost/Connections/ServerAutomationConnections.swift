@@ -449,40 +449,56 @@ package struct ServerAutomationConnections: AutomationConnectionSource {
         case secret
     }
 
+    /// A connection as ``reached(_:environment:)`` gives it: how it is reached, the values its words must not show,
+    /// and whether its config sends a key of its own (``MCPHTTPServer/sendsKey``), which only the config as written
+    /// tells.
+    struct Reaching: Sendable {
+        let kind: Reached
+        let values: [String]
+        let sendsKey: Bool
+    }
+
+    /// The server's own sign-ins to the MCP servers of the connections.
+    var signIns: ConnectionSignIns { store.signIns }
+
     /// Who the kept connection `name` goes to; `nil` when there is none.
     func binding(of name: String) async throws(AutomationConnectionRefusal) -> ConnectionBinding? {
         try await kept()[name]?.binding
     }
 
-    /// The kept connection `name` with its values filled in, and the values, which its words must not show.
+    /// The kept connection `name` with its values filled in.
     ///
     /// - Parameters:
     ///   - name: The connection.
     ///   - environment: What a stdio server's environment starts from.
-    /// - Returns: How it is reached, and its values.
+    /// - Returns: How it is reached, its values, and whether it sends a key.
     /// - Throws: ``AutomationConnectionRefusal`` when there is none or a value is missing.
     func reached(
         _ name: String,
         environment: [String: String]
-    ) async throws(AutomationConnectionRefusal) -> (kind: Reached, values: [String]) {
+    ) async throws(AutomationConnectionRefusal) -> Reaching {
         guard let connection = try await kept()[name] else {
             throw AutomationConnectionRefusal("There is no connection \(name). Add it in Settings > Connections.")
         }
         switch connection.kind {
         case .stdio:
             let values = try await values(of: connection)
-            return (.stdio(try await launch(name, environment: environment)), Array(values.values))
+            return Reaching(
+                kind: .stdio(try await launch(name, environment: environment)),
+                values: Array(values.values),
+                sendsKey: false
+            )
         case .http(let server):
             let values = try await values(of: connection)
             let filled = MCPHTTPServer(
                 url: SecretReference.substituting(in: server.url, values: values),
                 headers: server.headers.mapValues { SecretReference.substituting(in: $0, values: values) }
             )
-            return (.http(filled), Array(values.values))
+            return Reaching(kind: .http(filled), values: Array(values.values), sendsKey: server.sendsKey)
         case .ssh:
-            return (.ssh, [])
+            return Reaching(kind: .ssh, values: [], sendsKey: false)
         case .secret:
-            return (.secret, [])
+            return Reaching(kind: .secret, values: [], sendsKey: false)
         }
     }
 

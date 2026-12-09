@@ -20,6 +20,17 @@ package struct MCPHTTPServer: Sendable, Hashable {
         self.url = url
         self.headers = headers
     }
+
+    /// Whether the config, as written before its values are filled in, sends a key of its own: a `${NAME}` in a
+    /// header, or an `Authorization` header.
+    ///
+    /// The one test of every side: a server with a key is neither offered nor sent a sign-in, and its 401 says the key
+    /// was refused; one without asks for a sign-in, whatever `${NAME}` its address holds.
+    package var sendsKey: Bool {
+        headers.contains { name, value in
+            name.equalsIgnoringCase("Authorization") || !SecretReference.names(in: value).isEmpty
+        }
+    }
 }
 
 // Their settings may hold secrets: neither prints them.

@@ -81,6 +81,8 @@ package final class SettingsModel {
     package var awake: AwakeNow?
     /// Where the connections go: the line under Settings › Connections' description; `nil` shows none.
     package var connectionsSync: ConnectionsSyncFacts?
+    /// The sign-ins of Settings › Connections in place of the app's, for a harness; `nil` shows the app's.
+    package var connectionSignIns: (any ConnectionSignInsEditing)?
     /// Looks at a path on a server as an SSH connection's key there: why it can't be one, `nil` when it can.
     @ObservationIgnored package var checkMachineKey: (_ machine: String, _ path: String) async -> String? = { _, _ in
         nil

@@ -531,10 +531,12 @@ enum SiteShotsScenario {
             + "agents, each as "
             + "<id>.png and <id>.mp4; then stills for the docs: Welcome's first run and list, the history under the "
             + "bell, the Sessions list, Find in files, Commit, Merge, a report in the Inbox, pages of Settings, Workspace "
-            + "settings, agents' copies, find in a terminal and the status bar (Scripts/site_shots.sh)",
+            + "settings, agents' copies, find in a terminal, the status bar and a connection's sign-in "
+            + "(Scripts/site_shots.sh)",
         launches: 2,
         needsServer: true,
         looksOfficial: true,
+        usesStandInBrowser: true,
         timeLimit: .seconds(1800)
     ) { s in
         let server = try await s.prepare("Find the run's server") { try ScenarioServer.ofThisRun() }

@@ -17,6 +17,7 @@ extension AppStore: NoticeDomain {
         if isHookServerDown { problems.append(.hookServerLost(agent: hookServerLostAgent)) }
         problems += failedTeardownEntries.map { .teardownFailed($0) }
         problems += sharedFiles.conflicts.values.sorted { $0.id < $1.id }.map { .sharedFilesConflict($0) }
+        problems += connections.signIns.expired.map { .connectionSignInExpired($0) }
         return problems
     }
 
@@ -200,6 +201,8 @@ extension AppStore {
             connections.showPage()
         case .callFailed(let connection, _):
             connections.showPage(connection)
+        case .signInExpired(let key, _):
+            connections.showPage(key.connection)
         case .inboxDeleted, .archivedItems, .inboxDeletedItems, .deleted, .filesDeleted, .connectionDeleted, .bound,
             .movedIntoBound:
             break

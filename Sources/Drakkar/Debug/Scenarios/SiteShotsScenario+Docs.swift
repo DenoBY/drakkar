@@ -13,8 +13,9 @@ import WebKit
 ///
 /// The history under the bell comes first, while the notices of the agents are its newest rows; then Sessions, Find in
 /// files, Commit and Merge of health-endpoint, a report in the Inbox and pages of Settings; then Workspace settings, the
-/// agents' copies, find in a terminal and the status bar, and Settings › Notifications and Proxy last
-/// (``showWorkspaceSettings(_:s:)`` on). Welcome's pictures come from the first launch (``welcomeShots(s:)``).
+/// agents' copies, find in a terminal and the status bar, Settings › Notifications and Proxy
+/// (``showWorkspaceSettings(_:s:)`` on), and a connection's sign-in last. Welcome's pictures come from the first
+/// launch (``welcomeShots(s:)``).
 extension SiteShotsScenario {
     static let docShots: [Shot] = [
         Shot.still("notifications-history") { site, s in
@@ -96,6 +97,11 @@ extension SiteShotsScenario {
             try await showProxyPage(site, s: s)
         }
         .inWindow { _, s in try s.ui.settingsWindow() },
+        Shot.still("connections-sign-in") { site, s in
+            try await showSignIns(site, s: s)
+        }
+        .inWindow { _, s in try s.ui.settingsWindow() }
+        .cropped { _, s in try signInFrame(s: s) },
     ]
 
     /// The picture of `shot`: the whole window, or for a cut one the whole window as `<id>-full` and the cut beside it.

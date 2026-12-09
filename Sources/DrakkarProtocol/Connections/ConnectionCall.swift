@@ -17,7 +17,8 @@ package enum ConnectionCall: Codable, Hashable, Sendable {
     case list
     /// Keeps a connection in place of the one of its name.
     case put(SyncedConnection)
-    /// Removes connections, the values of their secrets too; a name the host does not keep is no failure.
+    /// Removes connections, the values of their secrets and the host's sign-ins too; a name the host does not keep is
+    /// no failure.
     case delete(names: [String])
     /// The secrets the host keeps, without their values: `[StoredSecret]`.
     case secretList
@@ -27,6 +28,14 @@ package enum ConnectionCall: Codable, Hashable, Sendable {
     case secretDelete(keys: [SecretKey])
     /// Looks at the file at `path` on the host, `~/` its home, as an SSH connection's key there: ``SSHKeyCheck``.
     case checkKey(path: String)
+    /// The host's own sign-ins to MCP servers, without tokens: `[ConnectionSignInState]`.
+    case signInList
+    /// Keeps the sign-in the Mac made for the host in place of the one it keeps; the host renews it itself.
+    case signInPut(connection: String, record: MCPSignIn)
+    /// Signs the host out: revokes the sign-in at its server, as best it can, and drops the tokens; the client stays.
+    case signInDelete(connection: String)
+    /// Moves the sign-in of a connection the user renamed; one the host does not keep is no failure.
+    case signInRename(from: String, to: String)
 
     /// The method's name.
     package var method: String {
@@ -38,14 +47,18 @@ package enum ConnectionCall: Codable, Hashable, Sendable {
         case .secretPut: "connection.secret.put"
         case .secretDelete: "connection.secret.delete"
         case .checkKey: "connection.checkKey"
+        case .signInList: "connection.signIn.list"
+        case .signInPut: "connection.signIn.put"
+        case .signInDelete: "connection.signIn.delete"
+        case .signInRename: "connection.signIn.rename"
         }
     }
 
     /// True for a call that changes what the host keeps: it carries a `requestKey`.
     package var changesState: Bool {
         switch self {
-        case .list, .secretList, .checkKey: false
-        case .put, .delete, .secretPut, .secretDelete: true
+        case .list, .secretList, .checkKey, .signInList: false
+        case .put, .delete, .secretPut, .secretDelete, .signInPut, .signInDelete, .signInRename: true
         }
     }
 }
@@ -117,7 +130,7 @@ package struct HostConnections: Sendable {
         _ = try await call(.put(connection), as: Empty.self)
     }
 
-    /// Removes the connections named, their secrets' values too.
+    /// Removes the connections named, their secrets' values and the host's sign-ins too.
     package func delete(_ names: [String]) async throws(HostError) {
         _ = try await call(.delete(names: names), as: Empty.self)
     }
@@ -140,6 +153,26 @@ package struct HostConnections: Sendable {
     /// Removes secrets' values.
     package func deleteSecrets(_ keys: [SecretKey]) async throws(HostError) {
         _ = try await call(.secretDelete(keys: keys), as: Empty.self)
+    }
+
+    /// The host's own sign-ins, without tokens.
+    package func signIns() async throws(HostError) -> [ConnectionSignInState] {
+        try await call(.signInList, as: [ConnectionSignInState].self)
+    }
+
+    /// Gives the host the sign-in to `connection` the Mac made for it.
+    package func putSignIn(_ record: MCPSignIn, of connection: String) async throws(HostError) {
+        _ = try await call(.signInPut(connection: connection, record: record), as: Empty.self)
+    }
+
+    /// Signs the host out of `connection`: it revokes the sign-in and keeps the client.
+    package func deleteSignIn(of connection: String) async throws(HostError) {
+        _ = try await call(.signInDelete(connection: connection), as: Empty.self)
+    }
+
+    /// Moves the host's sign-in to a renamed connection.
+    package func renameSignIn(from: String, to: String) async throws(HostError) {
+        _ = try await call(.signInRename(from: from, to: to), as: Empty.self)
     }
 
     private func call<Result: Codable & Sendable>(_ call: ConnectionCall, as type: Result.Type) async throws(HostError)

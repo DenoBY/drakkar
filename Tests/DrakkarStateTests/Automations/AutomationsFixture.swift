@@ -281,13 +281,17 @@ struct AutomationsFixture {
     ///   - repository: What the fake git describes.
     ///   - turns: How long this Mac's host waits, and how often it checks, for the agents' turns.
     ///   - syncsConnections: Whether the servers that sync connections get this data folder's, with their values.
+    ///   - signIns: What signs in to MCP servers in place of the browser; the real one by default.
+    ///   - openInBrowser: Opens a sign-in's page; by default none opens.
     /// - Throws: What making the folders throws.
     init(
         root: URL? = nil,
         ownsJob: Bool = false,
         repository: FakeRepository = FakeRepository(),
         turns: AgentTurnTimings = .harness(),
-        syncsConnections: Bool = false
+        syncsConnections: Bool = false,
+        signIns: (any MCPSignInService)? = nil,
+        openInBrowser: @escaping @Sendable (URL) async -> Bool = { _ in false }
     ) throws {
         let base = FileManager.default.temporaryDirectory
             .appending(path: "drakkar-automations-\(UUID().uuidString)", directoryHint: .isDirectory)
@@ -303,6 +307,8 @@ struct AutomationsFixture {
             control: control,
             keychain: keychain
         )
+        if let signIns { services.signIns = signIns }
+        services.openInBrowser = openInBrowser
         services.store = HoldingAutomationStore(store: services.store, heldCheck: heldCheck, host: host)
         self.base = base
         self.support = support

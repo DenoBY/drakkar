@@ -56,12 +56,69 @@ extension HostEngine {
         toldConnectionCalls = records
     }
 
-    /// The topic's snapshot: the last call of each connection.
+    /// The snapshot of `connections`: the last call of each connection.
     func connectionCallsSnapshot() -> JSONValue {
         let records = connectionCalls?.records() ?? [:]
         let news = records.sorted(by: { $0.key < $1.key }).map {
             ConnectionCallNews(connection: $0.key, record: $0.value)
         }
         return (try? JSONValue(encoding: news)) ?? .null
+    }
+
+    /// The snapshot of `connectionSignIns`: the server's sign-ins as told.
+    func connectionSignInsSnapshot() -> JSONValue {
+        let states = toldSignIns.keys.sorted().compactMap { toldSignIns[$0] }
+        return (try? JSONValue(encoding: states)) ?? .null
+    }
+
+    /// Tells the subscribers of `connectionSignIns` of each change of the server's sign-ins, whoever made it: the
+    /// daemon's calls and renewals at once, a run's renewal through the watch of their folder.
+    nonisolated func followSignIns(watcher: (any FolderWatcher)?) {
+        guard let store = connectionStore else { return }
+        let (triggers, trigger) = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
+        Task {
+            for await _ in store.changes { trigger.yield() }
+        }
+        if let folder = store.signIns.folder, let watcher {
+            // A folder that is not there yet is not watched.
+            try? FileManager.default.createDirectory(
+                at: folder,
+                withIntermediateDirectories: true,
+                attributes: [.posixPermissions: 0o700]
+            )
+            let changes = watcher.changes(under: folder, latency: Self.connectionCallsLatency)
+            Task {
+                for await events in changes
+                where events.contains(where: { $0.path.hasSuffix(".json") || $0.flags.contains(.mustRescan) }) {
+                    trigger.yield()
+                }
+            }
+        }
+        // One teller at a time: two would tell what each read, the older last.
+        Task { [weak self] in
+            await self?.tellSignIns(quietly: true)
+            for await _ in triggers {
+                guard let self else { return }
+                await tellSignIns(quietly: false)
+            }
+        }
+    }
+
+    /// Tells the subscribers of `connectionSignIns` of each sign-in that changed since they were last told; `quietly`
+    /// only takes them as told, for a client to get in the topic's snapshot.
+    private func tellSignIns(quietly: Bool) async {
+        guard let store = connectionStore else { return }
+        let states = Dictionary(
+            await store.signInStates().map { ($0.connection, $0) },
+            uniquingKeysWith: { first, _ in first }
+        )
+        if !quietly {
+            for name in Set(states.keys).union(toldSignIns.keys).sorted() where states[name] != toldSignIns[name] {
+                let state = states[name] ?? .none(of: name)
+                guard let payload = try? JSONValue(encoding: state) else { continue }
+                publish(.connectionSignIns, key: name, kind: ConnectionSignInState.kind, payload: payload)
+            }
+        }
+        toldSignIns = states
     }
 }

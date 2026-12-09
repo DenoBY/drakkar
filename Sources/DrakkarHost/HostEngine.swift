@@ -124,6 +124,8 @@ package actor HostEngine {
     var heldConnectionGateway: ServerConnectionGateway?
     /// The last call of each connection as the clients were last told it.
     var toldConnectionCalls: [String: ConnectionCallRecord] = [:]
+    /// The server's sign-ins as the clients were last told them, by connection.
+    var toldSignIns: [String: ConnectionSignInState] = [:]
     /// The panes of the agents of Scratch this host launched: no project, every connection this host keeps.
     var scratchAgents: Set<String> = []
     /// What the agents' session registry tells of their processes, each time it changes.
@@ -396,7 +398,7 @@ package actor HostEngine {
         ]
         if let claudeSetup { services.append(ClaudeService(setup: claudeSetup, watches: Watches())) }
         if let gitAccess { services.append(GitAccessService(access: gitAccess)) }
-        if let connections { services.append(ConnectionService(store: connections)) }
+        if let connections { services.append(ConnectionService(store: connections, processes: platform.processes)) }
         if let automations {
             let trashed = TrashedFiles(places: automations.places, log: automations.log)
             services.append(
@@ -412,6 +414,7 @@ package actor HostEngine {
         self.services = Dictionary(uniqueKeysWithValues: services.map { ($0.group, $0) })
         if let automations, let watcher = platform.watcher { followAutomationFiles(automations, watcher: watcher) }
         followConnectionCalls(watcher: platform.watcher)
+        followSignIns(watcher: platform.watcher)
         Task { [weak self] in
             for await news in listNews {
                 await self?.publish(news)
@@ -1090,6 +1093,7 @@ package actor HostEngine {
         case .flows: flowsSnapshot()
         case .agentStarts: agentStartsSnapshot()
         case .connections: connectionCallsSnapshot()
+        case .connectionSignIns: connectionSignInsSnapshot()
         default: .null
         }
     }

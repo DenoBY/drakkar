@@ -26,6 +26,10 @@ package struct AutomationServices: Sendable {
     package var client: MCPClient
     /// Calls connections for the agents in panes.
     package var gateway: MacConnectionGateway
+    /// Signs this Mac and the servers in to connections' MCP servers.
+    package var signIns: any MCPSignInService
+    /// Opens a sign-in's page in the browser, `false` when it could not; the composition root passes the system's.
+    package var openInBrowser: @Sendable (URL) async -> Bool
     /// Runs `ssh-keyscan` and `ssh-keygen`.
     package var processes: any ProcessRunner
     /// The user's home folder, where the agent's own settings are.
@@ -47,6 +51,8 @@ package struct AutomationServices: Sendable {
         processes: any ProcessRunner,
         home: URL,
         gateway: MacConnectionGateway? = nil,
+        signIns: (any MCPSignInService)? = nil,
+        openInBrowser: @escaping @Sendable (URL) async -> Bool = { _ in false },
         now: @escaping @Sendable () -> Date = { Date() }
     ) {
         self.folder = folder
@@ -67,6 +73,8 @@ package struct AutomationServices: Sendable {
                 ssh: SSHConnectionRunner(folder: folder, connections: connections, processes: processes),
                 journal: ConnectionCallJournal(folder: folder)
             )
+        self.signIns = signIns ?? connections.signIns
+        self.openInBrowser = openInBrowser
         self.processes = processes
         self.home = home
         self.now = now

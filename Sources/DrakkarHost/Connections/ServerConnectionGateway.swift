@@ -24,6 +24,8 @@ package actor ServerConnectionGateway: ConnectionGateway {
         var reached: ServerAutomationConnections.Reached
         /// The values filled in, which the words of a failure must not show.
         var values: [String]
+        /// Whether its config sends a key of its own, so a 401 refused the key.
+        var sendsKey: Bool
         var channel: any HostMCPChannel
         var tools: [MCPTool]?
         var nextID = 100
@@ -198,9 +200,9 @@ package actor ServerConnectionGateway: ConnectionGateway {
         }
     }
 
-    private func reach(_ connection: String) async throws(ConnectionCallRefusal) -> (
-        kind: ServerAutomationConnections.Reached, values: [String]
-    ) {
+    private func reach(_ connection: String) async throws(ConnectionCallRefusal)
+        -> ServerAutomationConnections.Reaching
+    {
         do throws(AutomationConnectionRefusal) {
             return try await connections.reached(connection, environment: environment)
         } catch {
@@ -364,8 +366,8 @@ package actor ServerConnectionGateway: ConnectionGateway {
             return CallAnswer(result: ConnectionCallTool.result(of: result), outcome: .reached)
         } catch {
             await stop(connection)
-            let failed = Self.hiding(error, session.values)
-            return CallAnswer(result: .error(error.description), outcome: CallOutcome(failed))
+            let failed = Self.hiding(error, session.values, sendsKey: session.sendsKey)
+            return CallAnswer(result: .error(failed.description), outcome: CallOutcome(failed))
         }
     }
 
@@ -378,18 +380,38 @@ package actor ServerConnectionGateway: ConnectionGateway {
         }
     }
 
-    /// `refusal` with `values` hidden in the words its failure keeps; a 401 of a server sent a key says the key was
-    /// refused.
-    private static func hiding(_ refusal: ConnectionCallRefusal, _ values: [String]) -> ConnectionCallRefusal {
+    /// `refusal` with `values` hidden in the words its failure keeps; a 401 of a server whose config sends a key says
+    /// the key was refused, whatever the sign-in.
+    private static func hiding(
+        _ refusal: ConnectionCallRefusal,
+        _ values: [String],
+        sendsKey: Bool
+    ) -> ConnectionCallRefusal {
         guard var failure = refusal.failure?.hiding(values) else { return refusal }
-        if failure.cause == .needsSignIn, !values.isEmpty {
+        if failure.cause == .needsSignIn, sendsKey {
             failure = ConnectionFailure(
                 .keyNotAccepted,
                 detail: "The server answered 401: it did not take the key.",
                 fix: "The key may be wrong or expired: set a new one."
             )
+            return ConnectionCallRefusal(
+                "The server did not take its key: ask the user to set a new one in Settings › Connections.",
+                failure: failure
+            )
         }
         return ConnectionCallRefusal(refusal.description, failure: failure)
+    }
+
+    /// The host's own sign-in the server of `connection` is sent, `nil` when its config sends a key of its own or a
+    /// network in between could read the token.
+    private func signIn(of connection: String, _ server: MCPHTTPServer, sendsKey: Bool) -> ServerSignInAccess? {
+        guard !sendsKey, MCPOAuthAddress.isSecure(server.url) else { return nil }
+        return ServerSignInAccess(
+            connection: connection,
+            serverURL: server.url,
+            signIns: connections.signIns,
+            poster: CurlSignInPoster(processes: processes, folder: folder)
+        )
     }
 
     /// The running server of `connection`, started when there is none or it was started with other settings.
@@ -404,7 +426,13 @@ package actor ServerConnectionGateway: ConnectionGateway {
         case .stdio(let server):
             channel = HostStdioChannel(server: server, environment: server.env, directory: folder, processes: processes)
         case .http(let server):
-            channel = HostHTTPChannel(server: server, processes: processes, timeout: callLimit, folder: folder)
+            channel = HostHTTPChannel(
+                server: server,
+                signIn: signIn(of: connection, server, sendsKey: reached.sendsKey),
+                processes: processes,
+                timeout: callLimit,
+                folder: folder
+            )
         case .ssh, .secret:
             throw ConnectionCallRefusal("\(connection) is not an MCP server.")
         }
@@ -423,9 +451,15 @@ package actor ServerConnectionGateway: ConnectionGateway {
             try await channel.notify(method: "notifications/initialized")
         } catch {
             await channel.close()
-            throw Self.hiding(error, reached.values)
+            throw Self.hiding(error, reached.values, sendsKey: reached.sendsKey)
         }
-        let session = Session(reached: reached.kind, values: reached.values, channel: channel, lastCall: clock.now)
+        let session = Session(
+            reached: reached.kind,
+            values: reached.values,
+            sendsKey: reached.sendsKey,
+            channel: channel,
+            lastCall: clock.now
+        )
         sessions[connection] = session
         note(connection)
         return session

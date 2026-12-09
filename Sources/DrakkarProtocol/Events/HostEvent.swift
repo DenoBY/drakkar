@@ -37,6 +37,8 @@ package struct EventTopic: RawRepresentable, Codable, Hashable, Sendable {
     package static let machine = EventTopic(rawValue: "machine")
     /// How the last call of each connection on the machine went (``ConnectionCallNews``).
     package static let connections = EventTopic(rawValue: "connections")
+    /// Where the machine stands with its own sign-ins to the MCP servers of connections (``ConnectionSignInState``).
+    package static let connectionSignIns = EventTopic(rawValue: "connectionSignIns")
 }
 
 /// One entry of a host's event journal.

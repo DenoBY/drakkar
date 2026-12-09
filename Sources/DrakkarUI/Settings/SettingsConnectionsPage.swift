@@ -75,6 +75,11 @@ package enum ConnectionsMetrics {
         trailing: Scale.length(12)
     )
     static let reasonGap = Scale.length(8)
+    /// After a machine's name in SIGN-IN, past the row's own 8: its words line up with the values of Bound to and
+    /// Environment, 12 past their label column.
+    static let signInNameGap = Scale.length(4)
+    /// Under the box of a machine's failed sign-in.
+    static let signInBoxBottom = Scale.length(10)
     static let reasonBottom = Scale.length(12)
     static let errorInsets = EdgeInsets(
         top: Scale.length(8),
@@ -155,6 +160,8 @@ struct SettingsConnectionsPage: View {
         .background(Theme.Color.surfaceChrome.color)
         // A drag the page leaves mid-way, as ⌘W with the button down, gets no release: it ends here.
         .onDisappear { state.endDrag() }
+        // The store doesn't see Keychain or the servers change while Settings is closed.
+        .task { await model.signIns.refresh() }
     }
 
     /// The folder picked by its header, while it is there.
@@ -769,6 +776,9 @@ extension SettingsModel {
 
     /// Returns what the MCP server of `entry` waits for from the user, which its row says in place of its binding.
     func waiting(of entry: ConnectionEntry) -> String? {
+        if signIns.showsGroup(of: entry.name) {
+            return ConnectionsPage.waiting(of: entry, needsSignIn: signIns.needsSignIn(entry.name))
+        }
         let store = app.connections
         var signIn = store.statuses[entry.name] == .needsSignIn
         if store.failedCalls[entry.name]?.failure?.cause == .needsSignIn { signIn = true }
