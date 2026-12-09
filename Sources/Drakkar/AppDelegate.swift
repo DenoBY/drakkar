@@ -980,7 +980,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             usesStandardFolder: usesStandardFolder,
             client: MCPClient(clientVersion: version).signingIn(with: connections.signIns),
             processes: runner,
-            home: environment.home
+            home: environment.home,
+            openInBrowser: { url in await MainActor.run { NSWorkspace.shared.open(url) } }
         )
     }
 

@@ -21,6 +21,37 @@ package enum MCPSignInStep: Sendable, Hashable {
     case finishing
 }
 
+/// What the app does with sign-ins to MCP servers: this Mac's records, signing in for a machine and Sign out.
+package protocol MCPSignInService: Sendable {
+    /// Reads this Mac's record of the connection, `nil` when it never signed in.
+    ///
+    /// - Throws: `KeychainError`.
+    func record(of connection: String) async throws(KeychainError) -> MCPSignIn?
+
+    /// Signs in to the connection's server in the browser, for `place`.
+    ///
+    /// - Parameters:
+    ///   - connection: The connection's full name.
+    ///   - server: Its server, values in.
+    ///   - place: Which machine it is for.
+    ///   - open: Opens the address in the browser, `false` when it could not.
+    ///   - progress: Told of each step.
+    /// - Returns: The record, signed in.
+    /// - Throws: `MCPSignInError`; `.cancelled` when the task was.
+    func signIn(
+        _ connection: String,
+        server: MCPHTTPServer,
+        for place: MCPSignInPlace,
+        open: @escaping @Sendable (URL) async -> Bool,
+        progress: @escaping @Sendable (MCPSignInStep) -> Void
+    ) async throws(MCPSignInError) -> MCPSignIn
+
+    /// Signs this Mac out of the connection's server.
+    ///
+    /// - Throws: `KeychainError`, when the tokens could not go.
+    func signOut(_ connection: String) async throws(KeychainError)
+}
+
 /// The sign-ins of this Mac to MCP HTTP servers (OAuth 2.1, as MCP's authorization asks): signing in in the browser,
 /// the token of each call, renewal and Sign out.
 ///
@@ -463,3 +494,5 @@ package struct ConnectionSignIns: Sendable {
         }
     }
 }
+
+extension ConnectionSignIns: MCPSignInService {}

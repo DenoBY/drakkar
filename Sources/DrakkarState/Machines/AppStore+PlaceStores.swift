@@ -34,6 +34,7 @@ extension AppStore {
             self?.hostLogs.renamed(old, to: new)
             self?.hostShells.renamed(old, to: new)
             self?.connectionsSync?.renamed(old, to: new)
+            self?.connections.signIns.serverRenamed(old, to: new)
             self?.moveCleanup.renamed(old, to: new)
             self?.agentProxy?.renamed(old, to: new)
         }

@@ -34,6 +34,9 @@ package enum AutomationNotice: Sendable, Hashable {
     /// A call of an agent or an automation did not reach a connection, the first since one did; `Open` shows its
     /// card.
     case callFailed(connection: String, reason: String)
+    /// A machine's sign-in to a connection's MCP server expired, with the automations of this Mac it stops; `Sign in…`
+    /// opens the browser at once.
+    case signInExpired(ConnectionSignInKey, users: [String])
 
     /// The notice's two lines.
     package var words: (title: String, detail: String?) {
@@ -69,13 +72,15 @@ package enum AutomationNotice: Sendable, Hashable {
             )
         case .callFailed(let connection, let reason):
             ("\(ConnectionName.shown(connection)): last call failed", reason)
+        case .signInExpired(let key, let users):
+            key.expiryWords(users: users)
         }
     }
 
     /// Whether leaving unanswered counts as missed: a change waits for the user, a reply to their own action does not.
     var awaitsReaction: Bool {
         switch self {
-        case .changed, .inboxItem, .callFailed: true
+        case .changed, .inboxItem, .callFailed, .signInExpired: true
         case .archived, .inboxDeleted, .archivedItems, .inboxDeletedItems, .deleted, .filesDeleted,
             .connectionDeleted, .foldersRenamed, .bound, .movedIntoBound:
             false

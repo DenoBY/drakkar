@@ -109,12 +109,15 @@ package enum NoticeProblem: Sendable, Hashable, Identifiable {
     case teardownFailed(TrashedWorktree)
     /// A shared line changed on several machines waits for the user to choose whose version stays.
     case sharedFilesConflict(SharedFilesConflict)
+    /// A machine's sign-in to a connection's MCP server expired: Sign in… opens the browser.
+    case connectionSignInExpired(ConnectionSignInKey)
 
     package var id: String {
         switch self {
         case .hookServerLost: "hook-server"
         case .teardownFailed(let entry): "teardown:\(entry.recordFile.path(percentEncoded: false))"
         case .sharedFilesConflict(let conflict): conflict.id
+        case .connectionSignInExpired(let key): "sign-in:\(key.connection)@\(key.machine.name)"
         }
     }
 }
