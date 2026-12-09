@@ -439,7 +439,7 @@ enum ServerOfflineScenario {
     }
 
     /// The offline strip on screen, `nil` when there is none.
-    private static func strip(in window: NSWindow) -> OfflineStrip? {
+    static func strip(in window: NSWindow) -> OfflineStrip? {
         UIProbe.subtree(window.contentView ?? NSView()).compactMap { $0 as? OfflineStrip }
             .first { !$0.isHiddenOrHasHiddenAncestor }
     }
