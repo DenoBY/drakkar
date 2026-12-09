@@ -148,6 +148,7 @@ enum WorkspaceSettingsOwnFilesScenario {
             )
             let settings = try element("settings.local.json", in: window, s: s)
             try ScenarioCheckFailure.requireEqual(settings.help, localHint, "the tooltip of settings.local.json")
+            for title in [".claude/", local] { _ = try area(title, in: window, s: s) }
         }
         await s.shot("own-files", of: window)
     }
