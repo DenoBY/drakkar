@@ -4,8 +4,8 @@ import Foundation
 /// The locks of connections' sign-ins on this Mac, one file each, shared by every process of Drakkar: the window,
 /// `mcp:run` and the background program renew the same tokens, and a rotated refresh token works only once.
 ///
-/// A lock is waited for without holding a thread. One that is not had within ``waitLimit`` is gone without: no
-/// holder of Drakkar's keeps it that long, and the write after it is conditional anyway.
+/// A lock is waited for without holding a thread. A holder that did not get every lock it asked for, its task
+/// cancelled or ``waitLimit`` passed, gets none and writes nothing: a rename meanwhile would lose what it wrote.
 struct MCPSignInLock: Sendable {
     /// The folder of the lock files, in Drakkar's Application Support folder.
     static let folderName = "connection-sign-ins"
@@ -34,11 +34,19 @@ struct MCPSignInLock: Sendable {
     /// on each other.
     ///
     /// - Parameter connections: The connections' full names.
-    /// - Returns: The locks it got.
-    func take(_ connections: [String]) async -> Held {
+    /// - Returns: The locks, `nil` when the task was cancelled or one was not had in time.
+    func take(_ connections: [String]) async -> Held? {
         var held = Held(descriptors: [])
         for connection in Set(connections).sorted() {
-            if let descriptor = await take(connection) { held.descriptors.append(descriptor) }
+            guard let descriptor = await take(connection) else {
+                held.release()
+                return nil
+            }
+            held.descriptors.append(descriptor)
+        }
+        guard !Task.isCancelled else {
+            held.release()
+            return nil
         }
         return held
     }

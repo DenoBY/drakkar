@@ -369,7 +369,7 @@ package actor ConnectionsConfig {
         defer { endMoving() }
         // A renewal in another process would write its rotated token under the old name, after the move.
         let signInLocks = await signIns.lock(renames.flatMap { [$0.from, $0.to] })
-        defer { signInLocks.release() }
+        defer { signInLocks?.release() }
         try checkFoldersInNames()
         var allowed = try allowedForWriting()
         var live = try readableLive()

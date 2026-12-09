@@ -113,8 +113,8 @@ package struct ConnectionSignIns: Sendable {
     }
 
     /// Takes the sign-in locks of `connections` for a change that moves their records, such as a rename; the caller
-    /// releases them.
-    func lock(_ connections: [String]) async -> MCPSignInLock.Held {
+    /// releases them. `nil` when the task was cancelled or a lock was not had in time.
+    func lock(_ connections: [String]) async -> MCPSignInLock.Held? {
         await lock.take(connections)
     }
 
@@ -154,7 +154,7 @@ package struct ConnectionSignIns: Sendable {
     private func renew(_ connection: String, serverURL: String, rejected: String?) async throws(KeychainError)
         -> String?
     {
-        let held = await lock.take([connection])
+        guard let held = await lock.take([connection]) else { return nil }
         defer { held.release() }
         guard let read = try await secrets.signIn(of: connection), case .signedIn = read.status(serverURL: serverURL)
         else { return nil }
@@ -213,7 +213,7 @@ package struct ConnectionSignIns: Sendable {
     /// - Parameter connection: The connection's full name.
     /// - Throws: `KeychainError`, when the tokens could not go.
     package func signOut(_ connection: String) async throws(KeychainError) {
-        let held = await lock.take([connection])
+        guard let held = await lock.take([connection]) else { throw .noAnswer }
         let read: MCPSignIn
         do throws(KeychainError) {
             guard let record = try await secrets.signIn(of: connection), record.session != nil || record.expired else {
@@ -312,7 +312,9 @@ package struct ConnectionSignIns: Sendable {
             throw Self.failure(error, host: host)
         }
         guard place == .thisMac else { return signedIn }
-        let held = await lock.take([connection])
+        guard let held = await lock.take([connection]) else {
+            throw Task.isCancelled ? .cancelled : .keychain(.noAnswer)
+        }
         defer { held.release() }
         do throws(KeychainError) {
             try await secrets.setSignIn(signedIn, of: connection)
@@ -423,7 +425,7 @@ package struct ConnectionSignIns: Sendable {
 
     /// Marks this Mac's client as unknown to its server, so the next sign-in registers anew.
     private func forgetClient(of connection: String) async {
-        let held = await lock.take([connection])
+        guard let held = await lock.take([connection]) else { return }
         defer { held.release() }
         guard var record = try? await secrets.signIn(of: connection) else { return }
         record.clientRejected = true

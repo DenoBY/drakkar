@@ -401,6 +401,19 @@ struct MCPOAuthTests {
         #expect(await signIn.value == .cancelled)
     }
 
+    @Test func aSignInCancelledWhileItWaitsForTheLockWritesNothing() async throws {
+        let fixture = try await SignInFixture()
+        let rename = try #require(await fixture.signIns().lock(["srv"]))
+        let signIn = Task { await signInError { try await fixture.signIn() } }
+        #expect(await eventually { fixture.oauth.requests.contains { $0.path == "/token" } })
+
+        signIn.cancel()
+
+        #expect(await signIn.value == .cancelled)
+        rename.release()
+        #expect(try await fixture.record() == nil)
+    }
+
     @Test func theListenerAnswersOnlyItsCallbackWithItsState() async throws {
         let listener = try await MCPOAuthCallbackListener.start(port: nil, state: "the-state")
         defer { listener.close() }
