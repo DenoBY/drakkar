@@ -220,6 +220,41 @@ extension HostSuites.HostConformanceTests {
     }
 
     @Test(arguments: HostKind.allCases)
+    func aNewChildInTheFolderOfARemovedOneThatWasAheadIsNotTakenForMerged(kind: HostKind) async throws {
+        try await kind.withFreshHost { host, _ in
+            let client = client(of: host)
+            let made = try await mergedChild(on: host, with: client, merged: false)
+            let deletes = HostWorkspaceDeletes(client: client)
+            let ahead = try await deletes.mergedChildren(Self.check(made, idle: true))
+            #expect(ahead.ahead[PathKey.normalized(made.workspace)] == 1)
+            _ = try await host.disk.run(
+                ["git", "worktree", "remove", "--force", made.workspace.path(percentEncoded: false)],
+                in: made.fixture.repository
+            )
+            _ = try await host.disk.run(["git", "merge", "--ff-only", "-q", made.branch], in: made.fixture.repository)
+            _ = try await host.disk.run(["git", "branch", "-d", "-q", made.branch], in: made.fixture.repository)
+            var options = WorkspaceOptions(base: "main")
+            options.name = made.workspace.lastPathComponent
+            options.createdBy = .agent
+            options.paneID = "parent"
+            let again = try await HostWorkspaceMaker(client: client).create(
+                options,
+                in: made.fixture.repository,
+                layout: made.layout,
+                preferences: ProjectPreferences(root: made.fixture.repository),
+                events: { _ in }
+            ).workspace.path
+            try #require(PathKey.normalized(again) == PathKey.normalized(made.workspace))
+
+            let fresh = try await deletes.mergedChildren(Self.check(made, idle: true))
+            #expect(fresh.merged.isEmpty)
+            #expect(fresh.ahead[PathKey.normalized(again)] == 0)
+            #expect(try await host.disk.size(of: again.appending(path: "README.md")) != nil)
+            await client.disconnect()
+        }
+    }
+
+    @Test(arguments: HostKind.allCases)
     func anAgentsCopyIsDeletedAsTheDialogShowedItMeasuredAgainstMain(kind: HostKind) async throws {
         try await kind.withFreshHost { host, _ in
             let client = client(of: host)
