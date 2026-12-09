@@ -199,6 +199,12 @@ struct WorkbookTests {
         #expect(FormulaShift.shift("A1", rows: -1, columns: 0) == "#REF!")
     }
 
+    @Test("Shifting a formula leaves a long function name and a long number as they are")
+    func shiftLongWords() {
+        #expect(FormulaShift.shift("CUBEMEMBERPROPERTY(A1)", rows: 1, columns: 0) == "CUBEMEMBERPROPERTY(A2)")
+        #expect(FormulaShift.shift("A12345678901234567890+B1", rows: 1, columns: 0) == "A12345678901234567890+B2")
+    }
+
     @Test("The sheet spans A1 to its last value; merged and empty styled cells add nothing")
     func extent() throws {
         var book = Self.book()

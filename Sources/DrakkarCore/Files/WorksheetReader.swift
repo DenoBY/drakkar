@@ -317,10 +317,11 @@ enum FormulaShift {
             let letters = position
             column = 0
             while position < characters.count, let ascii = characters[position].asciiValue, ascii.isLetter {
+                guard position - letters < 3 else { return nil }
                 column = column * 26 + Int(ascii & 0xDF - UInt8(ascii: "A")) + 1
                 position += 1
             }
-            guard (1...3).contains(position - letters), position < characters.count else { return nil }
+            guard position > letters, position < characters.count else { return nil }
             fixedRow = characters[position] == "$"
             if fixedRow { position += 1 }
             let digits = position
@@ -328,10 +329,11 @@ enum FormulaShift {
             while position < characters.count, let digit = characters[position].wholeNumberValue,
                 characters[position].isASCII
             {
+                guard position - digits < 7 else { return nil }
                 row = row * 10 + digit
                 position += 1
             }
-            guard (1...7).contains(position - digits) else { return nil }
+            guard position > digits else { return nil }
             // A function such as `LOG10(` or a name such as `A1B` is no reference.
             if position < characters.count, isNamePart(characters[position]) || characters[position] == "(" {
                 return nil
