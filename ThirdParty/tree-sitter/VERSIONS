@@ -23,7 +23,7 @@ tree-sitter-phpdoc v0.1.8 12d50307e6c02e5f4f876fa6cf2edea1f7808c0d https://githu
 tree-sitter-python v0.25.0 293fdc02038ee2bf0e2e206711b69c90ac0d413f https://github.com/tree-sitter/tree-sitter-python
 tree-sitter-ruby v0.23.1 71bd32fb7607035768799732addba884a37a6210 https://github.com/tree-sitter/tree-sitter-ruby
 tree-sitter-rust v0.24.2 77a3747266f4d621d0757825e6b11edcbf991ca5 https://github.com/tree-sitter/tree-sitter-rust
-tree-sitter-sql e038788e5d4daba82dea35676bf49a216629e141 e038788e5d4daba82dea35676bf49a216629e141 https://github.com/DerekStride/tree-sitter-sql
+tree-sitter-sql 2d088525f3f986108d969dab526a0d7129281e24 2d088525f3f986108d969dab526a0d7129281e24 https://github.com/DerekStride/tree-sitter-sql
 tree-sitter-swift 0.7.4-with-generated-files 82bb3a533e0801fd2bbaa11dc49676e10bf41948 https://github.com/alex-pinkus/tree-sitter-swift
 tree-sitter-toml v0.7.0 64b56832c2cffe41758f28e05c756a3a98d16f41 https://github.com/tree-sitter-grammars/tree-sitter-toml
 tree-sitter-typescript v0.23.2 f975a621f4e7f532fe322e13c4f79495e0a7b2e7 https://github.com/tree-sitter/tree-sitter-typescript
