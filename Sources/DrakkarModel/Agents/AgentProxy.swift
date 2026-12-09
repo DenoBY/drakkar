@@ -227,7 +227,16 @@ package struct AgentProxyAddress: Hashable, Sendable {
     package static func isLoopback(host: String) -> Bool {
         let host = host.lowercased()
         return host == "localhost" || host.hasSuffix(".localhost") || host == "[::1]" || host == "::1"
-            || host.hasPrefix("127.") && host.split(separator: ".").count == 4
+            || isLoopbackIPv4(host)
+    }
+
+    private static func isLoopbackIPv4(_ host: String) -> Bool {
+        let parts = host.split(separator: ".", omittingEmptySubsequences: false)
+        return parts.count == 4 && parts.first == "127"
+            && parts.allSatisfy { part in
+                (1...3).contains(part.utf8.count) && part.utf8.allSatisfy { (0x30...0x39).contains($0) }
+                    && Int(part).map { $0 <= 255 } == true
+            }
     }
 
     /// Whether the proxy of `address` listens on the machine it is set on; false for an address that can't be used.

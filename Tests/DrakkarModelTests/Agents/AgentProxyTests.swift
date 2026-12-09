@@ -113,6 +113,14 @@ struct AgentProxyTests {
         #expect(AgentProxy(address: "http://127.0.0.1:7890").isLoopback)
     }
 
+    @Test("A name that starts like 127.x.y.z is no loopback address")
+    func loopbackNeedsFourNumbers() {
+        for host in ["127.evil.example.com", "127.0.0.256", "127.0.0.+1", "127.0.0.", "127.0.0.1.2", "127.00001.0.1"] {
+            #expect(!AgentProxyAddress.isLoopback(host: host), "\(host)")
+        }
+        #expect(AgentProxyAddress.isLoopback(host: "127.255.0.9"))
+    }
+
     @Test("Import: HTTPS_PROXY before HTTP_PROXY, either spelling; user and password out of the URL; loopback out")
     func importFromSettings() throws {
         let data = Data(
