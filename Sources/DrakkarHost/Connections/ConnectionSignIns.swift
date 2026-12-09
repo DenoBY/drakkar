@@ -90,9 +90,10 @@ package actor ConnectionSignIns {
         try write(record, of: connection)
     }
 
-    /// Signs out of the deleted `connections` as Sign out does, keeping each client for a connection that comes back
-    /// under its name. The tokens go at once; their revocations follow in the background, so the deletion, which a
-    /// sync waits for, does not wait on the servers.
+    /// Signs out of the deleted `connections` as Sign out does, their clients kept.
+    ///
+    /// Each client stays for a connection that comes back under its name. The tokens go at once; their revocations
+    /// follow in the background, so the deletion, which a sync waits for, does not wait on the servers.
     ///
     /// - Parameters:
     ///   - connections: The connections.

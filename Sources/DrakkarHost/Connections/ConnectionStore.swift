@@ -77,6 +77,7 @@ package actor ConnectionStore {
     /// - Parameters:
     ///   - names: The connections.
     ///   - poster: Sends the revocations of the sign-ins.
+    /// - Throws: `HostError.internal`.
     func delete(_ names: [String], poster: any SignInPoster) async throws(HostError) {
         var connections = try loaded()
         for name in names {
