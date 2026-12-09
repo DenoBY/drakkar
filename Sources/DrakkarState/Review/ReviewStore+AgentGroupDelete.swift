@@ -99,35 +99,6 @@ extension ReviewStore {
         return report
     }
 
-    /// Leaves the caller's own workspace of several repositories, which it merged, to this Mac's host: the host checks
-    /// the Delete as an agent's now and again once the turn is over, then deletes it.
-    ///
-    /// - Parameters:
-    ///   - workspace: The caller's own workspace.
-    ///   - caller: The agent whose turn's end deletes it.
-    /// - Returns: Whether the host keeps it; why it stays otherwise, which the merge's notice tells.
-    func deferGroupInHost(_ workspace: WorkspaceModel, caller: String) async -> DeferAsk {
-        guard let project, let group = project.workspaceGroup(of: workspace) else {
-            return .refused("\(workspace.name) is not a workspace of several repositories.")
-        }
-        if let running = Self.groupCommandRefusal(of: workspace, group: group, in: project) { return .refused(running) }
-        let ask = await deleteGroupInHost(workspace, group: group, caller: caller, confirmed: nil)
-        let asked = AgentGroupDelete(outcome: .refused(""), workspace: workspace.name)
-        let report = take(ask, of: workspace, group: group, caller: caller, report: asked)
-        switch report.outcome {
-        case .deletesAfterTurn:
-            deferredInHost[caller]?.merged = true
-            return .deferred(keptBranch: report.keptBranch)
-        case .refused(let reason):
-            return .refused(reason)
-        case .unknown:
-            return .unknown
-        case .deleted, .partly:
-            // Only the caller's own workspace is asked for, which goes at the end of its turn.
-            return .refused(Self.changedMeanwhile)
-        }
-    }
-
     /// Why a setup, full setup, teardown, creation or removal running in the workspace keeps it; `nil` when
     /// none does.
     private static func groupCommandRefusal(

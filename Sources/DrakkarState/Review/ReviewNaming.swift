@@ -42,11 +42,6 @@ package nonisolated enum ReviewNaming {
         return lines.joined(separator: " ")
     }
 
-    /// Message of a squash commit: the session title (or the only commit's subject) and the commits.
-    package static func squashMessage(title: String?, commits: [Commit], branch: String) -> String {
-        ChildMergeMessage.squash(title: title, commits: commits, branch: branch)
-    }
-
     /// Counts conflict regions (`<<<<<<<` lines) in a file git wrote with conflict markers.
     package static func conflictCount(in text: String) -> Int {
         ChildMergeMessage.conflictCount(in: text)

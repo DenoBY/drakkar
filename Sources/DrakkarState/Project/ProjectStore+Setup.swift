@@ -454,55 +454,6 @@ extension ProjectStore {
         creatingWorkspaces.contains { $0.name == workspace.folderName }
     }
 
-    /// Runs a removal plan of this project's worktrees and keeps the run of each teardown that ran or was
-    /// refused now.
-    ///
-    /// The run is the workspace's last when the workspace stays, the project's last teardown of a deleted
-    /// workspace when it went. A teardown readied for the trash runs at the purge, which keeps its run
-    /// (``TrashKeeper``). Every worktree the plan tears down, removes or drops counts as busy
-    /// (``runsCommand(at:)``) until the plan ends.
-    ///
-    /// - Parameters:
-    ///   - steps: The plan's steps.
-    ///   - preferences: The project's teardown command and approvals.
-    ///   - trash: Where the folders go instead of being erased.
-    /// - Returns: What the removal did.
-    func removeWorktrees(
-        plan steps: [RemovalStep],
-        preferences: ProjectPreferences,
-        trash: TrashRequest?
-    ) async -> RemovalResult {
-        let busy = Set(
-            steps.compactMap { step -> String? in
-                switch step {
-                case .teardown(let worktree), .remove(let worktree, _, _), .dropStaleEntry(let worktree):
-                    PathKey.normalized(worktree)
-                case .unlock, .deleteBranch, .keepBranch:
-                    nil
-                }
-            }
-        )
-        // Only the paths this plan added: another removal may hold some of them too.
-        let added = busy.subtracting(removingWorktrees)
-        removingWorktrees.formUnion(added)
-        var trash = trash
-        var projects: [String]?
-        for case .teardown(let worktree) in steps {
-            trash?.workspaceName = workspace(at: worktree).map(toolName(of:))
-            projects = groupProjectNames(at: worktree)
-        }
-        let result = await services.worktrees.remove(
-            plan: steps,
-            in: project.root,
-            preferences: preferences,
-            trash: trash,
-            projects: projects
-        )
-        removingWorktrees.subtract(added)
-        noteRemoval(result)
-        return result
-    }
-
     /// Keeps what the teardowns of a removal ran in the run log, and notes that worktrees went.
     func noteRemoval(_ result: RemovalResult) {
         let removed = Set(
