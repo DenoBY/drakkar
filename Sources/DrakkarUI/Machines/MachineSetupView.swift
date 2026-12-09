@@ -20,7 +20,6 @@ enum MachineSetupMetrics {
     static let hostingWidth = Scale.length(196)
     static let hostingRowHeight = Scale.length(48)
     static let pageWidth = Scale.length(100)
-    static let accessWidth = Scale.length(180)
     static let fieldLabelWidth = Scale.length(48)
     static let progressHeight: CGFloat = 4
     /// The empty circle of a skipped optional step, and the line of the steps' circles.
