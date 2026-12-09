@@ -566,6 +566,16 @@ struct MCPOAuthTests {
         )
     }
 
+    @Test func aServerOverPlainHTTPOutOfThisMacIsNotSentTheToken() async throws {
+        let fixture = try await SignInFixture()
+        var record = try await fixture.signIn()
+        record.resource = "http://mcp.corp/mcp"
+        try await fixture.config.secrets.setSignIn(record, of: "srv")
+
+        #expect(try await fixture.config.signIns.authorization(for: "srv", serverURL: "http://mcp.corp/mcp") == nil)
+        #expect(try await fixture.config.signIns.status(of: "srv", serverURL: "http://mcp.corp/mcp") == .signedOut)
+    }
+
     // MARK: - Sign out
 
     @Test func signingOutRevokesTheGrantAndKeepsTheClient() async throws {

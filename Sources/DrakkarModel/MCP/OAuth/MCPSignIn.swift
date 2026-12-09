@@ -76,9 +76,11 @@ package struct MCPSignIn: Sendable, Hashable, Codable {
         )
     }
 
-    /// What the record says of the connection at `serverURL`.
+    /// What the record says of the connection at `serverURL`: signed out for an address a token may not go to.
     package func status(serverURL: String) -> MCPSignInStatus {
-        guard MCPOAuthAddress.isResource(resource, of: serverURL) else { return .signedOut }
+        guard MCPOAuthAddress.isSecure(serverURL), MCPOAuthAddress.isResource(resource, of: serverURL) else {
+            return .signedOut
+        }
         if let session { return .signedIn(at: session.signedInAt) }
         return expired ? .expired : .signedOut
     }

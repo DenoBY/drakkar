@@ -172,6 +172,12 @@ struct MCPOAuthTests {
                 challenge: MCPOAuthChallenge(resourceMetadata: "http://evil.example.com/m")
             )
         }
+        #expect(throws: MCPOAuthError.insecureAddress("http://mcp.corp/mcp")) {
+            try MCPOAuthAddress.resourceMetadata(
+                serverURL: "http://mcp.corp/mcp",
+                challenge: MCPOAuthChallenge(resourceMetadata: "https://mcp.corp/.well-known/oauth-protected-resource")
+            )
+        }
     }
 
     @Test(
@@ -586,6 +592,17 @@ struct MCPOAuthTests {
         #expect(record.expiring().status(serverURL: Self.server) == .expired)
         #expect(record.signedOut().status(serverURL: Self.server) == .signedOut)
         #expect(record.expiring().signedIn(with: MCPOAuthTokenAnswer(accessToken: "a"), at: Date()).expired == false)
+    }
+
+    @Test("A sign-in to a plain-http server out of this machine gives no token")
+    func insecureRecord() {
+        var record = Self.record()
+        record.resource = "http://mcp.corp/mcp"
+        #expect(record.status(serverURL: "http://mcp.corp/mcp") == .signedOut)
+        record.resource = "http://127.0.0.1:8080/mcp"
+        #expect(
+            record.status(serverURL: "http://127.0.0.1:8080/mcp") == .signedIn(at: Date(timeIntervalSince1970: 1_000))
+        )
     }
 
     @Test("A writer replaces the record only when its client and sign-in moment are what it read")

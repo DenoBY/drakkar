@@ -397,9 +397,11 @@ package actor ServerConnectionGateway: ConnectionGateway {
     }
 
     /// The host's own sign-in the server of `connection` is sent, `nil` when its config sends an `Authorization` of
-    /// its own.
+    /// its own or a network in between could read the token.
     private func signIn(of connection: String, _ server: MCPHTTPServer) -> ServerSignInAccess? {
-        guard !server.headers.keys.contains(where: { $0.equalsIgnoringCase("Authorization") }) else { return nil }
+        guard !server.headers.keys.contains(where: { $0.equalsIgnoringCase("Authorization") }),
+            MCPOAuthAddress.isSecure(server.url)
+        else { return nil }
         return ServerSignInAccess(
             connection: connection,
             serverURL: server.url,

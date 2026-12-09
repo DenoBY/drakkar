@@ -193,15 +193,16 @@ struct ConnectionSignInTests {
         var journal: ServerConnectionCalls
     }
 
-    /// A gateway of a server that keeps ``atlassian`` and the sign-in `record`, its `curl` answered by `curl`.
+    /// A gateway of a server that keeps `connection` and its sign-in `record`, its `curl` answered by `curl`.
     private static func gateway(
         _ record: MCPSignIn,
         curl: FakeCurl,
         in temp: TempFolder,
-        now: Date = now
+        now: Date = now,
+        connection: SyncedConnection = atlassian
     ) async throws -> Server {
         let store = ConnectionStore(folder: temp.url.appending(path: "connections"), log: .silent, now: { now })
-        try await store.put(Self.atlassian)
+        try await store.put(connection)
         try await store.signIns.put(record, of: "atlassian")
         let journal = ServerConnectionCalls(inMachineFolder: temp.url.appending(path: "machine"), log: .silent)
         let gateway = ServerConnectionGateway(
@@ -289,6 +290,28 @@ struct ConnectionSignInTests {
         #expect(await store.signInStates().first?.status == .expired)
         await gateway.stopAll()
         await expiring.stopAll()
+    }
+
+    @Test("A server over plain http out of this machine is never sent the token")
+    func noTokenInTheClear() async throws {
+        let temp = try TempFolder()
+        let url = "http://mcp.corp/mcp"
+        let curl = FakeCurl { request in
+            request.headers["Authorization"] == nil ? .init(status: 401) : FakeMCP.answer(request)
+        }
+        var record = Self.record()
+        record.resource = url
+        let plain = SyncedConnection(
+            name: "atlassian",
+            definition: ["name": "atlassian", "kind": "mcp", "server": ["url": .string(url)]],
+            binding: .none
+        )
+        let gateway = try await Self.gateway(record, curl: curl, in: temp, connection: plain).gateway
+        let result = await gateway.call("atlassian", tool: "search", arguments: [:], for: Self.caller)
+        #expect(result.isError)
+        #expect(!curl.requests.isEmpty)
+        #expect(curl.requests.allSatisfy { $0.headers["Authorization"] == nil })
+        await gateway.stopAll()
     }
 
     // MARK: - The topic

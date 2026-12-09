@@ -25,10 +25,15 @@ package enum MCPOAuthAddress {
         }
     }
 
+    /// Whether a token may go to `text`: https, or http only to this machine.
+    package static func isSecure(_ text: String) -> Bool {
+        (try? secure(text)) != nil
+    }
+
     /// Returns where to look for the metadata of the resource at `serverURL`, in order (RFC 9728).
     ///
     /// The challenge's address alone when it names one; otherwise the well-known address with the server's path, then
-    /// without it.
+    /// without it. A server that is not secure itself has none: its token would travel in the clear.
     ///
     /// - Parameters:
     ///   - serverURL: The MCP server's address.
@@ -39,6 +44,7 @@ package enum MCPOAuthAddress {
         serverURL: String,
         challenge: MCPOAuthChallenge?
     ) throws(MCPOAuthError) -> [URL] {
+        _ = try secure(serverURL)
         if let named = challenge?.resourceMetadata { return [try secure(named)] }
         let (origin, path) = try split(serverURL)
         let name = "/.well-known/oauth-protected-resource"

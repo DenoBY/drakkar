@@ -11,7 +11,7 @@ struct MCPSignInSource: Sendable {
 /// MCP over Streamable HTTP: a POST per message, answered with JSON or an event stream.
 ///
 /// A server whose config sends no `Authorization` of its own gets the sign-in's, read for each request rather than
-/// once: the tokens are renewed while the conversation goes on.
+/// once: the tokens are renewed while the conversation goes on. A server a network in between could read gets none.
 actor MCPHTTPChannel: MCPChannel {
     /// The most bytes one answer may bring.
     private static let answerLimit = 16 * 1024 * 1024
@@ -41,7 +41,7 @@ actor MCPHTTPChannel: MCPChannel {
         self.url = url
         headers = server.headers
         let ownsAuthorization = server.headers.keys.contains { $0.lowercased() == "authorization" }
-        self.signIn = ownsAuthorization ? nil : signIn
+        self.signIn = ownsAuthorization || !MCPOAuthAddress.isSecure(server.url) ? nil : signIn
         let configuration = URLSessionConfiguration.ephemeral
         // Later than the client's own deadline, which comes first and says what happened.
         configuration.timeoutIntervalForRequest = timeout.timeInterval + 5
