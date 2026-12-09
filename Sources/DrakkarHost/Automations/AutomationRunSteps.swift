@@ -149,6 +149,9 @@ struct AutomationRunSteps: Sendable {
         var firstOutput: String?
         if resume == nil {
             try writeLastRun(context, in: data)
+            if automation.runFirst != nil {
+                automation = try await checked(context, before: "Run first", into: &outcome)
+            }
             if let script = automation.runFirst {
                 firstOutput = try await runFirst(script, place, automation, into: &outcome)
             }
