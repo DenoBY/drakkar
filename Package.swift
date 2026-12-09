@@ -74,7 +74,7 @@ let grammarTargets: [Target] = grammars.map { grammar in
 // too, so the one Package.resolved pins them, transitive ones included, for the Linux build.
 let hostPackages: [Package.Dependency] = [
     .package(url: "https://github.com/apple/swift-nio.git", exact: "2.106.0"),
-    .package(url: "https://github.com/apple/swift-log.git", exact: "1.17.0"),
+    .package(url: "https://github.com/apple/swift-log.git", exact: "1.18.0"),
 ]
 
 // On macOS the host's tests also run it on the platform the app gives it; on Linux they run `drakkar-host` too.
