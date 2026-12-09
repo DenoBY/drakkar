@@ -12,11 +12,14 @@ actor MCPStdioChannel: MCPChannel {
     private static let stderrLines = 3
     /// The lines of stderr the log keeps of a server that stopped, as private detail.
     private static let loggedStderrLines = 10
-    private static let log = DrakkarLog(.automations)
     /// How long a server may ignore SIGTERM after close before SIGKILL.
     private static let stopGrace: Duration = .seconds(5)
 
+    /// The server's command with its values hidden, for the log and for what the user reads.
     private let command: String
+    /// The connection's values, hidden in what the server wrote.
+    private let secrets: ConnectionSecretSet
+    private let log: DrakkarLog
     /// Lines for the server's stdin, written in order as it reads them.
     private let lines: AsyncStream<[UInt8]>.Continuation
     /// What the server wrote, then `nil` once it could not start.
@@ -32,11 +35,19 @@ actor MCPStdioChannel: MCPChannel {
     /// Starts the server.
     ///
     /// - Throws: `MCPClientError.notFound` when its program can't be found.
-    init(server: MCPStdioServer, environment: [String: String], directory: URL) throws(MCPClientError) {
+    init(
+        server: MCPStdioServer,
+        environment: [String: String],
+        directory: URL,
+        secrets: ConnectionSecretSet,
+        log: DrakkarLog = DrakkarLog(.automations)
+    ) throws(MCPClientError) {
+        command = secrets.hiding(in: server.command)
+        self.secrets = secrets
+        self.log = log
         guard let program = SystemProcessRunner.resolve(server.command, searchPath: environment["PATH"]) else {
-            throw .notFound(program: server.command)
+            throw .notFound(program: command)
         }
-        command = server.command
         let input = ProcessInput()
         var request = ProcessRequest(
             executable: program.path(percentEncoded: false),
@@ -144,16 +155,16 @@ actor MCPStdioChannel: MCPChannel {
         case .some(.some(.stderr(let data))): errors.append(data)
         case .some(nil):
             ended = true
-            Self.log.error("An MCP server could not start", detail: command)
+            log.error("An MCP server could not start", detail: command)
             throw .couldNotStart(program: command)
         case .some(.some(.exited(let code))):
             ended = true
             exitCode = code
-            Self.log.error("An MCP server stopped", detail: "\(command): \(stderrTail(lines: Self.loggedStderrLines))")
+            log.error("An MCP server stopped", detail: "\(command): \(stderrTail(lines: Self.loggedStderrLines))")
             throw stopped
         case nil:
             ended = true
-            Self.log.error("An MCP server stopped", detail: "\(command): \(stderrTail(lines: Self.loggedStderrLines))")
+            log.error("An MCP server stopped", detail: "\(command): \(stderrTail(lines: Self.loggedStderrLines))")
             throw stopped
         }
     }
@@ -163,9 +174,9 @@ actor MCPStdioChannel: MCPChannel {
         .exited(code: exitCode, output: stderrTail(lines: Self.stderrLines))
     }
 
-    /// The last `lines` lines the server wrote to stderr.
+    /// The last `lines` lines the server wrote to stderr, its values hidden.
     private func stderrTail(lines: Int) -> String {
         let tail = (String(bytes: errors.kept, encoding: .utf8) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        return tail.split(separator: "\n").suffix(lines).joined(separator: "\n")
+        return secrets.hiding(in: tail.split(separator: "\n").suffix(lines).joined(separator: "\n"))
     }
 }
