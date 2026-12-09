@@ -2,6 +2,7 @@
 import AppKit
 import DrakkarCore
 import DrakkarModel
+import DrakkarServices
 import DrakkarState
 import DrakkarTerminal
 import DrakkarUI
@@ -15,6 +16,8 @@ struct ScenarioApp {
     var playedUpdater: PlayedUpdater?
     /// The browser that takes the pages the app opens (``Scenario/usesStandInBrowser``).
     var browser: ScenarioBrowser?
+    /// The Keychain the app keeps connections' values and sign-ins in, in memory for the run.
+    var keychain: (any KeychainStore)?
 
     var store: AppStore { launched.store }
     var pool: TerminalPool { launched.pool }

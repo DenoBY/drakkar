@@ -250,7 +250,7 @@ enum ConnectionCallScenario {
     }
 
     /// Calls one of Drakkar's tools over its MCP server as the agent of `pane`.
-    private static func call(
+    static func call(
         _ tool: String,
         _ arguments: JSONValue,
         as pane: PaneModel,

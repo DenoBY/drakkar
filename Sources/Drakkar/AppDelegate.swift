@@ -192,7 +192,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 )
                 let played = environment.playedUpdates?.updater as? PlayedUpdater
                 await run.perform(
-                    on: ScenarioApp(delegate: self, launched: app, playedUpdater: played, browser: environment.browser)
+                    on: ScenarioApp(
+                        delegate: self,
+                        launched: app,
+                        playedUpdater: played,
+                        browser: environment.browser,
+                        keychain: environment.connectionsKeychain
+                    )
                 )
             }
         }
