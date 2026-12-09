@@ -588,9 +588,20 @@ final class AutomationRunningLinks {
         running.onPress = { [weak automations] in
             automations?.showRunning()
         }
-        stopAll.onPress = { [weak automations] in
-            Task { try? await automations?.stopAll() }
+        stopAll.onPress = { [weak model] in
+            guard let model else { return }
+            Task { await Self.stopAll(in: model) }
         }
         return [running, dot, stopAll]
+    }
+
+    /// `Stop all`; what it throws shows in the panel's head, as the page's own actions do.
+    static func stopAll(in model: SettingsModel) async {
+        do {
+            model.automationsPage.problem = nil
+            try await model.app.automations.stopAll()
+        } catch {
+            model.automationsPage.problem = String(describing: error)
+        }
     }
 }
