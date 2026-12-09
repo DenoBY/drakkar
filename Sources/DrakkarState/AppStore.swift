@@ -375,7 +375,13 @@ package final class AppStore {
             createFolder: services.createFolder
         )
         inboxPanes = InboxPanes(services: services.automations, adapters: services.adapters)
-        connectionsSync = services.connectionsSource.map { ConnectionsSyncRunner(machines: machines, source: $0) }
+        connectionsSync = services.connectionsSource.map { source in
+            ConnectionsSyncRunner(
+                machines: machines,
+                source: source,
+                renameQueue: services.automations.map { SignInRenameQueue(folder: $0.folder) }
+            )
+        }
         agentProxy = services.agentProxy.map {
             AgentProxyStore(machines: machines, services: $0, watcher: services.fileWatcher)
         }

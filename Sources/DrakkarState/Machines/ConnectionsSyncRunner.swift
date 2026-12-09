@@ -62,7 +62,11 @@ package final class ConnectionsSyncRunner {
     @ObservationIgnored private var isStarted = false
     /// The renames of connections each server's sign-ins still have to follow, by its name, in order: they go before
     /// the next sync brings the copy there, which would erase a sign-in under the old name with its connection.
-    @ObservationIgnored private(set) var renames: [String: [ConnectionRename]] = [:]
+    @ObservationIgnored private(set) var renames: [String: [ConnectionRename]] = [:] {
+        didSet { renameQueue?.save(renames) }
+    }
+    /// Keeps ``renames`` across launches: a server offline at the rename may answer only after one.
+    @ObservationIgnored private let renameQueue: SignInRenameQueue?
     /// How many changes that rename connections are under way: a sync waits for their renames.
     @ObservationIgnored private var renamesUnderWay = 0
 
@@ -83,18 +87,22 @@ package final class ConnectionsSyncRunner {
     /// - Parameters:
     ///   - machines: The servers, their consent and their clients.
     ///   - source: Reads this Mac's allowed connections and their values.
+    ///   - renameQueue: Keeps the renames the servers' sign-ins wait for; `nil` keeps them only in memory.
     ///   - debounce: How long a change waits for the next before its sync starts.
     ///   - wait: Waits out a debounce; returns early when its task is cancelled.
     ///   - now: The current moment, for when a sync failed.
     package init(
         machines: MachineStore,
         source: any ConnectionsSourceReading,
+        renameQueue: SignInRenameQueue? = nil,
         debounce: Duration = .seconds(1),
         wait: @escaping @Sendable (Duration) async -> Void = { try? await Task.sleep(for: $0) },
         now: @escaping () -> Date = Date.init
     ) {
         self.machines = machines
         self.source = source
+        self.renameQueue = renameQueue
+        renames = renameQueue?.load() ?? [:]
         self.debounce = debounce
         self.wait = wait
         self.now = now
@@ -159,6 +167,11 @@ package final class ConnectionsSyncRunner {
         connectionsChanged()
     }
 
+    /// The user removed the server `name`: the renames it waited for go with it.
+    func removed(_ name: String) {
+        renames[name] = nil
+    }
+
     /// Syncs to the server `name` again now, as Retry asks: Keychain may ask the user.
     package func retry(_ name: String) {
         schedule(name, after: .zero, asking: true)
@@ -169,7 +182,6 @@ package final class ConnectionsSyncRunner {
     package func reachChanged() {
         let kept = Set(machines.servers.map(\.name))
         for name in lanes.keys where !kept.contains(name) { endSyncs(of: name) }
-        renames = renames.filter { kept.contains($0.key) }
         if outcomes.keys.contains(where: { !kept.contains($0) }) || leftOut.keys.contains(where: { !kept.contains($0) })
         {
             outcomes = outcomes.filter { kept.contains($0.key) }
@@ -290,7 +302,7 @@ package final class ConnectionsSyncRunner {
             leftOut[name] = left.isEmpty ? nil : left
             onChange?()
         }
-        if !syncs { renames[name] = nil }
+        if !syncs, renames[name] != nil { renames[name] = nil }
         await bring(target, to: name, hostId: hostId, client: client)
     }
 

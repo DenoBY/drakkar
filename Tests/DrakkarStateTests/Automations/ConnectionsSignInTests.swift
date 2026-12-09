@@ -473,10 +473,15 @@ struct ConnectionsSignInTests {
         let runner: ConnectionsSyncRunner
         let server: SyncServer
 
-        init() async throws {
+        init(queue: SignInRenameQueue? = nil) async throws {
             source.allowed = AllowedConnections(connections: [ConnectionsSignInTests.synced("logs")])
             server = try await SyncServer(adding: machines)
-            runner = ConnectionsSyncRunner(machines: machines, source: source, debounce: .milliseconds(20))
+            runner = ConnectionsSyncRunner(
+                machines: machines,
+                source: source,
+                renameQueue: queue,
+                debounce: .milliseconds(20)
+            )
             machines.onReachChange = { [weak runner] in runner?.reachChanged() }
             runner.start()
             server.answer(machines)
@@ -526,5 +531,33 @@ struct ConnectionsSignInTests {
         #expect(try await lane.signIns().map(\.connection) == ["tracker"])
         #expect(lane.runner.renames.isEmpty)
         lane.runner.stop()
+    }
+
+    @Test func renamesWaitingForAnOfflineServerOutliveTheAppAndGoOnceItAnswers() async throws {
+        let folder = try TempFolder()
+        let queue = SignInRenameQueue(folder: AppSupportFolder(url: folder.url))
+        let lane = try await Lane(queue: queue)
+        lane.machines.noteUnreached(lane.server.name)
+        lane.runner.renamesStarting()
+        lane.source.allowed = AllowedConnections(connections: [Self.synced("tracker")])
+        lane.runner.renamesEnded([Self.rename])
+        lane.runner.stop()
+        #expect(queue.load() == [lane.server.name: [Self.rename]])
+
+        let next = ConnectionsSyncRunner(
+            machines: lane.machines,
+            source: lane.source,
+            renameQueue: queue,
+            debounce: .milliseconds(20)
+        )
+        lane.machines.onReachChange = { [weak next] in next?.reachChanged() }
+        #expect(next.renames == [lane.server.name: [Self.rename]])
+        next.start()
+        lane.server.answer(lane.machines)
+        #expect(await eventually { try await lane.server.kept().map(\.name) == ["tracker"] })
+        #expect(try await lane.signIns().map(\.connection) == ["tracker"])
+        #expect(queue.load().isEmpty)
+        #expect(!FileManager.default.fileExists(atPath: queue.file.path(percentEncoded: false)))
+        next.stop()
     }
 }

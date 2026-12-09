@@ -27,7 +27,10 @@ extension AppStore {
             self?.sharedFiles.reachChanged()
             self?.agentProxy?.reachChanged()
         }
-        machines.onRemove = { [weak self] server in self?.agentProxy?.removed(server) }
+        machines.onRemove = { [weak self] server in
+            self?.agentProxy?.removed(server)
+            self?.connectionsSync?.removed(server.name)
+        }
         machines.onSyncConnectionsChange = { [weak self] name in self?.connectionsSync?.consentChanged(name) }
         machines.onHostReplaced = { [weak self] old in self?.forgetPlaces(on: old) }
         machines.onRename = { [weak self] old, new in
