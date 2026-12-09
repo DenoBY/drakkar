@@ -292,11 +292,11 @@ package struct ClaudeHookEvent: Sendable, Hashable {
         }
 
         /// How long a `Monitor` call's task runs before Claude Code stops it: the `timeoutMs` Claude Code took,
-        /// else the `timeout_ms` asked for, capped as Claude Code caps it; `nil` for a persistent monitor or
+        /// else the `timeout_ms` asked for, either capped as Claude Code caps it; `nil` for a persistent monitor or
         /// when neither tells.
         var monitorTimeLimit: Duration? {
             guard persistent != true, askedPersistent != true,
-                let ms = timeoutMs ?? askedTimeoutMs.map({ min($0, Self.monitorTimeoutCapMs) }), ms > 0
+                let ms = (timeoutMs ?? askedTimeoutMs).map({ min($0, Self.monitorTimeoutCapMs) }), ms.isFinite, ms > 0
             else { return nil }
             return .milliseconds(ms)
         }
