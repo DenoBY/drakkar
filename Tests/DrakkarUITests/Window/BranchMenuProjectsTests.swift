@@ -1,3 +1,6 @@
+import AppKit
+import DrakkarCore
+import DrakkarTestSupport
 import Foundation
 import Testing
 
@@ -61,5 +64,50 @@ struct BranchMenuProjectsTests {
         #expect(own[1].note == "nothing to commit")
         // A branch without an upstream may still go out.
         #expect(own[2].isEnabled)
+    }
+
+    @Test("The title bar's branch button opens the menu of a folder of several repositories shown on a server")
+    func titleBarOpensThePlacesMenu() async throws {
+        let mac = try BenchProject(name: "ivroshe")
+        defer { mac.remove() }
+        let server = try BenchProject(name: "ivroshe")
+        defer { server.remove() }
+        for name in ["api", "web"] {
+            try await server.run(["init", "-q", "-b", "main", name])
+            try await server.run(["-C", name, "commit", "-q", "--allow-empty", "-m", "initial"])
+        }
+        let place = server.store
+        await place.refreshRepository()
+        defer { place.members.forEach { $0.close() } }
+        #expect(place.repository.isMultiRepo)
+        let app = AppStore(services: mac.store.services, thisMac: .inProcess())
+        mac.store.app = app
+        let model = WindowModel()
+        model.projects = [mac.store]
+        app.windows = [model]
+        // The project's tab shows the server's place: the branch button follows it.
+        mac.store.shownPlace = place
+        let titleBar = TitleBarView(window: model, store: app, hooks: WindowHooks())
+        let size = NSSize(width: 900, height: 600)
+        let content = FlippedView(frame: NSRect(origin: .zero, size: size))
+        let window = Bench.window(with: content, size: size)
+        defer { window.close() }
+        titleBar.frame = NSRect(x: 0, y: 0, width: size.width, height: DesignTokens.Size.titlebar + 1)
+        content.addSubview(titleBar)
+        await Bench.drain()
+        let branch = try #require(
+            titleBar.subviews.first { $0.accessibilityIdentifier() == TitleBarView.branchIdentifier } as? ChromeButton
+        )
+        let host = try #require(OverlayHost.of(window))
+
+        #expect(branch.accessibilityPerformPress())
+
+        #expect(await eventually { host.subviews.contains { $0 is PopupMenu } })
+        let menu = try #require(host.subviews.compactMap { $0 as? PopupMenu }.first)
+        func titles(in view: NSView) -> [String] {
+            ((view as? MenuRowView).map { [$0.item.title] } ?? []) + view.subviews.flatMap(titles)
+        }
+        #expect(titles(in: menu).contains("Update all projects"))
+        menu.close()
     }
 }
