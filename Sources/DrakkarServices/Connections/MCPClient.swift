@@ -131,7 +131,7 @@ package struct MCPClient: Sendable {
     private let clientVersion: String
     private let environment: @Sendable () -> [String: String]
     private let directory: URL
-    /// This Mac's sign-ins, which an HTTP server whose config sends no `Authorization` gets its token from.
+    /// This Mac's sign-ins, which an HTTP server whose config sends no key gets its token from.
     private var signIns: ConnectionSignIns?
 
     /// Makes a client.
@@ -153,7 +153,7 @@ package struct MCPClient: Sendable {
         self.directory = directory
     }
 
-    /// The same client, sending this Mac's sign-ins to HTTP servers whose config sends no `Authorization`.
+    /// The same client, sending this Mac's sign-ins to HTTP servers whose config sends no key.
     package func signingIn(with signIns: ConnectionSignIns) -> MCPClient {
         var client = self
         client.signIns = signIns
@@ -192,7 +192,7 @@ package struct MCPClient: Sendable {
         let timedOut = Mutex(false)
         let conversation = Task { () -> Result<[MCPTool], MCPClientError> in
             do throws(MCPClientError) {
-                let channel = try makeChannel(for: server.connection)
+                let channel = try makeChannel(for: server)
                 do throws(MCPClientError) {
                     let tools = try await converse(over: channel)
                     await channel.close()
@@ -221,8 +221,9 @@ package struct MCPClient: Sendable {
         return result
     }
 
-    /// Starts a conversation with the server of `connection`, a stdio server as its own process; nothing is sent yet.
-    func makeChannel(for connection: Connection) throws(MCPClientError) -> any MCPChannel {
+    /// Starts a conversation with the server of `resolved`, a stdio server as its own process; nothing is sent yet.
+    func makeChannel(for resolved: ResolvedConnection) throws(MCPClientError) -> any MCPChannel {
+        let connection = resolved.connection
         switch connection.kind {
         case .mcpStdio(let server):
             return try MCPStdioChannel(
@@ -231,11 +232,8 @@ package struct MCPClient: Sendable {
                 directory: directory
             )
         case .mcpHTTP(let server):
-            return try MCPHTTPChannel(
-                server: server,
-                timeout: timeout,
-                signIn: signIns.map { MCPSignInSource(signIns: $0, connection: connection.name) }
-            )
+            let signIn = signIns.map { MCPSignInSource(signIns: $0, connection: connection.name) }
+            return try MCPHTTPChannel(server: server, timeout: timeout, signIn: resolved.sendsKey ? nil : signIn)
         case .ssh, .secret:
             throw .failed("This connection is not an MCP server.")
         }

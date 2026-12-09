@@ -314,6 +314,45 @@ struct ConnectionSignInTests {
         await gateway.stopAll()
     }
 
+    @Test("A 401 refused the key only when a header names one; a name in the address still asks for a sign-in")
+    func keyIsAHeader() async throws {
+        let curl = FakeCurl { request in
+            request.url == Self.tokenEndpoint ? Self.tokens : FakeCurl.Answer(status: 401)
+        }
+        let address = "https://mcp.example.test/${ORG}/mcp"
+        var record = Self.record()
+        record.resource = "https://mcp.example.test/acme/mcp"
+        let inAddress = SyncedConnection(
+            name: "atlassian",
+            definition: ["name": "atlassian", "kind": "mcp", "server": ["url": .string(address)]],
+            binding: .none
+        )
+        let temp = try TempFolder()
+        let signedIn = try await Self.gateway(record, curl: curl, in: temp, connection: inAddress)
+        try await signedIn.store.putSecret(SecretKey(connection: "atlassian", name: "ORG"), value: "acme", stamp: "1")
+        _ = await signedIn.gateway.call("atlassian", tool: "search", arguments: [:], for: Self.caller)
+        #expect(signedIn.journal.records()["atlassian"]?.failure?.cause == .needsSignIn)
+        #expect(curl.requests.contains { $0.headers["Authorization"] == "Bearer access-1" })
+        await signedIn.gateway.stopAll()
+
+        let keyCurl = FakeCurl { _ in FakeCurl.Answer(status: 401) }
+        let inHeader = SyncedConnection(
+            name: "atlassian",
+            definition: [
+                "name": "atlassian", "kind": "mcp",
+                "server": ["url": .string(Self.url), "headers": ["X-Api-Key": "${API_KEY}"]],
+            ],
+            binding: .none
+        )
+        let other = try TempFolder()
+        let keyed = try await Self.gateway(Self.record(), curl: keyCurl, in: other, connection: inHeader)
+        try await keyed.store.putSecret(SecretKey(connection: "atlassian", name: "API_KEY"), value: "k", stamp: "1")
+        _ = await keyed.gateway.call("atlassian", tool: "search", arguments: [:], for: Self.caller)
+        #expect(keyed.journal.records()["atlassian"]?.failure?.cause == .keyNotAccepted)
+        #expect(keyCurl.requests.allSatisfy { $0.headers["Authorization"] == nil })
+        await keyed.gateway.stopAll()
+    }
+
     // MARK: - The topic
 
     @Test("The topic's snapshot carries the sign-ins beside the last calls; a run's renewal is told as it lands")

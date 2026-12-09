@@ -153,11 +153,9 @@ package final class ConnectionSignInsStore {
     // MARK: - Reading
 
     /// The MCP server of the allowed config of `entry` when a sign-in serves it: an HTTP one whose config sends no
-    /// `Authorization` of its own.
+    /// key of its own.
     static func signInServer(of entry: ConnectionEntry?) -> MCPHTTPServer? {
-        guard case .mcpHTTP(let server)? = entry?.allowed?.kind,
-            !server.headers.keys.contains(where: { $0.lowercased() == "authorization" })
-        else { return nil }
+        guard case .mcpHTTP(let server)? = entry?.allowed?.kind, !server.sendsKey else { return nil }
         return server
     }
 

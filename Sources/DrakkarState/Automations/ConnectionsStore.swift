@@ -684,7 +684,7 @@ package final class ConnectionsStore {
 
     /// A 401 of a server that sends a key says the key was refused; one that sends none asks for a sign-in.
     static func keyFailure(_ failure: ConnectionFailure, of connection: Connection) -> ConnectionFailure {
-        guard failure.cause == .needsSignIn, !connection.secretNames.isEmpty else { return failure }
+        guard failure.cause == .needsSignIn, connection.sendsKey else { return failure }
         return ConnectionFailure(
             .keyNotAccepted,
             detail: "The server answered 401: it did not take the key.",
@@ -729,7 +729,11 @@ package final class ConnectionsStore {
                 let resolved: ResolvedConnection
                 do throws(ConnectionConfigError) {
                     let filled = try server.resolving(secrets: values.filter { !$0.value.isEmpty })
-                    resolved = ResolvedConnection(connection: filled, secrets: ConnectionSecretSet(values: values))
+                    resolved = ResolvedConnection(
+                        connection: filled,
+                        secrets: ConnectionSecretSet(values: values),
+                        sendsKey: server.sendsKey
+                    )
                 } catch {
                     let missing = server.secretNames.first { (values[$0] ?? "").isEmpty } ?? server.name
                     return DraftResult(

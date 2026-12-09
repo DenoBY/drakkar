@@ -10,10 +10,13 @@ package struct ResolvedConnection: Sendable, Hashable {
     package let connection: Connection
     /// Its values, for hiding them in text that comes back from the server.
     package let secrets: ConnectionSecretSet
+    /// Whether its config sends a key of its own (``MCPHTTPServer/sendsKey``), which only the config as written tells.
+    package let sendsKey: Bool
 
-    package init(connection: Connection, secrets: ConnectionSecretSet) {
+    package init(connection: Connection, secrets: ConnectionSecretSet, sendsKey: Bool) {
         self.connection = connection
         self.secrets = secrets
+        self.sendsKey = sendsKey
     }
 
     /// The private key a pasted SSH key resolves to, `nil` for a key in a file or another kind.
@@ -52,7 +55,11 @@ extension ConnectionsConfig {
         let connection = try allowedConnection(named: name)
         let values = try await secrets.select(for: connection)
         do throws(ConnectionConfigError) {
-            return ResolvedConnection(connection: try connection.resolving(secrets: values.values), secrets: values)
+            return ResolvedConnection(
+                connection: try connection.resolving(secrets: values.values),
+                secrets: values,
+                sendsKey: connection.sendsKey
+            )
         } catch {
             // `select` read every name `resolving` wants; the settings cannot have changed in between.
             throw .secretMissing(connection: name, secret: connection.secretNames.first ?? name)

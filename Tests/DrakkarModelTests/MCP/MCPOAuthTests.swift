@@ -666,6 +666,19 @@ struct MCPOAuthTests {
         return encoder
     }
 
+    @Test(
+        "A key is a name in a header or an Authorization of the config's own, never a name in the address",
+        arguments: [
+            (MCPHTTPServer(url: "https://mcp.example.com/${ORG}/mcp"), false),
+            (MCPHTTPServer(url: "https://mcp.example.com/mcp", headers: ["X-Api-Key": "${API_KEY}"]), true),
+            (MCPHTTPServer(url: "https://mcp.example.com/mcp", headers: ["authorization": "Bearer pasted"]), true),
+            (MCPHTTPServer(url: "https://mcp.example.com/mcp", headers: ["X-Org": "acme"]), false),
+        ]
+    )
+    func sendsKey(server: MCPHTTPServer, sendsKey: Bool) {
+        #expect(server.sendsKey == sendsKey)
+    }
+
     @Test("The record's name is a valid secret name a config cannot use")
     func reservedName() {
         #expect(SecretReference.isValidName(MCPSignIn.secretName))

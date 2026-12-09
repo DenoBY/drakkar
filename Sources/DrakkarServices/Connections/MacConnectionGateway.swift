@@ -382,7 +382,7 @@ package actor MacConnectionGateway: ConnectionGateway {
         }
         let channel: any MCPChannel
         do throws(MCPClientError) {
-            channel = try client.makeChannel(for: resolved.connection)
+            channel = try client.makeChannel(for: resolved)
         } catch {
             throw .failed(error, resolved)
         }

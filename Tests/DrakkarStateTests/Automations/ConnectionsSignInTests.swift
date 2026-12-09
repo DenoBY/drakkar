@@ -239,6 +239,28 @@ struct ConnectionsSignInTests {
         connections.stop()
     }
 
+    @Test func aKeyIsANameInAHeaderAndANameInTheAddressStillSignsIn() async throws {
+        let setup = try await setup()
+        let connections = setup.fixture.connections
+        let asks = ConnectionFailure(.needsSignIn, detail: "The server asks you to sign in.", fix: "Sign in.")
+        let org = Connection(name: "org", kind: .mcpHTTP(MCPHTTPServer(url: "http://127.0.0.1:9/${ORG}/mcp")))
+        let keyed = Connection(
+            name: "keyed",
+            kind: .mcpHTTP(MCPHTTPServer(url: Self.url, headers: ["X-Api-Key": "${API_KEY}"]))
+        )
+        #expect(ConnectionsStore.keyFailure(asks, of: org).cause == .needsSignIn)
+        #expect(ConnectionsStore.keyFailure(asks, of: keyed).cause == .keyNotAccepted)
+
+        try await connections.save(org, replacing: nil)
+        try await connections.save(keyed, replacing: nil)
+        connections.show(.failed(asks), of: "org")
+        connections.show(.failed(asks), of: "keyed")
+
+        #expect(setup.store.showsGroup(of: "org"))
+        #expect(!setup.store.showsGroup(of: "keyed"))
+        connections.stop()
+    }
+
     @Test func thisMacSignsInInTheBrowserAndItsTestRunsAgain() async throws {
         let setup = try await setup()
         let store = setup.store
