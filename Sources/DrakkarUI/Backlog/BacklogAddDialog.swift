@@ -10,6 +10,8 @@ import DrakkarState
 /// the spelling of both.
 @MainActor
 package enum BacklogAddDialog {
+    private static let log = DrakkarLog(.storage)
+
     /// Shows the dialog over the window for the project's backlog.
     ///
     /// A member of a folder of several repositories adds to the folder's backlog.
@@ -54,8 +56,12 @@ package enum BacklogAddDialog {
                 body.title.isInvalid = true
                 return
             }
-            let added = (try? backlog.add(title: title, body: body.details.text, label: body.label)) != nil
-            guard added else { return }
+            do {
+                try backlog.add(title: title, body: body.details.text, label: body.label)
+            } catch {
+                log.error("Adding a task was refused", error: error)
+                return
+            }
             if let screen, let status = screen.status, status != .todo { screen.status = nil }
             dialog.close()
         }

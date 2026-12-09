@@ -46,6 +46,7 @@ package final class BacklogMode: WorkAreaProvider {
 /// What the Backlog's views do to the tasks of one project: the actions of its buttons, menus and keys.
 @MainActor
 final class BacklogController {
+    private static let log = DrakkarLog(.storage)
     private(set) weak var project: ProjectStore?
     private weak var hooks: WindowHooks?
     let screen = BacklogScreen()
@@ -182,6 +183,19 @@ final class BacklogController {
 
     // MARK: - Changes
 
+    /// Makes a change the backlog may refuse, as of a task an agent deleted meanwhile; the refusal is only logged.
+    ///
+    /// - Returns: What the change gave; `nil` when it was refused.
+    @discardableResult
+    private func change<Value>(_ what: String, _ body: () throws(BacklogError) -> Value) -> Value? {
+        do {
+            return try body()
+        } catch {
+            Self.log.error("\(what) was refused", error: error)
+            return nil
+        }
+    }
+
     /// True while a workspace the project lists holds the task: Move to, Status and Delete are off.
     func isHeld(_ task: BacklogTask) -> Bool {
         backlog?.isHeld(task) ?? false
@@ -198,7 +212,9 @@ final class BacklogController {
         }
         guard !moving.isEmpty else { return }
         let next = screen.selection(afterRemoving: Set(moving), in: backlog.tasks)
-        for number in moving { try? backlog.move(number, to: status) }
+        for number in moving {
+            change("Moving a task") { () throws(BacklogError) in try backlog.move(number, to: status) }
+        }
         let rows = Set(screen.rows(backlog.tasks).map(\.number))
         // No row left: `keepSelection` remembers the task for when the filters show it again.
         if let next, screen.selection.isDisjoint(with: rows), screen.editing == nil, screen.opened == nil {
@@ -208,15 +224,18 @@ final class BacklogController {
     }
 
     func setLabel(_ label: BacklogLabel?, of numbers: [Int]) {
-        for number in numbers { try? backlog?.setLabel(label, of: number) }
+        guard let backlog else { return }
+        for number in numbers {
+            change("Labelling a task") { () throws(BacklogError) in try backlog.setLabel(label, of: number) }
+        }
     }
 
     /// Adds or takes off a project of a folder of several repositories, in the folder's order.
     func toggleProject(_ name: String, of number: Int) {
-        guard let project, let task = task(number) else { return }
+        guard let project, let backlog, let task = task(number) else { return }
         let chosen = task.projects.contains(name) ? task.projects.filter { $0 != name } : task.projects + [name]
         let ordered = project.backlogProjectNames.filter(chosen.contains)
-        try? backlog?.setProjects(ordered, of: number)
+        change("Setting a task's projects") { () throws(BacklogError) in try backlog.setProjects(ordered, of: number) }
     }
 
     /// Deletes the tasks their workspaces do not hold to the trash of this session: one notice, whose Undo puts them
@@ -229,7 +248,8 @@ final class BacklogController {
         let next = screen.selection(afterRemoving: Set(free), in: backlog.tasks)
         var items: [BacklogNotice.Item] = []
         for number in free {
-            guard let removed = try? backlog.delete(number) else { continue }
+            guard let removed = change("Deleting a task", { () throws(BacklogError) in try backlog.delete(number) })
+            else { continue }
             items.append(BacklogNotice.Item(task: removed.task, index: removed.index))
         }
         guard !items.isEmpty else { return }
