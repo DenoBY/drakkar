@@ -11,9 +11,6 @@ package struct HostBinaries: Sendable, Hashable {
     /// Their build, the app's: they report it, and the server keeps them in its folder.
     package let build: String
 
-    /// The CPUs a server may have, as Linux's `uname -m` names them.
-    package static let architectures = ["aarch64", "x86_64"]
-
     package init(folder: String, build: String) {
         self.folder = folder
         self.build = build
