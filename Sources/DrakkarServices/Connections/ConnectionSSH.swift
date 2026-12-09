@@ -665,16 +665,6 @@ package struct SSHConnectionRunner: Sendable {
         return request
     }
 
-    /// The text an agent gets from a command: its output, cut to the end when long, and its status when not 0.
-    static func answer(to result: ProcessResult) -> MCPToolResult {
-        SSHExecTool.answer(to: result)
-    }
-
-    /// Returns the most time an agent may give a command, when it drops a tool call silent for `agentIdleLimit`.
-    static func maxCommandLimit(agentIdleLimit: Duration) -> Duration {
-        SSHExecTool.maxCommandLimit(agentIdleLimit: agentIdleLimit)
-    }
-
     /// Returns the MCP server of one connection, `Drakkar mcp:ssh <connection>`: `exec` alone.
     ///
     /// - Parameters:

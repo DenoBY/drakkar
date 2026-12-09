@@ -109,12 +109,6 @@ package struct FlowsCopy: Sendable, Hashable, Codable {
         plugins?[slug] ?? []
     }
 
-    /// Line `id` of the flow `slug` when it may run now: it works and does not wait for Allow.
-    package func runnableLine(_ id: String, inFlow slug: String) -> FlowLine? {
-        guard let flow = flow(slug), let line = runnable(flow).line(id), line.enabled else { return nil }
-        return line
-    }
-
     /// The Always rules an agent gets in a project that names `assigned` (``running(assigned:)``), for a starting
     /// session that takes `limit` characters; `nil` when no line runs there.
     package func rulesContext(assigned: String?, limit: Int) -> FlowRulesContext? {

@@ -91,11 +91,6 @@ package struct LSPCommand: Sendable, Hashable, Codable {
     package var title: String
     package var command: String
     package var arguments: [JSONValue]?
-
-    /// The VS Code command that asks the editor to show signature help.
-    package static let triggerParameterHints = "editor.action.triggerParameterHints"
-    /// The VS Code command that asks the editor to show completion again.
-    package static let triggerSuggest = "editor.action.triggerSuggest"
 }
 
 /// Text in plain text or Markdown, flattened from `string | MarkupContent`.

@@ -423,7 +423,6 @@ struct ConnectionMCPClientTests {
         try await fixture.config.secrets.set(secretValue, for: "API_KEY", in: "srv")
         let resolved = try await fixture.config.resolved(named: "srv")
         let statuses = await fixture.statuses()
-        let servers = try await fixture.config.agentServers(named: ["srv"], program: "/App/Drakkar")
         try await fixture.config.propose(Connection(name: "other", kind: .mcpHTTP(MCPHTTPServer(url: server.url))))
         try "broken".write(
             to: fixture.temp.url.appending(path: ConnectionsConfig.allowedFileName),
@@ -449,12 +448,10 @@ struct ConnectionMCPClientTests {
         var printouts = [
             String(describing: resolved), String(reflecting: resolved), String(describing: resolved.connection),
             String(reflecting: resolved.connection), String(describing: resolved.secrets),
-            String(reflecting: resolved.secrets), String(describing: statuses), String(describing: servers),
-            String(reflecting: servers),
+            String(reflecting: resolved.secrets), String(describing: statuses),
         ]
         var dumped = ""
         dump(resolved, to: &dumped)
-        dump(servers, to: &dumped)
         printouts.append(dumped)
         for printout in printouts {
             #expect(!printout.contains(secretValue))

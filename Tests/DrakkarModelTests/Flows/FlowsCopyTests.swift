@@ -53,10 +53,10 @@ struct FlowsCopyTests {
             awaiting: [FlowLineRef(flow: "work", line: "no-commit")],
             defaultFlow: nil
         )
-        #expect(copy.runnableLine("no-commit", inFlow: "work") == nil)
-        #expect(copy.runnableLine("plan", inFlow: "work") == nil)
-        #expect(copy.runnableLine("tests-first", inFlow: "work") == Self.rule)
-        #expect(copy.runnableLine("tests-first", inFlow: "gone") == nil)
+        let running = copy.running(assigned: "work")
+        #expect(running?.line("no-commit")?.enabled == false)
+        #expect(running?.line("plan")?.enabled == false)
+        #expect(running?.line("tests-first") == Self.rule)
         let rules = copy.rulesContext(assigned: "work", limit: 10_000)?.text ?? ""
         #expect(rules.contains("Write the test first."))
         #expect(!rules.contains("Plan first."))

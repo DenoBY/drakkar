@@ -62,13 +62,16 @@ struct WorkspaceReportsRouteTests {
 
     @Test("Reports come back as text; an agent with none, or a request without a pane, gets an empty reply")
     func immediateAnswers() async throws {
-        let server = LocalHookServer(receiver: RecordingHookReceiver(), token: "t0k")
-        let endpoint = try await server.start()
         let held = HeldReports()
-        await server.provideWorkspaceReports { agentID in
-            held.asked.withLock { $0.append(agentID) }
-            return agentID == "pane-1" ? held.answer() : nil
-        }
+        let server = LocalHookServer(
+            receiver: RecordingHookReceiver(),
+            token: "t0k",
+            workspaceReports: { agentID in
+                held.asked.withLock { $0.append(agentID) }
+                return agentID == "pane-1" ? held.answer() : nil
+            }
+        )
+        let endpoint = try await server.start()
         #expect(try await post(to: endpoint) == (200, "Workspace cart finished:\nDone."))
         #expect(await eventually { held.settled.withLock { $0 } == [true] })
         #expect(try await post(to: endpoint, agent: "pane-2") == (200, ""))
@@ -79,16 +82,16 @@ struct WorkspaceReportsRouteTests {
 
     @Test("A held wait answers once its reports are in, and takes no slot that hooks or flow checks need")
     func heldWait() async throws {
+        let held = HeldReports()
         let server = LocalHookServer(
             receiver: RecordingHookReceiver(),
             token: "t0k",
             maxConnections: 2,
             maxLongRequests: 1,
-            maxReportWaits: 2
+            maxReportWaits: 2,
+            workspaceReports: { await held.wait($0) }
         )
         let endpoint = try await server.start()
-        let held = HeldReports()
-        await server.provideWorkspaceReports { await held.wait($0) }
         let first = Task { try await post(to: endpoint) }
         let second = Task { try await post(to: endpoint, agent: "pane-2") }
         #expect(await eventually { server.openReportWaits == 2 })
@@ -109,10 +112,13 @@ struct WorkspaceReportsRouteTests {
 
     @Test("A caller that hangs up ends its wait")
     func hangUp() async throws {
-        let server = LocalHookServer(receiver: RecordingHookReceiver(), token: "t0k")
-        let endpoint = try await server.start()
         let held = HeldReports()
-        await server.provideWorkspaceReports { await held.wait($0) }
+        let server = LocalHookServer(
+            receiver: RecordingHookReceiver(),
+            token: "t0k",
+            workspaceReports: { await held.wait($0) }
+        )
+        let endpoint = try await server.start()
         let session = URLSession(configuration: .ephemeral)
         let request = Task { try await post(to: endpoint, session: session) }
         #expect(await eventually { held.asked.withLock { $0.count } == 1 })
@@ -125,24 +131,23 @@ struct WorkspaceReportsRouteTests {
 
     @Test("At its deadline a wait gets an empty reply; reports that come after it are not sent")
     func deadline() async throws {
+        let held = HeldReports()
+        let answersLate = Mutex(false)
         let server = LocalHookServer(
             receiver: RecordingHookReceiver(),
             token: "t0k",
-            timing: HookServerTiming(reportWait: .milliseconds(300))
+            timing: HookServerTiming(reportWait: .milliseconds(300)),
+            workspaceReports: { agentID in
+                guard answersLate.withLock({ $0 }) else { return await held.wait(agentID) }
+                await pauseThroughCancellation(for: .milliseconds(600))
+                return held.answer()
+            }
         )
         let endpoint = try await server.start()
-        let held = HeldReports()
-        await server.provideWorkspaceReports { await held.wait($0) }
         #expect(try await post(to: endpoint) == (200, ""))
         #expect(await eventually { held.cancelled.withLock { $0 } == 1 })
 
-        // A provider that answers anyway, after the deadline: its pause does not end on cancellation.
-        await server.provideWorkspaceReports { _ in
-            await withCheckedContinuation { continuation in
-                DispatchQueue.global().asyncAfter(deadline: .now() + .milliseconds(600)) { continuation.resume() }
-            }
-            return held.answer()
-        }
+        answersLate.withLock { $0 = true }
         #expect(try await post(to: endpoint) == (200, ""))
         #expect(await eventually { held.settled.withLock { $0 } == [false] })
         await server.stop()
@@ -150,12 +155,15 @@ struct WorkspaceReportsRouteTests {
 
     @Test("The Stop command wakes the agent with the reports on stderr and exit 2; with none it exits 0 silently")
     func stopCommand() async throws {
-        let server = LocalHookServer(receiver: RecordingHookReceiver(), token: "t0k")
-        let endpoint = try await server.start()
         let held = HeldReports()
-        await server.provideWorkspaceReports { agentID in
-            agentID == "pane-1" ? held.answer() : nil
-        }
+        let server = LocalHookServer(
+            receiver: RecordingHookReceiver(),
+            token: "t0k",
+            workspaceReports: { agentID in
+                agentID == "pane-1" ? held.answer() : nil
+            }
+        )
+        let endpoint = try await server.start()
         func run(agent: String, url: String = endpoint.url.absoluteString) async throws -> ProcessResult {
             try await SystemProcessRunner(environment: TestEnvironment.inherited).run(
                 ProcessRequest(
@@ -185,5 +193,11 @@ struct WorkspaceReportsRouteTests {
         #expect(gone.status == 0)
         #expect(gone.stderr.isEmpty)
         #expect(try await run(agent: "pane-1", url: "").status == 0)
+    }
+}
+
+private func pauseThroughCancellation(for delay: DispatchTimeInterval) async {
+    await withCheckedContinuation { continuation in
+        DispatchQueue.global().asyncAfter(deadline: .now() + delay) { continuation.resume() }
     }
 }

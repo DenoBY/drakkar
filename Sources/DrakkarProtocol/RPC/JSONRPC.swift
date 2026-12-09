@@ -149,8 +149,6 @@ package struct RPCErrorObject: Error, Codable, Hashable, Sendable {
     package static let methodNotFound = -32601
     /// The params do not fit the method.
     package static let invalidParams = -32602
-    /// A JSON-RPC level failure inside the host.
-    package static let internalError = -32603
 }
 
 /// What a JSON-RPC object is, read without its params or result.

@@ -66,45 +66,6 @@ extension ConnectionsConfig {
         }
     }
 
-    /// Returns the servers to hand to an agent's adapter, from their last allowed configs.
-    ///
-    /// Only HTTP servers read Keychain: a stdio or SSH server reads its own when Drakkar's subcommand starts.
-    ///
-    /// - Parameters:
-    ///   - names: The connections the automation has turned on.
-    ///   - program: The path of Drakkar's own binary.
-    /// - Returns: The servers, in the order of `names`.
-    /// - Throws: `ConnectionRefusal` for the first that can't be used.
-    package func agentServers(
-        named names: [String],
-        program: String
-    ) async throws(ConnectionRefusal) -> [AgentMCPServer] {
-        var spelled: [String: String] = [:]
-        for name in names {
-            if let other = spelled[ConnectionName.flat(name)], other != name { throw .sameForAgents(other, name) }
-            spelled[ConnectionName.flat(name)] = name
-        }
-        var servers: [AgentMCPServer] = []
-        for name in names {
-            let transport: AgentMCPServer.Transport
-            switch try allowedConnection(named: name).kind {
-            case .mcpStdio:
-                transport = .stdio(MCPStdioServer(command: program, args: [ConnectionCommand.launch, name]))
-            case .ssh:
-                transport = .stdio(MCPStdioServer(command: program, args: [ConnectionCommand.ssh, name]))
-            case .mcpHTTP:
-                guard case .mcpHTTP(let server) = try await resolved(named: name).connection.kind else {
-                    throw .waitsForAllow(name)
-                }
-                transport = .http(server)
-            case .secret:
-                throw .notAServer(name)
-            }
-            servers.append(AgentMCPServer(name: name, transport: transport))
-        }
-        return servers
-    }
-
     /// Tests one connection's last allowed config, reporting as it goes: `.connecting`, then the result.
     ///
     /// A config that waits for Allow is not started: its command would run before the user saw it.

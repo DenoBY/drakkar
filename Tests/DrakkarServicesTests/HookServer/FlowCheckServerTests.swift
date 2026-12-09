@@ -54,23 +54,26 @@ struct FlowCheckServerTests {
         // before the request was read (NSURLErrorDomain -1005). The margin keeps the check's own deadline
         // out of the way.
         let receiver = RecordingHookReceiver()
+        let seen = Mutex<[FlowCheckRequest]>([])
+        let serverPort = Mutex<Int?>(nil)
+        let decision = decision
         let server = LocalHookServer(
             receiver: receiver,
             token: "t0k",
-            timing: HookServerTiming(requestTimeout: .seconds(5), flowCheckMargin: .seconds(40))
+            timing: HookServerTiming(requestTimeout: .seconds(5), flowCheckMargin: .seconds(40)),
+            flowChecks: { request in
+                seen.withLock { $0.append(request) }
+                // An idle connection opened now times out after the check's: once the server cuts it, the
+                // check's request timeout is past, however late a loaded machine runs the timers.
+                guard let port = serverPort.withLock({ $0 }), let idle = try? RawClient(port: port),
+                    (try? await idle.open()) != nil
+                else { return nil }
+                _ = await idle.readToEnd()
+                return decision
+            }
         )
         let endpoint = try await server.start()
-        let port = try #require(endpoint.url.port)
-        let seen = Mutex<[FlowCheckRequest]>([])
-        let decision = decision
-        await server.provideFlowChecks { request in
-            seen.withLock { $0.append(request) }
-            // An idle connection opened now times out after the check's: once the server cuts it, the
-            // check's request timeout is past, however late a loaded machine runs the timers.
-            guard let idle = try? RawClient(port: port), (try? await idle.open()) != nil else { return nil }
-            _ = await idle.readToEnd()
-            return decision
-        }
+        serverPort.withLock { $0 = endpoint.url.port }
         let url = endpoint.flowURL(line: "tests", check: "c0ffee", limit: .seconds(1))
         let (status, reply) = try await post(url, token: "t0k")
         #expect(status == 200)
@@ -91,13 +94,18 @@ struct FlowCheckServerTests {
     @Test("A busy check pool refuses more checks with 503, while /hook still answers")
     func separatePool() async throws {
         let receiver = RecordingHookReceiver()
-        let server = LocalHookServer(receiver: receiver, token: "t0k", maxConnections: 4, maxLongRequests: 2)
-        let endpoint = try await server.start()
         let gate = Gate()
-        await server.provideFlowChecks { _ in
-            await gate.wait()
-            return nil
-        }
+        let server = LocalHookServer(
+            receiver: receiver,
+            token: "t0k",
+            maxConnections: 4,
+            maxLongRequests: 2,
+            flowChecks: { _ in
+                await gate.wait()
+                return nil
+            }
+        )
+        let endpoint = try await server.start()
         let url = endpoint.flowURL(line: "tests", check: "c0ffee", limit: .seconds(60))
         let first = Task { try await post(url, token: "t0k") }
         let second = Task { try await post(url, token: "t0k") }
@@ -150,18 +158,18 @@ struct FlowCheckServerTests {
         // under load; once it is read, only the check's deadline, 1 s plus the margin, ends it. The check and
         // the caller wait longer than the hang guard: no other end comes first.
         let receiver = RecordingHookReceiver()
+        let (ends, ended) = AsyncStream.makeStream(of: Bool.self)
         let server = LocalHookServer(
             receiver: receiver,
             token: "t0k",
-            timing: HookServerTiming(flowCheckMargin: .milliseconds(300))
+            timing: HookServerTiming(flowCheckMargin: .milliseconds(300)),
+            flowChecks: { _ in
+                try? await Task.sleep(for: .seconds(3600))
+                ended.yield(Task.isCancelled)
+                return nil
+            }
         )
         let endpoint = try await server.start()
-        let (ends, ended) = AsyncStream.makeStream(of: Bool.self)
-        await server.provideFlowChecks { _ in
-            try? await Task.sleep(for: .seconds(3600))
-            ended.yield(Task.isCancelled)
-            return nil
-        }
         let started = ContinuousClock.now
         let url = endpoint.flowURL(line: "tests", check: "c0ffee", limit: .seconds(1))
         await #expect(throws: (any Error).self) { try await post(url, token: "t0k", timeout: 3600) }
@@ -176,13 +184,16 @@ struct FlowCheckServerTests {
     @Test("A check without a line is 400, without the token 401; neither reaches the provider")
     func refused() async throws {
         let receiver = RecordingHookReceiver()
-        let server = LocalHookServer(receiver: receiver, token: "t0k")
-        let endpoint = try await server.start()
         let asked = Mutex(0)
-        await server.provideFlowChecks { _ in
-            asked.withLock { $0 += 1 }
-            return nil
-        }
+        let server = LocalHookServer(
+            receiver: receiver,
+            token: "t0k",
+            flowChecks: { _ in
+                asked.withLock { $0 += 1 }
+                return nil
+            }
+        )
+        let endpoint = try await server.start()
         let base = endpoint.url.deletingLastPathComponent().appending(path: "flow")
         #expect(
             try await post(base.appending(queryItems: [URLQueryItem(name: "flow", value: "w")]), token: "t0k").0 == 400

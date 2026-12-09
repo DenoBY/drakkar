@@ -327,16 +327,6 @@ package actor LocalHookServer: HookServer {
         mcpTools.set(handler)
     }
 
-    /// Sets who runs the checks of flow lines posted to `/flow` in place of the one it was made with.
-    package func provideFlowChecks(_ provider: @escaping FlowCheckProvider) {
-        flowChecks.set(provider)
-    }
-
-    /// Sets who answers the waits for workspace reports posted to `/reports` in place of the one it was made with.
-    package func provideWorkspaceReports(_ provider: @escaping WorkspaceReportsProvider) {
-        workspaceReports.set(provider)
-    }
-
     package func provideAgentEnvironment(_ provider: @escaping AgentEnvironmentProvider) async {
         agentEnvironments.set(provider)
     }
@@ -680,7 +670,7 @@ final class FlowCheckSource: Sendable {
         self.provider.withLock { $0 = Provider(call: provider) }
     }
 
-    /// The check's decision as the hook's JSON output; empty until a provider is set.
+    /// The check's decision as the hook's JSON output; empty without a provider.
     func response(to request: FlowCheckRequest) async -> Data {
         guard let provider = provider.withLock({ $0 }), let output = await provider.call(request) else {
             return HTTPStatus.ok.response
@@ -689,7 +679,7 @@ final class FlowCheckSource: Sendable {
     }
 }
 
-/// The provider of workspace reports, set once the app store is ready and read by every connection.
+/// The provider of workspace reports, this Mac's host, read by every connection.
 final class WorkspaceReportSource: Sendable {
     private struct Provider {
         let call: WorkspaceReportsProvider
@@ -702,7 +692,7 @@ final class WorkspaceReportSource: Sendable {
     }
 
     /// The reports for the agent in the pane `agentID` as a plain-text reply once they are in, with what to
-    /// call once it is written or not; empty when there are none to wait for, and until a provider is set.
+    /// call once it is written or not; empty when there are none to wait for, and without a provider.
     func response(agentID: String) async -> LongAnswer {
         guard let provider = provider.withLock({ $0 }), let answer = await provider.call(agentID) else {
             return LongAnswer(HTTPStatus.ok.response)

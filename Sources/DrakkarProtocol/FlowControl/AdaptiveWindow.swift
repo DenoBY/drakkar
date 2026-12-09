@@ -75,9 +75,6 @@ package struct AdaptiveWindow: Sendable {
     /// Bytes per second the receiver processes, `nil` before the first sample.
     package var deliveryRate: Double? { rates.maximum }
 
-    /// Whether the window has stopped growing faster than its formula.
-    package var isPipeFull: Bool { startup.isOver }
-
     /// The window in bytes.
     package var size: Int {
         guard let rate = rates.maximum, let minRTT else { return configuration.minimum }

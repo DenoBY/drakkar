@@ -66,13 +66,6 @@ struct AutomationRunnerConnectionTests {
         let fixture = try Fixture()
         try await fixture.keychain.store("logs-value", for: "logs/LOGS_TOKEN")
         _ = try await fixture.config.saveFromForm(stdio("logs", secret: "LOGS_TOKEN"), replacing: nil)
-        let servers = try await fixture.config.agentServers(named: ["logs"], program: "/App/Drakkar")
-        guard case .stdio(let started)? = servers.first?.transport else {
-            Issue.record("Not a server started by a command")
-            return
-        }
-        #expect(started.args == ["mcp:launch", "logs"])
-
         let prepared = try await ConnectionLaunchCommand(connections: fixture.config).prepare(
             "logs",
             environment: [
@@ -439,7 +432,7 @@ struct AutomationRunnerConnectionTests {
         #expect(!(await responder.call("exec", ["command": "uptime"])).isError)
 
         #expect(probe.seen.withLock { $0.map(\.timeout) } == [.seconds(1200), .seconds(600)])
-        #expect(SSHConnectionRunner.maxCommandLimit(agentIdleLimit: MCPConfig.toolIdleLimit) == .seconds(1740))
+        #expect(SSHExecTool.maxCommandLimit(agentIdleLimit: MCPConfig.toolIdleLimit) == .seconds(1740))
         #expect(try leftovers(of: fixture).isEmpty)
     }
 
@@ -558,7 +551,7 @@ struct AutomationRunnerConnectionTests {
 
     @Test("A failed command gives the agent its output and status")
     func sshFailure() {
-        let result = SSHConnectionRunner.answer(to: ProcessResult(status: 7, stderr: Data("denied\n".utf8)))
+        let result = SSHExecTool.answer(to: ProcessResult(status: 7, stderr: Data("denied\n".utf8)))
         #expect(result.isError)
         #expect(result.text.contains("denied"))
         #expect(result.text.contains("7"))
