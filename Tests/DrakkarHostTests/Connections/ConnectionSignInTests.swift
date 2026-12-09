@@ -68,17 +68,15 @@ struct ConnectionSignInTests {
 
     // MARK: - What the Mac asks
 
-    @Test("A sync leaves the sign-in be; rename moves it; Sign out revokes and keeps the client; delete erases it")
+    @Test("A sync leaves the sign-in be; rename moves it; Sign out and delete revoke it and keep the client")
     func keptApart() async throws {
         let temp = try TempFolder()
         let folder = temp.url.appending(path: ConnectionStore.folderName)
         let curl = FakeCurl { request in
             request.url == Self.revocationEndpoint ? FakeCurl.Answer(status: 200) : FakeCurl.Answer(status: 500)
         }
-        let host = InProcessHost(
-            platform: InProcessHost.platform(processes: curl),
-            connections: ConnectionStore(folder: folder, log: .silent)
-        )
+        let store = ConnectionStore(folder: folder, log: .silent)
+        let host = InProcessHost(platform: InProcessHost.platform(processes: curl), connections: store)
         let client = try await Self.client(of: host)
         let connections = HostConnections(client: client)
         let other = SyncedConnection(
@@ -124,10 +122,39 @@ struct ConnectionSignInTests {
         #expect(signedOut.status == .signedOut)
         #expect(signedOut.client?.clientId == "client-1")
 
+        try await connections.putSignIn(Self.record(access: "access-2", refresh: "refresh-2"), of: "work.atlassian")
         try await ConnectionsSync.bring(connections, to: ConnectionsSource(connections: [other], secrets: [:]))
-        #expect(try await connections.signIns().isEmpty)
-        #expect(!FileManager.default.fileExists(atPath: folder.appending(path: "sign-ins/work.atlassian.json").path))
+        #expect(await eventually { curl.requests.contains { $0.body.contains("token=refresh-2") } })
+        let deleted = try #require(await store.signIns.record(of: "work.atlassian"))
+        #expect(deleted.session == nil && !deleted.expired)
+        #expect(deleted.client == Self.record().client)
+        let kept = try String(contentsOf: folder.appending(path: "sign-ins/work.atlassian.json"), encoding: .utf8)
+        #expect(!kept.contains("access-2") && !kept.contains("refresh-2"))
+        let gone = ConnectionSignInState(connection: "work.atlassian", status: .signedOut, client: deleted.client)
+        #expect(try await connections.signIns() == [gone])
         await client.disconnect()
+    }
+
+    @Test("A connection that comes back signs in with the client it had; a slow revocation holds up no deletion")
+    func clientOutlivesDeletion() async throws {
+        let temp = try TempFolder()
+        let store = ConnectionStore(folder: temp.url.appending(path: ConnectionStore.folderName), log: .silent)
+        try await store.put(Self.atlassian)
+        try await store.signIns.put(Self.record(), of: "atlassian")
+
+        let held = HeldPoster(answer: FakeCurl.Answer(status: 200))
+        try await store.delete(["atlassian"], poster: held)
+        await held.started()
+        #expect(try await store.list().isEmpty)
+        #expect(await store.signIns.record(of: "atlassian")?.session == nil)
+
+        try await store.put(Self.atlassian)
+        let client = Self.record().client
+        let back = ConnectionSignInState(connection: "atlassian", status: .signedOut, client: client)
+        #expect(await store.signInStates() == [back])
+        let record = try #require(await store.signIns.record(of: "atlassian"))
+        #expect(record.reusableClient(issuer: client.issuer) == client)
+        held.release()
     }
 
     // MARK: - One change at a time

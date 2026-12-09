@@ -20,7 +20,7 @@ import DrakkarProtocol
 /// - `connections.json`: the connections by name.
 /// - `secrets/<connection>/<NAME>.json`: a secret's value with the stamp its client made of it. Names are checked
 ///   before they name a file, so none reaches out of the folder.
-/// - `sign-ins/`: the server's own sign-ins to MCP servers (``ConnectionSignIns``), which a sync does not touch.
+/// - `sign-ins/`: the server's own sign-ins to MCP servers (``ConnectionSignIns``), which a sync never removes.
 ///
 /// Without a folder it keeps them only while the host runs.
 package actor ConnectionStore {
@@ -71,8 +71,13 @@ package actor ConnectionStore {
         changed.yield()
     }
 
-    /// Removes connections, their secrets' values and the server's sign-ins to them.
-    func delete(_ names: [String]) async throws(HostError) {
+    /// Removes connections and their secrets' values, and signs the server out of them, their clients kept
+    /// (``ConnectionSignIns/signOutDeleted(_:poster:)``).
+    ///
+    /// - Parameters:
+    ///   - names: The connections.
+    ///   - poster: Sends the revocations of the sign-ins.
+    func delete(_ names: [String], poster: any SignInPoster) async throws(HostError) {
         var connections = try loaded()
         for name in names {
             connections[name] = nil
@@ -80,7 +85,7 @@ package actor ConnectionStore {
             try removeSecrets(of: name)
         }
         try save(connections)
-        try await signIns.remove(names)
+        try await signIns.signOutDeleted(names, poster: poster)
         changed.yield()
     }
 

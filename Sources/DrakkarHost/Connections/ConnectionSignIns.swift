@@ -90,15 +90,38 @@ package actor ConnectionSignIns {
         try write(record, of: connection)
     }
 
-    /// Removes the sign-ins to `connections`; one not kept is no failure.
+    /// Signs out of the deleted `connections` as Sign out does, keeping each client for a connection that comes back
+    /// under its name. The tokens go at once; their revocations follow in the background, so the deletion, which a
+    /// sync waits for, does not wait on the servers.
     ///
+    /// - Parameters:
+    ///   - connections: The connections.
+    ///   - poster: Sends the revocations.
     /// - Throws: `HostError.internal`.
-    package func remove(_ connections: [String]) async throws(HostError) {
+    package func signOutDeleted(_ connections: [String], poster: any SignInPoster) async throws(HostError) {
+        var revocations: [(connection: String, request: MCPOAuthRequest)] = []
+        var failure: HostError?
         for connection in connections where SyncedConnection.isValidName(connection) {
             let hold = await lock([connection])
             defer { release(hold) }
-            try write(nil, of: connection)
+            guard let record = record(of: connection), record != record.signedOut() else { continue }
+            let revocation = try? record.revocationRequest()
+            do throws(HostError) {
+                try write(record.signedOut(), of: connection)
+            } catch {
+                failure = error
+                continue
+            }
+            if let revocation { revocations.append((connection, revocation)) }
         }
+        if !revocations.isEmpty {
+            Task { [log] in
+                for revocation in revocations {
+                    await Self.revoke(revocation.request, of: revocation.connection, poster: poster, log: log)
+                }
+            }
+        }
+        if let failure { throw failure }
     }
 
     /// Moves the sign-in to `from` to `to`, in place of one kept there; nothing to move is no failure.
@@ -127,11 +150,20 @@ package actor ConnectionSignIns {
         defer { release(hold) }
         guard let record = record(of: connection) else { return }
         if let revocation = try? record.revocationRequest() {
-            if let answer = await poster.post(revocation), !(200...299).contains(answer.status) {
-                log.notice("A sign-in was not revoked", detail: "\(connection): HTTP \(answer.status)")
-            }
+            await Self.revoke(revocation, of: connection, poster: poster, log: log)
         }
         try write(record.signedOut(), of: connection)
+    }
+
+    private static func revoke(
+        _ revocation: MCPOAuthRequest,
+        of connection: String,
+        poster: any SignInPoster,
+        log: DrakkarLog
+    ) async {
+        if let answer = await poster.post(revocation), !(200...299).contains(answer.status) {
+            log.notice("A sign-in was not revoked", detail: "\(connection): HTTP \(answer.status)")
+        }
     }
 
     /// The `Authorization` value of a request to the MCP server of `connection`, renewed first when it is due or the
