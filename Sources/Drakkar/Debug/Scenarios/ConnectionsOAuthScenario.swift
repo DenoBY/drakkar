@@ -9,7 +9,7 @@ import Foundation
 
 /// A connection to an MCP server that asks for a sign-in, as Atlassian's does, on a fake server and browser.
 ///
-/// Allowed and tested, it needs a sign-in: SIGN-IN shows This Mac not signed in. Sign in… waits for the browser, which
+/// Allowed, it is tested by itself and needs a sign-in: SIGN-IN shows This Mac not signed in. Sign in… waits for the browser, which
 /// comes back, and the test lists the tools. An agent's call after the access token expired renews it unnoticed, the
 /// refresh token rotated once; after the server stopped taking the sign-in, the call fails, the row says sign-in
 /// expired, a notice tells it and the bell is red. Sign in… of the notice signs in again with the same client, and Sign
@@ -34,7 +34,7 @@ enum ConnectionsOAuthScenario {
             "Sources/DrakkarModel/MCP/OAuth/"
         ),
         summary:
-            "An MCP server that asks for a sign-in: Allow and Test connection show Needs sign-in and SIGN-IN; Sign in… "
+            "An MCP server that asks for a sign-in: Allow tests it by itself, Needs sign-in and SIGN-IN show; Sign in… "
             + "waits for the browser, then signed in and the tools; an expired access token renews unnoticed with one "
             + "rotation; a revoked sign-in fails the agent's call, sign-in expired with a notice and a red bell; Sign "
             + "in… of the notice reuses the client, Sign out revokes at the server",
@@ -87,7 +87,7 @@ enum ConnectionsOAuthScenario {
             settings: settings,
             agent: agent
         )
-        try await allowAndTest(t, s: s)
+        try await allow(t, s: s)
         try await signIn(t, s: s)
         try await s.prepare("tracker is bound to backend") {
             let root = project.project.root.path(percentEncoded: false)
@@ -141,8 +141,8 @@ enum ConnectionsOAuthScenario {
         return settings
     }
 
-    /// Allow, then Test connection: the server asks for a sign-in, which SIGN-IN offers.
-    private static func allowAndTest(_ t: Stand, s: ScenarioContext) async throws {
+    /// Allow, which tests the server by itself: it asks for a sign-in, which SIGN-IN offers.
+    private static func allow(_ t: Stand, s: ScenarioContext) async throws {
         let connections = s.app.store.connections
         try await s.step("Click tracker") {
             try s.user.press(try s.ui.accessibleButton(name, in: t.settings))
@@ -156,11 +156,6 @@ enum ConnectionsOAuthScenario {
             let allowed = t.support.appending(path: "connections-allowed.json")
             let file = (try? String(contentsOf: allowed, encoding: .utf8)) ?? ""
             try s.check(file.contains(t.oauth.url), "tracker's address allowed", got: file)
-            try s.check(!s.ui.showsText(signInNote, in: t.settings), "no SIGN-IN before a test", got: "shown")
-        }
-        try await s.step("Click Test connection") {
-            try s.user.press(try s.ui.accessibleButton("Test connection", in: t.settings))
-        } expect: {
             guard case .failed(let failure)? = connections.tests[name], failure.cause == .needsSignIn else {
                 throw ScenarioCheckFailure(
                     expected: "the test needing a sign-in",

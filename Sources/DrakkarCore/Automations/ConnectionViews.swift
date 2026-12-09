@@ -329,12 +329,15 @@ package enum ConnectionTestPass: Sendable, Hashable {
     case connected(seconds: Double)
     /// MCP servers started and listed this many tools.
     case started(tools: Int)
+    /// An HTTP MCP server in Add connection asked for a sign-in, which comes once it is added.
+    case needsSignIn
 
     /// The line beside the link: `Connected · 0.4 s`, `Started · 14 tools`.
     package var words: String {
         switch self {
         case .connected(let seconds): "Connected · \(Self.seconds(seconds)) s"
         case .started(let tools): "Started · \(tools) tool\(tools == 1 ? "" : "s")"
+        case .needsSignIn: "Needs sign-in — sign in after adding"
         }
     }
 

@@ -338,8 +338,8 @@ final class ConnectionTestRowView: FlippedView {
             dot.style = .working
             words.stringValue = "Connecting…"
             words.textColor = Theme.Color.textBody.nsColor
-        case .passed:
-            dot.style = .done
+        case .passed(let pass):
+            dot.style = pass == .needsSignIn ? .quiet : .done
             words.stringValue = passed
             words.textColor = Theme.Color.textBody.nsColor
         case .failed(let failure):

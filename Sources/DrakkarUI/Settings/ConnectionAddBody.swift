@@ -558,13 +558,13 @@ final class ConnectionAddBody: FlippedView, DialogBody, NSTextFieldDelegate {
         testRow.show(test.state, passed: passedWords(test.state), action: action)
     }
 
-    /// `Connected to deploy@example.com:22 · 0.4 s`, `Started · 14 tools`.
+    /// `Connected to deploy@example.com:22 · 0.4 s`, `Started · 14 tools`, `Needs sign-in — sign in after adding`.
     private func passedWords(_ state: ConnectionTestState) -> String {
         guard case .passed(let pass) = state else { return "" }
         switch pass {
         case .connected(let seconds):
             return "\(tested?.passed ?? "Connected") · \(ConnectionTestPass.seconds(seconds)) s"
-        case .started:
+        case .started, .needsSignIn:
             return pass.words
         }
     }

@@ -546,6 +546,14 @@ package final class ConnectionsStore {
         }
     }
 
+    /// Tests an HTTP MCP server without a key of its own, as Test would, once the user added or allowed it.
+    ///
+    /// One that asks for a sign-in shows SIGN-IN at once. A test under way goes on alone.
+    private func testSignInServer(_ name: String) {
+        guard testRuns[name] == nil, ConnectionSignInsStore.signInServer(of: entry(named: name)) != nil else { return }
+        test(name)
+    }
+
     /// Forgets the test of `name`, as its card goes or a field it tests changes; one under way stops.
     package func forgetTest(_ name: String) {
         testRuns.removeValue(forKey: name)?.cancel()
@@ -725,6 +733,7 @@ package final class ConnectionsStore {
             return await testDraftHost(server, pastedKey: pastedKey, passphrase: passphrase, services: services)
         case .mcp(let servers, let values):
             var count = 0
+            var asksSignIn = false
             for server in servers {
                 let resolved: ResolvedConnection
                 do throws(ConnectionConfigError) {
@@ -751,11 +760,16 @@ package final class ConnectionsStore {
                     count += tools.count
                 case .failure(let failure):
                     var shown = Self.keyFailure(failure, of: server)
+                    // A server without a key of its own is signed in to on its card, once added.
+                    if shown.cause == .needsSignIn {
+                        asksSignIn = true
+                        continue
+                    }
                     if servers.count > 1 { shown.detail = "\(server.name): \(shown.detail)" }
                     return DraftResult(state: .failed(shown))
                 }
             }
-            return DraftResult(state: .passed(.started(tools: count)))
+            return DraftResult(state: .passed(asksSignIn ? .needsSignIn : .started(tools: count)))
         }
     }
 
@@ -990,7 +1004,8 @@ package final class ConnectionsStore {
         return entry(named: connection.name)
     }
 
-    /// Allows the version the user was shown, if it is still what the file holds.
+    /// Allows the version the user was shown, if it is still what the file holds, and tests it when a sign-in may serve
+    /// it (``testSignInServer(_:)``).
     ///
     /// - Parameters:
     ///   - name: The connection.
@@ -1005,6 +1020,7 @@ package final class ConnectionsStore {
             throw .refused(reason: error.description)
         }
         await refresh()
+        testSignInServer(name)
     }
 
     /// Deletes a connection, offering Undo; its values stay in Keychain for as long as that works.
@@ -1487,7 +1503,8 @@ package final class ConnectionsStore {
     /// Adds new connections with the values the user typed, as one step: Keychain keeps them only with the settings.
     ///
     /// `isWanted` is asked before anything is written and again once Keychain answered, which may take a dialog: a
-    /// form closed meanwhile takes every value back, as does a save that fails, and Keychain holds what it held.
+    /// form closed meanwhile takes every value back, as does a save that fails, and Keychain holds what it held. Those
+    /// a sign-in may serve are tested at once (``testSignInServer(_:)``).
     ///
     /// - Parameters:
     ///   - additions: The connections, under names nothing has.
@@ -1518,6 +1535,7 @@ package final class ConnectionsStore {
             }
         }
         if additions.contains(where: { !$0.values.isEmpty }) { app?.connectionsSync?.connectionsChanged() }
+        names.forEach(testSignInServer)
         return true
     }
 
@@ -1697,7 +1715,7 @@ package final class ConnectionsStore {
         return try await ConnectionImporter.read(file: file, taken: taken)
     }
 
-    /// Adds what the user chose in Import: values go to Keychain first.
+    /// Adds what the user chose in Import: values go to Keychain first; one a sign-in may serve is tested at once.
     ///
     /// - Parameter imported: A connection and its values from ``importOffer()``.
     /// - Throws: `AutomationActionError`.
@@ -1710,6 +1728,7 @@ package final class ConnectionsStore {
             throw .refused(reason: error.description)
         }
         await refresh()
+        testSignInServer(imported.connection.name)
     }
 
     // MARK: - SSH
