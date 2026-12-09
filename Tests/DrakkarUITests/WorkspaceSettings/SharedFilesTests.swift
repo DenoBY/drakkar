@@ -447,4 +447,37 @@ struct SharedFilesTests {
         dialog.onDefault?()
         #expect(answers == [versions[1]])
     }
+
+    @Test("The question of which version stays and Share parts of .claude/ go away once nothing holds them")
+    func dialogsGoAway() {
+        func subtree(_ view: NSView) -> [NSView] { view.subviews.flatMap { [$0] + subtree($0) } }
+        let versions = ["this Mac", "HardBox"].map { ShareVersion(machine: $0, name: $0, modified: Date()) }
+        let row = WorkspaceCopyRow(pattern: "docs", title: "docs/", kind: .line)
+        let part = SharePart(
+            path: ".claude/skills",
+            name: "skills",
+            isFolder: true,
+            machines: ["HardBox"],
+            isShared: false
+        )
+        weak var choice: NSView?
+        weak var partRow: NSView?
+        autoreleasepool {
+            let dialog = ShareDialog.make(ShareQuestion(kind: .share, row: row, versions: versions)) { _ in }
+            let clicked = subtree(dialog).compactMap { $0 as? ClickableSurface }.first {
+                $0.accessibilityRole() == .radioButton
+            }
+            clicked?.onClick?()
+            choice = clicked
+            let parts = SharePartsDialog.make(
+                SharePartsQuestion(folder: ClaudeAgent.settingsFolder, parts: [part], ticked: [])
+            ) { _ in }
+            let box = subtree(parts).compactMap { $0 as? Checkbox }.first
+            _ = box?.accessibilityPerformPress()
+            partRow = box?.superview
+            #expect(choice != nil && partRow != nil)
+        }
+        #expect(choice == nil)
+        #expect(partRow == nil)
+    }
 }
