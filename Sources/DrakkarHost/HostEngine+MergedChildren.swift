@@ -9,18 +9,24 @@ import DrakkarProtocol
 
 /// What the engine keeps of its checks of the agents' merged children.
 struct EngineMergedChildren {
-    /// Normalized paths of the worktrees a check saw ahead of where they merge: a fast-forward merge of one is its own
-    /// work.
-    var seenAhead: Set<String> = []
+    /// A worktree the checks remember: a workspace made later in the folder of a removed one is another worktree.
+    struct Worktree: Hashable {
+        /// The normalized path.
+        var path: String
+        /// The id of its marker, or of its workspace of several repositories.
+        var id: UUID?
+    }
+
+    /// The worktrees a check saw ahead of where they merge: a fast-forward merge of one is its own work.
+    var seenAhead: Set<Worktree> = []
     /// When the engine last checked each project by itself on its layout, by normalized path: a layout comes with every
     /// read of the list.
     var laidOut: [String: Date] = [:]
     /// The projects whose children the engine checks soon by itself, by normalized path.
     var pending: [String: URL] = [:]
-    /// The tip at which the backlog last noted each merged child this run, by normalized path: a check that finds it
-    /// merged at the same tip again notes nothing, so a task the user took up again there stays until the host starts
-    /// anew.
-    var notedMerged: [String: String] = [:]
+    /// The tip at which the backlog last noted each merged child this run: a check that finds it merged at the same
+    /// tip again notes nothing, so a task the user took up again there stays until the host starts anew.
+    var notedMerged: [Worktree: String] = [:]
     /// The engine's own pass over `pending`, while one runs.
     var running: Task<Void, Never>?
     /// Lets one check run at a time: a second of the same child waits and finds it gone.
@@ -75,6 +81,7 @@ extension HostEngine {
             entry.marker?.createdBy == .agent, entry.kind.isWorkspace, entry.marker?.groupID == nil,
             !entry.worktree.isPrunable, let branch = entry.worktree.branch
         else { return answer }
+        let worktree = EngineMergedChildren.Worktree(path: key, id: entry.marker?.id)
         let delete = WorkspaceDeleteRequest(
             project: request.project,
             layout: layout,
@@ -86,14 +93,14 @@ extension HostEngine {
             delete,
             branch: branch,
             markerBranch: entry.marker?.branch,
-            seenAhead: wasSeenAhead(key, by: child)
+            seenAhead: wasSeenAhead(worktree, by: child)
         )
-        noteAhead(found.ahead, of: key, in: &answer)
+        noteAhead(found.ahead, of: worktree, in: &answer)
         // A branch without commits of its own holds nothing to merge: a child whose agent has not committed yet, or one
         // only synced with its parent or renamed.
         guard let merged = found.merged, found.ownWork else { return answer }
         answer.merged.append(MergedChild(worktree: child.workspace, tip: merged.head, commit: merged.mergeCommit))
-        if noteMerged(key, at: merged.head) {
+        if noteMerged(worktree, at: merged.head) {
             await noteMergedInBacklog(
                 project: request.project,
                 workspace: child.workspace,
@@ -109,13 +116,13 @@ extension HostEngine {
         return answer
     }
 
-    /// Remembers that the backlog notes the child at the normalized path `key` merged at `tip`.
+    /// Remembers that the backlog notes `worktree` merged at `tip`.
     ///
     /// - Returns: False when it noted that already.
-    private func noteMerged(_ key: String, at tip: String) -> Bool {
-        guard mergeChecks.notedMerged[key] != tip else { return false }
+    private func noteMerged(_ worktree: EngineMergedChildren.Worktree, at tip: String) -> Bool {
+        guard mergeChecks.notedMerged[worktree] != tip else { return false }
         if mergeChecks.notedMerged.count >= EngineMergedChildren.seenAheadLimit { mergeChecks.notedMerged = [:] }
-        mergeChecks.notedMerged[key] = tip
+        mergeChecks.notedMerged[worktree] = tip
         return true
     }
 
@@ -207,7 +214,10 @@ extension HostEngine {
                 let entry = await listedEntry(member.worktree, of: member.project, layout: layout),
                 entry.marker?.groupID == delete.group.id, !entry.worktree.isPrunable, let branch = entry.worktree.branch
             else { return answer }
-            let key = PathKey.normalized(member.worktree)
+            let worktree = EngineMergedChildren.Worktree(
+                path: PathKey.normalized(member.worktree),
+                id: entry.marker?.id
+            )
             let deleteMember = WorkspaceDeleteRequest(
                 project: member.project,
                 layout: layout,
@@ -227,9 +237,9 @@ extension HostEngine {
                 deleteMember,
                 branch: branch,
                 markerBranch: entry.marker?.branch,
-                seenAhead: wasSeenAhead(key, by: child)
+                seenAhead: wasSeenAhead(worktree, by: child)
             )
-            noteAhead(found.ahead, of: key, in: &answer)
+            noteAhead(found.ahead, of: worktree, in: &answer)
             guard let merged = found.merged else { return answer }
             reads.append(merged)
             ownWork = ownWork || found.ownWork
@@ -240,7 +250,8 @@ extension HostEngine {
         answer.merged += reads.map {
             MergedChild(worktree: $0.request.workspace, tip: $0.head, commit: $0.mergeCommit, group: child.workspace)
         }
-        if noteMerged(PathKey.normalized(child.workspace), at: reads.map(\.head).joined(separator: " ")) {
+        let group = EngineMergedChildren.Worktree(path: PathKey.normalized(child.workspace), id: delete.group.id)
+        if noteMerged(group, at: reads.map(\.head).joined(separator: " ")) {
             await noteMergedInBacklog(of: delete.group, commit: first.mergeCommit)
         }
         guard reads.allSatisfy({ $0.isClean && $0.isOwnBranch }), !cameBack, child.idle else { return answer }
@@ -444,20 +455,22 @@ extension HostEngine {
         deletes.removing.contains { $0 == key || $0.hasPrefix(key + "/") || key.hasPrefix($0 + "/") }
     }
 
-    /// True when the worktree at the normalized path `key` was seen ahead of where it merges, by the engine or by
-    /// the client that asks.
-    private func wasSeenAhead(_ key: String, by child: MergedChildTold) -> Bool {
-        mergeChecks.seenAhead.contains(key) || child.seenAhead.contains(key)
+    /// True when `worktree` was seen ahead of where it merges, by the engine or by the client that asks.
+    private func wasSeenAhead(_ worktree: EngineMergedChildren.Worktree, by child: MergedChildTold) -> Bool {
+        mergeChecks.seenAhead.contains(worktree) || child.seenAhead.contains(worktree.path)
     }
 
-    /// Keeps that the worktree at the normalized path `key` is `ahead` of where it merges, for the answer and for the
-    /// engine's next check.
-    private func noteAhead(_ ahead: Int?, of key: String, in answer: inout MergedChildrenAnswer) {
+    /// Keeps that `worktree` is `ahead` of where it merges, for the answer and for the engine's next check.
+    private func noteAhead(
+        _ ahead: Int?,
+        of worktree: EngineMergedChildren.Worktree,
+        in answer: inout MergedChildrenAnswer
+    ) {
         guard let ahead else { return }
-        answer.ahead[key] = ahead
+        answer.ahead[worktree.path] = ahead
         guard ahead > 0 else { return }
         if mergeChecks.seenAhead.count >= EngineMergedChildren.seenAheadLimit { mergeChecks.seenAhead = [] }
-        mergeChecks.seenAhead.insert(key)
+        mergeChecks.seenAhead.insert(worktree)
     }
 
     /// The worktrees of `project` as git lists them now, `nil` when they cannot be read.

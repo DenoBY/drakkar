@@ -1,3 +1,4 @@
+import DrakkarCore
 import DrakkarModel
 import DrakkarServices
 import Foundation
@@ -27,6 +28,8 @@ package final class CommitFileDiff {
         package var diff: FileDiff
         /// The file as the commit left it, for Whole file and Final; `nil` when it is not text or not read.
         package var newFileLines: [String]?
+        /// The versions of a changed image or PDF, shown in place of its lines; `nil` for any other file.
+        package var pictures: ReviewPictures?
     }
 
     package let file: CommitFileTab
@@ -72,8 +75,14 @@ package final class CommitFileDiff {
                 return
             }
             let lines = await Self.lines(of: diff, at: hash, in: folder, git: git)
+            let changed = ReviewFile(diff)
+            let pictures =
+                ReviewStore.showsPictures(changed)
+                ? await Self.pictures(of: changed, in: file, folder: folder, git: git) : nil
             guard !Task.isCancelled else { return }
-            phase = .shown(Shown(commit: commit, file: ReviewFile(diff), diff: diff, newFileLines: lines))
+            phase = .shown(
+                Shown(commit: commit, file: changed, diff: diff, newFileLines: lines, pictures: pictures)
+            )
         } catch is CancellationError {
             return
         } catch {
@@ -104,6 +113,25 @@ package final class CommitFileDiff {
             log.error("Lines of a file of a commit unreadable", error: error)
             return nil
         }
+    }
+
+    /// Reads the versions of a changed image or PDF: before at the parent the tab compares against, at the old
+    /// path of a renamed file, and after at the commit.
+    private static func pictures(
+        of changed: ReviewFile,
+        in tab: CommitFileTab,
+        folder: URL,
+        git: any GitClient
+    ) async -> ReviewPictures? {
+        guard let kind = PictureKind.of(changed.path) else { return nil }
+        let versions = ReviewPictures.versions(of: changed.kind)
+        let parent = tab.parent ?? "\(tab.hash)^"
+        let before =
+            versions.before
+            ? await ReviewPictures.read(changed.oldPath ?? changed.path, at: parent, in: folder, git: git) : nil
+        let after =
+            versions.after ? await ReviewPictures.read(changed.path, at: tab.hash, in: folder, git: git) : nil
+        return ReviewPictures(kind: kind, before: before, after: after)
     }
 
     private static let log = DrakkarLog(.git)

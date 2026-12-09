@@ -16,6 +16,8 @@ final class CommitDiffTabView: FlippedView, DiffViewDelegate, CustomTabView {
     private let openInReview: (Commit, CommitFileTab) -> Void
     private let header = CommitDiffHeader()
     private let diffView = DiffView(options: DiffView.Options(lines: .read, namesUnreadable: true))
+    /// Over the diff while it shows a changed image or PDF: its versions as pictures.
+    private let pictures = ReviewPictureCompare()
     /// The commit is gone, or git could not read it: centred where the diff would be.
     private var empty: NSView?
     /// The phase `empty` was made for.
@@ -45,17 +47,21 @@ final class CommitDiffTabView: FlippedView, DiffViewDelegate, CustomTabView {
         diffView.revision = file.shortHash
         diffView.mode = openMode.openingMode
         diffView.isHidden = true
+        pictures.mode = diffView.mode
+        pictures.keymap = { [weak project] in project?.app?.settings.keymap ?? [:] }
+        pictures.isHidden = true
         header.isHidden = true
         header.modes.onChange = { [weak self] index in
             guard let self else { return }
             diffView.mode = CommitDiffHeader.modes[index]
+            pictures.mode = diffView.mode
         }
         header.modes.selectedIndex = CommitDiffHeader.modes.firstIndex(of: diffView.mode) ?? 1
         header.review.onPress = { [weak self] in
             guard let self, let commit = shown?.commit else { return }
             self.openInReview(commit, model.file)
         }
-        [header, diffView].forEach(addSubview)
+        [header, diffView, pictures].forEach(addSubview)
         loop = ObservationLoop { [weak self] in self?.render() }
         model.load()
     }
@@ -71,7 +77,7 @@ final class CommitDiffTabView: FlippedView, DiffViewDelegate, CustomTabView {
             wantsKeyboard = true
             return
         }
-        diffView.takeKeyboard()
+        if pictures.isHidden { diffView.takeKeyboard() } else { pictures.takeKeyboard() }
     }
 
     private func render() {
@@ -79,6 +85,7 @@ final class CommitDiffTabView: FlippedView, DiffViewDelegate, CustomTabView {
         // As Settings promises, a new Open files as applies to the file shown at once.
         if let mode = openMode.take(project?.app?.settings.reviewOpenMode ?? .diff) {
             diffView.mode = mode
+            pictures.mode = mode
             header.modes.selectedIndex = CommitDiffHeader.modes.firstIndex(of: mode) ?? 1
         }
         switch phase {
@@ -100,9 +107,12 @@ final class CommitDiffTabView: FlippedView, DiffViewDelegate, CustomTabView {
         self.shown = shown
         header.show(shown, file: model.file)
         diffView.document = DiffDocument(diff: shown.diff, newFileLines: shown.newFileLines)
+        pictures.show(shown.pictures, path: shown.file.path)
         header.isHidden = false
         diffView.isHidden = false
-        if wantsKeyboard, !isHiddenOrHasHiddenAncestor { diffView.takeKeyboard() }
+        // The diff stays under the pictures: its keys work from them, and it says why when nothing was read.
+        pictures.isHidden = !pictures.showsPictures
+        if wantsKeyboard, !isHiddenOrHasHiddenAncestor { takeKeyboard() }
         wantsKeyboard = false
     }
 
@@ -115,6 +125,7 @@ final class CommitDiffTabView: FlippedView, DiffViewDelegate, CustomTabView {
         guard let empty else { return }
         header.isHidden = true
         diffView.isHidden = true
+        pictures.isHidden = true
         addSubview(empty)
     }
 
@@ -135,13 +146,19 @@ final class CommitDiffTabView: FlippedView, DiffViewDelegate, CustomTabView {
             width: bounds.width,
             height: max(0, bounds.height - headerHeight)
         )
+        pictures.frame = diffView.frame
         empty?.frame = bounds
+    }
+
+    override func keyDown(with event: NSEvent) {
+        if !diffView.performCommandKey(event) { super.keyDown(with: event) }
     }
 
     // MARK: - DiffViewDelegate
 
     func diffView(_ diffView: DiffView, didChangeModeTo mode: DiffMode) {
         header.modes.selectedIndex = CommitDiffHeader.modes.firstIndex(of: mode) ?? 1
+        pictures.mode = mode
     }
 }
 
