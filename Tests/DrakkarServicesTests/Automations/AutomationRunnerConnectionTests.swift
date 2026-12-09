@@ -477,7 +477,7 @@ struct AutomationRunnerConnectionTests {
         #expect(result.text.contains("1200 seconds"))
     }
 
-    @Test("A connection lost under a command says so to the agent; a command's own 255 does not")
+    @Test("A connection lost under a command is an error that says so; a command's own 255 is its answer")
     func sshLostConnection() async throws {
         let fixture = try Fixture()
         try await fixture.keychain.store("KEY", for: "prod/\(ConnectionSecrets.sshKeyName)")
@@ -501,8 +501,7 @@ struct AutomationRunnerConnectionTests {
 
         stderr.withLock { $0 = "deploy failed\n" }
         let own = await Self.responder(of: runner).call("exec", ["command": "./deploy"])
-        #expect(own.isError)
-        #expect(!own.text.contains(SSHExecTool.lostConnectionWords))
+        #expect(own == MCPToolResult(text: "deploy failed\n\nExit status 255."))
     }
 
     @Test("ssh carries the run's label when its process has one, and nothing else from that environment")
@@ -556,12 +555,10 @@ struct AutomationRunnerConnectionTests {
         #expect(tools == AutomationInboxTools.always + AutomationConnectionTools.calls)
     }
 
-    @Test("A failed command gives the agent its output and status")
+    @Test("A command that failed on its own gives the agent its output and status, not an error")
     func sshFailure() {
         let result = SSHConnectionRunner.answer(to: ProcessResult(status: 7, stderr: Data("denied\n".utf8)))
-        #expect(result.isError)
-        #expect(result.text.contains("denied"))
-        #expect(result.text.contains("7"))
+        #expect(result == MCPToolResult(text: "denied\n\nExit status 7."))
     }
 
     @Test("A confirmed key is matched by host and port and added only once")

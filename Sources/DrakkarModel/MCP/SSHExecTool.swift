@@ -35,15 +35,19 @@ package enum SSHExecTool {
 
     /// The text an agent gets from a command: its output, cut to the end when long, and its status when not 0.
     package static func answer(to result: ProcessResult) -> MCPToolResult {
-        var output = (result.stdout + result.stderr)
-        if output.count > outputLimit { output = Data(output.suffix(outputLimit)) }
-        let text = output.lossyUTF8
-        guard result.succeeded else {
-            var words = text.isEmpty ? "Exit status \(result.status)." : "\(text)\nExit status \(result.status)."
-            if lostConnection(result) { words += "\n\(lostConnectionWords)" }
-            return .error(words)
-        }
-        return MCPToolResult(text: text)
+        let text = outputEnd(of: result)
+        guard !result.succeeded else { return MCPToolResult(text: text) }
+        let words = text.isEmpty ? "Exit status \(result.status)." : "\(text)\nExit status \(result.status)."
+        if lostConnection(result) { return .error("\(words)\n\(lostConnectionWords)") }
+        let commandRan = !ConnectionFailure.sshDidNotSignIn(status: result.status, stderr: result.stderrText)
+        return commandRan ? MCPToolResult(text: words) : .error(words)
+    }
+
+    private static func outputEnd(of result: ProcessResult) -> String {
+        let output = result.stdout + result.stderr
+        guard output.count > outputLimit else { return output.lossyUTF8 }
+        let cut = output.count - outputLimit
+        return "[The first \(cut) bytes of the output were cut.]\n" + Data(output.suffix(outputLimit)).lossyUTF8
     }
 
     /// Returns whether `ssh` ended because its connection broke, not because the command failed: it ends with 255
