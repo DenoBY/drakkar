@@ -81,12 +81,29 @@ if [ -z "$NO_HOST" ]; then
         echo "DRAKKAR_HOST_BINARIES=none: a release carries drakkar-host. Unset it." >&2
         exit 1
     fi
+    if [ -n "${DRAKKAR_HOST_ARCHS:-}" ]; then
+        echo "DRAKKAR_HOST_ARCHS=$DRAKKAR_HOST_ARCHS: a release carries drakkar-host for both CPUs. Unset it." >&2
+        exit 1
+    fi
     if [ "${DRAKKAR_SPARKLE_FEED:-$FEED}" != "$FEED" ]; then
         echo "DRAKKAR_SPARKLE_FEED=$DRAKKAR_SPARKLE_FEED: a release checks $FEED for updates. Unset it." >&2
         exit 1
     fi
     if [ -z "${DRAKKAR_HOST_BINARIES:-}" ] && ! docker info >/dev/null 2>&1; then
         echo "Docker is not running: a release builds drakkar-host in it. Start Docker and run the script again." >&2
+        exit 1
+    fi
+fi
+
+# The tag and the build come from one commit of main (the release skill); a build of another tree is no release.
+if [ -z "$NO_HOST$NO_NOTARIZE" ]; then
+    branch=$(git symbolic-ref --short -q HEAD || true)
+    if [ "$branch" != main ]; then
+        echo "A release is built on main, not ${branch:-a detached HEAD}." >&2
+        exit 1
+    fi
+    if [ -n "$(git status --porcelain)" ]; then
+        echo "The checkout has uncommitted changes (git status): a release is built from a commit of main." >&2
         exit 1
     fi
 fi
@@ -138,6 +155,12 @@ if [ -n "$NO_HOST" ]; then
     VERSION=$VERSION DRAKKAR_BUILD=$BUILD APP_PATH=$APP DRAKKAR_HOST_BINARIES=none Scripts/package_app.sh release
 else
     VERSION=$VERSION DRAKKAR_BUILD=$BUILD APP_PATH=$APP Scripts/package_app.sh release
+    for arch in aarch64 x86_64; do
+        if [ ! -s "$APP/Contents/Resources/drakkar-host-$arch.xz" ]; then
+            echo "$APP holds no drakkar-host-$arch.xz: a release carries drakkar-host for both CPUs." >&2
+            exit 1
+        fi
+    done
     DRAKKAR_HOST_BUILD=$BUILD Scripts/check_host_run.sh "${DRAKKAR_HOST_BINARIES:-build/host-package}"
 fi
 codesign --verify --strict --deep "$APP"

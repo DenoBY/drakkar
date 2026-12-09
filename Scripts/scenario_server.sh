@@ -108,7 +108,7 @@ stop() {
         container image; do
         rm -f "$folder/$file"
     done
-    [ ! -d "$folder" ] || rmdir "$folder"
+    rmdir "$folder" 2>/dev/null || true
 }
 
 case ${1:-} in
