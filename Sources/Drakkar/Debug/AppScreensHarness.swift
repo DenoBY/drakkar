@@ -183,6 +183,7 @@ final class AppScreensHarness {
             settingsPath: "~/Library/Application Support/Drakkar/settings.json",
             version: "0.1.0"
         )
+        screens.settingsModel.shells = InstalledShells.onThisMac()
         screens.settingsModel.flowsFolder = folder.file(FileFlowStore.folderName)
         screens.settingsModel.automationsFolder = folder.url.appending(path: "automations", directoryHint: .isDirectory)
     }

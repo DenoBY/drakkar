@@ -128,7 +128,8 @@ package final class SettingsModel {
     /// Where the settings are saved, for the status bar.
     @ObservationIgnored let settingsPath: String
     @ObservationIgnored let monospacedFonts: [String]
-    @ObservationIgnored let shells: [String]
+    /// The shells Settings › Terminal offers besides the login shell.
+    @ObservationIgnored package var shells: [String] = []
     /// The login shell from the environment.
     @ObservationIgnored let loginShell: String
     /// Settings › Languages.
@@ -157,10 +158,6 @@ package final class SettingsModel {
     package let automationsPage = AutomationsPageState()
 
     private static let log = DrakkarLog(.editor)
-    private static let knownShells = [
-        "/bin/zsh", "/bin/bash", "/opt/homebrew/bin/bash", "/opt/homebrew/bin/fish", "/usr/local/bin/fish",
-        "/opt/homebrew/bin/nu",
-    ]
 
     /// Creates the model.
     ///
@@ -179,7 +176,6 @@ package final class SettingsModel {
         self.languages = languages
         self.settingsPath = settingsPath
         loginShell = ProcessInfo.processInfo.environment["SHELL"] ?? "/bin/zsh"
-        shells = Self.knownShells.filter { FileManager.default.isExecutableFile(atPath: $0) }
         let families = Set(
             NSFontManager.shared.availableFontNames(with: .fixedPitchFontMask)?.compactMap {
                 NSFont(name: $0, size: DesignTokens.Text.body.size)?.familyName
