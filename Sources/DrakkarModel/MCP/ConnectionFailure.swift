@@ -162,13 +162,18 @@ extension ConnectionFailure {
         place: SSHPlace,
         answerSeconds: Int
     ) -> ConnectionFailure? {
-        guard status == 255 else { return nil }
-        let signs = [
-            "ssh: ", "Permission denied", "Host key verification failed", "HOST IDENTIFICATION HAS CHANGED",
-            "Connection closed by", "Connection timed out", "kex_exchange_identification",
-        ]
-        guard signs.contains(where: { stderr.contains($0) }) else { return nil }
+        guard sshDidNotSignIn(status: status, stderr: stderr) else { return nil }
         return ssh(stderr: stderr, place: place, answerSeconds: answerSeconds)
+    }
+
+    private static let signInFailureSigns = [
+        "ssh: ", "Permission denied", "Host key verification failed", "HOST IDENTIFICATION HAS CHANGED",
+        "Connection closed by", "Connection timed out", "kex_exchange_identification",
+    ]
+
+    /// Returns whether `ssh` ended with `status` and `stderr` because it could not sign in: 255 and its own words.
+    package static func sshDidNotSignIn(status: Int32, stderr: String) -> Bool {
+        status == 255 && signInFailureSigns.contains { stderr.contains($0) }
     }
 
     /// Returns why `ssh` did not start on the machine that runs it, from what starting it threw.
