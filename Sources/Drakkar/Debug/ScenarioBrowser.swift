@@ -51,7 +51,7 @@ nonisolated final class ScenarioBrowser: Sendable {
     }
 
     private static func visit(_ page: URL) {
-        Task.detached {
+        Task {
             let session = URLSession(configuration: .ephemeral)
             defer { session.invalidateAndCancel() }
             _ = try? await session.data(from: page)
