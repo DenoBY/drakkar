@@ -25,6 +25,9 @@ struct Scenario {
     let looksOfficial: Bool
     /// Whether the app runs an official build's version with ``PlayedUpdater``, which the scenario plays an update on.
     let playsUpdates: Bool
+    /// Whether the pages the app opens go to ``ScenarioBrowser`` (``ScenarioApp/browser``) instead of the user's
+    /// browser: a sign-in at ``ScenarioOAuthServer`` then comes back on its own.
+    let usesStandInBrowser: Bool
     /// How long the whole run may take, ``ScenarioRun/timeLimit`` when `nil`.
     ///
     /// Only a tool that waits for real agents (``Scenarios/tools``) takes longer.
@@ -41,6 +44,7 @@ struct Scenario {
         needsServer: Bool = false,
         looksOfficial: Bool = false,
         playsUpdates: Bool = false,
+        usesStandInBrowser: Bool = false,
         timeLimit: Duration? = nil,
         file: String = #filePath,
         body: @escaping @MainActor (ScenarioContext) async throws -> Void
@@ -56,6 +60,7 @@ struct Scenario {
         self.needsServer = needsServer
         self.looksOfficial = looksOfficial
         self.playsUpdates = playsUpdates
+        self.usesStandInBrowser = usesStandInBrowser
         self.timeLimit = timeLimit
         self.body = body
     }

@@ -191,7 +191,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     environment: environment
                 )
                 let played = environment.playedUpdates?.updater as? PlayedUpdater
-                await run.perform(on: ScenarioApp(delegate: self, launched: app, playedUpdater: played))
+                await run.perform(
+                    on: ScenarioApp(delegate: self, launched: app, playedUpdater: played, browser: environment.browser)
+                )
             }
         }
     #endif
@@ -981,7 +983,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             client: MCPClient(clientVersion: version).signingIn(with: connections.signIns),
             processes: runner,
             home: environment.home,
-            openInBrowser: { url in await MainActor.run { NSWorkspace.shared.open(url) } }
+            openInBrowser: environment.openInBrowser { url in await MainActor.run { NSWorkspace.shared.open(url) } }
         )
     }
 

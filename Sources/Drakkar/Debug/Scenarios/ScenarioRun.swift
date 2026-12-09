@@ -13,6 +13,8 @@ struct ScenarioApp {
     let launched: LaunchedApp
     /// The updater the scenario plays an update with (``Scenario/playsUpdates``).
     var playedUpdater: PlayedUpdater?
+    /// The browser that takes the pages the app opens (``Scenario/usesStandInBrowser``).
+    var browser: ScenarioBrowser?
 
     var store: AppStore { launched.store }
     var pool: TerminalPool { launched.pool }
@@ -79,6 +81,7 @@ final class ScenarioRun {
             environment.playedUpdates = (PlayedUpdater(), PlayedUpdater.installed)
             environment.checksForUpdates = true
         }
+        if scenario.usesStandInBrowser { environment.browser = ScenarioBrowser() }
         self.environment = environment
     }
 
