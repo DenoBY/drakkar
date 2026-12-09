@@ -217,7 +217,7 @@ enum ConnectionsOAuthScenario {
             }
             for tool in ScenarioOAuthServer.tools {
                 try s.check(
-                    s.ui.showsText("\(name).\(tool.name)", in: t.settings),
+                    s.ui.showsText(tool.name, in: t.settings),
                     "the tool \(tool.name)",
                     got: "none"
                 )

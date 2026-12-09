@@ -261,7 +261,7 @@ private struct ConnectionServerBody: View {
         if let tools {
             VStack(spacing: 0) {
                 ForEach(tools, id: \.name) { tool in
-                    ConnectionToolRow(name: "\(entry.name).\(tool.name)", about: tool.description)
+                    ConnectionToolRow(name: tool.name, fullName: "\(entry.name).\(tool.name)", about: tool.description)
                 }
             }
             .padding(.bottom, ConnectionsMetrics.toolsBottom)
@@ -701,6 +701,8 @@ struct ConnectionSectionLabel<Note: View>: View {
 /// A row of the read-only list of tools: the name in mono, what it does.
 private struct ConnectionToolRow: View {
     var name: String
+    /// The name automations turn it on by, with the connection's in front.
+    var fullName: String
     var about: String
     @Environment(\.settingsFonts) private var fonts
 
@@ -711,7 +713,7 @@ private struct ConnectionToolRow: View {
                 .foregroundStyle(Theme.Color.textTerminal.color)
                 .lineLimit(1)
                 .truncationMode(.tail)
-                .help(name)
+                .help(fullName)
                 .frame(width: ConnectionsMetrics.toolNameWidth, alignment: .leading)
             Text(about)
                 .font(fonts.small)
