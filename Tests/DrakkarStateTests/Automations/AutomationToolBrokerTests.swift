@@ -387,6 +387,8 @@ struct AutomationToolBrokerTests {
             ["files": [["path": "data/run.sh", "text": "x"]]],
             ["files": [["path": "../out.sh", "text": "x"]]],
             ["files": [["path": "automation.json", "text": "{}"]]],
+            ["files": [["path": "Automation.json", "text": "{}"]]],
+            ["delete_files": ["AUTOMATION.JSON"]],
             ["when": ["kind": "sometimes"]],
             ["agent": "shell"],
         ]

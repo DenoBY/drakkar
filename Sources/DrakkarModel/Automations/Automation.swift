@@ -106,6 +106,11 @@ package struct Automation: Sendable, Hashable, Codable {
         }
         return nil
     }
+
+    /// True when `path` is the automation's ``fileName``, compared without case as on a default macOS volume.
+    package static func isSettingsFile(_ path: String) -> Bool {
+        path.equalsIgnoringCase(fileName)
+    }
 }
 
 /// When a run's result gets an Inbox item.
