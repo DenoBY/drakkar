@@ -54,6 +54,14 @@ package struct RemovalSnapshot: Sendable, Hashable, Codable {
         }
     }
 
+    /// The tip of each branch of the worktrees removed, as read.
+    package var branchTips: [String: String] {
+        Dictionary(
+            members.compactMap { member in member.branch.flatMap { branch in member.head.map { (branch, $0) } } },
+            uniquingKeysWith: { first, _ in first }
+        )
+    }
+
     /// The target as the removal reads it.
     package var targetMember: RemovedWorktree? {
         members.first { isTarget($0) }

@@ -115,7 +115,8 @@ extension WorkspaceDeleter {
             batch: batch,
             mergedInto: verifiedIn,
             // `-d` asks the branch of the worktree the copy was made from, as Clean up does.
-            branchCheckFolder: copy.madeFrom[key]
+            branchCheckFolder: copy.madeFrom[key],
+            branchTips: removal.snapshot.branchTips
         )
         let result = await remover.remove(
             plan: steps,
