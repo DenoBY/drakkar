@@ -86,7 +86,7 @@ extension DiskWorkspaceMaker {
             commonDir: session.commonDir.path(percentEncoded: false),
             gitdirID: gitdir.lastPathComponent,
             branch: branch,
-            branchTip: listed?.head,
+            branchTip: branch.flatMap { session.request.branchTips?[$0] } ?? listed?.head,
             deleteBranch: branch.flatMap { session.branchChoices[$0] },
             mergedInto: session.request.mergedInto,
             branchCheckFolder: session.request.branchCheckFolder?.path(percentEncoded: false),
@@ -354,7 +354,11 @@ extension DiskWorkspaceMaker {
             if let target = record.mergedInto, try await !git.holds(target, tip, in: project) {
                 return "\(branch) stays: \(target) no longer holds it"
             }
-            try await git.deleteBranch(branch, force: deletion == .force, in: checkFolder(of: record) ?? project)
+            if deletion == .force {
+                try await git.deleteBranch(branch, at: tip, in: project)
+            } else {
+                try await git.deleteBranch(branch, force: false, in: checkFolder(of: record) ?? project)
+            }
             return nil
         } catch {
             return "\(branch) stays: \(Self.reason(error))"

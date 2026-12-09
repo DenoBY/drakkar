@@ -64,9 +64,10 @@ extension DiskWorkspaceMaker: WorkspaceRemover {
     {
         var result = RemovalResult()
         var session = await trashSession(for: steps, in: context.project, request: request)
+        let tips = request?.branchTips ?? [:]
         for (index, step) in steps.enumerated() {
             let tornDown = result.steps.contains { if case .teardown(.finished) = $0.outcome { true } else { false } }
-            let done = await run(step, in: context, tornDown: tornDown, session: &session)
+            let done = await run(step, in: context, tornDown: tornDown, tips: tips, session: &session)
             // A teardown readied for the trash that ran because the folder was erased instead.
             result.steps += session?.ranTeardowns ?? []
             session?.ranTeardowns = []
@@ -85,6 +86,7 @@ extension DiskWorkspaceMaker: WorkspaceRemover {
         _ step: RemovalStep,
         in context: RemovalContext,
         tornDown: Bool,
+        tips: [String: String],
         session: inout TrashSession?
     ) async -> RemovalStepResult {
         let project = context.project
@@ -110,8 +112,7 @@ extension DiskWorkspaceMaker: WorkspaceRemover {
                 try await dropEntry(of: worktree, in: project)
                 outcome = .done
             case .deleteBranch(let branch, let force):
-                try await git.deleteBranch(branch, force: force, in: project)
-                outcome = .done
+                outcome = try await deleteBranch(branch, force: force, checkedAt: tips[branch], in: project)
             case .keepBranch(_, let uniqueCommits):
                 outcome = .keptBranch(uniqueCommits: uniqueCommits)
             }
@@ -119,6 +120,24 @@ extension DiskWorkspaceMaker: WorkspaceRemover {
             outcome = .failed(reason: Self.reason(error))
         }
         return RemovalStepResult(step: step, outcome: outcome)
+    }
+
+    /// Deletes `branch`; with `force`, only while it is still at the tip the removal was checked at.
+    private func deleteBranch(
+        _ branch: String,
+        force: Bool,
+        checkedAt tip: String?,
+        in project: URL
+    ) async throws -> RemovalStepResult.Outcome {
+        guard force, let tip else {
+            try await git.deleteBranch(branch, force: force, in: project)
+            return .done
+        }
+        let now = try await git.refs(in: project).first { $0.kind == .local && $0.name == branch }?.target
+        guard let now else { return .done }
+        guard now == tip else { return .failed(reason: "it got new commits") }
+        try await git.deleteBranch(branch, at: tip, in: project)
+        return .done
     }
 
     /// Readies the project's teardown for a worktree going to the trash, or runs it now when the worktree

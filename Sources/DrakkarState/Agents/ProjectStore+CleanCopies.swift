@@ -469,7 +469,8 @@ extension ProjectStore {
                 batch: batch,
                 mergedInto: changesOnly ? parentBranch : nil,
                 // `-d` asks the parent's branch, as the snapshot did: a workspace's HEAD, not main's.
-                branchCheckFolder: parentPath
+                branchCheckFolder: parentPath,
+                branchTips: snapshot.branchTips
             ),
             projects: nil
         )

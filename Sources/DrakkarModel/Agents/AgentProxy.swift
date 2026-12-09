@@ -25,13 +25,6 @@ package struct AgentProxy: Codable, Hashable, Sendable {
         self.bypass = bypass
     }
 
-    /// The variables of the proxy, both spellings each: `HTTPS_PROXY` and `HTTP_PROXY` with the user and password in
-    /// the URL, and `NO_PROXY`.
-    package static let variableNames: Set<String> = {
-        let upper = ["HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY"]
-        return Set(upper + upper.map { $0.lowercased() })
-    }()
-
     /// The parts of ``address``; `nil` when it is not a proxy Drakkar can use.
     package var parts: AgentProxyAddress? {
         try? AgentProxyAddress(address)
@@ -105,7 +98,8 @@ package struct AgentProxy: Codable, Hashable, Sendable {
         NoProxy.adding(extra, to: [bypass])
     }
 
-    /// The variables an agent starts with, ``variableNames``; empty when ``address`` can't be used.
+    /// The variables an agent starts with, both spellings each: `HTTPS_PROXY` and `HTTP_PROXY` with the user and
+    /// password in the URL, and `NO_PROXY`; empty when ``address`` can't be used.
     ///
     /// `NO_PROXY` holds the bypass and loopback: the agent's hooks go to Drakkar on 127.0.0.1, and a proxy would
     /// refuse them.
@@ -227,7 +221,16 @@ package struct AgentProxyAddress: Hashable, Sendable {
     package static func isLoopback(host: String) -> Bool {
         let host = host.lowercased()
         return host == "localhost" || host.hasSuffix(".localhost") || host == "[::1]" || host == "::1"
-            || host.hasPrefix("127.") && host.split(separator: ".").count == 4
+            || isLoopbackIPv4(host)
+    }
+
+    private static func isLoopbackIPv4(_ host: String) -> Bool {
+        let parts = host.split(separator: ".", omittingEmptySubsequences: false)
+        return parts.count == 4 && parts.first == "127"
+            && parts.allSatisfy { part in
+                (1...3).contains(part.utf8.count) && part.utf8.allSatisfy { (0x30...0x39).contains($0) }
+                    && Int(part).map { $0 <= 255 } == true
+            }
     }
 
     /// Whether the proxy of `address` listens on the machine it is set on; false for an address that can't be used.

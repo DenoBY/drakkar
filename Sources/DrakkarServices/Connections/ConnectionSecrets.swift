@@ -9,10 +9,6 @@ package enum ConnectionRefusal: Error, Sendable, Hashable, CustomStringConvertib
     case waitsForAllow(String)
     case secretMissing(connection: String, secret: String)
     case keychain(connection: String, KeychainError)
-    /// A plain secret: there is nothing to connect to.
-    case notAServer(String)
-    /// Two connections an agent would know by one name.
-    case sameForAgents(String, String)
     /// An automation of a project asked for it, and neither it nor its folder is bound to that project; the words name
     /// no project.
     case notBoundToProject(String)
@@ -27,11 +23,6 @@ package enum ConnectionRefusal: Error, Sendable, Hashable, CustomStringConvertib
             "\(connection): \(secret) has no value yet. Set it in Settings > Connections."
         case .keychain(let connection, let error):
             "\(connection): \(error)"
-        case .notAServer(let name):
-            "\(name) is a plain secret, not a server."
-        case .sameForAgents(let one, let other):
-            "\(one) and \(other) can't run together: agents see both as \(ConnectionName.flat(one)). Rename one of "
-                + "them in Settings > Connections."
         case .notBoundToProject(let name):
             // Agents read it in the run's record: the project is named only on the user's pages.
             "\(name) isn't bound to this automation's project"

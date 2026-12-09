@@ -250,7 +250,6 @@ struct MCPOAuthTests {
         #expect(metadata.tokenEndpoint == "https://auth.atlassian.com/oauth/token")
         #expect(metadata.revocationEndpoint == "https://auth.atlassian.com/oauth/revoke")
         #expect(metadata.registrationEndpoint?.hasSuffix("/dcr/register") == true)
-        #expect(metadata.tokenEndpointAuthMethods == ["none", "client_secret_post"])
     }
 
     @Test(

@@ -187,6 +187,39 @@ struct HostAutomationRunnerTests {
         #expect(request.tools == AutomationInboxTools.always)
     }
 
+    @Test("a run_first script changed while the run gets ready waits for Allow and does not run")
+    func runFirstCheckedRightBefore() async throws {
+        let fixture = try Fixture()
+        let store = fixture.parts.store()
+        let automation = Automation(id: UUID(), name: "First", schedule: .everyHour)
+        let entry = try await store.create(automation, prompt: "Look at the logs.")
+        var settings = automation
+        settings.runFirst = "scripts/first.sh"
+        _ = try await store.edit(
+            entry.slug,
+            shown: entry.hash,
+            edits: [
+                .settings(settings),
+                .write(path: "scripts/first.sh", data: Data("#!/bin/sh\necho first\n".utf8), executable: true),
+            ]
+        )
+        try await store.setEnabled(true, for: automation.id)
+        let script = entry.folder.appending(path: "scripts/first.sh")
+        let marker = fixture.temp.url.appending(path: "ran")
+        var parts = fixture.parts
+        parts.resolveEnvironment = {
+            try? Data("#!/bin/sh\ntouch '\(marker.path(percentEncoded: false))'\n".utf8).write(to: script)
+            return ["PATH": "/usr/bin:/bin", "HOME": "/tmp"]
+        }
+        let runner = AutomationRunner(parts: parts, news: fixture.record.news)
+        await fixture.tickUntilFiring(runner)
+        await runner.waitForRuns()
+
+        #expect(fixture.record.ran == 1)
+        #expect(!FileManager.default.fileExists(atPath: marker.path(percentEncoded: false)))
+        #expect(fixture.agent.requests.isEmpty)
+    }
+
     @Test("a question waits for its answer, which resumes the session and dismisses the notice")
     func questionWaits() async throws {
         let fixture = try Fixture()

@@ -229,7 +229,8 @@ package struct MCPClient: Sendable {
             return try MCPStdioChannel(
                 server: server,
                 environment: ConnectionEnvironment.forServer(base: environment(), server: server),
-                directory: directory
+                directory: directory,
+                secrets: resolved.secrets
             )
         case .mcpHTTP(let server):
             let signIn = signIns.map { MCPSignInSource(signIns: $0, connection: connection.name) }

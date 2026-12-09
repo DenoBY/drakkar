@@ -33,10 +33,6 @@ private func stdio(_ name: String, command: String = "good", env: [String: Strin
     Connection(name: name, kind: .mcpStdio(MCPStdioServer(command: command, args: ["serve"], env: env)))
 }
 
-private func http(_ name: String, url: String, headers: [String: String] = [:]) -> Connection {
-    Connection(name: name, kind: .mcpHTTP(MCPHTTPServer(url: url, headers: headers)))
-}
-
 struct ConnectionsConfigTests {
     // MARK: - Allow
 
@@ -332,40 +328,6 @@ struct ConnectionsConfigTests {
         #expect(entry?.allowed?.environment == .production)
     }
 
-    // MARK: - What the yellow block shows
-
-    @Test func theSummaryListsWhatRunsAndWhereSecretsGo() {
-        let command = Connection(
-            name: "db",
-            kind: .mcpStdio(
-                MCPStdioServer(
-                    command: "npx",
-                    args: ["-y", "--token=${TOKEN}"],
-                    env: ["PASSWORD": "${PASSWORD}", "MODE": "ro"]
-                )
-            )
-        )
-        #expect(command.runSummary.target == .command(program: "npx", arguments: ["-y", "--token=${TOKEN}"]))
-        #expect(
-            command.runSummary.secrets.map { "\($0.secret) to \($0.destination)" } == [
-                "TOKEN to argument 2", "PASSWORD to env PASSWORD",
-            ]
-        )
-
-        let web = http("web", url: "https://x.dev/${PATH_KEY}", headers: ["Authorization": "Bearer ${TOKEN}"])
-        #expect(web.runSummary.target == .url("https://x.dev/${PATH_KEY}"))
-        #expect(
-            web.runSummary.secrets.map { "\($0.secret) to \($0.destination)" } == [
-                "PATH_KEY to the URL", "TOKEN to header Authorization",
-            ]
-        )
-
-        let pastedKey = Connection(name: "prod", kind: .ssh(SSHServer(host: "h", user: "u", key: .stored)))
-        #expect(pastedKey.runSummary.secrets.map(\.secret) == [ConnectionSecrets.sshKeyName])
-        let fileKey = Connection(name: "prod", kind: .ssh(SSHServer(host: "h", user: "u", key: .file("/k"))))
-        #expect(fileKey.runSummary.secrets.isEmpty)
-    }
-
     // MARK: - Selecting secrets
 
     @Test func selectionReadsOnlyThatConnectionsSecrets() async throws {
@@ -442,50 +404,6 @@ struct ConnectionsConfigTests {
     }
 
     // MARK: - For the adapter
-
-    @Test func agentServersAreNeutralAndHoldNoSecretForStdio() async throws {
-        let fixture = try Fixture(items: ["web/TOKEN": "tok", "cmd/KEY": "key"])
-        _ = try await fixture.config.saveFromForm(stdio("cmd", env: ["K": "${KEY}"]), replacing: nil)
-        let web = http("web", url: "https://x.dev/mcp", headers: ["Authorization": "Bearer ${TOKEN}"])
-        _ = try await fixture.config.saveFromForm(web, replacing: nil)
-        _ = try await fixture.config.saveFromForm(
-            try Connection.ssh(name: "prod", host: "h", user: "u", key: .stored),
-            replacing: nil
-        )
-
-        let servers = try await fixture.config.agentServers(named: ["cmd", "web", "prod"], program: "/App/Drakkar")
-
-        #expect(
-            servers == [
-                AgentMCPServer(
-                    name: "cmd",
-                    transport: .stdio(MCPStdioServer(command: "/App/Drakkar", args: ["mcp:launch", "cmd"]))
-                ),
-                AgentMCPServer(
-                    name: "web",
-                    transport: .http(MCPHTTPServer(url: "https://x.dev/mcp", headers: ["Authorization": "Bearer tok"]))
-                ),
-                AgentMCPServer(
-                    name: "prod",
-                    transport: .stdio(MCPStdioServer(command: "/App/Drakkar", args: ["mcp:ssh", "prod"]))
-                ),
-            ]
-        )
-        #expect(fixture.keychain.reads == ["web/TOKEN"])
-    }
-
-    @Test func agentServersRefuseAnUnallowedOneAndAPlainSecret() async throws {
-        let fixture = try Fixture()
-        try await fixture.config.propose(stdio("new"))
-        _ = try await fixture.config.saveFromForm(try Connection.secret(name: "KEY"), replacing: nil)
-
-        await #expect(throws: ConnectionRefusal.waitsForAllow("new")) {
-            _ = try await fixture.config.agentServers(named: ["new"], program: "/App/Drakkar")
-        }
-        await #expect(throws: ConnectionRefusal.notAServer("KEY")) {
-            _ = try await fixture.config.agentServers(named: ["KEY"], program: "/App/Drakkar")
-        }
-    }
 
     @Test func aServersEnvironmentHasNoneOfDrakkarsOwn() {
         let server = MCPStdioServer(command: "c", env: ["KEY": "value", "PATH": "/own"])

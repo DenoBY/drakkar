@@ -1,3 +1,4 @@
+import DrakkarLocalFiles
 import DrakkarModel
 import DrakkarProtocol
 
@@ -130,7 +131,7 @@ extension HostEngine {
         } catch {
             throw AutomationToolRefusal(error.description)
         }
-        noteAuthor(of: saved, before: shown?.hash, all: all, at: place)
+        await noteAuthor(of: saved, before: shown?.hash, all: all, at: place)
         return AutomationToolAnswers.saved(saved, created: shown == nil, on: AutomationToolMachine.server.name)
     }
 
@@ -141,7 +142,7 @@ extension HostEngine {
         before: String?,
         all: [AutomationEntry],
         at place: AgentWorkspace
-    ) {
+    ) async {
         guard let parts = automationParts, let id = saved.automation?.id, let hash = saved.allowRequest?.hash,
             saved.hash != before
         else { return }
@@ -153,8 +154,11 @@ extension HostEngine {
         )
         let known = Set(all.compactMap(\.automation?.id)).union([id])
         do throws(AutomationStoreError) {
-            try parts.places.agentChanges.update(log: parts.log) {
-                $0.noteSave(ofAutomation: id, hash: hash, by: author, known: known)
+            let changes = parts.places.agentChanges
+            try await FileLock.holding(changes.url) { () throws(AutomationStoreError) in
+                try changes.update(log: parts.log) {
+                    $0.noteSave(ofAutomation: id, hash: hash, by: author, known: known)
+                }
             }
         } catch {
             parts.log.error("Who saved a change was not noted", detail: error.description)

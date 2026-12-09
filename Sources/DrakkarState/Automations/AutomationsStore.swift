@@ -693,16 +693,10 @@ package final class AutomationsStore {
         if let id = entry.automation?.id, let hash = entry.allowRequest?.hash {
             let known = Set(entries.compactMap(\.automation?.id)).union([id])
             let log = AgentChangeLog(folder: services.folder)
-            let failure: PersistenceError? = await readingFiles {
-                do throws(PersistenceError) {
-                    try log.noteSave(ofAutomation: id, hash: hash, by: author, known: known)
-                    return nil
-                } catch {
-                    return error
-                }
-            }
-            if let failure {
-                Self.log.error("Who saved a change was not noted", error: failure)
+            do throws(PersistenceError) {
+                try await log.noteSave(ofAutomation: id, hash: hash, by: author, known: known)
+            } catch {
+                Self.log.error("Who saved a change was not noted", error: error)
             }
         }
         await refresh()

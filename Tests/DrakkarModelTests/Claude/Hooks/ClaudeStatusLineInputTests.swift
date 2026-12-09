@@ -94,6 +94,17 @@ struct ClaudeStatusLineInputTests {
         #expect(status.context?.level == .critical)
     }
 
+    @Test("Numbers past any window are read at their limits")
+    func hugeNumbers() throws {
+        let huge = try parse(
+            #"{"context_window":{"context_window_size":1e300,"used_percentage":1e300,"current_usage":"#
+                + #"{"input_tokens":1e300,"cache_read_input_tokens":"1e300","cache_creation_input_tokens":1e300}}}"#
+        )
+        #expect(huge.context == .init(usedTokens: 3_000_000_000_000, windowSize: 1_000_000_000_000, percent: 100))
+        let percentOnly = try parse(#"{"context_window":{"used_percentage":1e300}}"#)
+        #expect(percentOnly.context == .init(usedTokens: 200_000, windowSize: 200_000, percent: 100))
+    }
+
     @Test("Not a JSON object is an error")
     func invalidJSON() {
         #expect(throws: ClaudeHookEventError.invalidJSON) { try parse("[1,2]") }

@@ -140,6 +140,16 @@ struct HookEventTests {
         #expect(try event("PostToolUse", #""tool_name":"Bash","tool_response":{"stdout":"ok"}"#).startedTaskID == nil)
     }
 
+    @Test("A Monitor's time limit past what Claude Code allows is read as its cap")
+    func monitorTimeLimitCapped() throws {
+        let monitor = try event(
+            "PostToolUse",
+            #""tool_name":"Monitor","tool_input":{"command":"tail -f app.log"},"#
+                + #""tool_response":{"taskId":"m1","timeoutMs":1e300}"#
+        )
+        #expect(monitor.startedTaskTimeLimit == .seconds(1800))
+    }
+
     @Test("SubagentStart and SubagentStop carry the subagent's id and say nothing about the status")
     func subagentEvents() throws {
         let start = try event("SubagentStart", #""agent_id":"a69a147c9ee25803e","agent_type":"general-purpose""#)

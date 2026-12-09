@@ -273,10 +273,12 @@ struct HTTPRequestReader: Sendable {
     }
 
     /// Removes and returns the first `count` bytes of the buffer.
+    ///
+    /// Both are slices of the bytes received: a body of many small chunks is not copied once per chunk.
     private mutating func consume(_ count: Int) -> Data {
         let end = buffer.index(buffer.startIndex, offsetBy: count)
-        let taken = Data(buffer[buffer.startIndex..<end])
-        buffer = Data(buffer[end...])
+        let taken = buffer[buffer.startIndex..<end]
+        buffer = buffer[end...]
         return taken
     }
 

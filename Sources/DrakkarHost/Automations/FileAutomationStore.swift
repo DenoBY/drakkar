@@ -171,7 +171,7 @@ actor FileAutomationStore: AutomationStore {
     /// Lets through only a path Allow covers: `automation.json` changes through the settings, where its `id` is kept.
     private static func refuseFormEdit(of path: String) throws(AutomationStoreError) {
         if let problem = Automation.scriptProblem(path) { throw .refused(reason: "\(path) \(problem)") }
-        if path == Automation.fileName {
+        if Automation.isSettingsFile(path) {
             throw .refused(reason: "\(Automation.fileName) changes only through the automation's fields.")
         }
     }

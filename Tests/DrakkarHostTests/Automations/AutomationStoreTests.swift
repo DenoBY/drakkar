@@ -416,6 +416,8 @@ struct AutomationFormEditTests {
             .write(path: "data/x", data: Data()),
             .write(path: "scripts/.DS_Store", data: Data()),
             .write(path: "automation.json", data: Data()),
+            .write(path: "Automation.JSON", data: Data()),
+            .delete(path: "AUTOMATION.json"),
             .delete(path: "/etc/hosts"),
         ]
 

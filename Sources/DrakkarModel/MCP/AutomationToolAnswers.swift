@@ -355,7 +355,7 @@ package enum AutomationToolAnswers {
 
     private static func checkFile(_ path: String) throws(AutomationToolRefusal) {
         if let problem = Automation.scriptProblem(path) { throw AutomationToolRefusal("\(path) \(problem).") }
-        if path == Automation.fileName {
+        if Automation.isSettingsFile(path) {
             throw AutomationToolRefusal("\(Automation.fileName) changes only through the fields of automation_save.")
         }
     }

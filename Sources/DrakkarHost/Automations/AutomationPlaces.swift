@@ -68,7 +68,7 @@ struct AutomationPlaces: Sendable {
     }
 
     /// Which agent saved which version through the host's tools, written only by them; the same file as this Mac's,
-    /// whose app writes it.
+    /// whose app writes it too: a change is made under its `FileLock`.
     var agentChanges: AutomationStateFile<AgentChanges> {
         AutomationStateFile(url: file("agent-changes.json"), empty: AgentChanges())
     }

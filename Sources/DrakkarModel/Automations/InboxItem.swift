@@ -255,11 +255,6 @@ package struct InboxPlanPoint: Sendable, Hashable, Codable {
         severity != nil || [group, tag, summary, solution].contains { $0?.isEmpty == false }
     }
 
-    /// True when the problem can't wait; one with no ``severity`` can.
-    package var isUrgent: Bool {
-        severity == .urgent
-    }
-
     /// Moves the point as an event of its workspace or of a Delete says.
     ///
     /// - Parameters:

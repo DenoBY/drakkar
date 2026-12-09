@@ -4,6 +4,7 @@ import DrakkarModel
 import DrakkarTestSupport
 import Foundation
 import OSLog
+import Synchronization
 import Testing
 
 @testable import DrakkarServices
@@ -66,6 +67,17 @@ private struct Fixture {
 
     func noted(_ name: String) throws -> String {
         try String(contentsOf: temp.url.appending(path: name), encoding: .utf8)
+    }
+}
+
+/// Keeps every line logged to it.
+private final class KeptLines: LogBackend {
+    let records = Mutex<[LogRecord]>([])
+
+    func accepts(_ level: LogLevel, in category: LogCategory) -> Bool { true }
+
+    func write(_ record: LogRecord) {
+        records.withLock { $0.append(record) }
     }
 }
 
@@ -139,6 +151,46 @@ struct ConnectionMCPClientTests {
 
         #expect(failure.contains("bad key"))
         #expect(!failure.contains(secretValue))
+    }
+
+    @Test func aStoppedServerLogsItsCommandAndStderrWithTheSecretHidden() async throws {
+        let fixture = try Fixture()
+        let script = try FakeStdioServer.write(
+            .dies(stderr: "bad key \(secretValue)"),
+            in: try fixture.temp.folder(secretValue)
+        )
+        let lines = KeptLines()
+        let channel = try MCPStdioChannel(
+            server: MCPStdioServer(command: script.path(percentEncoded: false)),
+            environment: ["PATH": "/usr/bin:/bin"],
+            directory: fixture.temp.url,
+            secrets: ConnectionSecretSet(values: ["API_KEY": secretValue]),
+            log: DrakkarLog(.automations, backend: lines)
+        )
+
+        await #expect(throws: MCPClientError.self) {
+            try await channel.request(id: 1, method: "initialize", params: nil)
+        }
+        await channel.close()
+
+        let logged = lines.records.withLock { $0 }
+        #expect(logged.contains { $0.detail?.contains("bad key") == true })
+        #expect(!logged.contains { ($0.message + ($0.detail ?? "")).contains(secretValue) })
+    }
+
+    @Test func aMissingProgramIsNamedWithTheSecretHidden() async throws {
+        do {
+            _ = try MCPStdioChannel(
+                server: MCPStdioServer(command: "/no/such/\(secretValue)/server"),
+                environment: ["PATH": "/usr/bin:/bin"],
+                directory: FileManager.default.temporaryDirectory,
+                secrets: ConnectionSecretSet(values: ["API_KEY": secretValue])
+            )
+            Issue.record("A missing program started")
+        } catch {
+            #expect(error.text.contains("/no/such/"))
+            #expect(!error.text.contains(secretValue))
+        }
     }
 
     @Test func aServerThatRefusesFailsWithItsWordsAndTheSecretHidden() async throws {
@@ -371,7 +423,6 @@ struct ConnectionMCPClientTests {
         try await fixture.config.secrets.set(secretValue, for: "API_KEY", in: "srv")
         let resolved = try await fixture.config.resolved(named: "srv")
         let statuses = await fixture.statuses()
-        let servers = try await fixture.config.agentServers(named: ["srv"], program: "/App/Drakkar")
         try await fixture.config.propose(Connection(name: "other", kind: .mcpHTTP(MCPHTTPServer(url: server.url))))
         try "broken".write(
             to: fixture.temp.url.appending(path: ConnectionsConfig.allowedFileName),
@@ -397,12 +448,10 @@ struct ConnectionMCPClientTests {
         var printouts = [
             String(describing: resolved), String(reflecting: resolved), String(describing: resolved.connection),
             String(reflecting: resolved.connection), String(describing: resolved.secrets),
-            String(reflecting: resolved.secrets), String(describing: statuses), String(describing: servers),
-            String(reflecting: servers),
+            String(reflecting: resolved.secrets), String(describing: statuses),
         ]
         var dumped = ""
         dump(resolved, to: &dumped)
-        dump(servers, to: &dumped)
         printouts.append(dumped)
         for printout in printouts {
             #expect(!printout.contains(secretValue))

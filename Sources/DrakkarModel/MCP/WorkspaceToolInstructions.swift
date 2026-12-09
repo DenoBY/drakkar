@@ -84,13 +84,8 @@ package struct WorkspaceToolInstructions: Sendable, Hashable {
     /// The projects of a folder of several repositories, each at its main checkout, told in its main checkout; `nil`
     /// elsewhere.
     package var mainProjects: [Project]?
-    /// True when the agent has the tools of workspace settings and of automations; without, the lines on them are left
-    /// out.
-    package var hasEveryTool = true
     /// True when the agent has the automation tools; without, the line on their guide is left out.
     package var hasAutomationTools = true
-    /// True when the agent creates workspaces with Drakkar's tools; without, the line on them is left out.
-    package var createsWorkspaces = true
     /// The connections bound to the project, which the agent calls; none leaves their lines out.
     package var connections: [ConnectionCatalog.Entry] = []
 
@@ -157,7 +152,7 @@ package struct WorkspaceToolInstructions: Sendable, Hashable {
             lines.append("Its ports are \(ports.label): PORT=\(ports.base), DRAKKAR_PORT_BASE and DRAKKAR_PORT_COUNT.")
         }
         lines += failedSetups.map(Self.failedSetupLine(of:))
-        if let fullSetup, !workspace.isMain, hasEveryTool {
+        if let fullSetup, !workspace.isMain {
             lines.append(
                 "This workspace is set up light; the project's full setup (\(fullSetup.summary)) brings it to the "
                     + "full stand — run it with run_workspace_setup full: true only when the user asks."
@@ -171,12 +166,10 @@ package struct WorkspaceToolInstructions: Sendable, Hashable {
         if workspace.isMain, let mainProjects {
             lines.append(Self.projectsLine(mainProjects, readOnly: []))
         }
-        if hasEveryTool {
-            lines.append(Self.guideLine)
-            if hasAutomationTools { lines.append(Self.automationGuideLine) }
-        }
+        lines.append(Self.guideLine)
+        if hasAutomationTools { lines.append(Self.automationGuideLine) }
         lines += ConnectionCatalog.lines(of: connections, of: .project)
-        if createsWorkspaces { lines.append(Self.workspacesLine) }
+        lines.append(Self.workspacesLine)
         return lines.joined(separator: "\n")
     }
 

@@ -243,7 +243,12 @@ extension WorkspaceDeleter {
         // The folder is `<location>/<root key>/<name>`: the trash goes in the location, as every workspace's.
         let location = group.folder.deletingLastPathComponent().deletingLastPathComponent()
         let verifiedIn = removal.snapshot.forcesVerifiedTip(choice) ? removal.base : nil
-        var trash = TrashRequest(root: location, batch: batch, mergedInto: verifiedIn)
+        var trash = TrashRequest(
+            root: location,
+            batch: batch,
+            mergedInto: verifiedIn,
+            branchTips: removal.snapshot.branchTips
+        )
         trash.workspaceName = told?.toolName
         let result = await remover.remove(
             plan: steps,

@@ -313,11 +313,6 @@ package enum CreationLine<Event: Codable & Sendable, Outcome: Codable & Sendable
     case event(Event)
     case done(Outcome)
     case failed(Failure)
-
-    /// True for the line that ends the creation.
-    package var isOutcome: Bool {
-        if case .event = self { false } else { true }
-    }
 }
 
 /// A line of the answer to `workspace.create`.

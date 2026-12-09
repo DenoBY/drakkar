@@ -49,12 +49,16 @@ struct WorktreeTrashTests {
             ).workspace
         }
 
-        func remove(_ steps: [RemovalStep], batch: UUID = UUID()) async -> RemovalResult {
+        func remove(
+            _ steps: [RemovalStep],
+            batch: UUID = UUID(),
+            checkedTips: [String: String]? = nil
+        ) async -> RemovalResult {
             await manager.remove(
                 plan: steps,
                 in: repo.url,
                 preferences: preferences,
-                trash: TrashRequest(root: root, batch: batch),
+                trash: TrashRequest(root: root, batch: batch, branchTips: checkedTips),
                 projects: nil
             )
         }
@@ -163,6 +167,64 @@ struct WorktreeTrashTests {
         let failures = await fixture.manager.purge(result.trashed, teardown: .run(limit: .seconds(600))).failures
         #expect(failures.first?.reason.contains("new commits") == true)
         #expect(try await fixture.branchExists(branch))
+    }
+
+    @Test("A branch that got commits between the Delete check and the trash stays at the purge")
+    func purgeKeepsBranchMovedBeforeTrash() async throws {
+        let fixture = try await Fixture()
+        let workspace = try await fixture.create()
+        let branch = try #require(workspace.branch)
+        let checked = try await fixture.repo.git("rev-parse", "HEAD", in: workspace.path)
+        try fixture.repo.write("late.txt", "late\n", in: workspace.path)
+        try await fixture.repo.commitAll("late", in: workspace.path)
+
+        let result = await fixture.remove(
+            [.remove(workspace.path, force: .none), .deleteBranch(branch, force: true)],
+            checkedTips: [branch: checked]
+        )
+        #expect(result.trashed.count == 1)
+        let failures = await fixture.manager.purge(result.trashed, teardown: .run(limit: .seconds(600))).failures
+        #expect(failures.first?.reason.contains("new commits") == true)
+        #expect(try await fixture.branchExists(branch))
+    }
+
+    @Test("An erased workspace's branch that got commits since the Delete check stays")
+    func eraseKeepsMovedBranch() async throws {
+        let fixture = try await Fixture(
+            trash: WorktreeTrash { _, _ in throw POSIXError(.EXDEV) }
+        )
+        let workspace = try await fixture.create()
+        let branch = try #require(workspace.branch)
+        let checked = try await fixture.repo.git("rev-parse", "HEAD", in: workspace.path)
+        try fixture.repo.write("late.txt", "late\n", in: workspace.path)
+        try await fixture.repo.commitAll("late", in: workspace.path)
+
+        let result = await fixture.remove(
+            [.remove(workspace.path, force: .none), .deleteBranch(branch, force: true)],
+            checkedTips: [branch: checked]
+        )
+        #expect(result.trashed.isEmpty)
+        #expect(!Self.exists(workspace.path))
+        #expect(result.steps.last?.outcome == .failed(reason: "it got new commits"))
+        #expect(try await fixture.branchExists(branch))
+    }
+
+    @Test("An erased workspace's branch still at the checked tip goes with -D")
+    func eraseDeletesBranchAtCheckedTip() async throws {
+        let fixture = try await Fixture(
+            trash: WorktreeTrash { _, _ in throw POSIXError(.EXDEV) }
+        )
+        let workspace = try await fixture.create()
+        let branch = try #require(workspace.branch)
+        try fixture.repo.write("work.txt", "work\n", in: workspace.path)
+        let tip = try await fixture.repo.commitAll("unmerged", in: workspace.path)
+
+        let result = await fixture.remove(
+            [.remove(workspace.path, force: .none), .deleteBranch(branch, force: true)],
+            checkedTips: [branch: tip]
+        )
+        #expect(result.completed)
+        #expect(try await !fixture.branchExists(branch))
     }
 
     @Test("A folder that cannot be renamed, such as across volumes, is erased as before: no trash, no Undo")

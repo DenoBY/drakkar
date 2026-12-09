@@ -65,23 +65,19 @@ package struct MCPOAuthServerMetadata: Sendable, Hashable {
     package var registrationEndpoint: String?
     /// Where a token is revoked (RFC 7009).
     package var revocationEndpoint: String?
-    /// The ways a client may prove itself at the token endpoint; empty when the server does not say.
-    package var tokenEndpointAuthMethods: [String]
 
     package init(
         issuer: String,
         authorizationEndpoint: String,
         tokenEndpoint: String,
         registrationEndpoint: String? = nil,
-        revocationEndpoint: String? = nil,
-        tokenEndpointAuthMethods: [String] = []
+        revocationEndpoint: String? = nil
     ) {
         self.issuer = issuer
         self.authorizationEndpoint = authorizationEndpoint
         self.tokenEndpoint = tokenEndpoint
         self.registrationEndpoint = registrationEndpoint
         self.revocationEndpoint = revocationEndpoint
-        self.tokenEndpointAuthMethods = tokenEndpointAuthMethods
     }
 
     /// Reads the metadata of the authorization server `issuer` and checks every endpoint is secure.
@@ -114,8 +110,7 @@ package struct MCPOAuthServerMetadata: Sendable, Hashable {
             authorizationEndpoint: authorization,
             tokenEndpoint: token,
             registrationEndpoint: registration,
-            revocationEndpoint: revocation,
-            tokenEndpointAuthMethods: MCPOAuthResourceMetadata.strings(json["token_endpoint_auth_methods_supported"])
+            revocationEndpoint: revocation
         )
     }
 }

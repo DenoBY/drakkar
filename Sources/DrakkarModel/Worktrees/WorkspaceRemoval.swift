@@ -95,11 +95,22 @@ package struct TrashRequest: Sendable, Hashable, Codable {
     /// by its folder.
     package var workspaceName: String?
 
-    package init(root: URL?, batch: UUID, mergedInto: String? = nil, branchCheckFolder: URL? = nil) {
+    /// The tip each branch had when the removal was checked: its `-D` deletes the branch only at that commit, so
+    /// commits made since stay. `nil` deletes at the tip found then.
+    package var branchTips: [String: String]?
+
+    package init(
+        root: URL?,
+        batch: UUID,
+        mergedInto: String? = nil,
+        branchCheckFolder: URL? = nil,
+        branchTips: [String: String]? = nil
+    ) {
         self.root = root
         self.batch = batch
         self.mergedInto = mergedInto
         self.branchCheckFolder = branchCheckFolder
+        self.branchTips = branchTips
     }
 }
 

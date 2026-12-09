@@ -28,6 +28,8 @@ package actor FileSettingsStore: SettingsStore {
 
     private let file: URL
     private var current: Settings?
+    /// The file on disk is one this run must not replace: it could not be read, or moved aside.
+    private var keepsFile = false
     private var listeners: [UUID: AsyncStream<Settings>.Continuation] = [:]
 
     /// Creates a store on `file`; nothing is read until the first `load()`.
@@ -50,10 +52,12 @@ package actor FileSettingsStore: SettingsStore {
     }
 
     package func save(_ settings: Settings) throws(PersistenceError) {
+        _ = load()
         current = settings
         for listener in listeners.values {
             listener.yield(settings)
         }
+        guard !keepsFile else { return }
         try JSONFile.write(JSONFile.encode(settings, for: file), to: file)
     }
 
@@ -75,13 +79,15 @@ package actor FileSettingsStore: SettingsStore {
     /// The saved settings; defaults when the file is missing or unreadable.
     ///
     /// A file that is not settings JSON moves to `settings.broken.json`, so the next save does not
-    /// erase what may still be fixed by hand.
+    /// erase what may still be fixed by hand; one that cannot be read, or moved, stays, and this run
+    /// saves nothing over it.
     private func readFile() -> Settings {
         let data: Data
         do {
             guard let read = try JSONFile.read(file) else { return Settings() }
             data = read
         } catch {
+            keepsFile = FileManager.default.fileExists(atPath: file.path(percentEncoded: false))
             Self.log.error(
                 "Unreadable settings, using defaults",
                 error: error,
@@ -93,6 +99,7 @@ package actor FileSettingsStore: SettingsStore {
             return try JSONDecoder().decode(Settings.self, from: data)
         } catch {
             let broken = JSONFile.setAside(file)
+            keepsFile = broken == nil
             Self.log.error(
                 "Broken settings moved aside, using defaults",
                 error: error,

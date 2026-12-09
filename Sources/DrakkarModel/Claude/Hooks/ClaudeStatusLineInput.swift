@@ -12,6 +12,8 @@
 package enum ClaudeStatusLineInput {
     /// Claude Code's window when the input does not name one.
     static let defaultWindowSize = 200_000
+    /// More tokens than any window holds: a larger count is read as this one.
+    static let tokenLimit = 1_000_000_000_000.0
 
     /// Decodes the JSON a `statusLine` command reads on stdin.
     ///
@@ -38,16 +40,19 @@ package enum ClaudeStatusLineInput {
     /// The context from `context_window`; `nil` before the first request, when nothing is in use.
     private static func context(_ window: Fields) -> AgentUsage.Context? {
         let size =
-            window.number("context_window_size").map { Int($0) }.flatMap { $0 > 0 ? $0 : nil }
-            ?? defaultWindowSize
+            window.number("context_window_size").map(tokenCount).flatMap { $0 > 0 ? $0 : nil } ?? defaultWindowSize
         let usage = window.object("current_usage")
         let parts = ["input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"]
-        let tokens = parts.compactMap { usage.number($0) }.reduce(0) { $0 + Int($1) }
-        let given = window.number("used_percentage")
+        let tokens = parts.compactMap { usage.number($0) }.reduce(0) { $0 + tokenCount($1) }
+        let given = window.number("used_percentage").map { min(max($0, 0), 100) }
         guard tokens > 0 || (given ?? 0) > 0 else { return nil }
         let percent = given ?? Double(tokens) * 100 / Double(size)
         let used = tokens > 0 ? tokens : Int((percent * Double(size) / 100).rounded())
         return AgentUsage.Context(usedTokens: used, windowSize: size, percent: Self.percent(percent))
+    }
+
+    private static func tokenCount(_ value: Double) -> Int {
+        Int(min(max(value, 0), tokenLimit))
     }
 
     private static func limit(_ fields: Fields) -> AgentUsage.Limit? {

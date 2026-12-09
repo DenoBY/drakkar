@@ -429,13 +429,6 @@ struct ConnectionFoldersConfigTests {
         }
     }
 
-    @Test("A run never gets two servers an agent knows by one name")
-    func launchRefusesClash() async throws {
-        await #expect(throws: ConnectionRefusal.sameForAgents("primrose.landing", "primrose_landing")) {
-            _ = try await config.agentServers(named: ["primrose.landing", "primrose_landing"], program: "/x")
-        }
-    }
-
     @Test("A connection whose name in its folder agents would mix up with another stays outside folders")
     func moveIntoNamesKeepsClashesOut() async throws {
         let server = { (name: String) in #"{"name":"\#(name)","kind":"mcp","server":{"url":"https://x.example/mcp"}}"# }

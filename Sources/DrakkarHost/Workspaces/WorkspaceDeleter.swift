@@ -327,7 +327,12 @@ struct WorkspaceDeleter: Sendable {
         // What agents left running there would run on in the trash.
         if !stoppedFirst { _ = await stopLeftBehind(in: snapshot, told: told) }
         let verifiedIn = snapshot.forcesVerifiedTip(checked.choice) ? destination.target.branch : nil
-        var trash = TrashRequest(root: request.layout.root, batch: batch, mergedInto: verifiedIn)
+        var trash = TrashRequest(
+            root: request.layout.root,
+            batch: batch,
+            mergedInto: verifiedIn,
+            branchTips: snapshot.branchTips
+        )
         trash.workspaceName = told.toolName
         let result = await remover.remove(
             plan: checked.steps,
