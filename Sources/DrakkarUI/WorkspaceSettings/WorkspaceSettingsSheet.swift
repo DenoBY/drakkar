@@ -408,6 +408,8 @@ final class WorkspaceSettingsSheet {
         Task {
             guard let project = form.project else { return }
             let folder = await project.drakkarFolder()
+            let cardStillOpen = card.window != nil
+            guard cardStillOpen else { return }
             guard folder.isUntracked, !folder.scripts.isEmpty else {
                 form.saveToRepository()
                 return

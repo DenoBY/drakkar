@@ -618,7 +618,8 @@ final class WorkspaceSettingsForm {
         guard save(staysOnThisMac: false) else { return }
         Task {
             guard let project, await project.saveWorkspaceFile(sharing: sharing) else { return }
-            draft = WorkspaceSettingsDraft(project.workspaceSettings())
+            // Edits made meanwhile stay in view (``WorkspaceSettingsDraft/diskChanged(to:)``).
+            draft.diskChanged(to: project.workspaceSettings())
             self.sharing = await project.workspaceFileSharing()
             drakkarFolder = await project.drakkarFolder()
         }
@@ -629,7 +630,7 @@ final class WorkspaceSettingsForm {
     func moveToThisMac() {
         Task {
             guard let project, await project.moveWorkspaceSettingsToThisMac() else { return }
-            draft = WorkspaceSettingsDraft(project.workspaceSettings())
+            draft.diskChanged(to: project.workspaceSettings())
             drakkarFolder = await project.drakkarFolder()
         }
     }
