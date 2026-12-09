@@ -106,7 +106,7 @@ struct SessionMover: Sendable {
                 guard let file = found[path], files[path] != nil else { continue }
                 var info = stat()
                 guard lstat(file.path(percentEncoded: false), &info) == 0 else { continue }
-                try writer.add(.file, path: path, mode: UInt32(info.st_mode) & 0o7777, file: file)
+                try writer.add(.file, path: path, mode: UInt32(info.st_mode) & 0o777, file: file)
             }
             let package = writer.finish()
             try write(record, of: move)
@@ -239,7 +239,7 @@ struct SessionMover: Sendable {
 
     private static func lay(_ entry: MovePackEntry, of reader: MovePackReader, into writer: Descriptor) throws {
         try reader.copy(entry, to: writer)
-        guard fchmod(writer.descriptor, mode_t((entry.mode ?? 0o600) & 0o7777)) == 0 else {
+        guard fchmod(writer.descriptor, mode_t((entry.mode ?? 0o600) & 0o777)) == 0 else {
             throw Descriptor.lastError
         }
     }
