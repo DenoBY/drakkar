@@ -50,9 +50,9 @@ struct MCPOAuthTests {
             revocationEndpoint: "https://auth.atlassian.com/oauth/revoke"
         )
         .signedIn(
-                with: MCPOAuthTokenAnswer(accessToken: "access-1", refreshToken: "refresh-1", expiresIn: expiresIn),
-                at: now
-            )
+            with: MCPOAuthTokenAnswer(accessToken: "access-1", refreshToken: "refresh-1", expiresIn: expiresIn),
+            at: now
+        )
     }
 
     // MARK: - Challenge
@@ -72,7 +72,11 @@ struct MCPOAuthTests {
             (
                 #"Basic realm="x", Bearer error="invalid_token", scope="read:me offline_access", "#
                     + #"resource_metadata="https://a/m""#,
-                MCPOAuthChallenge(resourceMetadata: "https://a/m", scope: "read:me offline_access", error: "invalid_token")
+                MCPOAuthChallenge(
+                    resourceMetadata: "https://a/m",
+                    scope: "read:me offline_access",
+                    error: "invalid_token"
+                )
             ),
             (#"bearer scope=files:read"#, MCPOAuthChallenge(scope: "files:read")),
             (#"Bearer realm="say \"hi\", ok", scope="a""#, MCPOAuthChallenge(scope: "a")),
@@ -100,7 +104,9 @@ struct MCPOAuthTests {
             serverURL: Self.server,
             challenge: MCPOAuthChallenge.parse(Self.challengeHeader)
         )
-        #expect(named.map(\.absoluteString) == ["https://mcp.atlassian.com/.well-known/oauth-protected-resource/v2/mcp"])
+        #expect(
+            named.map(\.absoluteString) == ["https://mcp.atlassian.com/.well-known/oauth-protected-resource/v2/mcp"]
+        )
         let guessed = try MCPOAuthAddress.resourceMetadata(serverURL: Self.server + "/?key=1", challenge: nil)
         #expect(
             guessed.map(\.absoluteString) == [
@@ -220,7 +226,11 @@ struct MCPOAuthTests {
             )
         }
         #expect(throws: MCPOAuthError.unreadable(status: 404)) {
-            try MCPOAuthResourceMetadata.parse(status: 404, body: Data(Self.resourceMetadata.utf8), serverURL: Self.server)
+            try MCPOAuthResourceMetadata.parse(
+                status: 404,
+                body: Data(Self.resourceMetadata.utf8),
+                serverURL: Self.server
+            )
         }
         #expect(throws: MCPOAuthError.unreadable(status: 200)) {
             try MCPOAuthResourceMetadata.parse(status: 200, body: Data("<html>".utf8), serverURL: Self.server)
@@ -495,7 +505,10 @@ struct MCPOAuthTests {
         let state = "abc"
         #expect(MCPOAuthCallback.parse(target: "/callback?code=x%2By&state=abc", state: state) == .code("x+y"))
         #expect(
-            MCPOAuthCallback.parse(target: "/callback?error=access_denied&error_description=No+thanks&state=abc", state: state)
+            MCPOAuthCallback.parse(
+                target: "/callback?error=access_denied&error_description=No+thanks&state=abc",
+                state: state
+            )
                 == .refused(MCPOAuthRefusal(code: "access_denied", detail: "No thanks"))
         )
         for target in [
@@ -539,9 +552,13 @@ struct MCPOAuthTests {
         #expect(session.refreshToken == "refresh-1")
         #expect(session.expiresAt == Date(timeIntervalSince1970: 5_060))
         #expect(session.signedInAt == Date(timeIntervalSince1970: 1_000))
-        let rotated = record.refreshed(with: MCPOAuthTokenAnswer(accessToken: "a", refreshToken: "refresh-2"), at: later)
+        let rotated = record.refreshed(
+            with: MCPOAuthTokenAnswer(accessToken: "a", refreshToken: "refresh-2"),
+            at: later
+        )
         #expect(rotated.session?.refreshToken == "refresh-2")
-        #expect(record.signedOut().refreshed(with: MCPOAuthTokenAnswer(accessToken: "a"), at: later) == record.signedOut())
+        let signedOut = record.signedOut()
+        #expect(signedOut.refreshed(with: MCPOAuthTokenAnswer(accessToken: "a"), at: later) == signedOut)
     }
 
     @Test("A refused renewal expires the sign-in; a passing failure leaves it")
@@ -597,7 +614,9 @@ struct MCPOAuthTests {
             #expect(read == record)
             #expect(read.revision == record.revision)
         }
-        let old = #"{"client": {"issuer": "i", "clientId": "c", "authMethod": "none", "redirect": {"host": "localhost", "port": 5}}, "resource": "r", "tokenEndpoint": "t"}"#
+        let old =
+            #"{"client": {"issuer": "i", "clientId": "c", "authMethod": "none", "#
+            + #""redirect": {"host": "localhost", "port": 5}}, "resource": "r", "tokenEndpoint": "t"}"#
         let minimal = try JSONDecoder().decode(MCPSignIn.self, from: Data(old.utf8))
         #expect(minimal.session == nil)
         #expect(minimal.expired == false)

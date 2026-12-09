@@ -355,8 +355,10 @@ package final class ConnectionSignInsStore {
 
     // MARK: - Sign in and out
 
-    /// Signs `machine` in to the server of the connection in the browser on this Mac, once the sign-in under way, if
-    /// any, ends: a server gets the tokens and renews them itself. This Mac's test runs again after.
+    /// Signs `machine` in to the server of the connection in the browser on this Mac.
+    ///
+    /// Starts once the sign-in under way, if any, ends: a server gets the tokens and renews them itself. This Mac's
+    /// test runs again after.
     ///
     /// - Parameters:
     ///   - connection: The connection's full name.

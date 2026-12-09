@@ -118,7 +118,10 @@ extension SiteShotsScenario {
             } expect: {
                 let row = store.connections.signIns.rows(of: name).first { $0.machine == machine }
                 guard case .signedIn? = row?.state else {
-                    throw ScenarioCheckFailure(expected: "\(machine.name) signed in", actual: "\(String(describing: row))")
+                    throw ScenarioCheckFailure(
+                        expected: "\(machine.name) signed in",
+                        actual: "\(String(describing: row))"
+                    )
                 }
                 let tools = store.connections.tools[name]?.count ?? 0
                 try s.check(tools == ScenarioOAuthServer.tools.count, "its tools listed", got: "\(tools)")

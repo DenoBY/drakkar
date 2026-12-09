@@ -2,9 +2,11 @@ import DrakkarModel
 import DrakkarProtocol
 import Foundation
 
-/// The calls of connections on each server whose host answers, as they end: each goes into this Mac's journal of
-/// calls (``ConnectionsStore/noteServerCalls(_:on:)``), so a server's call shows in its card and is told as this Mac's.
-/// The server's own sign-ins to MCP servers come the same way (``ConnectionSignInsStore/take(_:from:)``).
+/// The calls of connections on each server whose host answers, as they end.
+///
+/// Each goes into this Mac's journal of calls (``ConnectionsStore/noteServerCalls(_:on:)``), so a server's call
+/// shows in its card and is told as this Mac's. The server's own sign-ins to MCP servers come the same way
+/// (``ConnectionSignInsStore/take(_:from:)``).
 final class ServerConnectionCallFeeds {
     weak var app: AppStore?
     private var feeds: [String: Feed] = [:]

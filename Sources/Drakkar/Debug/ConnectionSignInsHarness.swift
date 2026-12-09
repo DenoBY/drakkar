@@ -7,7 +7,8 @@ import DrakkarUI
 import Foundation
 import Observation
 
-/// The card of `atlassian`, which signs in in the browser, synced to dev-1:
+/// The card of `atlassian`, which signs in in the browser, synced to dev-1.
+///
 /// `settings-connections-oauth-<stage>` for each of ``stages``. The links of its rows work on the sample.
 @MainActor
 enum ConnectionSignInsHarness {
