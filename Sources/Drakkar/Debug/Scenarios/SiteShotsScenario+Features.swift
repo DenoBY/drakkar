@@ -139,7 +139,7 @@ extension SiteShotsScenario {
         let top = settings.convertFromScreen(try s.found(label.object.accessibilityFrame?(), "the frame of SIGN-IN"))
         let bottom = settings.convertFromScreen(try s.found(last.object.accessibilityFrame?(), "the frame of a tool"))
         let size = settings.frame.size
-        let maxY = min(size.height, top.maxY + 4)
+        let maxY = min(size.height, top.maxY + cropMargin)
         let minY = max(0, bottom.minY - cropMargin)
         let left = top.minX - cropMargin
         return NSRect(x: left, y: minY, width: size.width - left, height: maxY - minY)
