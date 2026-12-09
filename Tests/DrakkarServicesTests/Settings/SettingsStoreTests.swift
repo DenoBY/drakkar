@@ -51,6 +51,33 @@ struct SettingsStoreTests {
         #expect(try String(contentsOf: aside, encoding: .utf8) == "not json")
     }
 
+    @Test("A file that cannot be read gives the defaults and a save leaves it as it was")
+    func unreadable() async throws {
+        let folder = try TempFolder()
+        let file = try folder.write(#"{"dockBadge": false}"#, to: "settings.json")
+        try FileManager.default.setAttributes(
+            [.posixPermissions: 0o000],
+            ofItemAtPath: file.path(percentEncoded: false)
+        )
+        defer {
+            try? FileManager.default.setAttributes(
+                [.posixPermissions: 0o600],
+                ofItemAtPath: file.path(percentEncoded: false)
+            )
+        }
+        let store = FileSettingsStore(file: file)
+        #expect(await store.load() == Settings())
+        var changed = Settings()
+        changed.copyOnSelect = true
+        try await store.save(changed)
+        #expect(await store.load() == changed)
+        try FileManager.default.setAttributes(
+            [.posixPermissions: 0o600],
+            ofItemAtPath: file.path(percentEncoded: false)
+        )
+        #expect(try String(contentsOf: file, encoding: .utf8) == #"{"dockBadge": false}"#)
+    }
+
     @Test("Change streams start with the current settings and get every save")
     func changes() async throws {
         let folder = try TempFolder()
