@@ -165,6 +165,10 @@ extension FilesStore {
         Task {
             await serialized(document) {
                 guard self.tabs.contains(where: { $0 === document }) else { return }
+                let changedSinceRename = document.isDirty || document.conflict != nil || document.diskMerge != nil
+                guard !changedSinceRename else {
+                    return await self.reopenLanguageServer(of: document)
+                }
                 await self.closeLanguageServer(of: document)
                 document.content = .loading
                 document.picture = nil

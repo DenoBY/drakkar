@@ -232,4 +232,28 @@ struct ViewerDocumentTests {
         #expect(document.content == .text)
         #expect(document.buffer == "a,b,c\n")
     }
+
+    @Test("Text typed after a rename, before the tab is read under its new name, stays", .hangGuard)
+    func textTypedAfterRenameStays() async {
+        let (store, project) = await makeStore()
+        files.put(url(project, "a.csv"), "a,b\n")
+        files.put(url(project, "a.xlsx"), "a,b\n")
+        let document = store.open("a.csv", in: project.main.path)
+        #expect(await eventually { document.content == .text })
+        let idle = document.operation
+        let latch = Latch()
+        let busy = Task { await store.serialized(document) { await latch.wait() } }
+        #expect(await eventually { document.operation != idle })
+        let held = document.operation
+        document.path = "a.xlsx"
+        #expect(store.renamed(document, from: .text))
+        #expect(await eventually { document.operation != held })
+        let reading = document.operation
+        store.edited(document, text: "a,b,c\n")
+        latch.open()
+        await reading?.value
+        await busy.value
+        #expect(document.content == .text)
+        #expect(document.buffer == "a,b,c\n")
+    }
 }
