@@ -15,6 +15,8 @@ actor MemoryHost {
     private(set) var connection: FrameConnection?
     private(set) var handshakes = 0
     var refuses = false
+    /// No `drakkar-host` there: the handshake gets no answer and the channel ends.
+    var absent = false
 
     func setBuild(_ build: String) {
         self.build = build
@@ -22,6 +24,10 @@ actor MemoryHost {
 
     func setRefuses(_ refuses: Bool) {
         self.refuses = refuses
+    }
+
+    func setAbsent(_ absent: Bool) {
+        self.absent = absent
     }
 
     func setHostId(_ hostId: HostID) {
@@ -47,6 +53,10 @@ actor MemoryHost {
 
     private func answer(_ message: [UInt8], on connection: FrameConnection) {
         guard case .request(let id, let method) = try? RPCEnvelope(json: message) else { return }
+        if absent {
+            Task { await connection.close() }
+            return
+        }
         let reply: [UInt8]?
         if method == RPCMethod.initialize.name, !refuses {
             handshakes += 1
@@ -76,6 +86,8 @@ actor FakeLink: RemoteLink {
     /// What `ended` reports for the next ended transport.
     private var endings: [SSHFailure?] = []
     private(set) var opens = 0
+    /// How many times the link was asked why a transport ended.
+    private(set) var endsAsked = 0
     /// Whether each open could ask the user, in order.
     private(set) var interactive: [Bool] = []
     private(set) var closed = false
@@ -133,7 +145,8 @@ actor FakeLink: RemoteLink {
     }
 
     func ended(_ transport: any HostTransport) async -> SSHFailure? {
-        endings.isEmpty ? nil : endings.removeFirst()
+        endsAsked += 1
+        return endings.isEmpty ? nil : endings.removeFirst()
     }
 
     func isHealthy() async -> Bool {
@@ -324,6 +337,16 @@ struct RemoteHostClientTests {
         let remote = remote()
         await remote.start()
         #expect(await eventually { await remote.status == .needsAttention(.refused(.unauthorized)) })
+        await remote.stop()
+    }
+
+    @Test func refusedHandshakeIsNotTakenForAChannelThatTimedOut() async throws {
+        await host.setRefuses(true)
+        let remote = remote()
+        await remote.start()
+        #expect(await eventually { await remote.status == .needsAttention(.refused(.unauthorized)) })
+        // The link would take the channel the client closed after the refusal for one that timed out.
+        #expect(await link.endsAsked == 0)
         await remote.stop()
     }
 

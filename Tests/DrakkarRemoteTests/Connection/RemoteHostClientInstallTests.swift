@@ -72,14 +72,14 @@ struct RemoteHostClientInstallTests {
 
     /// No `drakkar-host` of this build: the proxy's command is not found, so the handshake gets no answer.
     func withoutHost() async {
-        await host.setRefuses(true)
+        await host.setAbsent(true)
         await link.endWith(.commandNotFound)
     }
 
     @Test func missingHostIsInstalledAndThenConnects() async throws {
         await withoutHost()
         let host = host
-        let installer = FakeInstaller { await host.setRefuses(false) }
+        let installer = FakeInstaller { await host.setAbsent(false) }
         let remote = remote(installer: installer)
         var statuses = remote.statusChanges.makeAsyncIterator()
         await remote.start()
@@ -113,7 +113,7 @@ struct RemoteHostClientInstallTests {
     @Test func failedInstallTheUserFixesWaitsForThem() async throws {
         await withoutHost()
         let host = host
-        let installer = FakeInstaller { await host.setRefuses(false) }
+        let installer = FakeInstaller { await host.setAbsent(false) }
         await installer.fail(.notEnoughSpace(free: 1, needed: 2))
         let remote = remote(installer: installer)
         await remote.start()
@@ -158,7 +158,7 @@ struct RemoteHostClientInstallTests {
     @Test func folderOfTheMachinesOwnHostIsUpdatedAsBefore() async throws {
         await withoutHost()
         let host = host
-        let installer = FakeInstaller { await host.setRefuses(false) }
+        let installer = FakeInstaller { await host.setAbsent(false) }
         await installer.setFolder(.host(HostID(rawValue: "server-1")))
         let remote = remote(installer: installer, expectedHost: HostID(rawValue: "server-1"))
         var statuses = remote.statusChanges.makeAsyncIterator()
@@ -178,7 +178,7 @@ struct RemoteHostClientInstallTests {
     @Test func aNewServerIsInstalledWithoutLookingAtItsFolder() async throws {
         await withoutHost()
         let host = host
-        let installer = FakeInstaller { await host.setRefuses(false) }
+        let installer = FakeInstaller { await host.setAbsent(false) }
         await installer.setFolder(.newID)
         let remote = remote(installer: installer)
         await remote.start()
@@ -191,7 +191,7 @@ struct RemoteHostClientInstallTests {
     @Test func aFolderWithoutAHostIdWaitsForTheUserAndTheirHostIsInstalled() async throws {
         await withoutHost()
         let host = host
-        let installer = FakeInstaller { await host.setRefuses(false) }
+        let installer = FakeInstaller { await host.setAbsent(false) }
         await installer.setFolder(.newID)
         let remote = remote(installer: installer, expectedHost: HostID(rawValue: "74dcf748"))
         await remote.start()
