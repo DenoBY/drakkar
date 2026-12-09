@@ -30,12 +30,12 @@ package final class TerminalApp {
     package private(set) var loadedConfig: String
     private static let log = DrakkarLog(.terminal)
 
-    /// libghostty's version as its build named it, such as `1.3.0-main+291fd050b`: static data, readable before
+    /// libghostty's version as its build named it, such as `1.4.1-dev+<commit>`: static data, readable before
     /// libghostty starts.
     package static var engineVersion: String {
         let info = ghostty_info()
-        guard let version = info.version, info.version_len > 0 else { return "unknown" }
-        let bytes = UnsafeRawBufferPointer(start: version, count: Int(info.version_len))
+        guard info.version_len > 0 else { return "unknown" }
+        let bytes = UnsafeRawBufferPointer(start: info.version, count: Int(info.version_len))
         return String(bytes: bytes, encoding: .utf8) ?? "unknown"
     }
 
@@ -55,24 +55,7 @@ package final class TerminalApp {
         // The app clones the config it is given, so ours is freed in every case.
         defer { ghostty_config_free(config) }
 
-        var runtime = ghostty_runtime_config_s()
-        runtime.userdata = Unmanaged.passUnretained(token).toOpaque()
-        runtime.supports_selection_clipboard = false
-        runtime.wakeup_cb = { userdata in GhosttyCallbacks.wakeup(userdata) }
-        runtime.action_cb = { app, target, action in GhosttyCallbacks.action(app, target: target, action: action) }
-        runtime.read_clipboard_cb = { userdata, location, state, mimes, count, list in
-            let mimes = GhosttyCallbacks.strings(mimes, count: count)
-            return GhosttyCallbacks.readClipboard(userdata, location, state, mimes: mimes, listAvailable: list)
-        }
-        runtime.confirm_read_clipboard_cb = { userdata, _, state, _ in
-            GhosttyCallbacks.confirmReadClipboard(userdata, state)
-        }
-        runtime.write_clipboard_cb = { userdata, location, contents, count, confirm in
-            GhosttyCallbacks.writeClipboard(userdata, location, contents, count, confirm)
-        }
-        runtime.close_surface_cb = { userdata, processAlive in
-            GhosttyCallbacks.closeSurface(userdata, processAlive: processAlive)
-        }
+        var runtime = Self.runtime(userdata: Unmanaged.passUnretained(token).toOpaque())
 
         guard let handle = ghostty_app_new(&runtime, config) else { throw .appCreationFailed }
         self.handle = handle
@@ -107,6 +90,32 @@ package final class TerminalApp {
 
     // MARK: - Configuration
 
+    /// The callbacks libghostty calls from any thread.
+    ///
+    /// Built outside the main actor: closures written in an isolated context would inherit its isolation and trap
+    /// when called off main.
+    nonisolated static func runtime(userdata: UnsafeMutableRawPointer) -> ghostty_runtime_config_s {
+        ghostty_runtime_config_s(
+            userdata: userdata,
+            supports_selection_clipboard: false,
+            wakeup_cb: { userdata in GhosttyCallbacks.wakeup(userdata) },
+            action_cb: { app, target, action in GhosttyCallbacks.action(app, target: target, action: action) },
+            read_clipboard_cb: { userdata, location, state, mimes, count, list in
+                let mimes = GhosttyCallbacks.strings(mimes, count: count)
+                return GhosttyCallbacks.readClipboard(userdata, location, state, mimes: mimes, listAvailable: list)
+            },
+            confirm_read_clipboard_cb: { userdata, _, state, _ in
+                GhosttyCallbacks.confirmReadClipboard(userdata, state)
+            },
+            write_clipboard_cb: { userdata, location, contents, count, confirm in
+                GhosttyCallbacks.writeClipboard(userdata, location, contents, count, confirm)
+            },
+            close_surface_cb: { userdata, processAlive in
+                GhosttyCallbacks.closeSurface(userdata, processAlive: processAlive)
+            }
+        )
+    }
+
     /// Runs `ghostty_init` once per process, whatever the number of apps.
     private static let libraryReady: Bool =
         ghostty_init(UInt(CommandLine.argc), CommandLine.unsafeArgv) == GHOSTTY_SUCCESS
@@ -133,8 +142,7 @@ package final class TerminalApp {
     private static func logDiagnostics(_ config: ghostty_config_t) {
         for index in 0..<ghostty_config_diagnostics_count(config) {
             let diagnostic = ghostty_config_get_diagnostic(config, index)
-            guard let message = diagnostic.message else { continue }
-            log.error("Terminal config: \(String(cString: message))")
+            log.error("Terminal config: \(String(cString: diagnostic.message))")
         }
     }
 

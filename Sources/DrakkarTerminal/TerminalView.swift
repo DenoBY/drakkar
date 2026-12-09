@@ -757,17 +757,16 @@ nonisolated final class LaunchStrings {
         workingDirectory = copy(launch.workingDirectory?.path)
         command = copy(launch.command)
         initialInput = copy(launch.initialInput)
-        let variables = launch.environment.sorted { $0.key < $1.key }
+        let variables = launch.environment.sorted { $0.key < $1.key }.compactMap { variable -> ghostty_env_var_s? in
+            guard let key = copy(variable.key), let value = copy(variable.value) else { return nil }
+            return ghostty_env_var_s(key: key, value: value)
+        }
         environmentCount = variables.count
         if variables.isEmpty {
             environment = nil
         } else {
             let buffer = UnsafeMutablePointer<ghostty_env_var_s>.allocate(capacity: variables.count)
-            for (index, variable) in variables.enumerated() {
-                (buffer + index).initialize(
-                    to: ghostty_env_var_s(key: copy(variable.key), value: copy(variable.value))
-                )
-            }
+            buffer.initialize(from: variables, count: variables.count)
             environment = buffer
         }
         self.allocated = allocated
