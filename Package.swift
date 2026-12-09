@@ -73,7 +73,7 @@ let grammarTargets: [Target] = grammars.map { grammar in
 // The Linux host's own packages: SwiftNIO for its pipes and sockets, swift-log for its log. macOS declares them
 // too, so the one Package.resolved pins them, transitive ones included, for the Linux build.
 let hostPackages: [Package.Dependency] = [
-    .package(url: "https://github.com/apple/swift-nio.git", exact: "2.105.0"),
+    .package(url: "https://github.com/apple/swift-nio.git", exact: "2.106.0"),
     .package(url: "https://github.com/apple/swift-log.git", exact: "1.17.0"),
 ]
 

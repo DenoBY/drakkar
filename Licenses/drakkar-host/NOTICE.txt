@@ -18,7 +18,7 @@ From the Static Linux SDK
   Exception, which asks no notice of a program that links them.
 
 Packages
-  SwiftNIO 2.105.0 (NIOCore, NIOPosix, NIOHTTP1) ... swift-nio-Apache-2.0.txt, swift-nio-NOTICE.txt
+  SwiftNIO 2.106.0 (NIOCore, NIOPosix, NIOHTTP1) ... swift-nio-Apache-2.0.txt, swift-nio-NOTICE.txt
     llhttp (CNIOLLHTTP, in NIOHTTP1) ................. llhttp-MIT.txt
     uSHET's cpp_magic.h (CNIOAtomics, in NIOCore) .... uSHET-cpp_magic-MIT.txt
   swift-log 1.17.0 ....................... swift-log-Apache-2.0.txt, swift-log-NOTICE.txt
