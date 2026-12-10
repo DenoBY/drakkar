@@ -376,19 +376,14 @@ private final class SpinnerLine: FlippedView {
     }
 }
 
-/// The download's bar over `76.2 MB of 141.4 MB` and `keeps downloading if you hide this`.
+/// The download's bar over `76.2 MB of 141.4 MB`.
 private final class ProgressBody: FlippedView {
     private let bar = ActivityBar(track: Theme.Color.surfacePressed, fill: Theme.Color.accent)
     private let size = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
-    private let note = TextLabel(
-        "keeps downloading if you hide this",
-        style: DesignTokens.Text.monoSmall,
-        color: Theme.Color.textMuted
-    )
 
     init() {
         super.init(frame: .zero)
-        [bar, size, note].forEach(addSubview)
+        [bar, size].forEach(addSubview)
     }
 
     @available(*, unavailable)
@@ -416,8 +411,6 @@ private final class ProgressBody: FlippedView {
         let top = UpdateWindowMetrics.barHeight + UpdateWindowMetrics.barGap
         let line = UpdateWindowMetrics.progressLine
         place(size, x: 0, top: top, height: line, width: size.fittingWidth)
-        let noteWidth = note.fittingWidth
-        place(note, x: bounds.width - noteWidth, top: top, height: line, width: noteWidth)
     }
 }
 
