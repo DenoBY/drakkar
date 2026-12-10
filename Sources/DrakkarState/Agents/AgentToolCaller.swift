@@ -16,6 +16,11 @@ enum AgentToolCaller {
         case .scratch(let pane): pane.kind
         }
     }
+
+    /// True for the agent of a retired pane: it is stopped with its folder going and may not act.
+    var isRetired: Bool {
+        if case .project(let place) = self { place.pane.retirement != nil } else { false }
+    }
 }
 
 extension AppStore {

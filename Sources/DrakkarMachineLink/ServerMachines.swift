@@ -133,6 +133,9 @@ package final class ServerMachines {
     var connecting: ConnectCard?
     /// The setup while its card is up.
     var setup: SetupCard?
+    /// The setups whose card closed while their install went on, by their server's client: Continue setup… takes
+    /// the install up again rather than run a second one.
+    var installsGoingOn: [ObjectIdentifier: ServerSetter] = [:]
     /// The setup's card while what it opens on comes from the server.
     var opening: SetupOpener?
     /// The servers whose Restart host runs, by name.
@@ -499,6 +502,7 @@ package final class ServerMachines {
         deniedOrigins[name] = nil
         claudeUpdates[name] = nil
         claudeUpdatesTried[name] = nil
+        if let remote = remotes[name] { installsGoingOn[ObjectIdentifier(remote)] = nil }
         remotes[name] = nil
         sessions[name] = nil
         promptRoutes[name] = nil

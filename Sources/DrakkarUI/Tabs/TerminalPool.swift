@@ -314,7 +314,12 @@ package final class TerminalPool {
             let url =
                 pane.serverSession == nil
                 ? TerminalLink.url(for: link, relativeTo: pane.directory) : TerminalLink.webURL(for: link)
-            if let url { NSWorkspace.shared.open(url) }
+            guard let url else { break }
+            if TerminalLink.runsWhenOpened(url) {
+                NSWorkspace.shared.activateFileViewerSelecting([url])
+            } else {
+                NSWorkspace.shared.open(url)
+            }
         case .bell:
             store.terminalRang(in: pane)
         default:

@@ -331,7 +331,8 @@ package final class SettingsModel {
         languages.installing = LanguageServersStore.InstallNote(language: listing.language, project: project)
     }
 
-    /// Opens the user's `lsp.json` in the default editor, creating it with an empty list first.
+    /// Opens the user's `lsp.json` in the default editor, creating it with an empty list first; a file that could
+    /// not be created is told in the window.
     func openUserConfig() {
         Task {
             let url: URL
@@ -339,6 +340,12 @@ package final class SettingsModel {
                 url = try await languages.prepareUserConfig()
             } catch {
                 Self.log.error("lsp.json not created", error: error)
+                let message = NoticeMessage(
+                    .error,
+                    title: "Couldn’t create lsp.json",
+                    detail: error.localizedDescription
+                )
+                NoticeStack.of(window)?.post(.message(message), category: nil)
                 return
             }
             if !NSWorkspace.shared.open(url) { NSWorkspace.shared.activateFileViewerSelecting([url]) }

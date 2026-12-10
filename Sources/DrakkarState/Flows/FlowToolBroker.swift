@@ -5,7 +5,7 @@ import Foundation
 
 /// Answers the flow tools of Drakkar's MCP server (`FlowMCPTools`).
 ///
-/// The caller is only the pane named by `X-Drakkar-Agent` (``AppStore/toolCaller(ofAgent:)``); an unknown
+/// The caller is only the pane named by `X-Drakkar-Agent` (``AppStore/toolCaller(ofAgent:)``); an unknown or retired
 /// pane gets an error result. "This project" is that pane's project, whose agent reaches only the project's own flow
 /// (``FlowToolAnswers``); the agent of Scratch has none, reaches every flow and names the one it means. Every save goes
 /// through
@@ -31,7 +31,7 @@ final class FlowToolBroker {
 
     /// Runs flow tool `tool` for the agent in pane `agentID`.
     func call(tool: String, arguments: [String: JSONValue], agentID: String) async -> MCPToolResult {
-        guard let app, let found = app.toolCaller(ofAgent: agentID) else {
+        guard let app, let found = app.toolCaller(ofAgent: agentID), !found.isRetired else {
             return .error("Drakkar has no pane \(agentID); this agent cannot use Drakkar's tools.")
         }
         guard app.flows.isLoaded else { return .error("Drakkar is still reading the flows. Try again in a moment.") }
