@@ -25,6 +25,8 @@ package enum ConnectionsConfigError: Error, Sendable, Hashable, CustomStringConv
     case folderRemoval(connection: String, ConnectionNameProblem)
     /// Folders are still to move into the names of their connections, which the next start tries again.
     case foldersNotInNames
+    /// A sign-in of a connection to rename was busy for too long, or the change was cancelled while it waited.
+    case signInBusy
 
     package var description: String {
         switch self {
@@ -60,6 +62,8 @@ package enum ConnectionsConfigError: Error, Sendable, Hashable, CustomStringConv
             "Its \(connection) can't move up: \(problem). Rename one of them first."
         case .foldersNotInNames:
             "Connections in folders are still to take their folders into their names. Open Drakkar again to finish."
+        case .signInBusy:
+            "A connection is signing in. Try again in a moment."
         }
     }
 }
@@ -374,8 +378,8 @@ package actor ConnectionsConfig {
         await startMoving()
         defer { endMoving() }
         // A renewal in another process would write its rotated token under the old name, after the move.
-        let signInLocks = await signIns.lock(renames.flatMap { [$0.from, $0.to] })
-        defer { signInLocks?.release() }
+        guard let signInLocks = await signIns.lock(renames.flatMap { [$0.from, $0.to] }) else { throw .signInBusy }
+        defer { signInLocks.release() }
         try checkFoldersInNames()
         var allowed = try allowedForWriting()
         var live = try readableLive()
