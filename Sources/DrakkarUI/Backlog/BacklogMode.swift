@@ -50,6 +50,8 @@ final class BacklogController {
     private(set) weak var project: ProjectStore?
     private weak var hooks: WindowHooks?
     let screen = BacklogScreen()
+    /// The window whose stack tells a refused change; its work area sets it.
+    weak var window: NSWindow?
     /// Gives the pasteboard to copy tasks to, read at each copy.
     var pasteboard: () -> NSPasteboard = { .general }
 
@@ -183,17 +185,33 @@ final class BacklogController {
 
     // MARK: - Changes
 
-    /// Makes a change the backlog may refuse, as of a task an agent deleted meanwhile; the refusal is only logged.
+    /// Makes a change of each of the tasks the backlog may refuse, as of a task an agent deleted meanwhile; the
+    /// first refusal is told in the window, under `failure`.
     ///
-    /// - Returns: What the change gave; `nil` when it was refused.
+    /// - Returns: What the changes it took gave, in the order of `numbers`.
     @discardableResult
-    private func change<Value>(_ what: String, _ body: () throws(BacklogError) -> Value) -> Value? {
-        do {
-            return try body()
-        } catch {
-            Self.log.error("\(what) was refused", error: error)
-            return nil
+    private func change<Value>(
+        _ failure: String,
+        of numbers: [Int],
+        _ body: (Int) throws(BacklogError) -> Value
+    ) -> [Value] {
+        var refusal: BacklogError?
+        var values: [Value] = []
+        for number in numbers {
+            do throws(BacklogError) {
+                values.append(try body(number))
+            } catch {
+                refusal = refusal ?? error
+            }
         }
+        if let refusal { tell(failure, refusal) }
+        return values
+    }
+
+    private func tell(_ failure: String, _ refusal: BacklogError) {
+        Self.log.error(failure, error: refusal)
+        let message = NoticeMessage(.error, title: failure, detail: refusal.reason)
+        NoticeStack.of(window)?.post(.message(message), category: nil, from: noticeSource)
     }
 
     /// True while a workspace the project lists holds the task: Move to, Status and Delete are off.
@@ -212,8 +230,8 @@ final class BacklogController {
         }
         guard !moving.isEmpty else { return }
         let next = screen.selection(afterRemoving: Set(moving), in: backlog.tasks)
-        for number in moving {
-            change("Moving a task") { () throws(BacklogError) in try backlog.move(number, to: status) }
+        change("Couldn’t move the task", of: moving) { number throws(BacklogError) in
+            try backlog.move(number, to: status)
         }
         let rows = Set(screen.rows(backlog.tasks).map(\.number))
         // No row left: `keepSelection` remembers the task for when the filters show it again.
@@ -225,8 +243,8 @@ final class BacklogController {
 
     func setLabel(_ label: BacklogLabel?, of numbers: [Int]) {
         guard let backlog else { return }
-        for number in numbers {
-            change("Labelling a task") { () throws(BacklogError) in try backlog.setLabel(label, of: number) }
+        change("Couldn’t label the task", of: numbers) { number throws(BacklogError) in
+            try backlog.setLabel(label, of: number)
         }
     }
 
@@ -235,7 +253,9 @@ final class BacklogController {
         guard let project, let backlog, let task = task(number) else { return }
         let chosen = task.projects.contains(name) ? task.projects.filter { $0 != name } : task.projects + [name]
         let ordered = project.backlogProjectNames.filter(chosen.contains)
-        change("Setting a task's projects") { () throws(BacklogError) in try backlog.setProjects(ordered, of: number) }
+        change("Couldn’t set the task’s projects", of: [number]) { number throws(BacklogError) in
+            try backlog.setProjects(ordered, of: number)
+        }
     }
 
     /// Deletes the tasks their workspaces do not hold to the trash of this session: one notice, whose Undo puts them
@@ -246,11 +266,9 @@ final class BacklogController {
         guard let backlog else { return }
         let free = numbers.filter { number in task(number).map { !isHeld($0) } ?? false }
         let next = screen.selection(afterRemoving: Set(free), in: backlog.tasks)
-        var items: [BacklogNotice.Item] = []
-        for number in free {
-            guard let removed = change("Deleting a task", { () throws(BacklogError) in try backlog.delete(number) })
-            else { continue }
-            items.append(BacklogNotice.Item(task: removed.task, index: removed.index))
+        let items = change("Couldn’t delete the task", of: free) { number throws(BacklogError) in
+            let removed = try backlog.delete(number)
+            return BacklogNotice.Item(task: removed.task, index: removed.index)
         }
         guard !items.isEmpty else { return }
         screen.forget(missingFrom: backlog.tasks)
@@ -296,6 +314,7 @@ final class BacklogController {
         do {
             try backlog.edit(number, title: title, body: body)
         } catch {
+            tell("Couldn’t save the task", error)
             return false
         }
         if screen.editing == number { screen.editing = nil }
@@ -391,6 +410,7 @@ private final class BacklogArea: NSView {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        if let window { controller.window = window }
         if window != nil, !isHiddenOrHasHiddenAncestor { focusSoon() }
     }
 

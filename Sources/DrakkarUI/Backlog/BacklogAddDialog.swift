@@ -49,21 +49,37 @@ package enum BacklogAddDialog {
             buttons: [cancel, add]
         )
         dialog.requiresCommandForDefault = true
-        let submit = { [weak dialog, weak body] in
-            guard let dialog, let body else { return }
-            let title = body.title.text.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !title.isEmpty else {
-                body.title.isInvalid = true
-                return
-            }
+        let addTask = { [weak dialog] (title: String, details: String, label: BacklogLabel?) in
             do {
-                try backlog.add(title: title, body: body.details.text, label: body.label)
+                try backlog.add(title: title, body: details, label: label)
             } catch {
                 log.error("Adding a task was refused", error: error)
                 return
             }
             if let screen, let status = screen.status, status != .todo { screen.status = nil }
-            dialog.close()
+            dialog?.close()
+        }
+        let submit = { [weak dialog, weak body, weak add] in
+            guard let body else { return }
+            let title = body.title.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !title.isEmpty else {
+                body.title.isInvalid = true
+                return
+            }
+            let details = body.details.text
+            let label = body.label
+            guard backlog.isLoaded else {
+                add?.isEnabled = false
+                Task { [weak dialog, weak add] in
+                    await backlog.load()
+                    let dialogStillShown = dialog?.window != nil
+                    guard dialogStillShown else { return }
+                    addTask(title, details, label)
+                    add?.isEnabled = true
+                }
+                return
+            }
+            addTask(title, details, label)
         }
         body.onTitleChange = { [weak add] text in
             add?.isEnabled = !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
