@@ -125,6 +125,22 @@ struct FlowToolBrokerTests {
         #expect(fixture.flows.notices.isEmpty)
     }
 
+    @Test("The agent of a retired pane gets the unknown pane's error; nothing changes")
+    func retiredPane() async throws {
+        let fixture = try await fixture()
+        let pane = try #require(fixture.harness.store.place(ofAgent: fixture.agent)?.pane)
+        pane.retirement = PaneRetirement(workspace: "ws-1", mergedInto: nil, date: .now, batch: UUID())
+
+        let list = await fixture.call(FlowMCPTools.flowsList)
+        let save = await fixture.call(FlowMCPTools.flowLineSave, ["kind": "rule", "title": "X", "text": "Y"])
+
+        let refusal = "Drakkar has no pane \(fixture.agent); this agent cannot use Drakkar's tools."
+        #expect(list.isError && list.text == refusal, "\(list.text)")
+        #expect(save.isError && save.text == refusal, "\(save.text)")
+        #expect(fixture.flows.flow("mine")?.lines == [Self.reviewer])
+        #expect(fixture.flows.notices.isEmpty)
+    }
+
     @Test("A command line from a tool waits for Allow, with a notice offering Allow; Allow lets it run")
     func commandWaits() async throws {
         let fixture = try await fixture()
