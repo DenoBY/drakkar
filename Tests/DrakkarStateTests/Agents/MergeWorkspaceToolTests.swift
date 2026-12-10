@@ -113,7 +113,7 @@ struct MergeWorkspaceToolTests {
         #expect(parents.split(separator: " ").count == 3)
         #expect(fixture.disk.exists(fixture.workspace.path))
         #expect(fixture.workspace.isMerged)
-        guard case .merged(_, let target, 1, 1, false, nil, _, _, false)? = fixture.review.notice else {
+        guard case .merged(_, let target, 1, 1, false, nil, _, _, false, _)? = fixture.review.notice else {
             Issue.record("expected the merged notice, got \(String(describing: fixture.review.notice))")
             return
         }
@@ -166,7 +166,7 @@ struct MergeWorkspaceToolTests {
         #expect(tab.agentPane?.agentID == fixture.ownAgent)
         #expect(!fixture.project.tabs.contains { $0 === shell })
         #expect(read("work.txt", in: fixture.repo) == "work\n")
-        guard case .merged(_, _, _, _, true, _, _, _, _)? = fixture.review.notice else {
+        guard case .merged(_, _, _, _, true, _, _, _, _, _)? = fixture.review.notice else {
             Issue.record(
                 "expected the merged notice with the deletion, got \(String(describing: fixture.review.notice))"
             )
@@ -583,7 +583,7 @@ struct MergeWorkspaceToolTests {
         )
         #expect(read("work.txt", in: fixture.repo) == "work\n")
         #expect(fixture.disk.exists(fixture.workspace.path))
-        guard case .merged(_, _, _, _, false, _, _, _, true)? = fixture.review.notice else {
+        guard case .merged(_, _, _, _, false, _, _, _, true, _)? = fixture.review.notice else {
             Issue.record("expected the merged notice saying when, got \(String(describing: fixture.review.notice))")
             return
         }

@@ -62,7 +62,7 @@ extension NoticePresenter {
     private static func isMerge(_ notice: Notice, removedBy removal: Notice) -> Bool {
         guard
             case .project(.removedMerged(_, let into, let undo)) = removal.content,
-            case .review(.merged(let name, let target, _, _, _, _, _, _, _)) = notice.content
+            case .review(.merged(let name, let target, _, _, _, _, _, _, _, _)) = notice.content
         else { return false }
         return name == undo.name && target == into
     }

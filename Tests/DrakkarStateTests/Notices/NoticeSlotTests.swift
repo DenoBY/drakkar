@@ -80,7 +80,7 @@ struct NoticeSlotTests {
         await settle(project, review)
         let shown = reviewNotices(disk.app)
         #expect(shown.count == 1, "\(shown)")
-        guard case .merged(let name, _, _, _, true, _, let undo?, _, _)? = shown.first else {
+        guard case .merged(let name, _, _, _, true, _, let undo?, _, _, _)? = shown.first else {
             Issue.record("expected the merged notice with Undo, got \(shown)")
             return
         }

@@ -75,6 +75,7 @@ struct MergeIntoParentTests {
         let childHead = try await disk.git("rev-parse", "feature/child", in: family.repo)
         #expect(try await disk.git("rev-parse", "HEAD^2", in: family.parent.path) == childHead)
         #expect(try await disk.git("log", "-1", "--format=%s", "main", in: family.repo) == "initial")
+        let merge = try await disk.git("rev-parse", "HEAD", in: family.parent.path)
         #expect(
             review.notice
                 == .merged(
@@ -83,7 +84,8 @@ struct MergeIntoParentTests {
                     commits: 1,
                     files: 1,
                     workspaceDeleted: false,
-                    stash: nil
+                    stash: nil,
+                    commit: merge
                 )
         )
     }
@@ -261,7 +263,7 @@ struct MergeIntoParentTests {
         await review.runMerge(.mergeCommit, deleteAfter: true)
         #expect(!disk.exists(family.child.path))
         #expect(disk.exists(family.parent.path))
-        guard case .merged(_, let target, _, _, let deleted, _, _, _, _) = review.notice else {
+        guard case .merged(_, let target, _, _, let deleted, _, _, _, _, _) = review.notice else {
             Issue.record("expected a merged notice, got \(String(describing: review.notice))")
             return
         }

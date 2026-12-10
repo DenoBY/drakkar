@@ -93,6 +93,7 @@ struct ReviewFinishIntoBaseTests {
         #expect(!disk.exists(setup.repo.appending(path: "login.txt")))
         #expect(try String(contentsOf: setup.repo.appending(path: "shared.txt"), encoding: .utf8) == "uncommitted\n")
         #expect(try await disk.git("stash", "list", in: setup.repo).isEmpty)
+        let merge = try await disk.git("rev-parse", "develop", in: setup.repo)
         #expect(
             setup.review.notice
                 == .merged(
@@ -101,7 +102,8 @@ struct ReviewFinishIntoBaseTests {
                     commits: 1,
                     files: 1,
                     workspaceDeleted: false,
-                    stash: nil
+                    stash: nil,
+                    commit: merge
                 )
         )
         #expect(setup.workspace.isMerged)

@@ -8,8 +8,8 @@ import DrakkarUI
 import Foundation
 
 /// The user asks the workspace's claude to merge and delete: it calls `merge_workspace` on Drakkar's MCP
-/// server, as claude does, and the branch goes into main as with Merge in Review, with the merged notice;
-/// once its turn ends the workspace goes and its tab stays with the last answer.
+/// server, as claude does, and the branch goes into main as with Merge in Review, with the merged notice, whose
+/// View in Git log shows the merge commit; once its turn ends the workspace goes and its tab stays with the last answer.
 ///
 /// The stand-in claude makes the call itself (`mcp <tool> <arguments>` in `Scripts/fake-claude.sh`), with
 /// the pane's hook address, token and agent id, so the whole path runs: HookServer, the broker, Review.
@@ -38,6 +38,8 @@ enum MergeToolScenario {
             "Sources/DrakkarState/Agents/ProjectStore+MergedChildren.swift",
             "Sources/DrakkarState/Agents/ProjectStore+ParentHold.swift",
             "Sources/DrakkarUI/Review/ReviewCoordinator.swift",
+            "Sources/DrakkarUI/Git/GitFeature.swift",
+            "Sources/DrakkarUI/Git/GitLogPanel.swift",
             "Sources/DrakkarState/Project/ProjectStore+RetiredTabs.swift",
             "Sources/DrakkarState/Agents/DrakkarTools.swift",
             "Sources/Drakkar/Debug/Scenarios/WorkspaceSettingsScenario.swift",
@@ -45,7 +47,8 @@ enum MergeToolScenario {
         summary:
             "claude in a workspace asks workspace_status by name, is refused a taken name by create_workspaces, "
             + "calls merge_workspace with delete: a merge commit on main, the merged notice "
-            + "says when it goes; at the turn's end the row goes, the tab stays with its last answer, Close tab"
+            + "says when it goes; its View in Git log opens the log at the merge commit, the list of commits with the "
+            + "keyboard; at the turn's end the row goes, the tab stays with its last answer, Close tab"
     ) { s in
         let repo = try await s.prepare("Make the repository shop on main") {
             try await s.disk.makeGitRepository("shop")
@@ -104,6 +107,7 @@ enum MergeToolScenario {
             try s.check(s.disk.exists(workspace.path), "the workspace still there during the turn", got: "gone")
         }
         await s.shot("during-turn", of: window)
+        try await viewInGitLog(notice: "Merged \(name) into main", repo: repo, project: project, window: window, s: s)
 
         try await s.prepare("claude finishes its turn (Stop)") {
             let session = try s.found(pane.sessionID, "the session Drakkar started claude with")
@@ -139,6 +143,37 @@ enum MergeToolScenario {
             try s.user.press(try s.ui.button("Close tab", in: window))
         } expect: {
             try s.check(!project.tabs.contains { $0 === kept }, "the tab closed", got: "still open")
+        }
+    }
+
+    /// View in Git log of the merged notice, with a newer commit on another branch on top of the merge: the log opens
+    /// at the merge commit, the arrows in the list of commits.
+    private static func viewInGitLog(
+        notice: String,
+        repo: URL,
+        project: ProjectStore,
+        window: NSWindow,
+        s: ScenarioContext
+    ) async throws {
+        let merge = try await s.prepare("git outside Drakkar commits on the branch next, on top of the merge") {
+            let subject = try await s.disk.git(["log", "-1", "--format=%s"], in: repo)
+            let next = try await s.disk.git(
+                ["commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "Plan the next release"],
+                in: repo
+            )
+            _ = try await s.disk.git(["update-ref", "refs/heads/next", next], in: repo)
+            return subject
+        }
+        try await s.step("Click View in Git log in the notice “\(notice)”") {
+            let shown = try s.notice(notice, in: window)
+            try s.user.press(try s.ui.button("View in Git log", in: window, inside: shown))
+        } expect: {
+            try s.check(project.isGitLogOpen, "the Git log open", got: "closed")
+            let rows = try s.found(s.ui.drawnRows(inListLabeled: "Commits", in: window), "the log's commits")
+            try ScenarioCheckFailure.requireEqual(rows.first?.name, "Plan the next release", "the newest commit")
+            let selected = rows.filter(\.isSelected).map(\.name)
+            try ScenarioCheckFailure.requireEqual(selected, [merge], "the commits selected")
+            try ScenarioCheckFailure.requireEqual(s.ui.focus(in: window), "GitLogTable", "the view with the keyboard")
         }
     }
 

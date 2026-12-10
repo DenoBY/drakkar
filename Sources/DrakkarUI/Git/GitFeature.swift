@@ -53,7 +53,9 @@ package final class GitFeature {
         hooks.gitLogPanel = { [weak self] project in
             guard let self else { return NSView() }
             let state = self.state(of: project)
-            return GitLogPanel(store: state.log, project: project, feature: self)
+            let panel = GitLogPanel(store: state.log, project: project, feature: self)
+            state.logPanel = panel
+            return panel
         }
         hooks.showGitLog = { [weak self] project, focus in
             self?.showLog(project, focus: focus)
@@ -225,6 +227,7 @@ package final class GitFeature {
     func showLog(_ project: ProjectStore, focus: GitLogFocus? = nil) {
         let window = host(of: project)
         if !window.isGitLogOpen { window.toggleGitLog() }
+        focusCommits(of: project)
         let log = state(of: project).log
         if case .commit(let hash, let name) = focus {
             log.reveal(hash, in: name)
@@ -240,6 +243,23 @@ package final class GitFeature {
             if gitSide != filters { return }
         }
         Task { await log.reload() }
+    }
+
+    /// Gives the keyboard to the commit list of the Git log of `project`, now or once its panel is in the window.
+    private func focusCommits(of project: ProjectStore) {
+        let state = state(of: project)
+        if let panel = state.logPanel, panel.window != nil {
+            if !panel.isHiddenOrHasHiddenAncestor { panel.focusCommits() }
+        } else if host(of: project).repository.hasRepositories {
+            state.focusesCommitsWhenShown = true
+        }
+    }
+
+    /// True once after ``showLog(_:focus:)`` asked for the commit list of `project` before its panel was shown.
+    func takeCommitsFocus(of project: ProjectStore) -> Bool {
+        let state = state(of: project)
+        defer { state.focusesCommitsWhenShown = false }
+        return state.focusesCommitsWhenShown
     }
 
     // MARK: - Commit
@@ -885,6 +905,8 @@ final class ProjectGit {
     let log: GitLogStore
     /// The last Update project choice, offered again.
     var updateMode = UpdateMode.merge
+    weak var logPanel: GitLogPanel?
+    var focusesCommitsWhenShown = false
     /// The Git dialog open for the project.
     weak var presented: DialogView?
     /// True while one of the Git dialogs is open.

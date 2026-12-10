@@ -67,6 +67,7 @@ struct ReviewMergeOnDiskTests {
         // A rebase replays the commits on main in the workspace's folder: main's history is straight.
         let subjects = try await fixture.disk.git("log", "--format=%s", "-3", in: fixture.repo)
         #expect(subjects.split(separator: "\n").prefix(2) == ["second", "first"])
+        let tip = try await fixture.disk.git("rev-parse", "main", in: fixture.repo)
         #expect(
             review.notice
                 == .merged(
@@ -75,7 +76,8 @@ struct ReviewMergeOnDiskTests {
                     commits: 2,
                     files: 2,
                     workspaceDeleted: false,
-                    stash: nil
+                    stash: nil,
+                    commit: tip
                 )
         )
     }

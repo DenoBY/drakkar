@@ -101,7 +101,7 @@ extension NoticeContent {
     private static func words(of notice: ReviewNotice) -> (String, String?) {
         switch notice {
         case .pushed(let remote, let local): ("Pushed \(remote) to origin", "from \(local)")
-        case .merged(let name, let target, _, _, _, _, _, _, _): ("Merged \(name) into \(target)", nil)
+        case .merged(let name, let target, _, _, _, _, _, _, _, _): ("Merged \(name) into \(target)", nil)
         case .failure(let title, let detail), .done(let title, let detail), .rolledBack(let title, let detail):
             (title, detail)
         case .keptAgentFiles(let title, let detail, _, _): (title, detail)

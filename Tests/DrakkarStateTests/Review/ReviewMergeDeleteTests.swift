@@ -110,7 +110,7 @@ struct ReviewMergeDeleteTests {
         #expect(detail == "New uncommitted files: new.py")
     }
 
-    @Test("Merge with Delete keeps the notice of a failed teardown; a plain one says it merged")
+    @Test("Merge with Delete keeps the notice of a failed teardown; a plain one says it merged, at the merge commit")
     func mergeKeepsTeardownNotice() async throws {
         // A folder that cannot go to the trash is erased at once: its teardown runs at Delete, not at the purge.
         let opened = try await open(copy: true, mover: { _, _ in throw POSIXError(.EXDEV) })
@@ -128,11 +128,12 @@ struct ReviewMergeDeleteTests {
         let plain = try await open(copy: true)
         await plain.review.beginMerge(plain.workspace)
         await plain.review.runMerge(.mergeCommit, deleteAfter: true)
-        guard case .merged(_, _, _, _, let deleted, _, _, _, _) = plain.review.notice else {
+        guard case .merged(_, _, _, _, let deleted, _, _, _, _, let commit) = plain.review.notice else {
             Issue.record("expected the merged notice, got \(String(describing: plain.review.notice))")
             return
         }
         #expect(deleted)
+        #expect(commit == (try await plain.disk.git("rev-parse", "HEAD", in: plain.disk.repo())))
     }
 
     @Test("Merge with a Delete that a copy inside keeps names the copy and what holds it")
