@@ -28,6 +28,8 @@ package actor FileSettingsStore: SettingsStore {
 
     private let file: URL
     private var current: Settings?
+    /// The file as this run read it, whose settings of newer versions a save keeps.
+    private var fileAsRead = SettingsFile()
     /// The file on disk is one this run must not replace: it could not be read, or moved aside.
     private var keepsFile = false
     private var listeners: [UUID: AsyncStream<Settings>.Continuation] = [:]
@@ -46,9 +48,9 @@ package actor FileSettingsStore: SettingsStore {
         if let current {
             return current
         }
-        let settings = readFile()
-        current = settings
-        return settings
+        fileAsRead = readFile()
+        current = fileAsRead.settings
+        return fileAsRead.settings
     }
 
     package func save(_ settings: Settings) throws(PersistenceError) {
@@ -58,7 +60,13 @@ package actor FileSettingsStore: SettingsStore {
             listener.yield(settings)
         }
         guard !keepsFile else { return }
-        try JSONFile.write(JSONFile.encode(settings, for: file), to: file)
+        let content: JSONValue
+        do {
+            content = try fileAsRead.content(for: settings)
+        } catch {
+            throw .writeFailed(path: file.path(percentEncoded: false), reason: error.localizedDescription)
+        }
+        try JSONFile.write(JSONFile.encode(content, for: file), to: file)
     }
 
     package func changes() -> AsyncStream<Settings> {
@@ -76,15 +84,15 @@ package actor FileSettingsStore: SettingsStore {
         listeners[id] = nil
     }
 
-    /// The saved settings; defaults when the file is missing or unreadable.
+    /// The saved settings file; defaults when it is missing or unreadable.
     ///
     /// A file that is not settings JSON moves to `settings.broken.json`, so the next save does not
     /// erase what may still be fixed by hand; one that cannot be read, or moved, stays, and this run
     /// saves nothing over it.
-    private func readFile() -> Settings {
+    private func readFile() -> SettingsFile {
         let data: Data
         do {
-            guard let read = try JSONFile.read(file) else { return Settings() }
+            guard let read = try JSONFile.read(file) else { return SettingsFile() }
             data = read
         } catch {
             keepsFile = FileManager.default.fileExists(atPath: file.path(percentEncoded: false))
@@ -93,10 +101,10 @@ package actor FileSettingsStore: SettingsStore {
                 error: error,
                 context: self.file.path(percentEncoded: false)
             )
-            return Settings()
+            return SettingsFile()
         }
         do {
-            return try JSONDecoder().decode(Settings.self, from: data)
+            return try SettingsFile(data: data)
         } catch {
             let broken = JSONFile.setAside(file)
             keepsFile = broken == nil
@@ -106,7 +114,7 @@ package actor FileSettingsStore: SettingsStore {
                 context:
                     "\(self.file.path(percentEncoded: false)) moved to \(broken?.path(percentEncoded: false) ?? "nowhere")"
             )
-            return Settings()
+            return SettingsFile()
         }
     }
 }
