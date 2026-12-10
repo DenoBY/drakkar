@@ -6,6 +6,7 @@ import DrakkarState
 import DrakkarTestSupport
 import DrakkarUI
 import Foundation
+import Synchronization
 import Testing
 
 @testable import DrakkarMachineLink
@@ -57,7 +58,8 @@ struct ServerMachinesTests {
         check: ServerCheck = .ready,
         signIns: [FakeSession.SignIn] = [],
         connectAsks: [AskpassPrompt] = [],
-        gate: Gate? = nil
+        gate: Gate? = nil,
+        installs: HeldInstalls? = nil
     ) -> (ServerMachines, MachineStore) {
         let (host, thisMac, seen) = (host, thisMac, seen)
         let store = MachineStore(
@@ -80,7 +82,7 @@ struct ServerMachinesTests {
                 seen.sessions.append(session)
                 return session
             },
-            makeInstaller: { shell in ShellInstaller(shell: shell) },
+            makeInstaller: { shell in ShellInstaller(shell: shell, held: installs) },
             systemEvents: TestSystemEvents(),
             sshHosts: { [SSHConfigHosts.Host(name: "dev-4", address: "deploy@dev-4", port: 2200)] },
             publicKey: { "ssh-ed25519 AAAAmac me@mac" },
@@ -630,9 +632,12 @@ struct ServerMachinesTests {
     }
 
     /// A server Connect a server added, its setup open.
-    private func connected(_ list: MemoryList) async throws -> (ServerMachines, MachineStore) {
+    private func connected(
+        _ list: MemoryList,
+        installs: HeldInstalls? = nil
+    ) async throws -> (ServerMachines, MachineStore) {
         try await host.answer("notices.list", with: Self.page(events: 0, waiting: 0, complete: true))
-        let (machines, store) = machines(list)
+        let (machines, store) = machines(list, installs: installs)
         store.start()
         await store.serversLoaded()
         machines.perform(.connectServer)
@@ -675,6 +680,50 @@ struct ServerMachinesTests {
         #expect(machines.model.removing == "dev-4")
         #expect(machines.model.removeChoice == RemoveMachineChoice(stopHost: true, deleteHostFolder: true))
         #expect(store.servers.map(\.name) == ["dev-4"])
+        await store.stop()
+    }
+
+    @Test func continueSetupOfACardClosedMidInstallTakesThatInstallUpRatherThanRunASecond() async throws {
+        let installs = HeldInstalls()
+        let (machines, store) = try await connected(MemoryList(MachineList(client: "mac-1")), installs: installs)
+        let first = try #require(machines.setup)
+        first.model.confirm()
+        #expect(await eventually { installs.count == 1 })
+        first.model.close()
+        #expect(machines.setup == nil)
+
+        machines.perform(.continueSetup("dev-4"))
+        #expect(await eventually { machines.setup != nil })
+        let again = try #require(machines.setup)
+        #expect(again.setter === first.setter && again.model !== first.model)
+        #expect(again.model.installItems == first.model.installItems)
+        #expect(again.model.installItems.first?.progress == .running(0))
+        again.model.confirm()
+        #expect(again.model.step == .install)
+
+        installs.release.open()
+        #expect(await eventually { again.model.installItems.first?.progress == .done })
+        #expect(installs.count == 1)
+        await store.stop()
+    }
+
+    @Test func quittingWithTheSetupOpenStopsTheSignInWaitingForItsCode() async throws {
+        try await host.answer("claude.auth.login", with: StreamedAnswer(streamId: 41))
+        let (machines, store) = try await onlineServer()
+        machines.perform(.signIn("dev-1"))
+        #expect(await eventually { machines.setup?.model.task == .signIn })
+        #expect(await eventually { await !host.params(of: "claude.auth.login").isEmpty })
+        let login = try #require(await host.params(of: "claude.auth.login").first ?? nil)
+        let id = try #require(login.objectValue?["authLogin"]?.objectValue?["id"])
+
+        await machines.closeCards()
+
+        #expect(machines.setup == nil)
+        #expect(
+            await eventually {
+                await host.params(of: "claude.stop").map { $0?.objectValue?["stop"]?.objectValue?["id"] } == [id]
+            }
+        )
         await store.stop()
     }
 
@@ -723,12 +772,28 @@ struct ServerMachinesTests {
     }
 }
 
-/// An installer over a fake session that installs nothing.
+/// The installs of every `ShellInstaller` of a test, each held until the test lets them go.
+final class HeldInstalls: Sendable {
+    let release = Latch()
+    private let started = Mutex(0)
+
+    /// How many installs began.
+    var count: Int { started.withLock { $0 } }
+
+    func install() async {
+        started.withLock { $0 += 1 }
+        await release.wait()
+    }
+}
+
+/// An installer over a fake session that installs nothing, at once unless its installs are held.
 actor ShellInstaller: HostInstalling, ServerChecking {
     let shell: any RemoteShell
+    let held: HeldInstalls?
 
-    init(shell: any RemoteShell) {
+    init(shell: any RemoteShell, held: HeldInstalls? = nil) {
         self.shell = shell
+        self.held = held
     }
 
     func check() async throws(HostInstallFailure) -> ServerCheck {
@@ -739,5 +804,7 @@ actor ShellInstaller: HostInstalling, ServerChecking {
     /// Tells nothing of the host folder: an install goes on.
     func installedHost() async throws(HostInstallFailure) -> InstalledHost { .unreadable }
 
-    func install() async throws(HostInstallFailure) {}
+    func install() async throws(HostInstallFailure) {
+        await held?.install()
+    }
 }

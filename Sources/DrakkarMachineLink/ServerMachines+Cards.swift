@@ -195,13 +195,19 @@ extension ServerMachines {
         opener: SetupOpener
     ) async {
         var name = server.target.name
-        let setter = ServerSetter(
-            server: server,
-            remote: remote,
-            installer: kit.makeInstaller(server.session),
-            build: kit.build,
-            mac: await kit.mac()
-        )
+        let setter: ServerSetter
+        if let goingOn = installsGoingOn[ObjectIdentifier(remote)], goingOn.isInstalling {
+            goingOn.server = server
+            setter = goingOn
+        } else {
+            setter = ServerSetter(
+                server: server,
+                remote: remote,
+                installer: kit.makeInstaller(server.session),
+                build: kit.build,
+                mac: await kit.mac()
+            )
+        }
         // Re-check after await: the card may have been closed, or the server gone or renamed.
         guard isOpen(opener, of: name, remote: remote), let current = currentName(of: remote) else { return }
         name = current
@@ -225,6 +231,7 @@ extension ServerMachines {
             name = current
         }
         opening = nil
+        installsGoingOn[ObjectIdentifier(remote)] = nil
         setup = SetupCard(name: name, setter: setter, model: model, shown: opener.shown)
         opener.card.loaded(model)
         // Set up… of a pane whose server lacks Claude Code: Install, as its button on Requirements would.
@@ -286,7 +293,7 @@ extension ServerMachines {
         return false
     }
 
-    /// Closes the setup's card; its install, if under way, goes on.
+    /// Closes the setup's card; its install, if under way, goes on, and a sign-in waiting for its code stops.
     ///
     /// - Parameters:
     ///   - startingLink: Whether the server's link starts, once its setup finished or Install ran: a setup closed
@@ -298,6 +305,11 @@ extension ServerMachines {
         guard let open = setup else { return }
         setup = nil
         open.shown.close()
+        open.setter.close()
+        installsGoingOn = installsGoingOn.filter { $0.value.isInstalling }
+        if open.setter.isInstalling, let remote = remotes[open.name] {
+            installsGoingOn[ObjectIdentifier(remote)] = open.setter
+        }
         let finished = store.server(named: open.name)?.setupFinished != false
         let saved = store.server(named: open.name)
         // A card of one task leaves the setup where it was: its strip and Continue setup… stay as they were.

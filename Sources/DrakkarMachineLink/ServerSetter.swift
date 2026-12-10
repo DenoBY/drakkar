@@ -48,7 +48,8 @@ package struct MacSide: Sendable {
 /// install of `drakkar-host` and Claude Code, the Claude sign-in, the instructions and `settings.json` from this
 /// Mac, the server's git key and access.
 ///
-/// It holds the card's model weakly: whoever shows the card holds both.
+/// It holds the card's model weakly: whoever shows the card holds both, and holds the setter alone while an install
+/// goes on after its card closed.
 package final class ServerSetter: MachineSetting {
     /// The card it tells what happens.
     package weak var model: MachineSetupModel?
@@ -71,7 +72,8 @@ package final class ServerSetter: MachineSetting {
     /// missing.
     var replacesIdentity = false
 
-    private var server: ConnectedServer
+    /// The server, with its look as the setup's card last opened.
+    var server: ConnectedServer
     private let remote: RemoteHostClient
     private let installer: any HostInstalling & ServerChecking
     private let build: String
@@ -79,8 +81,14 @@ package final class ServerSetter: MachineSetting {
     private let claude: HostClaudeSetup
     private let git: HostGitAccess
     private var installing: Task<Void, Never>?
+    /// What the install did so far, kept here for a card opened again while it runs.
+    private var installItems: [InstallItem] = [] {
+        didSet { model?.installItems = installItems }
+    }
     /// Whether the last install of Claude Code failed to download it, which a new proxy may fix.
-    private var claudeDownloadFailed = false
+    private var claudeDownloadFailed = false {
+        didSet { model?.claudeDownloadFailed = claudeDownloadFailed }
+    }
     private var login: (id: UUID, task: Task<Void, Never>)?
     /// How long the host may take to answer after the install: it may install itself too.
     static let onlineLimit: Duration = .seconds(180)
@@ -123,6 +131,8 @@ package final class ServerSetter: MachineSetting {
         model.commitName = mac.commitName
         model.commitEmail = mac.commitEmail
         model.projects = mac.projects
+        model.installItems = installItems
+        model.claudeDownloadFailed = claudeDownloadFailed
         self.model = model
         return model
     }
@@ -175,6 +185,10 @@ package final class ServerSetter: MachineSetting {
 
     // MARK: - Install
 
+    /// True while the install, or the install of Claude Code again after a new proxy, runs, and Cancel setup did not
+    /// stop it.
+    var isInstalling: Bool { installing.map { !$0.isCancelled } ?? false }
+
     package func install() {
         guard installing == nil else { return }
         installing = Task {
@@ -188,7 +202,7 @@ package final class ServerSetter: MachineSetting {
     }
 
     private func runInstall() async {
-        model?.installItems = [
+        installItems = [
             InstallItem("Install Drakkar on the server", detail: build),
             InstallItem(
                 "Start Drakkar on the server",
@@ -274,7 +288,6 @@ package final class ServerSetter: MachineSetting {
     /// - Returns: Whether the server has it now.
     private func installClaude() async -> Bool {
         claudeDownloadFailed = false
-        model?.claudeDownloadFailed = false
         set(.claude, .running(0))
         if let wanted = mac.claudeVersion, let current = try? await claude.status().current, current >= wanted {
             set(.claude, .done, detail: "already there")
@@ -283,16 +296,15 @@ package final class ServerSetter: MachineSetting {
         for await line in claude.install(mac.claudeVersion) {
             switch line {
             case .downloading(let version, let received, let total):
-                model?.installItems[Item.claude.rawValue].title = "Install Claude Code \(version)"
+                installItems[Item.claude.rawValue].title = "Install Claude Code \(version)"
                 set(.claude, .running(total > 0 ? Double(received) / Double(total) : 0))
             case .installed(let version):
-                model?.installItems[Item.claude.rawValue].title = "Install Claude Code \(version)"
+                installItems[Item.claude.rawValue].title = "Install Claude Code \(version)"
                 set(.claude, .done)
                 return true
             case .failed(let failure):
                 if case .downloadFailed = failure {
                     claudeDownloadFailed = true
-                    model?.claudeDownloadFailed = true
                 }
                 set(.claude, .failed(failure.words))
                 return false
@@ -303,9 +315,9 @@ package final class ServerSetter: MachineSetting {
     }
 
     private func set(_ item: Item, _ progress: InstallItem.Progress, detail: String? = nil) {
-        guard let model, model.installItems.indices.contains(item.rawValue) else { return }
-        model.installItems[item.rawValue].progress = progress
-        if let detail { model.installItems[item.rawValue].detail = detail }
+        guard installItems.indices.contains(item.rawValue) else { return }
+        installItems[item.rawValue].progress = progress
+        if let detail { installItems[item.rawValue].detail = detail }
     }
 
     // MARK: - Sign-in
@@ -495,9 +507,9 @@ package final class ServerSetter: MachineSetting {
     /// - Parameter step: The step the card opens at.
     package func resume(at step: SetupStep) async {
         replacesIdentity = true
-        if step > .install {
+        if step > .install, !isInstalling {
             let claudeVersion = try? await claude.status().current
-            model?.installItems = [
+            installItems = [
                 InstallItem("Install Drakkar on the server", detail: build, progress: .done),
                 InstallItem(
                     "Start Drakkar on the server",
@@ -552,7 +564,7 @@ package final class ServerSetter: MachineSetting {
     /// - Returns: Whether the server has nothing of Drakkar: no install ran from the card, and its first look found no
     ///   host there.
     func stop() -> Bool {
-        let installed = installing != nil || !(model?.installItems.isEmpty ?? true)
+        let installed = installing != nil || !installItems.isEmpty
         installing?.cancel()
         stopLogin()
         return !installed && server.check.installedBuilds.isEmpty
