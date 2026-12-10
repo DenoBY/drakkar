@@ -58,4 +58,36 @@ struct TerminalLinkTests {
         #expect(TerminalLink.url(for: "nope.png", relativeTo: folder) == nil)
         #expect(TerminalLink.url(for: "/no/such/file", relativeTo: folder) == nil)
     }
+
+    @Test("Apps, bundles, executables and files Terminal runs are shown in Finder, not opened")
+    func runsWhenOpened() throws {
+        let manager = FileManager.default
+        let app = folder.appendingPathComponent("Tool.app")
+        try manager.createDirectory(at: app.appendingPathComponent("Contents"), withIntermediateDirectories: true)
+        let binary = folder.appendingPathComponent("build-it")
+        try Data("#!/bin/sh\n".utf8).write(to: binary)
+        try manager.setAttributes([.posixPermissions: 0o755], ofItemAtPath: binary.path)
+        let link = folder.appendingPathComponent("link-to-binary")
+        try manager.createSymbolicLink(at: link, withDestinationURL: binary)
+        let launchingFiles = ["run.command", "run.tool", "Profile.terminal", "Setup.pkg", "Here.fileloc"]
+            .map(folder.appendingPathComponent)
+        for file in launchingFiles { try Data().write(to: file) }
+
+        for url in [app, binary, link] + launchingFiles {
+            #expect(TerminalLink.runsWhenOpened(url), "\(url.lastPathComponent)")
+        }
+    }
+
+    @Test("Documents, source files and folders open as they are")
+    func opensDocuments() throws {
+        let plainFolder = folder.appendingPathComponent("docs")
+        try FileManager.default.createDirectory(at: plainFolder, withIntermediateDirectories: true)
+        try Data().write(to: folder.appendingPathComponent("main.py"))
+
+        for url in [folder.appendingPathComponent("shot.png"), folder.appendingPathComponent("main.py"), plainFolder] {
+            #expect(!TerminalLink.runsWhenOpened(url), "\(url.lastPathComponent)")
+        }
+        let web = try #require(URL(string: "https://example.com/Tool.app"))
+        #expect(!TerminalLink.runsWhenOpened(web))
+    }
 }

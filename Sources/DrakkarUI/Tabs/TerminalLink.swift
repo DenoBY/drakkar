@@ -1,4 +1,5 @@
 import Foundation
+import UniformTypeIdentifiers
 
 /// What a link clicked in a terminal opens: a web page, or a file that exists on this Mac.
 enum TerminalLink {
@@ -31,6 +32,29 @@ enum TerminalLink {
         guard let url = schemeURL(link), let scheme = url.scheme?.lowercased() else { return nil }
         return ["http", "https"].contains(scheme) ? url : nil
     }
+
+    /// Whether opening `url` would run code rather than show a document: an app or other bundle, an
+    /// executable, a script Terminal runs, an installer, or a location file that can point at any of them.
+    ///
+    /// Any program can print a link, and OSC 8 hides its target behind other words: such a file is
+    /// shown in Finder instead of opened.
+    static func runsWhenOpened(_ url: URL) -> Bool {
+        guard url.isFileURL else { return false }
+        let target = url.resolvingSymlinksInPath()
+        if launchingExtensions.contains(target.pathExtension.lowercased()) { return true }
+        let values = try? target.resourceValues(forKeys: [.isDirectoryKey, .contentTypeKey])
+        if let type = values?.contentType, launchingTypes.contains(where: type.conforms(to:)) { return true }
+        let isFolder = values?.isDirectory ?? false
+        return !isFolder && FileManager.default.isExecutableFile(atPath: target.path)
+    }
+
+    private static let launchingTypes: [UTType] = [.application, .bundle, .executable]
+
+    // LaunchServices runs these on open, yet their types are not executables.
+    private static let launchingExtensions: Set<String> = [
+        "command", "tool", "terminal", "pkg", "mpkg",
+        "fileloc", "webloc", "inetloc", "afploc", "ftploc", "telnetloc",
+    ]
 
     // Only `scheme://` makes a URL: `file.swift:12` would otherwise parse as scheme `file.swift`.
     private static func schemeURL(_ link: String) -> URL? {
