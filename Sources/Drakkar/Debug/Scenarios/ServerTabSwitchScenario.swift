@@ -84,7 +84,7 @@ enum ServerTabSwitchScenario {
         }
         try await s.step("Click \(newAgent), then the project tab harbor at once", within: .seconds(30)) {
             try s.user.press(try s.ui.menuItem(newAgent, in: window))
-            try s.user.click(at: try ProjectSwitchFocusScenario.tabSpot("harbor", in: window, s: s), in: window)
+            try s.user.clickTracked(at: try ProjectSwitchFocusScenario.tabSpot("harbor", in: window, s: s), in: window)
         } expect: {
             let shown = (window.windowController as? ProjectWindowController)?.project
             try s.check(shown === harbor, "harbor shown in the window", got: window.title)
@@ -102,7 +102,7 @@ enum ServerTabSwitchScenario {
         }
         await s.shot("harbor", of: window)
         try await s.step("Click the project tab sundial in the title bar") {
-            try s.user.click(at: try ProjectSwitchFocusScenario.tabSpot("sundial", in: window, s: s), in: window)
+            try s.user.clickTracked(at: try ProjectSwitchFocusScenario.tabSpot("sundial", in: window, s: s), in: window)
         } expect: {
             let shown = (window.windowController as? ProjectWindowController)?.project
             try s.check(shown === place, "sundial's place shown in the window", got: window.title)
@@ -162,7 +162,7 @@ enum ServerTabSwitchScenario {
         }
         await s.shot("done-in-front", of: window)
         try await s.step("Click the project tab harbor in the title bar") {
-            try s.user.click(at: try ProjectSwitchFocusScenario.tabSpot("harbor", in: window, s: s), in: window)
+            try s.user.clickTracked(at: try ProjectSwitchFocusScenario.tabSpot("harbor", in: window, s: s), in: window)
         } expect: {
             let shown = (window.windowController as? ProjectWindowController)?.project
             try s.check(shown === harbor, "harbor shown in the window", got: window.title)
@@ -179,7 +179,7 @@ enum ServerTabSwitchScenario {
         }
         await s.shot("done-behind", of: window)
         try await s.step("Click the project tab sundial in the title bar") {
-            try s.user.click(at: try ProjectSwitchFocusScenario.tabSpot("sundial", in: window, s: s), in: window)
+            try s.user.clickTracked(at: try ProjectSwitchFocusScenario.tabSpot("sundial", in: window, s: s), in: window)
         } expect: {
             let shown = (window.windowController as? ProjectWindowController)?.project
             try s.check(shown === place, "sundial's place shown in the window", got: window.title)

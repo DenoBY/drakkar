@@ -683,7 +683,8 @@ package final class AppStore {
         scheduleSave()
     }
 
-    /// Moves a project tab into `window` at `index` (dragging a tab between windows).
+    /// Moves a project tab to `index` among the projects of `window`: dragged along its own title bar or into another
+    /// window's.
     package func move(_ project: ProjectStore, to window: WindowModel, at index: Int) {
         guard let source = self.window(of: project) else { return }
         source.projects.removeAll { $0 === project }
@@ -692,7 +693,7 @@ package final class AppStore {
         window.selectedProjectID = project.id
         if source.projects.isEmpty {
             windows.removeAll { $0 === source }
-        } else if source.selectedProjectID == project.id {
+        } else if source !== window, source.selectedProjectID == project.id {
             source.selectedProjectID = source.projects.first?.id
         }
         visibilityChanged()

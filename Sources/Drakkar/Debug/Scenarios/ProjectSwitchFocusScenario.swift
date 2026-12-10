@@ -6,7 +6,8 @@ import DrakkarUI
 import Foundation
 
 /// Two projects in one window, each with a terminal open in Workspaces: a click on a project tab in the title bar
-/// puts the keyboard in the terminal of that project's active tab, there and back.
+/// puts the keyboard in the terminal of that project's active tab, there and back; a project tab dragged past the
+/// other takes its place.
 ///
 /// Selecting a project only hides and shows the project views. Nothing the shown project's own views observe has
 /// changed, so the window hands the keyboard over itself.
@@ -20,12 +21,14 @@ enum ProjectSwitchFocusScenario {
             "Sources/DrakkarUI/Window/ProjectWindowController.swift",
             "Sources/DrakkarUI/Window/ProjectView.swift",
             "Sources/DrakkarUI/Window/TitleBarView.swift",
+            "Sources/DrakkarUI/Components/TabDragging.swift",
             "Sources/DrakkarUI/Tabs/WorkspacesArea.swift",
             "Sources/DrakkarUI/Tabs/TabContentView.swift",
         ),
         summary:
             "Two projects with shell tabs in one window: a click on a project tab in the title bar gives the keyboard "
-            + "to the terminal of that project's active tab, there and back, and what is typed lands only there"
+            + "to the terminal of that project's active tab, there and back, and what is typed lands only there; a "
+            + "project tab dragged past the other takes its place, and the window saves the new order"
     ) { s in
         let shopRepo = try await s.prepare("Make the repository shop on main") {
             try await s.disk.makeRepository("shop")
@@ -60,6 +63,53 @@ enum ProjectSwitchFocusScenario {
             let elsewhere = try s.ui.screen(of: other)
             try s.check(!elsewhere.contains(marker), "nothing typed in the terminal of shop", got: s.tail(elsewhere))
         }
+        try await reorder(depot, before: shop, window: window, s: s)
+    }
+
+    /// Drags the tab of `project` left past the tab of `other`, the first, and lets go: the window keeps the new
+    /// order and saves it.
+    ///
+    /// Not the user's path: a press on a project tab runs its own `nextEvent` loop until the mouse is up. The bar's
+    /// preview drags as the mouse would.
+    private static func reorder(
+        _ project: ProjectStore,
+        before other: ProjectStore,
+        window: NSWindow,
+        s: ScenarioContext
+    ) async throws {
+        let (name, otherName) = (project.project.name, other.project.name)
+        let bar = try s.found(s.ui.views(in: window).compactMap { $0 as? TitleBarView }.first, "the title bar")
+        @MainActor func left(of tabName: String) throws -> CGFloat {
+            bar.layoutSubtreeIfNeeded()
+            let label = try s.ui.label(tabName, in: window, inside: bar)
+            return try s.found(label.superview, "the tab of \(tabName)").frame.minX
+        }
+        let width = try left(of: name) - left(of: otherName)
+        try await s.step("Drag the project tab \(name) left past \(otherName)") {
+            bar.previewTabDrag(of: project, by: -width)
+        } expect: {
+            let dragged = try left(of: name)
+            try s.check(abs(dragged) < 0.5, "the tab of \(name) at the start", got: "x \(dragged)")
+            let slid = try left(of: otherName)
+            try s.check(slid > width / 2, "the tab of \(otherName) slid aside", got: "x \(slid)")
+        }
+        await s.shot("project-tab-drag", of: window)
+        try await s.step("Let go of the project tab \(name)") {
+            bar.endTabDrag(dropping: true)
+        } expect: {
+            let order = s.app.store.window(of: project)?.projects.map(\.project.name)
+            try ScenarioCheckFailure.requireEqual(order, [name, otherName], "the projects of the window")
+            let saved = s.app.store.snapshot().windows.first { $0.projects.contains { $0.root == project.project.root } }
+            try ScenarioCheckFailure.requireEqual(
+                saved?.projects.map(\.root.lastPathComponent),
+                [name, otherName],
+                "the saved order of the window's projects"
+            )
+            let first = try left(of: name) < left(of: otherName)
+            try s.check(first, "the tab of \(name) first", got: "after \(otherName)")
+            let shown = (window.windowController as? ProjectWindowController)?.project
+            try s.check(shown === project, "\(name) still shown", got: window.title)
+        }
     }
 
     /// Opens a shell tab in the project shown and waits for its prompt, the keyboard in its terminal.
@@ -87,7 +137,7 @@ enum ProjectSwitchFocusScenario {
     private static func select(_ project: ProjectStore, window: NSWindow, s: ScenarioContext) async throws {
         let name = project.project.name
         try await s.step("Click the project tab \(name) in the title bar") {
-            try s.user.click(at: try tabSpot(name, in: window, s: s), in: window)
+            try s.user.clickTracked(at: try tabSpot(name, in: window, s: s), in: window)
         } expect: {
             let shown = (window.windowController as? ProjectWindowController)?.project
             try s.check(shown === project, "\(name) shown in the window", got: window.title)

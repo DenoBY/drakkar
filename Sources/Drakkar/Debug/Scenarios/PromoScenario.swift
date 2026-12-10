@@ -489,7 +489,7 @@ enum PromoScenario {
         try await s.step("Click the project tab \(name) in the title bar") {
             let point = try ProjectSwitchFocusScenario.tabSpot(name, in: window, s: s)
             timeline?.click(at: point)
-            try s.user.click(at: point, in: window)
+            try s.user.clickTracked(at: point, in: window)
         } expect: {
             let shown = (window.windowController as? ProjectWindowController)?.project
             try s.check(shown?.project.name == name, "\(name) shown in the window", got: window.title)

@@ -209,6 +209,16 @@ package final class TabScroller: FlippedView {
         return true
     }
 
+    /// Moves the strip a step towards the cut edge that `x` along the tabs is near, as for a tab dragged there;
+    /// true when it moved.
+    @discardableResult
+    func scrollAtEdge(near x: CGFloat) -> Bool {
+        let visible = x - bounds.minX
+        if visible < TabOverflowMetrics.edgeZone { return scroll(by: -TabOverflowMetrics.edgeStep) }
+        if visible > bounds.width - TabOverflowMetrics.edgeZone { return scroll(by: TabOverflowMetrics.edgeStep) }
+        return false
+    }
+
     override package func setFrameSize(_ newSize: NSSize) {
         super.setFrameSize(newSize)
         apply(offset)

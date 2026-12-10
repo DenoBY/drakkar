@@ -24,8 +24,6 @@ private enum TitleBarMetrics {
     static let closeIcon: CGFloat = 12
     static let closeGap = Scale.length(6)
     static let closeRightPadding = Scale.length(8)
-    /// How far the mouse moves before a tab is dragged.
-    static let dragThreshold: CGFloat = 6
     /// A window made from a dropped tab: its size when there is no window to copy, and where the
     /// tab sits under the mouse.
     static let detachedSize = NSSize(width: 1200, height: 800)
@@ -50,8 +48,8 @@ private enum TitleBarMetrics {
 /// The window's title bar: traffic lights, project tabs, "+", the branch widget and the bell of the
 /// notifications.
 ///
-/// Project tabs can be dragged to reorder them, into another window's title bar, or out of every
-/// window into a new one.
+/// A project tab dragged along the bar moves to a new place, as a tab of the project's strip does; pulled off the
+/// bar it goes into another window's title bar, or out of every window into a new one.
 package final class TitleBarView: Surface {
     /// The accessibility identifier of the branch widget, for UI automation.
     package static let branchIdentifier = "titleBar.branch"
@@ -77,6 +75,8 @@ package final class TitleBarView: Surface {
     /// Names the problems and makes the history's rows when the window has no stack of notices.
     private lazy var ownPresenter = NoticePresenter(store: store, hooks: hooks, window: window)
     private var dropIndex: Int?
+    private var tabDrag: TabDrag<ProjectStore>?
+    private var landing: TabLanding<ProjectStore>?
     private var loop: ObservationLoop?
     /// True from a press on "+" until the project picker closes.
     private var pickerShown = false
@@ -131,6 +131,10 @@ package final class TitleBarView: Surface {
                 guard let self, let project else { return }
                 self.store.select(project, keepsInbox: true)
             }
+            tab.onPress = { [weak self, weak project] event in
+                guard let self, let project else { return }
+                self.trackPress(on: project, from: event)
+            }
             tab.onDetach = { [weak self, weak project] screenPoint in
                 guard let self, let project else { return }
                 self.detach(project, at: screenPoint)
@@ -141,6 +145,10 @@ package final class TitleBarView: Surface {
             }
             scroller.addSubview(tab)
             return tab
+        }
+        if let raised = tabDrag?.tab ?? landing?.tab, let tab = tabs.first(where: { $0.project === raised }) {
+            // Above the others it slides over; the tabs are made again on every change.
+            scroller.addSubview(tab)
         }
         let keymap = store.settings.keymap
         openButton.toolTip = Keymap.tip("Open a project", command: "openProject", in: keymap)
@@ -203,16 +211,9 @@ package final class TitleBarView: Surface {
         let branchWidth = branchButton.isHidden ? 0 : branchButton.fittingWidth
         let branchX = bellX - Dims.bellGap - branchWidth
         let right = (branchButton.isHidden ? bellX : branchX) - Dims.trailingGap
-        var x: CGFloat = 0
-        var spans: [ClosedRange<CGFloat>] = []
-        for (index, tab) in tabs.enumerated() {
-            if dropIndex == index { x += Dims.dropGap }
-            let width = tab.fittingWidth
-            tab.frame = NSRect(x: x, y: 0, width: width, height: height)
-            spans.append(x...x + width)
-            x += width
-        }
-        if dropIndex == tabs.count { x += Dims.dropGap }
+        let (natural, x) = naturalTabFrames()
+        let spans = natural.map { $0.minX...$0.maxX }
+        for (tab, frame) in zip(tabs, tabFrames(natural: natural)) { tab.frame = frame }
         if left + x + Dims.openGap + Dims.button <= right {
             scroller.place(NSRect(x: left, y: 0, width: x, height: height), content: x, offset: 0)
             openButton.frame = NSRect(x: left + x + Dims.openGap, y: buttonTop, width: Dims.button, height: Dims.button)
@@ -238,6 +239,32 @@ package final class TitleBarView: Surface {
             )
         }
         positionTrafficLights()
+        slideLandedTabs()
+    }
+
+    /// Frames of the project tabs one after another, each as wide as its name needs, with a gap where a tab
+    /// from another window would drop, and the width they take.
+    private func naturalTabFrames() -> (frames: [NSRect], width: CGFloat) {
+        let height = bounds.height - 1
+        var x: CGFloat = 0
+        var frames: [NSRect] = []
+        for (index, tab) in tabs.enumerated() {
+            if dropIndex == index { x += TitleBarMetrics.dropGap }
+            let width = tab.fittingWidth
+            frames.append(NSRect(x: x, y: 0, width: width, height: height))
+            x += width
+        }
+        if dropIndex == tabs.count { x += TitleBarMetrics.dropGap }
+        return (frames, x)
+    }
+
+    /// Frames of the project tabs, `natural` as they lie: during a drag the dragged one where the mouse holds it
+    /// and the others in order around its place.
+    private func tabFrames(natural: [NSRect]) -> [NSRect] {
+        guard let drag = tabDrag, let index = tabs.firstIndex(where: { $0.project === drag.tab }) else {
+            return natural
+        }
+        return drag.frames(natural: natural, index: index)
     }
 
     /// Where the tab of `project` lies among `spans`, the tabs in project order.
@@ -261,7 +288,8 @@ package final class TitleBarView: Surface {
         let active = model.projects.firstIndex { $0 === selected }
         let selectedID = selected.map(ObjectIdentifier.init)
         let selectedSpan = span(of: selected, in: spans)
-        let reveals = reveal.isDue(id: selectedID, span: selectedSpan, room: right - left) && dropIndex == nil
+        let reveals =
+            reveal.isDue(id: selectedID, span: selectedSpan, room: right - left) && dropIndex == nil && tabDrag == nil
         func viewport(withDot: Bool) -> CGFloat {
             right - left
                 - (1 + TabOverflowMetrics.leadingPadding + TabOverflowButton.width(withDot: withDot)
@@ -374,6 +402,128 @@ package final class TitleBarView: Surface {
         }
     }
 
+    // MARK: - Dragging a project tab
+
+    /// Follows a press on a project tab: a move of more than a few points along the bar drags the tab, as on the
+    /// project's tab strip.
+    ///
+    /// It goes to a new place among the window's projects, Esc puts it back. Pulled off the bar, it goes on as a
+    /// drag between windows. A press that does not move is the click that already selected it.
+    ///
+    /// The press is kept in window coordinates: the bar may scroll the pressed tab into view under it.
+    private func trackPress(on project: ProjectStore, from mouseDown: NSEvent) {
+        guard let window, tabDrag == nil else { return }
+        let press = mouseDown.locationInWindow.x
+        TabPress.track(
+            in: window,
+            from: mouseDown,
+            isDragging: { tabDrag != nil },
+            followEdge: followEdge,
+            handle: { event in handle(event, pressing: project, at: press) }
+        )
+    }
+
+    /// Handles one event of a press on the tab of `project` that began at window x `press`; true when the press
+    /// is over.
+    private func handle(_ event: NSEvent, pressing project: ProjectStore, at press: CGFloat) -> Bool {
+        switch event.type {
+        case .leftMouseDragged:
+            let y = convert(event.locationInWindow, from: nil).y
+            if y < 0 || y > bounds.height {
+                dragOff(project, with: event)
+                return true
+            }
+            if tabDrag == nil, abs(event.locationInWindow.x - press) > PaneDragMetrics.threshold {
+                beginTabDrag(of: project, pressedAt: contentX(ofWindowX: press))
+            }
+            if tabDrag != nil { followTabDrag(to: contentX(ofWindowX: event.locationInWindow.x)) }
+            return false
+        case .leftMouseUp:
+            if tabDrag != nil { settleTabDrag(commit: true) }
+            return true
+        case .keyDown where event.keyCode == PaneDragMetrics.escapeKey && tabDrag != nil:
+            settleTabDrag(commit: false)
+            return true
+        default:
+            return false
+        }
+    }
+
+    /// Where window x `x` falls along the tabs, the bar's scroll included.
+    private func contentX(ofWindowX x: CGFloat) -> CGFloat {
+        scroller.convert(NSPoint(x: x, y: 0), from: nil).x
+    }
+
+    /// Moves the tabs while the dragged one is held at a cut edge, the mouse at window x `mouse`, and keeps the
+    /// tab under the mouse.
+    private func followEdge(_ mouse: CGFloat) {
+        guard tabDrag != nil, tabs.count > 1, scroller.scrollAtEdge(near: contentX(ofWindowX: mouse)) else { return }
+        followTabDrag(to: contentX(ofWindowX: mouse))
+    }
+
+    /// Starts dragging the tab of `project`; `x` is where it was pressed along the tabs.
+    private func beginTabDrag(of project: ProjectStore, pressedAt x: CGFloat) {
+        guard let index = tabs.firstIndex(where: { $0.project === project }) else { return }
+        tabDrag = TabDrag(tab: project, at: index, frame: tabs[index].frame, pressedAt: x)
+        scroller.addSubview(tabs[index])
+    }
+
+    /// Moves the dragged tab under the mouse at `x`, not past the ends of the tabs, and slides the others aside
+    /// when the place it would drop at changes.
+    private func followTabDrag(to x: CGFloat) {
+        guard var drag = tabDrag, let index = tabs.firstIndex(where: { $0.project === drag.tab }) else { return }
+        let natural = naturalTabFrames().frames
+        let end = max(0, (natural.last?.maxX ?? 0) - natural[index].width)
+        drag.x = min(max(x - drag.grip, 0), end)
+        let moved = drag.aim(left: drag.x, within: 0...natural.count - 1, natural: natural, index: index)
+        tabDrag = drag
+        TabSlide.place(tabs, at: tabFrames(natural: natural), animated: moved, dragged: tabs[index])
+    }
+
+    /// Ends the drag at once: the new order goes to the window and the tabs take their places, the dropped one
+    /// where it is dropped or back where it was; they only look as if they slide there.
+    private func settleTabDrag(commit: Bool) {
+        guard let drag = tabDrag else { return }
+        landing = TabLanding(tab: drag.tab, shown: tabs.compactMap { tab in tab.project.map { ($0, tab.frame.minX) } })
+        tabDrag = nil
+        if commit, drag.target != drag.origin { store.move(drag.tab, to: model, at: drag.target) }
+        // The tabs in the new order and in their places now, not on the next turns.
+        loop?.renderNow()
+        layoutSubtreeIfNeeded()
+    }
+
+    /// Slides the tabs of a drag that just ended from where they were seen into their places, where their frames
+    /// already are.
+    private func slideLandedTabs() {
+        guard let landing else { return }
+        self.landing = nil
+        landing.slide(tabs) { $0.project }
+    }
+
+    /// Hands the press on the tab of `project` over to a drag between windows, the tab dragged from where it is
+    /// seen; the tabs of the bar go back to their places.
+    private func dragOff(_ project: ProjectStore, with event: NSEvent) {
+        tabs.first { $0.project === project }?.beginDraggingBetweenWindows(with: event)
+        guard tabDrag != nil else { return }
+        tabDrag = nil
+        needsLayout = true
+    }
+
+    /// Previews a drag of the tab of `project` moved `offset` points along the bar from its place, for scenarios;
+    /// a preview of the same tab goes on with its drag.
+    package func previewTabDrag(of project: ProjectStore, by offset: CGFloat) {
+        layoutSubtreeIfNeeded()
+        guard let index = tabs.firstIndex(where: { $0.project === project }) else { return }
+        let x = naturalTabFrames().frames[index].midX
+        if tabDrag?.tab !== project { beginTabDrag(of: project, pressedAt: x) }
+        followTabDrag(to: x + offset)
+    }
+
+    /// Lets go of a previewed drag: the tab drops where it is, or springs back as on Esc.
+    package func endTabDrag(dropping: Bool) {
+        settleTabDrag(commit: dropping)
+    }
+
     // MARK: - Dropping project tabs
 
     override package func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation {
@@ -383,12 +533,7 @@ package final class TitleBarView: Surface {
     // AppKit repeats this while the drag rests, so a tab held at a cut edge keeps the tabs moving.
     override package func draggingUpdated(_ sender: any NSDraggingInfo) -> NSDragOperation {
         let point = scroller.convert(sender.draggingLocation, from: nil)
-        let visible = point.x - scroller.bounds.minX
-        if visible < TabOverflowMetrics.edgeZone {
-            scroller.scroll(by: -TabOverflowMetrics.edgeStep)
-        } else if visible > scroller.bounds.width - TabOverflowMetrics.edgeZone {
-            scroller.scroll(by: TabOverflowMetrics.edgeStep)
-        }
+        scroller.scrollAtEdge(near: point.x)
         let x = scroller.convert(sender.draggingLocation, from: nil).x
         let index = tabs.firstIndex { x < $0.frame.midX } ?? tabs.count
         if dropIndex != index {
@@ -648,17 +793,18 @@ package final class TitleBarView: Surface {
 /// A project tab: worst status dot, name, tab count, and × on the selected tab or under the mouse.
 private final class ProjectTabButton: Surface, NSDraggingSource {
     var onSelect: (() -> Void)?
+    /// A press that selected the tab; the bar follows it to drag the tab.
+    var onPress: ((NSEvent) -> Void)?
     /// The tab was dropped outside every Drakkar window, at a point on screen.
     var onDetach: ((NSPoint) -> Void)?
     /// The ×: closes the project in this window.
     var onClose: (() -> Void)?
-    private weak var project: ProjectStore?
+    private(set) weak var project: ProjectStore?
     private let dot = StatusDotView(diameter: Metrics.dotLarge)
     private let name: TextLabel
     private let count: TextLabel
     private let close = ChromeButton(icon: .close, style: .tabClose)
     private let isSelected: Bool
-    private var mouseDownPoint: NSPoint?
     private var hovering = false {
         didSet { close.isHidden = !(isSelected || hovering) }
     }
@@ -745,15 +891,13 @@ private final class ProjectTabButton: Surface, NSDraggingSource {
     }
 
     override func mouseDown(with event: NSEvent) {
-        mouseDownPoint = event.locationInWindow
         onSelect?()
+        onPress?(event)
     }
 
-    override func mouseDragged(with event: NSEvent) {
-        guard let start = mouseDownPoint, let project else { return }
-        let distance = hypot(event.locationInWindow.x - start.x, event.locationInWindow.y - start.y)
-        guard distance > TitleBarMetrics.dragThreshold else { return }
-        mouseDownPoint = nil
+    /// Starts dragging the tab between windows from the mouse move `event`, the tab's look under the mouse.
+    func beginDraggingBetweenWindows(with event: NSEvent) {
+        guard let project else { return }
         let item = NSPasteboardItem()
         item.setString(project.project.root.path(percentEncoded: false), forType: TitleBarView.projectTabType)
         let dragging = NSDraggingItem(pasteboardWriter: item)

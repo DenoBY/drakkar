@@ -32,6 +32,7 @@ enum WorkspaceScenario {
             "Sources/DrakkarModel/Process/ChangeToItsEnd.swift",
             "Sources/DrakkarTerminal/",
             "Sources/DrakkarUI/Welcome/",
+            "Sources/DrakkarUI/Components/TabDragging.swift",
             "Sources/DrakkarState/App/WelcomeStore.swift",
             "Sources/DrakkarState/App/AppStore+Welcome.swift",
             "Sources/DrakkarState/App/FoundProject.swift",

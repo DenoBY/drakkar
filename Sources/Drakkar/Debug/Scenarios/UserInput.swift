@@ -288,6 +288,16 @@ struct UserInput {
         view.mouseUp(with: try mouseEvent(.leftMouseUp, at: point, in: window, modifiers: modifiers))
     }
 
+    /// Clicks `point` of `window` on a view that follows its own press until the mouse is up, such as a tab that can
+    /// be dragged: the release waits in the app's event queue, as the mouse's does.
+    ///
+    /// - Throws: ``ScenarioCheckFailure`` when nothing in the window is at `point`.
+    func clickTracked(at point: NSPoint, in window: NSWindow) throws(ScenarioCheckFailure) {
+        let view = try viewAt(point, in: window)
+        NSApp.postEvent(try mouseEvent(.leftMouseUp, at: point, in: window), atStart: false)
+        view.mouseDown(with: try mouseEvent(.leftMouseDown, at: point, in: window))
+    }
+
     /// Clicks `point` of a text view in `window`, as the mouse does in a key window: the view under the point takes
     /// the keyboard, and its own tracking of the press reads the release from the app's event queue.
     ///

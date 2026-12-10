@@ -1168,7 +1168,7 @@ enum InboxScenario {
             label.convert(NSPoint(x: label.bounds.midX, y: label.bounds.midY), to: nil)
         }
         let tab = try s.found(middles.max { $0.y < $1.y }, "the tab of \(name)")
-        try s.user.click(at: tab, in: window)
+        try s.user.clickTracked(at: tab, in: window)
     }
 
     /// A click on another project's tab leaves the Inbox and its terminal where they are.
