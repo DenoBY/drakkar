@@ -253,10 +253,7 @@ final class UpdateWindow {
         if busy {
             parts += BusyAgentsDialog.parts(
                 look.busy,
-                consequence: UpdateRestart.consequence(
-                    agents: !look.busy.isEmpty || look.note != nil,
-                    tasks: look.tasks
-                ),
+                consequence: UpdateRestart.consequence(places: look.busy, note: look.note, tasks: look.tasks),
                 note: look.note,
                 tasks: store.activities.running
             )

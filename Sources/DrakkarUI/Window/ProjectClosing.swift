@@ -30,7 +30,7 @@ enum ProjectClosing {
         }
         let confirmation = BusyAgentsDialog(
             title: "Close \(project.project.name)?",
-            consequence: "Closing stops them; their sessions can be resumed later.",
+            consequence: BusyAgentsDialog.consequence("Closing", resumed: "later", places: places),
             places: places,
             action: "Close"
         )

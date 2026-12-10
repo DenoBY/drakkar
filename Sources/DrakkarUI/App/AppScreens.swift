@@ -208,7 +208,13 @@ package final class AppScreens {
         let places = store.busyPlaces
         let note = store.workingCopiesNote
         let tasks = store.activities.running
-        let consequence = Self.consequence(agents: !places.isEmpty || note != nil, tasks: tasks.count)
+        let consequence = BusyAgentsDialog.consequence(
+            "Quitting",
+            resumed: "later",
+            places: places,
+            note: note,
+            tasks: tasks.count
+        )
         guard let window = Self.frontWindow else {
             return Self.askWithAlert(places, note: note, tasks: tasks, consequence: consequence) ? .quit : .stay
         }
@@ -245,13 +251,6 @@ package final class AppScreens {
         window.makeKeyAndOrderFront(nil)
         dialog.show(in: window)
         return .asking
-    }
-
-    /// What quitting does: to the agents, whose sessions can be resumed, or to the background activities alone, listed
-    /// after it.
-    private static func consequence(agents: Bool, tasks: Int) -> String {
-        if agents { return "Quitting stops them; their sessions can be resumed later." }
-        return tasks == 1 ? "Quitting stops it:" : "Quitting stops them:"
     }
 
     private static func askWithAlert(

@@ -90,6 +90,34 @@ struct BusyAgentsDialog {
         return (sentences + [consequence]).joined(separator: " ")
     }
 
+    /// What the action does to the agents and the background activities, after the count of them.
+    ///
+    /// One agent alone: `Quitting stops it; its session can be resumed later.`; one among background activities:
+    /// `stops them; its session…`; more agents or working agent worktrees: `stops them; their sessions…`; the
+    /// activities alone: `Quitting stops it:`, listed after it.
+    ///
+    /// - Parameters:
+    ///   - verb: `Quitting`, `Restarting`, `Closing`.
+    ///   - resumed: When the sessions can be resumed, such as `later` or `after the update`.
+    ///   - places: The places with busy agents.
+    ///   - note: The line of the working agent worktrees, when there are any.
+    ///   - tasks: How many background activities the action stops.
+    /// - Returns: The sentence.
+    static func consequence(
+        _ verb: String,
+        resumed: String,
+        places: [BusyPlace],
+        note: String? = nil,
+        tasks: Int = 0
+    ) -> String {
+        let agents = places.reduce(0) { $0 + $1.agents }
+        if agents == 0, note == nil { return tasks == 1 ? "\(verb) stops it:" : "\(verb) stops them:" }
+        if agents == 1, note == nil {
+            return "\(verb) stops \(tasks == 0 ? "it" : "them"); its session can be resumed \(resumed)."
+        }
+        return "\(verb) stops them; their sessions can be resumed \(resumed)."
+    }
+
     /// What a place's note says it is, in the sidebar's words.
     static func kindNote(_ kind: BusyPlace.Kind) -> String {
         switch kind {
@@ -104,8 +132,7 @@ struct BusyAgentsDialog {
     }
 }
 
-/// The places in a busy-agents confirmation, under a caps header per project when they are in more than one,
-/// at most ``BusyAgentsMetrics/listed`` and then `and N more`.
+/// The places in a busy-agents confirmation, under a caps header per project, at most ``BusyAgentsMetrics/listed`` and then `and N more`.
 private final class PlaceList: FlippedView {
     private struct Row {
         let view: NSView
@@ -118,11 +145,10 @@ private final class PlaceList: FlippedView {
 
     init(_ places: [BusyPlace]) {
         super.init(frame: .zero)
-        let projects = places.reduce(into: [String]()) { if !$0.contains($1.project) { $0.append($1.project) } }
         let shown = Array(places.prefix(BusyAgentsMetrics.listed))
         var project: String?
         for place in shown {
-            if projects.count > 1, place.project != project {
+            if place.project != project {
                 let header = TextLabel(
                     place.project.uppercased(),
                     style: DesignTokens.Text.labelCaps,

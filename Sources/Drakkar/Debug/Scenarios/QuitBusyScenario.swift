@@ -25,8 +25,8 @@ enum QuitBusyScenario {
         ).adding(Scenarios.tabs),
         summary:
             "⌘Q with two claude tabs busy on your branch and two background tasks: “Quit Drakkar?” fits and lists "
-            + "the place once, 2 agents, needs you, then the tasks with starts over and catches up on launch; Cancel "
-            + "keeps the app, both agents and the tasks running"
+            + "the place once under the project's header, 2 agents, needs you, then the tasks with starts over and "
+            + "catches up on launch; Cancel keeps the app, both agents and the tasks running"
     ) { s in
         let tabs = try await twoClaudeTabs(in: "shop", s: s)
         let (repo, window, project, claudes) = (tabs.repo, tabs.window, tabs.project, tabs.claudes)
@@ -103,10 +103,12 @@ enum QuitBusyScenario {
             _ = try s.ui.label("your branch", in: window, inside: dialog)
             _ = try s.ui.label("2 agents", in: window, inside: dialog)
             _ = try s.ui.label("needs you", in: window, inside: dialog)
+            // One project still names it: a lone `main` does not say whose it is.
+            let header = try s.ui.label(repo.lastPathComponent.uppercased(), in: window, inside: dialog)
             try s.check(
-                s.ui.labels(repo.lastPathComponent.uppercased(), in: window).isEmpty,
-                "no project header with one project",
-                got: "a header"
+                header.convert(header.bounds, to: nil).minY > place.convert(place.bounds, to: nil).maxY,
+                "the project header over its place",
+                got: "under it"
             )
             _ = try s.ui.button("Quit", in: window, inside: dialog)
         }

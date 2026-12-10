@@ -28,7 +28,7 @@ package enum UpdateRestart {
         let tasks = store.activities.running
         let confirmation = BusyAgentsDialog(
             title: title,
-            consequence: consequence(agents: !places.isEmpty || note != nil, tasks: tasks.count),
+            consequence: consequence(places: places, note: note, tasks: tasks.count),
             places: places,
             action: "Restart",
             note: note,
@@ -49,8 +49,13 @@ package enum UpdateRestart {
     }
 
     /// What restarting does: to the agents, whose sessions can be resumed, or to the background activities alone.
-    static func consequence(agents: Bool, tasks: Int) -> String {
-        if agents { return "Restarting stops them; their sessions can be resumed after the update." }
-        return tasks == 1 ? "Restarting stops it:" : "Restarting stops them:"
+    static func consequence(places: [BusyPlace], note: String?, tasks: Int) -> String {
+        BusyAgentsDialog.consequence(
+            "Restarting",
+            resumed: "after the update",
+            places: places,
+            note: note,
+            tasks: tasks
+        )
     }
 }

@@ -142,6 +142,51 @@ struct AppScreensTests {
         )
     }
 
+    @Test("The consequence agrees in number: it and its session for one agent, their sessions for more")
+    func consequenceAgreesInNumber() {
+        func place(agents: Int) -> BusyPlace {
+            BusyPlace(
+                project: "shop",
+                name: "main",
+                kind: .yourBranch,
+                agent: .claude,
+                agents: agents,
+                status: .working
+            )
+        }
+        let one = [place(agents: 1)]
+        #expect(
+            BusyAgentsDialog.consequence("Quitting", resumed: "later", places: one)
+                == "Quitting stops it; its session can be resumed later."
+        )
+        #expect(
+            BusyAgentsDialog.consequence("Restarting", resumed: "after the update", places: one, tasks: 2)
+                == "Restarting stops them; its session can be resumed after the update."
+        )
+        #expect(
+            BusyAgentsDialog.consequence("Closing", resumed: "later", places: one + one)
+                == "Closing stops them; their sessions can be resumed later."
+        )
+        #expect(
+            BusyAgentsDialog.consequence("Quitting", resumed: "later", places: [place(agents: 2)])
+                == "Quitting stops them; their sessions can be resumed later."
+        )
+        #expect(
+            BusyAgentsDialog.consequence(
+                "Quitting",
+                resumed: "later",
+                places: one,
+                note: "1 agent worktree still working"
+            ) == "Quitting stops them; their sessions can be resumed later."
+        )
+        #expect(
+            BusyAgentsDialog.consequence("Quitting", resumed: "later", places: [], tasks: 1) == "Quitting stops it:"
+        )
+        #expect(
+            BusyAgentsDialog.consequence("Quitting", resumed: "later", places: [], tasks: 3) == "Quitting stops them:"
+        )
+    }
+
     @Test("⇧⌘O opens Open file")
     func openFileShortcut() {
         #expect(Keymap.keys(ofCommand: "openFile", in: [:], fixed: []) == "⇧⌘O")
