@@ -22,6 +22,17 @@ struct FlowPluginContentsTests {
         #expect(FlowPluginSource.shown("/", home: "/Users/me") == "/")
     }
 
+    @Test("A skill's file named SKILL.md in another case does not go into the plugin over the skill's own")
+    func skillFileInAnotherCase() {
+        let files = ["skill.md", "Skill.MD", "notes/skill.md"].map {
+            FlowSkillFile(path: $0, data: Data("source".utf8), digest: "aa")
+        }
+        let skill = FlowSkill(name: "notes", when: "w", body: "Read.", files: files)
+        let line = FlowLine(id: "notes", title: "N", kind: .skill(skill))
+        let flow = Flow(slug: "default", name: "Default", lines: [line])
+        #expect(Array(ClaudeFlowPlugin.skillFiles(of: flow).keys) == ["skills/notes/notes/skill.md"])
+    }
+
     @Test("Contents counted by number are named skill-1, agent-1; the note counts them")
     func counted() {
         let counted = FlowPluginContents(name: "x", skills: 2, agents: 1)

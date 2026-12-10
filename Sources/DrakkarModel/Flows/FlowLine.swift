@@ -196,12 +196,13 @@ package struct FlowSkillFile: Sendable, Hashable, Codable {
         self.executable = executable
     }
 
-    /// Whether `path` stays inside the skill's folder and is not hidden.
+    /// Whether `path` stays inside the skill's folder, is not hidden and is not `SKILL.md` in any case, which a disk
+    /// that ignores case would write over the skill's own.
     package static func isSafe(_ path: String) -> Bool {
         let parts = path.split(separator: "/", omittingEmptySubsequences: false)
         return !path.hasPrefix("/") && !parts.isEmpty
             && parts.allSatisfy { !$0.isEmpty && !$0.hasPrefix(".") }
-            && path != FlowFile.skillFileName
+            && !path.equalsIgnoringCase(FlowFile.skillFileName)
     }
 }
 
