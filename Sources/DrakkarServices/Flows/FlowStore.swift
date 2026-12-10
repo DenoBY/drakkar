@@ -1384,9 +1384,9 @@ package actor FileFlowStore: FlowStore {
     /// Refuses a path no file of the skill folder `item` may have: absolute, climbing out with `..`,
     /// hidden, `SKILL.md` in any case, or through a symlink.
     private func checkFilePath(_ path: String, in item: FlowLayout.Item) throws(FlowStoreError) {
-        guard FlowSkillFolder.isSafe(path), path.lowercased() != FlowFile.skillFileName.lowercased(),
-            !FlowSkillFolder.passesSymlink(path, in: item.url)
-        else { throw .invalidFilePath(path) }
+        guard FlowSkillFolder.isSafe(path), !FlowSkillFolder.passesSymlink(path, in: item.url) else {
+            throw .invalidFilePath(path)
+        }
     }
 
     /// Refuses `path` when the folder of `change` has a file or folder there, in any case, or a file

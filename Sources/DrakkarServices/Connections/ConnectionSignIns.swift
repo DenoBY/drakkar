@@ -114,8 +114,10 @@ package struct ConnectionSignIns: Sendable {
 
     /// Takes the sign-in locks of `connections` for a change that moves their records, such as a rename; the caller
     /// releases them. `nil` when the task was cancelled or a lock was not had in time.
+    ///
+    /// A name no lock file can have, as an older version may have saved, needs none: no renewal of it runs.
     func lock(_ connections: [String]) async -> MCPSignInLock.Held? {
-        await lock.take(connections)
+        await lock.take(connections.filter(SyncedConnection.isValidName))
     }
 
     // MARK: - Calls

@@ -41,7 +41,7 @@ package enum FlowSkillFolder {
                 if type == .typeDirectory { enumerator.skipDescendants() }
                 continue
             }
-            if path == FlowFile.skillFileName || type == .typeDirectory { continue }
+            if path.equalsIgnoringCase(FlowFile.skillFileName) || type == .typeDirectory { continue }
             guard type == .typeRegular else {
                 skipped.append(type == .typeSymbolicLink ? "\(path) (a symlink)" : "\(path) (not a file)")
                 continue

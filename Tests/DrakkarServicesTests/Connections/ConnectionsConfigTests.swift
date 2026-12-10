@@ -284,6 +284,24 @@ struct ConnectionsConfigTests {
         #expect(server.env["K"] == "value")
     }
 
+    @Test func aRenameWithoutTheSignInLocksChangesNothing() async throws {
+        let fixture = try Fixture(items: ["logs/KEY": "value"])
+        _ = try await fixture.config.saveFromForm(stdio("logs", env: ["K": "${KEY}"]), replacing: nil)
+        let config = fixture.config
+        let rename = Task { () async -> ConnectionsConfigError? in
+            withUnsafeCurrentTask { $0?.cancel() }
+            do throws(ConnectionsConfigError) {
+                try await config.rename("logs", to: "server-logs")
+                return nil
+            } catch {
+                return error
+            }
+        }
+        #expect(await rename.value == .signInBusy)
+        #expect(fixture.keychain.items == ["logs/KEY": "value"])
+        #expect(await config.snapshot().entry(named: "logs") != nil)
+    }
+
     @Test func renamingAPlainSecretRenamesItsValueToo() async throws {
         let fixture = try Fixture(items: ["OLD_KEY/OLD_KEY": "value"])
         _ = try await fixture.config.saveFromForm(try Connection.secret(name: "OLD_KEY"), replacing: nil)

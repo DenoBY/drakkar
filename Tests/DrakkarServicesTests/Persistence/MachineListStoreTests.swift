@@ -54,6 +54,27 @@ struct MachineListStoreTests {
         #expect(files == ["machines.json"])
     }
 
+    @Test func aListThatCannotBeReadIsLeftAsItIs() async throws {
+        let folder = try TempFolder()
+        let app = AppSupportFolder(url: folder.url)
+        let list = MachineList(client: "mac-1", servers: [SavedServer(name: "dev-1", address: "me@dev-1")])
+        try await FileMachineList(folder: app).save(list)
+        let file = folder.url.appending(path: "machines.json")
+        let saved = try Data(contentsOf: file)
+        let path = file.path(percentEncoded: false)
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: path) }
+        _ = FileMachineList.thisMacId(in: app)
+        let store = FileMachineList(folder: app)
+        #expect(await store.load().servers.isEmpty)
+        try await store.save(MachineList(client: "mac-2"))
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: path)
+        #expect(try Data(contentsOf: file) == saved)
+        #expect(await FileMachineList(folder: app).load() == list)
+        let files = try FileManager.default.contentsOfDirectory(atPath: folder.url.path(percentEncoded: false))
+        #expect(files == ["machines.json"])
+    }
+
     @Test func thisMacKeepsItsIdOnEveryLaunchAndTheStoreReadsTheSame() async throws {
         let folder = try TempFolder()
         let app = AppSupportFolder(url: folder.url)

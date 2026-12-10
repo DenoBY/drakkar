@@ -2,7 +2,7 @@ import DrakkarModel
 import Foundation
 
 extension Settings {
-    enum CodingKeys: String, CodingKey {
+    enum CodingKeys: String, CodingKey, CaseIterable {
         case onStart, askBeforeQuitWhileWorking, askBeforeClosingRunningPane, askBeforeClosingWorkingAgent
         case closingSwitchesSplit
         case checkForUpdates, keepAwakeWhileWorking
@@ -33,7 +33,13 @@ extension Settings {
     ///
     /// - Throws: `DecodingError` only when the data is not a JSON object.
     package init(from decoder: any Decoder) throws {
-        let values = try decoder.container(keyedBy: CodingKeys.self)
+        try self.init(from: decoder, noting: nil)
+    }
+
+    /// Decodes settings written by any version of Drakkar, noting in `unread` each known key whose value it could
+    /// not read.
+    init(from decoder: any Decoder, noting unread: UnreadSettingKeys?) throws {
+        let values = SettingsValues(container: try decoder.container(keyedBy: CodingKeys.self), unread: unread)
         self.init()
         values.update(&onStart, .onStart)
         values.update(&askBeforeQuitWhileWorking, .askBeforeQuitWhileWorking)
@@ -147,22 +153,47 @@ extension Settings {
     }
 }
 
-extension KeyedDecodingContainer where Key == Settings.CodingKeys {
+/// The known keys of a settings file whose values this version could not read, collected while it decodes them.
+final class UnreadSettingKeys {
+    private(set) var keys: Set<String> = []
+
+    fileprivate func note(_ key: Settings.CodingKeys) {
+        keys.insert(key.stringValue)
+    }
+}
+
+/// The keys of a settings file as ``Settings`` reads them.
+private struct SettingsValues {
+    let container: KeyedDecodingContainer<Settings.CodingKeys>
+    let unread: UnreadSettingKeys?
+
+    func contains(_ key: Settings.CodingKeys) -> Bool {
+        container.contains(key)
+    }
+
     /// Replaces `value` with the decoded one when the key holds a value of the right type.
-    fileprivate func update<T: Decodable>(_ value: inout T, _ key: Key) {
+    func update<T: Decodable>(_ value: inout T, _ key: Settings.CodingKeys) {
         // A bad value keeps the default: one broken setting must not cost the others.
-        if let decoded = try? decodeIfPresent(T.self, forKey: key) {
-            value = decoded
+        do {
+            if let decoded = try container.decodeIfPresent(T.self, forKey: key) {
+                value = decoded
+            }
+        } catch {
+            unread?.note(key)
         }
     }
 
     /// Replaces an optional `value`; an explicit `null` clears it.
-    fileprivate func update<T: Decodable>(_ value: inout T?, _ key: Key) {
-        guard contains(key) else { return }
-        if (try? decodeNil(forKey: key)) == true {
+    func update<T: Decodable>(_ value: inout T?, _ key: Settings.CodingKeys) {
+        guard container.contains(key) else { return }
+        if (try? container.decodeNil(forKey: key)) == true {
             value = nil
-        } else if let decoded = try? decode(T.self, forKey: key) {
-            value = decoded
+            return
+        }
+        do {
+            value = try container.decode(T.self, forKey: key)
+        } catch {
+            unread?.note(key)
         }
     }
 }
