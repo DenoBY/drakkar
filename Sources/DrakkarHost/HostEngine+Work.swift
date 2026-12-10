@@ -462,20 +462,33 @@ extension HostEngine {
     /// for the listener once it wrote them or could not.
     nonisolated func reportsAnswer(to request: HookRequest) async -> HookAnswer {
         guard let agentID = request.agentID else { return .empty }
-        let answer = await withTaskGroup(of: WorkspaceReportsAnswer?.self) { group in
-            group.addTask { await self.waitForReports(ofAgent: agentID) }
-            group.addTask {
-                try? await Task.sleep(for: .seconds(HookAddress.reportWaitSeconds))
-                return nil
-            }
-            let first = await group.next() ?? nil
-            group.cancelAll()
-            return first
-        }
+        let answer = await Self.reports(
+            of: { await self.waitForReports(ofAgent: agentID) },
+            before: { try? await Task.sleep(for: .seconds(HookAddress.reportWaitSeconds)) }
+        )
         guard let answer else { return .empty }
         var reply = HookAnswer(status: 200, body: Array(answer.text.utf8))
         reply.settle = answer.settle
         return reply
+    }
+
+    /// The answer of `wait` unless `deadline` passes first; one that comes in as the deadline passes is settled as
+    /// never sent, so its reports stay pending.
+    static func reports(
+        of wait: @escaping @Sendable () async -> WorkspaceReportsAnswer?,
+        before deadline: @escaping @Sendable () async -> Void
+    ) async -> WorkspaceReportsAnswer? {
+        await withTaskGroup(of: WorkspaceReportsAnswer?.self) { group in
+            group.addTask { await wait() }
+            group.addTask {
+                await deadline()
+                return nil
+            }
+            let first = await group.next() ?? nil
+            group.cancelAll()
+            for await late in group { late?.settle(false) }
+            return first
+        }
     }
 
     /// Opens the wait `id` of the agent `agentID` for reports, which `delivery` answers.
