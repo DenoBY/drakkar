@@ -17,11 +17,11 @@ package protocol MachineListStore: Sendable {
 
 /// ``MachineListStore`` on `machines.json` in the data folder.
 ///
-/// A list of another layout is not read and not written over in this run: the Mac goes by the id it names, without
-/// servers.
+/// A list of another layout, or one that cannot be read, is not written over in this run: the Mac goes by the id it
+/// names, without servers.
 package actor FileMachineList: MachineListStore {
     private let url: URL
-    /// The file on disk is of another layout: this run must not replace it.
+    /// The file on disk is of another layout or cannot be read: this run must not replace it.
     private var keepsFile = false
     private static let log = DrakkarLog(.machines)
 
@@ -36,7 +36,7 @@ package actor FileMachineList: MachineListStore {
         switch Self.read(url) {
         case .none: return MachineList()
         case .list(let list): return list
-        case .otherLayout(let client):
+        case .leftAsItIs(let client):
             keepsFile = true
             return MachineList(client: client ?? UUID().uuidString)
         }
@@ -53,8 +53,8 @@ package actor FileMachineList: MachineListStore {
         let url = folder.file("machines.json")
         switch read(url) {
         case .list(let list): return list.client
-        case .otherLayout(let client?): return client
-        case .otherLayout(nil): return MachineList().client
+        case .leftAsItIs(let client?): return client
+        case .leftAsItIs(nil): return MachineList().client
         case .none: break
         }
         let list = MachineList()
@@ -69,18 +69,26 @@ package actor FileMachineList: MachineListStore {
     /// What `url` holds.
     private enum Read {
         case list(MachineList)
-        /// A list of another layout, and the id it names when it names one.
-        case otherLayout(client: String?)
+        /// A file this run must not replace: a list of another layout, one that cannot be read or a broken one that
+        /// could not be set aside; with the id it names when it names one.
+        case leftAsItIs(client: String?)
     }
 
-    /// The list in `url`; `nil` without a file, and for one that does not read, which is set aside first.
+    /// The list in `url`; `nil` without a file, and for a broken one, which is set aside first.
     private static func read(_ url: URL) -> Read? {
+        let data: Data
         do {
-            guard let data = try JSONFile.read(url) else { return nil }
+            guard let read = try JSONFile.read(url) else { return nil }
+            data = read
+        } catch {
+            log.error("machines.json cannot be read; left as it is", error: error)
+            return .leftAsItIs(client: nil)
+        }
+        do {
             let header = try JSONDecoder().decode(Header.self, from: data)
             guard header.version == MachineList.currentVersion else {
                 log.error("machines.json is of layout \(header.version ?? 1); left as it is")
-                return .otherLayout(client: header.client)
+                return .leftAsItIs(client: header.client)
             }
             let decoder = JSONDecoder()
             decoder.dateDecodingStrategy = .iso8601
@@ -88,8 +96,8 @@ package actor FileMachineList: MachineListStore {
         } catch {
             log.error("machines.json does not read", error: error)
             // Kept for a fix by hand: the next save would erase it.
-            _ = JSONFile.setAside(url)
-            return nil
+            let setAside = JSONFile.setAside(url) != nil
+            return setAside ? nil : .leftAsItIs(client: nil)
         }
     }
 
