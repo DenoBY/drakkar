@@ -237,6 +237,75 @@ struct AppUpdatesTests {
         #expect(updates.phase == .downloading(Self.offer, UpdateProgress(received: 0, expected: 141_400_000)))
     }
 
+    @Test("The user's download is their task with a share and Cancel, hidden while the window shows it, until ready")
+    func manualDownloadActivity() throws {
+        let harness = Harness()
+        let (updates, updater) = started(harness)
+        let center = harness.store.activities
+        updates.checkForUpdates()
+        updater.tell(.checking, .found(Self.offer, downloaded: false, userAsked: true))
+        #expect(center.activities.isEmpty)
+        updates.install()
+        updater.tell(.downloadStarted(expected: nil), .downloadSize(141_400_000), .downloaded(bytes: 51_300_000))
+        let task = try #require(center.activities.first)
+        #expect(center.activities.count == 1)
+        #expect(task.title == "Downloading Drakkar 0.2.0")
+        #expect(task.machine == .thisMac && task.place == nil)
+        #expect(task.starter == .user)
+        #expect(task.detail == "51.3 MB of 141.4 MB")
+        #expect(task.progress?.text == "36%")
+        #expect(task.cancel?.title == "Download of Drakkar 0.2.0 cancelled")
+        #expect(task.isShownElsewhere)
+        updates.hideWindow()
+        #expect(center.activities.first?.isShownElsewhere == false)
+        center.activities.first?.reopen?()
+        #expect(updates.isWindowShown)
+        #expect(center.activities.first?.isShownElsewhere == true)
+        updater.tell(.downloaded(bytes: 90_100_000), .ready(Self.offer))
+        #expect(center.activities.isEmpty)
+    }
+
+    @Test("Cancel of the download's task stops the download as the window's Cancel download does")
+    func cancelDownloadActivity() throws {
+        let harness = Harness()
+        let (updates, updater) = started(harness)
+        updater.tell(.found(Self.offer, downloaded: false, userAsked: false))
+        updates.install()
+        updater.tell(.downloadStarted(expected: 141_400_000))
+        let task = try #require(harness.store.activities.activities.first)
+        #expect(harness.store.activities.cancel(task.id) != nil)
+        #expect(updater.cancels == 1)
+        #expect(updates.phase == .available(Self.offer))
+        #expect(harness.store.activities.activities.isEmpty)
+    }
+
+    @Test("A background download is Drakkar's task with no share or Cancel, and it ends as the download fails")
+    func backgroundDownloadActivity() throws {
+        let harness = Harness()
+        let (updates, updater) = started(harness)
+        defer { withExtendedLifetime(updates) {} }
+        updater.tell(.downloadingInBackground(Self.offer))
+        let task = try #require(harness.store.activities.activities.first)
+        #expect(task.title == "Downloading Drakkar 0.2.0")
+        #expect(task.starter == .automatic)
+        #expect(task.progress == nil && task.cancel == nil)
+        #expect(task.detail == "141.4 MB · automatic update")
+        #expect(!task.isShownElsewhere)
+        updater.tell(.failed(UpdateFailure(.download, reason: "the connection was lost.")))
+        #expect(harness.store.activities.activities.isEmpty)
+    }
+
+    @Test("The download's task shows in the corner but makes quitting neither ask nor list it")
+    func downloadActivityDoesNotAskBeforeQuit() async {
+        let harness = Harness()
+        let (updates, updater) = started(harness)
+        defer { withExtendedLifetime(updates) {} }
+        updater.tell(.downloadingInBackground(Self.offer))
+        #expect(await eventually { harness.store.activities.shown.count == 1 })
+        #expect(harness.store.activities.running.isEmpty)
+        #expect(!harness.store.shouldConfirmQuit)
+    }
+
     @Test("The window's box turns automatic updates off and on in the settings")
     func windowBox() async {
         let harness = Harness()

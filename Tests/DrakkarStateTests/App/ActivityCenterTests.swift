@@ -61,6 +61,22 @@ struct ActivityCenterTests {
         #expect(center.shown.map(\.title) == ["Pushing main"])
     }
 
+    @Test("One quitting loses nothing by shows in the corner but is not among what quitting would stop")
+    func quitLosesNothing() {
+        _ = center.begin(
+            "Downloading Drakkar 0.3.3",
+            on: .thisMac,
+            by: .automatic,
+            afterQuit: .startsOver,
+            asksBeforeQuit: false
+        )
+        let add = begin("Adding drakkar to HardBox")
+        #expect(center.shown.count == 2)
+        #expect(center.running.map(\.title) == ["Adding drakkar to HardBox"])
+        add.end()
+        #expect(center.running.isEmpty)
+    }
+
     @Test("Cancel stops the activity, takes it out at once and gives the reply; one without Cancel stays")
     func cancel() {
         var stopped = 0

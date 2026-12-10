@@ -10,8 +10,8 @@ import Foundation
 ///
 /// A background download ready while two claudes work tells its notice, What's new shows the notes over it, Restart now
 /// asks over the busy agents first; Check for Updates… opens the window on the update in hand. Then the manual path in the same window: checking, a check that
-/// failed and Retry, up to date, the update found with its notes and the automatic updates box, the download, a
-/// download that failed and Retry, ready with the busy agents listed. With automatic updates off a find is told with
+/// failed and Retry, up to date, the update found with its notes and the automatic updates box, the download, hidden
+/// to the corner of the status bar and opened again from its list, a download that failed and Retry, ready with the busy agents listed. With automatic updates off a find is told with
 /// Install…, and a background download that failed with Retry.
 ///
 /// The updater is ``PlayedUpdater``: the scenario plays what Sparkle tells, as drakkar.run's answer has no window.
@@ -28,12 +28,15 @@ enum UpdatesScenario {
             "Sources/DrakkarUI/Notices/NoticePresenter+Updates.swift",
             "Sources/DrakkarUI/Components/NoticeView.swift",
             "Sources/DrakkarUI/Components/ActivityBar.swift",
+            "Sources/DrakkarUI/Components/ActivityPopover.swift",
+            "Sources/DrakkarState/App/ActivityCenter.swift",
             "Sources/DrakkarUI/Dialogs/BusyAgentsDialog.swift",
             "Sources/Drakkar/MainMenu.swift",
             "Sources/Drakkar/Debug/Scenarios/PlayedUpdater.swift",
         ),
         summary: "Updates: a background download's notice with What's new and Restart now over busy agents; the "
-            + "update window checking, failing, up to date, the update found, downloading, failing and ready; "
+            + "update window checking, failing, up to date, the update found, downloading, hidden to the status "
+            + "bar's corner and back from its list, failing and ready; "
             + "Install… with automatic updates off; a failed background download's Retry",
         playsUpdates: true
     ) { s in
@@ -242,6 +245,43 @@ enum UpdatesScenario {
             try s.check(updater.choices.last == .install, "Install told to the updater", got: "\(updater.choices)")
         }
         await s.shot("window-downloading", of: window)
+
+        let downloading = "Downloading Drakkar 0.1.3"
+        try await s.step("Click Hide: the download goes on in the corner of the status bar") {
+            let dialog = try s.ui.requireDialog(downloading, in: window)
+            try s.user.press(try s.ui.button("Hide", in: window, inside: dialog))
+        } expect: {
+            try s.check(s.ui.dialog(downloading, in: window) == nil, "the window hidden", got: "open")
+            let corner = try s.ui.activityCorner(in: window)
+            try ScenarioCheckFailure.requireEqual(corner.toolTip, "\(downloading) · 54%", "the corner's tooltip")
+            try s.check(s.ui.labels("1 tasks", in: window).isEmpty, "a bar alone for one task", got: "a count")
+            try s.check(
+                s.app.store.activities.running.isEmpty,
+                "the download not among what quitting asks about",
+                got: "\(s.app.store.activities.running.map(\.title))"
+            )
+        }
+        await s.shot("download-corner", of: window)
+
+        try await s.step("Click the corner") {
+            try s.user.press(try s.ui.activityCorner(in: window))
+        } expect: {
+            let list = try s.found(s.ui.activityList(in: window), "the list of background tasks")
+            for text in ["THIS MAC", downloading, "54%", "76.2 MB of 141.4 MB"] {
+                _ = try s.ui.label(text, in: window, inside: list)
+            }
+            _ = try s.ui.button("Cancel", in: window, inside: list)
+        }
+        await s.shot("download-list", of: window)
+
+        try await s.step("Click the download's row: the update window opens on it") {
+            try s.user.press(try s.ui.activityRow("\(downloading) · 54%", in: window))
+        } expect: {
+            try s.check(s.ui.activityList(in: window) == nil, "the list closed", got: "open")
+            let dialog = try s.ui.requireDialog(downloading, in: window)
+            _ = try s.ui.label("76.2 MB of 141.4 MB", in: window, inside: dialog)
+            try s.check(s.ui.hasNoActivityCorner(in: window), "no corner while the window shows it", got: "the corner")
+        }
 
         try await s.step("The connection drops") {
             updater.play(.failed(UpdateFailure(.download, reason: "the connection was lost.")))

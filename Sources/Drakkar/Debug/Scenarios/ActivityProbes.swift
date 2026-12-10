@@ -18,6 +18,18 @@ extension UIProbe {
         !views(in: window).contains { $0.accessibilityIdentifier() == "backgroundTasks" }
     }
 
+    /// The row of the activity `summary` names, such as `Downloading Drakkar 0.1.3 · 54%`, in the open list.
+    ///
+    /// - Throws: ``ScenarioCheckFailure`` when the list is closed or has no such row.
+    func activityRow(_ summary: String, in window: NSWindow) throws(ScenarioCheckFailure) -> NSView {
+        guard let list = activityList(in: window) else {
+            throw ScenarioCheckFailure(expected: "the list of background tasks", actual: "closed")
+        }
+        let row = UIProbe.subtree(list).first { $0.accessibilityLabel() == summary }
+        guard let row else { throw ScenarioCheckFailure(expected: "the row of \(summary)", actual: "none") }
+        return row
+    }
+
     /// The list of background activities open over the corner in `window`; `nil` while it is closed.
     func activityList(in window: NSWindow) -> NSView? {
         views(in: window).first { $0.accessibilityIdentifier() == ActivityPopover.identifier }

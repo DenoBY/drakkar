@@ -116,6 +116,9 @@ package struct Activity: Identifiable {
     package var reopen: (() -> Void)?
     /// True while a window of its own shows it, such as Push: the corner leaves it out.
     package var isShownElsewhere: Bool
+    /// False for one quitting loses nothing by, such as the update's download, which starts again by itself or by a
+    /// click: quitting neither asks about it nor lists it.
+    package var asksBeforeQuit: Bool
     package let startedAt: ContinuousClock.Instant
     /// True once it ran past ``ActivityCenter/threshold``: shorter ones never show.
     package fileprivate(set) var isDue = false
@@ -166,9 +169,9 @@ package final class ActivityCenter {
         shown.min { $0.leads($1) }
     }
 
-    /// The activities that run past the threshold, shown elsewhere or not: what quitting would stop.
+    /// The activities that run past the threshold, shown elsewhere or not, whose stop quitting asks about.
     package var running: [Activity] {
-        activities.filter(\.isDue)
+        activities.filter { $0.isDue && $0.asksBeforeQuit }
     }
 
     /// The shown activities by machine, This Mac first, each machine's in the order they began.
@@ -191,7 +194,8 @@ package final class ActivityCenter {
         afterQuit: ActivityAfterQuit,
         cancel: ActivityCancel? = nil,
         reopen: (() -> Void)? = nil,
-        isShownElsewhere: Bool = false
+        isShownElsewhere: Bool = false,
+        asksBeforeQuit: Bool = true
     ) -> ActivityHandle {
         var activity = Activity(
             id: UUID(),
@@ -205,6 +209,7 @@ package final class ActivityCenter {
             cancel: cancel,
             reopen: reopen,
             isShownElsewhere: isShownElsewhere,
+            asksBeforeQuit: asksBeforeQuit,
             startedAt: .now
         )
         let id = activity.id

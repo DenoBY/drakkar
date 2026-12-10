@@ -218,9 +218,13 @@ package struct UpdateNotice: Sendable, Hashable {
 package final class AppUpdates {
     /// Version of the running app, from the bundle.
     package let currentVersion: String
-    package private(set) var phase: UpdatePhase = .idle
+    package private(set) var phase: UpdatePhase = .idle {
+        didSet { followDownload() }
+    }
     /// True while the update window is up; the UI shows and hides it by this.
-    package private(set) var isWindowShown = false
+    package private(set) var isWindowShown = false {
+        didSet { followDownload() }
+    }
     /// True once the user chose to restart into the update: quitting for it asks nothing more.
     package private(set) var isRestarting = false
     /// Counts the requests to show the window: the UI brings it forward on each, also while it is up.
@@ -239,6 +243,8 @@ package final class AppUpdates {
     @ObservationIgnored private var installWhenFound: String?
     /// The notice of an update now up, taken back once the user answered the update another way.
     @ObservationIgnored private var notice: (id: UUID, notice: UpdateNotice)?
+    /// The corner's activity of the download under way.
+    @ObservationIgnored private var download: DownloadActivity?
 
     private static let log = DrakkarLog(.system)
     /// `Scripts/package_app.sh` stamps this when no `VERSION` is given: a local build.
@@ -509,4 +515,64 @@ package final class AppUpdates {
         self.notice = nil
         app.noticeCenter.withdraw(notice.id)
     }
+
+    // MARK: - The download in the status bar
+
+    /// Keeps a background activity for the download under way, out of the corner while the update window shows it; it
+    /// ends however the download did, and the notices or the window tell the rest.
+    private func followDownload() {
+        guard case .downloading(let offer, let progress) = phase else {
+            endDownload()
+            return
+        }
+        let manual = progress != nil
+        if let download, download.version != offer.version || download.manual != manual { endDownload() }
+        let detail = Self.downloadDetail(offer, progress)
+        let share = progress?.fraction.map(ActivityProgress.share)
+        if let download {
+            download.handle.update {
+                $0.detail = detail
+                $0.progress = share
+                $0.isShownElsewhere = isWindowShown
+            }
+            return
+        }
+        let handle = app.activities.begin(
+            "Downloading Drakkar \(offer.version)",
+            on: .thisMac,
+            detail: detail,
+            progress: share,
+            by: manual ? .user : .automatic,
+            afterQuit: .startsOver,
+            // A background download has nothing to cancel it by, in the window as here.
+            cancel: manual
+                ? ActivityCancel(title: "Download of Drakkar \(offer.version) cancelled") { [weak self] in
+                    self?.cancel()
+                }
+                : nil,
+            reopen: { [weak self] in self?.showWindow() },
+            isShownElsewhere: isWindowShown,
+            asksBeforeQuit: false
+        )
+        download = DownloadActivity(version: offer.version, manual: manual, handle: handle)
+    }
+
+    private func endDownload() {
+        download?.handle.end()
+        download = nil
+    }
+
+    /// `51.3 MB of 144.4 MB` of a download the user started, `144.4 MB · automatic update` of a background one.
+    private static func downloadDetail(_ offer: UpdateOffer, _ progress: UpdateProgress?) -> String {
+        if let progress { return progress.text }
+        let size = offer.size.map(UpdateProgress.megabytes)
+        return [size, "automatic update"].compactMap(\.self).joined(separator: " · ")
+    }
+}
+
+/// The corner's activity of a download, by the version and whether the user started it: another begins anew.
+private struct DownloadActivity {
+    var version: String
+    var manual: Bool
+    var handle: ActivityHandle
 }

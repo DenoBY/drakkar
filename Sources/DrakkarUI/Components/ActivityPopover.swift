@@ -334,6 +334,12 @@ private final class ActivityRow: FlippedView {
         place(line, x: indent - inset, top: y, height: Dims.lineHeight, width: max(0, right - indent + inset * 2))
     }
 
+    override func accessibilityPerformPress() -> Bool {
+        guard let reopen else { return false }
+        onOpen?(reopen)
+        return true
+    }
+
     // A click on the row, not on Cancel, opens the sheet of its activity.
     override func mouseDown(with event: NSEvent) {}
 
