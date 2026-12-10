@@ -263,7 +263,8 @@ extension NoticePresenter {
                 let stash,
                 let undo,
                 let agentFiles,
-                let later
+                let later,
+                let commit
             ) =
                 outcome
         else { return NoticeFace(mark: .dot(.done), title: "") }
@@ -271,7 +272,7 @@ extension NoticePresenter {
         text += Self.carriedDetail(agentFiles)
         // A workspace the merge deleted comes back with the same Undo as after Delete; the merge stays.
         if let review, let undo { actions.append(undoDelete(undo, review: review, of: notice)) }
-        if let project { actions.append(viewInGitLog(project, of: notice)) }
+        if let project { actions.append(viewInGitLog(project, at: commit, of: notice)) }
         return NoticeFace(mark: .dot(.done), title: "Merged \(name) into \(target)", text: text)
     }
 
@@ -280,8 +281,10 @@ extension NoticePresenter {
         agentFiles > 0 ? " · synced files updated: \(agentFiles)" : ""
     }
 
-    private func viewInGitLog(_ project: ProjectStore, of notice: Notice) -> NoticeAction {
-        open("View in Git log", of: notice) { project.isGitLogOpen = true }
+    private func viewInGitLog(_ project: ProjectStore, at commit: String?, of notice: Notice) -> NoticeAction {
+        open("View in Git log", of: notice) { [weak hooks] in
+            hooks?.showGitLog?(project, commit.map { .commit($0) })
+        }
     }
 
     /// The one history row of a merge and of the removal of its workspace that followed: what `Merged … into
@@ -293,7 +296,8 @@ extension NoticePresenter {
     /// - Returns: The row's face; `nil` for notices of other kinds.
     func mergeRemovedFace(merge: Notice, removal: Notice) -> NoticeFace? {
         guard
-            case .review(.merged(_, _, let commits, let files, _, let stash, _, let agentFiles, _)) = merge.content,
+            case .review(.merged(_, _, let commits, let files, _, let stash, _, let agentFiles, _, let commit)) =
+                merge.content,
             case .project(.removedMerged(_, _, let undo)) = removal.content
         else { return nil }
         let project = project(of: merge)
@@ -304,7 +308,7 @@ extension NoticePresenter {
             + Self.carriedDetail(agentFiles)
         face.links =
             links(undoRemoval(undo, in: project, of: removal), of: removal, true)
-            + links(project.map { [viewInGitLog($0, of: merge)] } ?? [], of: merge, true)
+            + links(project.map { [viewInGitLog($0, at: commit, of: merge)] } ?? [], of: merge, true)
         return face
     }
 

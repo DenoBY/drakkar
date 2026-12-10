@@ -354,7 +354,7 @@ struct TrashEndToEndTests {
         await review.beginMerge(workspace)
         await review.runMerge(.mergeCommit, deleteAfter: true)
         #expect(!disk.exists(path))
-        guard case .merged(let name, _, _, _, let deleted, _, let undo, _, _) = review.notice else {
+        guard case .merged(let name, _, _, _, let deleted, _, let undo, _, _, _) = review.notice else {
             Issue.record("expected the merged notice, got \(String(describing: review.notice))")
             return
         }

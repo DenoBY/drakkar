@@ -450,7 +450,7 @@ struct AgentFilesEndToEndTests {
         let review = fixture.disk.center.store(for: fixture.project)
         await review.beginMerge(fixture.workspace)
         await review.runMerge(.mergeCommit, deleteAfter: false)
-        guard case .merged(_, _, _, _, _, _, _, let agentFiles, _) = review.notice else {
+        guard case .merged(_, _, _, _, _, _, _, let agentFiles, _, _) = review.notice else {
             Issue.record("expected the merged notice, got \(String(describing: review.notice))")
             return
         }

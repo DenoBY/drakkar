@@ -75,7 +75,7 @@ extension AppStore: NoticeDomain {
     private static func trashUndo(of notice: ReviewNotice) -> UUID? {
         switch notice {
         case .deleted(_, _, _, _, let undo?): undo.batch
-        case .merged(_, _, _, _, _, _, let undo?, _, _): undo.batch
+        case .merged(_, _, _, _, _, _, let undo?, _, _, _): undo.batch
         case .groupFinished(let report): report.undo?.batch
         default: nil
         }

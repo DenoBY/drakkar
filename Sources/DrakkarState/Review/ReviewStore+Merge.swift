@@ -418,7 +418,8 @@ extension ReviewStore {
                     deleted: merged.deleted,
                     stash: merged.stash,
                     agentFiles: merged.agentFiles,
-                    deletesAfterTurn: Self.deletesAfterTurn(facts, asker: asker)
+                    deletesAfterTurn: Self.deletesAfterTurn(facts, asker: asker),
+                    commit: went.commit ?? went.tip
                 )
             } else if let stash = merged.stash {
                 addToKeptNotice(Self.stashSentence(stash))
@@ -523,7 +524,8 @@ extension ReviewStore {
         deleted: Bool,
         stash: String?,
         agentFiles: Int,
-        deletesAfterTurn: Bool = false
+        deletesAfterTurn: Bool = false,
+        commit: String?
     ) {
         if deleted, case .deleted(let title, let detail, let teardownFailed, let output, let undo)? = notice,
             teardownFailed || !detail.isEmpty
@@ -550,7 +552,8 @@ extension ReviewStore {
             stash: stash,
             undo: undo,
             agentFiles: agentFiles,
-            deletesAfterTurn: deletesAfterTurn
+            deletesAfterTurn: deletesAfterTurn,
+            commit: commit
         )
     }
 

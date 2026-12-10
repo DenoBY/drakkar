@@ -55,6 +55,8 @@ package final class ProjectView: FlippedView {
     private var logLoop: ObservationLoop?
     private var sizeLoop: ObservationLoop?
     private var inboxLoop: ObservationLoop?
+    /// What the work area showed when ``render()`` last gave the keyboard to the active tab.
+    private var focusedWork: ShownWork?
 
     /// Creates the view; `copyGroups` is the window's, shared by the views of its places, `onNewWorkspaceWithOptions`
     /// opens the New workspace form.
@@ -215,7 +217,19 @@ package final class ProjectView: FlippedView {
         for (key, bar) in providedBars { bar.isHidden = key != mode }
         filesBar?.isHidden = !showsFile
         statusBar.isHidden = providedBars[mode] != nil || showsFile
-        if mode == .workspaces, !project.isInboxOpen { workspaces.focusActiveTab() }
+        // `render` runs again on every change to the tabs; only a change of what is shown takes the keyboard back
+        // from the Git log or the side panel.
+        let shown = ShownWork(
+            mode: mode,
+            tab: project.activeTabID,
+            pane: project.activeTab?.focusedPaneID,
+            showsFile: showsFile,
+            isCovered: isCovered,
+            isPanelShown: isPanelShown,
+            isFilesPanelShown: isFilesPanelShown
+        )
+        if mode == .workspaces, !isCovered, shown != focusedWork { workspaces.focusActiveTab() }
+        focusedWork = shown
         needsLayout = true
     }
 
@@ -358,4 +372,15 @@ private final class FilesPanelView: Surface {
         let height = max(0, bounds.height - top - Metrics.sidebarPadding)
         content.frame = NSRect(x: 1, y: top, width: bounds.width - 1, height: height)
     }
+}
+
+/// What a project's work area shows, as far as where the keyboard goes.
+private struct ShownWork: Equatable {
+    let mode: WorkMode
+    let tab: UUID?
+    let pane: UUID?
+    let showsFile: Bool
+    let isCovered: Bool
+    let isPanelShown: Bool
+    let isFilesPanelShown: Bool
 }

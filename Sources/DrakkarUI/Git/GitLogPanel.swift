@@ -1240,6 +1240,17 @@ final class GitLogPanel: FlippedView {
         }
     }
 
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        guard window != nil, let project, feature?.takeCommitsFocus(of: project) == true else { return }
+        focusCommits()
+    }
+
+    /// Gives the keyboard to the commit list, so the arrows move through the commits.
+    func focusCommits() {
+        window?.makeFirstResponder(table)
+    }
+
     // MARK: - Layout
 
     override func layout() {
