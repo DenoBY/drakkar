@@ -6,9 +6,10 @@ import DrakkarState
 import DrakkarUI
 import Foundation
 
-/// A workspace the user renamed and deleted leaves nothing behind for the next one made at its folder: while its branch
-/// waits in the trash a new one of its name is refused naming it, Undo brings it back under the user's name, and once
-/// the trash is purged a new workspace there goes by its own name in the sidebar and in `list_workspaces`.
+/// A workspace the user renamed and deleted leaves nothing behind for the next one made at its folder: its creator hears
+/// it was deleted, while its branch waits in the trash a new one of its name is refused naming it, Undo brings it back
+/// under the user's name, and once the trash is purged a new workspace there goes by its own name in the sidebar and in
+/// `list_workspaces`.
 enum WorkspaceNameReuseScenario {
     static let old = "blocks"
     static let renamed = "blocks-constructor"
@@ -23,13 +24,17 @@ enum WorkspaceNameReuseScenario {
             "Sources/DrakkarState/App/TrashKeeper.swift",
             "Sources/DrakkarState/Project/ProjectStore+ChildWorkspaces.swift",
             "Sources/DrakkarModel/MCP/WorkspaceCreationWords.swift",
+            "Sources/DrakkarModel/Worktrees/WorkspaceReport.swift",
+            "Sources/DrakkarHost/Agents/WorkspaceWork.swift",
+            "Sources/DrakkarHost/HostEngine+Work.swift",
             "Sources/Drakkar/Debug/Scenarios/MultiRepoMCPScenario+Settings.swift",
             "Scripts/fake-claude.sh",
         ).adding(Scenarios.newWorkspace, Scenarios.deleteWorkspace),
         summary:
             "claude in a folder of api and web makes \(old) with create_workspaces; the user renames it "
             + "\(renamed) and deletes it; create_workspaces for \(old) again is refused naming \(renamed) kept in "
-            + "the trash for Undo, and Undo brings it back as \(renamed); deleted again and purged, the "
+            + "the trash for Undo, claude's Stop hook hears \(renamed) was deleted before its agent reported, and "
+            + "Undo brings it back as \(renamed); deleted again and purged, the "
             + "\(new) create_workspaces makes in the same folder is \(new) in the sidebar and list_workspaces"
     ) { s in
         let root = try await s.prepare("Make ivroshe without git, holding api and web") {
@@ -85,6 +90,17 @@ enum WorkspaceNameReuseScenario {
                 "nothing made",
                 got: "\(project.workspaces.map(\.name))"
             )
+        }
+        try await s.step("claude's turn ends: its Stop hook hears \(renamed) was deleted, not that it failed") {
+            s.user.type("stop\n", in: window)
+        } expect: {
+            let screen = try s.ui.screen(of: main).replacingOccurrences(of: "\n", with: "")
+            try s.check(
+                screen.contains("Workspace \(renamed) was deleted before its agent reported."),
+                "the creator woken with the deletion",
+                got: s.tail(screen)
+            )
+            try s.check(!screen.contains("ended in error"), "no error report", got: s.tail(screen))
         }
         try await s.step("Click Undo", within: .seconds(40)) {
             try s.user.press(try s.ui.button("Undo", in: window))

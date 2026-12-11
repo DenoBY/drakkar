@@ -207,6 +207,39 @@ struct WorkspaceWorkTests {
         #expect(work.missed(by: WorkspaceWork.Count()).isEmpty)
     }
 
+    @Test("A child deleted mid-work reports it was deleted, not an error, though Delete made its agent exit")
+    func deletedMidWork() {
+        var work = WorkspaceWork()
+        _ = count(&work, child(), ["creator": creator, "child": working], at: 2)
+        var retired = working
+        retired.take(.retired, now: now.addingTimeInterval(3))
+        retired.noteExit(code: 129, now: now.addingTimeInterval(3))
+        let (free, failed) = count(&work, child(), ["creator": creator, "child": retired], at: 4)
+        #expect(failed.isEmpty)
+        #expect(free.agents["creator"]?.workspaces == 0)
+        let keys = work.pending(for: "creator", among: ["creator": creator])
+        #expect(
+            work.message(keys) == WorkspaceReport.lead + "\n\nWorkspace ws-1 was deleted before its agent reported."
+        )
+    }
+
+    @Test("A busy child gone from the count and the disk reports it was deleted, under a key a new one there lacks")
+    func deletedChildGone() {
+        var work = WorkspaceWork()
+        _ = count(&work, child(), ["creator": creator, "child": working], at: 2)
+        let missing = WorkspaceWork.Count()
+        _ = work.takeReports(of: missing, turns: [:], now: now.addingTimeInterval(3), deleted: ["/repo/ws-1"])
+        #expect(work.busy.isEmpty)
+        #expect(work.reports["/repo/ws-1"] == nil)
+        let keys = work.pending(for: "creator", among: ["creator": creator])
+        #expect(keys.count == 1)
+        #expect(work.message(keys)?.hasSuffix("Workspace ws-1 was deleted before its agent reported.") == true)
+
+        _ = count(&work, child(), ["creator": creator, "child": working], at: 5)
+        #expect(work.reports["/repo/ws-1"] == nil)
+        #expect(work.pending(for: "creator", among: ["creator": creator]) == keys)
+    }
+
     @Test("A folder holds a workspace while its .git names a gitdir with Drakkar's marker")
     func holdsWorkspaceReadsTheFolder() throws {
         let temp = try TempFolder()
