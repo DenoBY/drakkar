@@ -431,16 +431,16 @@ struct UIProbe {
 struct DiskProbe {
     /// Where the scenario's repositories go.
     let repos: URL
+    /// The scenario's own global git config, in place of the user's: only a name and an email, so a commit in a
+    /// repository without its own has an author, and a repository's own, such as a sample's, wins over it.
+    let gitConfig: URL
     private let runner = SystemProcessRunner()
+    private static let identity = "[user]\n\tname = Drakkar Scenario\n\temail = scenario@drakkar.dev\n"
+
     /// Neither the user's global git config nor the system's: their hooks, signing and templates stay out.
-    ///
-    /// With them goes the user's name and email, so the scenario's own commits carry one of their own in any
-    /// repository.
-    private static let isolation = [
-        "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1",
-        "GIT_AUTHOR_NAME": "Drakkar Scenario", "GIT_AUTHOR_EMAIL": "scenario@drakkar.dev",
-        "GIT_COMMITTER_NAME": "Drakkar Scenario", "GIT_COMMITTER_EMAIL": "scenario@drakkar.dev",
-    ]
+    private var isolation: [String: String] {
+        ["GIT_CONFIG_GLOBAL": gitConfig.path(percentEncoded: false), "GIT_CONFIG_NOSYSTEM": "1"]
+    }
 
     /// Makes `repos/<name>` on branch `main` with one commit, as a user's project would be.
     func makeRepository(_ name: String) async throws -> URL {
@@ -460,12 +460,13 @@ struct DiskProbe {
     /// - Throws: ``ScenarioCheckFailure`` with git's message when it fails.
     @discardableResult
     func git(_ arguments: [String], in folder: URL, input: Data? = nil) async throws -> String {
+        try writeGitConfig()
         let result = try await runner.run(
             ProcessRequest(
                 executable: "/usr/bin/git",
                 arguments: arguments,
                 currentDirectory: folder,
-                environment: Self.isolation,
+                environment: isolation,
                 input: input,
                 timeout: .seconds(20)
             )
@@ -479,6 +480,15 @@ struct DiskProbe {
             )
         }
         return output.hasSuffix("\n") ? String(output.dropLast()) : output
+    }
+
+    private func writeGitConfig() throws {
+        guard !FileManager.default.fileExists(atPath: gitConfig.path(percentEncoded: false)) else { return }
+        try FileManager.default.createDirectory(
+            at: gitConfig.deletingLastPathComponent(),
+            withIntermediateDirectories: true
+        )
+        try Data(Self.identity.utf8).write(to: gitConfig, options: .atomic)
     }
 
     /// The worktrees git lists for the repository at `folder`, the main checkout first.
