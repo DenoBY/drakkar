@@ -108,9 +108,17 @@ extension HostEngine {
         )
         let leftBehind = await uncommittedNote(of: caller, in: project, tasks: tasks)
         let waits = await setupWaits(in: project.root, preferences: preferences)
+        let trashed = await trashedHolders(of: [project.root], in: project.root)
         // Re-check after await: the pane may have been forgotten, retired or moved meanwhile.
         guard toolPlace(of: agentID) == place else { return refuse(Self.unknownPane(agentID)) }
-        let plans = plan(tasks, from: caller, in: project, branchTypes: settings.branchTypes, taken: taken)
+        let plans = plan(
+            tasks,
+            from: caller,
+            in: project,
+            branchTypes: settings.branchTypes,
+            taken: taken,
+            trashed: trashed
+        )
         let rootKey = PathKey.normalized(project.root)
         let reserved = plans.filter { $0.refusal == nil }
         for plan in reserved {
@@ -254,7 +262,8 @@ extension HostEngine {
         from caller: ToolWorkspace,
         in project: ToolProject,
         branchTypes: [String],
-        taken: Set<String>
+        taken: Set<String>,
+        trashed: [String: TrashedBranchHolder]
     ) -> [ChildPlan] {
         let rootKey = PathKey.normalized(project.root)
         let names = Set(([project.main] + project.workspaces + project.others).map { $0.name.lowercased() })
@@ -276,6 +285,8 @@ extension HostEngine {
                     .sameCall
                 } else if names.contains(key) || creating.contains(rootKey + "\n" + key) {
                     .workspace(project: project.name)
+                } else if let holder = trashed[rootKey + "\n" + branch] {
+                    .trashedBranch(branch, project: project.name, holder: holder)
                 } else if taken.contains(branch) || creating.contains(rootKey + "\n" + branch) {
                     .branch(branch, project: project.name)
                 } else { nil }
@@ -293,6 +304,26 @@ extension HostEngine {
                 }
             return ChildPlan(task: task.task, name: name, branch: branch, base: base, backlogTask: task.backlogTask)
         }
+    }
+
+    /// The deleted workspaces whose worktrees, waiting in the trash, hold branches of the projects at `roots`, by
+    /// normalized project root and branch on two lines; their names as the project at `root` keeps them.
+    func trashedHolders(of roots: [URL], in root: URL) async -> [String: TrashedBranchHolder] {
+        let held = await deleter.trash.heldBranches(in: Set(roots.map { PathKey.normalized($0) }))
+        guard !held.isEmpty else { return [:] }
+        let names = await preferences.entry(for: root).workspaceNames
+        var holders: [String: TrashedBranchHolder] = [:]
+        for entry in held {
+            guard let branch = entry.record.branch else { continue }
+            let folder = entry.record.original
+            // A project's worktree of a workspace of several repositories sits in the workspace's folder.
+            let renamed =
+                names[PathKey.normalized(folder)] ?? names[PathKey.normalized(folder.deletingLastPathComponent())]
+            let name = WorkspaceTitle.shown(renamed: renamed, branch: branch, folderName: entry.record.name)
+            let project = PathKey.normalized(URL(filePath: entry.record.projectRoot, directoryHint: .isDirectory))
+            holders[project + "\n" + branch] = TrashedBranchHolder(workspace: name, undoLeft: entry.undoLeft)
+        }
+        return holders
     }
 
     /// The line that says the new workspaces leave the caller's uncommitted changes behind; `nil` when none starts

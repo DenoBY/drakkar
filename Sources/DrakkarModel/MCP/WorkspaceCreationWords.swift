@@ -88,6 +88,8 @@ package enum ChildNameConflict: Sendable, Equatable {
     case numbered
     /// The branch it makes exists already in that project.
     case branch(String, project: String)
+    /// The branch it makes belongs to a workspace deleted moments ago, which waits in the trash.
+    case trashedBranch(String, project: String, holder: TrashedBranchHolder)
 
     /// One sentence for the agent that asked.
     package func message(for name: String) -> String {
@@ -101,7 +103,36 @@ package enum ChildNameConflict: Sendable, Equatable {
             "\(name) is the kind of name Drakkar gives a workspace made without one. Pick a name that says what "
                 + "the task is."
         case .branch(let branch, let project): "Branch \(branch) already exists in \(project). Pick another name."
+        case .trashedBranch(let branch, let project, let holder):
+            "Branch \(branch) in \(project) belongs to workspace \(holder.workspace), deleted moments ago"
+                + holder.waitWords(name: name)
+                + " Leave the branch to Drakkar: deleting it yourself would take away the user's Undo."
         }
+    }
+}
+
+/// The deleted workspace whose worktree, waiting in the trash, still holds a branch.
+package struct TrashedBranchHolder: Sendable, Equatable {
+    /// The name the workspace went by.
+    package var workspace: String
+    /// How long the user's Undo of its Delete lasts still; `nil` once it is over and the trash is being erased.
+    package var undoLeft: Duration?
+
+    package init(workspace: String, undoLeft: Duration?) {
+        self.workspace = workspace
+        self.undoLeft = undoLeft
+    }
+
+    /// When the branch is free, for the workspace `name` asked for.
+    fileprivate func waitWords(name: String) -> String {
+        guard let undoLeft else {
+            return "; Drakkar is erasing it from the trash now. Create \(name) again shortly, or pick another name."
+        }
+        let (whole, part) = undoLeft.components
+        let seconds = max(1, Int(whole) + (part > 0 ? 1 : 0))
+        let span = seconds == 1 ? "1 more second" : "\(seconds) more seconds"
+        return " and kept in the trash for the user's Undo for \(span); create \(name) again after that, or pick "
+            + "another name."
     }
 }
 

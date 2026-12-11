@@ -282,10 +282,26 @@ extension ProjectStore {
                 }
             }
             if reservedBranches.contains(branch) || takenBranches[root]?.contains(branch) == true {
+                if let holder = trashedHolder(of: branch, in: root) {
+                    return .trashedBranch(branch, project: projectName, holder: holder)
+                }
                 return .branch(branch, project: projectName)
             }
         }
         return nil
+    }
+
+    /// The deleted workspace whose worktree of the project at `root`, waiting in the trash, holds `branch`.
+    private func trashedHolder(of branch: String, in root: URL) -> TrashedBranchHolder? {
+        guard let app, let held = app.trash.holding(branch: branch, in: root) else { return nil }
+        let folder = held.group?.folder ?? held.record.original
+        let names = app.preferences(for: held.group?.root ?? root).workspaceNames
+        let name = WorkspaceTitle.shown(
+            renamed: names[PathKey.normalized(folder)],
+            branch: branch,
+            folderName: held.group?.name ?? held.record.name
+        )
+        return TrashedBranchHolder(workspace: name, undoLeft: held.undoLeft)
     }
 
     /// Creates the planned workspaces side by side, each through `child`, and tells `observer` of each as it

@@ -76,7 +76,10 @@ extension HostEngine {
         }
         // Re-check after await: the pane may have been forgotten, retired or moved meanwhile.
         guard toolPlace(of: agentID) == place else { return refuse(Self.unknownPane(agentID)) }
-        name(&plans, in: project, taken: taken)
+        let trashed = await trashedHolders(of: rootProjects.map(\.path), in: project.root)
+        // Re-check after await: the pane may have been forgotten, retired or moved meanwhile.
+        guard toolPlace(of: agentID) == place else { return refuse(Self.unknownPane(agentID)) }
+        name(&plans, in: project, taken: taken, trashed: trashed)
         let rootKey = PathKey.normalized(project.root)
         for plan in plans where plan.refusal == nil {
             childStarts.reserved.insert(rootKey + "\n" + plan.name.lowercased())
@@ -213,7 +216,12 @@ extension HostEngine {
 
     /// Refuses each plan whose name a workspace of the folder or a creation under way holds, whose branch a chosen
     /// project has, or which Drakkar gives itself.
-    private func name(_ plans: inout [GroupChildPlan], in project: ToolProject, taken: [String: Set<String>]) {
+    private func name(
+        _ plans: inout [GroupChildPlan],
+        in project: ToolProject,
+        taken: [String: Set<String>],
+        trashed: [String: TrashedBranchHolder]
+    ) {
         let rootKey = project.key
         let names = Set(([project.main] + project.workspaces).map { $0.name.lowercased() })
         childStarts.made = childStarts.made.filter { FileManager.default.fileExists(atPath: $0.value) }
@@ -232,6 +240,12 @@ extension HostEngine {
                     .sameCall
                 } else if names.contains(key) || creating.contains(rootKey + "\n" + key) {
                     .workspace(project: project.name)
+                } else if let holding, let holder = trashed[PathKey.normalized(holding.project) + "\n" + plan.branch] {
+                    .trashedBranch(
+                        plan.branch,
+                        project: holding.project.standardizedFileURL.lastPathComponent,
+                        holder: holder
+                    )
                 } else if let holding {
                     .branch(plan.branch, project: holding.project.standardizedFileURL.lastPathComponent)
                 } else if creating.contains(rootKey + "\n" + plan.branch) {

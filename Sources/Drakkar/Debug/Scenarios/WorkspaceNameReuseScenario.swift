@@ -6,9 +6,9 @@ import DrakkarState
 import DrakkarUI
 import Foundation
 
-/// A workspace the user renamed and deleted leaves nothing behind for the next one made at its folder: Undo brings it
-/// back under the user's name, and once the trash is purged a new workspace there goes by its own name in the sidebar
-/// and in `list_workspaces`.
+/// A workspace the user renamed and deleted leaves nothing behind for the next one made at its folder: while its branch
+/// waits in the trash a new one of its name is refused naming it, Undo brings it back under the user's name, and once
+/// the trash is purged a new workspace there goes by its own name in the sidebar and in `list_workspaces`.
 enum WorkspaceNameReuseScenario {
     static let old = "blocks"
     static let renamed = "blocks-constructor"
@@ -21,12 +21,15 @@ enum WorkspaceNameReuseScenario {
             "Sources/DrakkarState/Project/ProjectStore+Groups.swift",
             "Sources/DrakkarState/Project/ProjectStore+Setup.swift",
             "Sources/DrakkarState/App/TrashKeeper.swift",
+            "Sources/DrakkarState/Project/ProjectStore+ChildWorkspaces.swift",
+            "Sources/DrakkarModel/MCP/WorkspaceCreationWords.swift",
             "Sources/Drakkar/Debug/Scenarios/MultiRepoMCPScenario+Settings.swift",
             "Scripts/fake-claude.sh",
         ).adding(Scenarios.newWorkspace, Scenarios.deleteWorkspace),
         summary:
             "claude in a folder of api and web makes \(old) with create_workspaces; the user renames it "
-            + "\(renamed), deletes it, and Undo brings it back as \(renamed); deleted again and purged, the "
+            + "\(renamed) and deletes it; create_workspaces for \(old) again is refused naming \(renamed) kept in "
+            + "the trash for Undo, and Undo brings it back as \(renamed); deleted again and purged, the "
             + "\(new) create_workspaces makes in the same folder is \(new) in the sidebar and list_workspaces"
     ) { s in
         let root = try await s.prepare("Make ivroshe without git, holding api and web") {
@@ -61,6 +64,28 @@ enum WorkspaceNameReuseScenario {
         let folder = first.path
         try await rename(first, window: window, s: s)
         try await delete(renamed, project: project, window: window, s: s)
+        try await focus(main, project: project, window: window, s: s)
+        try await s.step("claude asks create_workspaces for \(old) again", within: .seconds(30)) {
+            // Another task: the same call again would get the workspace it made, as a retry does.
+            let task =
+                #"{"tasks":[{"task":"Blocks again","name":"\#(old)","type":"feature","projects":["api","web"]}]}"#
+            s.user.type("mcp \(DrakkarMCPTools.createWorkspaces) \(task)\n", in: window)
+        } expect: {
+            let screen = try s.ui.screen(of: main).replacingOccurrences(of: "\n", with: "")
+            try s.check(
+                screen.contains(
+                    "Branch feature/\(old) in api belongs to workspace \(renamed), deleted moments ago and kept in the "
+                        + "trash for the user's Undo for "
+                ),
+                "the refusal naming \(renamed) in the trash",
+                got: s.tail(screen)
+            )
+            try s.check(
+                !project.workspaces.contains { $0.name == old || $0.name == renamed },
+                "nothing made",
+                got: "\(project.workspaces.map(\.name))"
+            )
+        }
         try await s.step("Click Undo", within: .seconds(40)) {
             try s.user.press(try s.ui.button("Undo", in: window))
         } expect: {
@@ -98,7 +123,7 @@ enum WorkspaceNameReuseScenario {
         } expect: {
             let screen = try s.ui.screen(of: main).replacingOccurrences(of: "\n", with: "")
             let answer = screen.components(separatedBy: "mcp \(DrakkarMCPTools.listWorkspaces)").last ?? ""
-            try s.check(answer.contains(#""name":"\#(new)""#), "\(new) listed", got: s.tail(screen))
+            try s.check(answer.contains(#""workspace":"\#(new)""#), "\(new) listed", got: s.tail(screen))
             try s.check(!answer.contains(renamed), "no \(renamed) listed", got: s.tail(screen))
         }
     }
@@ -111,16 +136,7 @@ enum WorkspaceNameReuseScenario {
         window: NSWindow,
         s: ScenarioContext
     ) async throws -> WorkspaceModel {
-        if project.activeTab?.agentPane !== main {
-            try await MultiRepoMCPScenario.clickFolderRow(main: main, project: project, window: window, s: s)
-        }
-        if (try? s.requireTyping(into: main, in: window)) == nil {
-            try await s.step("Click the folder's claude") {
-                window.makeFirstResponder(try s.ui.terminal(of: main))
-            } expect: {
-                try s.requireTyping(into: main, in: window)
-            }
-        }
+        try await focus(main, project: project, window: window, s: s)
         let before = Set(project.workspaces.map { ObjectIdentifier($0) })
         var made: WorkspaceModel?
         try await s.step("claude asks create_workspaces for \(name) in api and web", within: .seconds(40)) {
@@ -140,6 +156,21 @@ enum WorkspaceNameReuseScenario {
             made = workspace
         }
         return try s.found(made, "the workspace \(name)")
+    }
+
+    /// Brings the folder's claude in front with the keyboard in it.
+    private static func focus(_ main: PaneModel, project: ProjectStore, window: NSWindow, s: ScenarioContext)
+        async throws
+    {
+        if project.activeTab?.agentPane !== main {
+            try await MultiRepoMCPScenario.clickFolderRow(main: main, project: project, window: window, s: s)
+        }
+        guard (try? s.requireTyping(into: main, in: window)) == nil else { return }
+        try await s.step("Click the folder's claude") {
+            window.makeFirstResponder(try s.ui.terminal(of: main))
+        } expect: {
+            try s.requireTyping(into: main, in: window)
+        }
     }
 
     /// Rename… in the row's menu, the new name typed.
