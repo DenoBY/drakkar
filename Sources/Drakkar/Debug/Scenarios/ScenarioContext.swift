@@ -114,7 +114,7 @@ final class ScenarioContext {
         self.recorder = recorder
         user = UserInput(app: app)
         ui = UIProbe(app: app)
-        disk = DiskProbe(repos: root.repos)
+        disk = DiskProbe(repos: root.repos, gitConfig: root.gitConfig)
     }
 
     // MARK: - Steps
