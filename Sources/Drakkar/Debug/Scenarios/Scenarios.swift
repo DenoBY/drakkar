@@ -38,6 +38,7 @@ enum Scenarios {
         ("review-notes-kept", ReviewNotesKeptScenario.scenario),
         ("review-send", ReviewSendScenario.scenario),
         ("review-definition", ReviewDefinitionScenario.scenario),
+        ("review-group-definition", ReviewGroupDefinitionScenario.scenario),
         ("agent-files", AgentFilesScenario.scenario),
         ("tabs", TabsScenario.scenario),
         ("project-switch-focus", ProjectSwitchFocusScenario.scenario),

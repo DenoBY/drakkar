@@ -181,14 +181,14 @@ enum ReviewDefinitionScenario {
     }
 
     /// Requires `path` shown in Review's diff.
-    private static func requireShown(_ path: String, in window: NSWindow, s: ScenarioContext) throws {
+    static func requireShown(_ path: String, in window: NSWindow, s: ScenarioContext) throws {
         let diff = try s.ui.diffView(in: window)
         let shown = try s.found(diff.document, "a file in the diff")
         try ScenarioCheckFailure.requireEqual(shown.diff.change.path, path, "the file in the diff")
     }
 
     /// The middle of a piece of the diff's code in the window.
-    private static func middle(of piece: DiffTextMatch, in window: NSWindow, s: ScenarioContext) throws -> NSPoint {
+    static func middle(of piece: DiffTextMatch, in window: NSWindow, s: ScenarioContext) throws -> NSPoint {
         let rect = try s.found(try s.ui.diffView(in: window).windowRect(of: piece), "a row of \(piece.line)")
         return NSPoint(x: rect.midX, y: rect.midY)
     }
