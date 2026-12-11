@@ -190,7 +190,29 @@ extension FilesStore {
         return document.path
     }
 
+    /// Open file's ↵ on a folder: shows the Files panel with the folder of `copy` open and selected in its tree, the
+    /// keyboard in the tree.
+    ///
+    /// Switches the tree to `copy` and to Project, and shows the excluded folders when the folder lies in one.
+    package func revealFolder(_ path: String, in copy: URL) {
+        project?.showFilesPanel()
+        if copy != copyPath { showCopy(copy) }
+        if filter != .project { filter = .project }
+        if !showsExcluded(in: copy), tree(of: copy)?.isExcluded(path + "/") == true { excludedShown.insert(copy) }
+        // The folder opens first: opening the folders above reads every folder shown, its own too.
+        expanded[copy, default: []].insert(path)
+        expandParents(of: path)
+        treeReveal = TreeReveal(copy: copy, path: path, isFolder: true, takesKeyboard: true)
+    }
+
     // MARK: - Ignored files for Open file
+
+    /// Git's ignored entries of `copy`, for the folders Open file lists: those the tree never shows left out.
+    package func quickOpenIgnored(in copy: URL) -> [String] {
+        guard let listing = listings[copy] else { return [] }
+        let hidden = hiddenPaths(of: copy)
+        return listing.ignored.filter { !hidden.contains($0.hasSuffix("/") ? String($0.dropLast()) : $0) }
+    }
 
     /// Whether a path of `copy` is ignored by git, or lies in a tool folder of a plain folder.
     package func isIgnored(_ path: String, in copy: URL) -> Bool {

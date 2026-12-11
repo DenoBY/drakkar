@@ -38,6 +38,11 @@ package nonisolated struct QuickOpenQuery: Sendable, Hashable {
         self.column = self.line == nil ? nil : column.flatMap { Int($0) }.flatMap { $0 > 0 ? $0 : nil }
     }
 
+    /// True when ``path`` ends with `/`: Open file lists folders only.
+    package var listsFoldersOnly: Bool {
+        path.hasSuffix("/")
+    }
+
     /// The editor's place for ``line`` and ``column``; `nil` without a line.
     package var place: TextReveal.Place? {
         line.map { .line($0, column: max(0, (column ?? 1) - 1), length: 0) }

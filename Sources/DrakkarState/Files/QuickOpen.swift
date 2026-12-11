@@ -3,23 +3,25 @@ import DrakkarModel
 import Foundation
 import Observation
 
-/// A file Open file can open: a path in one copy of the project.
+/// A file Open file can open, or a folder it can show in the Files tree: a path in one copy of the project.
 package nonisolated struct QuickOpenCandidate: Sendable, Hashable {
     /// Root of the copy.
     package var copy: URL
     /// Name of the copy: `main`, `fix-reattach`.
     package var copyName: String
-    /// Path relative to the copy's root.
+    /// Path relative to the copy's root; a folder's without the trailing `/`.
     package var path: String
     package var mark: GitMark?
-    /// The file name, after the last `/`.
+    package var isFolder: Bool
+    /// The file or folder name, after the last `/`.
     package let name: String
 
-    package init(copy: URL, copyName: String, path: String, mark: GitMark? = nil) {
+    package init(copy: URL, copyName: String, path: String, mark: GitMark? = nil, isFolder: Bool = false) {
         self.copy = copy
         self.copyName = copyName
         self.path = path
         self.mark = mark
+        self.isFolder = isFolder
         // Split once here: ranking reads the name of every file on every keystroke.
         name = path.split(separator: "/").last.map(String.init) ?? path
     }
@@ -37,7 +39,7 @@ package nonisolated struct QuickOpenMatch: Sendable, Hashable {
     package var nameMatches: [Int]
 }
 
-/// Ranks files for Open file: fuzzy on the file name.
+/// Ranks files and folders for Open file: fuzzy on the name.
 package nonisolated enum QuickOpen {
     /// A match with the quality it is ordered by.
     private struct Scored {
@@ -65,10 +67,11 @@ package nonisolated enum QuickOpen {
     /// Candidates checked between two looks at cancellation.
     private static let cancellationStride = 512
 
-    /// Candidates of the active copy, its ignored files, then the files that differ in the other copies.
+    /// Candidates of the active copy, its ignored files and its folders, then the files that differ in the other copies.
     ///
     /// An unchanged file is the same in every copy, so it is listed once, in the active copy;
-    /// a file changed in another copy is listed again with that copy's name. Files in excluded folders, git's
+    /// a file changed in another copy is listed again with that copy's name. Folders come from the active copy
+    /// only: the Files tree shows the copy of the tab in front. Files and folders in excluded folders, git's
     /// or ignored, are left out unless ``QuickOpenCandidate/Copy/includesExcluded``.
     package static func candidates(
         active: QuickOpenCandidate.Copy,
@@ -81,12 +84,75 @@ package nonisolated enum QuickOpen {
         result += active.ignoredFiles.filter(active.shows).map {
             QuickOpenCandidate(copy: active.root, copyName: active.name, path: $0, mark: .ignored)
         }
+        result += folders(of: active)
         for other in others {
             for (path, mark) in other.marks where mark.isChange && mark != .deleted && other.shows(path) {
                 result.append(QuickOpenCandidate(copy: other.root, copyName: other.name, path: path, mark: mark))
             }
         }
         return result
+    }
+
+    /// The folders of a copy: those above its files and ignored files, and its ignored folders; a folder git
+    /// ignores, or one inside such a folder, is marked ignored.
+    private static func folders(of copy: QuickOpenCandidate.Copy) -> [QuickOpenCandidate] {
+        var folders = Set<String>()
+        // A folder whose files are all gone from disk is gone too.
+        for file in copy.files where copy.marks[file] != .deleted && copy.shows(file) {
+            insertFolders(above: file, into: &folders)
+        }
+        for file in copy.ignoredFiles where copy.shows(file) { insertFolders(above: file, into: &folders) }
+        for entry in copy.ignored where entry.hasSuffix("/") && copy.shows(entry) {
+            let path = String(entry.dropLast())
+            folders.insert(path)
+            insertFolders(above: path, into: &folders)
+        }
+        let ignored = IgnoredPaths(copy.ignored)
+        return folders.filter { copy.shows($0 + "/") }.map {
+            QuickOpenCandidate(
+                copy: copy.root,
+                copyName: copy.name,
+                path: $0,
+                mark: ignored.contains($0) ? .ignored : nil,
+                isFolder: true
+            )
+        }
+    }
+
+    /// Adds the folders above `path` to `folders`, unless the tree never shows its name (`.DS_Store`).
+    private static func insertFolders(above path: String, into folders: inout Set<String>) {
+        guard let name = path.split(separator: "/").last, !NoisePaths.alwaysHidden.contains(String(name)) else {
+            return
+        }
+        var end = path.endIndex
+        // From the entry's own folder up; a folder met before had its parents added then.
+        while let slash = path[..<end].lastIndex(of: "/") {
+            guard folders.insert(String(path[..<slash])).inserted else { break }
+            end = slash
+        }
+    }
+
+    /// The count on the right of Open file's footer: `2 files in 1 copy`, `4 folders in main`, `7 matches · 1 ignored`.
+    ///
+    /// Files and folders together are matches. Ignored ones, when there are some, are counted in place of `place`.
+    ///
+    /// - Parameters:
+    ///   - matches: The rows listed.
+    ///   - place: Where they come from: `in main`, `in 2 copies`.
+    /// - Returns: The count.
+    package static func count(of matches: [QuickOpenMatch], place: String) -> String {
+        let folders = matches.count { $0.candidate.isFolder }
+        let files = matches.count - folders
+        let listed =
+            if folders > 0, files > 0 {
+                "\(matches.count) matches"
+            } else if folders > 0 {
+                folders == 1 ? "1 folder" : "\(folders) folders"
+            } else {
+                files == 1 ? "1 file" : "\(files) files"
+            }
+        let ignored = matches.count { $0.candidate.mark == .ignored }
+        return ignored > 0 ? "\(listed) · \(ignored) ignored" : "\(listed) \(place)"
     }
 
     /// Builds the candidates off the main actor: a project can hold tens of thousands of files.
@@ -106,10 +172,10 @@ package nonisolated enum QuickOpen {
         rank(query, in: candidates, limit: limit)
     }
 
-    /// Orders candidates for a query; an empty query keeps changed files first.
+    /// Orders candidates for a query; an empty query lists files only, changed ones first.
     ///
-    /// The query is read as ``QuickOpenQuery``: its line is left out, and a file whose path is the
-    /// query's comes first. An absolute path inside a copy is matched without the copy's root; one
+    /// The query is read as ``QuickOpenQuery``: its line is left out, a `/` at its end lists folders only, and a
+    /// file or folder whose path is the query's comes first. An absolute path inside a copy is matched without the copy's root; one
     /// outside every copy lists the files it ends with, the longest first.
     ///
     /// Ignored files come after the project's, whatever their match.
@@ -125,8 +191,16 @@ package nonisolated enum QuickOpen {
     package static func rank(_ query: String, in candidates: [QuickOpenCandidate], limit: Int = 50)
         -> [QuickOpenMatch]
     {
-        let path = QuickOpenQuery(query).path
-        guard !path.isEmpty else { return unranked(candidates, limit: limit) }
+        let typed = QuickOpenQuery(query)
+        var path = typed.path
+        var candidates = candidates
+        if typed.listsFoldersOnly {
+            path.removeLast()
+            candidates = candidates.filter(\.isFolder)
+        }
+        guard !path.isEmpty else {
+            return unranked(typed.listsFoldersOnly ? candidates : candidates.filter { !$0.isFolder }, limit: limit)
+        }
         guard path.hasPrefix("/") else { return rank(path, in: candidates, copy: nil, limit: limit) }
         let roots = Set(candidates.map(\.copy)).map { root in
             let text = root.path(percentEncoded: false)
@@ -232,6 +306,8 @@ extension QuickOpenCandidate {
         package var marks: [String: GitMark]
         /// Files inside ignored entries, listed after the copy's own.
         package var ignoredFiles: [String]
+        /// Git's ignored entries, a folder's ending with `/`: the folders among them are listed, after the copy's own.
+        package var ignored: [String]
         /// Include excluded: files in excluded folders are listed too.
         package var includesExcluded: Bool
         /// Where the repositories nested in the copy start (`web/`): excluded folders count from each of them too.
@@ -245,6 +321,7 @@ extension QuickOpenCandidate {
             files: [String],
             marks: [String: GitMark],
             ignoredFiles: [String] = [],
+            ignored: [String] = [],
             includesExcluded: Bool = false,
             roots: [String] = [],
             excluded: ExcludedFolders = .standard
@@ -254,12 +331,14 @@ extension QuickOpenCandidate {
             self.files = files
             self.marks = marks
             self.ignoredFiles = ignoredFiles
+            self.ignored = ignored
             self.includesExcluded = includesExcluded
             self.roots = roots
             self.excluded = excluded
         }
 
-        /// Whether Open file lists a file of the copy: any with Include excluded, else none in an excluded folder.
+        /// Whether Open file lists a file of the copy, or a folder by its path ending with `/`: any with Include
+        /// excluded, else none in an excluded folder.
         func shows(_ path: String) -> Bool {
             includesExcluded || !excluded.isExcluded(path, roots: roots)
         }

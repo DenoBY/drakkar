@@ -26,7 +26,7 @@ package final class FilesSidebarView: FlippedView, SidebarPaddedContent {
     package internal(set) var menuIgnoreRule: (row: String, rule: IgnoreRule?)?
     /// The row the keyboard is on, by id; `nil` puts it on the file of the active tab.
     private var cursor: String?
-    /// The file the store asked to show, scrolled to once its row is in the table: another copy lists first.
+    /// The file or folder the store asked to show, scrolled to once its row is in the table: another copy lists first.
     private var pendingReveal: TreeReveal?
     /// The store's request already taken into ``pendingReveal``.
     private var takenReveal: TreeReveal?
@@ -83,7 +83,10 @@ package final class FilesSidebarView: FlippedView, SidebarPaddedContent {
 
     override package func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        if window != nil { store.start() }
+        guard window != nil else { return }
+        store.start()
+        // A reveal that takes the keyboard waits for the window.
+        if pendingReveal?.takesKeyboard == true { render() }
     }
 
     // MARK: - Render
@@ -110,6 +113,8 @@ package final class FilesSidebarView: FlippedView, SidebarPaddedContent {
         let activePath = store.active.flatMap { $0.copy == store.copyPath ? $0.path : nil }
         // Another tab shown, from the tree or elsewhere, brings the cursor to its file.
         if activePath != renderState.active { cursor = nil }
+        let revealed = pendingReveal.flatMap { $0.copy == store.copyPath ? Self.row(of: $0, in: rows) : nil }
+        if let revealed, pendingReveal?.takesKeyboard == true { cursor = revealed.id }
         followNameForm()
         presentSendDialog()
         let state = RenderState(
@@ -123,10 +128,30 @@ package final class FilesSidebarView: FlippedView, SidebarPaddedContent {
             renderState = state
             table.reloadData()
         }
-        if let pendingReveal, pendingReveal.copy != store.copyPath || revealRow(pendingReveal.path) {
-            self.pendingReveal = nil
+        if let reveal = pendingReveal, reveal.copy != store.copyPath {
+            pendingReveal = nil
+        } else if let reveal = pendingReveal, let revealed, !reveal.takesKeyboard || window != nil {
+            pendingReveal = nil
+            revealRow(revealed.id)
+            if reveal.takesKeyboard { takeKeyboard(on: revealed) }
         }
         needsLayout = true
+    }
+
+    /// The row a reveal asks for: a file's own, a folder's or the joined row (`Sources/Drakkar`) it is part of.
+    private static func row(of reveal: TreeReveal, in rows: [FileTreeRow]) -> FileTreeRow? {
+        guard reveal.isFolder else { return rows.first { $0.id == reveal.path } }
+        return rows.first { $0.isFolder && $0.chain.contains(reveal.path) }
+    }
+
+    /// Opens a revealed folder whose row joins folders below it, then gives the tree the keyboard.
+    private func takeKeyboard(on row: FileTreeRow) {
+        if row.isFolder, !row.isExpanded { store.toggle(row) }
+        // On the next turn: the window showing the Files panel in this one puts the keyboard in the tab in front.
+        Task { @MainActor [weak self] in
+            guard let self, let window = self.window, window.firstResponder !== self.table else { return }
+            window.makeFirstResponder(self.table)
+        }
     }
 
     /// Select opened file: opens the active file's folders and scrolls to its row; the editor keeps the keyboard.
@@ -180,24 +205,20 @@ package final class FilesSidebarView: FlippedView, SidebarPaddedContent {
         return rows.first { $0.id == id }
     }
 
-    /// Scrolls the file's row to the middle unless it is already fully visible.
-    ///
-    /// - Returns: False when the table has no row for the file yet.
-    @discardableResult
-    private func revealRow(_ path: String) -> Bool {
+    /// Scrolls the row to the middle unless it is already fully visible.
+    private func revealRow(_ id: String) {
         let index = items.firstIndex { item in
-            if case .row(let row) = item { return row.id == path }
+            if case .row(let row) = item { return row.id == id }
             return false
         }
-        guard let index else { return false }
+        guard let index else { return }
         let rect = table.rect(ofRow: index)
-        if scroll.contentView.documentVisibleRect.contains(rect) { return true }
+        if scroll.contentView.documentVisibleRect.contains(rect) { return }
         let visible = scroll.contentView.bounds.height
         let maxY = max(0, table.bounds.height - visible)
         let y = min(max(0, rect.midY - visible / 2), maxY)
         scroll.contentView.scroll(to: NSPoint(x: 0, y: y))
         scroll.reflectScrolledClipView(scroll.contentView)
-        return true
     }
 
     override package func layout() {
@@ -678,6 +699,8 @@ final class TreeCell: Surface {
     private var depth = 0
     /// A note's icon stands in place of the chevron and folder icon.
     private var isNote = false
+    /// True for the row the keyboard is on.
+    private var isCurrent = false
 
     init() {
         super.init(cornerRadius: DesignTokens.Radius.sm)
@@ -717,6 +740,7 @@ final class TreeCell: Surface {
         target.isHidden = trailing == nil
         target.stringValue = trailing ?? ""
         target.color = row.link == nil ? Theme.Color.statusError : Theme.Color.textMuted
+        isCurrent = highlight != nil
         background = menuOpen ? Theme.Color.surfaceSelected : highlight
         if let link = row.link {
             toolTip = "\(row.name) → \(link) (symbolic link)"
@@ -810,6 +834,8 @@ final class TreeCell: Surface {
     override func accessibilityRole() -> NSAccessibility.Role? { .button }
 
     override func accessibilityLabel() -> String? { spokenName }
+
+    override func isAccessibilitySelected() -> Bool { isCurrent }
 
     /// Opens the file as a click does, or opens or closes the folder as its chevron does.
     override func accessibilityPerformPress() -> Bool {

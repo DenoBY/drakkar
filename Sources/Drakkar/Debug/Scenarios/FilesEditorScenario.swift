@@ -8,7 +8,8 @@ import Foundation
 /// The Files mode: the tree is the folder on disk, what git ignores in olive, excluded folders (`build`,
 /// `node_modules`) hidden until the eye shows them, olive too, and no empty folders; a file opened from the tree,
 /// edited and saved with ⌘S; ⇧⌘O opens a file by part of its name, or by a pasted absolute `path:line:column` on that
-/// line; ⇧⌘F finds a line, Directory shows the folder's field with the keyboard in it and In project hides it, a
+/// line, lists folders too, ↵ on one showing it open and selected in the tree, and only folders for a query ending
+/// with `/`; ⇧⌘F finds a line, Directory shows the folder's field with the keyboard in it and In project hides it, a
 /// click picks the match and
 /// Return opens the file on that line; both find what git ignores and skip excluded folders until Include excluded is
 /// ticked; a click on an empty spot of either panel keeps it open; code nested
@@ -481,6 +482,88 @@ enum FilesEditorScenario {
         }
 
         try await openFileWithoutFiles(s: s)
+        try await openFileFolders(s: s)
+    }
+
+    /// Open file lists folders with files; ↵ on a folder shows the Files panel with the folder selected and open,
+    /// the keyboard in the tree; a query ending with `/` lists folders only.
+    private static func openFileFolders(s: ScenarioContext) async throws {
+        let web = try await s.prepare(
+            "Make web: app/, config/app.php, resources/js/app.js, resources/views/app/, ignored public/build/app/"
+        ) {
+            let web = try await s.disk.makeGitRepository("web")
+            try await s.disk.commit(
+                "Add the app",
+                writing: [
+                    ".gitignore": "public/build/\n",
+                    "app/Models/User.php": "<?php\n",
+                    "app/Providers/AppServiceProvider.php": "<?php\n",
+                    "config/app.php": "<?php\n",
+                    "resources/js/app.js": "import './bootstrap';\n",
+                    "resources/views/app/layout.blade.php": "<html></html>\n",
+                ],
+                in: web
+            )
+            try s.disk.write("body {}\n", to: "public/build/app/main.css", in: web)
+            return web
+        }
+        let window = try await s.openProject(web)
+        let project = try s.ui.project(at: web)
+        let mode = try s.ui.files(of: project)
+        let showHint = { () -> Bool in
+            s.ui.views(in: window).compactMap { $0 as? NSTextField }.contains {
+                $0.stringValue.hasPrefix("↵ show in Files")
+            }
+        }
+
+        try await s.step("Press ⇧⌘O (Open File…), the Files panel hidden") {
+            try s.user.press("O", .command, in: window)
+        } expect: {
+            _ = try s.found(s.ui.quickOpen(in: window), "the Open file panel")
+            try s.check(!project.isFilesPanelShown, "the Files panel hidden", got: "shown")
+        }
+
+        try await s.step("Type “app”") {
+            s.user.type("app", in: window)
+        } expect: {
+            _ = try s.ui.label("6 matches · 1 ignored", in: window)
+            try s.check(showHint(), "“↵ show in Files” on the app folder, the first row", got: "another hint")
+        }
+        await s.shot("open-file-folders", of: window)
+
+        try await s.step("Press Return on the app folder") {
+            s.user.type("\n", in: window)
+        } expect: {
+            try s.check(s.ui.quickOpen(in: window) == nil, "the panel closed", got: "still open")
+            try s.check(project.isFilesPanelShown, "the Files panel shown", got: "hidden")
+            let row = try s.ui.treeRow("app/", in: window)
+            try s.check(row.isAccessibilitySelected(), "app/ selected in the tree", got: "not selected")
+            try s.check(mode.expanded[mode.copyPath]?.contains("app") == true, "app/ open", got: "closed")
+            _ = try s.ui.treeRow("app/Models/", in: window)
+            _ = try s.ui.treeRow("app/Providers/", in: window)
+            let focused = window.firstResponder as? NSView
+            try s.check(
+                focused.map { sequence(first: $0, next: \.superview).contains { $0 is FilesSidebarView } } == true,
+                "the tree has the keyboard",
+                got: "\(s.ui.focus(in: window)) focused"
+            )
+        }
+        await s.shot("open-file-folder-shown", of: window)
+
+        try await s.step("Press ⇧⌘O (Open File…) and type “app/”") {
+            try s.user.press("O", .command, in: window)
+            s.user.type("app/", in: window)
+        } expect: {
+            _ = try s.found(s.ui.quickOpen(in: window), "the Open file panel")
+            _ = try s.ui.label("3 folders · 1 ignored", in: window)
+        }
+        await s.shot("open-file-folders-only", of: window)
+
+        try await s.step("Press Esc") {
+            s.user.pressInFocus("\u{1b}", [], in: window)
+        } expect: {
+            try s.check(s.ui.quickOpen(in: window) == nil, "the panel closed", got: "still open")
+        }
     }
 
     /// Renames and creates files from the tree's menu through its popup.
@@ -736,8 +819,8 @@ enum FilesEditorScenario {
         }
         await s.shot("open-file-ignored", of: window)
 
-        try await s.step("Erase it and type “left-pad/”, a path: the name alone is index.js") {
-            s.user.type(String(repeating: "\u{7f}", count: "app.log".count) + "left-pad/", in: window)
+        try await s.step("Erase it and type “left-pad/index”, a path: the name alone is index.js") {
+            s.user.type(String(repeating: "\u{7f}", count: "app.log".count) + "left-pad/index", in: window)
         } expect: {
             // In node_modules, an excluded folder: not offered without Include excluded.
             _ = try s.ui.label(nothing, in: window)
@@ -764,7 +847,7 @@ enum FilesEditorScenario {
         }
 
         try await s.step("Erase it and type “app.log”") {
-            s.user.type(String(repeating: "\u{7f}", count: "left-pad/".count) + "app.log", in: window)
+            s.user.type(String(repeating: "\u{7f}", count: "left-pad/index".count) + "app.log", in: window)
         } expect: {
             _ = try s.ui.label("1 file · 1 ignored", in: window)
         }
@@ -999,6 +1082,12 @@ enum FilesEditorScenario {
                 "the placeholder gone",
                 got: "still shown"
             )
+        }
+
+        try await s.step("Press Esc") {
+            s.user.pressInFocus("\u{1b}", [], in: window)
+        } expect: {
+            try s.check(s.ui.quickOpen(in: window) == nil, "the panel closed", got: "still open")
         }
     }
 

@@ -2,11 +2,12 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// Open file (⇧⌘O): a fuzzy list of files, near the top of the window.
+/// Open file (⇧⌘O): a fuzzy list of files and folders, near the top of the window.
 ///
-/// ↵ opens the file in a file tab, on the line a pasted `path:77` names; ⌥↵ opens a changed file in
-/// Review for its copy; ⇥ switches between this tab's copy and all copies; ⇧⌘O again ticks or clears
-/// Include excluded. Files git ignores are listed anyway, last, in the ignored colour.
+/// ↵ opens the file in a file tab, on the line a pasted `path:77` names, or shows the folder in the Files tree;
+/// ⌥↵ opens a changed file in Review for its copy; ⇥ switches between this tab's copy and all copies; ⇧⌘O again
+/// ticks or clears Include excluded. A query ending with `/` lists folders only. Files and folders git ignores are
+/// listed anyway, last, in the ignored colour.
 package final class QuickOpenPanel: Surface, NSTextFieldDelegate, OverlayMenu {
     private let store: FilesStore
     private weak var actions: (any FilesActions)?
@@ -125,6 +126,7 @@ package final class QuickOpenPanel: Surface, NSTextFieldDelegate, OverlayMenu {
             files: listing?.files ?? [],
             marks: listing?.marks ?? [:],
             ignoredFiles: store.ignoredFiles[active] ?? [],
+            ignored: store.quickOpenIgnored(in: active),
             includesExcluded: store.quickOpenIncludesExcluded,
             roots: store.nestedRoots(of: active),
             excluded: store.excludedFolders
@@ -154,12 +156,10 @@ package final class QuickOpenPanel: Surface, NSTextFieldDelegate, OverlayMenu {
         list.show(matches, selected: selected, activeCopy: active)
         updatePlaceholder()
         let copies = Set(matches.map(\.candidate.copy)).count
-        let count = matches.count == 1 ? "1 file" : "\(matches.count) files"
-        let ignored = matches.count { $0.candidate.mark == .ignored }
         let place =
             scope.selectedIndex == 0
             ? "in \(store.name(of: active))" : "in \(copies == 1 ? "1 copy" : "\(copies) copies")"
-        footer.show(hints: hints, trailing: ignored > 0 ? "\(count) · \(ignored) ignored" : "\(count) \(place)")
+        footer.show(hints: hints, trailing: QuickOpen.count(of: matches, place: place))
         if let host { frame = frameIn(host) }
         needsLayout = true
     }
@@ -174,7 +174,8 @@ package final class QuickOpenPanel: Surface, NSTextFieldDelegate, OverlayMenu {
     }
 
     private var hints: [KeyHint] {
-        var hints = [KeyHint("↵", "open")]
+        let folder = matches.indices.contains(selected) && matches[selected].candidate.isFolder
+        var hints = [KeyHint("↵", folder ? "show in Files" : "open")]
         if matches.indices.contains(selected), matches[selected].candidate.mark?.isChange == true, store.isRepository {
             hints.append(KeyHint("⌥↵", "open in review"))
         }
@@ -225,6 +226,10 @@ package final class QuickOpenPanel: Surface, NSTextFieldDelegate, OverlayMenu {
         guard matches.indices.contains(selected) else { return }
         let candidate = matches[selected].candidate
         close()
+        if candidate.isFolder {
+            store.revealFolder(candidate.path, in: candidate.copy)
+            return
+        }
         if inReview, candidate.mark?.isChange == true, let project = store.project {
             actions?.review(project, candidate.copy, file: candidate.path)
             return
@@ -314,7 +319,7 @@ package final class QuickOpenPanel: Surface, NSTextFieldDelegate, OverlayMenu {
     }
 }
 
-/// The rows of Open file, drawn: icon, name with the matched letters, folder, copy.
+/// The rows of Open file, drawn: icon, name with the matched letters, the folder it is in, copy.
 final class QuickList: FlippedView {
     var onPick: ((Int) -> Void)?
     private var matches: [QuickOpenMatch] = []
@@ -350,7 +355,7 @@ final class QuickList: FlippedView {
             let candidate = match.candidate
             let slot = FileIcon.slot
             FileIcon.draw(
-                FileIconContent(fileName: candidate.name),
+                candidate.isFolder ? .folder : FileIconContent(fileName: candidate.name),
                 in: NSRect(x: x, y: rect.minY + (row - slot) / 2, width: slot, height: slot),
                 outlineColor: Theme.Color.textMuted
             )

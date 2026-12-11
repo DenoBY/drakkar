@@ -632,10 +632,111 @@ struct QuickOpenTests {
         var copy = active
         copy.files += [".idea/workspace.xml", "vendor/autoload.php", "resources/views/vendor/mail.php"]
         copy.ignoredFiles = [".env", "node_modules/ws/index.js", "tmp/Pods/a.m"]
-        let shown = Set(QuickOpen.candidates(active: copy, others: []).map(\.path))
-        #expect(shown == Set(active.files + ["resources/views/vendor/mail.php", ".env"]))
+        let files = { Set(QuickOpen.candidates(active: copy, others: []).filter { !$0.isFolder }.map(\.path)) }
+        #expect(files() == Set(active.files + ["resources/views/vendor/mail.php", ".env"]))
         copy.includesExcluded = true
-        #expect(Set(QuickOpen.candidates(active: copy, others: []).map(\.path)) == Set(copy.files + copy.ignoredFiles))
+        #expect(files() == Set(copy.files + copy.ignoredFiles))
+    }
+
+    /// The folders of a Laravel project as the draft has them: `app` three times, once ignored.
+    private let laravel = QuickOpenCandidate.Copy(
+        root: URL(filePath: "/p"),
+        name: "main",
+        files: [
+            "app/Http/Controllers/App/HomeController.php", "app/Providers/AppServiceProvider.php", "config/app.php",
+            "resources/js/app.js", "resources/views/app/layout.blade.php", "public/index.php",
+        ],
+        marks: [:],
+        ignoredFiles: ["public/build/app/main.css", "public/build/manifest.json"],
+        ignored: ["public/build/", ".env"]
+    )
+
+    @Test("Folders are listed with files in one order: the name typed first, then match quality, a shorter path")
+    func foldersWithFiles() {
+        let ranked = QuickOpen.rank("app", in: QuickOpen.candidates(active: laravel, others: []))
+        #expect(
+            ranked.map { "\($0.candidate.isFolder ? "dir" : "file") \($0.candidate.path)" } == [
+                "dir app", "dir resources/views/app", "file config/app.php", "file resources/js/app.js",
+                "dir app/Http/Controllers/App", "file app/Providers/AppServiceProvider.php", "dir public/build/app",
+            ]
+        )
+        #expect(ranked[0].nameMatches == [0, 1, 2])
+        #expect(ranked.last?.candidate.mark == .ignored)
+        #expect(ranked.dropLast().allSatisfy { $0.candidate.mark == nil })
+    }
+
+    @Test("A query ending with a slash lists folders only, by the name before it")
+    func foldersOnly() {
+        let candidates = QuickOpen.candidates(active: laravel, others: [])
+        let ranked = QuickOpen.rank("app/", in: candidates)
+        #expect(
+            ranked.map(\.candidate.path) == [
+                "app", "resources/views/app", "app/Http/Controllers/App", "public/build/app",
+            ]
+        )
+        #expect(ranked.allSatisfy { $0.candidate.isFolder })
+        #expect(QuickOpen.rank("views/app/", in: candidates).first?.candidate.path == "resources/views/app")
+        #expect(
+            QuickOpen.rank("app/Prov", in: candidates).prefix(2).map(\.candidate.path) == [
+                "app/Providers", "app/Providers/AppServiceProvider.php",
+            ]
+        )
+    }
+
+    @Test("An empty query lists files only")
+    func emptyListsFiles() {
+        let ranked = QuickOpen.rank("", in: QuickOpen.candidates(active: laravel, others: []))
+        #expect(!ranked.isEmpty && ranked.allSatisfy { !$0.candidate.isFolder })
+    }
+
+    @Test("Folders git ignores, or inside one, are marked ignored and come last; the ones above them are not")
+    func ignoredFolders() {
+        let folders = QuickOpen.candidates(active: laravel, others: []).filter(\.isFolder)
+        let marks = Dictionary(uniqueKeysWithValues: folders.map { ($0.path, $0.mark) })
+        #expect(marks["public/build"] == .some(.ignored))
+        #expect(marks["public/build/app"] == .some(.ignored))
+        #expect(marks["public"] == .some(nil))
+        #expect(marks["app"] == .some(nil))
+        let ranked = QuickOpen.rank("b", in: QuickOpen.candidates(active: laravel, others: []))
+        #expect(ranked.map(\.candidate.path).contains("public"))
+        #expect(ranked.last?.candidate.path == "public/build")
+    }
+
+    @Test("Folders come from the active copy only, and leave out excluded ones unless Include excluded is ticked")
+    func folderSources() {
+        var copy = laravel
+        copy.files += ["vendor/laravel/framework/src/Foundation/Application.php", "dust/.DS_Store"]
+        copy.marks["gone/old.php"] = .deleted
+        copy.files.append("gone/old.php")
+        copy.ignored.append("node_modules/")
+        let other = QuickOpenCandidate.Copy(
+            root: URL(filePath: "/p/.worktrees/fix"),
+            name: "fix",
+            files: [],
+            marks: ["lib/new.php": .added]
+        )
+        let folders = { Set(QuickOpen.candidates(active: copy, others: [other]).filter(\.isFolder).map(\.path)) }
+        #expect(folders().allSatisfy { !$0.hasPrefix("vendor") && !$0.hasPrefix("node_modules") })
+        #expect(!folders().contains("dust") && !folders().contains("gone") && !folders().contains("lib"))
+        #expect(
+            QuickOpen.candidates(active: copy, others: [other]).filter(\.isFolder).allSatisfy { $0.copyName == "main" }
+        )
+        copy.includesExcluded = true
+        #expect(folders().isSuperset(of: ["vendor", "vendor/laravel/framework/src/Foundation", "node_modules"]))
+    }
+
+    @Test("The footer counts files, folders, or matches when both are listed, ignored ones in place of the copies")
+    func footerCount() {
+        let candidates = QuickOpen.candidates(active: laravel, others: [])
+        let count = { (query: String) in QuickOpen.count(of: QuickOpen.rank(query, in: candidates), place: "in 1 copy")
+        }
+        #expect(count("app") == "7 matches · 1 ignored")
+        #expect(count("app/") == "4 folders · 1 ignored")
+        #expect(count("views/app/") == "1 folder in 1 copy")
+        #expect(count("config") == "1 folder in 1 copy")
+        #expect(count("app.js") == "1 file in 1 copy")
+        #expect(count("zzz") == "0 files in 1 copy")
+        #expect(count("Controller") == "2 matches in 1 copy")
     }
 
     @Test("Other copies' changes in excluded folders, counted from each nested repository too, need Include excluded")

@@ -768,18 +768,23 @@ package final class FilesStore {
     }
 }
 
-/// A request for the tree to scroll to a file's row; every request is a new value.
+/// A request for the tree to scroll to a file's or folder's row; every request is a new value.
 package struct TreeReveal: Sendable, Hashable {
     /// Root of the copy the file is in.
     package let copy: URL
-    /// Path relative to the copy.
+    /// Path relative to the copy; a folder's without the trailing `/`.
     package let path: String
+    package let isFolder: Bool
+    /// True when the row becomes the tree's selected row, open if a folder, and the tree takes the keyboard.
+    package let takesKeyboard: Bool
     private let id = UUID()
 
     /// Creates a request for `path` in `copy`.
-    package init(copy: URL, path: String) {
+    package init(copy: URL, path: String, isFolder: Bool = false, takesKeyboard: Bool = false) {
         self.copy = copy
         self.path = path
+        self.isFolder = isFolder
+        self.takesKeyboard = takesKeyboard
     }
 }
 
