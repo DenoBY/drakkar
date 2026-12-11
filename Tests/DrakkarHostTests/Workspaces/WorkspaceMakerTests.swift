@@ -16,7 +16,7 @@ struct WorkspaceMakerTests {
     )
 
     /// A repository with one commit.
-    private func repository() async throws -> TempRepository {
+    func repository() async throws -> TempRepository {
         let repo = try await TempRepository()
         try repo.write("README.md", "readme\n")
         try await repo.commitAll("init")
@@ -24,7 +24,7 @@ struct WorkspaceMakerTests {
     }
 
     /// A folder without git holding the repositories `api` and `web`, each with one commit.
-    private func folder(_ repo: TempRepository) async throws -> (root: URL, projects: [URL]) {
+    func folder(_ repo: TempRepository) async throws -> (root: URL, projects: [URL]) {
         let root = repo.sibling("folder")
         var projects: [URL] = []
         for name in ["api", "web"] {
@@ -39,7 +39,7 @@ struct WorkspaceMakerTests {
         return (root, projects)
     }
 
-    private func options(root: URL, projects: [URL], location: URL) async throws -> GroupWorkspaceOptions {
+    func options(root: URL, projects: [URL], location: URL) async throws -> GroupWorkspaceOptions {
         var chosen: [GroupProjectOptions] = []
         for project in projects {
             chosen.append(

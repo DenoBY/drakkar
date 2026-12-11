@@ -109,14 +109,13 @@ extension ProjectStore {
         if approvals != setupApprovals { setupApprovals = approvals }
     }
 
-    /// Drops everything kept for an earlier workspace at `path` before a new one takes it: its name, and the
-    /// notes and choices Review kept for it too.
+    /// Drops everything kept for an earlier workspace at `path` before a new one takes it, the notes and
+    /// choices Review kept for it too.
     ///
     /// Review forgets a copy only here and when the user deletes it: one that merely left git's list (a
     /// folder git sees as prunable, a volume not mounted) keeps its unsent notes.
     func forgetEarlierWorkspace(at path: URL) {
         forgetWorkspaceState(at: path)
-        updatePreferences { $0.workspaceNames[PathKey.normalized(path)] = nil }
         // Review may not be open yet: its notes kept from the last launch still name the path.
         (review ?? app?.reviews?.store(for: self))?.forget(copyAt: path)
     }

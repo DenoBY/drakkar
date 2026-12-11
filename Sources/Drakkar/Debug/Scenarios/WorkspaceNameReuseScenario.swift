@@ -6,10 +6,10 @@ import DrakkarState
 import DrakkarUI
 import Foundation
 
-/// A workspace the user renamed and deleted leaves nothing behind for the next one made at its folder: its creator hears
-/// it was deleted, while its branch waits in the trash a new one of its name is refused naming it, Undo brings it back
-/// under the user's name, and once the trash is purged a new workspace there goes by its own name in the sidebar and in
-/// `list_workspaces`.
+/// A workspace the user renamed and deleted leaves nothing behind for the next one: its creator hears it was deleted,
+/// while its branch waits in the trash a new one of its name is refused naming it, Undo brings it back under the user's
+/// name, and once the trash is purged a new workspace takes a folder of its own and goes by its own name in the sidebar
+/// and in `list_workspaces`.
 enum WorkspaceNameReuseScenario {
     static let old = "blocks"
     static let renamed = "blocks-constructor"
@@ -35,7 +35,7 @@ enum WorkspaceNameReuseScenario {
             + "\(renamed) and deletes it; create_workspaces for \(old) again is refused naming \(renamed) kept in "
             + "the trash for Undo, claude's Stop hook hears \(renamed) was deleted before its agent reported, and "
             + "Undo brings it back as \(renamed); deleted again and purged, the "
-            + "\(new) create_workspaces makes in the same folder is \(new) in the sidebar and list_workspaces"
+            + "\(new) create_workspaces makes takes another folder and is \(new) in the sidebar and list_workspaces"
     ) { s in
         let root = try await s.prepare("Make ivroshe without git, holding api and web") {
             var made: [URL] = []
@@ -124,8 +124,8 @@ enum WorkspaceNameReuseScenario {
 
         let second = try await create(new, main: main, project: project, window: window, s: s)
         try s.check(
-            MultiRepoScenario.same(second.path, folder),
-            "\(new) made in \(old)'s folder",
+            !MultiRepoScenario.same(second.path, folder),
+            "\(new) made in a folder of its own",
             got: "\(second.path)"
         )
         try await s.step("Look at the sidebar") {
@@ -149,7 +149,7 @@ enum WorkspaceNameReuseScenario {
     }
 
     /// The folder's claude makes `name` of api and web with `create_workspaces`.
-    private static func create(
+    static func create(
         _ name: String,
         main: PaneModel,
         project: ProjectStore,
@@ -179,7 +179,7 @@ enum WorkspaceNameReuseScenario {
     }
 
     /// Brings the folder's claude in front with the keyboard in it.
-    private static func focus(_ main: PaneModel, project: ProjectStore, window: NSWindow, s: ScenarioContext)
+    static func focus(_ main: PaneModel, project: ProjectStore, window: NSWindow, s: ScenarioContext)
         async throws
     {
         if project.activeTab?.agentPane !== main {
@@ -193,8 +193,13 @@ enum WorkspaceNameReuseScenario {
         }
     }
 
-    /// Rename… in the row's menu, the new name typed.
-    private static func rename(_ workspace: WorkspaceModel, window: NSWindow, s: ScenarioContext) async throws {
+    /// Rename… in the row's menu, `name` typed.
+    static func rename(
+        _ workspace: WorkspaceModel,
+        to name: String = renamed,
+        window: NSWindow,
+        s: ScenarioContext
+    ) async throws {
         try await s.step("Right-click the \(workspace.name) row") {
             try s.user.rightClick(try s.ui.workspaceRow(workspace.name, in: window))
         } expect: {
@@ -206,16 +211,16 @@ enum WorkspaceNameReuseScenario {
             let editing = window.firstResponder as? NSTextView
             try s.check(editing?.isFieldEditor == true, "the name field editing", got: "\(String(describing: editing))")
         }
-        try await s.step("Type \(renamed) and press Return") {
-            s.user.type("\(renamed)\n", in: window)
+        try await s.step("Type \(name) and press Return") {
+            s.user.type("\(name)\n", in: window)
         } expect: {
-            _ = try s.ui.workspaceRow(renamed, in: window)
-            try s.check(workspace.name == renamed, "renamed", got: workspace.name)
+            _ = try s.ui.workspaceRow(name, in: window)
+            try s.check(workspace.name == name, "renamed", got: workspace.name)
         }
     }
 
     /// Delete workspace… in the row's menu, confirmed.
-    private static func delete(
+    static func delete(
         _ name: String,
         project: ProjectStore,
         window: NSWindow,

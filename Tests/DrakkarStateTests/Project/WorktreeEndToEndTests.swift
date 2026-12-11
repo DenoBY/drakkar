@@ -321,7 +321,7 @@ struct WorktreeEndToEndTests {
 
     // MARK: 6. Old in-repository workspaces
 
-    @Test("An old .worktrees/ws-1 on worktree-ws-1 is listed and deletable; the next name skips it")
+    @Test("An old .worktrees/ws-1 on worktree-ws-1 is listed and deletable; the next name goes above every ws-N taken")
     func legacyWorkspace() async throws {
         let disk = try await DiskWorkspaces()
         let repo = disk.repo()
@@ -343,7 +343,7 @@ struct WorktreeEndToEndTests {
         #expect(project.uncommittedCount == 0)
 
         let next = try await disk.newWorkspace(in: project)
-        #expect(next.folderName == "ws-2")
+        #expect(next.folderName == "ws-4")
 
         let review = disk.center.store(for: project)
         await review.beginDelete(legacy)

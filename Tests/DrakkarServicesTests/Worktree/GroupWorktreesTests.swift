@@ -202,7 +202,7 @@ struct GroupWorktreesTests {
         let folders = try FileManager.default.contentsOfDirectory(
             atPath: options.layout.workspacesFolder(project: root.url).path(percentEncoded: false)
         )
-        #expect(folders.isEmpty)
+        #expect(folders == [WorkspaceNumbers.fileName])
     }
 
     @Test("A worktree git will not remove at the rollback stays an ordinary workspace of its project")
@@ -257,7 +257,7 @@ struct GroupWorktreesTests {
         let folders = try FileManager.default.contentsOfDirectory(
             atPath: options.layout.workspacesFolder(project: root.url).path(percentEncoded: false)
         )
-        #expect(folders.isEmpty)
+        #expect(folders == [WorkspaceNumbers.fileName])
     }
 
     @Test("A branch taken in one project stops the creation before anything is made")

@@ -154,7 +154,7 @@ extension ProjectStore {
             return try await services.worktrees.nextFreeGroupName(in: options, excluding: reservedWorkspaceNames)
         } catch {
             Self.log.error("Next workspace name failed", error: error)
-            return "ws-\(workspaces.count + 1)"
+            return nameAboveListed
         }
     }
 

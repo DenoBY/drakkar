@@ -27,7 +27,9 @@ private struct AddedGroup: Sendable {
 extension DiskWorkspaceMaker {
     package func nextFreeGroupName(in options: GroupWorkspaceOptions, excluding: Set<String>) async throws -> String {
         // Not while a worktree is being added: git fails to list one whose files it has not written yet.
-        try await addGate.run { Self.firstFree(try await usedGroupNames(options).union(excluding)) }
+        try await addGate.run {
+            numbers.next(after: try await usedGroupNames(options).union(excluding), in: numberFolders(of: options))
+        }
     }
 
     package func createGroup(
@@ -199,6 +201,7 @@ extension DiskWorkspaceMaker {
     ) async throws(GroupCreationError) -> AddedGroup {
         let projects = options.orderedProjects
         let name = try await chooseGroupName(options)
+        for folder in numberFolders(of: options) { numbers.raise(to: name, in: folder) }
         var branch = ""
         // Checked in every project before anything is made: a taken branch then costs no rollback.
         for project in projects {
@@ -277,7 +280,7 @@ extension DiskWorkspaceMaker {
     /// The typed name, checked in every project and in the root's folder of workspaces, or the next free one.
     private func chooseGroupName(_ options: GroupWorkspaceOptions) async throws(GroupCreationError) -> String {
         let used = try await groupRefusal(by: options.root) { try await usedGroupNames(options) }
-        guard let chosen = options.name else { return Self.firstFree(used) }
+        guard let chosen = options.name else { return numbers.next(after: used, in: numberFolders(of: options)) }
         guard !chosen.isEmpty, chosen != ".", chosen != "..", !chosen.contains("/") else {
             throw GroupCreationError(
                 project: options.root,
@@ -300,9 +303,18 @@ extension DiskWorkspaceMaker {
             let refs = try await gitCall { try await git.refs(in: project) }
             used.formUnion(refs.filter { $0.kind == .local }.map(\.name))
         }
-        let folders = options.layout.workspacesFolder(project: options.root).path(percentEncoded: false)
-        used.formUnion((try? FileManager.default.contentsOfDirectory(atPath: folders)) ?? [])
+        let folders = options.layout.workspacesFolder(project: options.root)
+        let beside = try? FileManager.default.contentsOfDirectory(atPath: folders.path(percentEncoded: false))
+        used.formUnion(beside ?? [])
+        if let root = options.layout.root { used.formUnion(trashedNames(in: folders, root: root)) }
         return used
+    }
+
+    /// The folders whose numbers a workspace of the folder passes: the root's folder of workspaces and each chosen
+    /// project's, whose branches the workspace's name also takes.
+    private func numberFolders(of options: GroupWorkspaceOptions) -> [URL] {
+        [options.layout.workspacesFolder(project: options.root)]
+            + options.projects.map { $0.layout.workspacesFolder(project: $0.project) }
     }
 
     /// Runs `body`, turning its error into a refusal by `project`.
