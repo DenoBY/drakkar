@@ -84,8 +84,8 @@ package final class FieldBox: FieldSurface {
         reveal = isSecure && canReveal ? ChromeButton(icon: .eye, style: .statusIcon) : nil
         super.init()
         input = field
-        field.focusRingType = .none
         if isLiteral, !isSecure { field.cell = LiteralFieldCell(textCell: "") }
+        field.focusRingType = .none
         dressCell(text: text)
         addSubview(field)
         if let reveal {

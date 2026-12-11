@@ -40,6 +40,12 @@ struct FieldSurfaceTests {
         #expect(next.border == Theme.Color.borderControl)
     }
 
+    @Test("Every kind of field box draws only its own border, no system focus ring", arguments: [false, true])
+    func noSystemFocusRing(isLiteral: Bool) {
+        let box = FieldBox(text: "prod-logs", isLiteral: isLiteral)
+        #expect(box.field.focusRingType == .none)
+    }
+
     @Test("Red wins over the keyboard's accent; showsFocus keeps the accent without the keyboard")
     func overrides() {
         let box = FieldBox()
