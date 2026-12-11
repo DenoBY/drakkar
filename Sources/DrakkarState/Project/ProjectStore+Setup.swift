@@ -109,8 +109,8 @@ extension ProjectStore {
         if approvals != setupApprovals { setupApprovals = approvals }
     }
 
-    /// Drops everything kept for an earlier workspace at `path` before a new one takes it, the notes and
-    /// choices Review kept for it too.
+    /// Drops the state and the Review notes and choices kept for an earlier workspace at `path` before a new one
+    /// takes it.
     ///
     /// Review forgets a copy only here and when the user deletes it: one that merely left git's list (a
     /// folder git sees as prunable, a volume not mounted) keeps its unsent notes.

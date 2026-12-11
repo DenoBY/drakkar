@@ -21,27 +21,29 @@ struct WorkspaceNumbers: Sendable {
         var highest: Int
     }
 
+    private struct Kept {
+        var highest = 0
+        /// False for a file of a newer Drakkar: its number still counts, its layout is left as it is.
+        var writable = true
+    }
+
     let log: DrakkarLog
 
     /// Returns the highest number kept in `folder`, 0 when none is.
     func highest(in folder: URL) -> Int {
-        let file = Self.file(in: folder)
-        guard let data = FileManager.default.contents(atPath: file.path(percentEncoded: false)) else { return 0 }
-        guard let saved = try? JSONDecoder().decode(Saved.self, from: data) else {
-            log.error("The workspace numbers were not read", detail: file.path(percentEncoded: false))
-            return 0
-        }
-        return saved.highest
+        kept(in: folder).highest
     }
 
     /// Keeps `name`'s number in `folder` when it is a `ws-N` above the one kept.
     ///
     /// A failed write goes to the log: the next name still passes every folder, worktree and branch in use.
     func raise(to name: String, in folder: URL) {
-        guard let number = WorkspaceEnvironment.number(of: name), number > highest(in: folder) else { return }
+        let kept = kept(in: folder)
+        guard let number = WorkspaceEnvironment.number(of: name), number > kept.highest,
+            number <= WorkspaceEnvironment.highestCountedNumber, kept.writable
+        else { return }
         do {
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            try JSONEncoder().encode(Saved(highest: number)).write(to: Self.file(in: folder), options: .atomic)
+            try StoredFile.write(try StoredFile.encode(Saved(highest: number)), to: Self.file(in: folder))
         } catch {
             log.error("The workspace numbers were not kept", error: error, context: folder.path(percentEncoded: false))
         }
@@ -49,8 +51,27 @@ struct WorkspaceNumbers: Sendable {
 
     /// Returns the next `ws-N`: above every number in `used` and every number `folders` kept.
     func next(after used: Set<String>, in folders: [URL]) -> String {
-        let highest = (used.compactMap(WorkspaceEnvironment.number(of:)) + folders.map(highest(in:))).max() ?? 0
-        return "\(WorkspaceEnvironment.namePrefix)\(max(highest, 0) + 1)"
+        WorkspaceEnvironment.name(above: used.compactMap(WorkspaceEnvironment.number(of:)) + folders.map(highest(in:)))
+    }
+
+    private func kept(in folder: URL) -> Kept {
+        let file = Self.file(in: folder)
+        let path = file.path(percentEncoded: false)
+        let data: Data?
+        do {
+            data = try StoredFile.read(file)
+        } catch {
+            log.error("The workspace numbers were not read", error: error, context: path)
+            return Kept()
+        }
+        guard let data else { return Kept() }
+        let writable = (StoredFile.version(of: data) ?? 0) <= Saved.currentVersion
+        if !writable { log.error("The workspace numbers come from a newer Drakkar; left as they are", detail: path) }
+        guard let saved = try? JSONDecoder().decode(Saved.self, from: data) else {
+            log.error("The workspace numbers were not read", detail: path)
+            return Kept(writable: writable)
+        }
+        return Kept(highest: saved.highest, writable: writable)
     }
 
     private static func file(in folder: URL) -> URL {

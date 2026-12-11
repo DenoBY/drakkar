@@ -362,8 +362,7 @@ extension ProjectStore {
     /// A `ws-N` above every listed and promised one: the placeholder when the machine gave none.
     var nameAboveListed: String {
         let names = workspaces.map(\.folderName) + reservedWorkspaceNames
-        let highest = names.compactMap(WorkspaceEnvironment.number(of:)).max() ?? 0
-        return "\(WorkspaceEnvironment.namePrefix)\(max(highest, 0) + 1)"
+        return WorkspaceEnvironment.name(above: names.compactMap(WorkspaceEnvironment.number(of:)))
     }
 
     /// The folder new workspaces go to inside the project, which may not be made yet.

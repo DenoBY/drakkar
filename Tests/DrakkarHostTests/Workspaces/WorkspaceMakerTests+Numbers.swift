@@ -221,4 +221,25 @@ extension WorkspaceMakerTests {
         numbers.raise(to: "ws-3", in: folder.url)
         #expect(numbers.next(after: ["ws-2", "login"], in: [folder.url]) == "ws-4")
     }
+
+    @Test("A number too high to count past is neither kept nor counted")
+    func hugeNumber() throws {
+        let folder = try TempFolder()
+        let numbers = WorkspaceNumbers(log: DrakkarLog.silent)
+        numbers.raise(to: "ws-\(Int.max)", in: folder.url)
+        #expect(numbers.highest(in: folder.url) == 0)
+        #expect(numbers.next(after: ["ws-\(Int.max)", "ws-2"], in: [folder.url]) == "ws-3")
+    }
+
+    @Test("A file of numbers from a newer Drakkar counts and is left as it is")
+    func newerNumbers() throws {
+        let folder = try TempFolder()
+        let numbers = WorkspaceNumbers(log: DrakkarLog.silent)
+        let file = folder.url.appending(path: WorkspaceNumbers.fileName)
+        let newer = Data(#"{"version": 2, "highest": 5, "spare": true}"#.utf8)
+        try newer.write(to: file)
+        numbers.raise(to: "ws-9", in: folder.url)
+        #expect(try Data(contentsOf: file) == newer)
+        #expect(numbers.next(after: [], in: [folder.url]) == "ws-6")
+    }
 }

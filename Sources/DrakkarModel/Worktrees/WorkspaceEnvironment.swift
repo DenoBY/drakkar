@@ -59,6 +59,15 @@ package enum WorkspaceEnvironment {
         return variables
     }
 
+    /// The highest `N` that counts toward the next `ws-N`: a typed name above it would overflow the count.
+    package static let highestCountedNumber = 1_000_000_000
+
+    /// Returns the `ws-N` above every number of `numbers` up to ``highestCountedNumber``.
+    package static func name(above numbers: [Int]) -> String {
+        let highest = numbers.filter { (0...highestCountedNumber).contains($0) }.max() ?? 0
+        return "\(namePrefix)\(highest + 1)"
+    }
+
     /// Returns `N` of a `ws-N` name, `nil` for any other name.
     package static func number(of name: String) -> Int? {
         guard name.hasPrefix(namePrefix) else { return nil }
