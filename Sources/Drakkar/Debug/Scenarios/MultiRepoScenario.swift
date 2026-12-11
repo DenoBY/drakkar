@@ -250,8 +250,9 @@ enum MultiRepoScenario {
                 "the labels api and web on the row",
                 got: texts.joined(separator: " | ")
             )
-            let projects = group.members.map { $0.project.lastPathComponent }.joined(separator: ", ")
-            _ = try s.ui.label("⎇ \(group.branch) · \(projects)", in: window)
+            let branchInBar = s.ui.views(in: window).compactMap { ($0 as? NSTextField)?.stringValue }
+                .filter { $0.hasPrefix("⎇") }
+            try s.check(branchInBar.isEmpty, "no branch in the status bar", got: branchInBar.joined(separator: " | "))
             let tab = try s.found(project.activeTab, "an active tab")
             try s.check(project.workspace(of: tab) === workspace, "the workspace's tab in front", got: "another")
             try s.check(same(tab.workspacePath, group.folder), "its tab in the folder", got: tab.workspacePath.path())

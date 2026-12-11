@@ -183,10 +183,10 @@ package final class StatusBarView: Surface {
                 root: project.project.root,
                 name: project.project.name
             ) : ""
-        // The title bar shows the main checkout's branch; the bar adds only a different one.
+        // The branch is in the title bar and a workspace's projects are on its row: the bar names only a folder
+        // without git.
         branch.attributedStringValue =
-            project.repository.hasRepositories && workspace.isMain || retired != nil
-            ? NSAttributedString() : branchText(project, workspace: workspace)
+            project.repository.hasRepositories || retired != nil ? NSAttributedString() : Self.noGit
         trackResize(of: tab?.focusedPane)
         // The grid and the shell belong to terminal tabs, which Review does not show.
         let inReview = project.mode == .review
@@ -232,50 +232,17 @@ package final class StatusBarView: Surface {
         }
     }
 
-    private func branchText(_ project: ProjectStore, workspace: WorkspaceModel) -> NSAttributedString {
-        let font = DesignTokens.Text.monoSmall.nsFont
-        guard project.repository.hasRepositories else {
-            return NSAttributedString(
-                string: "no git",
-                attributes: [.font: font, .foregroundColor: Theme.Color.textMuted.nsColor]
-            )
-        }
-        let text = NSMutableAttributedString(
-            string: "⎇ ",
-            attributes: [.font: font, .foregroundColor: Theme.Color.statusRemote.nsColor]
+    private static var noGit: NSAttributedString {
+        NSAttributedString(
+            string: "no git",
+            attributes: [.font: DesignTokens.Text.monoSmall.nsFont, .foregroundColor: Theme.Color.textMuted.nsColor]
         )
-        // Only a workspace has a Merge to name; an agent's copy or an external worktree has none. A
-        // workspace of several repositories merges each project into its own branch: the bar names its
-        // branch and projects instead.
-        let name =
-            if workspace.isMain {
-                project.mainName
-            } else if let group = project.workspaceGroup(of: workspace), let row = project.groupRow(of: workspace) {
-                Self.groupBranch(group.branch, projects: row.names)
-            } else if workspace.isWorkspace {
-                "\(workspace.name) → \(project.mergeTarget(of: workspace).name)"
-            } else {
-                workspace.name
-            }
-        text.append(
-            NSAttributedString(
-                string: name,
-                attributes: [.font: font, .foregroundColor: Theme.Color.textMuted.nsColor]
-            )
-        )
-        return text
     }
 
     /// Returns whether the bar names where the copy is: not for this Mac's main checkout, whose folder the project's tab
     /// names already; a workspace, a retired tab's folder and any copy on a server have a path worth telling.
     static func showsLocation(isMain: Bool, isRetired: Bool, onServer: Bool) -> Bool {
         !isMain || isRetired || onServer
-    }
-
-    /// Returns what the bar says of a workspace of several repositories on `branch`:
-    /// `feature/payments · api, web, docs`.
-    static func groupBranch(_ branch: String, projects: [String]) -> String {
-        projects.isEmpty ? branch : "\(branch) · \(projects.joined(separator: ", "))"
     }
 
     /// Returns where a copy at `path` is: `<name>/<path inside the project>` inside the project's
