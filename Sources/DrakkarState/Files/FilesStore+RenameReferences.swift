@@ -218,12 +218,18 @@ extension FilesStore {
         guard serversAllowed else { return .unavailable(Self.serversNotStarted) }
         if plan.isFolder { return await referenceServers(ofFolder: plan) }
         let firstLine = await firstLine(of: plan)
-        let availability = await servers.availability(forFile: plan.oldPath, firstLine: firstLine)
+        let availability = await servers.availability(forFile: plan.oldPath, in: plan.serverCopy, firstLine: firstLine)
         guard case .available(_, let executable) = availability else {
             return .unavailable("No language server for this file")
         }
         let name = Self.shortName(executable)
-        guard let session = await servers.runningSession(forFile: plan.oldPath, firstLine: firstLine) else {
+        guard
+            let session = await servers.runningSession(
+                forFile: plan.oldPath,
+                in: plan.serverCopy,
+                firstLine: firstLine
+            )
+        else {
             let language = await servers.language(forFile: plan.oldPath, firstLine: firstLine)
             let source: ReferenceServer.Source =
                 isHeldBack(language, of: plan) ? .heldBack : .cold(firstLine: firstLine)
@@ -316,9 +322,10 @@ extension FilesStore {
             guard serversAllowed else { return .notStarted }
             let servers = servers
             let path = plan.oldPath
+            let copy = plan.serverCopy
             // A task of its own, not cancelled with the wait: the pool stops a start cancelled halfway, and the
             // next rename finds the server running.
-            let start = Task { try await servers.session(forFile: path, firstLine: firstLine) }
+            let start = Task { try await servers.session(forFile: path, in: copy, firstLine: firstLine) }
             do {
                 session = try await start.value
             } catch {

@@ -25,12 +25,12 @@ private final class CountingServers: LanguageServerProvider, Sendable {
 
     var events: AsyncStream<LanguageServerEvent> { AsyncStream { _ in } }
     func language(forFile path: String, firstLine: String) async -> String? { "python" }
-    func availability(forFile path: String, firstLine: String) async -> LanguageServerAvailability {
+    func availability(forFile path: String, in copy: String, firstLine: String) async -> LanguageServerAvailability {
         installed
             ? .available(language: "python", executable: "/opt/homebrew/bin/pyright-langserver")
             : .notInstalled(language: "python", message: message)
     }
-    func session(forFile path: String, firstLine: String) async throws -> any LanguageServerSession {
+    func session(forFile path: String, in copy: String, firstLine: String) async throws -> any LanguageServerSession {
         sessions.withLock { sessions in
             if let last = sessions.last, last.alive.withLock({ $0 }) { return last }
             let session = FakeSession(key: Self.key, serial: sessions.count + 1)
@@ -38,12 +38,15 @@ private final class CountingServers: LanguageServerProvider, Sendable {
             return session
         }
     }
-    func runningSession(forFile path: String, firstLine: String) async -> (any LanguageServerSession)? { nil }
+    func runningSession(forFile path: String, in copy: String, firstLine: String) async -> (any LanguageServerSession)?
+    { nil }
     func markUsed(_ key: LanguageServerKey) async {}
     func stopAll() async {
         stops.withLock { $0 += 1 }
         for session in sessions.withLock({ $0 }) { await session.stop() }
     }
+
+    func stopServers(in copy: String) async {}
 }
 
 /// A python server pool whose start waits for ``release()`` and then fails, as a start that
@@ -63,17 +66,19 @@ private final class StalledServers: LanguageServerProvider, Sendable {
 
     var events: AsyncStream<LanguageServerEvent> { AsyncStream { _ in } }
     func language(forFile path: String, firstLine: String) async -> String? { "python" }
-    func availability(forFile path: String, firstLine: String) async -> LanguageServerAvailability {
+    func availability(forFile path: String, in copy: String, firstLine: String) async -> LanguageServerAvailability {
         .available(language: "python", executable: "/opt/homebrew/bin/pyright-langserver")
     }
-    func session(forFile path: String, firstLine: String) async throws -> any LanguageServerSession {
+    func session(forFile path: String, in copy: String, firstLine: String) async throws -> any LanguageServerSession {
         await withCheckedContinuation { continuation in gate.withLock { $0 = continuation } }
         failed.withLock { $0 = true }
         throw LSPError.serverExited("initialize cancelled")
     }
-    func runningSession(forFile path: String, firstLine: String) async -> (any LanguageServerSession)? { nil }
+    func runningSession(forFile path: String, in copy: String, firstLine: String) async -> (any LanguageServerSession)?
+    { nil }
     func markUsed(_ key: LanguageServerKey) async {}
     func stopAll() async {}
+    func stopServers(in copy: String) async {}
 }
 
 @MainActor

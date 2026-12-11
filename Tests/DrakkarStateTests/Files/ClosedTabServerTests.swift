@@ -16,11 +16,11 @@ private final class SteppedServers: LanguageServerProvider, Sendable {
 
     var events: AsyncStream<LanguageServerEvent> { AsyncStream { _ in } }
     func language(forFile path: String, firstLine: String) async -> String? { "python" }
-    func availability(forFile path: String, firstLine: String) async -> LanguageServerAvailability {
+    func availability(forFile path: String, in copy: String, firstLine: String) async -> LanguageServerAvailability {
         if let step = duringAvailability.withLock({ $0.take() }) { await step() }
         return .available(language: "python", executable: "/opt/homebrew/bin/pyright-langserver")
     }
-    func session(forFile path: String, firstLine: String) async throws -> any LanguageServerSession {
+    func session(forFile path: String, in copy: String, firstLine: String) async throws -> any LanguageServerSession {
         let during = duringCapabilities.withLock { $0.take() }
         return sessions.withLock { sessions in
             let session = SteppedSession(serial: sessions.count + 1, during: during)
@@ -28,9 +28,11 @@ private final class SteppedServers: LanguageServerProvider, Sendable {
             return session
         }
     }
-    func runningSession(forFile path: String, firstLine: String) async -> (any LanguageServerSession)? { nil }
+    func runningSession(forFile path: String, in copy: String, firstLine: String) async -> (any LanguageServerSession)?
+    { nil }
     func markUsed(_ key: LanguageServerKey) async {}
     func stopAll() async {}
+    func stopServers(in copy: String) async {}
 }
 
 private final class SteppedSession: LanguageServerSession, Sendable {

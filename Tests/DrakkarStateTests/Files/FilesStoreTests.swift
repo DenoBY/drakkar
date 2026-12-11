@@ -241,13 +241,17 @@ final class FakeProjectFiles: ProjectFiles, Sendable {
 struct NoLanguageServers: LanguageServerProvider {
     var events: AsyncStream<LanguageServerEvent> { AsyncStream { _ in } }
     func language(forFile path: String, firstLine: String) async -> String? { nil }
-    func availability(forFile path: String, firstLine: String) async -> LanguageServerAvailability { .unsupported }
-    func session(forFile path: String, firstLine: String) async throws -> any LanguageServerSession {
+    func availability(forFile path: String, in copy: String, firstLine: String) async -> LanguageServerAvailability {
+        .unsupported
+    }
+    func session(forFile path: String, in copy: String, firstLine: String) async throws -> any LanguageServerSession {
         throw LSPError.noServer("none")
     }
-    func runningSession(forFile path: String, firstLine: String) async -> (any LanguageServerSession)? { nil }
+    func runningSession(forFile path: String, in copy: String, firstLine: String) async -> (any LanguageServerSession)?
+    { nil }
     func markUsed(_ key: LanguageServerKey) async {}
     func stopAll() async {}
+    func stopServers(in copy: String) async {}
 }
 
 @MainActor

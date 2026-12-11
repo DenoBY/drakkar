@@ -45,15 +45,15 @@ struct LiveLanguageServerTests {
             machineName: "drakkar-dev-server"
         )
         let main = root + "/src/main.c"
-        let availability = await pool.availability(forFile: main, firstLine: "")
+        let availability = await pool.availability(forFile: main, in: root, firstLine: "")
         print("live: c \(availability)")
         #expect(availability == .available(language: "c", executable: "/usr/bin/clangd"))
-        let python = await pool.availability(forFile: root + "/tool.py", firstLine: "")
+        let python = await pool.availability(forFile: root + "/tool.py", in: root, firstLine: "")
         print("live: python \(python)")
         let missing = "pyright-langserver not found on drakkar-dev-server — install it there, in a folder on PATH"
         #expect(python == .notInstalled(language: "python", message: missing))
 
-        let session = try await pool.session(forFile: main, firstLine: "")
+        let session = try await pool.session(forFile: main, in: root, firstLine: "")
         print("live: root \(session.key.root), capabilities \(await session.capabilities().hasDefinition)")
         #expect(session.key.root == root)
         let text = "#include \"util.h\"\n\nint main(void) {\n    return add(1, 2);\n}\n"

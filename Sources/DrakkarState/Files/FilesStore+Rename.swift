@@ -24,6 +24,7 @@ struct RenamePlan {
     var newName: String { (target as NSString).lastPathComponent }
     /// The absolute path it has now.
     var oldPath: String { copy.appending(path: path).path(percentEncoded: false) }
+    var serverCopy: String { copy.path(percentEncoded: false) }
     var rename: FileRename {
         FileRename(oldPath: oldPath, newPath: copy.appending(path: target).path(percentEncoded: false))
     }
@@ -378,7 +379,9 @@ extension FilesStore {
         guard serversAllowed else { return [] }
         if plan.isFolder { return await runningTabServers(in: plan.copy).map(\.session) }
         let firstLine = await firstLine(of: plan)
-        return await servers.runningSession(forFile: plan.oldPath, firstLine: firstLine).map { [$0] } ?? []
+        return await servers.runningSession(forFile: plan.oldPath, in: plan.serverCopy, firstLine: firstLine).map {
+            [$0]
+        } ?? []
     }
 
     /// The running servers of a copy's tabs, one per key.

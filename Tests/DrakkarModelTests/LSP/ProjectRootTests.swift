@@ -9,6 +9,18 @@ struct ProjectRootTests {
         ProjectRoot.resolve(directory: directory, repositoryRoot: repository) { markers.contains($0) }
     }
 
+    @Test("A workspace of a folder of several repositories is rooted at a marker inside it, else at itself")
+    func workspaceOfSeveralRepositories() {
+        let workspace = "/home/.drakkar/worktrees/shop-1a2b/ws-1"
+        let markers: Set = ["\(repository)/backend", "\(workspace)/backend"]
+        let resolve = { (directory: String) in
+            ProjectRoot.resolve(directory: directory, repositoryRoot: workspace) { markers.contains($0) }
+        }
+        #expect(resolve("\(workspace)/backend/app/Http") == "\(workspace)/backend")
+        #expect(resolve("\(workspace)/frontend/src") == workspace)
+        #expect(root(of: "\(repository)/backend/app/Http", markers: markers) == "\(repository)/backend")
+    }
+
     @Test("A vendor package belongs to the project that installed it, not to its own composer.json")
     func vendorFile() {
         let markers: Set = [repository, "\(repository)/vendor/laravel/framework"]

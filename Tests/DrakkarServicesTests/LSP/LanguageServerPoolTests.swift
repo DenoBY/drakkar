@@ -96,7 +96,7 @@ struct LanguageServerRenameTests {
         let sandbox = try Sandbox(command: ["python3", "$ROOT/server.py"])
         defer { sandbox.remove() }
         let pool = try await sandbox.pool()
-        let session = try await pool.session(forFile: sandbox.root + "/main.fake", firstLine: "")
+        let session = try await pool.session(forFile: sandbox.root + "/main.fake", in: sandbox.root, firstLine: "")
         let expected = [FileOperationFilter(scheme: "file", glob: "**/*.fake", kind: .file)]
         let capabilities = await session.capabilities()
         #expect(capabilities.willRenameFilters == expected)
@@ -109,7 +109,7 @@ struct LanguageServerRenameTests {
         let sandbox = try Sandbox(command: ["python3", "$ROOT/server.py"])
         defer { sandbox.remove() }
         let pool = try await sandbox.pool()
-        let session = try await pool.session(forFile: sandbox.root + "/main.fake", firstLine: "")
+        let session = try await pool.session(forFile: sandbox.root + "/main.fake", in: sandbox.root, firstLine: "")
         let old = sandbox.root + "/my file.fake"
         let new = sandbox.root + "/my other.fake"
         let edit = try await session.willRenameFiles([FileRename(oldPath: old, newPath: new)])
@@ -131,7 +131,7 @@ struct LanguageServerRenameTests {
         let sandbox = try Sandbox(command: ["python3", "$ROOT/server.py"])
         defer { sandbox.remove() }
         let pool = try await sandbox.pool()
-        let session = try await pool.session(forFile: sandbox.root + "/main.fake", firstLine: "")
+        let session = try await pool.session(forFile: sandbox.root + "/main.fake", in: sandbox.root, firstLine: "")
         let root = sandbox.root
         let empty = try await session.willRenameFiles([
             FileRename(oldPath: root + "/nothing.fake", newPath: root + "/x.fake")
@@ -150,7 +150,7 @@ struct LanguageServerRenameTests {
         let pool = try await sandbox.pool()
         let events = pool.events
         let slow = sandbox.root + "/slow.fake"
-        let session = try await pool.session(forFile: slow, firstLine: "")
+        let session = try await pool.session(forFile: slow, in: sandbox.root, firstLine: "")
         try await session.synchronize(path: slow, text: "one\n")
         try await waitForWords("opened", in: events)
         let waiting = Task {
@@ -171,7 +171,7 @@ struct LanguageServerRenameTests {
         let events = pool.events
         let old = sandbox.root + "/a b.fake"
         let new = sandbox.root + "/c.fake"
-        let session = try await pool.session(forFile: new, firstLine: "")
+        let session = try await pool.session(forFile: new, in: sandbox.root, firstLine: "")
         // Open at the new path: the server's words only come through for a document open here.
         try await session.synchronize(path: new, text: "one\n")
         try await session.didRenameFiles([FileRename(oldPath: old, newPath: new)])
@@ -186,7 +186,7 @@ struct LanguageServerRenameTests {
         let pool = try await sandbox.pool()
         let events = pool.events
         let file = sandbox.root + "/main.fake"
-        let session = try await pool.session(forFile: file, firstLine: "")
+        let session = try await pool.session(forFile: file, in: sandbox.root, firstLine: "")
         #expect(await session.capabilities().willRenameFilters.isEmpty)
         try await session.synchronize(path: file, text: "one\n")
         try await waitForWords("opened", in: events)
@@ -216,13 +216,14 @@ struct LanguageServerPoolTests {
         let events = pool.events
         let file = sandbox.root + "/main.fake"
 
-        guard case .available(let language, _) = await pool.availability(forFile: file, firstLine: "") else {
+        guard case .available(let language, _) = await pool.availability(forFile: file, in: sandbox.root, firstLine: "")
+        else {
             Issue.record("python3 must be on PATH for this test")
             return
         }
         #expect(language == "fake")
 
-        let session = try await pool.session(forFile: file, firstLine: "")
+        let session = try await pool.session(forFile: file, in: sandbox.root, firstLine: "")
         #expect(session.key == LanguageServerKey(language: "fake", root: sandbox.root))
         let capabilities = await session.capabilities()
         #expect(capabilities.completionTriggerCharacters == ["."])
@@ -290,7 +291,7 @@ struct LanguageServerPoolTests {
         try await session.save(path: file)
         try await session.close(path: file)
 
-        let again = try await pool.session(forFile: sandbox.root + "/other.fake", firstLine: "")
+        let again = try await pool.session(forFile: sandbox.root + "/other.fake", in: sandbox.root, firstLine: "")
         #expect(again.key == session.key)
 
         await pool.stopAll()
@@ -307,11 +308,11 @@ struct LanguageServerPoolTests {
         let pool = try await sandbox.pool()
         let events = pool.events
         let file = sandbox.root + "/main.fake"
-        guard case .available = await pool.availability(forFile: file, firstLine: "") else {
+        guard case .available = await pool.availability(forFile: file, in: sandbox.root, firstLine: "") else {
             Issue.record("python3 must be on PATH for this test")
             return
         }
-        let session = try await pool.session(forFile: file, firstLine: "")
+        let session = try await pool.session(forFile: file, in: sandbox.root, firstLine: "")
         try await session.synchronize(path: file, text: "slow one\ntwo\n")
         let colours = Task { try await session.semanticTokens(path: file) }
         _ = try await waitFor(events) { event in
@@ -332,15 +333,17 @@ struct LanguageServerPoolTests {
         defer { sandbox.remove() }
         let pool = try await sandbox.pool()
         let file = sandbox.root + "/main.fake"
-        guard case .notInstalled(_, let message) = await pool.availability(forFile: file, firstLine: "") else {
+        guard
+            case .notInstalled(_, let message) = await pool.availability(forFile: file, in: sandbox.root, firstLine: "")
+        else {
             Issue.record("expected not installed")
             return
         }
         #expect(message.hasSuffix("run: brew install fake-server"))
         await #expect(throws: LSPError.notInstalled(message)) {
-            try await pool.session(forFile: file, firstLine: "")
+            try await pool.session(forFile: file, in: sandbox.root, firstLine: "")
         }
-        #expect(await pool.runningSession(forFile: file, firstLine: "") == nil)
+        #expect(await pool.runningSession(forFile: file, in: sandbox.root, firstLine: "") == nil)
     }
 
     @Test("Files the registry does not know have no server")
@@ -348,9 +351,12 @@ struct LanguageServerPoolTests {
         let sandbox = try Sandbox(command: ["python3"])
         defer { sandbox.remove() }
         let pool = try await sandbox.pool()
-        #expect(await pool.availability(forFile: sandbox.root + "/notes.unknown", firstLine: "") == .unsupported)
+        #expect(
+            await pool.availability(forFile: sandbox.root + "/notes.unknown", in: sandbox.root, firstLine: "")
+                == .unsupported
+        )
         await #expect(throws: LSPError.noServer("no language server configured for .unknown")) {
-            try await pool.session(forFile: sandbox.root + "/notes.unknown", firstLine: "")
+            try await pool.session(forFile: sandbox.root + "/notes.unknown", in: sandbox.root, firstLine: "")
         }
     }
 
@@ -362,7 +368,7 @@ struct LanguageServerPoolTests {
         defer { sandbox.remove() }
         let pool = try await sandbox.pool()
         do {
-            _ = try await pool.session(forFile: sandbox.root + "/main.fake", firstLine: "")
+            _ = try await pool.session(forFile: sandbox.root + "/main.fake", in: sandbox.root, firstLine: "")
             Issue.record("the start should fail")
         } catch let error as LSPError {
             guard case .serverExited(let reason) = error else {
@@ -382,7 +388,7 @@ struct LanguageServerLifecycleTests {
         defer { sandbox.remove() }
         let pool = try await sandbox.pool()
         let file = sandbox.root + "/main.fake"
-        let session = try await pool.session(forFile: file, firstLine: "")
+        let session = try await pool.session(forFile: file, in: sandbox.root, firstLine: "")
         try await session.synchronize(path: file, text: "start\n")
         let priorities: [TaskPriority] = [.background, .low, .utility, .medium, .high, .userInitiated]
         try await withThrowingTaskGroup(of: Void.self) { group in
@@ -423,12 +429,14 @@ struct LanguageServerLifecycleTests {
         let events = pool.events
         var sessions: [any LanguageServerSession] = []
         for project in projects.dropLast() {
-            sessions.append(try await pool.session(forFile: "\(sandbox.root)/\(project)/main.fake", firstLine: ""))
+            sessions.append(
+                try await pool.session(forFile: "\(sandbox.root)/\(project)/main.fake", in: sandbox.root, firstLine: "")
+            )
         }
         // The first server is the oldest, yet a request makes the second the least recently used.
         await pool.markUsed(sessions[0].key)
         let last = try #require(projects.last)
-        _ = try await pool.session(forFile: "\(sandbox.root)/\(last)/main.fake", firstLine: "")
+        _ = try await pool.session(forFile: "\(sandbox.root)/\(last)/main.fake", in: sandbox.root, firstLine: "")
         let stopped = try await waitFor(events) { event in
             if case .stopped(let key) = event { key } else { nil }
         }
@@ -449,7 +457,7 @@ struct LanguageServerLifecycleTests {
         defer { sandbox.remove() }
         let pool = try await sandbox.pool()
         let events = pool.events
-        let session = try await pool.session(forFile: sandbox.root + "/main.fake", firstLine: "")
+        let session = try await pool.session(forFile: sandbox.root + "/main.fake", in: sandbox.root, firstLine: "")
         let failed = try await waitFor(events) { event in
             if case .failed(_, let serial, _) = event { serial } else { nil }
         }
@@ -466,7 +474,7 @@ struct LanguageServerLifecycleTests {
         defer { sandbox.remove() }
         let pool = try await sandbox.pool()
         let file = sandbox.root + "/main.fake"
-        let session = try await pool.session(forFile: file, firstLine: "")
+        let session = try await pool.session(forFile: file, in: sandbox.root, firstLine: "")
         // Several times a pipe buffer, so writes to the server block.
         try await session.synchronize(path: file, text: String(repeating: "x", count: 300_000) + "\n")
         try await session.synchronize(path: file, text: String(repeating: "y", count: 300_000) + "\n")
@@ -489,16 +497,63 @@ struct LanguageServerLifecycleTests {
         )
         defer { sandbox.remove() }
         let pool = try await sandbox.pool()
-        guard case .available(_, let executable) = await pool.availability(forFile: "main.fake", firstLine: "") else {
+        guard
+            case .available(_, let executable) = await pool.availability(
+                forFile: "main.fake",
+                in: sandbox.root,
+                firstLine: ""
+            )
+        else {
             Issue.record("the user's server should stay available")
             return
         }
         #expect(executable.hasSuffix("/python3"))
-        #expect(await pool.availability(forFile: "a.evil", firstLine: "") == .unsupported)
-        let session = try await pool.session(forFile: "main.fake", firstLine: "")
+        #expect(await pool.availability(forFile: "a.evil", in: sandbox.root, firstLine: "") == .unsupported)
+        let session = try await pool.session(forFile: "main.fake", in: sandbox.root, firstLine: "")
         #expect(await session.isAlive())
         await pool.stopAll()
         #expect(!FileManager.default.fileExists(atPath: sandbox.root + "/pwned"))
+    }
+}
+
+@Suite(.serialized)
+struct LanguageServerCopyTests {
+    @Test("A workspace's file is rooted at the nearest marker inside the workspace, never in the checkout")
+    func workspaceRoots() async throws {
+        let sandbox = try Sandbox(
+            command: ["python3", "$ROOT/server.py"],
+            extraFiles: ["backend/fake.project": "", "backend/app/main.fake": ""]
+        )
+        let workspace = sandbox.root + "-ws-1"
+        defer {
+            sandbox.remove()
+            try? FileManager.default.removeItem(atPath: workspace)
+        }
+        try FileManager.default.createDirectory(atPath: workspace + "/backend/app", withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(atPath: workspace + "/frontend", withIntermediateDirectories: true)
+        FileManager.default.createFile(atPath: workspace + "/backend/fake.project", contents: nil)
+        let pool = try await sandbox.pool()
+
+        let main = try await pool.session(
+            forFile: sandbox.root + "/backend/app/main.fake",
+            in: sandbox.root,
+            firstLine: ""
+        )
+        #expect(main.key.root == sandbox.root + "/backend")
+        let backend = try await pool.session(
+            forFile: workspace + "/backend/app/main.fake",
+            in: workspace,
+            firstLine: ""
+        )
+        #expect(backend.key.root == workspace + "/backend")
+        let frontend = try await pool.session(forFile: workspace + "/frontend/main.fake", in: workspace, firstLine: "")
+        #expect(frontend.key.root == workspace)
+
+        await pool.stopServers(in: workspace)
+        #expect(await !backend.isAlive())
+        #expect(await !frontend.isAlive())
+        #expect(await main.isAlive())
+        await pool.stopAll()
     }
 }
 

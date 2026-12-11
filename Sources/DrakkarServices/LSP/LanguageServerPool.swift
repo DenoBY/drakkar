@@ -9,25 +9,32 @@ package protocol LanguageServerProvider: Sendable {
     /// The registry language of a file, `nil` when no server is configured for it.
     func language(forFile path: String, firstLine: String) async -> String?
     /// Whether a server for the file is configured and installed, without starting it.
-    func availability(forFile path: String, firstLine: String) async -> LanguageServerAvailability
+    ///
+    /// `copy` is the folder of the repository's copy the file is in, its checkout or a workspace: the project root
+    /// is searched there, as in every method that takes it.
+    func availability(forFile path: String, in copy: String, firstLine: String) async -> LanguageServerAvailability
     /// The server for a file, started if needed.
     ///
     /// - Throws: `LSPError.noServer` or `.notInstalled` when there is nothing to start,
     ///   `LSPError` when the server fails to start.
-    func session(forFile path: String, firstLine: String) async throws -> any LanguageServerSession
+    func session(forFile path: String, in copy: String, firstLine: String) async throws -> any LanguageServerSession
     /// The running server for a file, never starting one: the editor uses it to decide whether a
     /// typed character is a trigger without waiting for a start.
-    func runningSession(forFile path: String, firstLine: String) async -> (any LanguageServerSession)?
+    func runningSession(forFile path: String, in copy: String, firstLine: String) async
+        -> (any LanguageServerSession)?
     /// Counts a request to the running server of `key` as use, so the pool stops the server used
     /// least recently rather than the one started first.
     func markUsed(_ key: LanguageServerKey) async
     /// Stops every server.
     func stopAll() async
+    /// Stops the servers rooted in a copy that is gone, such as a deleted workspace.
+    func stopServers(in copy: String) async
 }
 
 /// Servers keyed by (language, project root), the way Neovim keys them by `name` and `root_dir`:
 /// files of one project share a server, and a monorepo with two `composer.json` gets one per
-/// subproject unless the registry says `rootsMode: git`.
+/// subproject unless the registry says `rootsMode: git`. A workspace is a copy of its own: its files are rooted in
+/// it, so its server indexes and answers with the workspace's code rather than the checkout's.
 ///
 /// The servers run on the project's machine, this Mac's host or a server's, the same way (`lsp.*`): it finds their
 /// programs and project roots on its disk, and the repository's `lsp.json` is read there too; the user's `lsp.json`
@@ -57,6 +64,8 @@ package actor LanguageServerPool: LanguageServerProvider {
     private var configCache: [String: (modified: Date, file: LanguageServerConfigFile?)] = [:]
     /// Grows with every `stopAll`: a start that began before it must not add its server afterwards.
     private var generation = 0
+    /// Starts in flight whose copy went meanwhile: they must not add their server afterwards either.
+    private var abandoned: Set<LanguageServerKey> = []
     /// Servers started so far: the serial of the last one.
     private var serials = 0
     private static let log = DrakkarLog(.editor)
@@ -64,7 +73,8 @@ package actor LanguageServerPool: LanguageServerProvider {
     /// Makes an empty pool for a repository.
     ///
     /// - Parameters:
-    ///   - repositoryRoot: The git root on its machine; project roots are searched below it.
+    ///   - repositoryRoot: The git root on its machine, the checkout: its `lsp.json` configures the servers of every
+    ///     copy.
     ///   - locator: The user's `lsp.json` and environment, `LanguageServerLocator.standard()` in the app.
     ///   - machine: The machine the repository is on, which runs its servers.
     ///   - files: The files of that machine, where the repository's `lsp.json` is read.
@@ -91,8 +101,10 @@ package actor LanguageServerPool: LanguageServerProvider {
         await registry().language(forPath: path, firstLine: firstLine)
     }
 
-    package func availability(forFile path: String, firstLine: String) async -> LanguageServerAvailability {
-        guard let resolved = try? await resolve(path, firstLine: firstLine) else { return .unsupported }
+    package func availability(forFile path: String, in copy: String, firstLine: String) async
+        -> LanguageServerAvailability
+    {
+        guard let resolved = try? await resolve(path, in: copy, firstLine: firstLine) else { return .unsupported }
         let program = resolved.spec.command[0]
         guard let executable = try? await machine.find([program]).programs[program] else {
             return .notInstalled(language: resolved.spec.language, message: missingMessage(resolved.spec))
@@ -100,8 +112,10 @@ package actor LanguageServerPool: LanguageServerProvider {
         return .available(language: resolved.spec.language, executable: executable)
     }
 
-    package func session(forFile path: String, firstLine: String) async throws -> any LanguageServerSession {
-        let (key, spec) = try await resolve(path, firstLine: firstLine)
+    package func session(forFile path: String, in copy: String, firstLine: String) async throws
+        -> any LanguageServerSession
+    {
+        let (key, spec) = try await resolve(path, in: copy, firstLine: firstLine)
         if let server = live[key] {
             if await server.isAlive() {
                 markUsed(key)
@@ -137,12 +151,15 @@ package actor LanguageServerPool: LanguageServerProvider {
             return server
         }
         starting[key] = start
-        defer { starting[key] = nil }
+        defer {
+            starting[key] = nil
+            abandoned.remove(key)
+        }
         let startedIn = generation
         let started = try await start.value
-        // Re-check after await: stopAll() may have run during the start, and the server it
-        // could not see must not survive it.
-        guard generation == startedIn, !Task.isCancelled else {
+        // Re-check after await: stopAll() or stopServers(in:) may have run during the start, and the server they
+        // could not see must not survive them.
+        guard generation == startedIn, !abandoned.contains(key), !Task.isCancelled else {
             await started.stop()
             throw CancellationError()
         }
@@ -152,8 +169,12 @@ package actor LanguageServerPool: LanguageServerProvider {
         return started
     }
 
-    package func runningSession(forFile path: String, firstLine: String) async -> (any LanguageServerSession)? {
-        guard let (key, _) = try? await resolve(path, firstLine: firstLine), let server = live[key] else { return nil }
+    package func runningSession(forFile path: String, in copy: String, firstLine: String) async
+        -> (any LanguageServerSession)?
+    {
+        guard let (key, _) = try? await resolve(path, in: copy, firstLine: firstLine), let server = live[key] else {
+            return nil
+        }
         return await server.isAlive() ? server : nil
     }
 
@@ -168,6 +189,21 @@ package actor LanguageServerPool: LanguageServerProvider {
         }
     }
 
+    package func stopServers(in copy: String) async {
+        let folder = (copy as NSString).standardizingPath
+        let inside = { (key: LanguageServerKey) in key.root == folder || key.root.hasPrefix(folder + "/") }
+        for (key, pending) in starting where inside(key) {
+            abandoned.insert(key)
+            pending.cancel()
+        }
+        let keys = live.keys.filter(inside)
+        let servers = keys.compactMap { live.removeValue(forKey: $0) }
+        usage.removeAll(where: inside)
+        for server in servers {
+            await server.stop()
+        }
+    }
+
     // MARK: - Resolution
 
     /// The words of a missing program: on this Mac, how to install it; on a server, where it is looked for.
@@ -176,11 +212,12 @@ package actor LanguageServerPool: LanguageServerProvider {
         return spec.notFoundMessage(on: machineName)
     }
 
-    private func resolve(_ path: String, firstLine: String) async throws -> (
+    private func resolve(_ path: String, in copy: String, firstLine: String) async throws -> (
         key: LanguageServerKey, spec: LanguageServerSpec
     ) {
         let registry = await registry()
-        let file = path.hasPrefix("/") ? path : repositoryRoot + "/" + path
+        let copy = (copy as NSString).standardizingPath
+        let file = path.hasPrefix("/") ? path : copy + "/" + path
         let name = (path as NSString).lastPathComponent
         let ext = (name as NSString).pathExtension
         let noServer = LSPError.noServer("no language server configured for \(ext.isEmpty ? name : "." + ext)")
@@ -190,14 +227,14 @@ package actor LanguageServerPool: LanguageServerProvider {
         guard
             let probe = registry.spec(
                 for: language,
-                placeholders: search.placeholders(language: language, root: repositoryRoot, environment: environment),
+                placeholders: search.placeholders(language: language, root: copy, environment: environment),
                 worktreeFolders: worktreeFolders
             )
         else { throw noServer }
-        let root = try await projectRoot(for: file, spec: probe)
+        let root = try await projectRoot(for: file, in: copy, spec: probe)
         // The spec is rebuilt for the found root: `${CACHE}` and `${ROOT}` are expanded in it, and
-        // with the repository root two subprojects would share one index between two processes.
-        guard root != repositoryRoot else { return (LanguageServerKey(language: language, root: root), probe) }
+        // with the copy's root two subprojects would share one index between two processes.
+        guard root != copy else { return (LanguageServerKey(language: language, root: root), probe) }
         guard
             let spec = registry.spec(
                 for: language,
@@ -219,13 +256,13 @@ package actor LanguageServerPool: LanguageServerProvider {
     }
 
     /// The project root for a file on the machine: the nearest folder above it with a root marker, never above
-    /// the repository root; a file of an installed dependency (`vendor/`, `node_modules/`) belongs to the project that
+    /// the copy's root; a file of an installed dependency (`vendor/`, `node_modules/`) belongs to the project that
     /// installed it.
-    private func projectRoot(for file: String, spec: LanguageServerSpec) async throws -> String {
-        guard spec.rootsMode == .nearest, !spec.roots.isEmpty else { return repositoryRoot }
+    private func projectRoot(for file: String, in copy: String, spec: LanguageServerSpec) async throws -> String {
+        guard spec.rootsMode == .nearest, !spec.roots.isEmpty else { return copy }
         return try await machine.projectRoot(
             of: (file as NSString).standardizingPath,
-            repositoryRoot: repositoryRoot,
+            repositoryRoot: copy,
             markers: spec.roots
         )
     }

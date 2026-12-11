@@ -1,0 +1,61 @@
+import DrakkarCore
+import DrakkarModel
+import DrakkarServices
+import DrakkarTestSupport
+import Foundation
+import Synchronization
+import Testing
+
+@testable import DrakkarState
+
+/// A python server pool that keeps the copy each server was asked for in and the copies whose servers stopped.
+private final class CopyServers: LanguageServerProvider, Sendable {
+    let asked = Mutex<[String]>([])
+    let stopped = Mutex<[String]>([])
+
+    var events: AsyncStream<LanguageServerEvent> { AsyncStream { _ in } }
+    func language(forFile path: String, firstLine: String) async -> String? { "python" }
+    func availability(forFile path: String, in copy: String, firstLine: String) async -> LanguageServerAvailability {
+        .available(language: "python", executable: "/opt/homebrew/bin/pyright-langserver")
+    }
+    func session(forFile path: String, in copy: String, firstLine: String) async throws -> any LanguageServerSession {
+        asked.withLock { $0.append(copy) }
+        return FakeSession(key: LanguageServerKey(language: "python", root: copy), serial: 1)
+    }
+    func runningSession(forFile path: String, in copy: String, firstLine: String) async
+        -> (any LanguageServerSession)?
+    { nil }
+    func markUsed(_ key: LanguageServerKey) async {}
+    func stopAll() async {}
+    func stopServers(in copy: String) async {
+        stopped.withLock { $0.append(copy) }
+    }
+}
+
+@MainActor
+@Suite("Language servers of workspaces", .hangGuard)
+struct WorkspaceServerTests {
+    let harness = Harness()
+    let files = FakeProjectFiles()
+
+    @Test("A workspace's file is served in its own copy, and the copy's servers stop when the workspace goes")
+    func workspaceCopy() async {
+        let project = await harness.open()
+        project.allowLanguageServers()
+        let servers = CopyServers()
+        let store = FilesStore(
+            project: project,
+            services: FilesServices(files: files, languageServers: { _ in servers })
+        )
+        let copy = URL(filePath: "/home/.drakkar/worktrees/\(UUID().uuidString)/ws-1/", directoryHint: .isDirectory)
+        project.workspaces.append(WorkspaceModel(path: copy, isMain: false, branch: "ws-1", folderName: "ws-1"))
+        files.put(copy.appending(path: "b.py"), "y = 2\n")
+        let document = store.open("b.py", in: copy)
+        #expect(await eventually { document.languageStatus == .ready("pyright") })
+        let folder = copy.path(percentEncoded: false)
+        #expect(servers.asked.withLock { $0 } == [folder])
+
+        project.forgetWorkspaceState(at: copy)
+        #expect(await eventually { servers.stopped.withLock { $0 } == [folder] })
+    }
+}
