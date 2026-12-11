@@ -56,6 +56,11 @@ private final class FindQueryEditor: NSTextView {
     weak var field: FindQueryField?
 
     override func keyDown(with event: NSEvent) {
+        // Esc of an app that is not active reaches here as a plain key, not as `cancelOperation`.
+        if Int(event.keyCode) == FilesKeyCode.escape, !hasMarkedText() {
+            doCommand(by: #selector(NSResponder.cancelOperation(_:)))
+            return
+        }
         if !togglesOption(event) { super.keyDown(with: event) }
     }
 

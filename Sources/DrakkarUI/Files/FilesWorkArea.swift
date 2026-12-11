@@ -709,8 +709,9 @@ extension FilesWorkArea: EditorPaneOwner {
         guard let pane = activePane, findBar.isOpen else { return }
         if pane.searchesPreview {
             let total = previewMatch.total
-            guard total > 0 else { return }
-            let next = ((previewMatch.current ?? -1) + (backwards ? -1 : 1) + total) % total
+            guard let next = FindBar.step(from: previewMatch.current, count: total, backwards: backwards) else {
+                return
+            }
             previewMatch.current = next
             pane.preview?.showMatch(next)
             findBar.showCount(current: next, total: total)
@@ -724,9 +725,8 @@ extension FilesWorkArea: EditorPaneOwner {
             return
         }
         let matches = pane.codeView.matches
-        guard !matches.isEmpty else { return }
-        let index = pane.codeView.currentMatch.flatMap { matches.firstIndex(of: $0) } ?? -1
-        let next = (index + (backwards ? -1 : 1) + matches.count) % matches.count
+        let index = pane.codeView.currentMatch.flatMap { matches.firstIndex(of: $0) }
+        guard let next = FindBar.step(from: index, count: matches.count, backwards: backwards) else { return }
         pane.markCurrentMatch(matches[next])
         pane.codeView.setSelectedRange(FindCaret.caret(after: matches[next]))
         findBar.showCount(current: next, total: matches.count)

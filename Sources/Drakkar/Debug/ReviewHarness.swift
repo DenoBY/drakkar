@@ -28,7 +28,7 @@ import Foundation
 /// daemon/conn.py and one on lines 47–49 after the agent rewrote two of them), drafts (a note draft left in
 /// tests/test_daemon.py), draftback (that file shown again, its editor back with the keyboard); the Review mode itself:
 /// picker (the target list open on fix-reattach), empty (main without changes), gitlog (fix-reattach
-/// with the Git log open); the compare switch: compare (main against origin/main, its commit not
+/// with the Git log open), find (⌘F in daemon/conn.py, `daemon` and ↵); the compare switch: compare (main against origin/main, its commit not
 /// pushed), comparemenu (the base list of fix-reattach); rolling back a hunk: hunkhover (↶ on the
 /// attach block of main's daemon/conn.py), hunkdone (that block rolled back a few seconds after the
 /// window opens, the notice shown); worktrees: deletecopy (Delete fix-reattach with two
@@ -349,11 +349,29 @@ final class ReviewHarness {
             )
         case "pushname", "pushtaken":
             await firstPush(state, store: reviewStore, project: project)
+        case "find":
+            await openFind()
         default:
             return reviewCopy(state, store: reviewStore, project: project) || runNavigation(state, store: reviewStore)
                 || showMergeEditor(state)
         }
         return true
+    }
+
+    /// `find`: ⌘F in the diff of daemon/conn.py, `daemon` typed and ↵ pressed once.
+    private func openFind() async {
+        guard let window = NSApp.windows.first(where: { $0.windowController is ProjectWindowController }),
+            let diff = views(of: DiffView.self, in: window.contentView).first(where: {
+                !$0.isHiddenOrHasHiddenAncestor
+            })
+        else { return }
+        diff.takeKeyboard()
+        diff.tryToPerform(#selector(EditorMenuCommands.findInFile(_:)), with: nil)
+        await settle(0.2)
+        let caret = NSRange(location: NSNotFound, length: 0)
+        (window.firstResponder as? NSTextView)?.insertText("daemon", replacementRange: caret)
+        await settle(0.4)
+        window.firstResponder?.doCommand(by: #selector(NSResponder.insertNewline(_:)))
     }
 
     /// The conflict states: Can't merge cleanly, with Resolve myself once main has no changes of its own;

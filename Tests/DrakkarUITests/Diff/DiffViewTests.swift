@@ -1,6 +1,7 @@
 import AppKit
 import DrakkarCore
 import DrakkarModel
+import DrakkarState
 import Testing
 
 @testable import DrakkarUI
@@ -80,10 +81,52 @@ func newDocumentResetsFolds() {
 @Test("Find returns every hit of the rows on screen with UTF-16 ranges")
 func find() {
     let view = makeView()
-    let matches = view.matches(of: "STOP")
+    let matches = view.matches(of: TextQuery("STOP"))
     #expect(matches == [DiffTextMatch(line: .old(51), range: 4..<8), DiffTextMatch(line: .new(51), range: 4..<8)])
-    #expect(view.matches(of: "step").isEmpty)
-    #expect(makeView(mode: .wholeFile).matches(of: "step").count == 96)
+    #expect(view.matches(of: TextQuery("step")).isEmpty)
+    #expect(makeView(mode: .wholeFile).matches(of: TextQuery("step")).count == 96)
+}
+
+@Test("Find searches what each view shows: Changes and Whole file the removed line too, Final only the new text")
+func findByView() {
+    let removed = DiffTextMatch(line: .old(51), range: 13..<17)
+    let added = DiffTextMatch(line: .new(51), range: 13..<18)
+    #expect(makeView().matches(of: TextQuery("now=T")).map(\.line) == [.old(51)])
+    #expect(makeView().matches(of: TextQuery("True|False", isRegex: true)) == [removed, added])
+    #expect(makeView(mode: .wholeFile).matches(of: TextQuery("True|False", isRegex: true)) == [removed, added])
+    #expect(makeView(mode: .final).matches(of: TextQuery("True|False", isRegex: true)) == [added])
+    #expect(!makeView(mode: .final).matches(of: TextQuery("step(10)")).isEmpty)
+    #expect(makeView().matches(of: TextQuery("step(10)")).isEmpty)
+}
+
+@Test("Find searches a fold once it is opened")
+func findInOpenedFold() {
+    let view = makeView()
+    #expect(view.matches(of: TextQuery("step(45)")).isEmpty)
+    view.expandFold(gap: 0)
+    #expect(view.matches(of: TextQuery("step(45)")).map(\.line) == [.new(45)])
+}
+
+@Test("A hit of the joined rows goes back to its row; one over a line break keeps its part in the first row")
+func findTextBackToRows() {
+    let rows = [
+        DiffRowLine(kind: .context, text: "abc", oldNumber: 1, newNumber: 1),
+        DiffRowLine(kind: .removed, text: "", oldNumber: 2, newNumber: nil),
+        DiffRowLine(kind: .added, text: "xabc", oldNumber: nil, newNumber: 2),
+    ]
+    let text = DiffFindText(rows)
+    #expect(text.text == "abc\n\nxabc")
+    #expect(
+        text.matches(TextQuery("abc").matches(in: text.text)) == [
+            DiffTextMatch(line: .new(1), range: 0..<3), DiffTextMatch(line: .new(2), range: 1..<4),
+        ]
+    )
+    #expect(
+        text.matches(TextQuery("c\\n+x", isRegex: true).matches(in: text.text)) == [
+            DiffTextMatch(line: .new(1), range: 2..<3)
+        ]
+    )
+    #expect(text.matches(TextQuery("\\n", isRegex: true).matches(in: text.text)).isEmpty)
 }
 
 @Test("Scrolling to a folded line reports that it is not on screen")

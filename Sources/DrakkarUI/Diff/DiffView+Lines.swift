@@ -268,9 +268,11 @@ extension DiffView {
         return true
     }
 
-    /// ⌘C, ⇧⌘C, ⌥⇧⌘C, ⌘A and ⌥⌘Z.
+    /// ⌘C, ⇧⌘C, ⌥⇧⌘C, ⌘A, ⌥⌘Z, and ⌘G and ⇧⌘G while find is open.
     private func handleCommandShortcut(_ key: String, flags: NSEvent.ModifierFlags) -> Bool {
         switch (flags, key) {
+        case ([.command], "g"), ([.command, .shift], "g"):
+            return delegate?.diffView(self, findNextBackwards: flags.contains(.shift)) == true
         case ([.command, .shift], "c"): copyReference()
         case ([.command, .option, .shift], "c"): copyReferenceWithCode()
         case ([.command], "c"): copy(nil)
@@ -374,11 +376,11 @@ extension DiffView {
         return true
     }
 
-    /// Esc drops the selection first; without one it hands the keyboard back to the file list.
+    /// Esc drops the selection first; without one it closes find, or hands the keyboard back to the file list.
     private func escape() {
         if selection != nil || textPick != nil {
             clearSelection()
-        } else {
+        } else if delegate?.diffViewCancelled(self) != true {
             _ = delegate?.diffViewWantsToLeave(self)
         }
     }
@@ -396,16 +398,21 @@ extension DiffView {
 
     // MARK: Copying
 
+    /// The text picked inside one row, with its line; `nil` when no text is picked.
+    package var pickedText: (text: String, line: DiffLineID)? {
+        guard let textPick, let index = rowIndexByID[textPick.line], let line = rows[index].line else { return nil }
+        let text = line.text as NSString
+        let lower = min(textPick.range.lowerBound, text.length)
+        let upper = min(textPick.range.upperBound, text.length)
+        return (text.substring(with: NSRange(location: lower, length: upper - lower)), line.id)
+    }
+
     /// Copies the picked code: text picked in a row, else the lines (⌘C).
     @objc package func copy(_ sender: Any?) {
         guard options.lines != .none else { return }
-        if let textPick, let index = rowIndexByID[textPick.line], let line = rows[index].line {
-            let text = line.text as NSString
-            let lower = min(textPick.range.lowerBound, text.length)
-            let upper = min(textPick.range.upperBound, text.length)
-            let picked = text.substring(with: NSRange(location: lower, length: upper - lower))
+        if let (picked, line) = pickedText {
             put(picked, title: "Copied “\(Self.shortened(picked))”", detail: "paste with ⌘V")
-            endPick(on: line.id)
+            endPick(on: line)
             return
         }
         guard let pick, let document else { return }
