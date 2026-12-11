@@ -103,12 +103,12 @@ extension HostEngine {
         if project.rootProjects != nil {
             return await createGroups(tasks, from: caller, in: project, at: place, layout: layout, agentID: agentID)
         }
-        let taken = Set(
+        let local = Set(
             ((try? await deleter.git.refs(in: project.root)) ?? []).filter { $0.kind == .local }.map(\.name)
         )
         let leftBehind = await uncommittedNote(of: caller, in: project, tasks: tasks)
         let waits = await setupWaits(in: project.root, preferences: preferences)
-        let trashed = await trashedHolders(of: [project.root], in: project.root)
+        let taken = TakenBranches(local: local, trashed: await trashedHolders(of: [project.root], in: project.root))
         // Re-check after await: the pane may have been forgotten, retired or moved meanwhile.
         guard toolPlace(of: agentID) == place else { return refuse(Self.unknownPane(agentID)) }
         let plans = plan(
@@ -116,8 +116,7 @@ extension HostEngine {
             from: caller,
             in: project,
             branchTypes: settings.branchTypes,
-            taken: taken,
-            trashed: trashed
+            taken: taken
         )
         let rootKey = PathKey.normalized(project.root)
         let reserved = plans.filter { $0.refusal == nil }
@@ -262,8 +261,7 @@ extension HostEngine {
         from caller: ToolWorkspace,
         in project: ToolProject,
         branchTypes: [String],
-        taken: Set<String>,
-        trashed: [String: TrashedBranchHolder]
+        taken: TakenBranches
     ) -> [ChildPlan] {
         let rootKey = PathKey.normalized(project.root)
         let names = Set(([project.main] + project.workspaces + project.others).map { $0.name.lowercased() })
@@ -285,9 +283,9 @@ extension HostEngine {
                     .sameCall
                 } else if names.contains(key) || creating.contains(rootKey + "\n" + key) {
                     .workspace(project: project.name)
-                } else if let holder = trashed[rootKey + "\n" + branch] {
+                } else if let holder = taken.trashed[rootKey + "\n" + branch] {
                     .trashedBranch(branch, project: project.name, holder: holder)
-                } else if taken.contains(branch) || creating.contains(rootKey + "\n" + branch) {
+                } else if taken.local.contains(branch) || creating.contains(rootKey + "\n" + branch) {
                     .branch(branch, project: project.name)
                 } else { nil }
             if let conflict {
@@ -300,10 +298,19 @@ extension HostEngine {
                 case .main: mainBase
                 // The main checkout's branch by name, and `main` while no branch has that name, start where it is.
                 case .ref(let ref):
-                    ref == project.main.branch || (ref == "main" && !taken.contains(ref)) ? mainBase : ref
+                    ref == project.main.branch || (ref == "main" && !taken.local.contains(ref)) ? mainBase : ref
                 }
             return ChildPlan(task: task.task, name: name, branch: branch, base: base, backlogTask: task.backlogTask)
         }
+    }
+
+    /// The branches a child's name may not take in a project.
+    struct TakenBranches {
+        /// The project's local branches.
+        var local: Set<String>
+        /// The deleted workspaces whose worktrees, waiting in the trash, hold some of them, by normalized project root
+        /// and branch on two lines (``trashedHolders(of:in:)``).
+        var trashed: [String: TrashedBranchHolder]
     }
 
     /// The deleted workspaces whose worktrees, waiting in the trash, hold branches of the projects at `roots`, by

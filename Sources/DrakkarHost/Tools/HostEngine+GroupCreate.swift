@@ -63,6 +63,7 @@ extension HostEngine {
             let refs = (try? await deleter.git.refs(in: root.path)) ?? []
             taken[PathKey.normalized(root.path)] = Set(refs.filter { $0.kind == .local }.map(\.name))
         }
+        let trashed = await trashedHolders(of: rootProjects.map(\.path), in: project.root)
         var plans: [GroupChildPlan] = []
         for task in tasks {
             plans.append(
@@ -74,9 +75,6 @@ extension HostEngine {
                 )
             )
         }
-        // Re-check after await: the pane may have been forgotten, retired or moved meanwhile.
-        guard toolPlace(of: agentID) == place else { return refuse(Self.unknownPane(agentID)) }
-        let trashed = await trashedHolders(of: rootProjects.map(\.path), in: project.root)
         // Re-check after await: the pane may have been forgotten, retired or moved meanwhile.
         guard toolPlace(of: agentID) == place else { return refuse(Self.unknownPane(agentID)) }
         name(&plans, in: project, taken: taken, trashed: trashed)
