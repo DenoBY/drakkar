@@ -322,6 +322,9 @@ extension SiteShotsScenario {
     /// setup: the corner says `2 tasks`.
     static func showStatusBar(_ site: Site, s: ScenarioContext) async throws {
         let window = site.window
+        // The card of workspace-settings stays open until agent-worktrees closes it: a run without that one closes it
+        // here, or its shade darkens the bar.
+        try await closeWorkspaceSettings(site, s: s)
         try await s.prepare("Settings › Agents: the user ticks 5h / week limits again") {
             var settings = s.app.store.settings
             settings.statusBarParts.limits = true
