@@ -433,8 +433,14 @@ struct DiskProbe {
     let repos: URL
     private let runner = SystemProcessRunner()
     /// Neither the user's global git config nor the system's: their hooks, signing and templates stay out.
-    private static let isolation = ["GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1"]
-    private static let identity = ["-c", "user.name=Drakkar Scenario", "-c", "user.email=scenario@drakkar.dev"]
+    ///
+    /// With them goes the user's name and email, so the scenario's own commits carry one of their own in any
+    /// repository.
+    private static let isolation = [
+        "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1",
+        "GIT_AUTHOR_NAME": "Drakkar Scenario", "GIT_AUTHOR_EMAIL": "scenario@drakkar.dev",
+        "GIT_COMMITTER_NAME": "Drakkar Scenario", "GIT_COMMITTER_EMAIL": "scenario@drakkar.dev",
+    ]
 
     /// Makes `repos/<name>` on branch `main` with one commit, as a user's project would be.
     func makeRepository(_ name: String) async throws -> URL {
@@ -443,7 +449,7 @@ struct DiskProbe {
         try Data("# \(name)\n".utf8).write(to: folder.appending(path: "README.md"))
         try await git(["init", "-q", "-b", "main"], in: folder)
         try await git(["add", "-A"], in: folder)
-        try await git(Self.identity + ["commit", "-q", "-m", "Start \(name)"], in: folder)
+        try await git(["commit", "-q", "-m", "Start \(name)"], in: folder)
         // Resolved as git prints it: /var/folders is /private/var/folders.
         return try await URL(filePath: git(["rev-parse", "--show-toplevel"], in: folder), directoryHint: .isDirectory)
     }

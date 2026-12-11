@@ -79,6 +79,10 @@ struct WorkspaceWork {
     struct BusyChild {
         /// Its folder, as a path to compare by: where to look whether it is still there when a count misses it.
         var folder: String
+        /// Its name and the agent that asked for it, as the last count had them: for its report once it is gone.
+        var name = ""
+        var pane: String?
+        var session: String?
         /// When its work began.
         var since: Date
         /// The end of its agent's last turn that was reported while its background work went on.
@@ -248,12 +252,14 @@ struct WorkspaceWork {
     ///   - turns: The agents' turns by pane id.
     ///   - now: When the count was made.
     ///   - stillThere: The keys of the children among ``missed(by:)`` whose folders still hold them.
+    ///   - deleted: The keys of the children among ``missed(by:)`` whose folders are gone: each reports it was deleted.
     /// - Returns: The keys of the children whose agent just ended its work in failure, an exit included.
     mutating func takeReports(
         of count: Count,
         turns: [String: AgentTurn],
         now: Date,
-        stillThere: Set<String> = []
+        stillThere: Set<String> = [],
+        deleted: Set<String> = []
     ) -> Set<String> {
         var present = stillThere
         var failed: Set<String> = []
@@ -266,6 +272,7 @@ struct WorkspaceWork {
             reports[child.key]?.session = child.session
             if state.isBusy {
                 var busy = busy[child.key] ?? BusyChild(folder: child.folder, since: now)
+                (busy.name, busy.pane, busy.session) = (child.name, child.pane, child.session)
                 if agents.contains(where: { !$0.isStarting && $0.ownStatus.isBusy }) { busy.worked = true }
                 let paused = busy.reported != nil
                 if let report = Self.interimReport(of: child, agents: agents, busy: &busy) {
@@ -285,6 +292,10 @@ struct WorkspaceWork {
             }
             reports[child.key] = Report(report: report, pane: child.pane, session: child.session, date: now)
             if report.outcome == .error, !agents.isEmpty { failed.insert(child.key) }
+        }
+        for (key, gone) in busy where deleted.contains(key) && !present.contains(key) {
+            let report = WorkspaceReport(workspace: gone.name, outcome: .deleted, text: nil)
+            reports[key] = Report(report: report, pane: gone.pane, session: gone.session, date: now)
         }
         busy = busy.filter { present.contains($0.key) }
         keepReports(present: present)
@@ -335,6 +346,10 @@ struct WorkspaceWork {
         let child = state.child
         if let failure = child.setupFailure {
             return WorkspaceReport(workspace: child.name, outcome: .setupFailed, text: failure)
+        }
+        // Delete retires the agents of the workspace: their exit is no failure of its work.
+        if !agents.isEmpty, agents.allSatisfy(\.isRetired) {
+            return WorkspaceReport(workspace: child.name, outcome: .deleted, text: nil)
         }
         // Its tabs were closed with their agent stopped.
         guard !agents.isEmpty else {

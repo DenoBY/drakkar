@@ -21,6 +21,8 @@ package struct WorkspaceReport: Sendable, Hashable, Codable {
         case interrupted
         /// Its setup failed, so its agent never ran.
         case setupFailed = "setup_failed"
+        /// The workspace was deleted, by the user or a tool, before its agent reported.
+        case deleted
     }
 
     /// The workspace's name as Drakkar's tools give it.
@@ -67,9 +69,10 @@ package struct WorkspaceReport: Sendable, Hashable, Codable {
                 "Workspace \(workspace) is not finished: the user interrupted its agent, and you get another report if"
                     + " they continue it"
             case .setupFailed: "Workspace \(workspace)'s setup failed; its agent did not run"
+            case .deleted: "Workspace \(workspace) was deleted before its agent reported"
             }
         guard let text else {
-            return heading + ([.waiting, .interrupted].contains(outcome) ? "." : ", with no final message.")
+            return heading + ([.waiting, .interrupted, .deleted].contains(outcome) ? "." : ", with no final message.")
         }
         return heading + ":\n" + text
     }

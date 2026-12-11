@@ -56,6 +56,15 @@ package struct WorkspaceWorkStatus: Codable, Hashable, Sendable {
         self.holding = holding
         self.report = report
     }
+
+    /// A report a newer host words with an outcome this client does not know reads as none, the rest as told.
+    package init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        workspace = try container.decode(URL.self, forKey: .workspace)
+        phase = try container.decode(Phase.self, forKey: .phase)
+        holding = try container.decodeIfPresent(String.self, forKey: .holding)
+        report = try? container.decodeIfPresent(WorkspaceReport.Outcome.self, forKey: .report)
+    }
 }
 
 /// An event of the topic `workspaces` that tells a workspace of a project came, changed or went; its key is the

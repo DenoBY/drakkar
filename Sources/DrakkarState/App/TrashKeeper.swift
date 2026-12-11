@@ -28,6 +28,8 @@ final class TrashKeeper {
         var isBusy = false
         /// Ends its Undo as the host's purge starts.
         var timer: Task<Void, Never>?
+        /// When its Undo ends.
+        var undoEnds: ContinuousClock.Instant?
         /// The host of the server whose Delete it is, which keeps it there; `nil` for this Mac's.
         var server: HostWorkspaceDeletes?
     }
@@ -111,7 +113,10 @@ final class TrashKeeper {
         kept.records += records
         kept.group = kept.group ?? group
         kept.server = kept.server ?? server
-        if kept.timer == nil, !kept.isBusy { kept.timer = undoTimer(batch, after: undo) }
+        if kept.timer == nil, !kept.isBusy {
+            kept.timer = undoTimer(batch, after: undo)
+            kept.undoEnds = .now + undo
+        }
         batches[batch] = kept
     }
 
@@ -143,6 +148,30 @@ final class TrashKeeper {
         return batches.values.contains { kept in
             kept.group.map { PathKey.normalized($0.folder) == path } == true || kept.records.contains(where: held)
         }
+    }
+
+    /// A worktree a Delete kept here put in the trash that still holds a branch.
+    struct HeldBranch {
+        var record: TrashedWorktree
+        /// The workspace of several repositories the worktree was a project of.
+        var group: WorkspaceGroup?
+        /// How long Undo is offered still; `nil` once it is over and the purge is under way.
+        var undoLeft: Duration?
+    }
+
+    /// Returns the worktree of the project at `projectRoot` in the trash that holds `branch`, `nil` when none does.
+    func holding(branch: String, in projectRoot: URL) -> HeldBranch? {
+        let key = PathKey.normalized(projectRoot)
+        for kept in batches.values {
+            let held = kept.records.first { record in
+                record.branch == branch
+                    && PathKey.normalized(URL(filePath: record.projectRoot, directoryHint: .isDirectory)) == key
+            }
+            guard let held else { continue }
+            let undoLeft = kept.isBusy ? nil : kept.undoEnds.map { max(.zero, $0 - .now) }
+            return HeldBranch(record: held, group: kept.group, undoLeft: undoLeft)
+        }
+        return nil
     }
 
     /// Returns true when the worktree that was at `path` is in the trash with Undo still offered.
@@ -184,6 +213,7 @@ final class TrashKeeper {
         guard var kept = batches[batch] else { return }
         kept.isBusy = false
         kept.timer = undoTimer(batch, after: undo)
+        kept.undoEnds = .now + undo
         batches[batch] = kept
     }
 

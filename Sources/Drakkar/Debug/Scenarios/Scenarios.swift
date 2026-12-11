@@ -108,6 +108,7 @@ enum Scenarios {
         ("multi-repo-mcp", MultiRepoMCPScenario.scenario),
         ("multi-repo-git", MultiRepoGitScenario.scenario),
         ("multi-repo-workspace", MultiRepoWorkspaceScenario.scenario),
+        ("workspace-name-reuse", WorkspaceNameReuseScenario.scenario),
         ("delete-dialog-icons", DeleteDialogIconsScenario.scenario),
         ("delete-unsaved-files", DeleteUnsavedFilesScenario.scenario),
         ("backlog", BacklogScenario.scenario),

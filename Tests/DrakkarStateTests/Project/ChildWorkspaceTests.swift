@@ -125,6 +125,32 @@ struct ChildWorkspaceTests {
         #expect(project.workspaces.count == 2)
     }
 
+    @Test("A name whose branch a workspace deleted moments ago holds in the trash says so, and is free after its purge")
+    func nameOfTrashedWorkspace() async throws {
+        let fixture = try await parentOnDisk()
+        let (disk, project, parent) = (fixture.disk, fixture.project, fixture.parent)
+        let request = ChildWorkspaceRequest(task: "Blocks", name: "blocks", type: "feature")
+        let made = await project.newChildWorkspaces(parent: parent, requests: [request])
+        let first = try #require(try created(made).first)
+        project.rename(first.workspace, to: "blocks-constructor")
+        let review = disk.center.store(for: project)
+        await review.beginDelete(first.workspace)
+        await review.runDelete(choice: try review.deleteDialog().defaultChoice)
+
+        let refused = await project.newChildWorkspaces(parent: parent, requests: [request])
+        guard case .failure(.nameTaken(_, .trashedBranch(let branch, let name, let holder))) = refused.first else {
+            Issue.record("expected the branch held in the trash, got \(refused)")
+            return
+        }
+        #expect(branch == "feature/blocks" && name == "repo")
+        #expect(holder.workspace == "blocks-constructor")
+        let left = try #require(holder.undoLeft)
+        #expect(left > .zero && left <= TrashKeeper.undoWindow)
+
+        await disk.app.trash.purgeWaiting()
+        #expect(try created(await project.newChildWorkspaces(parent: parent, requests: [request])).count == 1)
+    }
+
     @Test("Base main starts from the main branch; the child stays under its parent")
     func baseMain() async throws {
         let fixture = try await parentOnDisk()

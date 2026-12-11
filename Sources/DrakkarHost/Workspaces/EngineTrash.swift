@@ -37,6 +37,15 @@ actor EngineTrash {
     private struct Kept {
         var records: [TrashedWorktree]
         var timer: Task<Void, Never>?
+        /// When its Undo ends and its purge starts.
+        var undoEnds: ContinuousClock.Instant?
+    }
+
+    /// A worktree a Delete kept here put in the trash, which still holds its branch.
+    struct HeldBranch: Sendable {
+        var record: TrashedWorktree
+        /// How long Undo is offered still; `nil` once it is over and the purge is under way.
+        var undoLeft: Duration?
     }
 
     private let remover: any WorkspaceRemover
@@ -121,8 +130,25 @@ actor EngineTrash {
         let known = Set(kept.records.map(\.recordFile))
         kept.records += records.filter { !known.contains($0.recordFile) }
         guard !kept.records.isEmpty else { return }
-        if kept.timer == nil { kept.timer = purgeTimer(batch, after: min(undo ?? self.undo, self.undo)) }
+        if kept.timer == nil {
+            let wait = min(undo ?? self.undo, self.undo)
+            kept.timer = purgeTimer(batch, after: wait)
+            kept.undoEnds = .now + wait
+        }
         batches[batch] = kept
+    }
+
+    /// Returns the worktrees of the projects at the normalized `roots` that Deletes kept here hold in the trash with
+    /// their branches.
+    func heldBranches(in roots: Set<String>) -> [HeldBranch] {
+        batches.values.flatMap { kept in
+            let undoLeft = kept.timer == nil ? nil : kept.undoEnds.map { max(.zero, $0 - .now) }
+            return kept.records.filter { record in
+                let project = URL(filePath: record.projectRoot, directoryHint: .isDirectory)
+                return record.branch != nil && roots.contains(PathKey.normalized(project))
+            }
+            .map { HeldBranch(record: $0, undoLeft: undoLeft) }
+        }
     }
 
     /// True while what `batch` trashed waits for its purge.

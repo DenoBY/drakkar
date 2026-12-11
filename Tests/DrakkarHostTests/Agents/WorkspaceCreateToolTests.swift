@@ -74,6 +74,40 @@ struct WorkspaceCreateToolTests {
         await server.finish()
     }
 
+    @Test("A name whose branch a workspace deleted moments ago holds in the trash says so, as the Mac's window does")
+    func nameOfTrashedWorkspace() async throws {
+        let server = try await ToolServer()
+        try await server.tell()
+        _ = try await TempRepository.git(["branch", "feature/login-form"], in: server.repository)
+        let folder = server.repository.deletingLastPathComponent().appending(path: "ws-3", directoryHint: .isDirectory)
+        let record = TrashedWorktree(
+            entry: "a1",
+            originalPath: folder.path(percentEncoded: false),
+            trashFolder: folder.deletingLastPathComponent().appending(path: ".trash").path(percentEncoded: false),
+            projectRoot: server.repository.path(percentEncoded: false),
+            commonDir: server.repository.appending(path: ".git").path(percentEncoded: false),
+            gitdirID: "ws-3",
+            branch: "feature/login-form",
+            branchTip: nil,
+            deleteBranch: .merged,
+            deletedAt: Date(),
+            batch: UUID(),
+            sequence: 0
+        )
+        await server.engine.deleter.trash.keep([record], batch: record.batch)
+        let answer = await server.create(#"[{"task":"Again.","name":"login-form"}]"#)
+        #expect(
+            answer.isError
+                && answer.text.contains(
+                    "Branch feature/login-form in shop belongs to workspace login-form, deleted moments ago and kept in "
+                        + "the trash for the user's Undo for "
+                ),
+            "\(answer.text)"
+        )
+        await server.engine.deleter.trash.stop()
+        await server.finish()
+    }
+
     @Test("A setup the user has not approved waits; the agent starts once the Mac tells it approved")
     func setupWaitsForTheMac() async throws {
         let config = #"{"setup":"echo ready > setup-ran.txt"}"#

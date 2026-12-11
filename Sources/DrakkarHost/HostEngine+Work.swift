@@ -142,12 +142,15 @@ extension HostEngine {
         let count = WorkspaceWork.count(children, turns: open)
         // A busy child this count misses is read afresh from its folder: one read of its project's list may miss it,
         // and only one gone from disk is let go of with its work.
-        let stillThere = work.missed(by: count).filter { Self.holdsWorkspace(atFolder: $0.value, log: platform.log) }
+        let missed = work.missed(by: count)
+        let stillThere = missed.filter { Self.holdsWorkspace(atFolder: $0.value, log: platform.log) }
+        let deleted = missed.filter { !FileManager.default.fileExists(atPath: $0.value) }
         let failed = work.takeReports(
             of: count,
             turns: turns.entries.mapValues(\.turn),
             now: turnTimings.now(),
-            stillThere: Set(stillThere.keys)
+            stillThere: Set(stillThere.keys),
+            deleted: Set(deleted.keys)
         )
         workWaits.count = count
         serveReportWaits()
