@@ -1,0 +1,145 @@
+import DrakkarModel
+import Foundation
+import Testing
+
+@testable import DrakkarState
+
+/// The name the user gave a workspace in the sidebar: Undo of its Delete brings it back, a new workspace made at the
+/// same folder after the purge does not take it.
+@Suite("Workspace names and the trash", .serialized)
+@MainActor
+struct WorkspaceNameReuseTests {
+    private func plainRoot() async throws -> (disk: DiskWorkspaces, root: ProjectStore) {
+        let disk = try await DiskWorkspaces(repositories: ["ivroshe/api", "ivroshe/web"])
+        let root = await disk.open(disk.repo("ivroshe"))
+        return (disk, root)
+    }
+
+    private func groupRequest(_ disk: DiskWorkspaces, name: String) -> NewWorkspaceRequest {
+        NewWorkspaceRequest(
+            branchType: "feature",
+            branchName: name,
+            agent: .shell,
+            projects: ["api", "web"].map { GroupProject(projectRoot: disk.repo("ivroshe/\($0)")) }
+        )
+    }
+
+    private func groupModel(in root: ProjectStore) throws -> WorkspaceModel {
+        try #require(root.workspaces.first { $0.groupID != nil })
+    }
+
+    private func savedName(of path: URL, in disk: DiskWorkspaces, root: URL) -> String? {
+        disk.app.preferences(for: root).workspaceNames[PathKey.normalized(path)]
+    }
+
+    @discardableResult
+    private func deleteGroup(_ model: WorkspaceModel, in root: ProjectStore, disk: DiskWorkspaces) async throws
+        -> DeleteUndo?
+    {
+        let review = disk.center.store(for: root)
+        let facts = try #require(try await review.groupDeleteFacts(of: model))
+        await review.runGroupDelete(facts, choice: facts.defaultChoice)
+        guard case .deleted(_, _, _, _, let undo) = review.notice else {
+            Issue.record("expected a Delete notice, got \(String(describing: review.notice))")
+            return nil
+        }
+        return undo
+    }
+
+    @discardableResult
+    private func delete(_ model: WorkspaceModel, in project: ProjectStore, disk: DiskWorkspaces) async throws
+        -> DeleteUndo?
+    {
+        let review = disk.center.store(for: project)
+        await review.beginDelete(model)
+        await review.runDelete(choice: try review.deleteDialog().defaultChoice)
+        guard case .deleted(_, _, _, _, let undo) = review.notice else {
+            Issue.record("expected a Delete notice, got \(String(describing: review.notice))")
+            return nil
+        }
+        return undo
+    }
+
+    @Test("A renamed workspace of several repositories comes back from Undo with its name")
+    func groupUndoKeepsName() async throws {
+        let (disk, root) = try await plainRoot()
+        await root.newWorkspace(groupRequest(disk, name: "blocks"))
+        let model = try groupModel(in: root)
+        let folder = model.path
+        root.rename(model, to: "blocks-constructor")
+        let undo = try #require(try await deleteGroup(model, in: root, disk: disk))
+        await root.refreshGit()
+        await disk.center.store(for: root).undoDelete(undo)
+        #expect(try groupModel(in: root).name == "blocks-constructor")
+        #expect(savedName(of: folder, in: disk, root: root.project.root) == "blocks-constructor")
+    }
+
+    @Test("A new workspace of several repositories at a purged one's folder does not take its name")
+    func groupNameNotInherited() async throws {
+        let (disk, root) = try await plainRoot()
+        await root.newWorkspace(groupRequest(disk, name: "blocks"))
+        let old = try groupModel(in: root)
+        let folder = old.path
+        root.rename(old, to: "blocks-constructor")
+        try await deleteGroup(old, in: root, disk: disk)
+        await disk.app.trash.purgeWaiting()
+        await root.syncGroupModels()
+        #expect(savedName(of: folder, in: disk, root: root.project.root) == nil)
+
+        await root.newWorkspace(groupRequest(disk, name: "preview"))
+        let new = try groupModel(in: root)
+        #expect(PathKey.normalized(new.path) == PathKey.normalized(folder))
+        #expect(new.name != "blocks-constructor")
+        await root.refreshGit()
+        await root.syncGroupModels()
+        #expect(try groupModel(in: root).name != "blocks-constructor")
+    }
+
+    @Test("A name left saved for a folder no workspace holds does not pass to a new workspace made there")
+    func staleNameNotInherited() async throws {
+        let (disk, root) = try await plainRoot()
+        await root.newWorkspace(groupRequest(disk, name: "blocks"))
+        let old = try groupModel(in: root)
+        let folder = old.path
+        try await deleteGroup(old, in: root, disk: disk)
+        await disk.app.trash.purgeWaiting()
+        root.updatePreferences { $0.workspaceNames[PathKey.normalized(folder)] = "blocks-constructor" }
+
+        await root.newWorkspace(groupRequest(disk, name: "preview"))
+        #expect(try groupModel(in: root).name != "blocks-constructor")
+        #expect(savedName(of: folder, in: disk, root: root.project.root) == nil)
+        await root.refreshGit()
+        await root.syncGroupModels()
+        #expect(try groupModel(in: root).name != "blocks-constructor")
+    }
+
+    @Test("A renamed workspace of one repository comes back from Undo with its name")
+    func undoKeepsName() async throws {
+        let disk = try await DiskWorkspaces()
+        let project = await disk.open(disk.repo())
+        let model = try await disk.newWorkspace(in: project, type: "feature", name: "blocks")
+        let path = model.path
+        project.rename(model, to: "blocks-constructor")
+        let undo = try #require(try await delete(model, in: project, disk: disk))
+        await project.refreshGit()
+        await disk.center.store(for: project).undoDelete(undo)
+        let back = try #require(project.workspaces.first { PathKey.normalized($0.path) == PathKey.normalized(path) })
+        #expect(back.name == "blocks-constructor")
+    }
+
+    @Test("A new workspace of one repository at a purged one's folder does not take its name")
+    func nameNotInherited() async throws {
+        let disk = try await DiskWorkspaces()
+        let project = await disk.open(disk.repo())
+        let old = try await disk.newWorkspace(in: project, type: "feature", name: "blocks")
+        let path = old.path
+        project.rename(old, to: "blocks-constructor")
+        try await delete(old, in: project, disk: disk)
+        await disk.app.trash.purgeWaiting()
+        project.updatePreferences { $0.workspaceNames[PathKey.normalized(path)] = "blocks-constructor" }
+
+        let new = try await disk.newWorkspace(in: project, type: "feature", name: "blocks")
+        #expect(PathKey.normalized(new.path) == PathKey.normalized(path))
+        #expect(new.name != "blocks-constructor")
+    }
+}

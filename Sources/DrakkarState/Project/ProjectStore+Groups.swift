@@ -126,6 +126,7 @@ extension ProjectStore {
     ///   - present: Whether their folders are there; one it leaves out stays as it was.
     private func listGroups(_ groups: [WorkspaceGroup], present: [String: Bool]) {
         let known = Dictionary(workspaces.map { (PathKey.normalized($0.path), $0) }) { first, _ in first }
+        let savedNames = app?.preferences(for: project.root).workspaceNames ?? [:]
         var next: [WorkspaceModel] = []
         for group in groups {
             let key = PathKey.normalized(group.folder)
@@ -133,6 +134,7 @@ extension ProjectStore {
                 known[key]
                 ?? WorkspaceModel(path: group.folder, isMain: false, branch: group.branch, folderName: group.name)
             if known[key] == nil {
+                model.rename(savedNames[key])
                 // No marker keeps the folder's origin: the record does, so a child stays under its parent.
                 model.update(
                     origin: WorkspaceOrigin(
@@ -158,6 +160,7 @@ extension ProjectStore {
             model.markMissing()
             next.append(model)
         }
+        forgetGoneNames(savedNames, keeping: Set(next.map { PathKey.normalized($0.path) }))
         guard next.map(\.path) != workspaces.map(\.path) else { return }
         let kept = Set(next.map { PathKey.normalized($0.path) })
         let gone = workspaces.filter { !kept.contains(PathKey.normalized($0.path)) }

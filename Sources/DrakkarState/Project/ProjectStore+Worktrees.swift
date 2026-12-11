@@ -183,11 +183,8 @@ extension ProjectStore {
         model.update(ports: ports)
         if let origin { model.update(origin: origin) }
         if let index {
-            // The display name saved for the path was the removed workspace's.
-            updatePreferences { $0.workspaceNames[key] = nil }
             workspaces[index] = model
         } else {
-            model.rename(app?.preferences(for: project.root).workspaceNames[key])
             workspaces.append(model)
         }
         rebuildWorkspaceTree()
@@ -327,9 +324,11 @@ extension ProjectStore {
     /// Forgets the saved names of workspace folders that are gone, under the folders workspaces go to.
     ///
     /// A name saved for a folder that is gone would pass to the next workspace made there. Names under
-    /// another workspaces folder (Settings changed) are kept for when it comes back.
-    private func forgetGoneNames(_ savedNames: [String: String], keeping present: Set<String>) {
+    /// another workspaces folder (Settings changed) are kept for when it comes back, and so are those of
+    /// workspaces in the trash, for their Undo.
+    func forgetGoneNames(_ savedNames: [String: String], keeping present: Set<String>) {
         guard let layout = worktreeLayout else { return }
+        let trash = app?.trash
         let folders = [
             project.root.appending(path: layout.legacyFolder, directoryHint: .isDirectory),
             layout.workspacesFolder(project: project.root),
@@ -337,6 +336,7 @@ extension ProjectStore {
         .map { PathKey.normalized($0) + "/" }
         let gone = savedNames.keys.filter { key in
             folders.contains(where: key.hasPrefix) && !present.contains(key)
+                && trash?.keepsWorkspace(at: key) != true
         }
         guard !gone.isEmpty else { return }
         updatePreferences { entry in
