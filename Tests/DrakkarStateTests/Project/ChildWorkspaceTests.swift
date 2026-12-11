@@ -264,7 +264,8 @@ struct ChildWorkspaceTests {
             progress: nil
         )
         await project.refreshGit()
-        let newcomer = try #require(project.workspaces.first { PathKey.normalized($0.path) == PathKey.normalized(path) })
+        let key = PathKey.normalized(path)
+        let newcomer = try #require(project.workspaces.first { PathKey.normalized($0.path) == key })
         #expect(newcomer.markerID != parentID)
         #expect(project.children(of: newcomer).isEmpty)
         #expect(child.parentPath == nil)
