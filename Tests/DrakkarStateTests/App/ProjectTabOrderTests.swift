@@ -32,7 +32,8 @@ struct ProjectTabOrderTests {
         #expect(store.windows.count == 1)
 
         let state = store.snapshot()
-        #expect(state.windows.map { $0.projects.map(\.root.lastPathComponent) } == [["meridian", "backend", "drakkar"]])
+        let names = state.windows.map { $0.projects.map(\.root.lastPathComponent) }
+        #expect(names == [["meridian", "backend", "drakkar"]])
         let again = Harness(repository: FakeRepository(isGit: false))
         for name in ["drakkar", "backend", "meridian"] { again.files.add(Self.folder(name), .folder) }
         again.appState.saved.withLock { $0 = state }

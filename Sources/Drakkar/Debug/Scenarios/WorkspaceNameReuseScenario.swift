@@ -123,7 +123,11 @@ enum WorkspaceNameReuseScenario {
         }
 
         let second = try await create(new, main: main, project: project, window: window, s: s)
-        try s.check(MultiRepoScenario.same(second.path, folder), "\(new) made in \(old)'s folder", got: "\(second.path)")
+        try s.check(
+            MultiRepoScenario.same(second.path, folder),
+            "\(new) made in \(old)'s folder",
+            got: "\(second.path)"
+        )
         try await s.step("Look at the sidebar") {
         } expect: {
             _ = try s.ui.workspaceRow(new, in: window)
