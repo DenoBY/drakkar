@@ -55,10 +55,23 @@ package enum WorkspaceEnvironment {
     /// - Returns: `DRAKKAR_WORKSPACE`, `DRAKKAR_WORKSPACE_KEY` and `DRAKKAR_WORKSPACE_INDEX` for `ws-N`.
     package static func variables(name: String) -> [String: String] {
         var variables = [workspace: name, key: databaseKey(name)]
-        if name.hasPrefix(namePrefix), let number = Int(name.dropFirst(namePrefix.count)) {
-            variables[index] = String(number)
-        }
+        if let number = number(of: name) { variables[index] = String(number) }
         return variables
+    }
+
+    /// The highest `N` that counts toward the next `ws-N`: a typed name above it would overflow the count.
+    package static let highestCountedNumber = 1_000_000_000
+
+    /// Returns the `ws-N` above every number of `numbers` up to ``highestCountedNumber``.
+    package static func name(above numbers: [Int]) -> String {
+        let highest = numbers.filter { (0...highestCountedNumber).contains($0) }.max() ?? 0
+        return "\(namePrefix)\(highest + 1)"
+    }
+
+    /// Returns `N` of a `ws-N` name, `nil` for any other name.
+    package static func number(of name: String) -> Int? {
+        guard name.hasPrefix(namePrefix) else { return nil }
+        return Int(name.dropFirst(namePrefix.count))
     }
 
     /// Returns `PORT`, `DRAKKAR_PORT_BASE` and `DRAKKAR_PORT_COUNT` of a block; empty without one,

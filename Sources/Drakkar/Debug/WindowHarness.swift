@@ -2011,6 +2011,7 @@ private actor DemoWorktrees: WorktreeManager {
     private let root: URL
     private let git: DemoGit
     private var created: [String] = []
+    private var createdGroups: [String] = []
     private var failing = false
     private let withCopies: Bool
     private let manyCopies: Bool
@@ -2084,7 +2085,7 @@ private actor DemoWorktrees: WorktreeManager {
     }
 
     func nextFreeGroupName(in options: GroupWorkspaceOptions, excluding: Set<String>) async throws -> String {
-        var number = 4
+        var number = 4 + createdGroups.count
         while excluding.contains("ws-\(number)") { number += 1 }
         return "ws-\(number)"
     }
@@ -2095,7 +2096,8 @@ private actor DemoWorktrees: WorktreeManager {
         progress: (@Sendable (CopyProgress) -> Void)?,
         added: (@Sendable (URL) -> Void)?
     ) async throws(GroupCreationError) -> CreatedGroup {
-        let name = options.name ?? "ws-4"
+        let name = options.name ?? "ws-\(4 + createdGroups.count)"
+        createdGroups.append(name)
         let folder = root.appending(
             path: "\(DemoMultiRepo.location)/\(DemoMultiRepo.rootName)/\(name)",
             directoryHint: .isDirectory
@@ -2156,7 +2158,7 @@ private actor DemoWorktrees: WorktreeManager {
         preferences: ProjectPreferences,
         progress: (@Sendable (CopyProgress) -> Void)?
     ) async throws -> CreatedWorkspace {
-        let name = options.name ?? "ws-4"
+        let name = options.name ?? "ws-\(4 + created.count)"
         if failing {
             failing = false
             throw WorktreeError.git(

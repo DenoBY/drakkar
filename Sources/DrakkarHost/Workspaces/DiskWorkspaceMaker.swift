@@ -19,7 +19,6 @@ import DrakkarModel
 /// ports and add worktrees at a time, its ledger hands out the blocks of ports, and its markers are the one writer
 /// of `drakkar.json`. Copying files runs outside the gate.
 package struct DiskWorkspaceMaker: WorkspaceMaker {
-    static let namePrefix = WorkspaceEnvironment.namePrefix
     /// Hides the workspace root from Spotlight: agents' copies hold thousands of duplicate files.
     private static let noIndexFileName = ".metadata_never_index"
 
@@ -39,6 +38,7 @@ package struct DiskWorkspaceMaker: WorkspaceMaker {
     let trash: WorktreeTrash
     /// The teardowns Delete readied, kept where the repository cannot write: the purge runs only these.
     let teardowns: TrashTeardownLedger
+    let numbers: WorkspaceNumbers
 
     /// Makes workspaces on the host's disk.
     ///
@@ -65,6 +65,7 @@ package struct DiskWorkspaceMaker: WorkspaceMaker {
         self.teardowns = teardowns ?? TrashTeardownLedger(file: nil, log: platform.log)
         copier = WorkspaceFileCopier(git: git, agents: agents, platform: platform)
         markers = WorktreeMarkers(log: platform.log)
+        numbers = WorkspaceNumbers(log: platform.log)
     }
 
     package func layout(for project: URL, root: URL?, legacyFolder: String, isRepository: Bool) async throws
@@ -88,15 +89,11 @@ package struct DiskWorkspaceMaker: WorkspaceMaker {
         try await addGate.run { try await freeName(in: project, layout: layout, excluding: excluding) }
     }
 
-    /// The first `ws-N` neither used nor in `excluding`, read without the add gate: for callers inside it.
+    /// The next `ws-N`, above every one used, in `excluding` or ever handed out in the project's workspaces
+    /// folder, read without the add gate: for callers inside it.
     func freeName(in project: URL, layout: WorktreeLayout, excluding: Set<String>) async throws -> String {
-        Self.firstFree(try await usedNames(in: project, layout: layout).union(excluding))
-    }
-
-    static func firstFree(_ used: Set<String>) -> String {
-        var number = 1
-        while used.contains("\(namePrefix)\(number)") { number += 1 }
-        return "\(namePrefix)\(number)"
+        let used = try await usedNames(in: project, layout: layout).union(excluding)
+        return numbers.next(after: used, in: [layout.workspacesFolder(project: project)])
     }
 
     // MARK: - Create
@@ -136,6 +133,7 @@ package struct DiskWorkspaceMaker: WorkspaceMaker {
         let branch = try await chooseBranch(options.branch, name: name, in: project)
         let path = layout.workspacesFolder(project: project).appending(path: name, directoryHint: .isDirectory)
         if let root = layout.root { try prepareRoot(root) }
+        numbers.raise(to: name, in: layout.workspacesFolder(project: project))
         var marker = self.marker(
             name: name,
             branch: branch,
@@ -342,6 +340,9 @@ package struct DiskWorkspaceMaker: WorkspaceMaker {
             // A new workspace would take the copies an earlier one of the name left in its agents' folder.
             used.formUnion(Self.agentsFoldersWithCopies(in: layout.workspacesFolder(project: project)))
         }
+        if let root = layout.root {
+            used.formUnion(trashedNames(in: layout.workspacesFolder(project: project), root: root))
+        }
         for folder in folders {
             if let entries = try? FileManager.default.contentsOfDirectory(atPath: folder.path(percentEncoded: false)) {
                 used.formUnion(entries)
@@ -358,6 +359,29 @@ package struct DiskWorkspaceMaker: WorkspaceMaker {
             }
         }
         return used
+    }
+
+    /// Returns the names of the workspaces of `workspaces`, a folder right under the workspace `root`, that the
+    /// root's trash holds: Undo brings each back to its own folder.
+    func trashedNames(in workspaces: URL, root: URL) -> Set<String> {
+        let trash = root.appending(path: TrashedWorktree.rootTrashFolder, directoryHint: .isDirectory)
+        let rootKey = Self.realKey(root)
+        var names = Set<String>()
+        for record in WorktreeTrash.records(in: trash) {
+            // A member of a workspace of several repositories was moved from `<workspaces>/<name>/<project>`.
+            var folder = record.original
+            while folder.pathComponents.count > 1 {
+                let parent = folder.deletingLastPathComponent()
+                if parent.lastPathComponent == workspaces.lastPathComponent,
+                    Self.realKey(parent.deletingLastPathComponent()) == rootKey
+                {
+                    names.insert(folder.lastPathComponent)
+                    break
+                }
+                folder = parent
+            }
+        }
+        return names
     }
 
     /// The names of the folders under `<workspaces>/agents` that hold anything but Finder's files.

@@ -156,8 +156,8 @@ struct BacklogWorkspaceTests {
         #expect(backlog.task(1)?.status == .todo)
     }
 
-    @Test("A new workspace in the deleted one's ws-N leaves the task in Todo")
-    func newWorkspaceInSameFolder() async throws {
+    @Test("A new workspace after the deleted one takes the next ws-N and leaves the task in Todo")
+    func newWorkspaceAfterDeleted() async throws {
         let disk = try await DiskWorkspaces()
         let project = await disk.open(disk.repo())
         let workspace = try await disk.newWorkspace(in: project)
@@ -165,7 +165,7 @@ struct BacklogWorkspaceTests {
         _ = try await delete(workspace, in: disk.center.store(for: project))
         await disk.app.trash.purgeWaiting()
         let next = try await disk.newWorkspace(in: project)
-        #expect(next.folderName == workspace.folderName)
+        #expect(next.folderName != workspace.folderName)
         #expect(backlog.task(1)?.status == .todo)
         #expect(backlog.task(1)?.link == nil)
     }

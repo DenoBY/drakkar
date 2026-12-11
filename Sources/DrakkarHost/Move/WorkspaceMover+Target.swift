@@ -397,6 +397,7 @@ extension WorkspaceMover {
             )
             try? FileManager.default.removeItem(at: draft.deletingLastPathComponent())
         }
+        maker.numbers.raise(to: source.marker.name, in: layout.workspacesFolder(project: project))
         var marker = source.marker
         marker.projectRoot = maker.resolvedPath(project)
         // Paths of the machine it left name nothing here: Merge goes into the parent's branch from the main checkout.

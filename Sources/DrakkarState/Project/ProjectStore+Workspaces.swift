@@ -355,8 +355,14 @@ extension ProjectStore {
             )
         } catch {
             Self.log.error("Next workspace name failed", error: error)
-            return "ws-\(workspaces.count + 1)"
+            return nameAboveListed
         }
+    }
+
+    /// A `ws-N` above every listed and promised one: the placeholder when the machine gave none.
+    var nameAboveListed: String {
+        let names = workspaces.map(\.folderName) + reservedWorkspaceNames
+        return WorkspaceEnvironment.name(above: names.compactMap(WorkspaceEnvironment.number(of:)))
     }
 
     /// The folder new workspaces go to inside the project, which may not be made yet.

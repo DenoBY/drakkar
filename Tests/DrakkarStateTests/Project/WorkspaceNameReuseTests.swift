@@ -4,8 +4,8 @@ import Testing
 
 @testable import DrakkarState
 
-/// The name the user gave a workspace in the sidebar: Undo of its Delete brings it back, a new workspace made at the
-/// same folder after the purge does not take it.
+/// The name the user gave a workspace in the sidebar: Undo of its Delete brings it back, a new workspace made after the
+/// purge takes a folder of its own and not the name.
 @Suite("Workspace names and the trash", .serialized)
 @MainActor
 struct WorkspaceNameReuseTests {
@@ -74,7 +74,7 @@ struct WorkspaceNameReuseTests {
         #expect(savedName(of: folder, in: disk, root: root.project.root) == "blocks-constructor")
     }
 
-    @Test("A new workspace of several repositories at a purged one's folder does not take its name")
+    @Test("A new workspace of several repositories after a purged one takes another folder, not its name")
     func groupNameNotInherited() async throws {
         let (disk, root) = try await plainRoot()
         await root.newWorkspace(groupRequest(disk, name: "blocks"))
@@ -88,14 +88,14 @@ struct WorkspaceNameReuseTests {
 
         await root.newWorkspace(groupRequest(disk, name: "preview"))
         let new = try groupModel(in: root)
-        #expect(PathKey.normalized(new.path) == PathKey.normalized(folder))
+        #expect(PathKey.normalized(new.path) != PathKey.normalized(folder))
         #expect(new.name != "blocks-constructor")
         await root.refreshGit()
         await root.syncGroupModels()
         #expect(try groupModel(in: root).name != "blocks-constructor")
     }
 
-    @Test("A name left saved for a folder no workspace holds does not pass to a new workspace made there")
+    @Test("A name left saved for a folder no workspace holds does not pass to a new workspace")
     func staleNameNotInherited() async throws {
         let (disk, root) = try await plainRoot()
         await root.newWorkspace(groupRequest(disk, name: "blocks"))
@@ -106,8 +106,8 @@ struct WorkspaceNameReuseTests {
         root.updatePreferences { $0.workspaceNames[PathKey.normalized(folder)] = "blocks-constructor" }
 
         await root.newWorkspace(groupRequest(disk, name: "preview"))
+        #expect(PathKey.normalized(try groupModel(in: root).path) != PathKey.normalized(folder))
         #expect(try groupModel(in: root).name != "blocks-constructor")
-        #expect(savedName(of: folder, in: disk, root: root.project.root) == nil)
         await root.refreshGit()
         await root.syncGroupModels()
         #expect(try groupModel(in: root).name != "blocks-constructor")
@@ -127,7 +127,7 @@ struct WorkspaceNameReuseTests {
         #expect(back.name == "blocks-constructor")
     }
 
-    @Test("A new workspace of one repository at a purged one's folder does not take its name")
+    @Test("A new workspace of one repository after a purged one takes another folder, not its name")
     func nameNotInherited() async throws {
         let disk = try await DiskWorkspaces()
         let project = await disk.open(disk.repo())
@@ -139,7 +139,7 @@ struct WorkspaceNameReuseTests {
         project.updatePreferences { $0.workspaceNames[PathKey.normalized(path)] = "blocks-constructor" }
 
         let new = try await disk.newWorkspace(in: project, type: "feature", name: "blocks")
-        #expect(PathKey.normalized(new.path) == PathKey.normalized(path))
+        #expect(PathKey.normalized(new.path) != PathKey.normalized(path))
         #expect(new.name != "blocks-constructor")
     }
 }
