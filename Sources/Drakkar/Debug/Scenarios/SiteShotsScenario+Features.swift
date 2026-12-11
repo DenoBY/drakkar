@@ -134,7 +134,8 @@ extension SiteShotsScenario {
         let settings = try s.ui.settingsWindow()
         let elements = s.ui.accessibleElements(in: settings)
         let label = try s.found(elements.first { $0.role == .staticText && $0.name == "SIGN-IN" }, "SIGN-IN")
-        let tools = elements.filter { $0.role == .staticText && $0.name.hasPrefix("\(signInConnection).") }
+        let toolNames = Set(ScenarioOAuthServer.tools.map(\.name))
+        let tools = elements.filter { $0.role == .staticText && toolNames.contains($0.name) }
         let last = try s.found(tools.last, "the tools of \(signInConnection)")
         let top = settings.convertFromScreen(try s.found(label.object.accessibilityFrame?(), "the frame of SIGN-IN"))
         let bottom = settings.convertFromScreen(try s.found(last.object.accessibilityFrame?(), "the frame of a tool"))
