@@ -233,7 +233,7 @@ struct ChildWorkspaceTests {
         #expect(project.defaultBase(of: child) == "main")
     }
 
-    @Test("A workspace made later where a deleted parent was is not the child's parent: its marker id differs")
+    @Test("A workspace typed later at a deleted parent's folder is not the child's parent: its marker id differs")
     func parentPathReused() async throws {
         let fixture = try await parentOnDisk()
         let (disk, project, parent) = (fixture.disk, fixture.project, fixture.parent)
@@ -255,8 +255,16 @@ struct ChildWorkspaceTests {
         await project.refreshGit()
         await project.forgetMissing(parent)
         await project.refreshGit()
-        let newcomer = try await disk.newWorkspace(in: project, type: "feature", name: "other-task")
-        try #require(PathKey.normalized(newcomer.path) == PathKey.normalized(path))
+        let layout = try #require(project.worktreeLayout)
+        _ = try await project.services.worktrees.create(
+            WorkspaceOptions(name: path.lastPathComponent, base: "main", branch: "feature/other-task"),
+            in: project.project.root,
+            layout: layout,
+            preferences: ProjectPreferences(root: project.project.root),
+            progress: nil
+        )
+        await project.refreshGit()
+        let newcomer = try #require(project.workspaces.first { PathKey.normalized($0.path) == PathKey.normalized(path) })
         #expect(newcomer.markerID != parentID)
         #expect(project.children(of: newcomer).isEmpty)
         #expect(child.parentPath == nil)
