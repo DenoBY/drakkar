@@ -157,8 +157,11 @@ enum WorkspaceNumbersScenario {
         return try s.found(made, "the new workspace")
     }
 
-    /// What Drakkar keeps by the folder of `workspace`, as its agent and the user leave it: the backlog task its agent
-    /// took, a report's point taken there, its Claude Code session and a Review note. Returns the report.
+    /// Leaves what Drakkar keeps by the folder of `workspace`, as its agent and the user leave it.
+    ///
+    /// The backlog task its agent took, a report's point taken there, its Claude Code session and a Review note.
+    ///
+    /// - Returns: The report.
     private static func keep(
         for workspace: WorkspaceModel,
         repo: URL,

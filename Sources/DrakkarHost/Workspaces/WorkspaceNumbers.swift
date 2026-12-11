@@ -34,7 +34,7 @@ struct WorkspaceNumbers: Sendable {
         kept(in: folder).highest
     }
 
-    /// Keeps `name`'s number in `folder` when it is a `ws-N` above the one kept.
+    /// Keeps the number of `name` in `folder` when that `ws-N` is above the one kept.
     ///
     /// A failed write goes to the log: the next name still passes every folder, worktree and branch in use.
     func raise(to name: String, in folder: URL) {
