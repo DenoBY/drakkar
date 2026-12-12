@@ -3,6 +3,7 @@ import AppKit
 import DrakkarHost
 import DrakkarModel
 import DrakkarServices
+import DrakkarState
 import DrakkarUI
 
 /// A window with ``DiffView`` on real `git diff` output, to check by eye.
@@ -147,7 +148,7 @@ final class DiffHarness: NSObject, DiffViewDelegate {
     }
 
     @objc private func find() {
-        let matches = diffView.matches(of: findField.stringValue)
+        let matches = diffView.matches(of: TextQuery(findField.stringValue))
         findIndex = matches.isEmpty ? 0 : (findIndex + 1) % matches.count
         diffView.showFindMatches(matches, current: matches.isEmpty ? nil : findIndex)
     }

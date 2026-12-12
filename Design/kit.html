@@ -172,6 +172,34 @@
   .seg.review { height: 30px; padding: 2px; border-color: var(--border-divider); }
   .seg.review button { padding: 0 10px; font-size: 12px; }
 
+  /* ── Find bar (⌘F; FindBar): row 38 on surface-sidebar, bottom divider; the editor's ⌄ Replace 22 at x 10, the field 8
+     after it (Review has no Replace: the field at x 10); field 320×28 r6, search icon 13, Aa W .* 24×22 mono 11.5;
+     the count mono 11.5 8 after the field; ↑ ↓ 24×22; × 26 at 16 from the right; Replace row 36 under it ── */
+  .findbar { display: grid; grid-template-columns: auto 320px auto auto auto 1fr auto; grid-template-rows: 38px; align-items: center; padding: 0 16px 0 10px; background: var(--surface-sidebar); border-bottom: 1px solid var(--border-divider); }
+  .findbar.replace { grid-template-rows: 38px 36px; }
+  .findbar .fchev { display: flex; align-items: center; justify-content: center; width: 22px; height: 26px; margin-right: 8px; border-radius: 6px; color: var(--text-muted); }
+  .findbar .fbox { grid-column: 2; display: flex; align-items: center; height: var(--size-control); padding: 0 3px 0 8px; border-radius: var(--radius-sm); border: 1px solid var(--border-control); background: var(--surface-terminal); }
+  .findbar .fbox.hit { border-color: var(--accent); }
+  .findbar .fbox.miss { border-color: var(--status-error); }
+  .findbar .fbox > .ic { width: 13px; height: 13px; margin-right: 8px; color: var(--text-muted); }
+  .findbar .fbox input { flex: 1 1 auto; min-width: 0; margin-right: 4px; background: transparent; border: 0; outline: none; color: var(--text-primary); font: 400 12.5px/18px var(--font-mono); }
+  .findbar .fbox input::placeholder { color: var(--text-muted); }
+  .findbar .fopt { flex: none; width: 24px; height: 22px; margin-left: 2px; border-radius: var(--radius-xs); text-align: center; font: 400 11.5px/22px var(--font-mono); color: var(--text-muted); }
+  .findbar .fopt.on { background: var(--surface-pressed); color: var(--text-primary); }
+  .findbar .fcount { grid-column: 3; margin-left: 8px; font: 400 11.5px/16px var(--font-mono); color: var(--text-body); white-space: nowrap; }
+  .findbar .fcount:empty { margin-left: 0; }
+  .findbar .fcount.miss { color: var(--status-error); }
+  .findbar .farrows { grid-column: 4; display: flex; margin-left: 8px; }
+  .findbar .farrows button { display: flex; align-items: center; justify-content: center; width: 24px; height: 22px; border-radius: var(--radius-xs); color: var(--text-muted); }
+  .findbar .farrows button:disabled { color: var(--text-disabled); }
+  .findbar .farrows .ic { width: 13px; height: 13px; }
+  .findbar .fhint { grid-column: 5; margin-left: 8px; font-size: 11.5px; color: var(--text-muted); white-space: nowrap; }
+  .findbar > .x { grid-column: 7; width: 26px; height: 26px; }
+  .findbar .frepl { grid-row: 2; align-self: start; margin-top: -2px; }
+  .findbar .frepl.fbox { grid-column: 2; }
+  .findbar .frepl.acts { grid-column: 4 / 7; display: flex; gap: 8px; margin-left: 8px; }
+  .findbar .frepl.acts .btn { height: 26px; font-size: 12px; color: var(--text-primary); }
+
   /* ── Menu / popover: padding 6, rows 28 r6, ✓ column 16, icon column 16, header 26 caps ── */
   .menu { display: flex; flex-direction: column; width: 260px; padding: 6px; border-radius: 10px; background: var(--surface-chrome); border: 1px solid var(--border-control); box-shadow: 0 8px 24px var(--shadow-menu); }
   .menu-head { display: flex; align-items: center; height: 26px; padding: 0 8px; font: 600 11px/16px var(--font-sans); letter-spacing: .1em; color: var(--text-muted); }
@@ -407,7 +435,7 @@
     <li>Variant labels (<code>&lt;figcaption&gt;</code>, grey mono) belong to this page only: don't copy them into a draft.</li>
   </ul>
   <nav class="toc" aria-label="Blocks">
-    <a href="#window">Window</a><a href="#tabs">Tabs</a><a href="#sidebar-rows">Sidebar</a><a href="#buttons">Buttons</a><a href="#fields">Fields</a><a href="#menu">Menu</a><a href="#dialog">Dialogs</a><a href="#tree">Tree</a><a href="#list">List</a><a href="#settings">Settings</a><a href="#status">Statuses</a><a href="#notice">Notices</a><a href="#empty">Empty</a><a href="#hints">Hints</a><a href="#errors">Errors</a>
+    <a href="#window">Window</a><a href="#tabs">Tabs</a><a href="#sidebar-rows">Sidebar</a><a href="#buttons">Buttons</a><a href="#fields">Fields</a><a href="#find-bar">Find bar</a><a href="#menu">Menu</a><a href="#dialog">Dialogs</a><a href="#tree">Tree</a><a href="#list">List</a><a href="#settings">Settings</a><a href="#status">Statuses</a><a href="#notice">Notices</a><a href="#empty">Empty</a><a href="#hints">Hints</a><a href="#errors">Errors</a>
   </nav>
 
   <!-- ═══════════════════════════════════════════════════════════════ -->
@@ -592,6 +620,64 @@
   </div>
 </div>
 <!-- /KIT: fields -->
+    </div>
+  </section>
+
+  <!-- ═══════════════════════════════════════════════════════════════ -->
+  <section class="kb" id="find-bar">
+    <div class="kb-label"><h2>Find bar</h2><span class="id">KIT: find-bar</span></div>
+    <ul class="kb-note"><li>⌘F in a file: the editor of Files and Review's diff share it (<code>FindBar</code>); a row 38 on <code>surface-sidebar</code> with a bottom divider, full width over the text, under the tab strip or Review's header and any bars there.</li><li>The editor: <code>›</code> / <code>⌄</code> Replace 22 at x 10, the field 8 after it; ⌘R or the chevron opens the Replace row 36 under it (field and <code>Replace</code>, <code>Replace all</code> 26 under the arrows). Review only reads files: no chevron, the field at x 10.</li><li>Field 320×28 (<code>surface-terminal</code>, radius 6): search icon 13 <code>text-muted</code>, the query in mono 12.5, <code>Aa W .*</code> 24×22 mono 11.5 at the right end — on: <code>surface-pressed</code>, <code>text-primary</code>; their keys from Keymap in the tooltips.</li><li>Border: <code>border-control</code> while empty, <code>accent</code> with matches, <code>status-error</code> without; the count <code>2 of 7</code> mono 11.5 <code>text-body</code> 8 after the field, red <code>No matches</code> / <code>Bad regex</code> with a muted hint after the arrows.</li><li>↑ ↓ 24×22 right after the count (off without matches); × 26 at 16 from the right edge, tooltip <code>Close find (Esc)</code>.</li><li>↵ / ⇧↵ and ⌘G / ⇧⌘G step round; matches <code>search-match</code>, the current one the pill <code>search-match-current</code>, the text keeping its colour.</li></ul>
+    <div class="spec">
+<!-- KIT: find-bar -->
+<div class="k" style="display: flex; flex-direction: column; gap: 20px; max-width: 900px">
+  <figure class="v" style="align-items: stretch">
+  <div class="findbar" role="search" aria-label="Find in file">
+    <button class="fchev" title="Replace (⌘R)"><svg class="ic ic-10"><use href="#i-chevron-right"/></svg></button>
+    <div class="fbox hit"><svg class="ic"><use href="#i-search"/></svg><input value="reconnect" aria-label="Find"><button class="fopt" title="Match case (⌥C)">Aa</button><button class="fopt" title="Whole words (⌥W)">W</button><button class="fopt" title="Regex: the query is a regular expression (⌥X)">.*</button></div>
+    <span class="fcount">2 of 5</span>
+    <span class="farrows"><button title="Previous match (⇧⌘G)"><svg class="ic" viewBox="0 0 24 24"><path d="m6 15 6-6 6 6" stroke-width="2.4"/></svg></button><button title="Next match (⌘G)"><svg class="ic"><use href="#i-chevron-down"/></svg></button></span>
+    <button class="x" title="Close find (Esc)"><svg class="ic ic-12"><use href="#i-close"/></svg></button>
+  </div>
+  <figcaption>editor: ⌄ Replace closed, matches</figcaption></figure>
+  <figure class="v" style="align-items: stretch">
+  <div class="findbar replace" role="search" aria-label="Find in file">
+    <button class="fchev" title="Replace (⌘R)"><svg class="ic ic-10"><use href="#i-chevron-down"/></svg></button>
+    <div class="fbox hit"><svg class="ic"><use href="#i-search"/></svg><input value="reconnect" aria-label="Find"><button class="fopt" title="Match case (⌥C)">Aa</button><button class="fopt" title="Whole words (⌥W)">W</button><button class="fopt" title="Regex: the query is a regular expression (⌥X)">.*</button></div>
+    <span class="fcount">2 of 5</span>
+    <span class="farrows"><button title="Previous match (⇧⌘G)"><svg class="ic" viewBox="0 0 24 24"><path d="m6 15 6-6 6 6" stroke-width="2.4"/></svg></button><button title="Next match (⌘G)"><svg class="ic"><use href="#i-chevron-down"/></svg></button></span>
+    <button class="x" title="Close find (Esc)"><svg class="ic ic-12"><use href="#i-close"/></svg></button>
+    <div class="fbox frepl"><svg class="ic" viewBox="0 0 24 24"><path d="M4 7h11a4 4 0 0 1 0 8H8M11 12l-3 3 3 3"/></svg><input placeholder="Replace with" aria-label="Replace with"></div>
+    <div class="frepl acts"><button class="btn secondary">Replace</button><button class="btn secondary">Replace all</button></div>
+  </div>
+  <figcaption>editor with Replace (⌘R)</figcaption></figure>
+  <figure class="v" style="align-items: stretch">
+  <div class="findbar" role="search" aria-label="Find in file">
+    <div class="fbox hit"><svg class="ic"><use href="#i-search"/></svg><input value="daemon" aria-label="Find"><button class="fopt" title="Match case (⌥C)">Aa</button><button class="fopt" title="Whole words (⌥W)">W</button><button class="fopt" title="Regex: the query is a regular expression (⌥X)">.*</button></div>
+    <span class="fcount">2 of 7</span>
+    <span class="farrows"><button title="Previous match (⇧⌘G)"><svg class="ic" viewBox="0 0 24 24"><path d="m6 15 6-6 6 6" stroke-width="2.4"/></svg></button><button title="Next match (⌘G)"><svg class="ic"><use href="#i-chevron-down"/></svg></button></span>
+    <button class="x" title="Close find (Esc)"><svg class="ic ic-12"><use href="#i-close"/></svg></button>
+  </div>
+  <figcaption>Review: no Replace, the field at the left</figcaption></figure>
+  <figure class="v" style="align-items: stretch">
+  <div class="findbar" role="search" aria-label="Find in file">
+    <div class="fbox miss"><svg class="ic"><use href="#i-search"/></svg><input value="reconnect_once" aria-label="Find"><button class="fopt" title="Match case (⌥C)">Aa</button><button class="fopt" title="Whole words (⌥W)">W</button><button class="fopt" title="Regex: the query is a regular expression (⌥X)">.*</button></div>
+    <span class="fcount miss">No matches</span>
+    <span class="farrows"><button title="Previous match (⇧⌘G)" disabled><svg class="ic" viewBox="0 0 24 24"><path d="m6 15 6-6 6 6" stroke-width="2.4"/></svg></button><button title="Next match (⌘G)" disabled><svg class="ic"><use href="#i-chevron-down"/></svg></button></span>
+    <button class="x" title="Close find (Esc)"><svg class="ic ic-12"><use href="#i-close"/></svg></button>
+  </div>
+  <figcaption>no matches</figcaption></figure>
+  <figure class="v" style="align-items: stretch">
+  <div class="findbar" role="search" aria-label="Find in file">
+    <button class="fchev" title="Replace (⌘R)"><svg class="ic ic-10"><use href="#i-chevron-right"/></svg></button>
+    <div class="fbox miss"><svg class="ic"><use href="#i-search"/></svg><input value="conn(ect" aria-label="Find"><button class="fopt" title="Match case (⌥C)">Aa</button><button class="fopt" title="Whole words (⌥W)">W</button><button class="fopt on" title="Regex: the query is a regular expression (⌥X)">.*</button></div>
+    <span class="fcount miss">Bad regex</span>
+    <span class="farrows"><button title="Previous match (⇧⌘G)" disabled><svg class="ic" viewBox="0 0 24 24"><path d="m6 15 6-6 6 6" stroke-width="2.4"/></svg></button><button title="Next match (⌘G)" disabled><svg class="ic"><use href="#i-chevron-down"/></svg></button></span>
+    <span class="fhint">turn off .* to search the text as typed</span>
+    <button class="x" title="Close find (Esc)"><svg class="ic ic-12"><use href="#i-close"/></svg></button>
+  </div>
+  <figcaption>a broken regex</figcaption></figure>
+</div>
+<!-- /KIT: find-bar -->
     </div>
   </section>
 

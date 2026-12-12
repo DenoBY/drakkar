@@ -24,6 +24,16 @@ package protocol DiffViewDelegate: AnyObject {
     func diffView(_ diffView: DiffView, didCopy title: String, detail: String)
     /// Called when ↶, Rollback this change or ⌥⌘Z asks to roll blocks of changes back.
     func diffView(_ diffView: DiffView, rollBack blocks: [ChangeBlock])
+    /// Called when the rows on screen changed: another file or mode, a fold opened, the file read again.
+    func diffViewDidReloadRows(_ diffView: DiffView)
+    /// Called when ⌘G, or ⇧⌘G when `backwards`, asks for the next find match.
+    ///
+    /// - Returns: True when find was open and moved; false lets the key go on as usual.
+    func diffView(_ diffView: DiffView, findNextBackwards backwards: Bool) -> Bool
+    /// Called when Esc has no selection of the diff's to drop, before it asks to leave the diff.
+    ///
+    /// - Returns: True when it closed something, such as find; the diff keeps the keyboard then.
+    func diffViewCancelled(_ diffView: DiffView) -> Bool
 }
 
 extension DiffViewDelegate {
@@ -35,18 +45,9 @@ extension DiffViewDelegate {
     package func diffViewWantsToLeave(_ diffView: DiffView) -> Bool { false }
     package func diffView(_ diffView: DiffView, didCopy title: String, detail: String) {}
     package func diffView(_ diffView: DiffView, rollBack blocks: [ChangeBlock]) {}
-}
-
-/// A search hit in a diff line.
-package struct DiffTextMatch: Sendable, Hashable {
-    package var line: DiffLineID
-    /// UTF-16 offsets in the line.
-    package var range: Range<Int>
-
-    package init(line: DiffLineID, range: Range<Int>) {
-        self.line = line
-        self.range = range
-    }
+    package func diffViewDidReloadRows(_ diffView: DiffView) {}
+    package func diffView(_ diffView: DiffView, findNextBackwards backwards: Bool) -> Bool { false }
+    package func diffViewCancelled(_ diffView: DiffView) -> Bool { false }
 }
 
 /// A read-only view of one file diff: Whole file, Changes and Final.
@@ -250,6 +251,8 @@ package final class DiffView: NSView {
     private var accessories: [DiffLineID: NSView] = [:]
     private var findMatches: [DiffTextMatch] = []
     private var currentFindMatch: Int?
+    /// ``findText`` of the rows on screen; `nil` until asked for after they change.
+    private var cachedFindText: DiffFindText?
     private var maxColumns = 0
     private var colouring: Task<Void, Never>?
 
@@ -524,41 +527,37 @@ package final class DiffView: NSView {
 
     // MARK: - Find
 
+    /// The text find searches: the rows on screen, top to bottom.
+    ///
+    /// Folded lines are not on screen and not searched; Changes has the removed lines too, Whole file every line with
+    /// the removed ones, Final the new text only. Views below lines (notes) are not rows.
+    package var findText: DiffFindText {
+        if let cachedFindText { return cachedFindText }
+        let text = DiffFindText(rows.compactMap(\.line))
+        cachedFindText = text
+        return text
+    }
+
     /// Returns the hits of `query` in the rows on screen, top to bottom.
     ///
-    /// Folded lines are not searched; Whole file and Final show every line.
-    ///
-    /// - Parameters:
-    ///   - query: Text to find.
-    ///   - options: Comparison options; case-insensitive by default.
-    /// - Returns: Hits with UTF-16 ranges in their lines.
-    package func matches(of query: String, options: String.CompareOptions = [.caseInsensitive]) -> [DiffTextMatch] {
-        guard !query.isEmpty else { return [] }
-        var result: [DiffTextMatch] = []
-        for row in rows {
-            guard let line = row.line else { continue }
-            let text = line.text as NSString
-            var searchRange = NSRange(location: 0, length: text.length)
-            while searchRange.length > 0 {
-                let found = text.range(of: query, options: options, range: searchRange)
-                guard found.location != NSNotFound, found.length > 0 else { break }
-                result.append(DiffTextMatch(line: line.id, range: found.location..<(found.location + found.length)))
-                searchRange = NSRange(location: found.upperBound, length: text.length - found.upperBound)
-            }
-        }
-        return result
+    /// - Parameter query: What to find, with the editor's options.
+    /// - Returns: Hits with UTF-16 ranges in their lines; none for a broken or too slow expression.
+    package func matches(of query: TextQuery) -> [DiffTextMatch] {
+        let text = findText
+        return text.matches(query.matches(in: text.text))
     }
 
     /// Highlights search hits and scrolls to the current one, sideways too when its line is cut off.
     ///
     /// - Parameters:
-    ///   - matches: Hits, usually from ``matches(of:options:)``.
+    ///   - matches: Hits, usually from ``matches(of:)``.
     ///   - current: Index of the hit shown as current, `nil` for none.
-    package func showFindMatches(_ matches: [DiffTextMatch], current: Int?) {
+    ///   - reveals: False to leave the scroll as it is, as when the same rows are searched again.
+    package func showFindMatches(_ matches: [DiffTextMatch], current: Int?, reveals: Bool = true) {
         findMatches = matches
         currentFindMatch = current
         applyFindHighlights()
-        guard let current, matches.indices.contains(current),
+        guard reveals, let current, matches.indices.contains(current),
             let index = rowIndexByID[matches[current].line]
         else { return }
         let top = content.layout.top(of: index)
@@ -685,6 +684,7 @@ package final class DiffView: NSView {
 
     func reloadRows() {
         rows = document.map { DiffRowBuilder.rows(for: $0, mode: mode, revealed: revealed) } ?? []
+        cachedFindText = nil
         rowIndexByID = [:]
         anchors = []
         anchors.reserveCapacity(rows.count)
@@ -738,6 +738,7 @@ package final class DiffView: NSView {
         showPicks()
         updateRollbackHover()
         showDefinitionLink()
+        delegate?.diffViewDidReloadRows(self)
     }
 
     private func placeholder() -> String {

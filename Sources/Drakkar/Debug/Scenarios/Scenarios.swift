@@ -39,6 +39,7 @@ enum Scenarios {
         ("review-send", ReviewSendScenario.scenario),
         ("review-definition", ReviewDefinitionScenario.scenario),
         ("review-group-definition", ReviewGroupDefinitionScenario.scenario),
+        ("review-find", ReviewFindScenario.scenario),
         ("agent-files", AgentFilesScenario.scenario),
         ("tabs", TabsScenario.scenario),
         ("project-switch-focus", ProjectSwitchFocusScenario.scenario),

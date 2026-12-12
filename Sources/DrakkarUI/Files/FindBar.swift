@@ -2,8 +2,10 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// The find bar of an editor (⌘F, ⌘R with Replace): this file only.
+/// The find bar of an editor (⌘F, ⌘R with Replace) and of Review's diff (⌘F, no Replace): this file only.
 package final class FindBar: Surface, NSTextFieldDelegate {
+    /// False in Review, which only reads files: no chevron and no Replace row, the field at the left edge.
+    let offersReplace: Bool
     var onChange: (() -> Void)?
     var onMove: ((Bool) -> Void)?
     var onClose: (() -> Void)?
@@ -30,7 +32,7 @@ package final class FindBar: Surface, NSTextFieldDelegate {
     }
     var showsReplace = false {
         didSet {
-            if showsReplace, !allowsReplace {
+            if showsReplace, !allowsReplace || !offersReplace {
                 showsReplace = false
                 return
             }
@@ -86,7 +88,8 @@ package final class FindBar: Surface, NSTextFieldDelegate {
     private let replaceOne = ChromeButton("Replace", style: .secondary)
     private let replaceAll = ChromeButton("Replace all", style: .secondary)
 
-    init() {
+    init(offersReplace: Bool = true) {
+        self.offersReplace = offersReplace
         super.init(background: Theme.Color.surfaceSidebar)
         dividers = [.bottom]
         for text in [field, replaceField] {
@@ -203,8 +206,21 @@ package final class FindBar: Surface, NSTextFieldDelegate {
     }
 
     private func updateChevron() {
-        chevron.isHidden = !showsReplace
-        chevronRight.isHidden = showsReplace
+        chevron.isHidden = !offersReplace || !showsReplace
+        chevronRight.isHidden = !offersReplace || showsReplace
+    }
+
+    /// The match ↵ and ⌘G move to from `current`, or ⇧↵ and ⇧⌘G when `backwards`: round past either end.
+    ///
+    /// - Parameters:
+    ///   - current: The current match; `nil` when none is, so the first or the last one comes next.
+    ///   - count: How many matches there are.
+    ///   - backwards: True for the previous match.
+    /// - Returns: The index of the match to make current; `nil` without matches.
+    static func step(from current: Int?, count: Int, backwards: Bool) -> Int? {
+        guard count > 0 else { return nil }
+        guard let current else { return backwards ? count - 1 : 0 }
+        return (current + (backwards ? -1 : 1) + count) % count
     }
 
     // MARK: - Field delegate
@@ -239,10 +255,12 @@ package final class FindBar: Surface, NSTextFieldDelegate {
         let gap = DesignTokens.Space.s8
         let control = Dims.bannerButtonHeight
         var x = DesignTokens.Space.s10
-        for button in [chevron, chevronRight] {
-            button.frame = NSRect(x: x, y: (row - control) / 2, width: Dims.findChevronWidth, height: control)
+        if offersReplace {
+            for button in [chevron, chevronRight] {
+                button.frame = NSRect(x: x, y: (row - control) / 2, width: Dims.findChevronWidth, height: control)
+            }
+            x += Dims.findChevronWidth + gap
         }
-        x += Dims.findChevronWidth + gap
         let fieldHeight = DesignTokens.Size.control
         let fieldWidth = min(Dims.findFieldWidth, max(0, bounds.width - x - Dims.findBarReserve))
         fieldBox.frame = NSRect(x: x, y: (row - fieldHeight) / 2, width: fieldWidth, height: fieldHeight)

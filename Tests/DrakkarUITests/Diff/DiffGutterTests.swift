@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarModel
+import DrakkarState
 import Testing
 
 @testable import DrakkarUI
@@ -74,7 +75,7 @@ struct DiffGutterTests {
     func findRevealsSideways() throws {
         let view = makeView()
         let clip = view.scrollView.contentView
-        let matches = view.matches(of: "MARKER") + view.matches(of: "begin")
+        let matches = view.matches(of: TextQuery("MARKER")) + view.matches(of: TextQuery("begin"))
         #expect(matches.count == 2)
         let row = try #require(view.rows.firstIndex { $0.line?.newNumber == 30 })
 

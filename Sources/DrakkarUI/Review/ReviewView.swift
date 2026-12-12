@@ -33,6 +33,8 @@ final class ReviewView: FlippedView, DiffViewDelegate {
     )
     /// Over the diff while it shows a changed image or PDF: its versions as pictures.
     private let pictures = ReviewPictureCompare()
+    /// ⌘F: the find bar over the diff.
+    private lazy var find = ReviewFind(diff: diffView)
     private let footer = ReviewFooter()
     /// Over the files while a merge or rebase of the target stopped halfway in the workspace: Abort, Resolve….
     private let operationBar = OperationBar(.resolve)
@@ -98,8 +100,11 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         permissionBar.isHidden = true
         permissionBar.onStart = { [weak project] in project?.allowLanguageServers() }
         permissionBar.onNotNow = { [weak project] in project?.postponeLanguageServers() }
-        [header, offlineStrip, operationBar, agentConflictBar, permissionBar, diffView, pictures, emptyLine, footer]
+        [header, offlineStrip, operationBar, agentConflictBar, permissionBar, find.bar, diffView, pictures, emptyLine]
             .forEach(addSubview)
+        addSubview(footer)
+        find.bar.isHidden = true
+        find.onShowChange = { [weak self] in self?.needsLayout = true }
         wireAgentFiles()
         wireOperationBar()
         fileList.onSelect = { [weak self] path in
@@ -243,6 +248,7 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         }
         showOffline(actions.machines()?.offline(place: project.project.root.path))
         header.show(store: store, project: project, target: target, offline: offline)
+        find.bar.keymap = keymap
         header.modes.selectedIndex = Self.modes.firstIndex(of: diffView.mode) ?? 1
         header.modes.isHidden = selection == nil
         // First, as a draft opened again or moved by a write changes the drafts read below in this pass.
@@ -502,13 +508,19 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         let permissionTop = barTop + barHeight
         let permissionHeight = permissionBar.isHidden ? 0 : FilesMetrics.bannerHeight
         permissionBar.frame = NSRect(x: 0, y: permissionTop, width: bounds.width, height: permissionHeight)
-        let bodyTop = permissionTop + permissionHeight
+        let hasFile = shownSelection != nil && empty == nil && emptyLine.isHidden
+        // Find searches text: over pictures it waits, open, for the next file with text.
+        let showsFind = find.isOpen && hasFile && !pictures.showsPictures
+        let findTop = permissionTop + permissionHeight
+        let findHeight = showsFind ? find.bar.height : 0
+        find.bar.frame = NSRect(x: 0, y: findTop, width: bounds.width, height: findHeight)
+        find.bar.isHidden = !showsFind
+        let bodyTop = findTop + findHeight
         let bodyHeight = max(0, bounds.height - bodyTop - footerHeight)
         let diffX: CGFloat = 0
         let diffWidth = bounds.width
         // No file header row: CHANGED FILES already names the file, its status and counts.
         diffView.frame = NSRect(x: diffX, y: bodyTop, width: diffWidth, height: bodyHeight)
-        let hasFile = shownSelection != nil && empty == nil && emptyLine.isHidden
         diffView.isHidden = !hasFile
         // The diff stays under the pictures: its keys work from them, and it says why when nothing was read.
         pictures.frame = diffView.frame
@@ -661,6 +673,23 @@ final class ReviewView: FlippedView, DiffViewDelegate {
 
     func diffView(_ diffView: DiffView, rollBack blocks: [ChangeBlock]) {
         Task { await store.rollBack(blocks) }
+    }
+
+    func diffViewDidReloadRows(_ diffView: DiffView) {
+        find.rowsChanged()
+    }
+
+    func diffView(_ diffView: DiffView, findNextBackwards backwards: Bool) -> Bool {
+        // Over pictures the bar waits hidden: its keys are the pictures' then.
+        guard find.isOpen, !find.bar.isHidden else { return false }
+        find.step(backwards: backwards)
+        return true
+    }
+
+    func diffViewCancelled(_ diffView: DiffView) -> Bool {
+        guard find.isOpen, !find.bar.isHidden else { return false }
+        find.close()
+        return true
     }
 
     func diffView(_ diffView: DiffView, didChangeModeTo mode: DiffMode) {
@@ -1106,14 +1135,42 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         if !handleKey(event) { super.keyDown(with: event) }
     }
 
-    /// `i` opens the file; the diff's own keys work from CHANGED FILES too.
+    /// `i` opens the file; the diff's own keys, ⌘F and ⌘G work from CHANGED FILES too.
     private func handleKey(_ event: NSEvent) -> Bool {
         let modifiers = event.modifierFlags.intersection([.command, .control, .option])
         if modifiers.isEmpty, event.shortcutCharacters == "i" {
             openSelectedFile()
             return true
         }
-        return diffView.performCommandKey(event)
+        // Outside the diff Edit › Find… has no target: its key comes here as a plain press.
+        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        switch (event.shortcutCharacters?.lowercased(), flags) {
+        case ("f", .command):
+            findInFile(nil)
+            return true
+        case ("g", .command), ("g", [.command, .shift]):
+            return self.diffView(diffView, findNextBackwards: flags.contains(.shift))
+        default:
+            return diffView.performCommandKey(event)
+        }
+    }
+}
+
+// MARK: - Find
+
+extension ReviewView: NSMenuItemValidation {
+    /// Edit › Find… (⌘F) in the diff of a file with text.
+    @objc func findInFile(_ sender: Any?) {
+        guard canFind else { return }
+        find.open()
+    }
+
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        menuItem.action == #selector(findInFile(_:)) ? canFind : true
+    }
+
+    private var canFind: Bool {
+        !diffView.isHidden && !pictures.showsPictures
     }
 }
 
