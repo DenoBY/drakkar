@@ -9,7 +9,7 @@ package enum MarkdownLinkTarget: Sendable, Hashable {
     /// A file of the same copy, relative to its root, with an optional heading.
     case file(path: String, anchor: String?)
     /// A file of the copy at a line, written as a path from its root: `Sources/App.swift:42`; only with
-    /// ``MarkdownLinkOptions/fileLines``.
+    /// ``MarkdownLinkOptions/fileLines`` or ``MarkdownLinkOptions/answerFileLines``.
     case fileLine(FileReference)
     /// Above the copy's root, another scheme (`file:`, `javascript:`) or nothing: not followed.
     case blocked
@@ -34,7 +34,7 @@ package enum MarkdownLinkTarget: Sendable, Hashable {
         let trimmed = href.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return .blocked }
         // Before the scheme: `README.md:12` reads as one.
-        if options.contains(.fileLines), let reference = FileReference(trimmed) {
+        if !options.isDisjoint(with: [.fileLines, .answerFileLines]), let reference = FileReference(trimmed) {
             return .fileLine(reference)
         }
         if trimmed.hasPrefix("#") {
@@ -104,6 +104,13 @@ package struct MarkdownLinkOptions: OptionSet, Sendable, Hashable {
     ///
     /// For a file whose link can only open what its owner lists, such as a Settings editor's.
     package static let listedFilesOnly = MarkdownLinkOptions(rawValue: 1 << 1)
+    /// An agent's answer about a copy: inline code as ``fileLines`` links it, and also a range `conn.py:46–49` at its
+    /// first line, a path under ``MarkdownLocation/root`` as the one from the copy's root, and a bare `path:line` in
+    /// the text.
+    ///
+    /// A file the copy does not list (``MarkdownLocation/files``) is no link; a bare one is none while the list is
+    /// unknown either. A link's address is the reference from the copy's root, which ``fileLines`` reads back.
+    package static let answerFileLines = MarkdownLinkOptions(rawValue: 1 << 2)
 }
 
 /// A file of a copy named by its path from the copy's root, at a line when one is written:
@@ -131,13 +138,56 @@ package struct FileReference: Sendable, Hashable {
         var path = Substring(text)
         var line: Int?
         if let colon = path.lastIndex(of: ":") {
-            let digits = path[path.index(after: colon)...]
-            guard !digits.isEmpty, digits.allSatisfy(\.isASCII), digits.allSatisfy(\.isNumber),
-                let number = Int(digits), number > 0
-            else { return nil }
+            guard let number = Self.lineNumber(path[path.index(after: colon)...]) else { return nil }
             line = number
             path = path[..<colon]
         }
+        self.init(checking: path, line: line)
+    }
+
+    /// Reads a reference as an agent writes it in an answer about the copy at `root`; `nil` when the text is not one.
+    ///
+    /// Besides what ``init(_:)`` reads, a range of lines (`conn.py:46-49`, `conn.py:46–49`) stands for its first
+    /// line, and a path under `root` for the one from the copy's root.
+    ///
+    /// - Parameters:
+    ///   - text: The reference as written.
+    ///   - root: The copy's absolute root; `nil` takes no absolute path.
+    package init?(answer text: String, inCopyAt root: String?) {
+        var path = Substring(text)
+        if path.first == "/" {
+            guard let root, root != "/" else { return nil }
+            let prefix = root.hasSuffix("/") ? root : root + "/"
+            guard path.hasPrefix(prefix) else { return nil }
+            path = path.dropFirst(prefix.count)
+        }
+        var line: Int?
+        if let colon = path.lastIndex(of: ":") {
+            let lines = path[path.index(after: colon)...]
+            let first = lines.prefix { $0 != "-" && $0 != "–" }
+            guard let number = Self.lineNumber(first) else { return nil }
+            if first.count < lines.count, Self.lineNumber(lines.dropFirst(first.count + 1)) == nil { return nil }
+            line = number
+            path = path[..<colon]
+        }
+        self.init(checking: path, line: line)
+    }
+
+    /// The reference as a link names it: the path from the copy's root, then the line: `Sources/App.swift:42`.
+    package var written: String {
+        line.map { "\(path):\($0)" } ?? path
+    }
+
+    /// A line number of a reference: digits only, from 1.
+    private static func lineNumber(_ digits: Substring) -> Int? {
+        guard !digits.isEmpty, digits.allSatisfy(\.isASCII), digits.allSatisfy(\.isNumber), let number = Int(digits),
+            number > 0
+        else { return nil }
+        return number
+    }
+
+    /// Checks a relative path of a reference, the line taken off; `nil` when it is none.
+    private init?(checking path: Substring, line: Int?) {
         guard let first = path.first, first != "/", first != "~",
             path.unicodeScalars.allSatisfy({ !Self.excluded.contains($0) }),
             line != nil || path.contains("/"),

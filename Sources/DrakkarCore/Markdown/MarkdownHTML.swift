@@ -12,6 +12,12 @@ package struct MarkdownPage: Sendable, Hashable {
     package var lineCount: Int
     /// True when the file has nothing but white space.
     package var isEmpty: Bool
+
+    package init(html: String, lineCount: Int, isEmpty: Bool) {
+        self.html = html
+        self.lineCount = lineCount
+        self.isEmpty = isEmpty
+    }
 }
 
 /// Where the Markdown file being rendered lives in its copy.
@@ -21,10 +27,14 @@ package struct MarkdownLocation: Sendable, Hashable {
     /// Files of the copy relative to its root; a link to a path not among them says "not found".
     /// `nil` when the list is not known yet: no link says so.
     package var files: [String]?
+    /// The copy's absolute root, for the paths an agent's answer writes from `/`
+    /// (``MarkdownLinkOptions/answerFileLines``); `nil` when not known.
+    package var root: String?
 
-    package init(path: String, files: [String]? = nil) {
+    package init(path: String, files: [String]? = nil, root: String? = nil) {
         self.path = path
         self.files = files
+        self.root = root
     }
 
     /// Folder of the file in its copy: empty at the root, else ending with `/`.
@@ -327,7 +337,11 @@ private struct MarkdownHTMLWriter {
         }
         switch markup {
         case let text as Markdown.Text:
-            html += MarkdownHTML.escape(text.string)
+            if options.contains(.answerFileLines) {
+                linkingReferences(in: text.string)
+            } else {
+                html += MarkdownHTML.escape(text.string)
+            }
         case let code as InlineCode:
             inlineCode(code.code)
         case let link as Link:
@@ -355,19 +369,69 @@ private struct MarkdownHTMLWriter {
         }
     }
 
-    /// Inline code; a file the code names is a link to it with ``MarkdownLinkOptions/fileLines``.
+    /// Inline code; a file the code names is a link to it with ``MarkdownLinkOptions/fileLines`` or
+    /// ``MarkdownLinkOptions/answerFileLines``.
     private mutating func inlineCode(_ code: String) {
         let escaped = MarkdownHTML.escape(code)
+        if options.contains(.answerFileLines) {
+            guard let reference = FileReference(answer: code, inCopyAt: location.root), exists(reference.path) else {
+                html += "<code>\(escaped)</code>"
+                return
+            }
+            return fileLink(reference, href: reference.written, text: code)
+        }
         guard options.contains(.fileLines), let reference = FileReference(code) else {
             html += "<code>\(escaped)</code>"
             return
         }
-        var attributes = " class=\"md-path\" href=\"\(escaped)\""
+        fileLink(reference, href: code, text: code)
+    }
+
+    /// A link to `reference` that shows `text` as code.
+    private mutating func fileLink(_ reference: FileReference, href: String, text: String) {
+        var attributes = " class=\"md-path\" href=\"\(MarkdownHTML.escape(href))\""
         if let hint = linkHint(.fileLine(reference)) {
             attributes += " title=\"\(MarkdownHTML.escape(hint))\""
         }
-        html += "<a\(attributes)><code>\(escaped)</code></a>"
+        html += "<a\(attributes)><code>\(MarkdownHTML.escape(text))</code></a>"
     }
+
+    /// Text of an answer, each bare `path:line` of a file the copy lists a link to it.
+    private mutating func linkingReferences(in text: String) {
+        guard location.files != nil else {
+            html += MarkdownHTML.escape(text)
+            return
+        }
+        var plainStart = text.startIndex
+        var index = text.startIndex
+        while index < text.endIndex {
+            guard !text[index].isWhitespace else {
+                index = text.index(after: index)
+                continue
+            }
+            let wordEnd = text[index...].firstIndex(where: \.isWhitespace) ?? text.endIndex
+            let word = text[index..<wordEnd]
+            let start = word.firstIndex { !Self.openers.contains($0) } ?? word.endIndex
+            let end = word[start...].lastIndex { !Self.closers.contains($0) }.map { word.index(after: $0) } ?? start
+            let written = String(word[start..<end])
+            if written.contains(":"), let reference = FileReference(answer: written, inCopyAt: location.root),
+                reference.line != nil, exists(reference.path)
+            {
+                html += MarkdownHTML.escape(String(text[plainStart..<start]))
+                fileLink(reference, href: reference.written, text: written)
+                plainStart = end
+            }
+            index = wordEnd
+        }
+        html += MarkdownHTML.escape(String(text[plainStart...]))
+    }
+
+    /// What may stand before a bare reference in text, as `(conn.py:52)`.
+    private static let openers: Set<Character> = ["(", "[", "{", "<", "\"", "'", "“", "‘"]
+    /// What may follow a bare reference in text, as `conn.py:52).`.
+    private static let closers: Set<Character> = [
+        ")", "]", "}", ">", ".", ",", ";", ":", "!", "?", "\"", "'", "”", "’",
+    ]
 
     private mutating func link(_ link: Link) {
         let destination = link.destination ?? ""
