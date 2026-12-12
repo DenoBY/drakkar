@@ -17,6 +17,8 @@ final class ScriptedAsker: AgentAskRunning {
         case missing
         /// Answers in part and runs, listed among the live sessions, until ``release`` opens or it is stopped.
         case hold
+        /// Reads the file of the copy at this path from its root, then holds.
+        case holdReading(String)
     }
 
     let requests = Mutex<[AgentAskRequest]>([])
@@ -32,6 +34,7 @@ final class ScriptedAsker: AgentAskRunning {
         requests.withLock { $0.append(request) }
         let reply = replies.withLock { $0.isEmpty ? .answer("Because resume needs it.") : $0.removeFirst() }
         let session = request.session.id
+        let copy = request.copy
         let registry = registry.withLock { $0 }
         let release = release
         return AsyncThrowingStream { continuation in
@@ -55,7 +58,11 @@ final class ScriptedAsker: AgentAskRunning {
                     continuation.finish(
                         throwing: AgentHeadlessRefusal(cause: .programNotFound, description: "claude not found")
                     )
-                case .hold:
+                case .hold, .holdReading:
+                    if case .holdReading(let path) = reply {
+                        let file = copy.appending(path: path).path(percentEncoded: false)
+                        continuation.yield(.toolUse(name: "Read", detail: file))
+                    }
                     registry?.live.withLock { $0.append(AgentPresence(pid: 4242, sessionID: session)) }
                     continuation.yield(.textDelta("Because "))
                     await release.wait()
@@ -244,6 +251,30 @@ struct AskStoreTests {
         store.open(held)
         #expect(store.unseen.isEmpty)
         #expect(store.openConversation(of: main)?.sessionID == held)
+    }
+
+    @Test("An answer under way tells the file it reads; Stop ends it with what it wrote, and the next question goes")
+    func readingAndStop() async throws {
+        let harness = harness()
+        let project = await harness.open()
+        let store = project.ask
+        await store.restored()
+        let main = project.main.path
+        asker.replies.withLock { $0 = [.holdReading("daemon/conn.py")] }
+        #expect(store.send("Why?", in: main))
+        let id = try #require(store.openConversation(of: main)?.sessionID)
+        #expect(await eventually { store.reading(of: id) == "daemon/conn.py" })
+        #expect(await eventually { store.openConversation(of: main)?.messages.first?.answer == "Because " })
+
+        await store.stop(id)
+        #expect(harness.sessions.live.withLock { $0.isEmpty })
+        #expect(store.answerState(of: id) == .done)
+        #expect(store.reading(of: id) == nil)
+        #expect(store.openConversation(of: main)?.messages.first?.answer == "Because ")
+        #expect(store.canSend(in: main))
+        #expect(store.send("And?", in: main))
+        #expect(await answered(store, id))
+        #expect(asker.asked.last?.session == .resume(id))
     }
 
     @Test("Finish and a copy that goes end conversations; Sessions still has them")

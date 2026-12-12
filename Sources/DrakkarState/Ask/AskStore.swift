@@ -25,6 +25,8 @@ package final class AskStore {
     private var leftOut: AskSelection?
     /// How the answer to the last question of each conversation goes, by session; done when not here.
     private var answers: [String: AskAnswerState] = [:]
+    /// The file each answer under way read last, by session.
+    private var readings: [String: String] = [:]
     /// What the panel of each copy shows, by its normalized path; the copy's last unfinished conversation when not
     /// here.
     private var picks: [String: AskPick] = [:]
@@ -79,6 +81,12 @@ package final class AskStore {
     /// How the answer to the last question of the conversation of `sessionID` goes.
     package func answerState(of sessionID: String) -> AskAnswerState {
         answers[sessionID] ?? .done
+    }
+
+    /// The file the answer under way in the conversation of `sessionID` read last, its path from the copy's root;
+    /// `nil` before it read one and once the answer ended.
+    package func reading(of sessionID: String) -> String? {
+        readings[sessionID]
     }
 
     /// Whether a question may go to the open conversation of `copy`: not while its answer runs.
@@ -216,6 +224,22 @@ package final class AskStore {
         return true
     }
 
+    /// Stops the answer under way in the conversation of `sessionID` (Stop): what it wrote so far stays, and the next
+    /// question may go once its program is gone.
+    package func stop(_ sessionID: String) async {
+        guard let run = runs.removeValue(forKey: sessionID) else { return }
+        run.task.cancel()
+        readings[sessionID] = nil
+        do throws(HostError) {
+            try await host?.stop(run.id)
+        } catch {
+            Self.log.error("A question did not stop", error: error)
+        }
+        // After the program is gone: the next question resumes the session, not a fork of it.
+        if runs[sessionID] == nil { answers[sessionID] = .done }
+        if let conversation = conversation(sessionID) { keep(conversation) }
+    }
+
     /// Continues the conversation of `sessionID` in a terminal tab of its copy; it leaves the panel.
     ///
     /// An answer under way stops first, and the tab starts once its program is gone: the tab resumes the session
@@ -230,6 +254,7 @@ package final class AskStore {
                 return Self.log.error("A question did not stop for its terminal", error: error)
             }
             run.task.cancel()
+            readings[sessionID] = nil
             answers[sessionID] = .done
         }
         // Re-check after await: the conversation may have been finished, the project closed.
@@ -334,6 +359,7 @@ package final class AskStore {
     private func ask(_ prompt: String, session: AskSession, of conversation: AskConversation) {
         let id = conversation.sessionID
         answers[id] = .running
+        readings[id] = nil
         unseen.remove(id)
         guard let host, let projectKey else {
             return ended(id, run: nil, as: .failed(reason: "The copy's machine can't be reached.", output: ""))
@@ -354,6 +380,9 @@ package final class AskStore {
                 case .started: continue
                 case .textDelta(let piece): answer.add(piece: piece)
                 case .text(let message): answer.add(message: message)
+                case .reading(let path):
+                    self?.read(path, in: id, run: runID)
+                    continue
                 case .finished: outcome = .done
                 case .failed(let reason, let output): outcome = .failed(reason: reason, output: output)
                 case .programNotFound(let reason): outcome = .programNotFound(reason: reason)
@@ -378,12 +407,19 @@ package final class AskStore {
         replace(conversation)
     }
 
+    /// Notes the file the run `runID` reads, unless another run took its place.
+    private func read(_ path: String, in sessionID: String, run runID: UUID) {
+        guard runs[sessionID]?.id == runID, readings[sessionID] != path else { return }
+        readings[sessionID] = path
+    }
+
     /// Ends the answer of the run `runID`, unless another took its place or it was stopped.
     private func ended(_ sessionID: String, run runID: UUID?, as outcome: AskAnswerState) {
         if let runID {
             guard runs[sessionID]?.id == runID else { return }
             runs[sessionID] = nil
         }
+        readings[sessionID] = nil
         answers[sessionID] = outcome
         guard let conversation = conversation(sessionID) else { return }
         keep(conversation)

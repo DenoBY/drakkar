@@ -54,6 +54,8 @@ package enum AskLine: Codable, Hashable, Sendable {
     case textDelta(String)
     /// A whole message of the answer: it takes the place of every ``textDelta(_:)`` since the message before it.
     case text(String)
+    /// The agent reads a file of the copy, its path from the copy's root.
+    case reading(String)
     /// The answer is complete; the stream ends after it.
     case finished
     /// The question failed: why, in words for the person, and what the agent's program printed besides its answer.

@@ -17,6 +17,7 @@ struct AskServiceTests {
     /// - FAKE_CLAUDE_RECORD=<folder> keeps `args` (one a line), `stdin`, `cwd`, `pid`, and `settings` with
     ///   `settings-mode`;
     /// - FAKE_CLAUDE_HANG=1 keeps it running after the first piece, until it is stopped;
+    /// - FAKE_CLAUDE_READ=<path> reads that file with its Read tool before it answers;
     /// - FAKE_CLAUDE_FAIL=1 ends it with an error and status 1, FAKE_CLAUDE_STDERR=<text> goes to stderr.
     private static let fakeClaudeScript = #"""
         #!/bin/sh
@@ -53,6 +54,8 @@ struct AskServiceTests {
         fi
         [ -z "${FAKE_CLAUDE_STDERR:-}" ] || printf '%s\n' "$FAKE_CLAUDE_STDERR" >&2
         printf '{"type":"system","subtype":"init","session_id":"%s"}\n' "$session"
+        [ -z "${FAKE_CLAUDE_READ:-}" ] ||
+            printf '{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Read","input":{"file_path":"%s"}}]}}\n' "$FAKE_CLAUDE_READ"
         delta='{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"%s"}}}\n'
         [ -z "$partial" ] || printf "$delta" 'Because '
         [ -z "${FAKE_CLAUDE_HANG:-}" ] || exec sleep 600
@@ -80,8 +83,9 @@ struct AskServiceTests {
         /// - Parameters:
         ///   - variables: Variables of the user's environment the questions start from.
         ///   - findsProgram: Whether the fake `claude` is found.
+        ///   - reads: A file the fake `claude` reads before it answers: a path from the copy's root, or an absolute one.
         /// - Throws: When the folders can't be made or the host can't be reached.
-        init(variables: [String: String] = [:], findsProgram: Bool = true) async throws {
+        init(variables: [String: String] = [:], findsProgram: Bool = true, reads: String? = nil) async throws {
             let temp = try TempFolder()
             self.temp = temp
             copy = try temp.folder("work/sundial")
@@ -89,7 +93,10 @@ struct AskServiceTests {
             record = try temp.folder("record")
             claude = try temp.folder("claude")
             let program = try temp.writeProgram(AskServiceTests.fakeClaudeScript, to: "fake/claude")
+            let copy = copy
+            let read = reads.map { $0.hasPrefix("/") ? $0 : copy.appending(path: $0).path(percentEncoded: false) }
             let environment = [
+                "FAKE_CLAUDE_READ": read ?? "",
                 "CLAUDE_CONFIG_DIR": claude.path(percentEncoded: false),
                 "FAKE_CLAUDE_RECORD": record.path(percentEncoded: false),
                 "PATH": "/usr/bin:/bin",
@@ -167,6 +174,16 @@ struct AskServiceTests {
                 .finished,
             ]
         )
+    }
+
+    @Test("A file of the copy the agent reads is told by its path from the copy's root; one outside it is not")
+    func reading() async throws {
+        let inside = try await Bench(reads: "daemon/conn.py")
+        let lines = await inside.lines(of: inside.question(.new(Self.session)))
+        #expect(lines.prefix(2) == [.started(sessionID: Self.session), .reading("daemon/conn.py")])
+        let outside = try await Bench(reads: "/etc/hosts")
+        let outsideLines = await outside.lines(of: outside.question(.new(Self.session)))
+        #expect(!outsideLines.contains { if case .reading = $0 { true } else { false } })
     }
 
     @Test("The agent starts in the copy with the question on stdin, read-only, the history beside it")
