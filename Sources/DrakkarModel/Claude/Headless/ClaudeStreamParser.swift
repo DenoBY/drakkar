@@ -284,7 +284,7 @@ package struct ClaudeStreamParser: Sendable {
         return events
     }
 
-    /// The path from ``readFolder``'s root of the file at `file`; `nil` for a file outside it, or without the folder.
+    /// The path of `file` from the root of ``readFolder``, `nil` outside it or without it.
     private func readPath(_ file: String) -> String? {
         guard let readFolder else { return nil }
         let prefix = readFolder.hasSuffix("/") ? readFolder : readFolder + "/"

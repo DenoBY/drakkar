@@ -307,8 +307,9 @@ package final class AskStore {
         restore()
     }
 
-    /// Stops the answers under way: the project closes. Each keeps what it wrote, failed, so that Ask again sends its
-    /// question once more after the next launch.
+    /// Stops the answers under way as the project closes.
+    ///
+    /// Each keeps what it wrote, failed, so that Ask again sends its question once more after the next launch.
     func close() {
         let stopped = runs
         runs = [:]
