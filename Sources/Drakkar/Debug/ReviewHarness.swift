@@ -28,7 +28,9 @@ import Foundation
 /// daemon/conn.py and one on lines 47–49 after the agent rewrote two of them), drafts (a note draft left in
 /// tests/test_daemon.py), draftback (that file shown again, its editor back with the keyboard); the Review mode itself:
 /// picker (the target list open on fix-reattach), empty (main without changes), gitlog (fix-reattach
-/// with the Git log open), find (⌘F in daemon/conn.py, `daemon` and ↵); the compare switch: compare (main against origin/main, its commit not
+/// with the Git log open), find (⌘F in daemon/conn.py, `daemon` and ↵); Ask: ask (the Ask panel on a conversation about
+/// daemon/conn.py, lines 52–53 selected and a follow-up typed), ask-term (Workspaces, the fix-reattach tab in front and
+/// the panel on a question about the project); the compare switch: compare (main against origin/main, its commit not
 /// pushed), comparemenu (the base list of fix-reattach); rolling back a hunk: hunkhover (↶ on the
 /// attach block of main's daemon/conn.py), hunkdone (that block rolled back a few seconds after the
 /// window opens, the notice shown); worktrees: deletecopy (Delete fix-reattach with two
@@ -62,6 +64,8 @@ final class ReviewHarness {
     private let state: String
     private let root: URL
     private let runner = SystemProcessRunner()
+    /// This Mac's host, which keeps the Ask states' conversations.
+    private let hostClient: HostClient
     private static let log = DrakkarLog(.app)
 
     init(terminalApp: TerminalApp) {
@@ -75,7 +79,8 @@ final class ReviewHarness {
             trash: { _ = try trash($0) },
             storage: .inMemory,
             claude: ClaudeFolders(root: homes.claude.root),
-            home: homes.home
+            home: homes.home,
+            ask: AskHarnessSample.parts
         )
         let git = HostGitClient(client: thisMac.client)
         let claude = root.appending(path: "fake-claude.sh")
@@ -110,6 +115,7 @@ final class ReviewHarness {
             leftBehind: HostWorktrees(client: thisMac.client),
         )
         store = AppStore(services: services, thisMac: thisMac)
+        hostClient = thisMac.client
         let pool = TerminalPool(app: terminalApp, store: store)
         hooks = WindowHooks()
         gitFeature = GitFeature(
@@ -157,6 +163,12 @@ final class ReviewHarness {
             return
         }
         await store.start(launchDirectory: nil)
+        if state.hasPrefix("ask") {
+            let project = root.appending(path: "drakkar", directoryHint: .isDirectory)
+            let copy = project.appending(path: ".worktrees/fix-reattach", directoryHint: .isDirectory)
+            let shown = state == "ask" ? AskHarnessSample.review(copy: copy) : AskHarnessSample.project(copy: copy)
+            await AskHarnessSample.keep([shown], project: project, client: hostClient)
+        }
         guard let project = await store.open(root.appending(path: "drakkar", directoryHint: .isDirectory)) else {
             return
         }
@@ -224,8 +236,30 @@ final class ReviewHarness {
             leaveDraft(state, store: reviewStore)
             await showWorkspaceMenu(state, in: project)
             await rewriteNotedLines(state, store: reviewStore)
+            await showAsk(in: project, fix: fix)
         }
         await pressInFileList(Self.treeKeys[state] ?? [])
+    }
+
+    /// `ask`: the Ask panel beside the diff of daemon/conn.py, lines 52–53 selected; `ask-term`: the panel beside the
+    /// tab of fix-reattach in Workspaces.
+    private func showAsk(in project: ProjectStore, fix: WorkspaceModel) async {
+        guard state.hasPrefix("ask") else { return }
+        guard state == "ask" else {
+            project.show(.workspaces)
+            if let tab = project.tabs.first(where: { project.workspace(of: $0) === fix }) { project.activate(tab) }
+            await settle(0.4)
+            await AskHarnessSample.showPanel(of: project, typing: nil)
+            return
+        }
+        guard let window = NSApp.windows.first(where: { $0.windowController is ProjectWindowController }) else {
+            return
+        }
+        await AskHarnessSample.showPanel(of: project, typing: nil)
+        let diff = views(of: DiffView.self, in: window.contentView).first { !$0.isHiddenOrHasHiddenAncestor }
+        diff?.selectLines(from: .new(52), to: .new(53))
+        await settle(0.3)
+        await AskHarnessSample.showPanel(of: project, typing: AskHarnessSample.reviewFollowUp)
     }
 
     /// `wsmenu`: the context menu of `fresh`, a workspace without commits.

@@ -866,6 +866,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     ///   - claude: The folder of Claude Code whose sessions and running processes the host reads.
     ///   - home: The home folder the agents' rules of where their copies live start from.
     ///   - languageServers: Where the host finds the editors' language servers.
+    ///   - ask: What answers questions about the code of this Mac's copies; `nil` for none.
     /// - Returns: The host, for ``AppStore``.
     static func makeThisMac(
         hostId: HostID = HostID(rawValue: UUID().uuidString),
@@ -877,7 +878,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             home: NSHomeDirectory()
         ),
         home: URL = FileManager.default.homeDirectoryForCurrentUser,
-        languageServers: LanguageServerSetup = languageServerSetup(.standard())
+        languageServers: LanguageServerSetup = languageServerSetup(.standard()),
+        ask: AskParts? = nil
     ) -> LocalHost {
         makeThisMacEngine(
             hostId: hostId,
@@ -886,7 +888,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             storage: storage,
             claude: claude,
             home: home,
-            languageServers: languageServers
+            languageServers: languageServers,
+            ask: ask
         ).host
     }
 
