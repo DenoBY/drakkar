@@ -327,4 +327,57 @@ struct ClaudeHeadlessStreamTests {
             #expect(explanation?.link == nil, "\(code)")
         }
     }
+
+    /// A `stream_event` line of `--include-partial-messages`.
+    private func streamEvent(_ event: String) -> String {
+        #"{"type":"stream_event","event":\#(event),"session_id":"\#(session)","parent_tool_use_id":null}"#
+    }
+
+    private func textDelta(_ text: String) -> String {
+        streamEvent(#"{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"\#(text)"}}"#)
+    }
+
+    @Test("Partial messages give the pieces of the text, then the whole message that takes their place")
+    func partialText() {
+        let lines = [
+            #"{"type":"system","subtype":"init","session_id":"\#(session)"}"#,
+            streamEvent(#"{"type":"message_start","message":{"role":"assistant","content":[]}}"#),
+            streamEvent(#"{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}"#),
+            textDelta("The cache "),
+            textDelta("keeps sessions."),
+            streamEvent(
+                #"{"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{"}}"#
+            ),
+            streamEvent(#"{"type":"content_block_stop","index":0}"#),
+            #"{"type":"assistant","message":{"content":[{"type":"text","text":"The cache keeps sessions."}]}}"#,
+            textDelta("Ask"),
+            #"{"type":"assistant","message":{"content":[{"type":"text","text":"Ask again."}]}}"#,
+            #"{"type":"result","subtype":"success","is_error":false,"result":"Ask again."}"#,
+        ]
+        var parser = ClaudeStreamParser()
+        var events: [AgentHeadlessEvent] = []
+        for byte in Data(lines.map { $0 + "\n" }.joined().utf8) {
+            events += parser.consume(Data([byte]))
+        }
+        #expect(
+            events == [
+                .started(sessionID: session),
+                .textDelta("The cache "),
+                .textDelta("keeps sessions."),
+                .text("The cache keeps sessions."),
+                .textDelta("Ask"),
+                .text("Ask again."),
+            ]
+        )
+        let result = parser.finish(exitStatus: 0)
+        #expect(!result.isError)
+        #expect(result.lastText == "Ask again.", "the pieces are no text of their own")
+    }
+
+    @Test("A piece of partial text reads as nothing in a run's record, and an empty one is no piece")
+    func partialTextInRecord() {
+        #expect(ClaudeStreamParser.readableLines(of: Data(textDelta("half").utf8)).isEmpty)
+        var parser = ClaudeStreamParser()
+        #expect(parser.consume(Data((textDelta("") + "\n").utf8)).isEmpty)
+    }
 }

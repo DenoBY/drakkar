@@ -66,7 +66,7 @@ package struct ClaudeStreamParser: Sendable {
             case .toolUse("Skill", let detail?): ["⏺ Loading skill \(detail)"]
             case .toolUse(let name, let detail): ["⏺ \(name)\(detail.map { "  \($0)" } ?? "")"]
             case .toolRefused(let name): ["  ⎿ \(name) refused"]
-            case .started, .output, .finished: []
+            case .started, .textDelta, .output, .finished: []
             }
         }
         .map { RunOutputLine($0) }
@@ -207,12 +207,25 @@ package struct ClaudeStreamParser: Sendable {
             return readSystem(object)
         case "assistant":
             return readAssistant(object)
+        case "stream_event":
+            return Self.textDelta(in: object).map { [.textDelta($0)] } ?? []
         case "result":
             readResult(object)
             return []
         default:
             return []
         }
+    }
+
+    /// The text a `stream_event` adds to the message being written, `nil` for any other event; with
+    /// `--include-partial-messages` only.
+    private static func textDelta(in object: JSONValue) -> String? {
+        let event = object["event"]
+        guard event?["type"]?.stringValue == "content_block_delta",
+            event?["delta"]?["type"]?.stringValue == "text_delta",
+            let text = event?["delta"]?["text"]?.stringValue, !text.isEmpty
+        else { return nil }
+        return text
     }
 
     private mutating func readSystem(_ object: JSONValue) -> [AgentHeadlessEvent] {

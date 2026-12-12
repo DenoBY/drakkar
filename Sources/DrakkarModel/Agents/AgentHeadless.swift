@@ -264,7 +264,12 @@ package enum AgentHeadlessEvent: Sendable, Hashable {
     /// The agent named its session.
     case started(sessionID: String)
     /// The agent said something.
+    ///
+    /// After ``textDelta(_:)``, it is the whole of what those pieces began, and takes their place.
     case text(String)
+    /// A piece of what the agent is saying, before the message is whole: the next ``text(_:)`` takes the place of
+    /// every piece since the one before it.
+    case textDelta(String)
     /// The agent called a tool; `detail` is the file or command, when there is one.
     case toolUse(name: String, detail: String?)
     /// A call of the agent was refused.
