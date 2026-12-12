@@ -59,6 +59,29 @@ struct WorkspaceServerTests {
         #expect(await eventually { servers.stopped.withLock { $0 } == [folder] })
     }
 
+    @Test("An agent's copy that leaves the list stops its servers; a copy still listed keeps them")
+    func agentCopyGoes() async {
+        let harness = Harness(repository: FakeRepository())
+        let gone = harness.addAgentCopy("agent-a", parent: harness.root)
+        let kept = harness.addAgentCopy("agent-b", parent: harness.root)
+        let project = await harness.open()
+        project.allowLanguageServers()
+        let servers = CopyServers()
+        let store = FilesStore(
+            project: project,
+            services: FilesServices(files: files, languageServers: { _ in servers })
+        )
+        files.put(gone.appending(path: "b.py"), "y = 2\n")
+        let document = store.open("b.py", in: gone)
+        #expect(await eventually { document.languageStatus == .ready("pyright") })
+
+        harness.inventory.extraEntries.withLock { $0.removeAll { $0.worktree.path == gone } }
+        await project.refreshGit()
+        #expect(await eventually { servers.stopped.withLock { $0 } == [gone.path(percentEncoded: false)] })
+        #expect(!servers.stopped.withLock { $0 }.contains(kept.path(percentEncoded: false)))
+        withExtendedLifetime((harness, store)) {}
+    }
+
     @Test("A new workspace taking a path keeps the servers running there")
     func newWorkspaceKeepsServers() async {
         let project = await harness.open()

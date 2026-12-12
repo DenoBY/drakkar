@@ -10,6 +10,9 @@ import DrakkarProtocol
 /// The `git.*` group: each ``GitCall`` runs on the host's own git.
 struct GitService: CallService {
     let git: CLIGitClient
+    /// The indexes of the host's language servers, which go with a worktree removed here; `nil` for a host that runs
+    /// none.
+    var languageServerIndexes: LanguageServerIndexes?
 
     var group: String { "git" }
 
@@ -213,6 +216,7 @@ struct GitService: CallService {
             return .value(Empty())
         case .removeWorktree(let path, let force, let repository):
             try await git.removeWorktree(at: path, force: force, in: repository)
+            await languageServerIndexes?.removeIndexes(inside: path.path(percentEncoded: false))
             return .value(Empty())
         case .unlockWorktree(let path, let repository):
             try await git.unlockWorktree(at: path, in: repository)

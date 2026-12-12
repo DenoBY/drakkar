@@ -1,4 +1,5 @@
 import DrakkarModel
+import DrakkarProtocol
 import DrakkarTestSupport
 import Foundation
 import Testing
@@ -222,5 +223,44 @@ struct WorkspaceIndexTests {
 extension String {
     fileprivate func trimmingSuffix(_ suffix: String) -> String {
         hasSuffix(suffix) ? String(dropLast(suffix.count)) : self
+    }
+}
+
+/// The indexes of an agent's copy the client removes with `git.removeWorktree`.
+@Suite(
+    "Language server indexes of removed worktrees",
+    .enabled(if: TempRepository.gitAvailable, "git is not installed")
+)
+struct RemovedWorktreeIndexTests {
+    @Test("A worktree removed through the host's git takes its indexes along; the checkout's stay")
+    func gitRemoval() async throws {
+        let cache = try TempFolder()
+        var setup = InProcessHost.languageServers
+        setup.cacheFolder = cache.url.path(percentEncoded: false)
+        let host = InProcessHost(languageServers: setup)
+        let client = HostClient(
+            identity: HostClient.Identity(
+                build: host.identity.build,
+                client: ClientInfo(kind: .mac, id: "indexes", name: "Indexes"),
+                requiresExactBuild: true
+            )
+        )
+        _ = try await client.connect(over: await host.connect())
+        let repo = try await TempRepository()
+        try repo.write("README.md", "readme\n")
+        try await repo.commitAll("init")
+        let copy = repo.sibling("agent-a")
+        try await repo.git("worktree", "add", "-b", "agent-a", copy.path(percentEncoded: false))
+        let indexes = LanguageServerIndexes(cacheFolder: setup.cacheFolder, log: .silent)
+        let made = [copy, repo.url].map { folder in
+            let root = folder.path(percentEncoded: false).trimmingSuffix("/")
+            let path = LanguageServerIndex.directory(language: "php", root: root, cacheFolder: setup.cacheFolder)
+            indexes.noteStart(language: "php", root: root)
+            return path
+        }
+        for path in made { try FileManager.default.createDirectory(atPath: path, withIntermediateDirectories: true) }
+
+        try await HostGitClient(client: client).removeWorktree(at: copy, force: .none, in: repo.url)
+        #expect(made.map { FileManager.default.fileExists(atPath: $0) } == [false, true])
     }
 }

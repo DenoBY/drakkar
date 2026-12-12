@@ -376,12 +376,15 @@ extension FilesStore {
 
     /// Stops the language servers rooted in a copy that is gone, such as a deleted workspace: nothing reads its
     /// index any more.
-    func stopLanguageServers(in copy: URL) {
-        guard let languageServers else { return }
+    ///
+    /// - Returns: The stop, done once the servers shut down; `nil` without servers.
+    @discardableResult
+    func stopLanguageServers(in copy: URL) -> Task<Void, Never>? {
+        guard let languageServers else { return nil }
         let folder = copy.path(percentEncoded: false)
         let root = (folder as NSString).standardizingPath
         endServerStarts { key in key.root == root || key.root.hasPrefix(root + "/") }
-        Task { await languageServers.stopServers(in: folder) }
+        return Task { await languageServers.stopServers(in: folder) }
     }
 
     /// Stops the project's language servers, as the project closes.

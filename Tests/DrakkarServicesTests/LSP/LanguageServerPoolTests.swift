@@ -2,6 +2,7 @@ import DrakkarCore
 import DrakkarModel
 import DrakkarTestSupport
 import Foundation
+import Synchronization
 import Testing
 
 @testable import DrakkarServices
@@ -380,8 +381,63 @@ struct LanguageServerPoolTests {
     }
 }
 
+/// A machine whose server starts wait for the test, whatever cancels them, and that keeps what they started.
+private final class HeldStarts: LanguageServerMachine {
+    let machine: any LanguageServerMachine
+    let gate = Latch(endsOnCancellation: false)
+    let channels = Mutex<[any LanguageServerChannel]>([])
+    let waiting = Mutex(false)
+
+    init(_ machine: any LanguageServerMachine) {
+        self.machine = machine
+    }
+
+    func find(_ programs: [String]) async throws -> LanguageServerSearch {
+        try await machine.find(programs)
+    }
+
+    func projectRoot(of file: String, repositoryRoot: String, markers: [String]) async throws -> String {
+        try await machine.projectRoot(of: file, repositoryRoot: repositoryRoot, markers: markers)
+    }
+
+    func start(_ launch: LanguageServerLaunch) async throws -> any LanguageServerChannel {
+        waiting.withLock { $0 = true }
+        await gate.wait()
+        // Started apart from the caller: its start goes on after the pool cancelled the caller.
+        let machine = machine
+        let channel = try await Task { try await machine.start(launch) }.value
+        channels.withLock { $0.append(channel) }
+        return channel
+    }
+}
+
 @Suite(.serialized)
 struct LanguageServerLifecycleTests {
+    @Test("A copy's servers stopped while one of them starts leave none running")
+    func stopDuringStart() async throws {
+        let sandbox = try Sandbox(command: ["python3", "$ROOT/server.py"])
+        defer { sandbox.remove() }
+        let (machine, files) = try await sandbox.host.connect()
+        let held = HeldStarts(machine)
+        let pool = LanguageServerPool(
+            repositoryRoot: sandbox.root,
+            locator: sandbox.locator,
+            machine: held,
+            files: files
+        )
+        let file = sandbox.root + "/main.fake"
+        let start = Task { try await pool.session(forFile: file, in: sandbox.root, firstLine: "") }
+        #expect(await eventually { held.waiting.withLock { $0 } })
+
+        await pool.stopServers(in: sandbox.root)
+        held.gate.open()
+        await #expect(throws: (any Error).self) { try await start.value }
+        let channel = try #require(held.channels.withLock { $0.first })
+        #expect(await eventually { await !channel.isRunning() })
+        #expect(await pool.runningSession(forFile: file, in: sandbox.root, firstLine: "") == nil)
+        await pool.stopAll()
+    }
+
     @Test("Document changes from tasks of any priority reach the server in version order")
     func changeOrder() async throws {
         let sandbox = try Sandbox(command: ["python3", "$ROOT/server.py"])
