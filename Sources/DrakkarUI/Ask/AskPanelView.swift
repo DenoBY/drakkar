@@ -175,8 +175,7 @@ package final class AskPanelView: Surface {
         onOpen?(reference, copy)
     }
 
-    /// The `⌄` menu: the copy's conversations, a new one, the finished ones in Sessions, and Open in terminal and
-    /// Finish of the open one.
+    /// The `⌄` menu: the copy's conversations, a new one, and Open in terminal and Finish of the open one.
     private func showMenu() {
         guard let window, let copy = ask.copy else { return }
         let ask = ask
@@ -191,12 +190,7 @@ package final class AskPanelView: Surface {
         entries.append(.divider)
         var new = MenuItem("New conversation") { [weak self] in self?.startNew() }
         new.tick = false
-        var finished = MenuItem(
-            "Finished — in Sessions",
-            key: Keymap.keys(ofCommand: "sessions", in: project.app?.settings.keymap ?? [:])
-        ) { [weak project] in project?.pick(.sessions) }
-        finished.tick = false
-        entries += [.item(new), .item(finished)]
+        entries.append(.item(new))
         if let open {
             let id = open.sessionID
             var terminal = MenuItem("Open in terminal") { Task { await ask.openInTerminal(id) } }
