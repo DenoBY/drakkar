@@ -63,7 +63,11 @@ extension FilesStore {
         let path = Self.serverPath(of: document)
         let firstLine = String(document.buffer.prefix { $0 != "\n" })
         let servers = servers
-        let availability = await servers.availability(forFile: path, firstLine: firstLine)
+        let availability = await servers.availability(
+            forFile: path,
+            in: Self.serverCopy(of: document),
+            firstLine: firstLine
+        )
         // Re-check after await: a tab closed meanwhile must not start a server.
         guard isOpen(document, at: path) else { return await startAgainIfRenamed(document) }
         switch availability {
@@ -93,7 +97,11 @@ extension FilesStore {
     {
         document.languageStatus = .starting(name)
         do {
-            let session = try await servers.session(forFile: path, firstLine: firstLine)
+            let session = try await servers.session(
+                forFile: path,
+                in: Self.serverCopy(of: document),
+                firstLine: firstLine
+            )
             let capabilities = await session.capabilities()
             let findsProjectReferences = await filesServices.projectIndex(session.key)
             // Re-check after await: the tab may have closed while the server started; a tab
@@ -145,10 +153,12 @@ extension FilesStore {
         for document in tabs {
             guard case .notInstalled(let name, _) = document.languageStatus else { continue }
             let path = Self.serverPath(of: document)
+            let copy = Self.serverCopy(of: document)
             let firstLine = String(document.buffer.prefix { $0 != "\n" })
             let servers = servers
             Task {
-                guard case .available = await servers.availability(forFile: path, firstLine: firstLine) else { return }
+                guard case .available = await servers.availability(forFile: path, in: copy, firstLine: firstLine)
+                else { return }
                 // Re-check after await: another look may have started it, or the tab closed.
                 guard case .notInstalled = document.languageStatus, tabs.contains(where: { $0 === document }) else {
                     return
@@ -361,6 +371,14 @@ extension FilesStore {
             document.languageStatus = .off(name)
         }
         await languageServers?.stopAll()
+    }
+
+    /// Stops the language servers rooted in a copy that is gone, such as a deleted workspace: nothing reads its
+    /// index any more.
+    func stopLanguageServers(in copy: URL) {
+        guard let languageServers else { return }
+        let folder = copy.path(percentEncoded: false)
+        Task { await languageServers.stopServers(in: folder) }
     }
 
     /// Stops the project's language servers, as the project closes.
@@ -735,6 +753,10 @@ extension FilesStore {
 
     static func serverPath(of document: EditorDocument) -> String {
         document.url.path(percentEncoded: false)
+    }
+
+    static func serverCopy(of document: EditorDocument) -> String {
+        document.copy.path(percentEncoded: false)
     }
 
     static func status(_ state: LanguageServerState, name: String) -> LanguageStatus {

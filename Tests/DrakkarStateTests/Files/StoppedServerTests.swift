@@ -288,10 +288,10 @@ final class RestartingServers: LanguageServerProvider, Sendable {
     var current: FakeSession? { sessions.withLock { $0.last } }
 
     func language(forFile path: String, firstLine: String) async -> String? { "python" }
-    func availability(forFile path: String, firstLine: String) async -> LanguageServerAvailability {
+    func availability(forFile path: String, in copy: String, firstLine: String) async -> LanguageServerAvailability {
         .available(language: "python", executable: "/opt/homebrew/bin/pyright-langserver")
     }
-    func session(forFile path: String, firstLine: String) async throws -> any LanguageServerSession {
+    func session(forFile path: String, in copy: String, firstLine: String) async throws -> any LanguageServerSession {
         let serial = starts.withLock { starts in
             starts += 1
             return starts
@@ -316,9 +316,11 @@ final class RestartingServers: LanguageServerProvider, Sendable {
             return session
         }
     }
-    func runningSession(forFile path: String, firstLine: String) async -> (any LanguageServerSession)? { current }
+    func runningSession(forFile path: String, in copy: String, firstLine: String) async -> (any LanguageServerSession)?
+    { current }
     func markUsed(_ key: LanguageServerKey) async { used.withLock { $0 += 1 } }
     func stopAll() async {}
+    func stopServers(in copy: String) async {}
 
     /// Stops the running server the way the pool does when it starts a fifth one.
     func evict() async {

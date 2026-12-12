@@ -27,6 +27,10 @@ package struct ReviewedFile: Sendable, Hashable {
         url.path(percentEncoded: false)
     }
 
+    var serverCopy: String {
+        copy.path(percentEncoded: false)
+    }
+
     var firstLine: String {
         String(text.prefix { $0 != "\n" })
     }
@@ -111,7 +115,12 @@ extension FilesStore {
         }
         guard serversAllowed, reviewHold?.file.url == file.url else { return false }
         let servers = servers
-        guard let session = await servers.runningSession(forFile: file.serverPath, firstLine: file.firstLine),
+        guard
+            let session = await servers.runningSession(
+                forFile: file.serverPath,
+                in: file.serverCopy,
+                firstLine: file.firstLine
+            ),
             serverRestarts[session.key] == nil,
             case .ready = await session.state(), await session.capabilities().hasDefinition
         else { return false }
@@ -203,7 +212,11 @@ extension FilesStore {
         guard let file = reviewHold?.file else { return }
         reviewServerStatus = .starting(name)
         do {
-            let session = try await servers.session(forFile: file.serverPath, firstLine: file.firstLine)
+            let session = try await servers.session(
+                forFile: file.serverPath,
+                in: file.serverCopy,
+                firstLine: file.firstLine
+            )
             let capabilities = await session.capabilities()
             // Re-check after await: Review may have left the file while the server started.
             guard reviewHold?.id == id else { return }
@@ -340,7 +353,7 @@ extension FilesStore {
             return .unsupported
         }
         if let known = serverAvailability[language] { return known }
-        let found = await servers.availability(forFile: file.serverPath, firstLine: file.firstLine)
+        let found = await servers.availability(forFile: file.serverPath, in: file.serverCopy, firstLine: file.firstLine)
         serverAvailability[language] = found
         return found
     }

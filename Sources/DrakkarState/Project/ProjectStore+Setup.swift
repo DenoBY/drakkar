@@ -87,7 +87,7 @@ extension ProjectStore {
 
     /// Drops what is kept by path for a workspace that left the list, or before a new one takes its
     /// path: its rename field, its agent's task, its setup strip and running setup or full setup, its
-    /// last runs, its place in "Run this setup?".
+    /// last runs, its place in "Run this setup?", its language servers.
     ///
     /// A `ws-N` path is used again once its folder is gone, so none of this may outlive the workspace.
     func forgetWorkspaceState(at path: URL) {
@@ -107,6 +107,7 @@ extension ProjectStore {
         portsAsked.remove(key)
         let approvals = setupApprovals.compactMap { $0.without(key) }
         if approvals != setupApprovals { setupApprovals = approvals }
+        files?.stopLanguageServers(in: path)
     }
 
     /// Drops the state and the Review notes and choices kept for an earlier workspace at `path` before a new one

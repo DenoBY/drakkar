@@ -16,18 +16,20 @@ final class InstallableServer: LanguageServerProvider, Sendable {
 
     var events: AsyncStream<LanguageServerEvent> { AsyncStream { _ in } }
     func language(forFile path: String, firstLine: String) async -> String? { "python" }
-    func availability(forFile path: String, firstLine: String) async -> LanguageServerAvailability {
+    func availability(forFile path: String, in copy: String, firstLine: String) async -> LanguageServerAvailability {
         installed.withLock { $0 }
             ? .available(language: "python", executable: "/opt/homebrew/bin/pyright-langserver")
             : .notInstalled(language: "python", message: "pyright-langserver not installed — run: brew install pyright")
     }
-    func session(forFile path: String, firstLine: String) async throws -> any LanguageServerSession {
+    func session(forFile path: String, in copy: String, firstLine: String) async throws -> any LanguageServerSession {
         starts.withLock { $0 += 1 }
         throw LSPError.noServer("test")
     }
-    func runningSession(forFile path: String, firstLine: String) async -> (any LanguageServerSession)? { nil }
+    func runningSession(forFile path: String, in copy: String, firstLine: String) async -> (any LanguageServerSession)?
+    { nil }
     func markUsed(_ key: LanguageServerKey) async {}
     func stopAll() async {}
+    func stopServers(in copy: String) async {}
 }
 
 /// Finds nothing until the test hands it a scan.

@@ -39,14 +39,14 @@ private final class RenameServers: LanguageServerProvider, Sendable {
 
     var events: AsyncStream<LanguageServerEvent> { AsyncStream { _ in } }
     func language(forFile path: String, firstLine: String) async -> String? { Self.language(of: path) }
-    func availability(forFile path: String, firstLine: String) async -> LanguageServerAvailability {
+    func availability(forFile path: String, in copy: String, firstLine: String) async -> LanguageServerAvailability {
         switch Self.language(of: path) {
         case "python": .available(language: "python", executable: "/opt/homebrew/bin/pyright-langserver")
         case "rust": .available(language: "rust", executable: "/opt/homebrew/bin/rust-analyzer")
         default: .unsupported
         }
     }
-    func session(forFile path: String, firstLine: String) async throws -> any LanguageServerSession {
+    func session(forFile path: String, in copy: String, firstLine: String) async throws -> any LanguageServerSession {
         guard let language = Self.language(of: path) else { throw LSPError.noServer(path) }
         let serial = starts.withLock { starts in
             starts += 1
@@ -69,7 +69,8 @@ private final class RenameServers: LanguageServerProvider, Sendable {
             return session
         }
     }
-    func runningSession(forFile path: String, firstLine: String) async -> (any LanguageServerSession)? {
+    func runningSession(forFile path: String, in copy: String, firstLine: String) async -> (any LanguageServerSession)?
+    {
         guard let language = Self.language(of: path), let session = session(of: language),
             session.alive.withLock({ $0 })
         else { return nil }
@@ -80,6 +81,8 @@ private final class RenameServers: LanguageServerProvider, Sendable {
         stops.withLock { $0 += 1 }
         for session in sessions.withLock({ Array($0.values) }) { await session.stop() }
     }
+
+    func stopServers(in copy: String) async {}
 }
 
 /// A server that wants to hear of every rename.
