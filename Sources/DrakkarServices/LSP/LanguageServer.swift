@@ -102,7 +102,8 @@ package actor LanguageServer: LanguageServerSession {
     private var serverCapabilities = ServerCapabilities()
     private var currentState = LanguageServerState.starting
     private var documents: [DocumentURI: (version: Int, text: String)] = [:]
-    private var openProgress: Set<JSONValue> = []
+    /// The server's work under way, by its `$/progress` token.
+    private var openProgress: [JSONValue: ProgressWords] = [:]
     private var serverSaysIndexing = false
     private var startedAt = ContinuousClock.now
     private var tasks: [Task<Void, Never>] = []
@@ -139,7 +140,7 @@ package actor LanguageServer: LanguageServerSession {
         startedAt = .now
         // Reported even though it is the initial state: the editor shows "starting" from this event.
         currentState = .starting
-        report(.state(key, .starting))
+        report(.state(key, serial: serial, .starting))
         let channel = try await launch(on: machine, executable: executable)
         let settings = spec.settings
         let key = key
@@ -192,7 +193,7 @@ package actor LanguageServer: LanguageServerSession {
         // progress notifications may already have moved the state on.
         guard !stopped else { throw LSPError.notRunning }
         if currentState == .starting {
-            setState(.indexing(percent: nil, message: ""))
+            setState(.indexing(percent: nil, title: "", message: ""))
         }
         tasks.append(
             Task { [weak self] in
@@ -404,9 +405,12 @@ package actor LanguageServer: LanguageServerSession {
     package func stop() async {
         guard !stopped else { return }
         stopped = true
-        // A server that already died said so with `.failed`; only a running one reports its stop.
-        if let channel, let connection, await !connection.isClosed, await channel.isRunning() {
-            report(.stopped(key))
+        // A server that already died said so with `.failed`; only a running one reports its stop, and one
+        // stopped while its program started, which says nothing else about it.
+        if let channel, let connection {
+            if await !connection.isClosed, await channel.isRunning() { report(.stopped(key, serial: serial)) }
+        } else if currentState == .starting {
+            report(.stopped(key, serial: serial))
         }
         for task in tasks { task.cancel() }
         tasks.removeAll()
@@ -506,7 +510,7 @@ package actor LanguageServer: LanguageServerSession {
             report(.diagnostics(key, params, text: document.text))
         case let method where method == spec.busyNotification:
             serverSaysIndexing = true
-            setState(.indexing(percent: nil, message: ""))
+            setState(.indexing(percent: nil, title: "", message: ""))
         case let method where method == spec.readyNotification:
             serverSaysIndexing = false
             setState(.ready)
@@ -516,14 +520,15 @@ package actor LanguageServer: LanguageServerSession {
     }
 
     private func handleProgress(_ progress: ProgressParams) {
-        switch progress.value.kind {
+        let value = progress.value
+        switch value.kind {
         case .begin:
-            openProgress.insert(progress.token)
+            openProgress[progress.token] = ProgressWords(title: value.title ?? "")
             serverSaysIndexing = true
         case .end:
             // gopls runs several tasks ("Setting up workspace", "Loading packages"); ready means
             // the last of them ended, or a definition would be asked of a still-loading server.
-            openProgress.remove(progress.token)
+            openProgress[progress.token] = nil
             guard openProgress.isEmpty else { return }
             serverSaysIndexing = false
             setState(.ready)
@@ -532,8 +537,12 @@ package actor LanguageServer: LanguageServerSession {
             break
         }
         guard currentState != .ready || serverSaysIndexing else { return }
-        let percent = progress.value.percentage.map { Int($0) }
-        setState(.indexing(percent: percent, message: progress.value.message ?? progress.value.title ?? ""))
+        // A report carries only what changed: the title is the begin's, and a message or share left out stays.
+        var words = openProgress[progress.token] ?? ProgressWords(title: "")
+        if let message = value.message { words.message = message }
+        if let percentage = value.percentage { words.percent = Int(percentage) }
+        if openProgress[progress.token] != nil { openProgress[progress.token] = words }
+        setState(.indexing(percent: words.percent, title: words.title, message: words.message))
     }
 
     private enum Readiness { case waiting, settled }
@@ -605,9 +614,16 @@ package actor LanguageServer: LanguageServerSession {
         if case .failed(let reason) = state {
             report(.failed(key, serial: serial, reason: reason))
         } else {
-            report(.state(key, state))
+            report(.state(key, serial: serial, state))
         }
     }
+}
+
+/// What a server tells about one piece of its work through `$/progress`.
+private struct ProgressWords {
+    var title: String
+    var message = ""
+    var percent: Int?
 }
 
 /// A server's stdio as the JSON-RPC connection reads and writes it.

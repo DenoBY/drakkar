@@ -496,7 +496,7 @@ struct FileRenameTests {
     func serverIndexing() async throws {
         let fixture = try await imported()
         let (store, project, session) = (fixture.store, fixture.project, fixture.session)
-        session.stateAnswer.withLock { $0 = .indexing(percent: nil, message: "") }
+        session.stateAnswer.withLock { $0 = .indexing(percent: nil, title: "", message: "") }
         let looks = session.stateRequests.withLock { $0 }
         let form = try typed(store, "b.py", "c.py")
         let applying = Task { await form.apply() }
@@ -513,7 +513,7 @@ struct FileRenameTests {
     func serverGetsReady() async throws {
         let fixture = try await imported()
         let (store, project, document, session) = (fixture.store, fixture.project, fixture.document, fixture.session)
-        session.stateAnswer.withLock { $0 = .indexing(percent: nil, message: "") }
+        session.stateAnswer.withLock { $0 = .indexing(percent: nil, title: "", message: "") }
         session.willRenameAnswer.withLock { $0 = WorkspaceEdit(changes: [importEdit(project, "a.py")]) }
         let looks = session.stateRequests.withLock { $0 }
         let form = try typed(store, "b.py", "c.py")

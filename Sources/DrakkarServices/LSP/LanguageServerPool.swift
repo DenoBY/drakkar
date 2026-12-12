@@ -139,12 +139,13 @@ package actor LanguageServerPool: LanguageServerProvider {
         let server = LanguageServer(spec: spec, root: key.root, serial: serials) { [sink] event in sink.yield(event) }
         let machine = machine
         let missing = missingMessage(spec)
+        let serial = server.serial
         let start = Task { [sink] in
             let program = spec.command[0]
             // Asked at each start: a host that started again has another process.
             let found = try await machine.find([program])
             guard let executable = found.programs[program] else {
-                sink.yield(.state(key, .notInstalled(message: missing)))
+                sink.yield(.state(key, serial: serial, .notInstalled(message: missing)))
                 throw LSPError.notInstalled(missing)
             }
             try await server.start(on: machine, executable: executable, processId: found.processId)

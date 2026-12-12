@@ -219,10 +219,10 @@ extension FilesStore {
         if plan.isFolder { return await referenceServers(ofFolder: plan) }
         let firstLine = await firstLine(of: plan)
         let availability = await servers.availability(forFile: plan.oldPath, in: plan.serverCopy, firstLine: firstLine)
-        guard case .available(_, let executable) = availability else {
+        guard case .available(let language, let executable) = availability else {
             return .unavailable("No language server for this file")
         }
-        let name = Self.shortName(executable)
+        let name = nameServer(executable, of: language)
         guard
             let session = await servers.runningSession(
                 forFile: plan.oldPath,

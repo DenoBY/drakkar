@@ -229,7 +229,7 @@ struct LanguageServerPoolTests {
         #expect(capabilities.completionTriggerCharacters == ["."])
         #expect(capabilities.textDocumentSync == .incremental)
         _ = try await waitFor(events) { event in
-            if case .state(_, .ready) = event { true } else { nil }
+            if case .state(_, _, .ready) = event { true } else { nil }
         }
 
         try await session.synchronize(path: file, text: "one\ntwo\n")
@@ -438,11 +438,33 @@ struct LanguageServerLifecycleTests {
         let last = try #require(projects.last)
         _ = try await pool.session(forFile: "\(sandbox.root)/\(last)/main.fake", in: sandbox.root, firstLine: "")
         let stopped = try await waitFor(events) { event in
-            if case .stopped(let key) = event { key } else { nil }
+            if case .stopped(let key, _) = event { key } else { nil }
         }
         #expect(stopped == sessions[1].key)
         #expect(await sessions[0].isAlive())
         #expect(await !sessions[1].isAlive())
+        await pool.stopAll()
+    }
+
+    @Test("Indexing tells the begin's share and title, and a report's share and message under the same title")
+    func indexingProgress() async throws {
+        let sandbox = try Sandbox(command: ["python3", "$ROOT/server.py"], env: ["FAKE_SLOW_INDEXING": "1"])
+        defer { sandbox.remove() }
+        let pool = try await sandbox.pool()
+        let events = pool.events
+        let session = try await pool.session(forFile: sandbox.root + "/main.fake", in: sandbox.root, firstLine: "")
+        let begun = try await waitFor(events) { event in
+            if case .state(_, let serial, .indexing(10, let title, let message)) = event { (serial, title, message) }
+            else { nil }
+        }
+        #expect(begun.0 == session.serial)
+        #expect(begun.1 == "Indexing")
+        #expect(begun.2 == "")
+        let reported = try await waitFor(events) { event in
+            if case .state(_, _, .indexing(42, let title, let message)) = event { (title, message) } else { nil }
+        }
+        #expect(reported.0 == "Indexing")
+        #expect(reported.1 == "3/7 files")
         await pool.stopAll()
     }
 

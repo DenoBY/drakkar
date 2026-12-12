@@ -197,8 +197,8 @@ extension FilesStore {
             reviewServerStatus = .none
         case .notInstalled(let language, let message):
             reviewServerStatus = .notInstalled(Self.serverName(message: message, language: language), message: message)
-        case .available(_, let executable):
-            let name = Self.shortName(executable)
+        case .available(let language, let executable):
+            let name = nameServer(executable, of: language)
             // A server can run the repository's code, so it waits for the project's Start.
             guard serversAllowed else {
                 reviewServerStatus = .off(name)
