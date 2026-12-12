@@ -13,8 +13,9 @@ import DrakkarModel
     import Musl
 #endif
 
-/// Runs `claude` once without a terminal on this machine, and removes what its sessions left.
-package struct ClaudeHeadlessRunner: AgentHeadlessRunning {
+/// Runs `claude` once without a terminal on this machine, for an automation or a question about code, and removes
+/// what the sessions of automations left.
+package struct ClaudeHeadlessRunner: AgentHeadlessRunning, AgentAskRunning {
     private let runner: any ProcessRunner
     private let versionTimeout: Duration
     private let locate: @Sendable (_ configuredPath: String?) async -> AgentLocation
@@ -42,17 +43,11 @@ package struct ClaudeHeadlessRunner: AgentHeadlessRunning {
     }
 
     package func runHeadless(_ request: AgentHeadlessRequest) -> AsyncThrowingStream<AgentHeadlessEvent, any Error> {
-        AsyncThrowingStream { continuation in
-            let task = Task {
-                do {
-                    try await run(request) { continuation.yield($0) }
-                    continuation.finish()
-                } catch {
-                    continuation.finish(throwing: error)
-                }
-            }
-            continuation.onTermination = { _ in task.cancel() }
-        }
+        Self.events { emit in try await run(request, emit: emit) }
+    }
+
+    package func ask(_ request: AgentAskRequest) -> AsyncThrowingStream<AgentHeadlessEvent, any Error> {
+        Self.events { emit in try await run(request, emit: emit) }
     }
 
     package func removeHeadlessSession(_ sessionID: String, ranIn folder: URL, environment: [String: String]) async {
@@ -67,31 +62,48 @@ package struct ClaudeHeadlessRunner: AgentHeadlessRunning {
         }
     }
 
+    /// The events `work` emits, until it returns or throws; ending the iteration cancels it.
+    private static func events(
+        _ work: @escaping @Sendable (_ emit: @Sendable (AgentHeadlessEvent) -> Void) async throws -> Void
+    ) -> AsyncThrowingStream<AgentHeadlessEvent, any Error> {
+        AsyncThrowingStream { continuation in
+            let task = Task {
+                do {
+                    try await work { continuation.yield($0) }
+                    continuation.finish()
+                } catch {
+                    continuation.finish(throwing: error)
+                }
+            }
+            continuation.onTermination = { _ in task.cancel() }
+        }
+    }
+
     private func run(_ request: AgentHeadlessRequest, emit: @Sendable (AgentHeadlessEvent) -> Void) async throws {
-        var settings = Self.settingsVariables(environment: request.environment)
-        let proxy = await proxy()?.variables ?? [:]
-        // The run's `--settings` carries Drakkar's proxy, over its environment: the user's is left out of that.
-        if !proxy.isEmpty { settings = settings.filter { !ClaudeSettingsEnvironment.proxyNames.contains($0.key) } }
-        let variables = ClaudeHeadlessEnvironment.variables(
-            of: request,
-            sessions: [ClaudeAgent.sessionVariables],
-            settings: settings
-        )
-        let program = try await findProgram(for: request, variables: variables)
-        try await checkVersion(of: program, variables: variables)
+        let start = try await start(
+            environment: request.environment,
+            configuredProgram: request.configuredProgram,
+            purpose: "automations"
+        ) { settings in
+            ClaudeHeadlessEnvironment.variables(
+                of: request,
+                sessions: [ClaudeAgent.sessionVariables],
+                settings: settings
+            )
+        }
         let place = try Self.place(of: request)
         defer { try? FileManager.default.removeItem(atPath: place.files) }
         let files = try ClaudeRunFiles(servers: request.mcpServers, automation: place.folder, files: place.files)
         let folderEntries = try? FileManager.default.contentsOfDirectory(atPath: place.folder)
         var settingsFile: String?
-        if !proxy.isEmpty {
+        if !start.proxy.isEmpty {
             settingsFile = try ClaudeRunFiles.writeSettings(
-                ClaudeHeadlessSettings.text(for: request, place: place, folderEntries: folderEntries, env: proxy),
+                ClaudeHeadlessSettings.text(for: request, place: place, folderEntries: folderEntries, env: start.proxy),
                 in: place.files
             )
         }
         var process = ProcessRequest(
-            executable: program,
+            executable: start.program,
             arguments: try ClaudeHeadlessCommand.arguments(
                 for: request,
                 place: place,
@@ -101,20 +113,130 @@ package struct ClaudeHeadlessRunner: AgentHeadlessRunning {
                 settingsFile: settingsFile
             ),
             currentDirectory: URL(filePath: place.folder, directoryHint: .isDirectory),
-            environment: variables,
+            environment: start.variables,
             input: Data(request.prompt.utf8),
             timeout: request.timeout
         )
         process.inheritsEnvironment = false
         // The stdio servers go with it, whatever stops the run.
         process.stopsProcessGroup = true
+        try await follow(process, parser: ClaudeStreamParser(servers: request.mcpServers.map(\.name)), emit: emit)
+    }
 
-        var parser = ClaudeStreamParser(servers: request.mcpServers.map(\.name))
+    private func run(_ request: AgentAskRequest, emit: @Sendable (AgentHeadlessEvent) -> Void) async throws {
+        let start = try await start(
+            environment: request.environment,
+            configuredProgram: request.configuredProgram,
+            purpose: "questions about code"
+        ) { settings in
+            ClaudeHeadlessEnvironment.variables(
+                environment: request.environment,
+                sessions: [ClaudeAgent.sessionVariables],
+                settings: settings
+            )
+        }
+        let copy = ClaudeFolders.realPath(of: request.copy)
+        let history = ClaudeFolders.realPath(of: request.history)
+        let files = ClaudeFolders.realPath(of: request.filesFolder)
+        guard Self.isFolder(copy) else { throw Self.unusable("The copy's folder is gone: \(copy)") }
+        guard Self.isFolder(history) else { throw Self.unusable("The folder of past sessions is gone: \(history)") }
+        for folder in [copy, history] where files == folder || files.hasPrefix(folder + "/") {
+            throw Self.unusable("The files of a question must stay outside \(folder).")
+        }
+        do {
+            try FileManager.default.createDirectory(
+                atPath: files,
+                withIntermediateDirectories: true,
+                attributes: [.posixPermissions: 0o700]
+            )
+        } catch {
+            throw AgentHeadlessRefusal(
+                cause: .filesNotWritten,
+                description: "The run's files could not be written: \(FileFailure.text(of: error))"
+            )
+        }
+        defer { try? FileManager.default.removeItem(atPath: files) }
+        let settingsFile = try ClaudeRunFiles.writeSettings(
+            ClaudeAskCommand.settings(copy: copy, history: history, env: start.proxy),
+            in: files
+        )
+        var process = ProcessRequest(
+            executable: start.program,
+            arguments: try ClaudeAskCommand.arguments(
+                session: request.session,
+                history: history,
+                settingsFile: settingsFile
+            ),
+            currentDirectory: URL(filePath: copy, directoryHint: .isDirectory),
+            environment: start.variables,
+            input: Data(request.question.utf8),
+            terminationGrace: request.terminationGrace
+        )
+        process.inheritsEnvironment = false
+        process.stopsProcessGroup = true
+        // Its stdout is the answer, every piece of it many times over: only what else it says is kept.
+        try await follow(process, parser: ClaudeStreamParser(), outputsStdout: false, emit: emit)
+    }
+
+    private static func unusable(_ description: String) -> AgentHeadlessRefusal {
+        AgentHeadlessRefusal(cause: .unusableFolder, description: description)
+    }
+
+    // MARK: - What every run shares
+
+    /// What a run starts with: the program, its environment, and the proxy its `--settings` carry.
+    private struct Start {
+        let program: String
+        let variables: [String: String]
+        /// Drakkar's proxy, empty for none.
+        let proxy: [String: String]
+    }
+
+    /// Finds and checks `claude`, and makes the environment of a run started from `environment`.
+    ///
+    /// - Parameters:
+    ///   - environment: The user's environment, which also says where Claude Code keeps its settings.
+    ///   - configuredProgram: The path from Settings, `nil` or empty to look for it.
+    ///   - purpose: What needs the version, as a refusal names it.
+    ///   - variables: Makes the run's environment with the variables of the user's settings it takes.
+    /// - Returns: What the run starts with.
+    /// - Throws: ``AgentHeadlessRefusal`` when `claude` is not found or will not do.
+    private func start(
+        environment: [String: String],
+        configuredProgram: String?,
+        purpose: String,
+        variables: (_ settings: [String: String]) -> [String: String]
+    ) async throws(AgentHeadlessRefusal) -> Start {
+        var settings = Self.settingsVariables(environment: environment)
+        let proxy = await proxy()?.variables ?? [:]
+        // The run's `--settings` carries Drakkar's proxy, over its environment: the user's is left out of that.
+        if !proxy.isEmpty { settings = settings.filter { !ClaudeSettingsEnvironment.proxyNames.contains($0.key) } }
+        let variables = variables(settings)
+        let program = try await findProgram(configured: configuredProgram, variables: variables)
+        try await checkVersion(of: program, variables: variables, purpose: purpose)
+        return Start(program: program, variables: variables, proxy: proxy)
+    }
+
+    /// Runs `process` and tells what its output says, up to `.finished`.
+    ///
+    /// - Parameters:
+    ///   - process: The run of `claude`.
+    ///   - parser: Reads its stdout.
+    ///   - outputsStdout: Whether `.output` carries stdout too, not only stderr.
+    ///   - emit: Told each event.
+    /// - Throws: `ProcessError`, as the program's runner fails.
+    private func follow(
+        _ process: ProcessRequest,
+        parser: ClaudeStreamParser,
+        outputsStdout: Bool = true,
+        emit: @Sendable (AgentHeadlessEvent) -> Void
+    ) async throws {
+        var parser = parser
         var errorOutput = Data()
         for try await event in runner.stream(process) {
             switch event {
             case .stdout(let data):
-                emit(.output(data))
+                if outputsStdout { emit(.output(data)) }
                 parser.consume(data).forEach(emit)
             case .stderr(let data):
                 emit(.output(data))
@@ -131,10 +253,10 @@ package struct ClaudeHeadlessRunner: AgentHeadlessRunning {
     ///
     /// - Returns: The program's path.
     private func findProgram(
-        for request: AgentHeadlessRequest,
+        configured: String?,
         variables: [String: String]
     ) async throws(AgentHeadlessRefusal) -> String {
-        let configured = request.configuredProgram.flatMap { $0.isEmpty ? nil : $0 }
+        let configured = configured.flatMap { $0.isEmpty ? nil : $0 }
         if configured == nil,
             let found = ClaudeHeadlessProgram.search(path: variables["PATH"], isExecutable: Self.isExecutableFile)
         {
@@ -153,7 +275,10 @@ package struct ClaudeHeadlessRunner: AgentHeadlessRunning {
     ///
     /// In the run's environment, not the host's: a `claude` that needs an interpreter from the user's `PATH`
     /// cannot even tell its version without it.
-    private func checkVersion(of program: String, variables: [String: String]) async throws(AgentHeadlessRefusal) {
+    private func checkVersion(of program: String, variables: [String: String], purpose: String)
+        async
+        throws(AgentHeadlessRefusal)
+    {
         var request = ProcessRequest(
             executable: program,
             arguments: ["--version"],
@@ -163,7 +288,8 @@ package struct ClaudeHeadlessRunner: AgentHeadlessRunning {
         request.inheritsEnvironment = false
         let output = try? await runner.run(request)
         try ClaudeHeadlessProgram.check(
-            version: output.flatMap { $0.succeeded ? ClaudeHeadlessProgram.version(in: $0.stdoutText) : nil }
+            version: output.flatMap { $0.succeeded ? ClaudeHeadlessProgram.version(in: $0.stdoutText) : nil },
+            purpose: purpose
         )
     }
 

@@ -38,20 +38,22 @@ package enum ClaudeHeadlessProgram {
 
     /// Refuses a version that cannot keep the agent in its folders, or none.
     ///
-    /// - Parameter version: What ``version(in:)`` read, `nil` when the program did not tell it.
+    /// - Parameters:
+    ///   - version: What ``version(in:)`` read, `nil` when the program did not tell it.
+    ///   - purpose: What needs the version, as the refusal names it.
     /// - Throws: ``AgentHeadlessRefusal`` with `.versionUnknown` or `.versionTooOld`.
-    package static func check(version: String?) throws(AgentHeadlessRefusal) {
+    package static func check(version: String?, purpose: String = "automations") throws(AgentHeadlessRefusal) {
         guard let version else {
             throw AgentHeadlessRefusal(
                 cause: .versionUnknown,
-                description: "Claude Code did not tell its version, and automations need "
+                description: "Claude Code did not tell its version, and \(purpose) need "
                     + "\(minimumVersion) or newer. Check that \(name) --version works."
             )
         }
         guard isSupported(version) else {
             throw AgentHeadlessRefusal(
                 cause: .versionTooOld,
-                description: "Claude Code \(version) is too old: automations need \(minimumVersion) or newer. "
+                description: "Claude Code \(version) is too old: \(purpose) need \(minimumVersion) or newer. "
                     + "Update it and run again."
             )
         }

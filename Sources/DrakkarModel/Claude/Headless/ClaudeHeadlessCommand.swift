@@ -283,15 +283,26 @@ package enum ClaudeHeadlessEnvironment {
         sessions: [SessionVariables],
         settings: [String: String] = [:]
     ) -> [String: String] {
-        var variables = SessionVariables.cleaned(request.environment, sessions: sessions)
-            .filter { !isLeftOut($0.key) }
+        // The secrets the user turned on for it go in as they are, a name that reads as a secret too.
+        let secrets = request.secrets.filter { !$0.key.hasPrefix("DRAKKAR_") }
+        return variables(environment: request.environment, sessions: sessions, settings: settings)
+            .merging(secrets) { _, secret in secret }
+            .merging(request.marks) { _, mark in mark }
+    }
+
+    /// Returns what a run started from `environment` gives the program, as ``variables(of:sessions:settings:)``
+    /// does without secrets and marks.
+    package static func variables(
+        environment: [String: String],
+        sessions: [SessionVariables],
+        settings: [String: String] = [:]
+    ) -> [String: String] {
+        var variables = SessionVariables.cleaned(environment, sessions: sessions).filter { !isLeftOut($0.key) }
         variables.merge(settings) { _, fromSettings in fromSettings }
         let noProxy = NoProxy.adding(NoProxy.loopbackHosts, to: [variables["NO_PROXY"], variables["no_proxy"]])
         variables["NO_PROXY"] = noProxy
         variables["no_proxy"] = noProxy
-        // The secrets the user turned on for it go in as they are, a name that reads as a secret too.
-        let secrets = request.secrets.filter { !$0.key.hasPrefix("DRAKKAR_") }
-        return variables.merging(secrets) { _, secret in secret }.merging(request.marks) { _, mark in mark }
+        return variables
     }
 
     private static func isLeftOut(_ name: String) -> Bool {
