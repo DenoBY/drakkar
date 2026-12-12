@@ -37,6 +37,22 @@ struct PanelLimitsTests {
         #expect(PanelLimits.askPanelWidth(nil, totalWidth: 500) == 300)
     }
 
+    @Test("In Review the Ask panel leaves the narrowest header room")
+    func askPanelLeavesReviewHeader() {
+        let review = Metrics.reviewWorkAreaMinWidth
+        #expect(PanelLimits.askPanelWidth(nil, totalWidth: 850, workArea: review) == 850 - review)
+        #expect(PanelLimits.askPanelWidth(nil, totalWidth: 780, workArea: review) == 300)
+    }
+
+    @Test("The sidebar goes for Ask only when the panel at 300 and the work area do not fit beside it")
+    func askHidesSidebar() {
+        let review = Metrics.reviewWorkAreaMinWidth
+        #expect(PanelLimits.askHidesSidebar(panelsWidth: 780, sidebarWidth: 280, workArea: review))
+        #expect(PanelLimits.askHidesSidebar(panelsWidth: 1000, sidebarWidth: 280, workArea: 421))
+        #expect(!PanelLimits.askHidesSidebar(panelsWidth: 1000, sidebarWidth: 280, workArea: 420))
+        #expect(!PanelLimits.askHidesSidebar(panelsWidth: 1360, sidebarWidth: 280, workArea: review))
+    }
+
     @Test("The Session screen's PROMPTS column is 340 wide until dragged")
     func sessionPromptsDefault() {
         #expect(PanelLimits.sessionPromptsWidth(nil, totalWidth: 1200) == 340)

@@ -62,6 +62,39 @@ struct ModeRailTests {
         #expect(project.isAskPanelShown)
     }
 
+    @Test("The side panel Ask hid for room comes back when Ask closes; one the user hid or showed meanwhile stays")
+    func sidebarHiddenForAsk() async {
+        let (project, _) = await ReviewHarness(ReviewRepository()).open()
+        project.hideSidebarForAsk()
+        #expect(!project.isSidebarHidden)
+        project.toggleAskPanel()
+        project.hideSidebarForAsk()
+        #expect(project.isSidebarHidden)
+        project.toggleAskPanel()
+        #expect(!project.isAskPanelShown && !project.isSidebarHidden)
+
+        project.toggleAskPanel()
+        project.hideSidebarForAsk()
+        project.toggleFilesPanel()
+        #expect(project.isFilesPanelShown && !project.isSidebarHidden)
+
+        project.toggleAskPanel()
+        project.hideSidebarForAsk()
+        project.toggleSidebar()
+        project.toggleSidebar()
+        #expect(project.isSidebarHidden)
+        project.toggleAskPanel()
+        #expect(project.isSidebarHidden)
+
+        project.toggleAskPanel()
+        project.hideSidebarForAsk()
+        project.pick(.review)
+        #expect(!project.isSidebarHidden)
+        project.hideSidebarForAsk()
+        project.toggleAskPanel()
+        #expect(project.mode == .review && !project.isSidebarHidden)
+    }
+
     @Test("Picking the current mode with a panel hides and shows the panel")
     func currentModeTogglesPanel() async {
         let (project, _) = await ReviewHarness(ReviewRepository()).open()

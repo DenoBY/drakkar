@@ -38,6 +38,8 @@ package final class ProjectView: FlippedView {
     private var isFilesPanelShown = false
     /// The Ask panel is on screen.
     private var isAskPanelShown = false
+    /// The mode the Ask panel last came on screen in, `nil` while it is off: it makes room once each time.
+    private var askRoomMode: WorkMode?
     /// The conversations the Ask panel showed last, told when it no longer does.
     private weak var shownAsk: AskStore?
     private var askLoop: ObservationLoop?
@@ -166,7 +168,9 @@ package final class ProjectView: FlippedView {
             // The edge is the panel's left one: dragged left, the panel grows.
             let wanted = Double(dragStartRightWidth - offset)
             if isAskPanelShown {
-                wantedAskWidth = Double(PanelLimits.askPanelWidth(wanted, totalWidth: rightRoomWidth))
+                wantedAskWidth = Double(
+                    PanelLimits.askPanelWidth(wanted, totalWidth: rightRoomWidth, workArea: askWorkAreaMinWidth)
+                )
             } else {
                 wantedFilesWidth = Double(PanelLimits.sidebarWidth(wanted, totalWidth: rightRoomWidth))
             }
@@ -208,12 +212,37 @@ package final class ProjectView: FlippedView {
         panelsWidth - (isPanelShown ? PanelLimits.sidebarWidth(wantedSidebarWidth, totalWidth: panelsWidth) : 0)
     }
 
+    /// Width the Ask panel leaves the work area: Review's header needs more than a terminal.
+    private var askWorkAreaMinWidth: CGFloat {
+        project.mode == .review ? Metrics.reviewWorkAreaMinWidth : Metrics.workAreaMinWidth
+    }
+
+    /// Hides the side panel when the Ask panel comes on screen, in a mode, and does not fit beside it with the work
+    /// area; closing Ask shows it again.
+    private func makeRoomForAsk() {
+        let mode = project.mode
+        let isOnScreen = (mode == .workspaces || mode == .review) && project.isAskPanelShown && !project.isInboxOpen
+        guard isOnScreen else {
+            askRoomMode = nil
+            return
+        }
+        guard askRoomMode != mode, bounds.width > 0 else { return }
+        askRoomMode = mode
+        guard mode.hasPanel, !project.isSidebarHidden else { return }
+        let panels = bounds.width - DesignTokens.Size.rail * 2
+        let sidebar = PanelLimits.sidebarWidth(wantedSidebarWidth, totalWidth: panels)
+        if PanelLimits.askHidesSidebar(panelsWidth: panels, sidebarWidth: sidebar, workArea: askWorkAreaMinWidth) {
+            project.hideSidebarForAsk()
+        }
+    }
+
     /// Height of the work area and the Git log together: everything above the status bar.
     private var workHeight: CGFloat {
         bounds.height - Metrics.statusBarHeight
     }
 
     private func render() {
+        makeRoomForAsk()
         let mode = project.mode
         isPanelShown = mode.hasPanel && !project.isSidebarHidden
         if mode != .workspaces, provided[mode] == nil {
@@ -391,7 +420,11 @@ package final class ProjectView: FlippedView {
             filesPanel.frame = NSRect(x: areaRight, y: 0, width: filesWidth, height: height)
             rightEdge.frame = NSRect(x: areaRight - (thickness - 1) / 2, y: 0, width: thickness, height: height)
         } else if isAskPanelShown, let askPanel {
-            let askWidth = PanelLimits.askPanelWidth(wantedAskWidth, totalWidth: areaRight - areaX)
+            let askWidth = PanelLimits.askPanelWidth(
+                wantedAskWidth,
+                totalWidth: areaRight - areaX,
+                workArea: askWorkAreaMinWidth
+            )
             areaRight -= askWidth
             askPanel.frame = NSRect(x: areaRight, y: 0, width: askWidth, height: height)
             rightEdge.frame = NSRect(x: areaRight - (thickness - 1) / 2, y: 0, width: thickness, height: height)

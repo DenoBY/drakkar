@@ -7,6 +7,8 @@ import Foundation
 /// side panel, Files, Ask and the Git log hidden.
 struct TabPanels: Equatable {
     var isSidebarHidden = false
+    /// The side panel went to make room for Ask: Ask's closing brings it back.
+    var isSidebarHiddenForAsk = false
     /// The panel in the slot right of the work area: Files or Ask, one at a time.
     var rightPanel: RightPanel?
     var isGitLogOpen = false
@@ -51,7 +53,22 @@ extension ProjectStore {
     /// The side panel hidden with ⌘B; a switch of mode shows it again.
     package var isSidebarHidden: Bool {
         get { panels.isSidebarHidden }
-        set { panels.isSidebarHidden = newValue }
+        set {
+            var panels = panels
+            panels.isSidebarHidden = newValue
+            panels.isSidebarHiddenForAsk = false
+            self.panels = panels
+        }
+    }
+
+    /// Hides the side panel to make room for the Ask panel beside the work area; closing Ask shows it again, unless
+    /// the side panel was shown or hidden meanwhile.
+    package func hideSidebarForAsk() {
+        guard isAskPanelShown, mode.hasPanel, !isSidebarHidden else { return }
+        var panels = panels
+        panels.isSidebarHidden = true
+        panels.isSidebarHiddenForAsk = true
+        self.panels = panels
     }
 
     /// The Files panel right of the Workspaces work area (⇧⌘E); hidden at launch, and only ⇧⌘E and its button change it.
@@ -71,11 +88,17 @@ extension ProjectStore {
     }
 
     private func show(_ panel: RightPanel, _ isShown: Bool) {
+        var panels = panels
         if isShown {
             panels.rightPanel = panel
         } else if panels.rightPanel == panel {
             panels.rightPanel = nil
         }
+        if panels.rightPanel != .ask, panels.isSidebarHiddenForAsk {
+            panels.isSidebarHidden = false
+            panels.isSidebarHiddenForAsk = false
+        }
+        if panels != self.panels { self.panels = panels }
     }
 
     /// The Git log panel at the bottom of the work area (⌘9).
