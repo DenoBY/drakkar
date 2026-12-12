@@ -39,10 +39,3 @@ package enum LanguageServerIndex {
             && !language.unicodeScalars.contains { $0 == "/" || $0 == "\0" }
     }
 }
-
-extension LanguageServerSearch {
-    /// The `${CACHE}` directory for a server and root on the machine (``LanguageServerIndex``).
-    package func indexDirectory(language: String, root: String) -> String {
-        LanguageServerIndex.directory(language: language, root: root, cacheFolder: cacheFolder)
-    }
-}

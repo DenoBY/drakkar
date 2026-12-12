@@ -56,6 +56,11 @@ package struct LanguageServerLocator: Sendable {
 }
 
 extension LanguageServerSearch {
+    /// The `${CACHE}` directory for a server and root on the machine (``LanguageServerIndex``).
+    package func indexDirectory(language: String, root: String) -> String {
+        LanguageServerIndex.directory(language: language, root: root, cacheFolder: cacheFolder)
+    }
+
     /// Placeholder values for a server started in `root` on the machine.
     ///
     /// - Parameters:

@@ -32,12 +32,12 @@ struct LanguageServerIndexesTests {
         FileManager.default.fileExists(atPath: path)
     }
 
-    @Test("A server's start notes its root beside its index, which keeps the name the client gives ${CACHE}")
+    @Test("A server's start notes its root beside its index")
     func notesRoot() throws {
         let root = "/x/app/.worktrees/ws-1"
         indexes.noteStart(language: "php", root: root)
-        let search = LanguageServerSearch(home: "/h", cacheFolder: indexes.cacheFolder, processId: nil, programs: [:])
-        let noted = search.indexDirectory(language: "php", root: root) + LanguageServerIndex.rootFileSuffix
+        let index = LanguageServerIndex.directory(language: "php", root: root, cacheFolder: indexes.cacheFolder)
+        let noted = index + LanguageServerIndex.rootFileSuffix
         #expect(try String(contentsOfFile: noted, encoding: .utf8) == root)
     }
 
