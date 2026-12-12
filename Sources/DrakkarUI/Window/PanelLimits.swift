@@ -19,6 +19,20 @@ package enum PanelLimits {
         return max(range.lowerBound, min(width, widest))
     }
 
+    /// The width to lay the Ask panel out at.
+    ///
+    /// - Parameters:
+    ///   - wanted: Width the user dragged to, `nil` for the default.
+    ///   - totalWidth: Width of the panel and the work area left of it together.
+    /// - Returns: The width within `Metrics.askPanelWidthRange`, leaving the work area at least
+    ///   `Metrics.workAreaMinWidth` unless that would take the panel under its narrowest.
+    package static func askPanelWidth(_ wanted: Double?, totalWidth: CGFloat) -> CGFloat {
+        let range = Metrics.askPanelWidthRange
+        let widest = min(range.upperBound, totalWidth - Metrics.workAreaMinWidth)
+        let width = wanted.map { CGFloat($0) } ?? Metrics.askPanelWidth
+        return max(range.lowerBound, min(width, widest))
+    }
+
     /// The width to lay the Session screen's PROMPTS column out at.
     ///
     /// - Parameters:

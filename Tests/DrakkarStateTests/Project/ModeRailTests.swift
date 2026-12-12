@@ -30,6 +30,38 @@ struct ModeRailTests {
         #expect(project.mode == .workspaces && project.isFilesPanelShown)
     }
 
+    @Test("Ask shows and hides in Workspaces and in Review; from another mode it goes to Workspaces with it shown")
+    func askPanel() async {
+        let (project, _) = await ReviewHarness(ReviewRepository()).open()
+        #expect(!project.isAskPanelShown)
+        project.toggleAskPanel()
+        #expect(project.mode == .workspaces && project.isAskPanelShown)
+        project.pick(.review)
+        #expect(project.isAskPanelShown)
+        project.toggleAskPanel()
+        #expect(project.mode == .review && !project.isAskPanelShown)
+        project.toggleAskPanel()
+        #expect(project.mode == .review && project.isAskPanelShown)
+        project.pick(.backlog)
+        project.toggleAskPanel()
+        #expect(project.mode == .workspaces && project.isAskPanelShown)
+    }
+
+    @Test("Files and Ask share one slot: showing one hides the other")
+    func oneRightPanel() async {
+        let (project, _) = await ReviewHarness(ReviewRepository()).open()
+        project.toggleFilesPanel()
+        project.toggleAskPanel()
+        #expect(project.isAskPanelShown && !project.isFilesPanelShown)
+        project.toggleFilesPanel()
+        #expect(project.isFilesPanelShown && !project.isAskPanelShown)
+        project.isFilesPanelShown = false
+        #expect(!project.isFilesPanelShown && !project.isAskPanelShown)
+        project.isAskPanelShown = true
+        project.isFilesPanelShown = false
+        #expect(project.isAskPanelShown)
+    }
+
     @Test("Picking the current mode with a panel hides and shows the panel")
     func currentModeTogglesPanel() async {
         let (project, _) = await ReviewHarness(ReviewRepository()).open()

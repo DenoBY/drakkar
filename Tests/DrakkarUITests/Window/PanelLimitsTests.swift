@@ -22,6 +22,21 @@ struct PanelLimitsTests {
         #expect(PanelLimits.sidebarWidth(300, totalWidth: 500) == 200)
     }
 
+    @Test("The Ask panel is 380 wide until dragged; dragged, it stays between 300 and 560")
+    func askPanelRange() {
+        #expect(PanelLimits.askPanelWidth(nil, totalWidth: 1440) == 380)
+        #expect(PanelLimits.askPanelWidth(420, totalWidth: 1440) == 420)
+        #expect(PanelLimits.askPanelWidth(120, totalWidth: 1440) == 300)
+        #expect(PanelLimits.askPanelWidth(900, totalWidth: 1440) == 560)
+    }
+
+    @Test("The Ask panel leaves the work area 400 wide, but never gets narrower than 300")
+    func askPanelLeavesWorkArea() {
+        #expect(PanelLimits.askPanelWidth(560, totalWidth: 900) == 500)
+        #expect(PanelLimits.askPanelWidth(nil, totalWidth: 740) == 340)
+        #expect(PanelLimits.askPanelWidth(nil, totalWidth: 500) == 300)
+    }
+
     @Test("The Session screen's PROMPTS column is 340 wide until dragged")
     func sessionPromptsDefault() {
         #expect(PanelLimits.sessionPromptsWidth(nil, totalWidth: 1200) == 340)

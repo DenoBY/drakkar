@@ -165,13 +165,15 @@ package final class ModeRail: Surface {
     }
 }
 
-/// The rail at the window's right edge, a mirror of the mode rail: Files, which shows and hides the Files panel.
+/// The rail at the window's right edge, a mirror of the mode rail: Files and Ask, which show and hide their panels in
+/// one slot.
 ///
 /// It is on screen in the Workspaces and Review modes; the Files panel is the Workspaces mode's only, so Files from
-/// Review goes to Workspaces with the panel shown.
+/// Review goes to Workspaces with the panel shown. Ask has its panel in both.
 package final class PanelRail: Surface {
     private weak var project: ProjectStore?
     private let files = RailButton(nil, name: "Files", icon: .folder, command: "files")
+    private let ask = RailButton(nil, name: "Ask", icon: .ask, command: "ask")
     private var loop: ObservationLoop?
 
     /// Creates the rail of `project`.
@@ -180,7 +182,9 @@ package final class PanelRail: Surface {
         super.init(background: Theme.Color.surfaceSidebar)
         dividers = [.left]
         files.onPick = { [weak project] in project?.toggleFilesPanel() }
+        ask.onPick = { [weak project] in project?.toggleAskPanel() }
         addSubview(files)
+        addSubview(ask)
         loop = ObservationLoop { [weak self] in self?.render() }
     }
 
@@ -195,7 +199,17 @@ package final class PanelRail: Surface {
         let isCovered = project.isInboxOpen
         files.selection = project.mode == .workspaces && project.isFilesPanelShown && !isCovered ? .on : .off
         files.toolTip = Keymap.tip(files.name, command: files.command, in: keymap)
+        renderAsk(of: project, keymap: keymap, isCovered: isCovered)
         needsLayout = true
+    }
+
+    private func renderAsk(of project: ProjectStore, keymap: [String: String], isCovered: Bool) {
+        let isShown = project.isAskPanelShown && !isCovered
+        ask.selection = isShown ? .on : .off
+        ask.toolTip = Keymap.tip(ask.name, command: ask.command, in: keymap)
+        // Shown, the panel tells of its own answers.
+        let hasUnseen = !isShown && project.placeGroup.contains { $0.ask.hasUnseenAnswer }
+        ask.show(dot: hasUnseen ? .done : .hidden, unseen: nil)
     }
 
     override package func layout() {
@@ -203,7 +217,9 @@ package final class PanelRail: Surface {
         let side = DesignTokens.Size.railButton
         // The mirror of the mode rail: as far from the divider, now on the left, as there from its right one.
         let x = bounds.width - side - RailButton.leadingInset(railWidth: bounds.width)
-        files.frame = NSRect(x: x, y: Metrics.tabStripLineTop(height: side), width: side, height: side)
+        let y = Metrics.tabStripLineTop(height: side)
+        files.frame = NSRect(x: x, y: y, width: side, height: side)
+        ask.frame = NSRect(x: x, y: y + side + DesignTokens.Space.s4, width: side, height: side)
     }
 }
 

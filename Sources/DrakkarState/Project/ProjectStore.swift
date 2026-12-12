@@ -615,6 +615,18 @@ package final class ProjectStore: Identifiable {
         isFilesPanelShown = true
     }
 
+    /// Shows or hides the Ask panel of the Workspaces and Review modes; from another mode, goes to Workspaces with it
+    /// shown, and from under the Inbox shows it.
+    package func toggleAskPanel() {
+        let hasPanel = mode == .workspaces || mode == .review
+        if hasPanel, !isInboxOpen {
+            isAskPanelShown.toggle()
+            return
+        }
+        if hasPanel { closeInbox() } else { show(.workspaces) }
+        isAskPanelShown = true
+    }
+
     /// Shows or hides the side panel (⌘B); Sessions and Backlog have none.
     package func toggleSidebar() {
         guard mode.hasPanel else { return }

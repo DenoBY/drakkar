@@ -557,6 +557,11 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
         project?.toggleFilesPanel()
     }
 
+    /// Shows or hides the Ask panel of Workspaces and Review; from another mode, goes to Workspaces with it shown.
+    @objc package func showAsk(_ sender: Any?) {
+        project?.toggleAskPanel()
+    }
+
     /// Switches to the Backlog mode (⌘3); in it, shows or hides its panel.
     @objc package func showBacklog(_ sender: Any?) {
         project?.pick(.backlog)
