@@ -9,10 +9,10 @@ enum AskPage {
         static let padding = px(12, 14, 0)
         static let gap = length(14)
         static let questionPadding = px(8, 10)
-        static let chipGap = length(6)
-        static let chipHeight = length(22)
-        static let chipPadding = px(0, 4)
-        static let chipIcon = 13
+        static let chipGap = Int(AskMetrics.chipGap)
+        static let chipHeight = Int(AskMetrics.chipHeight)
+        static let chipPadding = "0 \(Int(AskMetrics.chipPadding))px"
+        static let chipIcon = Int(AskMetrics.chipIcon)
         static let paragraphGap = length(8)
         static let answerLine = length(20)
         static let codeSize = 12
@@ -21,6 +21,9 @@ enum AskPage {
         static let codeGap = px(2, 0, 8)
         static let caretWidth = 7
         static let caretHeight = 14
+        static let caretGap = 2
+        /// How far the caret sits below the text's baseline.
+        static let caretDrop = 2
 
         private static func length(_ value: Double) -> Int {
             Int(InterfaceScale.length(value))
@@ -139,8 +142,8 @@ enum AskPage {
             .ask-a pre code { font-size: \(Metrics.codeSize)px; line-height: \(Metrics.codeLine)px;
               color: \(Color.termForeground.css); }
             .ask-caret { display: inline-block; width: \(Metrics.caretWidth)px; height: \(Metrics.caretHeight)px;
-              margin-left: 2px; vertical-align: -2px; background: \(Color.textBody.css);
-              animation: ask-blink 1s steps(1) infinite; }
+              margin-left: \(Metrics.caretGap)px; vertical-align: -\(Metrics.caretDrop)px;
+              background: \(Color.textBody.css); animation: ask-blink 1s steps(1) infinite; }
             @keyframes ask-blink { 50% { opacity: 0; } }
             @media (prefers-reduced-motion: reduce) { .ask-caret { animation: none; } }
             """
