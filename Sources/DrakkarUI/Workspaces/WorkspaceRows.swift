@@ -90,6 +90,9 @@ struct WorkspaceRowContent: Equatable {
     var name: String
     var note: String
     var status: DotStyle
+    /// The agents' status the dot stands for, which its tooltip names with the event not seen; `nil` for a row of
+    /// no agents.
+    var agentStatus: AgentStatus?
     var noteColor: RGBA
     var isCurrent: Bool
     /// `nil` hides the `+a −d` chip.
@@ -135,7 +138,8 @@ struct WorkspaceRowContent: Equatable {
     }
 
     static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.name == rhs.name && lhs.note == rhs.note && lhs.status == rhs.status && lhs.noteColor == rhs.noteColor
+        lhs.name == rhs.name && lhs.note == rhs.note && lhs.status == rhs.status && lhs.agentStatus == rhs.agentStatus
+            && lhs.noteColor == rhs.noteColor
             && lhs.isCurrent == rhs.isCurrent && lhs.diff?.additions == rhs.diff?.additions
             && lhs.diff?.deletions == rhs.diff?.deletions && lhs.hint == rhs.hint && lhs.ringColor == rhs.ringColor
             && lhs.isLocked == rhs.isLocked && lhs.depth == rhs.depth
@@ -275,6 +279,7 @@ package final class WorkspaceRowView: Surface {
     func showUnseen(_ event: AgentStatus?) {
         dot.style = content?.status ?? .hidden
         dot.unseenRing = event?.dotStyle
+        dot.toolTip = content?.agentStatus?.dotTip(unseen: event)
     }
 
     private func applySelection() {
@@ -754,7 +759,7 @@ package final class TabRowView: Surface, DepthIndented {
             trailing.isHidden = false
             let status = pane.displayStatus
             let parts = pane.statusParts
-            statusWord = parts.joined
+            statusWord = status.dotTip(word: parts.joined, unseen: unseen)
             backgroundWork.stringValue = parts.background ?? ""
             let wordColor = status.isFailure ? Theme.Color.textBody : quiet
             let timed = parts.timedWord

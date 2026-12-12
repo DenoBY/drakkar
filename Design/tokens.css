@@ -28,6 +28,9 @@
   --status-waiting: #FFC66D;
   --status-done: #8FB573;
   --status-error: #E5776F;
+  --status-working-muted: rgba(119,166,203,.5);
+  --status-done-muted: rgba(143,181,115,.5);
+  --status-error-ring: rgba(229,119,111,.55);
   --status-remote: #B08FC2;
   --status-idle: #7A8087;
   --ignored: #A8A93C;
