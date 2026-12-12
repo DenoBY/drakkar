@@ -1143,7 +1143,7 @@ final class ReviewView: FlippedView, DiffViewDelegate {
             return true
         }
         // Outside the diff Edit › Find… has no target: its key comes here as a plain press.
-        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        let flags = event.modifierFlags.intersection([.command, .control, .option, .shift])
         switch (event.shortcutCharacters?.lowercased(), flags) {
         case ("f", .command):
             findInFile(nil)
