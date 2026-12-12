@@ -21,8 +21,14 @@ struct ServerStartActivityTests {
         var stores: [FilesStore] = []
     }
 
+    struct Tab {
+        let store: FilesStore
+        let project: ProjectStore
+        let document: EditorDocument
+    }
+
     /// A project with a tab of `a.py` on a ready server, which names the python server `pyright`.
-    private func open(quiet: Duration = .zero) async -> (FilesStore, ProjectStore, EditorDocument) {
+    private func open(quiet: Duration = .zero) async -> Tab {
         let project = await harness.open()
         project.allowLanguageServers()
         let servers = servers
@@ -35,7 +41,7 @@ struct ServerStartActivityTests {
         files.put(project.main.path.appending(path: "a.py"), "x = 1\n")
         let document = store.open("a.py", in: project.main.path)
         #expect(await eventually { document.languageStatus == .ready("pyright") })
-        return (store, project, document)
+        return Tab(store: store, project: project, document: document)
     }
 
     private var activities: [Activity] { harness.store.activities.activities }
@@ -53,7 +59,7 @@ struct ServerStartActivityTests {
 
     @Test("Indexing shows with the server's words and share, and goes once the server is ready")
     func indexingShowsAndGoes() async throws {
-        let (_, project, _) = await open()
+        let project = await open().project
         send(.starting)
         #expect(await eventually { activities.map(\.title) == ["pyright · Starting"] })
         let started = try #require(activities.first)
@@ -98,7 +104,7 @@ struct ServerStartActivityTests {
 
     @Test("A quick start that tells no progress never begins an activity")
     func quickStartNeverShows() async {
-        let (_, _, document) = await open(quiet: .seconds(600))
+        let document = await open(quiet: .seconds(600)).document
         send(.starting)
         send(.indexing(percent: nil, title: "", message: ""))
         send(.ready)
@@ -116,7 +122,7 @@ struct ServerStartActivityTests {
 
     @Test("A crash mid-index ends it; the late crash of the server before leaves the next one's start alone")
     func crashEndsOnlyItsOwnStart() async {
-        let (_, _, document) = await open()
+        let document = await open().document
         send(.starting)
         send(.indexing(percent: 10, title: "Indexing", message: ""))
         #expect(await eventually { activities.count == 1 })
@@ -137,7 +143,7 @@ struct ServerStartActivityTests {
 
     @Test("A newer server's start takes the place of the one before: one activity for a server at a time")
     func newerStartReplaces() async {
-        let (_, _, document) = await open()
+        let document = await open().document
         send(.starting)
         send(.indexing(percent: 10, title: "Indexing", message: ""))
         send(.starting, serial: 2)
@@ -162,7 +168,7 @@ struct ServerStartActivityTests {
 
     @Test("The servers of a copy that is gone end their starts; the others' stay")
     func goneCopyEnds() async {
-        let (store, _, _) = await open()
+        let store = await open().store
         let gone = URL(filePath: "/work/gone", directoryHint: .isDirectory)
         send(.starting, key: LanguageServerKey(language: "python", root: "/work/gone/api"))
         send(.starting, key: LanguageServerKey(language: "python", root: "/work/kept"))
@@ -173,7 +179,9 @@ struct ServerStartActivityTests {
 
     @Test("Revoke and the project's close end every start; no start begins after Revoke")
     func revokeAndCloseEnd() async {
-        let (store, project, _) = await open()
+        let tab = await open()
+        let store = tab.store
+        let project = tab.project
         send(.starting)
         #expect(await eventually { activities.count == 1 })
         await project.revokeLanguageServers()
@@ -190,7 +198,9 @@ struct ServerStartActivityTests {
 
     @Test("Review's ⌘-link tells that its server is still starting or indexing, and nothing once it is ready")
     func reviewTellsTheWait() async throws {
-        let (store, project, _) = await open()
+        let tab = await open()
+        let store = tab.store
+        let project = tab.project
         let file = ReviewedFile(copy: project.main.path, path: "b.py", text: "y = 2\n")
         await store.holdInReview(file)
         #expect(store.reviewServerStatus == .ready("pyright"))
