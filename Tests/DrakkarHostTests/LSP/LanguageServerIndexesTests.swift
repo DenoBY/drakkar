@@ -15,6 +15,8 @@ struct LanguageServerIndexesTests {
         folder = try TempFolder()
         indexes = LanguageServerIndexes(
             cacheFolder: folder.url.appending(path: "cache").path(percentEncoded: false),
+            servers: nil,
+            stopGrace: .seconds(5),
             log: .silent
         )
     }
@@ -128,6 +130,8 @@ struct WorkspaceIndexTests {
             ports: PortLedger(probe: FreePorts()),
             languageServerIndexes: LanguageServerIndexes(
                 cacheFolder: cache.url.path(percentEncoded: false),
+                servers: nil,
+                stopGrace: .seconds(5),
                 log: .silent
             )
         )
@@ -220,25 +224,28 @@ struct WorkspaceIndexTests {
     }
 }
 
-extension String {
-    fileprivate func trimmingSuffix(_ suffix: String) -> String {
-        hasSuffix(suffix) ? String(dropLast(suffix.count)) : self
-    }
-}
-
-/// The indexes of an agent's copy the client removes with `git.removeWorktree`.
+/// The indexes of an agent's copy the client removes with `git.removeWorktree`, and the host's servers running
+/// there.
 @Suite(
     "Language server indexes of removed worktrees",
-    .enabled(if: TempRepository.gitAvailable, "git is not installed")
+    .enabled(if: TempRepository.gitAvailable, "git is not installed"),
+    .hangGuard
 )
 struct RemovedWorktreeIndexTests {
-    @Test("A worktree removed through the host's git takes its indexes along; the checkout's stay")
-    func gitRemoval() async throws {
+    let cache: TempFolder
+    let host: InProcessHost
+    let client: HostClient
+    let repo: TempRepository
+    /// An agent's copy of ``repo``.
+    let copy: URL
+
+    init() async throws {
         let cache = try TempFolder()
+        self.cache = cache
         var setup = InProcessHost.languageServers
         setup.cacheFolder = cache.url.path(percentEncoded: false)
-        let host = InProcessHost(languageServers: setup)
-        let client = HostClient(
+        host = InProcessHost(languageServers: setup)
+        client = HostClient(
             identity: HostClient.Identity(
                 build: host.identity.build,
                 client: ClientInfo(kind: .mac, id: "indexes", name: "Indexes"),
@@ -246,21 +253,82 @@ struct RemovedWorktreeIndexTests {
             )
         )
         _ = try await client.connect(over: await host.connect())
-        let repo = try await TempRepository()
+        repo = try await TempRepository()
         try repo.write("README.md", "readme\n")
         try await repo.commitAll("init")
-        let copy = repo.sibling("agent-a")
+        copy = repo.sibling("agent-a")
         try await repo.git("worktree", "add", "-b", "agent-a", copy.path(percentEncoded: false))
-        let indexes = LanguageServerIndexes(cacheFolder: setup.cacheFolder, log: .silent)
+    }
+
+    var cacheFolder: String { cache.url.path(percentEncoded: false) }
+
+    func root(of folder: URL) -> String {
+        folder.path(percentEncoded: false).trimmingSuffix("/")
+    }
+
+    func index(of folder: URL) -> String {
+        LanguageServerIndex.directory(language: "php", root: root(of: folder), cacheFolder: cacheFolder)
+    }
+
+    /// Starts a server in `folder` that reads its stdin to the end, then writes into its index, as a server that
+    /// saves its index as it stops.
+    func startServer(in folder: URL) async throws -> any LanguageServerChannel {
+        try await HostLanguageServers(client: client).start(
+            LanguageServerLaunch(
+                executable: "/bin/sh",
+                arguments: ["-c", "cat >/dev/null; mkdir -p \"$INDEX/saved\""],
+                directory: root(of: folder),
+                environment: ["INDEX": index(of: folder)],
+                language: "php"
+            )
+        )
+    }
+
+    func exists(_ path: String) -> Bool {
+        FileManager.default.fileExists(atPath: path)
+    }
+
+    @Test("A worktree removed through the host's git takes its indexes along; the checkout's stay")
+    func gitRemoval() async throws {
+        let indexes = LanguageServerIndexes(cacheFolder: cacheFolder, servers: nil, stopGrace: .zero, log: .silent)
         let made = [copy, repo.url].map { folder in
-            let root = folder.path(percentEncoded: false).trimmingSuffix("/")
-            let path = LanguageServerIndex.directory(language: "php", root: root, cacheFolder: setup.cacheFolder)
-            indexes.noteStart(language: "php", root: root)
-            return path
+            indexes.noteStart(language: "php", root: root(of: folder))
+            return index(of: folder)
         }
         for path in made { try FileManager.default.createDirectory(atPath: path, withIntermediateDirectories: true) }
 
         try await HostGitClient(client: client).removeWorktree(at: copy, force: .none, in: repo.url)
-        #expect(made.map { FileManager.default.fileExists(atPath: $0) } == [false, true])
+        #expect(made.map(exists) == [false, true])
+    }
+
+    @Test("The host stops its server in a removed worktree before removing the index; the checkout's runs on")
+    func stopsServerFirst() async throws {
+        let inCopy = try await startServer(in: copy)
+        let inCheckout = try await startServer(in: repo.url)
+        #expect(await eventually { exists(index(of: copy) + LanguageServerIndex.rootFileSuffix) })
+        try FileManager.default.createDirectory(atPath: index(of: copy), withIntermediateDirectories: true)
+
+        try await HostGitClient(client: client).removeWorktree(at: copy, force: .none, in: repo.url)
+        #expect(!exists(index(of: copy)))
+        #expect(!exists(index(of: copy) + LanguageServerIndex.rootFileSuffix))
+        for await _ in inCopy.output {}
+        #expect(await !inCopy.isRunning())
+        #expect(await inCheckout.isRunning())
+        #expect(exists(index(of: repo.url) + LanguageServerIndex.rootFileSuffix))
+        await inCheckout.stop()
+    }
+
+    @Test("A server asked for in a folder that is gone does not start and notes no root")
+    func goneFolder() async throws {
+        let gone = repo.sibling("gone")
+        await #expect(throws: LanguageServerStartFailure.noFolder) { try await startServer(in: gone) }
+        #expect(!exists(index(of: gone) + LanguageServerIndex.rootFileSuffix))
+        #expect(!exists(LanguageServerIndex.languageFolder("php", cacheFolder: cacheFolder)))
+    }
+}
+
+extension String {
+    fileprivate func trimmingSuffix(_ suffix: String) -> String {
+        hasSuffix(suffix) ? String(dropLast(suffix.count)) : self
     }
 }

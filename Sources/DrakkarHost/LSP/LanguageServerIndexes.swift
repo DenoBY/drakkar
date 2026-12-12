@@ -14,18 +14,18 @@ import DrakkarModel
 #endif
 
 /// The indexes the host's language servers keep below its cache folder (``LanguageServerIndex``): the host notes
-/// the root of each as its server starts, and removes those of a folder once the folder is gone for good.
+/// the root of each as its server starts, and removes those of a folder once the folder is gone for good, after
+/// stopping the servers still running there.
 package struct LanguageServerIndexes: Sendable {
     /// The longest root file read: it holds one path.
     static let rootFileLimit = 64 * 1024
 
     let cacheFolder: String
+    /// The host's running servers; `nil` where none run.
+    let servers: LanguageServerRuns?
+    /// How long a server in a removed folder has to end by itself once its stdin is closed.
+    let stopGrace: Duration
     let log: DrakkarLog
-
-    package init(cacheFolder: String, log: DrakkarLog) {
-        self.cacheFolder = cacheFolder
-        self.log = log
-    }
 
     /// Notes beside the index of a server of `language` rooted in `root` which root it indexes.
     ///
@@ -45,12 +45,14 @@ package struct LanguageServerIndexes: Sendable {
 
     /// Removes the indexes of the servers rooted in `folder` or below it, now that the folder is gone for good.
     ///
+    /// The host's servers still running there are stopped first, as a running server would write its index again.
     /// An index whose root is noted goes when that root is inside `folder`; one from before roots were noted goes
     /// only when it is `folder`'s own. Only real folders of the cache are walked, never links out of it.
     @concurrent
     func removeIndexes(inside folder: String) async {
         let folders = Self.spellings(of: folder)
         guard !folders.isEmpty else { return }
+        await servers?.stop(inside: folder, grace: stopGrace)
         let indexes = cacheFolder + "/" + LanguageServerIndex.folder
         guard Self.isRealFolder(indexes) else { return }
         let suffix = LanguageServerIndex.rootFileSuffix
@@ -60,7 +62,7 @@ package struct LanguageServerIndexes: Sendable {
             let names = Set(Self.names(in: languageFolder))
             var gone: Set<String> = []
             for name in names where name.hasSuffix(suffix) && name.count > suffix.count {
-                guard let root = Self.root(notedIn: languageFolder + "/" + name), Self.isRoot(root, inside: folders)
+                guard let root = Self.root(notedIn: languageFolder + "/" + name), Self.isPath(root, inside: folders)
                 else { continue }
                 gone.insert(String(name.dropLast(suffix.count)))
             }
@@ -89,19 +91,21 @@ package struct LanguageServerIndexes: Sendable {
 
     /// `folder` as given and with its links resolved, without a trailing `/`; none for a path that is not absolute,
     /// or for `/`, inside which every index would be.
-    private static func spellings(of folder: String) -> Set<String> {
+    static func spellings(of folder: String) -> Set<String> {
         let given = trimmed(folder)
         guard given.hasPrefix("/"), given != "/" else { return [] }
         let resolved = resolvedPath(of: given)
         return resolved.hasPrefix("/") && resolved != "/" ? [given, resolved] : [given]
     }
 
-    private static func isRoot(_ root: String, inside folders: Set<String>) -> Bool {
-        let roots = [trimmed(root), resolvedPath(of: root)]
-        return roots.contains { root in folders.contains { root == $0 || root.hasPrefix($0 + "/") } }
+    /// Whether `path`, as given or with its links resolved, is one of `folders` or inside one.
+    static func isPath(_ path: String, inside folders: Set<String>) -> Bool {
+        let paths = [trimmed(path), resolvedPath(of: path)]
+        return paths.contains { path in folders.contains { path == $0 || path.hasPrefix($0 + "/") } }
     }
 
-    private static func resolvedPath(of path: String) -> String {
+    /// `path` with the links of the part that exists resolved, without a trailing `/`.
+    static func resolvedPath(of path: String) -> String {
         trimmed(WorktreePaths.canonical(URL(filePath: path, directoryHint: .isDirectory)).path(percentEncoded: false))
     }
 

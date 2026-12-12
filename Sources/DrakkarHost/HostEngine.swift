@@ -270,7 +270,15 @@ package actor HostEngine {
         let scopes = EditScopes(lists: lists, groups: groups, preferences: preferences) { toldCreation.yield() }
         editScopes = scopes
         alwaysWritable = EditGuard.writable(in: claude)
-        let indexes = languageServers.map { LanguageServerIndexes(cacheFolder: $0.cacheFolder, log: platform.log) }
+        let serverRuns = LanguageServerRuns()
+        let indexes = languageServers.map { setup in
+            LanguageServerIndexes(
+                cacheFolder: setup.cacheFolder,
+                servers: serverRuns,
+                stopGrace: setup.stopGrace,
+                log: platform.log
+            )
+        }
         let maker = DiskWorkspaceMaker(
             platform: platform,
             agents: agents,
@@ -413,7 +421,7 @@ package actor HostEngine {
                 LanguageServerService(
                     setup: languageServers,
                     processes: platform.processes,
-                    runs: LanguageServerRuns(),
+                    runs: serverRuns,
                     indexes: indexes
                 )
             )
