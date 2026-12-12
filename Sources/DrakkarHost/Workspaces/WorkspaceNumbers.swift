@@ -40,8 +40,15 @@ struct WorkspaceNumbers: Sendable {
     func raise(to name: String, in folder: URL) {
         let kept = kept(in: folder)
         guard let number = WorkspaceEnvironment.number(of: name), number > kept.highest,
-            number <= WorkspaceEnvironment.highestCountedNumber, kept.writable
+            number <= WorkspaceEnvironment.highestCountedNumber
         else { return }
+        guard kept.writable else {
+            log.error(
+                "The workspace numbers come from a newer Drakkar; left as they are",
+                detail: Self.file(in: folder).path(percentEncoded: false)
+            )
+            return
+        }
         do {
             try StoredFile.write(try StoredFile.encode(Saved(highest: number)), to: Self.file(in: folder))
         } catch {
@@ -66,7 +73,6 @@ struct WorkspaceNumbers: Sendable {
         }
         guard let data else { return Kept() }
         let writable = (StoredFile.version(of: data) ?? 0) <= Saved.currentVersion
-        if !writable { log.error("The workspace numbers come from a newer Drakkar; left as they are", detail: path) }
         guard let saved = try? JSONDecoder().decode(Saved.self, from: data) else {
             log.error("The workspace numbers were not read", detail: path)
             return Kept(writable: writable)
