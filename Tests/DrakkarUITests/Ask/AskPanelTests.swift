@@ -74,6 +74,15 @@ struct AskPanelTests {
         #expect(!done.contains("ask-caret"))
     }
 
+    @Test("A question's runs between backticks are code; a backtick left open stays as typed")
+    func questionCode() {
+        #expect(
+            AskPage.typed("Why does `open()` pipe <a> helper?") == "Why does <code>open()</code> pipe &lt;a&gt; helper?"
+        )
+        #expect(AskPage.typed("`a` and `b") == "<code>a</code> and `b")
+        #expect(AskPage.typed("No code") == "No code")
+    }
+
     @Test("A question with no answer yet shows the caret alone while it runs")
     func caretAlone() {
         let html = AskPage.html(

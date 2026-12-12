@@ -57,7 +57,21 @@ enum AskPage {
     static func question(_ message: AskMessage) -> String {
         let chips = message.chips.map(chip).joined()
         let row = chips.isEmpty ? "" : "<div class=\"ask-chips\">\(chips)</div>"
-        return "<div class=\"ask-q\">\(row)<div class=\"ask-qt\">\(MarkdownHTML.escape(message.question))</div></div>\n"
+        return "<div class=\"ask-q\">\(row)<div class=\"ask-qt\">\(typed(message.question))</div></div>\n"
+    }
+
+    /// What was typed, escaped, a run between backticks in code type; a backtick left open stays as typed.
+    static func typed(_ text: String) -> String {
+        let parts = text.split(separator: "`", omittingEmptySubsequences: false).map { MarkdownHTML.escape(String($0)) }
+        var html = ""
+        for (index, part) in parts.enumerated() {
+            if index.isMultiple(of: 2) {
+                html += part
+            } else {
+                html += index < parts.count - 1 ? "<code>\(part)</code>" : "`" + part
+            }
+        }
+        return html
     }
 
     /// A sent chip: a link to its code, its file's icon and its place.
@@ -102,6 +116,8 @@ enum AskPage {
               border-radius: \(radius(DesignTokens.Radius.md)); background: \(Color.surfaceChrome.css);
               border: 1px solid \(Color.borderDivider.css); \(Text.body.css) color: \(Color.textPrimary.css); }
             .ask-qt { white-space: pre-wrap; }
+            .ask-qt code { font-family: \(mono); font-size: \(Metrics.codeSize)px; padding: 0; background: none;
+              color: \(Color.textPrimary.css); }
             .ask-chips { display: flex; flex-wrap: wrap; gap: \(Metrics.chipGap)px; margin-bottom: \(Metrics.chipGap)px; }
             a.ask-chip, a.ask-chip:hover { display: inline-flex; align-items: center; gap: \(Metrics.chipGap)px;
               box-sizing: border-box; height: \(Metrics.chipHeight)px; padding: \(Metrics.chipPadding);
