@@ -16,6 +16,9 @@ package struct AskConversation: Codable, Sendable, Hashable, Identifiable {
     package var places: [String]
     /// Whether the conversation is over: it shows only in Sessions.
     package var isFinished: Bool
+    /// Whether the agent began the session; until it does, the next question starts a new one, as the first may have
+    /// ended before the agent kept anything to resume.
+    package var isStarted: Bool
     package var messages: [AskMessage]
 
     package var id: String { sessionID }
@@ -27,6 +30,7 @@ package struct AskConversation: Codable, Sendable, Hashable, Identifiable {
         title: String,
         places: [String] = [],
         isFinished: Bool = false,
+        isStarted: Bool = true,
         messages: [AskMessage] = []
     ) {
         self.sessionID = sessionID
@@ -35,11 +39,12 @@ package struct AskConversation: Codable, Sendable, Hashable, Identifiable {
         self.title = title
         self.places = places
         self.isFinished = isFinished
+        self.isStarted = isStarted
         self.messages = messages
     }
 
     private enum CodingKeys: String, CodingKey {
-        case sessionID, agent, copy, title, places, isFinished, messages
+        case sessionID, agent, copy, title, places, isFinished, isStarted, messages
     }
 
     package init(from decoder: any Decoder) throws {
@@ -50,6 +55,8 @@ package struct AskConversation: Codable, Sendable, Hashable, Identifiable {
         title = try container.decodeIfPresent(String.self, forKey: .title) ?? ""
         places = try container.decodeIfPresent([String].self, forKey: .places) ?? []
         isFinished = try container.decodeIfPresent(Bool.self, forKey: .isFinished) ?? false
+        // Kept before Drakkar noted it: the session most likely began.
+        isStarted = try container.decodeIfPresent(Bool.self, forKey: .isStarted) ?? true
         // A message this Drakkar cannot read costs only itself.
         messages = try container.decodeEachIfPresent(AskMessage.self, forKey: .messages) ?? []
     }
@@ -62,12 +69,23 @@ package struct AskMessage: Codable, Sendable, Hashable {
     package var chips: [AskChip]
     /// The answer in Markdown; empty while there is none.
     package var answer: String
+    /// Why the answer failed; `nil` while it runs and once it came.
+    package var failure: AskFailure?
 
-    package init(question: String, chips: [AskChip] = [], answer: String = "") {
+    package init(question: String, chips: [AskChip] = [], answer: String = "", failure: AskFailure? = nil) {
         self.question = question
         self.chips = chips
         self.answer = answer
+        self.failure = failure
     }
+}
+
+/// Why the answer to a question failed.
+package enum AskFailure: Codable, Sendable, Hashable {
+    /// The agent failed: why, in words for the person, and what its program printed besides the answer.
+    case failed(reason: String, output: String)
+    /// The agent's program is not on the copy's machine.
+    case programNotFound(reason: String)
 }
 
 /// Code a question was sent with: a file, or lines of it.

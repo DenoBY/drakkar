@@ -364,6 +364,54 @@ struct AskStoreTests {
         #expect(again.conversations.last?.isFinished == true)
     }
 
+    @Test("A failed answer and a session never begun come back at launch: Ask again and the next question start anew")
+    func restoreFailed() async throws {
+        let harness = harness()
+        let project = await harness.open()
+        let store = project.ask
+        await store.restored()
+        let main = project.main.path
+        asker.replies.withLock { $0 = [.missing, .fail(reason: "API Error: 500", output: "boom\n")] }
+        #expect(store.send("Why?", in: main))
+        let missing = try #require(store.openConversation(of: main)?.sessionID)
+        #expect(await answered(store, missing))
+        store.startNew(in: main)
+        #expect(store.send("How?", in: main))
+        let failed = try #require(store.openConversation(of: main)?.sessionID)
+        #expect(await answered(store, failed))
+        let kept = try await kept(harness, project)
+        #expect(kept.map(\.isStarted) == [false, true])
+
+        let again = AskStore(project: project)
+        await again.restored()
+        #expect(again.answerState(of: missing) == .programNotFound(reason: "claude not found"))
+        #expect(again.answerState(of: failed) == .failed(reason: "API Error: 500", output: "boom\n"))
+
+        again.open(missing)
+        #expect(again.send("And now?", in: main))
+        let renewed = try #require(again.openConversation(of: main)?.sessionID)
+        #expect(renewed != missing)
+        #expect(await answered(again, renewed))
+        #expect(asker.asked.last?.session == .new(renewed))
+
+        #expect(again.askAgain(failed))
+        #expect(await eventually { asker.asked.count == 4 })
+        let retried = try #require(asker.asked.last?.session)
+        #expect(retried != .new(failed) && retried != .resume(failed))
+        #expect(await answered(again, retried.id))
+        #expect(again.answerState(of: retried.id) == .done)
+        await again.kept()
+        #expect(try await self.kept(harness, project).allSatisfy { $0.messages.last?.failure == nil })
+
+        // A conversation kept before Drakkar noted whether its session began resumes it.
+        var record = try #require(
+            JSONSerialization.jsonObject(with: JSONEncoder().encode(kept[1])) as? [String: Any]
+        )
+        record["isStarted"] = nil
+        let old = try JSONDecoder().decode(AskConversation.self, from: JSONSerialization.data(withJSONObject: record))
+        #expect(old.isStarted)
+    }
+
     @Test("Open in terminal stops the answer, then resumes its session in a tab of its copy, not a fork")
     func openInTerminal() async throws {
         let harness = harness()

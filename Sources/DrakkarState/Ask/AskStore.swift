@@ -24,12 +24,11 @@ package final class AskStore {
     /// The selection the next question leaves out: the user dismissed its chip, or a question took it.
     private var leftOut: AskSelection?
     /// How the answer to the last question of each conversation goes, by session; done when not here.
+    ///
+    /// A failure is kept in its message too, so that it shows again after a launch.
     private var answers: [String: AskAnswerState] = [:]
     /// The file each answer under way read last, by session.
     private var readings: [String: String] = [:]
-    /// New sessions the agent has not named yet: one whose question ended so never began, and the next question
-    /// starts a new one.
-    @ObservationIgnored private var unnamed: Set<String> = []
     /// What the panel of each copy shows, by its normalized path; the copy's last unfinished conversation when not
     /// here.
     private var picks: [String: AskPick] = [:]
@@ -175,7 +174,7 @@ package final class AskStore {
         var conversation: AskConversation
         let session: AskSession
         if var open = openConversation(of: copy) {
-            if unnamed.contains(open.sessionID) {
+            if !open.isStarted {
                 renew(&open)
                 session = .new(open.sessionID)
             } else {
@@ -190,6 +189,7 @@ package final class AskStore {
                 agent: .defaultAgent,
                 copy: copy.path(percentEncoded: false),
                 title: Self.title(of: question),
+                isStarted: false,
                 messages: [message]
             )
             session = .new(id)
@@ -216,7 +216,8 @@ package final class AskStore {
         else { return false }
         let prompt = prompts[sessionID] ?? AskCode.prompt(last.question, about: last.chips.first.map(AskCode.init))
         conversation.messages[conversation.messages.count - 1].answer = ""
-        guard conversation.messages.count == 1 || unnamed.contains(sessionID) else {
+        conversation.messages[conversation.messages.count - 1].failure = nil
+        guard conversation.messages.count == 1 || !conversation.isStarted else {
             replace(conversation)
             keep(conversation)
             ask(prompt, session: .resume(sessionID), of: conversation)
@@ -356,12 +357,12 @@ package final class AskStore {
         let old = conversation.sessionID
         let id = Self.newSessionID()
         conversation.sessionID = id
+        conversation.isStarted = false
         if let index = conversations.firstIndex(where: { $0.sessionID == old }) { conversations[index] = conversation }
         let copy = key(of: conversation)
         if picks[copy] == .conversation(old) { picks[copy] = .conversation(id) }
         answers[old] = nil
         prompts[old] = nil
-        unnamed.remove(old)
         unseen.remove(old)
         forget(old)
     }
@@ -387,7 +388,6 @@ package final class AskStore {
         answers[id] = .running
         readings[id] = nil
         unseen.remove(id)
-        if case .new = session { unnamed.insert(id) }
         guard let host, let projectKey else {
             return ended(id, run: nil, as: .failed(reason: "The copy's machine can't be reached.", output: ""))
         }
@@ -405,7 +405,7 @@ package final class AskStore {
             for await line in lines {
                 switch line {
                 case .started:
-                    self?.unnamed.remove(id)
+                    self?.began(id)
                     continue
                 case .textDelta(let piece): answer.add(piece: piece)
                 case .text(let message): answer.add(message: message)
@@ -436,6 +436,14 @@ package final class AskStore {
         replace(conversation)
     }
 
+    /// Notes that the agent began the session of `sessionID`: the next question resumes it.
+    private func began(_ sessionID: String) {
+        guard var conversation = conversation(sessionID), !conversation.isStarted else { return }
+        conversation.isStarted = true
+        replace(conversation)
+        keep(conversation)
+    }
+
     /// Notes the file the run `runID` reads, unless another run took its place.
     private func read(_ path: String, in sessionID: String, run runID: UUID) {
         guard runs[sessionID]?.id == runID, readings[sessionID] != path else { return }
@@ -450,7 +458,11 @@ package final class AskStore {
         }
         readings[sessionID] = nil
         answers[sessionID] = outcome
-        guard let conversation = conversation(sessionID) else { return }
+        guard var conversation = conversation(sessionID) else { return }
+        if let last = conversation.messages.indices.last {
+            conversation.messages[last].failure = outcome.failure
+            replace(conversation)
+        }
         keep(conversation)
         let isShown = shownCopy.map { openConversation(of: $0)?.sessionID == sessionID } ?? false
         if !conversation.isFinished, !isShown { unseen.insert(sessionID) }
@@ -476,7 +488,13 @@ package final class AskStore {
     /// Takes the kept conversations before those begun while they were read.
     private func adopt(_ kept: [AskConversation]) {
         let begun = sessionIDs
-        conversations = kept.filter { !begun.contains($0.sessionID) } + conversations
+        let restored = kept.filter { !begun.contains($0.sessionID) }
+        conversations = restored + conversations
+        for conversation in restored {
+            if let failure = conversation.messages.last?.failure {
+                answers[conversation.sessionID] = AskAnswerState(failure)
+            }
+        }
         isRestored = true
         finishConversations(ofCopies: goneBeforeRestore)
         goneBeforeRestore = []

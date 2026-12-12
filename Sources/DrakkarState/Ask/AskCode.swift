@@ -84,6 +84,22 @@ package enum AskAnswerState: Hashable, Sendable {
         case .running, .done: false
         }
     }
+
+    init(_ failure: AskFailure) {
+        switch failure {
+        case .failed(let reason, let output): self = .failed(reason: reason, output: output)
+        case .programNotFound(let reason): self = .programNotFound(reason: reason)
+        }
+    }
+
+    /// The failure a conversation keeps of this answer; `nil` unless it failed.
+    var failure: AskFailure? {
+        switch self {
+        case .failed(let reason, let output): .failed(reason: reason, output: output)
+        case .programNotFound(let reason): .programNotFound(reason: reason)
+        case .running, .done: nil
+        }
+    }
 }
 
 /// The text of an answer as its lines come: whole messages, then the pieces of the one under way.
