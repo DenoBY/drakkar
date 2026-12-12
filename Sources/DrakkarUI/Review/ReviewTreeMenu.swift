@@ -45,7 +45,7 @@ enum ReviewTreeMenu {
         var entries: [MenuEntry] = []
         if case .file(let path) = scope, first.kind != .deleted, let url = store.url(of: path) {
             let open = MenuItem("Open in editor", icon: .file, key: "i") { links.openFile(url) }
-            let ask = MenuItem(AskPanelText.askAbout(nil)) { links.askAbout(path) }
+            let ask = MenuItem(AskPanelText.askAbout(nil), icon: .ask) { links.askAbout(path) }
             entries += [.item(open), .item(ask), .divider]
         }
         if !untracked.isEmpty { entries.append(.item(addToGit)) }

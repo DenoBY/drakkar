@@ -430,7 +430,7 @@ package final class FilesSidebarView: FlippedView, SidebarPaddedContent {
             let ask: () -> Void = { [weak store] in
                 store?.project?.askInPanel(about: AskCode(path: row.path), in: copy)
             }
-            entries.append(.item(MenuItem(AskPanelText.askAbout(nil), action: ask)))
+            entries.append(.item(MenuItem(AskPanelText.askAbout(nil), icon: .ask, action: ask)))
         }
         return entries + rowEntries(row)
     }

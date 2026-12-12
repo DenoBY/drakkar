@@ -517,7 +517,7 @@ extension DiffView {
             if revision == nil {
                 let code = pick.excerpt.askCode(newFileLines: document?.newFileLines)
                 entries.append(
-                    menuItem(AskPanelText.askAbout(lines), nil, key: askKeys) {
+                    menuItem(AskPanelText.askAbout(lines), .ask, key: askKeys) {
                         $0.delegate?.diffView($0, askAbout: code)
                     }
                 )
