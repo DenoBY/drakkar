@@ -118,23 +118,24 @@ final class CodeGutter: NSRulerView {
 
     override package func drawHashMarksAndLabels(in rect: NSRect) {
         Theme.Color.surfaceTerminal.nsColor.setFill()
-        bounds.intersection(rect).fill()
+        rect.fill()
         guard let codeView, let layout = codeView.textLayoutManager, let content = layout.textContentManager else {
             return
         }
-        let visible = codeView.visibleRect
+        // AppKit asks for rows past the gutter's bounds too and scrolls them into sight later without asking again.
+        let asked = convert(rect, to: codeView)
         let caretLine = lines.line(of: codeView.caretLineOffset)
         let changed = changedByLine
         let origin = codeView.textContainerOrigin
         let start =
-            layout.textLayoutFragment(for: CGPoint(x: 0, y: max(0, visible.minY - origin.y)))?.rangeInElement
+            layout.textLayoutFragment(for: CGPoint(x: 0, y: max(0, asked.minY - origin.y)))?.rangeInElement
             .location ?? content.documentRange.location
         var lastLine = -1
         var lastBottom: CGFloat = 0
         layout.enumerateTextLayoutFragments(from: start, options: [.ensuresLayout]) { fragment in
             let frame = fragment.layoutFragmentFrame
             let top = frame.minY + origin.y
-            if top > visible.maxY { return false }
+            if top > asked.maxY { return false }
             let offset = content.offset(from: content.documentRange.location, to: fragment.rangeInElement.location)
             let line = lines.line(of: offset)
             let y = convert(NSPoint(x: 0, y: top), from: codeView).y
