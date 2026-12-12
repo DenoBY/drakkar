@@ -19,14 +19,12 @@ package enum AskSession: Codable, Sendable, Hashable {
 
 /// One question to an agent about the code of a copy, in a run without a terminal that only reads.
 ///
-/// The agent starts in ``copy`` and may read it and ``history``; it writes nowhere, and its commands run only to read
-/// git.
+/// The agent starts in ``copy`` and may read it and the transcripts of the agents' past sessions there; it writes
+/// nowhere, and its commands run only to read git.
 package struct AgentAskRequest: Sendable, Hashable {
     /// The copy the question is about: the working directory.
     package var copy: URL
-    /// The folder of the copy's past sessions as text, which the agent may read too.
-    package var history: URL
-    /// A folder for this run's files alone, outside ``copy`` and ``history``: what they hold can be secret.
+    /// A folder for this run's files alone, outside ``copy`` and the agent's sessions: what they hold can be secret.
     ///
     /// It goes away with the run.
     package var filesFolder: URL
@@ -42,7 +40,6 @@ package struct AgentAskRequest: Sendable, Hashable {
 
     package init(
         copy: URL,
-        history: URL,
         filesFolder: URL,
         question: String,
         session: AskSession,
@@ -51,7 +48,6 @@ package struct AgentAskRequest: Sendable, Hashable {
         terminationGrace: Duration = .seconds(2)
     ) {
         self.copy = copy
-        self.history = history
         self.filesFolder = filesFolder
         self.question = question
         self.session = session

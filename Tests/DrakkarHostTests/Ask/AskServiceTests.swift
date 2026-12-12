@@ -159,6 +159,15 @@ struct AskServiceTests {
             let arguments = try arguments()
             return arguments.firstIndex(of: option).map { arguments[$0 + 1] }
         }
+
+        func settings() throws -> JSONValue {
+            try JSONDecoder().decode(JSONValue.self, from: Data(try recorded("settings").utf8))
+        }
+
+        /// The folders the sandbox of the last run keeps commands from writing in.
+        func deniedWrites() throws -> [String]? {
+            try settings()["sandbox"]?["filesystem"]?["denyWrite"]?.arrayValue?.compactMap(\.stringValue)
+        }
     }
 
     @Test("A question streams the pieces of the answer, the whole message in their place, then its end")
@@ -186,7 +195,7 @@ struct AskServiceTests {
         #expect(!outsideLines.contains { if case .reading = $0 { true } else { false } })
     }
 
-    @Test("The agent starts in the copy with the question on stdin, read-only, the history beside it")
+    @Test("The agent starts in the copy with the question on stdin, read-only")
     func start() async throws {
         let bench = try await Bench()
         _ = await bench.lines(of: bench.question(.new(Self.session), text: "-Why\ncache?"))
@@ -195,15 +204,9 @@ struct AskServiceTests {
         #expect(try bench.recorded("cwd") == copy + "\n")
         #expect(try bench.value(after: "--session-id") == Self.session)
         #expect(try bench.value(after: "--tools") == "Read,Grep,Glob,Bash")
-        let history = try #require(try bench.value(after: "--add-dir"))
-        #expect(history.hasPrefix(bench.data.path(percentEncoded: false) + "ask-history/"))
-        let attributes = try FileManager.default.attributesOfItem(atPath: history)
-        #expect(attributes[.posixPermissions] as? Int == 0o700)
         #expect(try bench.recorded("settings-mode") == "600\n")
-        let settings = try JSONDecoder().decode(JSONValue.self, from: Data(try bench.recorded("settings").utf8))
-        let denied = settings["sandbox"]?["filesystem"]?["denyWrite"]?.arrayValue?.compactMap(\.stringValue)
-        #expect(denied == [copy, history])
-        #expect(settings["sandbox"]?["failIfUnavailable"]?.boolValue == true)
+        #expect(try bench.deniedWrites() == [copy])
+        #expect(try bench.settings()["sandbox"]?["failIfUnavailable"]?.boolValue == true)
         let runFiles = bench.data.appending(path: "ask-runs")
         let left = (try? FileManager.default.contentsOfDirectory(atPath: runFiles.path(percentEncoded: false))) ?? []
         #expect(left.isEmpty, "a run's files go with it")
@@ -295,30 +298,19 @@ struct AskServiceTests {
         #expect(try await bench.ask.conversations(of: bench.project) == [finished])
     }
 
-    @Test("The sessions of the project's conversations stay out of the history, and it goes with its copy")
-    func history() async throws {
+    @Test("The copy's own folder of session transcripts is read-only beside it, once a session ran there")
+    func sessions() async throws {
         let bench = try await Bench()
-        let folder = ClaudeFolders(root: bench.claude).projectFolders(for: bench.copy)[0]
-        let root = ClaudeFolders.realPath(of: bench.copy)
-        let asked = "7b2e4c0a-3d9f-4e5a-9c83-2f4a6b0d9e33"
-        let worked = "5f0c2a8e-1b7d-4c3e-9a61-0d2f4e8b7c11"
-        for id in [asked, worked] {
-            let line = #"""
-                {"type":"user","uuid":"u1","parentUuid":null,"cwd":"\#(root)","sessionId":"\#(id)",\#
-                "entrypoint":"cli","message":{"role":"user","content":"Prompt of \#(id)"}}
-                """#
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            try Data((line + "\n").utf8).write(to: folder.appending(path: "\(id).jsonl"))
-        }
-        try await bench.ask.save(
-            AskConversation(sessionID: asked, agent: .claude, copy: bench.project, title: "Asked"),
-            project: bench.project
-        )
         _ = await bench.lines(of: bench.question(.new(Self.session)))
-        let history = URL(filePath: try #require(try bench.value(after: "--add-dir")), directoryHint: .isDirectory)
-        let names = try FileManager.default.contentsOfDirectory(atPath: history.path(percentEncoded: false))
-        #expect(names == ["\(worked).txt"])
-        try await bench.ask.forgetCopy(bench.copy)
-        #expect(!FileManager.default.fileExists(atPath: history.path(percentEncoded: false)))
+        #expect(try !bench.arguments().contains("--add-dir"))
+        #expect(try !bench.recorded("args").contains("Past sessions"))
+        let folder = ClaudeFolders(root: bench.claude).projectFolders(for: bench.copy)[0]
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        _ = await bench.lines(of: bench.question(.resume(Self.session)))
+        let sessions = ClaudeFolders.realPath(of: folder)
+        #expect(try bench.value(after: "--add-dir") == sessions)
+        let line = "Past sessions of agents in this copy are in \(sessions) as JSONL transcripts"
+        #expect(try bench.recorded("args").contains(line))
+        #expect(try bench.deniedWrites() == [ClaudeFolders.realPath(of: bench.copy), sessions])
     }
 }

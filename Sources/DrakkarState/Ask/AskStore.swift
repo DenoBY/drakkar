@@ -39,8 +39,6 @@ package final class AskStore {
     @ObservationIgnored private var prompts: [String: String] = [:]
     /// Copies that went before the kept conversations were read, by normalized path.
     @ObservationIgnored private var goneBeforeRestore: Set<String> = []
-    /// True once the histories of the copies gone since the last launch were forgotten.
-    @ObservationIgnored private var checkedHistories = false
     @ObservationIgnored private var restoring: Task<Void, Never>?
     /// The last call that keeps a change on the host; each waits for the one before.
     @ObservationIgnored private var keeping: Task<Void, Never>?
@@ -283,32 +281,21 @@ package final class AskStore {
         Set(conversations.map(\.sessionID))
     }
 
-    /// Finishes the conversations of the copy at `path`, which went, and has its host forget its history.
+    /// Finishes the conversations of the copy at `path`, which went.
     func copyGone(_ path: URL) {
         let key = PathKey.normalized(path)
         if !isRestored { goneBeforeRestore.insert(key) }
         finishConversations(ofCopies: [key])
         picks[key] = nil
-        forgetHistory(of: path)
     }
 
     /// Finishes the conversations of copies the place's lists no longer hold, after the lists were read.
-    ///
-    /// The first time, the history of every copy gone while Drakkar did not run goes too.
     func copiesListed() {
         guard isRestored, let project else { return }
         let listed = Set(([project.main] + project.copies).map { PathKey.normalized($0.path) })
         let gone = Set(conversations.filter { !$0.isFinished }.map(key(of:))).subtracting(listed)
         finishConversations(ofCopies: gone)
-        var forgotten = gone
-        if !checkedHistories {
-            checkedHistories = true
-            forgotten.formUnion(Set(conversations.map(key(of:))).subtracting(listed))
-        }
-        for key in forgotten.sorted() {
-            picks[key] = nil
-            forgetHistory(of: URL(filePath: key, directoryHint: .isDirectory))
-        }
+        for key in gone { picks[key] = nil }
     }
 
     /// Stops the answers under way: the project closes.
@@ -511,11 +498,6 @@ package final class AskStore {
     private func forget(_ sessionID: String) {
         guard let host, let projectKey else { return }
         chain { () async throws(HostError) in try await host.delete(sessionID: sessionID, project: projectKey) }
-    }
-
-    private func forgetHistory(of copy: URL) {
-        guard let host else { return }
-        chain { () async throws(HostError) in try await host.forgetCopy(copy) }
     }
 
     private func chain(_ call: @escaping @Sendable () async throws(HostError) -> Void) {

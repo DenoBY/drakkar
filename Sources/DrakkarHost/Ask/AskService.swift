@@ -6,23 +6,14 @@ import DrakkarProtocol
 #else
     import Foundation
 #endif
-#if canImport(Darwin)
-    import Darwin
-#elseif canImport(Glibc)
-    import Glibc
-#elseif canImport(Musl)
-    import Musl
-#endif
 
 /// The `ask.*` group: questions to an agent about the code of a copy on this machine, and the conversations they
 /// make, one file per project in `ask-conversations/`.
 struct AskService: CallService {
     let parts: AskParts
-    let history: any AgentSessionHistory
     let folders: AskFolders
     let conversations: ProjectFileStore<AskConversationsFile>
     let runs: AskRuns
-    let log: DrakkarLog
 
     var group: String { "ask" }
 
@@ -71,11 +62,6 @@ struct AskService: CallService {
                 return file
             }
             return .value(Empty())
-        case .forgetCopy(let copy):
-            let folder = folders.history(of: URL(filePath: copy, directoryHint: .isDirectory))
-            await history.forget(folder)
-            try? FileManager.default.removeItem(at: folder)
-            return .value(Empty())
         }
     }
 
@@ -90,7 +76,16 @@ struct AskService: CallService {
             await lines.write(.failed(reason: "\(question.agent.name) can't answer questions here.", output: ""))
             return
         }
-        guard let request = await request(for: question, lines: lines), !Task.isCancelled else { return }
+        let request = AgentAskRequest(
+            copy: URL(filePath: question.copy, directoryHint: .isDirectory),
+            filesFolder: folders.runFiles(),
+            question: question.text,
+            session: question.session,
+            configuredProgram: await parts.agentPrograms()[question.agent],
+            environment: await parts.environment(),
+            terminationGrace: parts.stopGrace
+        )
+        guard !Task.isCancelled else { return }
         var answer = Answer(agent: question.agent, copy: question.copy)
         do {
             for try await event in agent.ask(request) {
@@ -114,33 +109,6 @@ struct AskService: CallService {
         } else {
             await lines.write(answer.failure("\(question.agent.name) ended without a result."))
         }
-    }
-
-    /// Brings the copy's history up to date and makes the agent's request of `question`.
-    ///
-    /// - Returns: The request; `nil` when the history could not be made, which `lines` were told.
-    private func request(for question: AskQuestion, lines: LineWriter) async -> AgentAskRequest? {
-        let copy = URL(filePath: question.copy, directoryHint: .isDirectory)
-        let folder: URL
-        do {
-            folder = try folders.makeHistory(of: copy)
-        } catch {
-            log.error("Session history not made", detail: FileFailure.text(of: error))
-            await lines.write(.failed(reason: "The history of past sessions could not be made.", output: ""))
-            return nil
-        }
-        let asked = await conversations.content(of: question.project).conversations.map(\.sessionID)
-        await history.refresh(copy: copy, into: folder, excluding: Set(asked + [question.session.id]))
-        return AgentAskRequest(
-            copy: copy,
-            history: folder,
-            filesFolder: folders.runFiles(),
-            question: question.text,
-            session: question.session,
-            configuredProgram: await parts.agentPrograms()[question.agent],
-            environment: await parts.environment(),
-            terminationGrace: parts.stopGrace
-        )
     }
 
     /// What a question's agent said so far, and the lines its events make.
@@ -249,56 +217,28 @@ actor AskRuns {
     }
 }
 
-/// Where a host keeps what its questions need: the history of each copy's sessions and the files of each run.
+/// Where a host keeps the files of each question's run, which go with it.
 struct AskFolders: Sendable {
-    /// The folder of the histories, one folder each copy.
-    let histories: URL
-    /// The folder of the runs' files, one folder each run.
-    let runs: URL
+    /// The folder of the runs' files, one folder each run; `nil` for runs in the temporary folder.
+    let runs: URL?
 
-    /// The folders in the host's data folder `folder`, in a temporary folder of its own for `nil`.
+    /// The folders in the host's data folder `folder`; `nil` keeps each run's files in the temporary folder.
     init(in folder: URL?) {
-        let root =
-            folder
-            ?? FileManager.default.temporaryDirectory.appending(
-                path: "drakkar-ask-\(UUID().uuidString.lowercased())",
-                directoryHint: .isDirectory
-            )
-        histories = root.appending(path: "ask-history", directoryHint: .isDirectory)
-        runs = root.appending(path: "ask-runs", directoryHint: .isDirectory)
+        runs = folder?.appending(path: "ask-runs", directoryHint: .isDirectory)
         // A run's files go with it; those of a run a crash cut off hold its settings.
-        try? FileManager.default.removeItem(at: runs)
-    }
-
-    /// The history folder of `copy`, named by a hash of its real path: a path a sandbox can name exactly.
-    func history(of copy: URL) -> URL {
-        let digest = SHA256Digest.digest(of: Data(ClaudeFolders.realPath(of: copy).utf8)).prefix(8)
-        let name = digest.map { byte in
-            let hex = String(byte, radix: 16)
-            return hex.count == 1 ? "0" + hex : hex
-        }.joined()
-        return histories.appending(path: name, directoryHint: .isDirectory)
-    }
-
-    /// Makes the history folder of `copy` and the folder of the histories, both owner-only.
-    ///
-    /// - Returns: The history folder.
-    func makeHistory(of copy: URL) throws -> URL {
-        let folder = history(of: copy)
-        try FileManager.default.createDirectory(
-            at: folder,
-            withIntermediateDirectories: true,
-            attributes: [.posixPermissions: 0o700]
-        )
-        for made in [histories, folder] {
-            guard chmod(made.path(percentEncoded: false), 0o700) == 0 else { throw Descriptor.lastError }
-        }
-        return folder
+        if let runs { try? FileManager.default.removeItem(at: runs) }
     }
 
     /// A new folder for the files of one run.
     func runFiles() -> URL {
-        runs.appending(path: UUID().uuidString.lowercased(), directoryHint: .isDirectory)
+        let name = UUID().uuidString.lowercased()
+        guard let runs else {
+            return FileManager.default.temporaryDirectory.appending(
+                path: "drakkar-ask-\(name)",
+                directoryHint: .isDirectory
+            )
+        }
+        return runs.appending(path: name, directoryHint: .isDirectory)
     }
 }
 

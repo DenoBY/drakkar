@@ -409,7 +409,7 @@ package actor HostEngine {
             )
             services.append(InboxService(parts: automations, trashed: trashed))
         }
-        services += Self.askServices(ask, claude: claude, storage: storage, log: platform.log)
+        services += Self.askServices(ask, storage: storage, log: platform.log)
         if let languageServers {
             services.append(
                 LanguageServerService(setup: languageServers, processes: platform.processes, runs: LanguageServerRuns())
@@ -452,24 +452,17 @@ package actor HostEngine {
     }
 
     /// The service of `ask.*` with `parts`, none without them.
-    private static func askServices(
-        _ parts: AskParts?,
-        claude: ClaudeFolders,
-        storage: HostStorage,
-        log: DrakkarLog
-    ) -> [any CallService] {
+    private static func askServices(_ parts: AskParts?, storage: HostStorage, log: DrakkarLog) -> [any CallService] {
         guard let parts else { return [] }
         return [
             AskService(
                 parts: parts,
-                history: ClaudeSessionHistory(claude: claude, log: log),
                 folders: AskFolders(in: storage.folder),
                 conversations: ProjectFileStore(
                     folder: storage.folder(named: AskConversationsFile.folderName),
                     log: log
                 ),
-                runs: AskRuns(),
-                log: log
+                runs: AskRuns()
             )
         ]
     }

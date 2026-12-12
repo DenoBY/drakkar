@@ -12,7 +12,7 @@ import DrakkarModel
 /// The method is `ask.<name>`; its params are the call itself.
 package enum AskCall: Codable, Hashable, Sendable {
     /// Asks `question` in the copy: a live stream of ``AskLine``s until it ends, the connection drops, or `stop`
-    /// with `id`. Before the agent starts, the host brings the copy's history of sessions up to date.
+    /// with `id`.
     case question(AskQuestion, id: UUID)
     /// Stops the question `id`, and answers once its program is gone: its session may be resumed then.
     case stop(id: UUID)
@@ -22,8 +22,6 @@ package enum AskCall: Codable, Hashable, Sendable {
     case save(project: String, conversation: AskConversation)
     /// Drops the conversation of `sessionID` from those of `project`.
     case delete(project: String, sessionID: String)
-    /// Removes the history of sessions the host keeps for the copy at `copy`, as the copy goes.
-    case forgetCopy(copy: String)
 
     /// The method's name.
     package var method: String {
@@ -33,14 +31,13 @@ package enum AskCall: Codable, Hashable, Sendable {
         case .conversations: "ask.conversations"
         case .save: "ask.save"
         case .delete: "ask.delete"
-        case .forgetCopy: "ask.forgetCopy"
         }
     }
 
     /// True for a call that changes what the host keeps: it carries a `requestKey`.
     package var changesState: Bool {
         switch self {
-        case .save, .delete, .forgetCopy: true
+        case .save, .delete: true
         case .question, .stop, .conversations: false
         }
     }

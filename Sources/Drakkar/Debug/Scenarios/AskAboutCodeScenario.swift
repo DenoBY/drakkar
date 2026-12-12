@@ -11,11 +11,12 @@ import Foundation
 ///
 /// In Review, lines dragged over in the diff are the Ask panel's live chip once ⇧⌘A opens it; ⌘↵ sends the question
 /// with them to a new session that only reads: the read-only tools, the git commands it may run, the sandbox in its
-/// settings, the five lines of instructions and the folder of the copy's past sessions. The answer streams into the
-/// panel and its place in code goes to that line of the diff. A follow-up about lines of that other file resumes
-/// the session; Finish conversation leaves it to Sessions, marked `ask` with its files. In Workspaces, with a terminal
-/// in front, a question about the project starts a new session, and a command that would write into the copy is
-/// refused by the sandbox.
+/// settings and four lines of instructions, as no session ran in the copy yet. The answer streams into the panel and
+/// its place in code goes to that line of the diff. A follow-up about lines of that other file resumes the session,
+/// now with the copy's folder of session transcripts beside it, read-only, and the fifth line; Finish conversation
+/// leaves it to Sessions, marked `ask` with its files. In Workspaces, with a terminal in front, a question about the
+/// project starts a new session, and commands that would write into the copy or its transcripts are refused by the
+/// sandbox.
 enum AskAboutCodeScenario {
     static let file = "app.py"
     static let committedApp = "def main():\n    return 0\n"
@@ -87,7 +88,7 @@ enum AskAboutCodeScenario {
         let id = try await send(question, in: window, project: project, messages: 1, s: s)
         try await s.step("Look at what the agent got") {
         } expect: {
-            try requireReadOnly(record: record, copy: repo, s: s)
+            try requireReadOnly(record: record, copy: repo, sessions: nil, s: s)
             let args = try arguments(in: record)
             try ScenarioCheckFailure.requireEqual(value(after: "--session-id", in: args), id, "--session-id")
             try s.check(!args.contains("--resume"), "a new session", got: "--resume")
@@ -120,6 +121,9 @@ enum AskAboutCodeScenario {
             try ScenarioCheckFailure.requireEqual(diff.pick?.rows.map(\.newNumber), [2], "the line the cursor is on")
         }
 
+        let sessions = try await s.prepare("Claude Code keeps the first question's transcript, as a run with -p does") {
+            try writeTranscript(id: id, of: repo, home: s.root.home)
+        }
         try await select(from: "def read():", to: "    return 1", in: window, s: s, expecting: (other, 4...5))
         try await askFromCode(in: window, chip: "\(other):4–5", s: s)
         _ = try await send(followUp, in: window, project: project, messages: 2, s: s)
@@ -128,7 +132,7 @@ enum AskAboutCodeScenario {
             let args = try arguments(in: record)
             try ScenarioCheckFailure.requireEqual(value(after: "--resume", in: args), id, "--resume")
             try s.check(!args.contains("--session-id"), "the same session", got: "--session-id")
-            try requireReadOnly(record: record, copy: repo, s: s)
+            try requireReadOnly(record: record, copy: repo, sessions: sessions, s: s)
             let open = try s.found(project.ask.openConversation(of: copy), "the conversation")
             try ScenarioCheckFailure.requireEqual(open.sessionID, id, "the conversation's session")
             try ScenarioCheckFailure.requireEqual(open.places, [file, other], "the conversation's places")
@@ -136,8 +140,8 @@ enum AskAboutCodeScenario {
         await s.shot("follow-up", of: window)
 
         try await finish(in: window, project: project, id: id, s: s)
-        try await lookInSessions(id: id, repo: repo, in: window, s: s)
-        try await askAboutProject(in: window, project: project, repo: repo, first: id, s: s)
+        try await lookInSessions(in: window, s: s)
+        try await askAboutProject(in: window, project: project, repo: repo, sessions: sessions, first: id, s: s)
     }
 
     // MARK: - Steps
@@ -260,10 +264,7 @@ enum AskAboutCodeScenario {
     }
 
     /// Sessions lists the conversation's session, marked `ask` with its files.
-    private static func lookInSessions(id: String, repo: URL, in window: NSWindow, s: ScenarioContext) async throws {
-        try await s.prepare("Claude Code keeps the conversation's transcript, as a run with -p does") {
-            try writeTranscript(id: id, of: repo, home: s.root.home)
-        }
+    private static func lookInSessions(in window: NSWindow, s: ScenarioContext) async throws {
         try await s.step("Press ⌘2 (Sessions)") {
             try s.user.press("2", .command, in: window)
         } expect: {
@@ -273,12 +274,13 @@ enum AskAboutCodeScenario {
         await s.shot("sessions", of: window)
     }
 
-    /// In Workspaces with a terminal in front: a question about the project starts a new session; the command that
-    /// writes into the copy is refused.
+    /// In Workspaces with a terminal in front: a question about the project starts a new session; the commands that
+    /// write into the copy and into the folder of its session transcripts are refused.
     private static func askAboutProject(
         in window: NSWindow,
         project: ProjectStore,
         repo: URL,
+        sessions: URL,
         first: String,
         s: ScenarioContext
     ) async throws {
@@ -293,10 +295,10 @@ enum AskAboutCodeScenario {
             _ = try askPanel(in: window, s: s)
             _ = try s.ui.label(emptyTitle, in: window)
         }
-        let output = repo.appending(path: "x")
-        let command = "git log --output=\(FilePaths.plainPath(of: output))"
-        try await s.prepare("The agent's Bash tool runs “\(command)”") {
-            try Data((command + "\n").utf8).write(to: commands)
+        let outputs = [repo.appending(path: "x"), sessions.appending(path: "x")]
+        let lines = outputs.map { "git log --output=\(FilePaths.plainPath(of: $0))" }
+        try await s.prepare("The agent's Bash tool runs “\(lines.joined(separator: "” and “"))”") {
+            try Data((lines.joined(separator: "\n") + "\n").utf8).write(to: commands)
         }
         try await s.step("Press ⇧⌘A") {
             try s.user.press("A", .command, in: window)
@@ -316,21 +318,26 @@ enum AskAboutCodeScenario {
             let stdin = try String(contentsOf: record.appending(path: "stdin"), encoding: .utf8)
             try ScenarioCheckFailure.requireEqual(stdin, projectQuestion, "the question, without code")
             let answer = project.ask.openConversation(of: project.main.path)?.messages.last?.answer ?? ""
-            try s.check(
-                answer.contains(FakeClaude.commandRefused + command),
-                "“\(FakeClaude.commandRefused)\(command)”",
-                got: answer
-            )
-            try s.check(!s.disk.exists(output), "nothing written into shop", got: "x")
+            for line in lines {
+                try s.check(
+                    answer.contains(FakeClaude.commandRefused + line),
+                    "“\(FakeClaude.commandRefused)\(line)”",
+                    got: answer
+                )
+            }
+            for output in outputs {
+                let folder = output.deletingLastPathComponent().path
+                try s.check(!s.disk.exists(output), "nothing written in \(folder)", got: "x")
+            }
         }
         await s.shot("project-question", of: window)
     }
 
     // MARK: - Probes
 
-    /// Fails unless the last run the agent got only reads: the tools, the commands, the sandbox, the instructions
-    /// and the folder of the copy's past sessions.
-    private static func requireReadOnly(record: URL, copy: URL, s: ScenarioContext) throws {
+    /// Fails unless the last run the agent got only reads: the tools, the commands, the sandbox and the instructions;
+    /// with `sessions`, the copy's folder of session transcripts beside it, read-only, else none.
+    private static func requireReadOnly(record: URL, copy: URL, sessions: URL?, s: ScenarioContext) throws {
         let args = try arguments(in: record)
         try ScenarioCheckFailure.requireEqual(value(after: "--tools", in: args), "Read,Grep,Glob,Bash", "--tools")
         let allowed = args.indices.filter { args[$0] == "--allowedTools" }.map { args[$0 + 1] }
@@ -345,25 +352,32 @@ enum AskAboutCodeScenario {
             "--permission-mode"
         )
         try ScenarioCheckFailure.requireEqual(value(after: "--system-prompt-snapshot", in: args), "off", "the snapshot")
-        let history = try s.found(value(after: "--add-dir", in: args), "--add-dir")
-        let histories = s.root.url.appending(path: "support/ask-history").resolvingSymlinksInPath().path
-        try s.check(
-            URL(filePath: history).resolvingSymlinksInPath().path.hasPrefix(histories + "/"),
-            "--add-dir in \(histories)",
-            got: history
-        )
+        let added = value(after: "--add-dir", in: args)
+        if let sessions {
+            let added = try s.found(added, "--add-dir")
+            try ScenarioCheckFailure.requireEqual(
+                URL(filePath: added).resolvingSymlinksInPath().path,
+                sessions.resolvingSymlinksInPath().path,
+                "--add-dir"
+            )
+        } else {
+            try s.check(added == nil, "no --add-dir", got: added ?? "")
+        }
         try ScenarioCheckFailure.requireEqual(
             value(after: "--append-system-prompt", in: args),
-            ClaudeAskCommand.instructions(history: history),
+            ClaudeAskCommand.instructions(sessions: added),
             "the instructions"
         )
-        let settings = try String(contentsOf: record.appending(path: "settings"), encoding: .utf8)
-        try s.check(settings.contains(#""sandbox":{"#), "the sandbox in --settings", got: settings)
-        let real = copy.resolvingSymlinksInPath().path
-        try s.check(
-            settings.contains(#""denyWrite":["#) && settings.contains(real) && settings.contains(history),
-            "the copy and the history among what commands can't write",
-            got: settings
+        let settings = try JSONDecoder().decode(
+            JSONValue.self,
+            from: try Data(contentsOf: record.appending(path: "settings"))
+        )
+        try ScenarioCheckFailure.requireEqual(settings["sandbox"]?["enabled"]?.boolValue, true, "the sandbox")
+        let denied = settings["sandbox"]?["filesystem"]?["denyWrite"]?.arrayValue?.compactMap(\.stringValue) ?? []
+        try ScenarioCheckFailure.requireEqual(
+            denied.map { URL(filePath: $0).resolvingSymlinksInPath().path },
+            [copy, sessions].compactMap { $0?.resolvingSymlinksInPath().path },
+            "what commands can't write"
         )
     }
 
@@ -406,7 +420,9 @@ enum AskAboutCodeScenario {
 
     /// Writes the transcript of the conversation's session as Claude Code does for a run with `-p`: the question and
     /// the answer, `sdk-cli` its entry point.
-    private static func writeTranscript(id: String, of repo: URL, home: URL) throws {
+    ///
+    /// - Returns: The folder of the copy's transcripts.
+    private static func writeTranscript(id: String, of repo: URL, home: URL) throws -> URL {
         var path = repo.path(percentEncoded: false)
         if path.count > 1, path.hasSuffix("/") { path.removeLast() }
         let folder = home.appending(
@@ -435,6 +451,7 @@ enum AskAboutCodeScenario {
             file.append(Data("\n".utf8))
         }
         try file.write(to: folder.appending(path: "\(id).jsonl"))
+        return folder
     }
 }
 #endif

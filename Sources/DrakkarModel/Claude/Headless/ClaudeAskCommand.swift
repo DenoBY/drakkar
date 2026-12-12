@@ -17,35 +17,42 @@ package enum ClaudeAskCommand {
 
     /// Returns what the agent is told besides its own instructions.
     ///
-    /// - Parameter history: The folder of the copy's past sessions, at its real path.
+    /// - Parameter sessions: The folder of the transcripts of the copy's past sessions, at its real path; `nil` before
+    ///   any session ran there.
     /// - Returns: The lines, joined by line breaks.
-    package static func instructions(history: String) -> String {
-        [
+    package static func instructions(sessions: String?) -> String {
+        var lines = [
             "You answer questions about the code in this working copy.",
             "You cannot edit files: show a change as a snippet.",
             "Answer first, briefly; expand only when asked.",
             "Give file paths from the copy root.",
-            "Past sessions of agents in this copy are in \(history), one text file per session: "
-                + "search them to find why the code is the way it is.",
-        ].joined(separator: "\n")
+        ]
+        if let sessions {
+            lines.append(
+                "Past sessions of agents in this copy are in \(sessions) as JSONL transcripts, one file per session: "
+                    + "search them to find why the code is the way it is."
+            )
+        }
+        return lines.joined(separator: "\n")
     }
 
     /// Returns the arguments of a question.
     ///
     /// - Parameters:
     ///   - session: The session the question goes to.
-    ///   - history: The folder of the copy's past sessions, at its real path.
-    ///   - settingsFile: The run's settings (``settings(copy:history:env:)``) in a file of its own.
+    ///   - sessions: The folder of the transcripts of the copy's past sessions, at its real path; `nil` before any
+    ///     session ran there.
+    ///   - settingsFile: The run's settings (``settings(copy:sessions:env:)``) in a file of its own.
     /// - Returns: The arguments.
     /// - Throws: ``AgentHeadlessRefusal`` with `.unusableValue` for a session's id that is no UUID, `.unusableFolder`
     ///   for a path that is not absolute.
-    package static func arguments(session: AskSession, history: String, settingsFile: String)
+    package static func arguments(session: AskSession, sessions: String?, settingsFile: String)
         throws(AgentHeadlessRefusal) -> [String]
     {
         guard UUID(uuidString: session.id) != nil else {
             throw AgentHeadlessRefusal(cause: .unusableValue, description: "This conversation's session can't be used.")
         }
-        for path in [history, settingsFile] where !path.hasPrefix("/") {
+        for path in [sessions, settingsFile].compactMap(\.self) where !path.hasPrefix("/") {
             throw AgentHeadlessRefusal(cause: .unusableFolder, description: "This path is not absolute: \(path)")
         }
         var arguments = ["-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages"]
@@ -54,10 +61,10 @@ package enum ClaudeAskCommand {
             arguments += ["--allowedTools", "\(ClaudeHeadlessCommand.shellTool)(\(command) *)"]
         }
         // `--add-dir` takes several values: an option must follow it.
-        arguments += [ClaudeCommandLine.addDirOption, history]
+        if let sessions { arguments += [ClaudeCommandLine.addDirOption, sessions] }
         arguments += [ClaudeCommandLine.permissionModeOption, "dontAsk", "--permission-prompts", "none"]
         arguments += ["--settings", settingsFile]
-        arguments += ["--system-prompt-snapshot", "off", "--append-system-prompt", instructions(history: history)]
+        arguments += ["--system-prompt-snapshot", "off", "--append-system-prompt", instructions(sessions: sessions)]
         switch session {
         case .new(let id): arguments += ["--session-id", id]
         case .resume(let id): arguments += ["--resume", id]
@@ -68,22 +75,22 @@ package enum ClaudeAskCommand {
     /// Returns the settings of a question as JSON text.
     ///
     /// Reading and writing outside its folders is blocked, and its commands run in `claude`'s sandbox, which lets them
-    /// write nowhere in the copy and the history.
+    /// write nowhere in the copy and the transcripts of its sessions.
     ///
     /// Permission rules hold `claude`'s own file tools, not what a command writes: `git log --output=<path>` under
     /// the rule of `git log` would write anywhere.
     ///
     /// - Parameters:
     ///   - copy: The copy, at its real path.
-    ///   - history: The folder of the copy's past sessions, at its real path.
+    ///   - sessions: The folder of the transcripts of the copy's past sessions, at its real path; `nil` for none.
     ///   - env: The variables the settings put over the run's environment: the proxy Drakkar sets, its password in,
     ///     so the text goes into a file, never on the command line; empty for none.
     /// - Returns: The text for `--settings`.
     /// - Throws: ``AgentHeadlessRefusal`` with `.unusableFolder` when a folder can't be named to the sandbox exactly.
-    package static func settings(copy: String, history: String, env: [String: String] = [:])
+    package static func settings(copy: String, sessions: String?, env: [String: String] = [:])
         throws(AgentHeadlessRefusal) -> String
     {
-        for path in [copy, history]
+        for path in [copy, sessions].compactMap(\.self)
         where path.unicodeScalars.contains(where: ClaudeHeadlessSettings.unusableCharacters.contains) {
             throw AgentHeadlessRefusal(
                 cause: .unusableFolder,
@@ -94,7 +101,7 @@ package enum ClaudeAskCommand {
         var settings = ClaudeHeadlessSettings.Settings()
         if !env.isEmpty { settings.env = env }
         settings.sandbox = ClaudeHeadlessSettings.Sandbox(
-            filesystem: .init(denyWrite: [copy, history], allowWrite: []),
+            filesystem: .init(denyWrite: [copy, sessions].compactMap(\.self), allowWrite: []),
             network: nil
         )
         return try ClaudeHeadlessSettings.encoded(settings)

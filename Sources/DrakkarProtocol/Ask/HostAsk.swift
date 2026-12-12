@@ -72,11 +72,6 @@ package struct HostAsk: Sendable {
         _ = try await call(.delete(project: project, sessionID: sessionID), as: Empty.self)
     }
 
-    /// Removes the history of sessions the host keeps for the copy at `copy`, as the copy goes.
-    package func forgetCopy(_ copy: URL) async throws(HostError) {
-        _ = try await call(.forgetCopy(copy: copy.path(percentEncoded: false)), as: Empty.self)
-    }
-
     private func call<Result: Codable & Sendable>(_ call: AskCall, as type: Result.Type) async throws(HostError)
         -> Result
     {

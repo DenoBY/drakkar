@@ -252,7 +252,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             ),
             ask: MacAskParts.make(
                 settings: { [settingsStore] in await settingsStore.load() },
-                proxyKeychain: environment.proxyKeychain.refusingDialogs()
+                proxyKeychain: environment.proxyKeychain.refusingDialogs(),
+                claude: environment.claudeFolders
             )
         )
         let thisMacGit = HostGitClient(client: thisMac.client)

@@ -319,10 +319,3 @@ enum ToolNames {
         return rest == 0 ? "\(minutes)m" : "\(minutes)m \(rest)s"
     }
 }
-
-extension ToolCall {
-    /// Whether the call edits or writes the file ``argument`` names.
-    package var editsFile: Bool {
-        role == .fileWrite || ToolNames.editTools.contains(name)
-    }
-}

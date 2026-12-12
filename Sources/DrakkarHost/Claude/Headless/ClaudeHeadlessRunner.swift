@@ -20,6 +20,7 @@ package struct ClaudeHeadlessRunner: AgentHeadlessRunning, AgentAskRunning {
     private let versionTimeout: Duration
     private let locate: @Sendable (_ configuredPath: String?) async -> AgentLocation
     private let proxy: @Sendable () async -> AgentProxy?
+    private let sessionFolders: ClaudeFolders?
 
     /// Creates the runner.
     ///
@@ -28,17 +29,21 @@ package struct ClaudeHeadlessRunner: AgentHeadlessRunning, AgentAskRunning {
     ///   - versionTimeout: How long `claude --version` may take before the run is refused.
     ///   - proxy: The proxy Drakkar sets for this machine's agents, read at each run; it goes into the run's
     ///     `--settings`, over the proxy of the user's settings. `nil` leaves the run that one.
+    ///   - sessionFolders: Claude Code's folder whose transcripts of a copy a question's agent reads, the one the
+    ///     machine's host reads sessions from; `nil` finds it as the run's `claude` does, by its environment.
     ///   - locate: Finds `claude` by the path from Settings, or where the machine keeps it when that is `nil`;
     ///     asked only after the `PATH` of the run.
     package init(
         runner: any ProcessRunner,
         versionTimeout: Duration = .seconds(5),
         proxy: @escaping @Sendable () async -> AgentProxy? = { nil },
+        sessionFolders: ClaudeFolders? = nil,
         locate: @escaping @Sendable (_ configuredPath: String?) async -> AgentLocation
     ) {
         self.runner = runner
         self.versionTimeout = versionTimeout
         self.proxy = proxy
+        self.sessionFolders = sessionFolders
         self.locate = locate
     }
 
@@ -136,11 +141,10 @@ package struct ClaudeHeadlessRunner: AgentHeadlessRunning, AgentAskRunning {
             )
         }
         let copy = ClaudeFolders.realPath(of: request.copy)
-        let history = ClaudeFolders.realPath(of: request.history)
         let files = ClaudeFolders.realPath(of: request.filesFolder)
         guard Self.isFolder(copy) else { throw Self.unusable("The copy's folder is gone: \(copy)") }
-        guard Self.isFolder(history) else { throw Self.unusable("The folder of past sessions is gone: \(history)") }
-        for folder in [copy, history] where files == folder || files.hasPrefix(folder + "/") {
+        let sessions = sessionFolder(of: request.copy, environment: request.environment)
+        for folder in [copy, sessions].compactMap(\.self) where files == folder || files.hasPrefix(folder + "/") {
             throw Self.unusable("The files of a question must stay outside \(folder).")
         }
         do {
@@ -157,14 +161,14 @@ package struct ClaudeHeadlessRunner: AgentHeadlessRunning, AgentAskRunning {
         }
         defer { try? FileManager.default.removeItem(atPath: files) }
         let settingsFile = try ClaudeRunFiles.writeSettings(
-            ClaudeAskCommand.settings(copy: copy, history: history, env: start.proxy),
+            ClaudeAskCommand.settings(copy: copy, sessions: sessions, env: start.proxy),
             in: files
         )
         var process = ProcessRequest(
             executable: start.program,
             arguments: try ClaudeAskCommand.arguments(
                 session: request.session,
-                history: history,
+                sessions: sessions,
                 settingsFile: settingsFile
             ),
             currentDirectory: URL(filePath: copy, directoryHint: .isDirectory),
@@ -176,6 +180,19 @@ package struct ClaudeHeadlessRunner: AgentHeadlessRunning, AgentAskRunning {
         process.stopsProcessGroup = true
         // Its stdout is the answer, every piece of it many times over: only what else it says is kept.
         try await follow(process, parser: ClaudeStreamParser(), outputsStdout: false, emit: emit)
+    }
+
+    /// The folder of the transcripts of the sessions that ran in `copy`, at its real path, in ``sessionFolders`` or
+    /// as `claude` finds its own folder with `environment`; `nil` before any session ran there.
+    private func sessionFolder(of copy: URL, environment: [String: String]) -> String? {
+        let claude =
+            sessionFolders
+            ?? ClaudeFolders(root: Self.claudeRoot(environment: environment, home: Self.home(of: environment)))
+        for folder in claude.projectFolders(for: copy) {
+            let path = ClaudeFolders.realPath(of: folder)
+            if Self.isFolder(path) { return path }
+        }
+        return nil
     }
 
     private static func unusable(_ description: String) -> AgentHeadlessRefusal {
@@ -323,10 +340,14 @@ package struct ClaudeHeadlessRunner: AgentHeadlessRunning, AgentAskRunning {
     ///
     /// - Returns: The variables; empty when the file is missing, unreadable or not a settings object.
     private static func settingsVariables(environment: [String: String]) -> [String: String] {
-        let home = environment["HOME"].flatMap { $0.hasPrefix("/") ? $0 : nil } ?? processHome
-        let settings = ClaudeFolders(root: claudeRoot(environment: environment, home: home)).settings
+        let settings = ClaudeFolders(root: claudeRoot(environment: environment, home: home(of: environment))).settings
         guard let data = try? StoredFile.read(settings) else { return [:] }
         return ClaudeSettingsEnvironment.variables(fromSettings: data)
+    }
+
+    /// The `HOME` of a run with `environment`, this process's when it names none.
+    private static func home(of environment: [String: String]) -> String {
+        environment["HOME"].flatMap { $0.hasPrefix("/") ? $0 : nil } ?? processHome
     }
 
     /// Claude Code's folder with `environment`: `CLAUDE_CONFIG_DIR` when it is an absolute path once `~` is the

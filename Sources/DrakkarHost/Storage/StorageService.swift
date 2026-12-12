@@ -11,7 +11,7 @@ import Synchronization
 /// Where a host keeps the data its clients ask it to: the projects' backlogs, Review's notes, the projects'
 /// preferences and the workspace run log.
 package struct HostStorage: Sendable {
-    /// The host's data folder: `backlog/`, `review-notes/`, `ask-conversations/`, `ask-history/` and
+    /// The host's data folder: `backlog/`, `review-notes/`, `ask-conversations/`, `ask-runs/` and
     /// `workspace-runs.json` go in it; `nil` keeps them only while the host runs.
     package var folder: URL?
     /// Where the projects' preferences are kept.

@@ -296,6 +296,7 @@ enum DrakkarHostCommand {
                 .claude: ClaudeHeadlessRunner(
                     runner: platform.processes,
                     proxy: { setup.proxyKeeper.kept() },
+                    sessionFolders: setup.folders.claudeFolders,
                     locate: { _ in
                         setup.installer.current().map(AgentLocation.found) ?? .notFound(configuredPath: nil)
                     }

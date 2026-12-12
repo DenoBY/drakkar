@@ -29,14 +29,3 @@ package struct AskParts: Sendable {
         self.stopGrace = stopGrace
     }
 }
-
-/// Keeps the text of the machine's agents' past sessions in a copy, which a question's agent searches for why the code
-/// is the way it is.
-protocol AgentSessionHistory: Sendable {
-    /// Brings `folder` up to the sessions that ran in `copy`: a file per session, 0600, without the sessions of
-    /// `excluding` and those without a terminal; the file of a session that is gone goes too.
-    func refresh(copy: URL, into folder: URL, excluding: Set<String>) async
-
-    /// Forgets what it keeps for `folder`, which goes.
-    func forget(_ folder: URL) async
-}
