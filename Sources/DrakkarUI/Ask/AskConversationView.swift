@@ -122,20 +122,20 @@ package final class AskConversationView: FlippedView, MarkdownPreviewOwner {
         notFound.show(shown.agent, choosable: allows)
     }
 
+    /// Asks the page for the height of its text; again once that answer is in when the text or width changed since.
     private func measure() {
-        guard measuring == nil else { return }
-        let width = page.bounds.width
-        guard width > 0 else { return }
-        let wanted = html
-        measured = (wanted, width)
+        guard measuring == nil, bounds.width > 0 else { return }
         measuring = Task { [weak self] in
             guard let self else { return }
             for _ in 0..<Self.loadPolls where !page.isLoaded {
                 try? await Task.sleep(for: Self.loadPoll)
                 if Task.isCancelled { return }
             }
-            // The page takes the text on a turn of its own, after the call that gave it.
+            // A new width reaches the page with the next layout.
+            if page.bounds.width != bounds.width { layoutSubtreeIfNeeded() }
+            // The page takes the text and its width on a turn of its own, after the call that gave them.
             try? await Task.sleep(for: Self.loadPoll)
+            measured = (html, page.bounds.width)
             // Measured after the fonts: they change where lines wrap. The column scrolls, so the page never does.
             let script = """
                 document.documentElement.style.overflow = 'hidden';
@@ -151,8 +151,17 @@ package final class AskConversationView: FlippedView, MarkdownPreviewOwner {
                 needsLayout = true
             }
             // The text or the width changed while the page was asked: ask again.
-            if measured?.html != html || measured?.width != page.bounds.width { measure() }
+            if measured?.html != html || measured?.width != bounds.width { measure() }
         }
+    }
+
+    override package func setFrameSize(_ newSize: NSSize) {
+        let widthChanges = newSize.width != frame.width
+        super.setFrameSize(newSize)
+        guard widthChanges else { return }
+        needsLayout = true
+        // Another width wraps the text anew.
+        measure()
     }
 
     @objc private func scrolled() {
@@ -210,7 +219,6 @@ package final class AskConversationView: FlippedView, MarkdownPreviewOwner {
             for view in column.subviews where !view.isHidden { view.frame.origin.y += shift }
         }
         column.frame = NSRect(x: 0, y: 0, width: width, height: height)
-        if measured?.width != page.bounds.width { measure() }
         if followsEnd { column.scroll(NSPoint(x: 0, y: max(0, height - scroll.contentView.bounds.height))) }
     }
 
