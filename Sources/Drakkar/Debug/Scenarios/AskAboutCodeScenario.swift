@@ -141,7 +141,13 @@ enum AskAboutCodeScenario {
 
         try await finish(in: window, project: project, id: id, s: s)
         try await lookInSessions(in: window, s: s)
-        try await askAboutProject(in: window, project: project, repo: repo, sessions: sessions, first: id, s: s)
+        try await askAboutProject(
+            in: window,
+            project: project,
+            outputs: [repo.appending(path: "x"), sessions.appending(path: "x")],
+            first: id,
+            s: s
+        )
     }
 
     // MARK: - Steps
@@ -279,8 +285,7 @@ enum AskAboutCodeScenario {
     private static func askAboutProject(
         in window: NSWindow,
         project: ProjectStore,
-        repo: URL,
-        sessions: URL,
+        outputs: [URL],
         first: String,
         s: ScenarioContext
     ) async throws {
@@ -295,7 +300,6 @@ enum AskAboutCodeScenario {
             _ = try askPanel(in: window, s: s)
             _ = try s.ui.label(emptyTitle, in: window)
         }
-        let outputs = [repo.appending(path: "x"), sessions.appending(path: "x")]
         let lines = outputs.map { "git log --output=\(FilePaths.plainPath(of: $0))" }
         try await s.prepare("The agent's Bash tool runs “\(lines.joined(separator: "” and “"))”") {
             try Data((lines.joined(separator: "\n") + "\n").utf8).write(to: commands)
