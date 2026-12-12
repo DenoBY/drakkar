@@ -307,10 +307,15 @@ package final class AskStore {
         restore()
     }
 
-    /// Stops the answers under way: the project closes.
+    /// Stops the answers under way: the project closes. Each keeps what it wrote, failed, so that Ask again sends its
+    /// question once more after the next launch.
     func close() {
-        for run in runs.values { run.task.cancel() }
+        let stopped = runs
         runs = [:]
+        for (sessionID, run) in stopped {
+            run.task.cancel()
+            ended(sessionID, run: nil, as: .failed(reason: Self.closedReason, output: ""))
+        }
     }
 
     /// Returns once the conversations kept from the last launch are in.
@@ -330,6 +335,9 @@ package final class AskStore {
         guard let project else { return nil }
         return AskFront(mode: project.mode, tab: project.mode == .review ? nil : project.activeTabID)
     }
+
+    /// Why an answer under way when the project closed has no end.
+    static let closedReason = "The answer stopped: the project closed."
 
     private var host: HostAsk? {
         project?.placeClient.map(HostAsk.init)

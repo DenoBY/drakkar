@@ -307,6 +307,34 @@ struct AskStoreTests {
         #expect(asker.asked.last?.session == .resume(id))
     }
 
+    @Test("An answer under way when the project closes keeps what it wrote, failed: Ask again sends it after a launch")
+    func closeKeepsTheAnswer() async throws {
+        let harness = harness()
+        let project = await harness.open()
+        let store = project.ask
+        await store.restored()
+        let main = project.main.path
+        asker.replies.withLock { $0 = [.hold] }
+        #expect(store.send("Why?", in: main))
+        let id = try #require(store.openConversation(of: main)?.sessionID)
+        #expect(await eventually { store.openConversation(of: main)?.messages.first?.answer == "Because " })
+
+        store.close()
+        let kept = try await kept(harness, project)
+        #expect(kept.first?.messages.first?.answer == "Because ")
+        #expect(kept.first?.messages.first?.failure == .failed(reason: AskStore.closedReason, output: ""))
+        #expect(await eventually { harness.sessions.live.withLock { $0.isEmpty } })
+
+        let again = AskStore(project: project)
+        await again.restored()
+        #expect(again.answerState(of: id).canAskAgain)
+        #expect(again.askAgain(id))
+        #expect(await eventually { asker.asked.count == 2 })
+        let retried = try #require(asker.asked.last?.session)
+        #expect(await answered(again, retried.id))
+        #expect(again.answerState(of: retried.id) == .done)
+    }
+
     @Test("The conversations of a server that did not answer at first are read once it answers")
     func restoreOnceTheServerAnswers() async throws {
         let server = PlaceStoresTests.Server(
