@@ -205,6 +205,16 @@ extension FilesStore {
         treeReveal = TreeReveal(copy: copy, path: path, isFolder: true, takesKeyboard: true)
     }
 
+    /// Whether the tree has read what the row of `reveal` comes from.
+    ///
+    /// That is git's listing of the copy, the folders above the path and a folder's own: a row still missing then
+    /// shows only after what the user does next.
+    package func hasListed(_ reveal: TreeReveal) -> Bool {
+        guard let listing = listings[reveal.copy], listing.isLoaded else { return false }
+        let folders = [""] + Self.parents(of: reveal.path) + (reveal.isFolder ? [reveal.path] : [])
+        return folders.allSatisfy { listing.contents[$0] != nil }
+    }
+
     // MARK: - Ignored files for Open file
 
     /// Git's ignored entries of `copy`, for the folders Open file lists: those the tree never shows left out.

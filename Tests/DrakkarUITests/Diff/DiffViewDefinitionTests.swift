@@ -40,7 +40,12 @@ private final class Definitions: DiffDefinitionProvider {
     var asked: [BufferPosition] = []
     var opened: [(position: BufferPosition, quietly: Bool)] = []
 
-    func diffViewCanAskDefinitions(_ diffView: DiffView) -> Bool { true }
+    /// Why the server cannot be asked yet; `nil` while it can.
+    var wait: String?
+
+    func diffViewCanAskDefinitions(_ diffView: DiffView) -> Bool { wait == nil }
+
+    func diffViewDefinitionsWait(_ diffView: DiffView) -> String? { wait }
 
     func diffView(_ diffView: DiffView, hasDefinitionAt position: BufferPosition) async -> Bool {
         asked.append(position)
@@ -110,6 +115,30 @@ struct DiffViewDefinitionTests {
         #expect(view.drag == nil)
         #expect(view.cursor == nil)
         #expect(view.content.definitionLink == nil)
+    }
+
+    @Test("⌘ over a word while the server indexes says so in the tooltip; a ⌘-click goes nowhere and picks nothing")
+    func serverStillIndexing() throws {
+        let view = makeView()
+        let definitions = Definitions()
+        definitions.wait = "pyright is still indexing"
+        view.definitions = definitions
+        let stop = try point(of: .new(51), 4..<8, in: view)
+
+        view.hoverDefinition(at: stop, flags: [])
+        #expect(view.content.toolTip == nil)
+        view.hoverDefinition(at: stop, flags: .command)
+        #expect(view.content.toolTip == "pyright is still indexing")
+        #expect(view.content.definitionLink == nil)
+
+        view.handleMouse(.down, try commandClick(at: stop, in: view))
+        #expect(definitions.opened.isEmpty)
+        #expect(definitions.asked.isEmpty)
+        #expect(view.cursor == nil)
+
+        definitions.wait = nil
+        view.hoverDefinition(at: stop, flags: .command)
+        #expect(view.content.toolTip == nil)
     }
 
     @Test("A removed line, a commit's file and a diff without a provider have no links")

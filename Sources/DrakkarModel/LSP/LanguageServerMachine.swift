@@ -62,12 +62,22 @@ package struct LanguageServerLaunch: Codable, Hashable, Sendable {
     package var directory: String
     /// Variables on top of the environment the machine gives its programs.
     package var environment: [String: String]
+    /// The registry language of the server, whose index the machine keeps under ``LanguageServerIndex``; `nil` from
+    /// a client that does not tell.
+    package var language: String?
 
-    package init(executable: String, arguments: [String], directory: String, environment: [String: String]) {
+    package init(
+        executable: String,
+        arguments: [String],
+        directory: String,
+        environment: [String: String],
+        language: String? = nil
+    ) {
         self.executable = executable
         self.arguments = arguments
         self.directory = directory
         self.environment = environment
+        self.language = language
     }
 }
 

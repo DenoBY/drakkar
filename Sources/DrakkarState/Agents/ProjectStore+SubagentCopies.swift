@@ -696,10 +696,19 @@ extension ProjectStore {
     /// Removes a copy ``cleanForRemoval(_:)`` found clean: `worktree remove` without `--force`, which still
     /// refuses new changes, then its branch while the parent's branch still holds it.
     ///
+    /// Its language servers stop first: the host removes their indexes with the copy, and a running server would
+    /// write them again.
+    ///
     /// - Returns: False when git refused the removal; the next refresh tries again.
     @discardableResult
     func remove(_ clean: CleanCopy) async -> Bool {
         let copy = clean.copy
+        await files?.stopLanguageServers(in: copy.path)?.value
+        // Re-check after await: a tab or an agent may have come back to the copy while its servers stopped.
+        guard isStillClean(clean) else {
+            copy.removalCheckedAt = nil
+            return false
+        }
         do {
             try await services.git.removeWorktree(at: copy.path, force: .none, in: project.root)
         } catch {
