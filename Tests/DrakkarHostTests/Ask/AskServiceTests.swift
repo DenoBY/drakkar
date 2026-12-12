@@ -84,8 +84,14 @@ struct AskServiceTests {
         ///   - variables: Variables of the user's environment the questions start from.
         ///   - findsProgram: Whether the fake `claude` is found.
         ///   - reads: A file the fake `claude` reads before it answers: a path from the copy's root, or an absolute one.
+        ///   - stopGrace: Time between the stop of a question and the kill of its program.
         /// - Throws: When the folders can't be made or the host can't be reached.
-        init(variables: [String: String] = [:], findsProgram: Bool = true, reads: String? = nil) async throws {
+        init(
+            variables: [String: String] = [:],
+            findsProgram: Bool = true,
+            reads: String? = nil,
+            stopGrace: Duration = .milliseconds(200)
+        ) async throws {
             let temp = try TempFolder()
             self.temp = temp
             copy = try temp.folder("work/sundial")
@@ -118,7 +124,7 @@ struct AskServiceTests {
                     agents: [.claude: runner],
                     environment: { environment },
                     agentPrograms: { findsProgram ? [.claude: program.path(percentEncoded: false)] : [:] },
-                    stopGrace: .milliseconds(200)
+                    stopGrace: stopGrace
                 )
             )
             client = HostClient(
@@ -312,5 +318,24 @@ struct AskServiceTests {
         let line = "Past sessions of agents in this copy are in \(sessions) as JSONL transcripts"
         #expect(try bench.recorded("args").contains(line))
         #expect(try bench.deniedWrites() == [ClaudeFolders.realPath(of: bench.copy), sessions])
+    }
+
+    @Test("A stop of a question another stop came for first returns once its program is gone too")
+    func stopWhileStopping() async throws {
+        let bench = try await Bench(variables: ["FAKE_CLAUDE_HANG": "1"], stopGrace: .seconds(2))
+        let (id, lines) = bench.ask.ask(bench.question(.new(Self.session)))
+        let reading = Task {
+            for await _ in lines {}
+        }
+        try #require(await eventually { (try? bench.recorded("pid")) != nil })
+        let pid = try #require(Int32(try bench.recorded("pid").trimmingCharacters(in: .whitespacesAndNewlines)))
+        let first = Task { try await bench.ask.stop(id) }
+        #expect(await eventually { kill(pid, 0) != 0 })
+        let clock = ContinuousClock()
+        let start = clock.now
+        try await bench.ask.stop(id)
+        #expect(clock.now - start > .seconds(1), "back before the first stop waited out the grace")
+        try await first.value
+        await reading.value
     }
 }

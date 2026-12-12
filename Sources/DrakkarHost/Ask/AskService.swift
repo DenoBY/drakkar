@@ -168,6 +168,8 @@ struct AskService: CallService {
 /// The questions under way, by the id their asker gave them.
 actor AskRuns {
     private var running: [UUID: Task<Void, Never>] = [:]
+    /// Questions a stop came for whose program may still run.
+    private var stopping: [UUID: Task<Void, Never>] = [:]
     /// Questions answered whose stream has not started yet.
     private var expected: Set<UUID> = []
     /// Expected questions a stop came for before their stream started.
@@ -193,10 +195,14 @@ actor AskRuns {
         if running[id] == task { running[id] = nil }
     }
 
-    /// Stops a question and waits for its end.
+    /// Stops a question and waits for its end; a question another stop came for first, too.
     func stop(_ id: UUID) async {
         if let task = running.removeValue(forKey: id) {
+            stopping[id] = task
             task.cancel()
+            await task.value
+            stopping[id] = nil
+        } else if let task = stopping[id] {
             await task.value
         } else if expected.remove(id) != nil {
             stopped.insert(id)

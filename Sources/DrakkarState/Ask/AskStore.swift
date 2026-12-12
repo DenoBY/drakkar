@@ -232,13 +232,13 @@ package final class AskStore {
     /// question may go once its program is gone.
     package func stop(_ sessionID: String) async {
         guard let run = runs.removeValue(forKey: sessionID) else { return }
-        run.task.cancel()
         readings[sessionID] = nil
         do throws(HostError) {
             try await host?.stop(run.id)
         } catch {
             Self.log.error("A question did not stop", error: error)
         }
+        run.task.cancel()
         // After the program is gone: the next question resumes the session, not a fork of it.
         if runs[sessionID] == nil { answers[sessionID] = .done }
         if let conversation = conversation(sessionID) { keep(conversation) }

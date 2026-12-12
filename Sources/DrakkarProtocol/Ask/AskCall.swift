@@ -14,7 +14,8 @@ package enum AskCall: Codable, Hashable, Sendable {
     /// Asks `question` in the copy: a live stream of ``AskLine``s until it ends, the connection drops, or `stop`
     /// with `id`.
     case question(AskQuestion, id: UUID)
-    /// Stops the question `id`, and answers once its program is gone: its session may be resumed then.
+    /// Stops the question `id`, and answers once its program is gone, after a stop that came first too: its session
+    /// may be resumed then.
     case stop(id: UUID)
     /// The conversations of `project`, on a stream: they can outgrow an RPC frame.
     case conversations(project: String)
