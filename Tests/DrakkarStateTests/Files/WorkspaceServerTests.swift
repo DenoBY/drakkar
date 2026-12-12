@@ -58,4 +58,27 @@ struct WorkspaceServerTests {
         project.forgetWorkspaceState(at: copy)
         #expect(await eventually { servers.stopped.withLock { $0 } == [folder] })
     }
+
+    @Test("A new workspace taking a path keeps the servers running there")
+    func newWorkspaceKeepsServers() async {
+        let project = await harness.open()
+        project.allowLanguageServers()
+        let servers = CopyServers()
+        let store = FilesStore(
+            project: project,
+            services: FilesServices(files: files, languageServers: { _ in servers })
+        )
+        let root = "/home/.drakkar/worktrees/\(UUID().uuidString)"
+        let taken = URL(filePath: "\(root)/login/", directoryHint: .isDirectory)
+        let gone = URL(filePath: "\(root)/ws-2/", directoryHint: .isDirectory)
+        project.workspaces.append(WorkspaceModel(path: taken, isMain: false, branch: "login", folderName: "login"))
+        files.put(taken.appending(path: "b.py"), "y = 2\n")
+        let document = store.open("b.py", in: taken)
+        #expect(await eventually { document.languageStatus == .ready("pyright") })
+
+        project.forgetEarlierWorkspace(at: taken)
+        project.forgetWorkspaceState(at: gone)
+        #expect(await eventually { servers.stopped.withLock { $0 }.contains(gone.path(percentEncoded: false)) })
+        #expect(!servers.stopped.withLock { $0 }.contains(taken.path(percentEncoded: false)))
+    }
 }
