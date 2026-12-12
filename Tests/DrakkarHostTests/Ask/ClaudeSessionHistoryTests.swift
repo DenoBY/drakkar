@@ -42,7 +42,7 @@ struct ClaudeSessionHistoryTests {
                 withIntermediateDirectories: true
             )
             if !FileManager.default.fileExists(atPath: file.path(percentEncoded: false)) {
-                FileManager.default.createFile(atPath: file.path(percentEncoded: false), contents: nil)
+                _ = FileManager.default.createFile(atPath: file.path(percentEncoded: false), contents: nil)
             }
             let handle = try FileHandle(forWritingTo: file)
             defer { try? handle.close() }
