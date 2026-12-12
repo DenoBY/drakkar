@@ -29,7 +29,8 @@ import Foundation
 /// tests/test_daemon.py), draftback (that file shown again, its editor back with the keyboard); the Review mode itself:
 /// picker (the target list open on fix-reattach), empty (main without changes), gitlog (fix-reattach
 /// with the Git log open), find (⌘F in daemon/conn.py, `daemon` and ↵); Ask: ask (the Ask panel on a conversation about
-/// daemon/conn.py, lines 52–53 selected and a follow-up typed), ask-term (Workspaces, the fix-reattach tab in front and
+/// daemon/conn.py, lines 52–53 selected and a follow-up typed), ask-reading (that follow-up sent, its answer running
+/// and reading daemon/session.py), ask-new (a new conversation beside two others), ask-term (Workspaces, the fix-reattach tab in front and
 /// the panel on a question about the project); the compare switch: compare (main against origin/main, its commit not
 /// pushed), comparemenu (the base list of fix-reattach); rolling back a hunk: hunkhover (↶ on the
 /// attach block of main's daemon/conn.py), hunkdone (that block rolled back a few seconds after the
@@ -166,8 +167,7 @@ final class ReviewHarness {
         if state.hasPrefix("ask") {
             let project = root.appending(path: "drakkar", directoryHint: .isDirectory)
             let copy = project.appending(path: ".worktrees/fix-reattach", directoryHint: .isDirectory)
-            let shown = state == "ask" ? AskHarnessSample.review(copy: copy) : AskHarnessSample.project(copy: copy)
-            await AskHarnessSample.keep([shown], project: project, client: hostClient)
+            await AskHarnessSample.keep(askConversations(copy: copy), project: project, client: hostClient)
         }
         guard let project = await store.open(root.appending(path: "drakkar", directoryHint: .isDirectory)) else {
             return
@@ -241,11 +241,31 @@ final class ReviewHarness {
         await pressInFileList(Self.treeKeys[state] ?? [])
     }
 
+    /// The conversations the Ask states keep before the window opens.
+    private func askConversations(copy: URL) -> [AskConversation] {
+        switch state {
+        case "ask-term": [AskHarnessSample.project(copy: copy)]
+        case "ask-new": [AskHarnessSample.project(copy: copy), AskHarnessSample.review(copy: copy)]
+        default: [AskHarnessSample.review(copy: copy)]
+        }
+    }
+
+    /// Does `action` on `diff` every 2 s for 40 s.
+    private func repeatForAShot(_ diff: DiffView, _ action: @escaping @MainActor (DiffView) -> Void) {
+        Task { [weak diff] in
+            for _ in 0..<20 {
+                guard let diff else { return }
+                action(diff)
+                try? await Task.sleep(for: .seconds(2))
+            }
+        }
+    }
+
     /// `ask`: the Ask panel beside the diff of daemon/conn.py, lines 52–53 selected; `ask-term`: the panel beside the
     /// tab of fix-reattach in Workspaces.
     private func showAsk(in project: ProjectStore, fix: WorkspaceModel) async {
         guard state.hasPrefix("ask") else { return }
-        guard state == "ask" else {
+        guard state != "ask-term" else {
             project.show(.workspaces)
             if let tab = project.tabs.first(where: { project.workspace(of: $0) === fix }) { project.activate(tab) }
             await settle(0.4)
@@ -256,9 +276,17 @@ final class ReviewHarness {
             return
         }
         await AskHarnessSample.showPanel(of: project, typing: nil)
+        if state == "ask-new", let copy = project.ask.copy {
+            project.ask.startNew(in: copy)
+            return
+        }
         let diff = views(of: DiffView.self, in: window.contentView).first { !$0.isHiddenOrHasHiddenAncestor }
         diff?.selectLines(from: .new(52), to: .new(53))
         await settle(0.3)
+        if state == "ask-reading", let copy = project.ask.copy {
+            project.ask.send(AskHarnessSample.reviewFollowUp, in: copy)
+            return
+        }
         await AskHarnessSample.showPanel(of: project, typing: AskHarnessSample.reviewFollowUp)
     }
 
@@ -577,15 +605,14 @@ final class ReviewHarness {
         }
         diff.selectLines(from: .old(46), to: .new(49))
         switch state {
-        case "linemenu": diff.showLineMenu()
+        case "linemenu":
+            // The window losing the keyboard closes the menu: show it again for a while so a screenshot finds it.
+            repeatForAShot(diff) { $0.showLineMenu() }
         case "copied":
             // The notice fades in 3 s: pick and copy again for a while so a screenshot finds it.
-            Task { [weak diff] in
-                for _ in 0..<20 {
-                    diff?.selectLines(from: .old(46), to: .new(49))
-                    diff?.copyReference()
-                    try? await Task.sleep(for: .seconds(2))
-                }
+            repeatForAShot(diff) {
+                $0.selectLines(from: .old(46), to: .new(49))
+                $0.copyReference()
             }
         case "rangenote": diff.askNote()
         case "rangenoted":

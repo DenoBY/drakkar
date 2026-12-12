@@ -17,10 +17,38 @@ enum AskHarnessSample {
     /// What the field holds in the editor.
     static let editorFollowUp = "And close() — does it leave the helper running?"
 
-    /// The harnesses' Ask on this Mac's host: it keeps conversations, and no agent answers a question.
+    /// The harnesses' Ask on this Mac's host: it keeps conversations, and a question gets the start of an answer
+    /// that never ends, its agent reading daemon/session.py.
     static var parts: AskParts {
-        AskParts(agents: [:], environment: { [:] })
+        AskParts(agents: [.claude: Agent()], environment: { [:] })
     }
+
+    /// Writes the start of an answer, reads a file and waits until stopped.
+    nonisolated private struct Agent: AgentAskRunning {
+        func ask(_ request: AgentAskRequest) -> AsyncThrowingStream<AgentHeadlessEvent, any Error> {
+            AsyncThrowingStream { continuation in
+                let task = Task {
+                    continuation.yield(.started(sessionID: request.session.id))
+                    for piece in AskHarnessSample.runningAnswer {
+                        try? await Task.sleep(for: .seconds(0.15))
+                        continuation.yield(.textDelta(piece))
+                    }
+                    continuation.yield(.reading(path: "daemon/session.py"))
+                    try? await Task.sleep(for: .seconds(3600))
+                    continuation.finish()
+                }
+                continuation.onTermination = { _ in task.cancel() }
+            }
+        }
+    }
+
+    /// The pieces of the answer the harnesses' agent writes before it reads.
+    nonisolated static let runningAnswer = [
+        "Yes, for one call. `open()` clears `_attached`, ",
+        "but a `Session` taken before the drop keeps its own `DaemonClient` ",
+        "(`daemon/session.py:6`), so a caller holding one still talks to the old daemon.\n\n",
+        "Checking whether anything hands those sessions",
+    ]
 
     /// Keeps `conversations` on this Mac's host before the project opens: its Ask reads them at first use.
     static func keep(_ conversations: [AskConversation], project: URL, client: HostClient) async {
