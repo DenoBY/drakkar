@@ -27,6 +27,9 @@ package final class AskStore {
     private var answers: [String: AskAnswerState] = [:]
     /// The file each answer under way read last, by session.
     private var readings: [String: String] = [:]
+    /// New sessions the agent has not named yet: one whose question ended so never began, and the next question
+    /// starts a new one.
+    @ObservationIgnored private var unnamed: Set<String> = []
     /// What the panel of each copy shows, by its normalized path; the copy's last unfinished conversation when not
     /// here.
     private var picks: [String: AskPick] = [:]
@@ -164,10 +167,15 @@ package final class AskStore {
         let message = AskMessage(question: question, chips: code.map { [$0.chip] } ?? [])
         var conversation: AskConversation
         let session: AskSession
-        if let open = openConversation(of: copy) {
+        if var open = openConversation(of: copy) {
+            if unnamed.contains(open.sessionID) {
+                renew(&open)
+                session = .new(open.sessionID)
+            } else {
+                session = .resume(open.sessionID)
+            }
             conversation = open
             conversation.messages.append(message)
-            session = .resume(open.sessionID)
         } else {
             let id = Self.newSessionID()
             conversation = AskConversation(
@@ -190,8 +198,8 @@ package final class AskStore {
         return true
     }
 
-    /// Sends the last question of the conversation of `sessionID` again after it failed; a first question goes to
-    /// a new session, as the failed one may have none.
+    /// Sends the last question of the conversation of `sessionID` again after it failed; a first question, or one
+    /// whose session the agent never began, goes to a new session.
     ///
     /// - Returns: False when its answer did not fail.
     @discardableResult
@@ -201,26 +209,16 @@ package final class AskStore {
         else { return false }
         let prompt = prompts[sessionID] ?? AskCode.prompt(last.question, about: last.chips.first.map(AskCode.init))
         conversation.messages[conversation.messages.count - 1].answer = ""
-        guard conversation.messages.count == 1 else {
+        guard conversation.messages.count == 1 || unnamed.contains(sessionID) else {
             replace(conversation)
             keep(conversation)
             ask(prompt, session: .resume(sessionID), of: conversation)
             return true
         }
-        let id = Self.newSessionID()
-        conversation.sessionID = id
-        if let index = conversations.firstIndex(where: { $0.sessionID == sessionID }) {
-            conversations[index] = conversation
-        }
-        let copy = key(of: conversation)
-        if picks[copy] == .conversation(sessionID) { picks[copy] = .conversation(id) }
-        answers[sessionID] = nil
-        prompts[sessionID] = nil
-        prompts[id] = prompt
-        unseen.remove(sessionID)
-        forget(sessionID)
+        renew(&conversation)
+        prompts[conversation.sessionID] = prompt
         keep(conversation)
-        ask(prompt, session: .new(id), of: conversation)
+        ask(prompt, session: .new(conversation.sessionID), of: conversation)
         return true
     }
 
@@ -340,6 +338,21 @@ package final class AskStore {
         conversations[index] = conversation
     }
 
+    /// Moves `conversation` to a new session, in place of its own, which the agent may never have begun.
+    private func renew(_ conversation: inout AskConversation) {
+        let old = conversation.sessionID
+        let id = Self.newSessionID()
+        conversation.sessionID = id
+        if let index = conversations.firstIndex(where: { $0.sessionID == old }) { conversations[index] = conversation }
+        let copy = key(of: conversation)
+        if picks[copy] == .conversation(old) { picks[copy] = .conversation(id) }
+        answers[old] = nil
+        prompts[old] = nil
+        unnamed.remove(old)
+        unseen.remove(old)
+        forget(old)
+    }
+
     private func finishConversations(ofCopies keys: Set<String>) {
         let ending = conversations.filter { !$0.isFinished && keys.contains(key(of: $0)) }
         for var conversation in ending {
@@ -361,6 +374,7 @@ package final class AskStore {
         answers[id] = .running
         readings[id] = nil
         unseen.remove(id)
+        if case .new = session { unnamed.insert(id) }
         guard let host, let projectKey else {
             return ended(id, run: nil, as: .failed(reason: "The copy's machine can't be reached.", output: ""))
         }
@@ -377,7 +391,9 @@ package final class AskStore {
             var outcome: AskAnswerState?
             for await line in lines {
                 switch line {
-                case .started: continue
+                case .started:
+                    self?.unnamed.remove(id)
+                    continue
                 case .textDelta(let piece): answer.add(piece: piece)
                 case .text(let message): answer.add(message: message)
                 case .reading(let path):

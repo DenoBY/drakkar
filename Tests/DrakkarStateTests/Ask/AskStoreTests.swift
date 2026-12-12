@@ -19,6 +19,12 @@ final class ScriptedAsker: AgentAskRunning {
         case hold
         /// Reads the file of the copy at this path from its root, then holds.
         case holdReading(String)
+
+        /// Whether the agent names its session: not when its program is missing.
+        var startsSession: Bool {
+            if case .missing = self { return false }
+            return true
+        }
     }
 
     let requests = Mutex<[AgentAskRequest]>([])
@@ -39,7 +45,7 @@ final class ScriptedAsker: AgentAskRunning {
         let release = release
         return AsyncThrowingStream { continuation in
             let task = Task {
-                continuation.yield(.started(sessionID: session))
+                if reply.startsSession { continuation.yield(.started(sessionID: session)) }
                 switch reply {
                 case .answer(let text):
                     continuation.yield(.textDelta("Because "))
@@ -219,6 +225,34 @@ struct AskStoreTests {
         #expect(asker.asked.last?.session == .resume(again.sessionID))
         #expect(asker.asked.last?.question == "And then?")
         #expect(store.openConversation(of: main)?.messages.count == 2)
+    }
+
+    @Test("A question after a first one that found no agent's program starts a new session")
+    func questionAfterProgramNotFound() async throws {
+        let harness = harness()
+        let project = await harness.open()
+        let store = project.ask
+        await store.restored()
+        let main = project.main.path
+        asker.replies.withLock { $0 = [.missing] }
+        #expect(store.send("Why?", in: main))
+        let missing = try #require(store.openConversation(of: main)?.sessionID)
+        #expect(await answered(store, missing))
+        #expect(store.answerState(of: missing) == .programNotFound(reason: "claude not found"))
+
+        #expect(store.send("And now?", in: main))
+        let renewed = try #require(store.openConversation(of: main))
+        #expect(renewed.sessionID != missing)
+        #expect(await answered(store, renewed.sessionID))
+        #expect(asker.asked.map(\.session) == [.new(missing), .new(renewed.sessionID)])
+        #expect(store.openConversation(of: main)?.messages.map(\.question) == ["Why?", "And now?"])
+        #expect(store.conversations.map(\.sessionID) == [renewed.sessionID])
+        #expect(try await kept(harness, project).map(\.sessionID) == [renewed.sessionID])
+
+        #expect(store.send("And then?", in: main))
+        #expect(await eventually { asker.asked.count == 3 })
+        #expect(await answered(store, renewed.sessionID))
+        #expect(asker.asked.last?.session == .resume(renewed.sessionID))
     }
 
     @Test("While an answer runs its conversation takes no question; a new one does, and the answer ends in its own")
