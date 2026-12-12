@@ -82,6 +82,13 @@ extension DiffView {
         return DiffPick(excerpt: excerpt, rows: picked.map(\.1), block: block)
     }
 
+    /// The code the selection or picked text covers, as Ask takes it: new-file lines and the code they read; `nil`
+    /// for the cursor's line alone and outside Review.
+    package var selectedCode: AskCode? {
+        guard options.lines == .review, selection != nil || textPick != nil, let pick else { return nil }
+        return pick.excerpt.askCode(newFileLines: document?.newFileLines)
+    }
+
     /// Gives the diff the keyboard, the cursor where it was in this file or on the first change.
     package func takeKeyboard() {
         window?.makeFirstResponder(self)
@@ -158,6 +165,11 @@ extension DiffView {
         content.selectedRows = selectedRange()
         content.textSelection = textPick.flatMap { pick in
             rowIndexByID[pick.line].map { DiffTextSelection(row: $0, range: pick.range) }
+        }
+        let code = selectedCode
+        if code != toldCode {
+            toldCode = code
+            delegate?.diffViewDidChangeSelection(self)
         }
     }
 
@@ -502,6 +514,14 @@ extension DiffView {
             let range = lines.count == 1 ? "line \(lines.lowerBound)" : "lines \(lines.lowerBound)–\(lines.upperBound)"
             entries.append(.divider)
             entries.append(menuItem("Add note to \(range)…", .note, key: "↵") { $0.askNote() })
+            if revision == nil {
+                let code = pick.excerpt.askCode(newFileLines: document?.newFileLines)
+                entries.append(
+                    menuItem(AskPanelText.askAbout(lines), nil, key: askKeys) {
+                        $0.delegate?.diffView($0, askAbout: code)
+                    }
+                )
+            }
             // A commit's line numbers are not the working copy's: the editor opens the file as it is now.
             if revision == nil {
                 entries.append(
@@ -538,7 +558,7 @@ extension DiffView {
     /// A menu row that runs `action` on this view, if it is still there.
     private func menuItem(
         _ title: String,
-        _ icon: Icon,
+        _ icon: Icon?,
         key: String?,
         hint: String? = nil,
         isEnabled: Bool = true,

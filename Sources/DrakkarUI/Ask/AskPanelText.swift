@@ -39,6 +39,13 @@ enum AskPanelText {
         path.map { "Reading \($0)" }
     }
 
+    /// The menu item that asks about code: `Ask about lines 43–44`, `Ask about line 7`, `Ask about file`.
+    static func askAbout(_ lines: ClosedRange<Int>?) -> String {
+        guard let lines else { return "Ask about file" }
+        return lines.count == 1
+            ? "Ask about line \(lines.lowerBound)" : "Ask about lines \(lines.lowerBound)–\(lines.upperBound)"
+    }
+
     /// The red box of an agent whose program is not on the copy's machine.
     static func notFound(_ agent: AgentKind) -> String {
         "\(agent.name) not found in your PATH"

@@ -34,6 +34,8 @@ protocol CodeTextViewCommands: CodeTextViewSaving {
     func codeViewMenuWillOpen() -> CodeMenuContext
     /// Open in Review from the context menu.
     func codeViewOpenInReview()
+    /// Ask about lines or Ask about file from the context menu.
+    func codeViewAsk()
     /// The text gave up the keyboard focus: another pane, tab or window took it.
     func codeViewFocusLost()
 }
@@ -56,6 +58,10 @@ struct CodeMenuContext {
     var path: String
     /// The shortcut Settings › Keymap gives Replace.
     var replaceKeys: String?
+    /// The lines Ask about lines names, `nil` for Ask about file.
+    var askLines: ClosedRange<Int>?
+    /// The shortcut Settings › Keymap gives Ask.
+    var askKeys: String?
 }
 
 /// The editor's menu commands, for the app menu's Save and Find items.
@@ -1073,6 +1079,14 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
             menuItem("Paste", key: "⌘V", isEnabled: isEditable && canPaste) { $0.paste(nil) },
             .divider,
         ]
+        if let context {
+            entries += [
+                menuItem(AskPanelText.askAbout(context.askLines), key: context.askKeys) {
+                    $0.fileCommands?.codeViewAsk()
+                },
+                .divider,
+            ]
+        }
         if context?.hasDefinition == true {
             entries.append(
                 menuItem("Go to definition") {

@@ -338,6 +338,7 @@ package enum Keymap {
         KeyCommand(id: "backlog", name: "Backlog", group: "WINDOW", defaultKeys: "⌘3", selector: "showBacklog:"),
         KeyCommand(id: "reviewMode", name: "Review", group: "WINDOW", defaultKeys: "", selector: "showReview:"),
         KeyCommand(id: "files", name: "Files", group: "WINDOW", defaultKeys: "⇧⌘E", selector: "showFiles:"),
+        KeyCommand(id: "ask", name: "Ask", group: "WINDOW", defaultKeys: "⇧⌘A", selector: "showAsk:"),
         KeyCommand(
             id: "addToBacklog",
             name: "Add to backlog…",

@@ -249,6 +249,7 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         showOffline(actions.machines()?.offline(place: project.project.root.path))
         header.show(store: store, project: project, target: target, offline: offline)
         find.bar.keymap = keymap
+        diffView.askKeys = Keymap.keys(ofCommand: "ask", in: keymap)
         header.modes.selectedIndex = Self.modes.firstIndex(of: diffView.mode) ?? 1
         header.modes.isHidden = selection == nil
         // First, as a draft opened again or moved by a write changes the drafts read below in this pass.
@@ -692,6 +693,31 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         return true
     }
 
+    func diffViewDidChangeSelection(_ diffView: DiffView) {
+        guard let project, let target = store.target else { return }
+        // A commit's line numbers are not the copy's.
+        let code = shownSelection?.commit == nil ? diffView.selectedCode : nil
+        project.shownStore.askSelected(code, in: target.path)
+    }
+
+    func diffView(_ diffView: DiffView, askAbout code: AskCode) {
+        guard let project, let target = store.target else { return }
+        project.shownStore.askInPanel(about: code, in: target.path)
+    }
+
+    /// The file the diff shows, as Ask about file takes it; `nil` without one or for a commit's.
+    var askFile: (code: AskCode, copy: URL)? {
+        guard let target = store.target, let file = shownSelection?.file, shownSelection?.commit == nil,
+            file.kind != .deleted
+        else { return nil }
+        return (AskCode(path: file.path), target.path)
+    }
+
+    /// Gives the diff the keyboard.
+    func focusDiff() {
+        diffView.takeKeyboard()
+    }
+
     func diffView(_ diffView: DiffView, didChangeModeTo mode: DiffMode) {
         header.modes.selectedIndex = Self.modes.firstIndex(of: mode) ?? 1
         pictures.mode = mode
@@ -1122,7 +1148,11 @@ final class ReviewView: FlippedView, DiffViewDelegate {
     private var treeMenuLinks: ReviewTreeMenu.Links {
         ReviewTreeMenu.Links(
             openFile: { [weak self] url in self?.actions.openFile(url, nil) },
-            window: { [weak self] in self?.window }
+            window: { [weak self] in self?.window },
+            askAbout: { [weak self] path in
+                guard let self, let project, let target = store.target else { return }
+                project.shownStore.askInPanel(about: AskCode(path: path), in: target.path)
+            }
         )
     }
 

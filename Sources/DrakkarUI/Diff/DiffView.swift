@@ -34,6 +34,10 @@ package protocol DiffViewDelegate: AnyObject {
     ///
     /// - Returns: True when it closed something, such as find; the diff keeps the keyboard then.
     func diffViewCancelled(_ diffView: DiffView) -> Bool
+    /// Called when the code the selection picks changed: ``DiffView/selectedCode``.
+    func diffViewDidChangeSelection(_ diffView: DiffView)
+    /// Called when Ask about lines asks Ask about the pick's code.
+    func diffView(_ diffView: DiffView, askAbout code: AskCode)
 }
 
 extension DiffViewDelegate {
@@ -48,6 +52,8 @@ extension DiffViewDelegate {
     package func diffViewDidReloadRows(_ diffView: DiffView) {}
     package func diffView(_ diffView: DiffView, findNextBackwards backwards: Bool) -> Bool { false }
     package func diffViewCancelled(_ diffView: DiffView) -> Bool { false }
+    package func diffViewDidChangeSelection(_ diffView: DiffView) {}
+    package func diffView(_ diffView: DiffView, askAbout code: AskCode) {}
 }
 
 /// A read-only view of one file diff: Whole file, Changes and Final.
@@ -237,6 +243,10 @@ package final class DiffView: NSView {
     var cursor: DiffCursorPlace?
     var selection: DiffSelection?
     var textPick: DiffTextPick?
+    /// ``selectedCode`` as the delegate was last told it.
+    var toldCode: AskCode?
+    /// The shortcut Settings › Keymap gives Ask, shown by Ask about lines.
+    package var askKeys: String?
     var drag: DiffDrag?
     /// Where the cursor was in files shown before, by path, so it comes back to its place.
     var cursorByPath: [String: DiffCursorPlace] = [:]

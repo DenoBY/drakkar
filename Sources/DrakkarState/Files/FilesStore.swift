@@ -684,6 +684,7 @@ package final class FilesStore {
         }
         if let document = document(id: tab.id) {
             if activeID != document.id || copyPath != document.copy { show(document) }
+            tellAsk(document)
             return
         }
         activeID = nil

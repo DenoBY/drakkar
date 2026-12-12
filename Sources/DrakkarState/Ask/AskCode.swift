@@ -16,6 +16,28 @@ package struct AskCode: Hashable, Sendable {
         self.text = text
     }
 
+    /// The code of `lines`, counted from 1, of a file whose text is `text`.
+    init(path: String, lines: ClosedRange<Int>, of text: String) {
+        let utf8 = text.utf8
+        let newline = UInt8(ascii: "\n")
+        var line = 1
+        var start: String.Index? = lines.lowerBound == 1 ? utf8.startIndex : nil
+        var end = utf8.endIndex
+        var index = utf8.startIndex
+        while index < utf8.endIndex {
+            if utf8[index] == newline {
+                if line == lines.upperBound {
+                    end = index
+                    break
+                }
+                line += 1
+                if line == lines.lowerBound { start = utf8.index(after: index) }
+            }
+            index = utf8.index(after: index)
+        }
+        self.init(path: path, lines: lines, text: start.map { String(text[$0..<end]) } ?? "")
+    }
+
     /// The chip the question keeps of it.
     package var chip: AskChip {
         AskChip(path: path, lines: lines)
@@ -81,5 +103,12 @@ struct AskAnswerText {
     mutating func add(message: String) {
         whole.append(message)
         pieces = ""
+    }
+}
+
+extension DiffExcerpt {
+    /// The code Ask takes of the rows: the new-file lines they stand for and the code they read there.
+    package func askCode(newFileLines: [String]?) -> AskCode {
+        AskCode(path: path, lines: lines, text: code(newFileLines: newFileLines))
     }
 }

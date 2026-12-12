@@ -427,7 +427,12 @@ final class EditorPane: FlippedView, NSTextViewDelegate {
     /// Tells the store where the caret is; an edit reports it again, as the selection moves before the lines are counted.
     private func reportCaret() {
         let selection = codeView.selectedRange()
-        store.caretMoved(document, to: lines.position(of: selection.location), selection: selection.length)
+        store.caretMoved(
+            document,
+            to: lines.position(of: selection.location),
+            selection: selection.length,
+            end: lines.position(of: NSMaxRange(selection))
+        )
     }
 
     func textView(
@@ -516,16 +521,23 @@ extension EditorPane: CodeTextViewCommands {
         } else {
             review = .unchanged
         }
+        let keymap = store.project?.app?.settings.keymap ?? [:]
         return CodeMenuContext(
             hasDefinition: store.languageFeatures(of: document)?.hasDefinition == true,
             review: review,
             path: store.absolutePath(document.path, in: document.copy),
-            replaceKeys: Keymap.keys(ofCommand: "replaceInFile", in: store.project?.app?.settings.keymap ?? [:])
+            replaceKeys: Keymap.keys(ofCommand: "replaceInFile", in: keymap),
+            askLines: document.selectedCode?.lines,
+            askKeys: Keymap.keys(ofCommand: "ask", in: keymap)
         )
     }
 
     func codeViewOpenInReview() {
         owner?.paneWantsReview(of: document.copy, file: document.path)
+    }
+
+    func codeViewAsk() {
+        store.project?.askInPanel(about: document.selectedCode ?? AskCode(path: document.path), in: document.copy)
     }
 
     func codeViewFocusLost() {

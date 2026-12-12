@@ -40,6 +40,10 @@ package final class ProjectView: FlippedView {
     private var isAskPanelShown = false
     /// The mode the Ask panel last came on screen in, `nil` while it is off: it makes room once each time.
     private var askRoomMode: WorkMode?
+    /// The project's last request for the keyboard in the Ask panel's field that was carried out.
+    private var askFieldRequest: Int
+    /// The view the keyboard left for the Ask panel's field: Esc there gives it back.
+    private weak var codeResponder: NSView?
     /// The conversations the Ask panel showed last, told when it no longer does.
     private weak var shownAsk: AskStore?
     private var askLoop: ObservationLoop?
@@ -92,6 +96,7 @@ package final class ProjectView: FlippedView {
         workspaces = WorkspacesArea(project: project, pool: pool, hooks: hooks)
         statusBar = StatusBarView(project: project)
         panelRail = PanelRail(project: project)
+        askFieldRequest = project.askFieldRequests
         super.init(frame: .zero)
         addSubview(workspaces)
         addSubview(sidebar)
@@ -270,6 +275,7 @@ package final class ProjectView: FlippedView {
             let panel = AskPanelView(project: project)
             panel.files = { [weak self] place in self?.hooks.filesStore?(place) }
             panel.onOpen = { [weak self] reference, copy in self?.openAskReference(reference, in: copy) }
+            panel.onEscape = { [weak self] in self?.focusCode() }
             addSubview(panel, positioned: .below, relativeTo: panelRail)
             askPanel = panel
         }
@@ -352,7 +358,7 @@ package final class ProjectView: FlippedView {
     }
 
     /// Tells the conversations of the place shown which copy the Ask panel is about, and those shown before that it
-    /// no longer shows them.
+    /// no longer shows them; gives the panel's field the keyboard when asked.
     private func updateAsk() {
         let isShown =
             (project.mode == .workspaces || project.mode == .review) && project.isAskPanelShown
@@ -361,6 +367,69 @@ package final class ProjectView: FlippedView {
         if let shownAsk, shownAsk !== ask { shownAsk.show(nil) }
         shownAsk = ask
         ask?.show(ask?.copy)
+        let request = project.askFieldRequests
+        if request != askFieldRequest {
+            askFieldRequest = request
+            // Out of this pass: the menu that asked closes first, and what the render reads is not this loop's.
+            Task { [weak self] in self?.focusAskField() }
+        }
+    }
+
+    /// ⇧⌘A: from the code, the Ask panel's field, with the code selected or else the file shown; from the field, the
+    /// panel closes and the keyboard goes back to the code.
+    package func askFromKeyboard() {
+        if isAskPanelShown, askPanel?.inputHasKeyboard == true {
+            project.isAskPanelShown = false
+            focusCode()
+            return
+        }
+        let place = project.shownStore
+        if let file = askFile(), place.ask.liveCode(in: file.copy) == nil {
+            place.askInPanel(about: file.code, in: file.copy)
+        } else {
+            place.askInPanel()
+        }
+    }
+
+    /// The file shown in front, for Ask about file: the diff's in Review, the file tab's in Workspaces.
+    private func askFile() -> (code: AskCode, copy: URL)? {
+        guard !project.isInboxOpen else { return nil }
+        switch project.mode {
+        case .review:
+            return (provided[.review] as? ReviewView)?.askFile
+        case .workspaces:
+            let place = project.shownStore
+            guard place.activeTab?.isFile == true, let document = place.files?.active else { return nil }
+            return (AskCode(path: document.path), document.copy)
+        case .sessions, .backlog:
+            return nil
+        }
+    }
+
+    /// Gives the Ask panel's field the keyboard, the panel laid out first; the code that had it is kept for Esc.
+    private func focusAskField() {
+        loop?.renderNow()
+        guard isAskPanelShown, let askPanel else { return }
+        layoutSubtreeIfNeeded()
+        if let responder = window?.firstResponder as? NSView, !responder.isDescendant(of: askPanel) {
+            codeResponder = responder
+        }
+        askPanel.focusInput()
+    }
+
+    /// Gives the keyboard back to the code: the view the Ask panel's field took it from, else the diff in Review or
+    /// the tab in front.
+    private func focusCode() {
+        if let view = codeResponder, view.window === window, !view.isHiddenOrHasHiddenAncestor,
+            window?.makeFirstResponder(view) == true
+        {
+            return
+        }
+        if project.mode == .review, let review = provided[.review] as? ReviewView {
+            review.focusDiff()
+        } else if project.mode == .workspaces {
+            workspaces.focusActiveTab()
+        }
     }
 
     private func updateGitLog() {

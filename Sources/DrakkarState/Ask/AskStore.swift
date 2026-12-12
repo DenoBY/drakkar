@@ -110,10 +110,11 @@ package final class AskStore {
         markShownSeen()
     }
 
-    /// The selection the next question in `copy` is sent with: the live chip; `nil` without one, in another copy, or
-    /// when it was left out.
+    /// The selection the next question in `copy` is sent with: the live chip; `nil` without one, in another copy,
+    /// once what showed it is no longer in front, or when it was left out.
     package func liveCode(in copy: URL) -> AskCode? {
-        guard let selection, selection != leftOut, PathKey.normalized(selection.copy) == PathKey.normalized(copy)
+        guard let selection, selection != leftOut, selection.front == front,
+            PathKey.normalized(selection.copy) == PathKey.normalized(copy)
         else { return nil }
         return selection.code
     }
@@ -122,8 +123,14 @@ package final class AskStore {
     ///
     /// A whole file stands for Ask about file.
     package func select(_ code: AskCode?, in copy: URL) {
-        let next = code.map { AskSelection(code: $0, copy: copy) }
+        let next = code.map { AskSelection(code: $0, copy: copy, front: front) }
         if selection != next { selection = next }
+    }
+
+    /// Takes `code` for the next question, from a menu or ⇧⌘A: its chip shows even when the same was left out.
+    package func askAbout(_ code: AskCode, in copy: URL) {
+        select(code, in: copy)
+        leftOut = nil
     }
 
     /// Leaves the selection out of the next question: the × of its chip.
@@ -320,6 +327,12 @@ package final class AskStore {
     }
 
     // MARK: - Private
+
+    /// What shows code in front: Review, or the tab in front in Workspaces.
+    private var front: AskFront? {
+        guard let project else { return nil }
+        return AskFront(mode: project.mode, tab: project.mode == .review ? nil : project.activeTabID)
+    }
 
     private var host: HostAsk? {
         project?.placeClient.map(HostAsk.init)
@@ -522,6 +535,14 @@ package final class AskStore {
 package struct AskSelection: Hashable, Sendable {
     package var code: AskCode
     package var copy: URL
+    /// What showed it when it was selected: it is live while that stays in front.
+    var front: AskFront?
+}
+
+/// What shows code in front: the mode, and in Workspaces the tab in front.
+struct AskFront: Hashable, Sendable {
+    var mode: WorkMode
+    var tab: UUID?
 }
 
 /// What the panel of a copy shows.

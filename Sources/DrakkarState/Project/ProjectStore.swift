@@ -311,6 +311,8 @@ package final class ProjectStore: Identifiable {
     @ObservationIgnored package internal(set) weak var files: FilesStore?
     /// The conversations about the place's code, once they were made (``ask``).
     @ObservationIgnored var askStore: AskStore?
+    /// Grows each time a menu or ⇧⌘A asks for the keyboard in the Ask panel's field; the window gives it.
+    package internal(set) var askFieldRequests = 0
     /// True once the place's copies were first listed: a copy not among them since is gone.
     @ObservationIgnored var copiesWereListed = false
 
@@ -618,12 +620,16 @@ package final class ProjectStore: Identifiable {
     /// Shows or hides the Ask panel of the Workspaces and Review modes; from another mode, goes to Workspaces with it
     /// shown, and from under the Inbox shows it.
     package func toggleAskPanel() {
-        let hasPanel = mode == .workspaces || mode == .review
-        if hasPanel, !isInboxOpen {
+        if mode == .workspaces || mode == .review, !isInboxOpen {
             isAskPanelShown.toggle()
-            return
+        } else {
+            showAskPanel()
         }
-        if hasPanel { closeInbox() } else { show(.workspaces) }
+    }
+
+    /// Shows the Ask panel of the Workspaces and Review modes; from another mode, in Workspaces.
+    package func showAskPanel() {
+        if mode == .workspaces || mode == .review { closeInbox() } else { show(.workspaces) }
         isAskPanelShown = true
     }
 
