@@ -341,10 +341,15 @@ package final class OverlayHost: FlippedView {
         updateNoticeHover()
     }
 
+    /// The pointer is over the notices only where this window is the one it points at: under another window, its
+    /// own or another app's, the place of the notices holds nothing.
     private func updateNoticeHover() {
         var over = false
         if let window, let noticeArea {
-            over = noticeArea.rect.contains(convert(window.mouseLocationOutsideOfEventStream, from: nil))
+            let atPointer = NSWindow.windowNumber(at: NSEvent.mouseLocation, belowWindowWithWindowNumber: 0)
+            over =
+                atPointer == window.windowNumber
+                && noticeArea.rect.contains(convert(window.mouseLocationOutsideOfEventStream, from: nil))
         }
         guard over != isOverNotices else { return }
         isOverNotices = over
