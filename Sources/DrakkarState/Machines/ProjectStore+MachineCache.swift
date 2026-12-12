@@ -52,9 +52,10 @@ extension ProjectStore {
 
     /// The place's server answers again and its place was read: the Review notes held for it go there, and the
     /// waiting ones to their agents, its Review opened for them when the last run held them; the edits of Files
-    /// that waited are saved.
+    /// that waited are saved; Ask's conversations the server could not give before are read.
     func placeAnswers() async {
         if review == nil, cachedHeldNotes != nil { _ = app?.reviews?.store(for: self) }
+        askStore?.placeAnswers()
         await review?.placeAnswers()
         await files?.placeAnswers()
     }

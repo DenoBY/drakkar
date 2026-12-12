@@ -44,13 +44,15 @@ struct PlaceStoresTests {
         /// How long a change of its places' preferences waits before it goes to its host.
         var preferencesDelay = Duration.zero
 
-        /// A server whose place lists `workspaces`, at `root` when the test needs a real folder.
+        /// A server whose place lists `workspaces`, at `root` when the test needs a real folder, and answers questions
+        /// about its code with `ask`.
         init(
             workspaces: [String],
-            root: URL = URL(filePath: "/home/dev/projects/sundial/", directoryHint: .isDirectory)
+            root: URL = URL(filePath: "/home/dev/projects/sundial/", directoryHint: .isDirectory),
+            ask: AskParts? = nil
         ) {
             self.root = root
-            host = LocalHost.inProcess(terminals: terminals)
+            host = LocalHost.inProcess(terminals: terminals, ask: ask)
             git = FakeGit(root: root, repository: FakeRepository(branch: "main", workspaces: workspaces))
             worktrees = FakeWorktrees(git: git)
             files.add(root, .folder)

@@ -307,6 +307,40 @@ struct AskStoreTests {
         #expect(asker.asked.last?.session == .resume(id))
     }
 
+    @Test("The conversations of a server that did not answer at first are read once it answers")
+    func restoreOnceTheServerAnswers() async throws {
+        let server = PlaceStoresTests.Server(
+            workspaces: [],
+            ask: AskParts(agents: [.claude: asker], environment: { [:] }, stopGrace: .zero)
+        )
+        let harness = Harness(servers: server.parts)
+        let project = await harness.open()
+        let result = try await server.add(to: harness, project: project)
+        server.answers(harness, result)
+        #expect(await eventually { project.placeStores.first?.isPlaceLive == true })
+        let place = try #require(project.placeStores.first)
+        let conversation = AskConversation(
+            sessionID: "5b0c3c3e-8d1e-4f3b-9f0a-2c1b7a6f0d11",
+            agent: .claude,
+            copy: place.main.path.path(percentEncoded: false),
+            title: "Why?",
+            messages: [AskMessage(question: "Why?", answer: "Because.")]
+        )
+        try await HostAsk(client: server.client).save(conversation, project: PathKey.normalized(place.project.root))
+        harness.store.machines.noteUnreached(server.name)
+        await server.client.disconnect()
+
+        let store = place.ask
+        await store.restored()
+        #expect(store.conversations.isEmpty)
+
+        _ = try await server.client.connect(over: await server.host.connect())
+        server.answers(harness, result)
+        #expect(await eventually { store.conversations.map(\.sessionID) == [conversation.sessionID] })
+        #expect(store.openConversation(of: place.main.path)?.messages.first?.answer == "Because.")
+        await server.client.disconnect()
+    }
+
     @Test("Finish and a copy that goes end conversations; Sessions still has them")
     func finishAndRemovedCopy() async throws {
         let harness = harness(workspaces: ["ws-1"])

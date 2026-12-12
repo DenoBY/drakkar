@@ -13,7 +13,7 @@ import Observation
 package final class AskStore {
     /// Every conversation of the place's copies, finished ones too, in the order they began.
     package private(set) var conversations: [AskConversation] = []
-    /// True once the conversations kept from the last launch are in.
+    /// True once the conversations kept from the last launch are in, or their host could not be asked.
     package private(set) var isRestored = false
     /// The conversations whose answer ended while the panel did not show them.
     package private(set) var unseen: Set<String> = []
@@ -40,6 +40,8 @@ package final class AskStore {
     /// Copies that went before the kept conversations were read, by normalized path.
     @ObservationIgnored private var goneBeforeRestore: Set<String> = []
     @ObservationIgnored private var restoring: Task<Void, Never>?
+    /// True while the kept conversations are still to be read: their host could not be asked.
+    @ObservationIgnored private var restoreFailed = false
     /// The last call that keeps a change on the host; each waits for the one before.
     @ObservationIgnored private var keeping: Task<Void, Never>?
     /// The normalized paths of the conversations' copies, by the path each conversation names.
@@ -298,6 +300,13 @@ package final class AskStore {
         for key in gone { picks[key] = nil }
     }
 
+    /// Reads the kept conversations again when their host could not be asked before: it answers again.
+    func placeAnswers() {
+        guard restoreFailed else { return }
+        restoreFailed = false
+        restore()
+    }
+
     /// Stops the answers under way: the project closes.
     func close() {
         for run in runs.values { run.task.cancel() }
@@ -467,6 +476,7 @@ package final class AskStore {
                 kept = try await host.conversations(of: projectKey)
             } catch {
                 Self.log.error("Ask's conversations were not read", error: error)
+                self?.restoreFailed = true
             }
             self?.adopt(kept)
         }
