@@ -510,8 +510,10 @@ struct LanguageServerLifecycleTests {
         let events = pool.events
         let session = try await pool.session(forFile: sandbox.root + "/main.fake", in: sandbox.root, firstLine: "")
         let begun = try await waitFor(events) { event in
-            if case .state(_, let serial, .indexing(10, let title, let message)) = event { (serial, title, message) }
-            else { nil }
+            switch event {
+            case .state(_, let serial, .indexing(10, let title, let message)): (serial, title, message)
+            default: nil
+            }
         }
         #expect(begun.0 == session.serial)
         #expect(begun.1 == "Indexing")
