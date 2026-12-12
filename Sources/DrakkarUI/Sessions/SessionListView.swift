@@ -926,7 +926,9 @@ private final class SessionListCanvas: NSView, NSTextFieldDelegate, NSViewToolTi
                     label: row.summary.title,
                     frame: rowRect(of: row.id, top: top),
                     parent: self,
-                    isSelected: id == selectedID
+                    isSelected: id == selectedID,
+                    // The tag VoiceOver reads after the title: `ask conn.py · +1 file`.
+                    value: row.ask.map { ["ask", $0.placesLabel].filter { !$0.isEmpty }.joined(separator: " ") }
                 ) { [weak self] in self?.pick(id) ?? false }
                 return (id, element)
             }

@@ -37,6 +37,7 @@ enum Scenarios {
         ("merge-insertion-scroll", MergeInsertionScrollScenario.scenario),
         ("review-notes-kept", ReviewNotesKeptScenario.scenario),
         ("review-send", ReviewSendScenario.scenario),
+        ("ask-about-code", AskAboutCodeScenario.scenario),
         ("review-definition", ReviewDefinitionScenario.scenario),
         ("review-group-definition", ReviewGroupDefinitionScenario.scenario),
         ("review-find", ReviewFindScenario.scenario),
