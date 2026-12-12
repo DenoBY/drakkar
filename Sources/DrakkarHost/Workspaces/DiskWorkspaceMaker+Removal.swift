@@ -220,6 +220,7 @@ extension DiskWorkspaceMaker: WorkspaceRemover {
             }
         }
         try await git.removeWorktree(at: worktree, force: step.force, in: context.project)
+        await languageServerIndexes?.removeIndexes(inside: worktree.path(percentEncoded: false))
         return .done
     }
 

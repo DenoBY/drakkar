@@ -270,10 +270,12 @@ package actor HostEngine {
         let scopes = EditScopes(lists: lists, groups: groups, preferences: preferences) { toldCreation.yield() }
         editScopes = scopes
         alwaysWritable = EditGuard.writable(in: claude)
+        let indexes = languageServers.map { LanguageServerIndexes(cacheFolder: $0.cacheFolder, log: platform.log) }
         let maker = DiskWorkspaceMaker(
             platform: platform,
             agents: agents,
-            teardowns: TrashTeardownLedger(folder: storage.folder, log: platform.log)
+            teardowns: TrashTeardownLedger(folder: storage.folder, log: platform.log),
+            languageServerIndexes: indexes
         )
         self.maker = maker
         let moves = MoveFolders(
@@ -406,9 +408,14 @@ package actor HostEngine {
             )
             services.append(InboxService(parts: automations, trashed: trashed))
         }
-        if let languageServers {
+        if let languageServers, let indexes {
             services.append(
-                LanguageServerService(setup: languageServers, processes: platform.processes, runs: LanguageServerRuns())
+                LanguageServerService(
+                    setup: languageServers,
+                    processes: platform.processes,
+                    runs: LanguageServerRuns(),
+                    indexes: indexes
+                )
             )
         }
         self.services = Dictionary(uniqueKeysWithValues: services.map { ($0.group, $0) })

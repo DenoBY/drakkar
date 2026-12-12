@@ -220,7 +220,8 @@ package actor LanguageServer: LanguageServerSession {
                     executable: executable,
                     arguments: Array(spec.command.dropFirst()),
                     directory: key.root,
-                    environment: spec.env
+                    environment: spec.env,
+                    language: key.language
                 )
             )
         } catch {

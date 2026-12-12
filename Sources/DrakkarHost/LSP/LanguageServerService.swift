@@ -17,6 +17,7 @@ struct LanguageServerService: CallService {
     let setup: LanguageServerSetup
     let processes: any ProcessRunner
     let runs: LanguageServerRuns
+    let indexes: LanguageServerIndexes
 
     /// The longest `lsp.stderr` waits for a server's stderr to close.
     static let longestErrorWait: Duration = .seconds(10)
@@ -73,6 +74,7 @@ struct LanguageServerService: CallService {
             await runs.stop(id)
             throw error
         }
+        indexes.noteStart(language: launch.language, root: launch.directory)
         let program = program(for: launch)
         return .live { stream in
             let work = Task { await run(program, id: id, input: input, output: stream) }
