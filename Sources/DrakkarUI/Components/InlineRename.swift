@@ -146,6 +146,15 @@ package final class EmptyStateView: FlippedView {
     private let actions: [NSView]
     /// The widest the text column gets; `nil` for the usual width.
     private let messageWidth: CGFloat?
+    /// Whether the title and its dot show: without them the message alone sits in the middle.
+    package var showsTitle = true {
+        didSet {
+            guard showsTitle != oldValue else { return }
+            title.isHidden = !showsTitle
+            dot?.isHidden = !showsTitle
+            needsLayout = true
+        }
+    }
 
     private struct Block {
         let view: NSView
@@ -223,8 +232,7 @@ package final class EmptyStateView: FlippedView {
         var blocks: [Block] = []
         if let glyph { blocks.append(Block(view: glyph, height: glyph.fittingSize.height, gap: Dims.glyphGap)) }
         if let icon { blocks.append(Block(view: icon, height: Dims.loadingIcon, gap: Dims.loadingGap)) }
-        // The quiet line ends at its title: no gap under it, so the pair sits in the middle.
-        blocks.append(Block(view: title, height: titleHeight, gap: icon == nil ? Dims.textGap : 0))
+        if showsTitle { blocks.append(Block(view: title, height: titleHeight, gap: Dims.textGap)) }
         if let message {
             blocks.append(Block(view: message, height: message.fittingHeight(width: width), gap: Dims.textGap))
         }
@@ -232,7 +240,8 @@ package final class EmptyStateView: FlippedView {
             blocks.append(Block(view: detail, height: detail.fittingHeight(width: width), gap: Dims.detailGap))
         }
         let actionsHeight: CGFloat = actions.isEmpty ? 0 : Metrics.dialogButtonHeight
-        let total = blocks.reduce(0) { $0 + $1.height + $1.gap } + actionsHeight
+        let trailingGap = actions.isEmpty ? blocks.last?.gap ?? 0 : 0
+        let total = blocks.reduce(0) { $0 + $1.height + $1.gap } + actionsHeight - trailingGap
         var y = ((bounds.height - total) / 2).rounded()
         for block in blocks {
             let view = block.view

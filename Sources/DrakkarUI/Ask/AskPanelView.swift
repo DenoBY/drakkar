@@ -94,7 +94,7 @@ package final class AskPanelView: Surface {
         guard let copy = ask.copy else {
             title.show(title: nil, opens: false)
             input.show(liveCode: nil, hasConversation: false)
-            showEmpty()
+            showEmpty(hasOtherConversations: false)
             return
         }
         let open = ask.openConversation(of: copy)
@@ -102,7 +102,7 @@ package final class AskPanelView: Surface {
         title.show(title: open?.title, opens: open != nil || !others.isEmpty)
         input.show(liveCode: ask.liveCode(in: copy), hasConversation: open != nil)
         guard let open else {
-            showEmpty()
+            showEmpty(hasOtherConversations: !others.isEmpty)
             return
         }
         empty.isHidden = true
@@ -121,7 +121,8 @@ package final class AskPanelView: Surface {
         needsLayout = true
     }
 
-    private func showEmpty() {
+    private func showEmpty(hasOtherConversations: Bool) {
+        empty.showsTitle = AskPanelText.showsEmptyTitle(hasOtherConversations: hasOtherConversations)
         empty.isHidden = false
         conversation.isHidden = true
         needsLayout = true

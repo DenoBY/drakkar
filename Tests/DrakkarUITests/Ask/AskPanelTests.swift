@@ -1,3 +1,4 @@
+import AppKit
 import DrakkarCore
 import DrakkarModel
 import DrakkarState
@@ -17,6 +18,31 @@ struct AskPanelTests {
         let question = "Who clears _attached when the ssh master drops?"
         #expect(AskPanelText.title(of: conversation(title: question)) == question)
         #expect(AskPanelText.title(of: nil) == "ASK")
+    }
+
+    @Test("The empty panel says No conversations only when the copy has no other conversations")
+    func emptyTitle() {
+        #expect(AskPanelText.showsEmptyTitle(hasOtherConversations: false))
+        #expect(!AskPanelText.showsEmptyTitle(hasOtherConversations: true))
+    }
+
+    @Test("The empty state sits in the middle of its area, with its title and without")
+    func emptyCentred() {
+        let empty = EmptyStateView(
+            title: AskPanelText.emptyTitle,
+            message: AskPanelText.emptyMessage,
+            messageWidth: AskMetrics.emptyTextWidth
+        )
+        empty.frame = NSRect(x: 0, y: 0, width: 380, height: 600)
+        for showsTitle in [true, false] {
+            empty.showsTitle = showsTitle
+            empty.layoutSubtreeIfNeeded()
+            let shown = empty.subviews.filter { !$0.isHidden }
+            #expect(shown.count == (showsTitle ? 2 : 1))
+            let top = shown.map(\.frame.minY).min() ?? 0
+            let bottom = shown.map(\.frame.maxY).max() ?? 0
+            #expect(abs(top + bottom - empty.bounds.height) <= 1)
+        }
     }
 
     @Test("A chip names its file and lines: a range with an en dash, one line, or the whole file")

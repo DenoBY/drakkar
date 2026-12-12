@@ -8,6 +8,11 @@ enum AskPanelText {
     static let emptyTitle = "No conversations"
     static let emptyMessage =
         "Select code in a file to ask about it, or just ask about the project. Type below and press ⌘↵."
+    /// Whether the empty panel says ``emptyTitle``: not beside the copy's other conversations, where it is untrue.
+    static func showsEmptyTitle(hasOtherConversations: Bool) -> Bool {
+        !hasOtherConversations
+    }
+
     /// What the live chip says before its place.
     static let selection = "Selection ·"
 

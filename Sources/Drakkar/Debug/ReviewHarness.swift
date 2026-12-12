@@ -30,7 +30,8 @@ import Foundation
 /// picker (the target list open on fix-reattach), empty (main without changes), gitlog (fix-reattach
 /// with the Git log open), find (⌘F in daemon/conn.py, `daemon` and ↵); Ask: ask (the Ask panel on a conversation about
 /// daemon/conn.py, lines 52–53 selected and a follow-up typed), ask-reading (that follow-up sent, its answer running
-/// and reading daemon/session.py), ask-new (a new conversation beside two others), ask-term (Workspaces, the fix-reattach tab in front and
+/// and reading daemon/session.py), ask-new (a new conversation beside two others), ask-none (the panel without
+/// conversations), ask-term (Workspaces, the fix-reattach tab in front and
 /// the panel on a question about the project); the compare switch: compare (main against origin/main, its commit not
 /// pushed), comparemenu (the base list of fix-reattach); rolling back a hunk: hunkhover (↶ on the
 /// attach block of main's daemon/conn.py), hunkdone (that block rolled back a few seconds after the
@@ -246,6 +247,7 @@ final class ReviewHarness {
         switch state {
         case "ask-term": [AskHarnessSample.project(copy: copy)]
         case "ask-new": [AskHarnessSample.project(copy: copy), AskHarnessSample.review(copy: copy)]
+        case "ask-none": []
         default: [AskHarnessSample.review(copy: copy)]
         }
     }
@@ -276,6 +278,7 @@ final class ReviewHarness {
             return
         }
         await AskHarnessSample.showPanel(of: project, typing: nil)
+        if state == "ask-none" { return }
         if state == "ask-new", let copy = project.ask.copy {
             project.ask.startNew(in: copy)
             return
