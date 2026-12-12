@@ -40,7 +40,6 @@ final class ScriptedAsker: AgentAskRunning {
         requests.withLock { $0.append(request) }
         let reply = replies.withLock { $0.isEmpty ? .answer("Because resume needs it.") : $0.removeFirst() }
         let session = request.session.id
-        let copy = request.copy
         let registry = registry.withLock { $0 }
         let release = release
         return AsyncThrowingStream { continuation in
@@ -65,10 +64,7 @@ final class ScriptedAsker: AgentAskRunning {
                         throwing: AgentHeadlessRefusal(cause: .programNotFound, description: "claude not found")
                     )
                 case .hold, .holdReading:
-                    if case .holdReading(let path) = reply {
-                        let file = copy.appending(path: path).path(percentEncoded: false)
-                        continuation.yield(.toolUse(name: "Read", detail: file))
-                    }
+                    if case .holdReading(let path) = reply { continuation.yield(.reading(path: path)) }
                     registry?.live.withLock { $0.append(AgentPresence(pid: 4242, sessionID: session)) }
                     continuation.yield(.textDelta("Because "))
                     await release.wait()

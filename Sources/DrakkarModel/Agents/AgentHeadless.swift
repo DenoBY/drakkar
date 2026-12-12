@@ -272,6 +272,9 @@ package enum AgentHeadlessEvent: Sendable, Hashable {
     case textDelta(String)
     /// The agent called a tool; `detail` is the file or command, when there is one.
     case toolUse(name: String, detail: String?)
+    /// The agent reads a file of the folder it was told to tell reads in, `path` from that folder's root; in place of
+    /// the ``toolUse(name:detail:)`` of the read.
+    case reading(path: String)
     /// A call of the agent was refused.
     case toolRefused(name: String)
     /// A piece of what the program printed, untouched, for the run's record.

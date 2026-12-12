@@ -39,10 +39,21 @@ package struct ClaudeStreamParser: Sendable {
     private var lastAPIError: String?
     private var refusals: [String] = []
     private var ending: Ending?
+    /// The folder whose files the agent reads are told as `.reading`, at its real path.
+    private let readFolder: String?
 
-    /// Reads the output of a run with `servers`, the connections' full names.
-    package init(servers: some Sequence<String> = []) {
+    /// The tool of `claude` that reads a file.
+    private static let readTool = "Read"
+
+    /// Reads the output of a run.
+    ///
+    /// - Parameters:
+    ///   - servers: The connections' full names.
+    ///   - readFolder: The folder, at its real path, whose files the agent reads are told as `.reading`; `nil` for
+    ///     none.
+    package init(servers: some Sequence<String> = [], readFolder: String? = nil) {
         self.servers = ClaudeHeadlessCommand.serverNames(of: servers)
+        self.readFolder = readFolder
     }
 
     /// Returns what a line of a run's output says for a person: the session's start, what the agent said and
@@ -66,7 +77,7 @@ package struct ClaudeStreamParser: Sendable {
             case .toolUse("Skill", let detail?): ["⏺ Loading skill \(detail)"]
             case .toolUse(let name, let detail): ["⏺ \(name)\(detail.map { "  \($0)" } ?? "")"]
             case .toolRefused(let name): ["  ⎿ \(name) refused"]
-            case .started, .textDelta, .output, .finished: []
+            case .started, .textDelta, .reading, .output, .finished: []
             }
         }
         .map { RunOutputLine($0) }
@@ -259,6 +270,10 @@ package struct ClaudeStreamParser: Sendable {
                 guard let tool = part["name"]?.stringValue else { continue }
                 let input = part["input"]
                 let detail = (input?["file_path"] ?? input?["command"] ?? input?["skill"])?.stringValue
+                if tool == Self.readTool, let detail, let path = readPath(detail) {
+                    events.append(.reading(path: path))
+                    continue
+                }
                 events.append(
                     .toolUse(name: ClaudeHeadlessCommand.neutralToolName(tool, servers: servers), detail: detail)
                 )
@@ -267,6 +282,14 @@ package struct ClaudeStreamParser: Sendable {
             }
         }
         return events
+    }
+
+    /// The path from ``readFolder``'s root of the file at `file`; `nil` for a file outside it, or without the folder.
+    private func readPath(_ file: String) -> String? {
+        guard let readFolder else { return nil }
+        let prefix = readFolder.hasSuffix("/") ? readFolder : readFolder + "/"
+        guard file.hasPrefix(prefix), file.count > prefix.count else { return nil }
+        return String(file.dropFirst(prefix.count))
     }
 
     private mutating func readResult(_ object: JSONValue) {

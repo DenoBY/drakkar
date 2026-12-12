@@ -86,7 +86,7 @@ struct AskService: CallService {
             terminationGrace: parts.stopGrace
         )
         guard !Task.isCancelled else { return }
-        var answer = Answer(agent: question.agent, copy: question.copy)
+        var answer = Answer(agent: question.agent)
         do {
             for try await event in agent.ask(request) {
                 if let line = answer.take(event) { await lines.write(line) }
@@ -114,8 +114,6 @@ struct AskService: CallService {
     /// What a question's agent said so far, and the lines its events make.
     private struct Answer {
         let agent: AgentKind
-        /// The copy's root, which the files the agent reads are told from.
-        let copy: String
         /// The end of what its program printed besides the answer.
         var output = Data()
         /// Whether the question reached its end, a failure included.
@@ -135,20 +133,9 @@ struct AskService: CallService {
                 ended = true
                 guard result.isError else { return .finished }
                 return failure(result.failureReason ?? "\(agent.name) ended with status \(result.exitStatus).")
-            case .toolUse(let name, let detail?) where name == Self.readTool:
-                return Self.path(detail, inCopyAt: copy).map(AskLine.reading)
+            case .reading(let path): return .reading(path)
             case .toolUse, .toolRefused: return nil
             }
-        }
-
-        /// The agent's tool that reads a file.
-        private static let readTool = "Read"
-
-        /// The path of `file` from the copy's root at `root`; `nil` for a file outside it.
-        static func path(_ file: String, inCopyAt root: String) -> String? {
-            let prefix = root.hasSuffix("/") ? root : root + "/"
-            guard file.hasPrefix(prefix), file.count > prefix.count else { return nil }
-            return String(file.dropFirst(prefix.count))
         }
 
         /// The failure for `reason`, with what the program printed.

@@ -380,4 +380,25 @@ struct ClaudeHeadlessStreamTests {
         var parser = ClaudeStreamParser()
         #expect(parser.consume(Data((textDelta("") + "\n").utf8)).isEmpty)
     }
+
+    @Test("A read of a file in the read folder is told by its path from there; any other read is a tool's use")
+    func reading() {
+        let files = ["/work/sundial/daemon/conn.py", "/work/sundial-old/conn.py", "/etc/hosts", "/work/sundial/"]
+        let reads = files.map { file in
+            #"{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Read","#
+                + #""input":{"file_path":"\#(file)"}}]}}"#
+        }
+        let lines = Data(reads.map { $0 + "\n" }.joined().utf8)
+        var parser = ClaudeStreamParser(readFolder: "/work/sundial")
+        #expect(
+            parser.consume(lines) == [
+                .reading(path: "daemon/conn.py"),
+                .toolUse(name: "Read", detail: "/work/sundial-old/conn.py"),
+                .toolUse(name: "Read", detail: "/etc/hosts"),
+                .toolUse(name: "Read", detail: "/work/sundial/"),
+            ]
+        )
+        var automation = ClaudeStreamParser()
+        #expect(automation.consume(lines).first == .toolUse(name: "Read", detail: "/work/sundial/daemon/conn.py"))
+    }
 }

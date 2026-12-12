@@ -66,6 +66,6 @@ package protocol AgentAskRunning: Sendable {
     /// - Parameter request: The question and where it is asked.
     /// - Returns: What the agent does as it answers, up to `.finished`; `.output` carries only what its program
     ///   printed besides the answer, such as its errors. It fails with ``AgentHeadlessRefusal`` before the agent
-    ///   starts, or with `ProcessError`.
+    ///   starts, or with `ProcessError`. A file of the copy it reads comes as `.reading`.
     func ask(_ request: AgentAskRequest) -> AsyncThrowingStream<AgentHeadlessEvent, any Error>
 }
