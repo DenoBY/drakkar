@@ -4,8 +4,12 @@ import DrakkarState
 
 /// Answers the ⌘-hover link and Go to definition of a ``DiffView``, over the lines of the new file.
 package protocol DiffDefinitionProvider: AnyObject {
-    /// Whether a language server can be asked now; while it cannot, ⌘ makes no link and a ⌘-click stays a click.
+    /// Whether a language server can be asked now; while it cannot, ⌘ makes no link and a ⌘-click stays a click
+    /// unless ``diffViewDefinitionsWait(_:)`` tells why.
     func diffViewCanAskDefinitions(_ diffView: DiffView) -> Bool
+    /// Why a language server cannot be asked yet, such as `intelephense is still indexing`, which ⌘ over a name
+    /// tells; `nil` when there is nothing to wait for.
+    func diffViewDefinitionsWait(_ diffView: DiffView) -> String?
     /// Whether the language server knows a definition of the symbol at a position of the new file.
     ///
     /// - Parameters:
@@ -73,22 +77,34 @@ extension DiffView {
         )
     }
 
-    /// The mouse moved over the rows or left them, or ⌘ changed.
+    /// The mouse moved over the rows or left them, or ⌘ changed; ⌘ over a name while the server cannot be asked yet
+    /// tells why in the tooltip.
     func hoverDefinition(at point: NSPoint?, flags: NSEvent.ModifierFlags) {
         definitionHover.isMouseOverRows = point != nil
         let canAsk = linksDefinitions && definitions?.diffViewCanAskDefinitions(self) == true
-        let word = canAsk ? point.flatMap(definitionWord(at:)) : nil
-        perform(definitionHover.link.hover(word?.offsets, isCommandDown: flags.contains(.command)))
+        let isCommandDown = flags.contains(.command)
+        let word = linksDefinitions && (canAsk || isCommandDown) ? point.flatMap(definitionWord(at:)) : nil
+        perform(definitionHover.link.hover(canAsk ? word?.offsets : nil, isCommandDown: isCommandDown))
+        let wait = !canAsk && isCommandDown && word != nil ? definitions?.diffViewDefinitionsWait(self) : nil
+        if content.toolTip != wait { content.toolTip = wait }
     }
 
-    /// A ⌘-click at `point`; true when it goes to a definition.
+    /// A ⌘-click at `point`; true when it goes to a definition, or tells why it cannot yet.
     ///
     /// A word the server answered "nothing" for stays a plain click; one not asked about yet (a quick click) goes
     /// quietly: no notice if nothing is found.
     func clickDefinition(at point: NSPoint) -> Bool {
-        guard linksDefinitions, let definitions, definitions.diffViewCanAskDefinitions(self),
-            let word = definitionWord(at: point)
-        else { return false }
+        guard linksDefinitions, let definitions, let word = definitionWord(at: point) else { return false }
+        guard definitions.diffViewCanAskDefinitions(self) else {
+            guard let wait = definitions.diffViewDefinitionsWait(self) else { return false }
+            content.toolTip = nil
+            NoticeStack.of(window)?.post(
+                .message(NoticeMessage(.waiting, title: wait, detail: "Go to definition works once it is ready")),
+                category: nil,
+                lifetime: .reply
+            )
+            return true
+        }
         let answer = definitionHover.link.answer(for: word.offsets)
         guard answer != false else { return false }
         perform(definitionHover.link.hover(nil, isCommandDown: false))

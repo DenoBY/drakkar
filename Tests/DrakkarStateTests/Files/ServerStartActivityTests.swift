@@ -187,4 +187,32 @@ struct ServerStartActivityTests {
         await store.stopLanguageServers()
         #expect(activities.isEmpty)
     }
+
+    @Test("Review's ⌘-link tells that its server is still starting or indexing, and nothing once it is ready")
+    func reviewTellsTheWait() async throws {
+        let (store, project, _) = await open()
+        let file = ReviewedFile(copy: project.main.path, path: "b.py", text: "y = 2\n")
+        await store.holdInReview(file)
+        #expect(store.reviewServerStatus == .ready("pyright"))
+        #expect(store.definitionsWait(in: file) == nil)
+        let reviewKey = RestartingServers.key
+
+        send(.starting, key: reviewKey)
+        #expect(await eventually { store.reviewServerStatus == .starting("pyright") })
+        #expect(store.definitionsWait(in: file)?.message == "pyright is still starting")
+        #expect(!store.canAskDefinitions(in: file))
+
+        send(.indexing(percent: 30, title: "Indexing", message: ""), key: reviewKey)
+        #expect(await eventually { store.reviewServerStatus == .indexing("pyright") })
+        #expect(store.definitionsWait(in: file) == DefinitionsWait(server: "pyright", isIndexing: true))
+        #expect(store.definitionsWait(in: file)?.message == "pyright is still indexing")
+
+        let other = ReviewedFile(copy: project.main.path, path: "c.py", text: "")
+        #expect(store.definitionsWait(in: other) == nil)
+
+        send(.ready, key: reviewKey)
+        #expect(await eventually { store.reviewServerStatus == .ready("pyright") })
+        #expect(store.definitionsWait(in: file) == nil)
+        #expect(store.canAskDefinitions(in: file))
+    }
 }

@@ -47,6 +47,23 @@ package struct DefinitionTarget: Sendable, Hashable {
     package var encoding: PositionEncoding
 }
 
+/// Why the ⌘-hover link of a file cannot ask its language server yet: the server starts or indexes.
+package struct DefinitionsWait: Sendable, Hashable {
+    /// The server's short name: `intelephense`.
+    package var server: String
+    package var isIndexing: Bool
+
+    package init(server: String, isIndexing: Bool) {
+        self.server = server
+        self.isIndexing = isIndexing
+    }
+
+    /// `intelephense is still indexing`.
+    package var message: String {
+        "\(server) is still \(isIndexing ? "indexing" : "starting")"
+    }
+}
+
 /// The file Review holds on a language server.
 struct ReviewHold {
     /// Tells this hold from a later one of the same file.
@@ -100,6 +117,24 @@ extension FilesStore {
         }
         guard reviewHold?.file.url == file.url, case .ready = reviewServerStatus else { return false }
         return reviewHold?.server?.capabilities.hasDefinition == true
+    }
+
+    /// Why the ⌘-hover link of Review's file cannot ask a server yet; `nil` when it can, or when waiting would not
+    /// help: no server, one that failed or a tab with edits not saved.
+    package func definitionsWait(in file: ReviewedFile) -> DefinitionsWait? {
+        let status: LanguageStatus
+        if let shown = tabs(showing: file) {
+            guard let tab = shown.clean else { return nil }
+            status = tab.languageStatus
+        } else {
+            guard reviewHold?.file.url == file.url else { return nil }
+            status = reviewServerStatus
+        }
+        switch status {
+        case .starting(let name): return DefinitionsWait(server: name, isIndexing: false)
+        case .indexing(let name): return DefinitionsWait(server: name, isIndexing: true)
+        default: return nil
+        }
     }
 
     /// Whether the server has a definition for the symbol at a position of Review's file, for the
