@@ -309,6 +309,10 @@ package final class ProjectStore: Identifiable {
     @ObservationIgnored weak var review: ReviewStore?
     /// The project's files: the tree, the file tabs and the language servers, once they were made.
     @ObservationIgnored package internal(set) weak var files: FilesStore?
+    /// The conversations about the place's code, once they were made (``ask``).
+    @ObservationIgnored var askStore: AskStore?
+    /// True once the place's copies were first listed: a copy not among them since is gone.
+    @ObservationIgnored var copiesWereListed = false
 
     static let log = DrakkarLog(.workspaces)
 
@@ -739,6 +743,7 @@ package final class ProjectStore: Identifiable {
         Task { await inventory.unfollow(root) }
         for member in members { member.close() }
         members = []
+        askStore?.close()
         // Notes written while a place's server did not answer would go with its store: the tab's own too, for a
         // project that lives only on a server.
         app?.keepHeldNotes(of: (isServerPlace && home == nil ? [self] : []) + placeStores)

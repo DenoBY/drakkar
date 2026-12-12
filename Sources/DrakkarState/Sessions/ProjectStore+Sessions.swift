@@ -98,23 +98,32 @@ extension ProjectStore {
         switch place(of: session) {
         case .workspace(_, let path):
             guard let workspace = workspace(at: path) else { return }
-            let directory = folder(or: workspace.path)
-            if let tab = tab(for: workspace) {
-                let pane = PaneModel(kind: session.agent, directory: directory)
-                tab.add(pane, beside: tab.focusedPane?.id, axis: .sideBySide)
-                launch(pane, start: start)
-                activate(tab)
-            } else {
-                workspace.lastAgent = session.agent
-                workspace.markStopped(nil)
-                openAgentTab(session.agent, in: workspace.path, directory: directory, start: start)
-            }
+            openSession(start, of: session.agent, in: workspace, directory: folder(or: workspace.path))
         case .main, .elsewhere:
             openAgentTab(session.agent, in: main.path, directory: folder(or: main.path), start: start)
         case .removedWorkspace:
             // Its folder is gone: the main checkout takes the conversation on, `--resume` finds it from there.
             guard reopen == .continuing else { return }
             openAgentTab(session.agent, in: main.path, directory: main.path, start: start)
+        }
+    }
+
+    /// Starts a session of `agent` in `directory` of `copy`: a split of the tab of a workspace whose tab is open, as a
+    /// workspace has one tab, else a tab of its own.
+    func openSession(_ start: AgentStart, of agent: AgentKind, in copy: WorkspaceModel, directory: URL) {
+        guard !copy.isMain else {
+            openAgentTab(agent, in: copy.path, directory: directory, start: start)
+            return
+        }
+        if let tab = tab(for: copy) {
+            let pane = PaneModel(kind: agent, directory: directory)
+            tab.add(pane, beside: tab.focusedPane?.id, axis: .sideBySide)
+            launch(pane, start: start)
+            activate(tab)
+        } else {
+            copy.lastAgent = agent
+            copy.markStopped(nil)
+            openAgentTab(agent, in: copy.path, directory: directory, start: start)
         }
     }
 

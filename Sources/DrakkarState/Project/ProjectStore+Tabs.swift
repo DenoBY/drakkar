@@ -159,7 +159,13 @@ extension ProjectStore {
         let sessions = await services.sessions.sessions(in: [directory])
         let live = await services.sessions.liveSessions()
         let open = Set(tabs.flatMap(\.orderedPanes).compactMap(\.sessionID))
-        return AgentStart.latestResumable(in: directory, sessions: sessions, live: live, open: open)
+        return AgentStart.latestResumable(
+            in: directory,
+            sessions: sessions,
+            live: live,
+            open: open,
+            asked: askStore?.sessionIDs ?? []
+        )
     }
 
     // MARK: - Splits

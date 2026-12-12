@@ -161,6 +161,10 @@ extension ProjectStore {
             next.append(model)
         }
         forgetGoneNames(savedNames, keeping: Set(next.map { PathKey.normalized($0.path) }))
+        defer {
+            copiesWereListed = true
+            askStore?.copiesListed()
+        }
         guard next.map(\.path) != workspaces.map(\.path) else { return }
         let kept = Set(next.map { PathKey.normalized($0.path) })
         let gone = workspaces.filter { !kept.contains(PathKey.normalized($0.path)) }

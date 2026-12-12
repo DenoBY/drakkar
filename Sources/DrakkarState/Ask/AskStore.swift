@@ -1,0 +1,494 @@
+import DrakkarModel
+import DrakkarProtocol
+import Foundation
+import Observation
+
+/// Conversations about the code of a place's copies: each a session of an agent that only reads, run on the host of
+/// the copy, a question after another.
+///
+/// A copy has one open conversation the panel shows; the others of the copy wait in its list until switched to or
+/// finished. A finished conversation shows only in Sessions.
+@MainActor
+@Observable
+package final class AskStore {
+    /// Every conversation of the place's copies, finished ones too, in the order they began.
+    package private(set) var conversations: [AskConversation] = []
+    /// True once the conversations kept from the last launch are in.
+    package private(set) var isRestored = false
+    /// The conversations whose answer ended while the panel did not show them.
+    package private(set) var unseen: Set<String> = []
+    /// The copy whose open conversation the panel shows; `nil` while the panel is closed.
+    package private(set) var shownCopy: URL?
+    /// The code selected in the editor or in Review's diff, and its copy; `nil` without a selection.
+    package private(set) var selection: AskSelection?
+    /// The selection the next question leaves out: the user dismissed its chip, or a question took it.
+    private var leftOut: AskSelection?
+    /// How the answer to the last question of each conversation goes, by session; done when not here.
+    private var answers: [String: AskAnswerState] = [:]
+    /// What the panel of each copy shows, by its normalized path; the copy's last unfinished conversation when not
+    /// here.
+    private var picks: [String: AskPick] = [:]
+    @ObservationIgnored private weak var project: ProjectStore?
+    /// The answers under way, by session.
+    @ObservationIgnored private var runs: [String: AskRun] = [:]
+    /// The text each conversation's last question went to the agent with, by session, for Ask again.
+    @ObservationIgnored private var prompts: [String: String] = [:]
+    /// Copies that went before the kept conversations were read, by normalized path.
+    @ObservationIgnored private var goneBeforeRestore: Set<String> = []
+    /// True once the histories of the copies gone since the last launch were forgotten.
+    @ObservationIgnored private var checkedHistories = false
+    @ObservationIgnored private var restoring: Task<Void, Never>?
+    /// The last call that keeps a change on the host; each waits for the one before.
+    @ObservationIgnored private var keeping: Task<Void, Never>?
+    /// The normalized paths of the conversations' copies, by the path each conversation names.
+    @ObservationIgnored private var copyKeys: [String: String] = [:]
+
+    private static let log = DrakkarLog(.agents)
+
+    init(project: ProjectStore) {
+        self.project = project
+        restore()
+    }
+
+    // MARK: - What the panel shows
+
+    /// The copy the panel is about: Review's target in Review, else the copy of the tab in front.
+    package var copy: URL? {
+        guard let project else { return nil }
+        if project.mode == .review { return project.review?.target?.path }
+        return project.activeTab.map { project.workspace(of: $0).path } ?? project.main.path
+    }
+
+    /// The unfinished conversations of `copy`, in the order they began: the panel's list to switch between.
+    package func conversations(of copy: URL) -> [AskConversation] {
+        let wanted = PathKey.normalized(copy)
+        return conversations.filter { !$0.isFinished && key(of: $0) == wanted }
+    }
+
+    /// The conversation the panel of `copy` shows; `nil` for a new one, which its first question starts.
+    package func openConversation(of copy: URL) -> AskConversation? {
+        switch picks[PathKey.normalized(copy)] {
+        case .new: return nil
+        case .conversation(let id):
+            if let picked = conversation(id), !picked.isFinished { return picked }
+            return conversations(of: copy).last
+        case nil: return conversations(of: copy).last
+        }
+    }
+
+    /// How the answer to the last question of the conversation of `sessionID` goes.
+    package func answerState(of sessionID: String) -> AskAnswerState {
+        answers[sessionID] ?? .done
+    }
+
+    /// Whether a question may go to the open conversation of `copy`: not while its answer runs.
+    package func canSend(in copy: URL) -> Bool {
+        guard project?.placeClient != nil else { return false }
+        guard let open = openConversation(of: copy) else { return true }
+        return answerState(of: open.sessionID) != .running
+    }
+
+    /// Whether an answer ended that the panel did not show: the dot on its button.
+    package var hasUnseenAnswer: Bool {
+        !unseen.isEmpty
+    }
+
+    /// Tells which copy's conversation the panel shows, `nil` once it closes: the answers it shows are seen.
+    package func show(_ copy: URL?) {
+        if shownCopy != copy { shownCopy = copy }
+        markShownSeen()
+    }
+
+    /// The selection the next question in `copy` is sent with: the live chip; `nil` without one, in another copy, or
+    /// when it was left out.
+    package func liveCode(in copy: URL) -> AskCode? {
+        guard let selection, selection != leftOut, PathKey.normalized(selection.copy) == PathKey.normalized(copy)
+        else { return nil }
+        return selection.code
+    }
+
+    /// Takes the code selected in the editor or in Review's diff of `copy`; `nil` once nothing is selected.
+    ///
+    /// A whole file stands for Ask about file.
+    package func select(_ code: AskCode?, in copy: URL) {
+        let next = code.map { AskSelection(code: $0, copy: copy) }
+        if selection != next { selection = next }
+    }
+
+    /// Leaves the selection out of the next question: the × of its chip.
+    ///
+    /// A new selection comes back.
+    package func dismissLiveCode() {
+        leftOut = selection
+    }
+
+    // MARK: - Conversations
+
+    /// Starts a new conversation in `copy` (`+`); one whose answer runs goes on into its own conversation.
+    package func startNew(in copy: URL) {
+        picks[PathKey.normalized(copy)] = .new
+    }
+
+    /// Shows the conversation of `sessionID` in the panel of its copy.
+    package func open(_ sessionID: String) {
+        guard let conversation = conversation(sessionID), !conversation.isFinished else { return }
+        picks[key(of: conversation)] = .conversation(sessionID)
+        markShownSeen()
+    }
+
+    /// Ends the conversation of `sessionID`: it leaves the panel and shows only in Sessions.
+    package func finish(_ sessionID: String) {
+        guard var conversation = conversation(sessionID), !conversation.isFinished else { return }
+        conversation.isFinished = true
+        replace(conversation)
+        keep(conversation)
+        unseen.remove(sessionID)
+    }
+
+    /// Sends `question` to the open conversation of `copy`, or starts one with it, with the live chip's code.
+    ///
+    /// - Returns: False when nothing went: an empty question, or an answer of the conversation still runs.
+    @discardableResult
+    package func send(_ question: String, in copy: URL) -> Bool {
+        let question = question.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !question.isEmpty, canSend(in: copy) else { return false }
+        let code = liveCode(in: copy)
+        let message = AskMessage(question: question, chips: code.map { [$0.chip] } ?? [])
+        var conversation: AskConversation
+        let session: AskSession
+        if let open = openConversation(of: copy) {
+            conversation = open
+            conversation.messages.append(message)
+            session = .resume(open.sessionID)
+        } else {
+            let id = Self.newSessionID()
+            conversation = AskConversation(
+                sessionID: id,
+                agent: .defaultAgent,
+                copy: copy.path(percentEncoded: false),
+                title: Self.title(of: question),
+                messages: [message]
+            )
+            session = .new(id)
+        }
+        if let code, !conversation.places.contains(code.path) { conversation.places.append(code.path) }
+        if conversation.messages.count == 1 { conversations.append(conversation) } else { replace(conversation) }
+        picks[PathKey.normalized(copy)] = .conversation(conversation.sessionID)
+        if code != nil { leftOut = selection }
+        let prompt = AskCode.prompt(question, about: code)
+        prompts[conversation.sessionID] = prompt
+        keep(conversation)
+        ask(prompt, session: session, of: conversation)
+        return true
+    }
+
+    /// Sends the last question of the conversation of `sessionID` again after it failed; a first question goes to
+    /// a new session, as the failed one may have none.
+    ///
+    /// - Returns: False when its answer did not fail.
+    @discardableResult
+    package func askAgain(_ sessionID: String) -> Bool {
+        guard answerState(of: sessionID).canAskAgain, var conversation = conversation(sessionID),
+            let last = conversation.messages.last
+        else { return false }
+        let prompt = prompts[sessionID] ?? AskCode.prompt(last.question, about: last.chips.first.map(AskCode.init))
+        conversation.messages[conversation.messages.count - 1].answer = ""
+        guard conversation.messages.count == 1 else {
+            replace(conversation)
+            keep(conversation)
+            ask(prompt, session: .resume(sessionID), of: conversation)
+            return true
+        }
+        let id = Self.newSessionID()
+        conversation.sessionID = id
+        if let index = conversations.firstIndex(where: { $0.sessionID == sessionID }) {
+            conversations[index] = conversation
+        }
+        let copy = key(of: conversation)
+        if picks[copy] == .conversation(sessionID) { picks[copy] = .conversation(id) }
+        answers[sessionID] = nil
+        prompts[sessionID] = nil
+        prompts[id] = prompt
+        unseen.remove(sessionID)
+        forget(sessionID)
+        keep(conversation)
+        ask(prompt, session: .new(id), of: conversation)
+        return true
+    }
+
+    /// Continues the conversation of `sessionID` in a terminal tab of its copy; it leaves the panel.
+    ///
+    /// An answer under way stops first, and the tab starts once its program is gone: the tab resumes the session
+    /// rather than forking it.
+    package func openInTerminal(_ sessionID: String) async {
+        guard conversation(sessionID) != nil, let project else { return }
+        if let run = runs.removeValue(forKey: sessionID) {
+            do throws(HostError) {
+                try await host?.stop(run.id)
+            } catch {
+                runs[sessionID] = run
+                return Self.log.error("A question did not stop for its terminal", error: error)
+            }
+            run.task.cancel()
+            answers[sessionID] = .done
+        }
+        // Re-check after await: the conversation may have been finished, the project closed.
+        guard var conversation = conversation(sessionID), !project.isClosed else { return }
+        if !conversation.isFinished {
+            conversation.isFinished = true
+            replace(conversation)
+            keep(conversation)
+        }
+        unseen.remove(sessionID)
+        let folder = key(of: conversation)
+        let copy = ([project.main] + project.copies).first { PathKey.normalized($0.path) == folder } ?? project.main
+        project.openSession(.resume(sessionID: sessionID), of: conversation.agent, in: copy, directory: copy.path)
+    }
+
+    // MARK: - Copies that go
+
+    /// The sessions of every conversation, which no agent's tab takes for its own.
+    var sessionIDs: Set<String> {
+        Set(conversations.map(\.sessionID))
+    }
+
+    /// Finishes the conversations of the copy at `path`, which went, and has its host forget its history.
+    func copyGone(_ path: URL) {
+        let key = PathKey.normalized(path)
+        if !isRestored { goneBeforeRestore.insert(key) }
+        finishConversations(ofCopies: [key])
+        picks[key] = nil
+        forgetHistory(of: path)
+    }
+
+    /// Finishes the conversations of copies the place's lists no longer hold, after the lists were read.
+    ///
+    /// The first time, the history of every copy gone while Drakkar did not run goes too.
+    func copiesListed() {
+        guard isRestored, let project else { return }
+        let listed = Set(([project.main] + project.copies).map { PathKey.normalized($0.path) })
+        let gone = Set(conversations.filter { !$0.isFinished }.map(key(of:))).subtracting(listed)
+        finishConversations(ofCopies: gone)
+        var forgotten = gone
+        if !checkedHistories {
+            checkedHistories = true
+            forgotten.formUnion(Set(conversations.map(key(of:))).subtracting(listed))
+        }
+        for key in forgotten.sorted() {
+            picks[key] = nil
+            forgetHistory(of: URL(filePath: key, directoryHint: .isDirectory))
+        }
+    }
+
+    /// Stops the answers under way: the project closes.
+    func close() {
+        for run in runs.values { run.task.cancel() }
+        runs = [:]
+    }
+
+    /// Returns once the conversations kept from the last launch are in.
+    func restored() async {
+        await restoring?.value
+    }
+
+    /// Returns once every change made so far is kept on the host.
+    func kept() async {
+        await keeping?.value
+    }
+
+    // MARK: - Private
+
+    private var host: HostAsk? {
+        project?.placeClient.map(HostAsk.init)
+    }
+
+    private var projectKey: String? {
+        project.map { PathKey.normalized($0.project.root) }
+    }
+
+    private func conversation(_ sessionID: String) -> AskConversation? {
+        conversations.first { $0.sessionID == sessionID }
+    }
+
+    private func replace(_ conversation: AskConversation) {
+        guard let index = conversations.firstIndex(where: { $0.sessionID == conversation.sessionID }) else { return }
+        conversations[index] = conversation
+    }
+
+    private func finishConversations(ofCopies keys: Set<String>) {
+        let ending = conversations.filter { !$0.isFinished && keys.contains(key(of: $0)) }
+        for var conversation in ending {
+            conversation.isFinished = true
+            replace(conversation)
+            keep(conversation)
+            unseen.remove(conversation.sessionID)
+        }
+    }
+
+    private func markShownSeen() {
+        guard let shownCopy, let open = openConversation(of: shownCopy), unseen.contains(open.sessionID) else { return }
+        unseen.remove(open.sessionID)
+    }
+
+    /// Asks `prompt` in `session` on the copy's host and writes the answer into the conversation as it comes.
+    private func ask(_ prompt: String, session: AskSession, of conversation: AskConversation) {
+        let id = conversation.sessionID
+        answers[id] = .running
+        unseen.remove(id)
+        guard let host, let projectKey else {
+            return ended(id, run: nil, as: .failed(reason: "The copy's machine can't be reached.", output: ""))
+        }
+        let question = AskQuestion(
+            agent: conversation.agent,
+            project: projectKey,
+            copy: conversation.copy,
+            session: session,
+            text: prompt
+        )
+        let (runID, lines) = host.ask(question)
+        let task = Task { [weak self] in
+            var answer = AskAnswerText()
+            var outcome: AskAnswerState?
+            for await line in lines {
+                switch line {
+                case .started: continue
+                case .textDelta(let piece): answer.add(piece: piece)
+                case .text(let message): answer.add(message: message)
+                case .finished: outcome = .done
+                case .failed(let reason, let output): outcome = .failed(reason: reason, output: output)
+                case .programNotFound(let reason): outcome = .programNotFound(reason: reason)
+                }
+                self?.write(answer.text, to: id, run: runID)
+            }
+            self?.ended(
+                id,
+                run: runID,
+                as: outcome ?? .failed(reason: "The answer stopped: its machine's connection dropped.", output: "")
+            )
+        }
+        runs[id] = AskRun(id: runID, task: task)
+    }
+
+    /// Writes the answer so far into the last message of the conversation whose answer is the run `runID`.
+    private func write(_ answer: String, to sessionID: String, run runID: UUID) {
+        guard runs[sessionID]?.id == runID, var conversation = conversation(sessionID),
+            let last = conversation.messages.indices.last, conversation.messages[last].answer != answer
+        else { return }
+        conversation.messages[last].answer = answer
+        replace(conversation)
+    }
+
+    /// Ends the answer of the run `runID`, unless another took its place or it was stopped.
+    private func ended(_ sessionID: String, run runID: UUID?, as outcome: AskAnswerState) {
+        if let runID {
+            guard runs[sessionID]?.id == runID else { return }
+            runs[sessionID] = nil
+        }
+        answers[sessionID] = outcome
+        guard let conversation = conversation(sessionID) else { return }
+        keep(conversation)
+        let isShown = shownCopy.map { openConversation(of: $0)?.sessionID == sessionID } ?? false
+        if !conversation.isFinished, !isShown { unseen.insert(sessionID) }
+    }
+
+    /// Reads the conversations kept from the last launch.
+    private func restore() {
+        guard let host, let projectKey else {
+            isRestored = true
+            return
+        }
+        restoring = Task { [weak self] in
+            var kept: [AskConversation] = []
+            do throws(HostError) {
+                kept = try await host.conversations(of: projectKey)
+            } catch {
+                Self.log.error("Ask's conversations were not read", error: error)
+            }
+            self?.adopt(kept)
+        }
+    }
+
+    /// Takes the kept conversations before those begun while they were read.
+    private func adopt(_ kept: [AskConversation]) {
+        let begun = sessionIDs
+        conversations = kept.filter { !begun.contains($0.sessionID) } + conversations
+        isRestored = true
+        finishConversations(ofCopies: goneBeforeRestore)
+        goneBeforeRestore = []
+        if project?.copiesWereListed == true { copiesListed() }
+    }
+
+    /// Keeps `conversation` on the host, after the changes before it.
+    private func keep(_ conversation: AskConversation) {
+        guard let host, let projectKey else { return }
+        chain { () async throws(HostError) in try await host.save(conversation, project: projectKey) }
+    }
+
+    /// Drops the conversation of `sessionID` from those kept on the host.
+    private func forget(_ sessionID: String) {
+        guard let host, let projectKey else { return }
+        chain { () async throws(HostError) in try await host.delete(sessionID: sessionID, project: projectKey) }
+    }
+
+    private func forgetHistory(of copy: URL) {
+        guard let host else { return }
+        chain { () async throws(HostError) in try await host.forgetCopy(copy) }
+    }
+
+    private func chain(_ call: @escaping @Sendable () async throws(HostError) -> Void) {
+        let previous = keeping
+        keeping = Task {
+            await previous?.value
+            do throws(HostError) {
+                try await call()
+            } catch {
+                Self.log.error("A change to Ask's conversations was not kept", error: error)
+            }
+        }
+    }
+
+    /// The normalized path of the copy of `conversation`; each is resolved once, as the panel reads them on each
+    /// layout.
+    private func key(of conversation: AskConversation) -> String {
+        if let key = copyKeys[conversation.copy] { return key }
+        let key = PathKey.normalized(URL(filePath: conversation.copy, directoryHint: .isDirectory))
+        copyKeys[conversation.copy] = key
+        return key
+    }
+
+    private static func newSessionID() -> String {
+        UUID().uuidString.lowercased()
+    }
+
+    /// The title of a conversation: its first question on one line.
+    private static func title(of question: String) -> String {
+        question.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    }
+}
+
+/// Code selected in a copy.
+package struct AskSelection: Hashable, Sendable {
+    package var code: AskCode
+    package var copy: URL
+}
+
+/// What the panel of a copy shows.
+private enum AskPick: Hashable {
+    /// A new conversation, which its first question starts.
+    case new
+    case conversation(String)
+}
+
+/// An answer under way.
+private struct AskRun {
+    /// The question's id on the host.
+    let id: UUID
+    let task: Task<Void, Never>
+}
+
+extension AskCode {
+    /// The code a chip names, without its text.
+    init(_ chip: AskChip) {
+        self.init(path: chip.path, lines: chip.lines)
+    }
+}
