@@ -155,6 +155,8 @@ package actor HostEngine {
     ///   - automations: The machine's automations, which `automation.*` and `inbox.*` serve and the topics
     ///     `automations`, `runs`, `inbox` and `automationRequests` follow; `nil` for a host without them, as in a test
     ///     of something else.
+    ///   - ask: What answers questions about the code of the machine's copies, which `ask.*` serves; `nil` for a host
+    ///     without them, as in a test of something else.
     ///   - daemon: The daemon the engine runs in, `nil` inside the app.
     ///   - keepsNotices: Whether the journal of notices goes to the data folder: not for a host whose storage is in
     ///     memory, such as the background program's, whose notices no client reads.
@@ -186,6 +188,7 @@ package actor HostEngine {
         languageServers: LanguageServerSetup? = nil,
         connections: ConnectionStore? = nil,
         automations: AutomationRunnerParts? = nil,
+        ask: AskParts? = nil,
         daemon: (any HostDaemonControl)? = nil,
         keepsNotices: Bool = true,
         keepsFlows: Bool = true,
@@ -406,6 +409,7 @@ package actor HostEngine {
             )
             services.append(InboxService(parts: automations, trashed: trashed))
         }
+        services += Self.askServices(ask, claude: claude, storage: storage, log: platform.log)
         if let languageServers {
             services.append(
                 LanguageServerService(setup: languageServers, processes: platform.processes, runs: LanguageServerRuns())
@@ -445,6 +449,29 @@ package actor HostEngine {
 
     deinit {
         turnWaits.registry?.cancel()
+    }
+
+    /// The service of `ask.*` with `parts`, none without them.
+    private static func askServices(
+        _ parts: AskParts?,
+        claude: ClaudeFolders,
+        storage: HostStorage,
+        log: DrakkarLog
+    ) -> [any CallService] {
+        guard let parts else { return [] }
+        return [
+            AskService(
+                parts: parts,
+                history: ClaudeSessionHistory(claude: claude, log: log),
+                folders: AskFolders(in: storage.folder),
+                conversations: ProjectFileStore(
+                    folder: storage.folder(named: AskConversationsFile.folderName),
+                    log: log
+                ),
+                runs: AskRuns(),
+                log: log
+            )
+        ]
     }
 
     /// Queues a fact a client told about a pane's turn after every hook queued before it (``takeTold(_:)``), and lets

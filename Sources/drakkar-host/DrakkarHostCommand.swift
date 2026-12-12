@@ -195,6 +195,7 @@ enum DrakkarHostCommand {
             languageServers: languageServers(),
             connections: connections,
             automations: automations,
+            ask: askParts(platform: platform, setup: setup),
             daemon: SchedulingDaemon(daemon: daemon, scheduler: scheduler),
             flowPlugins: flowPlugins(log: platform.log),
             configuration: connectionConfiguration(),
@@ -285,6 +286,25 @@ enum DrakkarHostCommand {
         )
         parts.readsMacClock = true
         return parts
+    }
+
+    /// What the server answers questions about its copies' code with: Claude Code as the host keeps it, started as an
+    /// automation's agent is.
+    private static func askParts(platform: LinuxPlatform, setup: ClaudeSetup) -> AskParts {
+        AskParts(
+            agents: [
+                .claude: ClaudeHeadlessRunner(
+                    runner: platform.processes,
+                    proxy: { setup.proxyKeeper.kept() },
+                    locate: { _ in
+                        setup.installer.current().map(AgentLocation.found) ?? .notFound(configuredPath: nil)
+                    }
+                )
+            ],
+            environment: {
+                ProcessInfo.processInfo.environment.merging(setup.agentEnvironment()) { _, agents in agents }
+            }
+        )
     }
 
     /// What `drakkar-host automation-run`, `mcp-run` and `mcp-launch` work on: the daemon's files, without a daemon.
