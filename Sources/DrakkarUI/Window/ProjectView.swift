@@ -239,6 +239,8 @@ package final class ProjectView: FlippedView {
         }
         if isAskPanelShown, askPanel == nil {
             let panel = AskPanelView(project: project)
+            panel.files = { [weak self] place in self?.hooks.filesStore?(place) }
+            panel.onOpen = { [weak self] reference, copy in self?.openAskReference(reference, in: copy) }
             addSubview(panel, positioned: .below, relativeTo: panelRail)
             askPanel = panel
         }
@@ -307,10 +309,24 @@ package final class ProjectView: FlippedView {
         NSRect(x: DesignTokens.Size.rail, y: 0, width: bounds.width - DesignTokens.Size.rail, height: workHeight)
     }
 
+    /// Opens a place in code an Ask conversation links: in Review, the line in the diff of a file it lists as
+    /// changed; else the file at its line in a tab of the copy.
+    private func openAskReference(_ reference: FileReference, in copy: URL) {
+        if project.mode == .review, let review = provided[.review] as? ReviewView,
+            review.showLine(reference.line, of: reference.path, in: copy)
+        {
+            return
+        }
+        guard let open = hooks.openFileReference else { return }
+        let place = project.shownStore
+        Task { _ = await open(place, reference, [copy]) }
+    }
+
     /// Tells the conversations of the place shown which copy the Ask panel is about, and those shown before that it
     /// no longer shows them.
     private func updateAsk() {
-        let isShown = (project.mode == .workspaces || project.mode == .review) && project.isAskPanelShown
+        let isShown =
+            (project.mode == .workspaces || project.mode == .review) && project.isAskPanelShown
             && !project.isInboxOpen
         let ask = isShown ? project.shownStore.ask : nil
         if let shownAsk, shownAsk !== ask { shownAsk.show(nil) }

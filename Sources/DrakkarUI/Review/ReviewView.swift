@@ -1200,20 +1200,31 @@ extension ReviewView: DiffDefinitionProvider {
     /// Shows a definition: in a file Review lists as changed, that file with the cursor on its line; in any
     /// other file, the file in Files.
     private func goToDefinition(_ target: DefinitionTarget, files: FilesStore) {
-        guard let copy = store.target, store.shownCommit == nil,
-            target.copy.standardizedFileURL == copy.path.standardizedFileURL,
+        guard showLine(target.start.line + 1, of: target.path, in: target.copy) else {
+            return files.openDefinition(target)
+        }
+    }
+
+    /// Shows a file of `copy` Review lists as changed with the cursor on its one-based `line`, or the file alone
+    /// without one: a definition, a place in code an Ask answer links.
+    ///
+    /// - Returns: False when Review does not show such a file of the copy, or shows a commit: nothing changes.
+    func showLine(_ line: Int?, of path: String, in copy: URL) -> Bool {
+        guard let target = store.target, store.shownCommit == nil,
+            copy.standardizedFileURL == target.path.standardizedFileURL,
             // A file of another project than the one picked shows too: selecting it picks its project.
-            store.targetFiles.contains(where: { $0.path == target.path && $0.kind != .deleted })
-        else { return files.openDefinition(target) }
-        let line = DiffLineID.new(target.start.line + 1)
-        if shownSelection?.file.path == target.path, shownSelection?.commit == nil {
+            store.targetFiles.contains(where: { $0.path == path && $0.kind != .deleted })
+        else { return false }
+        let id = line.map(DiffLineID.new)
+        if shownSelection?.file.path == path, shownSelection?.commit == nil {
             // Picking the file shown again would not show it again.
-            revealDefinition(line)
-            return
+            if let id { revealDefinition(id) }
+            return true
         }
         closeEditor()
-        pendingDefinition = (target.path, line)
-        store.select(target.path)
+        pendingDefinition = id.map { (path, $0) }
+        store.select(path)
+        return true
     }
 
     /// Puts the cursor on a definition's line of the file shown, opening the fold it is in.
