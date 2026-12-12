@@ -671,6 +671,8 @@ package final class ScratchStore {
             if unseenEvent != nil { unseenEvent = nil }
             return
         }
+        let questionWithdrawn = after != .needsYou && unseenEvent == .needsYou
+        if questionWithdrawn { unseenEvent = nil }
         guard let event = UnseenEvents.event(for: after, from: before), !pane.isQuietAfterRestore, !isVisible
         else { return }
         unseenEvent = event

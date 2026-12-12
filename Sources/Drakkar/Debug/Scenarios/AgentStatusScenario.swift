@@ -67,7 +67,10 @@ enum AgentStatusScenario {
             + "goes back to tab 1; tab 2 stops with only a dev server running in the background, a real process "
             + "that listens on a port — done, one Finished, nothing waits; ⇧⌘] goes to tab 2, and tab 1 stops waiting "
             + "for the 3 s monitor its finished background agent a3 armed — 1 agent ● waiting, no Finished; past its "
-            + "deadline — done, one Finished; ⇧⌘[ back to tab 1, and the claude of tab 2 ends with /exit out of sight — "
+            + "deadline — done, one Finished; tab 1's background agent a4 asks to run a command — a yellow dot in a "
+            + "yellow ring, needs you · not seen: needs you — and the session ends with the question open: the ring "
+            + "goes though nobody answered or looked; ⇧⌘[ back to tab 1, and the claude of tab 2 ends with /exit out "
+            + "of sight — "
             + "the idle ring on its tab with no unseen ring, exited, no failure in the status bar; ⇧⌘] shows its pane: "
             + "exited by an idle dot, claude exited over Restart, no code"
     ) { s in
@@ -473,7 +476,55 @@ enum AgentStatusScenario {
         }
         await s.shot("monitor-deadline-done", of: window)
 
+        try await abandonedQuestion(of: agent, in: first, of: project, window: window, s: s)
         try await cleanExit(of: tabs, s: s)
+    }
+
+    /// Has a background agent of the claude of `tab`, out of sight, ask to run a command: the dot needs you, ringed
+    /// in its colour; the session then ends with the question open, and the ring goes with it, though the user
+    /// never answered nor looked.
+    @MainActor
+    private static func abandonedQuestion(
+        of agent: PaneModel,
+        in tab: TabModel,
+        of project: ProjectStore,
+        window: NSWindow,
+        s: ScenarioContext
+    ) async throws {
+        try await s.prepare(
+            "The claude of tab 1 starts background agent a4 and stops; a4 asks to run a command (UserPromptSubmit, "
+                + "SubagentStart, Stop, PermissionRequest)"
+        ) {
+            send(.userPromptSubmit, from: agent, s: s)
+            send(.subagentStart, subagent: "a4", from: agent, s: s)
+            send(.stop, running: ["a4"], from: agent, s: s)
+            send(.permissionRequest, subagent: "a4", tool: "Bash", from: agent, s: s)
+        }
+        try await s.step("Look at tab 1's dot in the strip") {
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(agent.displayStatus, AgentStatus.needsYou, "the status of tab 1")
+            try ScenarioCheckFailure.requireEqual(project.unseenEvent(of: tab), AgentStatus.needsYou, "its event")
+            let dot = try s.found(
+                UIProbe.subtree(try stripTab(tab, of: project, in: window, s: s)).compactMap { $0 as? StatusDotView }
+                    .first,
+                "a status dot on tab 1"
+            )
+            let yellow = Theme.Color.statusWaiting
+            try ScenarioCheckFailure.requireEqual(dot.look.middleColor, yellow, "the middle of tab 1's dot")
+            try ScenarioCheckFailure.requireEqual(dot.look.ring, yellow, "the ring of tab 1's dot")
+            try ScenarioCheckFailure.requireEqual(dot.toolTip, "needs you · not seen: needs you", "its tooltip")
+        }
+        await s.shot("question-unseen", of: window)
+        try await s.prepare("The session of tab 1 ends with a4's question open (SessionEnd)") {
+            send(.sessionEnd, from: agent, s: s)
+        }
+        try await s.step("Look at tab 1's dot: its question is gone, and so is the ring") {
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(agent.displayStatus, AgentStatus.idle, "the status of tab 1")
+            try ScenarioCheckFailure.requireEqual(project.unseenEvent(of: tab), nil, "the event of tab 1")
+            try requireRings(0, in: window, s: s)
+            try requireDot(on: stripTab(tab, of: project, in: window, s: s), .idle, ringed: false, s: s)
+        }
     }
 
     /// The claude of tab 2 of `tabs` ends with `/exit` out of sight, a code of 0 through its `login` wrapper.

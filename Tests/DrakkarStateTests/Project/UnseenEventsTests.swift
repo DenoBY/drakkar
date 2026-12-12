@@ -66,6 +66,21 @@ struct UnseenEventsTests {
         #expect(events.isEmpty)
     }
 
+    @Test("Clearing only a needs you leaves another event of the pane")
+    func clearOnlyNeedsYou() {
+        let tab = UUID()
+        let pane = UUID()
+        var events = UnseenEvents()
+        events.note(.done, ofTab: tab, pane: pane)
+        let done = events.clear(tab: tab, from: pane, only: .needsYou)
+        #expect(!done)
+        #expect(events.event(ofTab: tab) == .done)
+        events.note(.needsYou, ofTab: tab, pane: pane)
+        let asked = events.clear(tab: tab, from: pane, only: .needsYou)
+        #expect(asked)
+        #expect(events.isEmpty)
+    }
+
     @Test("The top event is the most important of the listed tabs: error, then needs you, then done")
     func top() {
         let done = UUID()
@@ -175,6 +190,39 @@ struct UnseenRingTests {
         #expect(project.unseenEvent(of: agents.first) == .needsYou)
         send(harness, .postToolUse, to: pane)
         #expect(project.unseenEvent(of: agents.first) == nil)
+    }
+
+    @Test("An unseen needs you goes once its agent no longer needs the user, with no answer and no look")
+    func needsYouGoesWithTheQuestion() async throws {
+        let harness = Harness()
+        let agents = try await agents(harness)
+        let project = agents.project
+        let pane = try agents.pane(agents.first)
+        send(harness, .userPromptSubmit, to: pane)
+        send(harness, .permissionRequest, to: pane)
+        #expect(project.unseenEvent(of: agents.first) == .needsYou)
+        let idle = AgentPresence(
+            pid: 7,
+            sessionID: pane.sessionID ?? "",
+            status: .idle,
+            statusUpdatedAt: Date().addingTimeInterval(1)
+        )
+        #expect(await harness.list([idle]))
+        #expect(await eventually { pane.displayStatus == .idle })
+        #expect(project.unseenEvent(of: agents.first) == nil)
+        #expect(project.unseenEvent == nil)
+    }
+
+    @Test("A needs you its agent ends with a finish out of sight turns into the finish")
+    func needsYouThenDone() async throws {
+        let harness = Harness()
+        let agents = try await agents(harness)
+        let project = agents.project
+        let pane = try agents.pane(agents.first)
+        send(harness, .userPromptSubmit, to: pane)
+        send(harness, .permissionRequest, to: pane)
+        send(harness, .stop, to: pane)
+        #expect(project.unseenEvent(of: agents.first) == .done)
     }
 
     @Test("Go to tab in the notice clears the ring; × does not")

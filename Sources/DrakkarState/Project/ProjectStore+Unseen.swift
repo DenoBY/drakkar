@@ -3,8 +3,8 @@ import Foundation
 
 /// What agents did while the user did not look: an agent finished, needs them or failed out of sight.
 ///
-/// Until the user looks, or the agent works again, the status dot of the row the event came from and of
-/// its project's tab take the event's colour, in a ring.
+/// Until the user looks, or the agent works again (a needs you: no longer needs them), the status dot of the row the
+/// event came from and of its project's tab wear the event's colour, in a ring.
 struct UnseenEvents: Equatable {
     private struct Event: Equatable {
         var status: AgentStatus
@@ -65,12 +65,13 @@ struct UnseenEvents: Equatable {
         return true
     }
 
-    /// Forgets the event of `tab`; with `pane`, only one that pane's agent gave.
+    /// Forgets the event of `tab`; with `pane`, only one that pane's agent gave; with `only`, only that event.
     ///
     /// - Returns: False when there was none to forget.
     @discardableResult
-    mutating func clear(tab: UUID, from pane: UUID? = nil) -> Bool {
-        guard let event = events[tab], pane == nil || event.pane == pane else { return false }
+    mutating func clear(tab: UUID, from pane: UUID? = nil, only status: AgentStatus? = nil) -> Bool {
+        guard let event = events[tab], pane == nil || event.pane == pane, status == nil || event.status == status
+        else { return false }
         events[tab] = nil
         return true
     }
@@ -120,11 +121,12 @@ extension ProjectStore {
         if unseen.event(ofTab: tab.id) != nil { unseen.clear(tab: tab.id) }
     }
 
-    /// Takes the ring off `tab` when the agent in `pane` gave its event: that agent works again.
-    func forgetUnseen(of tab: TabModel, from pane: PaneModel) {
+    /// Takes the ring off `tab` when the agent in `pane` gave its event: that agent works again; with `only`, only
+    /// that event.
+    func forgetUnseen(of tab: TabModel, from pane: PaneModel, only status: AgentStatus? = nil) {
         var kept = unseen
         // Observers wake on every write, even one that changes nothing.
-        if kept.clear(tab: tab.id, from: pane.id) { unseen = kept }
+        if kept.clear(tab: tab.id, from: pane.id, only: status) { unseen = kept }
     }
 
     /// Takes every ring off, as if the user had looked at each row: the harness screenshots that show
