@@ -543,6 +543,8 @@ private final class SessionListCanvas: NSView, NSTextFieldDelegate, NSViewToolTi
         var title: NSRect
         var star: NSRect
         var tag: NSRect?
+        /// The code a conversation about code was about, after its tag.
+        var places: NSRect?
         /// The machine's label, after the title and before the star: the title gives way first.
         var machine: NSRect?
     }
@@ -557,14 +559,16 @@ private final class SessionListCanvas: NSView, NSTextFieldDelegate, NSViewToolTi
         )
     }
 
-    private func titleLayout(of row: SessionRow, in rect: NSRect, tag: NSAttributedString?) -> TitleLayout {
+    private func titleLayout(of row: SessionRow, in rect: NSRect, tag: RowTag?) -> TitleLayout {
         typealias Dims = SessionListMetrics
-        let tagWidth = tag.map { ceil($0.size().width) + Dims.tagPadding * 2 }
+        let tagWidth = tag.map { ceil($0.text.size().width) + $0.padding * 2 }
+        let placesWidth = tag?.places.map { ceil($0.size().width) }
         let machineWidth = actions.machine(row).map { ceil(machineLabel($0).size().width) + Dims.tagPadding * 2 }
         let line = row.summary.title.replacingOccurrences(of: "\n", with: " ")
         let titleWidth = ceil((line as NSString).size(withAttributes: [.font: DesignTokens.Text.body.nsFont]).width)
         var reserved = Dims.starGap + Dims.starSlot
         if let tagWidth { reserved += Dims.tagGap + tagWidth }
+        if let placesWidth { reserved += Dims.tagGap + placesWidth }
         if let machineWidth { reserved += Dims.tagGap + machineWidth }
         var title = rect
         title.size.width = min(titleWidth, max(0, rect.width - reserved))
@@ -580,16 +584,52 @@ private final class SessionListCanvas: NSView, NSTextFieldDelegate, NSViewToolTi
         let tagRect = tagWidth.map {
             NSRect(x: star.maxX + Dims.tagGap, y: rect.midY - Dims.tagHeight / 2, width: $0, height: Dims.tagHeight)
         }
-        return TitleLayout(title: title, star: star, tag: tagRect, machine: machine)
+        let places = placesWidth.flatMap { width -> NSRect? in
+            guard let tagRect else { return nil }
+            let x = tagRect.maxX + Dims.tagGap
+            return NSRect(x: x, y: rect.minY, width: max(0, min(width, rect.maxX - x)), height: rect.height)
+        }
+        return TitleLayout(title: title, star: star, tag: tagRect, places: places, machine: machine)
     }
 
-    private func sdkTag(isSelected: Bool) -> NSAttributedString {
-        NSAttributedString(
-            string: "sdk",
-            attributes: [
-                .font: DesignTokens.Text.monoSmall.nsFont,
-                .foregroundColor: (isSelected ? Theme.Color.textBody : Theme.Color.textMuted).nsColor,
-            ]
+    private static let truncatingTail: NSParagraphStyle = {
+        let style = NSMutableParagraphStyle()
+        style.lineBreakMode = .byTruncatingTail
+        return style
+    }()
+
+    /// The tag after a row's title: `sdk` for a session a tool started, `ask` and its code for a conversation about
+    /// code; `nil` for any other.
+    private func tag(of row: SessionRow, isSelected: Bool) -> RowTag? {
+        let color = (isSelected ? Theme.Color.textBody : Theme.Color.textMuted).nsColor
+        if let ask = row.ask {
+            let label = ask.placesLabel
+            return RowTag(
+                text: NSAttributedString(
+                    string: "ask",
+                    attributes: [.font: DesignTokens.Text.monoTiny.nsFont, .foregroundColor: color]
+                ),
+                padding: SessionListMetrics.askTagPadding,
+                places: label.isEmpty
+                    ? nil
+                    : NSAttributedString(
+                        string: label,
+                        attributes: [
+                            .font: DesignTokens.Text.monoSmall.nsFont,
+                            .foregroundColor: Theme.Color.textMuted.nsColor,
+                            .paragraphStyle: Self.truncatingTail,
+                        ]
+                    )
+            )
+        }
+        guard row.isSDK else { return nil }
+        return RowTag(
+            text: NSAttributedString(
+                string: "sdk",
+                attributes: [.font: DesignTokens.Text.monoSmall.nsFont, .foregroundColor: color]
+            ),
+            padding: SessionListMetrics.tagPadding,
+            places: nil
         )
     }
 
@@ -599,13 +639,12 @@ private final class SessionListCanvas: NSView, NSTextFieldDelegate, NSViewToolTi
         let isShown = row.isFavourite || isSelected || row.id == hoveredID
         guard isShown, !(isSelected && renamingID == row.id) else { return nil }
         let columns = columns(in: rowRect(of: row.id, top: top), actionsWidth: isSelected ? overlayWidth : 0)
-        let tag = row.summary.isHeadless ? sdkTag(isSelected: isSelected) : nil
-        return titleLayout(of: row, in: columns.title, tag: tag).star
+        return titleLayout(of: row, in: columns.title, tag: tag(of: row, isSelected: isSelected)).star
     }
 
     private func drawTitle(_ row: SessionRow, in rect: NSRect, isSelected: Bool) {
         typealias Dims = SessionListMetrics
-        let tag = row.summary.isHeadless ? sdkTag(isSelected: isSelected) : nil
+        let tag = tag(of: row, isSelected: isSelected)
         let layout = titleLayout(of: row, in: rect, tag: tag)
         let isHovered = row.id == hoveredID
         if row.isFavourite || isSelected || isHovered {
@@ -630,7 +669,10 @@ private final class SessionListCanvas: NSView, NSTextFieldDelegate, NSViewToolTi
             Theme.Color.borderControl.nsColor.setStroke()
             path.lineWidth = SessionLine.width
             path.stroke()
-            drawCentered(tag, in: tagRect, alignment: .center)
+            drawCentered(tag.text, in: tagRect, alignment: .center)
+        }
+        if let places = tag?.places, let placesRect = layout.places, placesRect.width > 0 {
+            drawCentered(places, in: placesRect, alignment: .left)
         }
         let machine = actions.machine(row)
         if let machine, let machineRect = layout.machine {
@@ -919,4 +961,13 @@ private final class SessionListCanvas: NSView, NSTextFieldDelegate, NSViewToolTi
         }
         return false
     }
+}
+
+/// The tag after a row's title and, for a conversation about code, the code it was about.
+private struct RowTag {
+    var text: NSAttributedString
+    /// Space on each side of the text inside the outline.
+    var padding: CGFloat
+    /// `conn.py · +1 file`, muted, after the tag.
+    var places: NSAttributedString?
 }

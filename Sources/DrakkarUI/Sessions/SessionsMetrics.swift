@@ -56,6 +56,9 @@ enum SessionListMetrics {
     static let tagPadding = Scale.length(5)
     static let tagHeight = Scale.length(16)
     static let tagGap = Scale.length(8)
+    /// The `ask` tag of a conversation about code: mono-tiny, `padding: 0 4px`, as tall as the `sdk` one; its code
+    /// follows 8 after it.
+    static let askTagPadding = Scale.length(4)
     /// The star slot after the title: 18 square, 6 after the title, a 13-point star.
     static let starSlot: CGFloat = 18
     static let starGap = Scale.length(6)
