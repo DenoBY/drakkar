@@ -36,9 +36,18 @@
   .dot.error { background: var(--status-error); }
   .dot.limit { background: var(--status-idle); }
   .dot.idle { background: transparent; border: 1.5px solid var(--status-idle); }
-  .dot.waiting { background: transparent; border: 1.5px solid var(--status-working); }
-  .dot.unseen { outline: 1.5px solid currentColor; outline-offset: 1.5px; }
-  .dot.unseen.done { color: var(--status-done); } .dot.unseen.needs { color: var(--status-waiting); } .dot.unseen.error { color: var(--status-error); }
+  .dot.waiting { background: transparent; border: 2px solid var(--status-working); }
+  .dot.d7.waiting { border-width: 1.75px; } .dot.d6.waiting { border-width: 1.5px; }
+  /* Unseen event: a ring 2 past a dark gap 2, drawn outside the dot, so rows keep their places. Same-colour pairs:
+     .unseen alone; another event: .ring-<event>, and a calm middle (working, waiting, done, limit) takes .muted.
+     Needs you and error take the whole dot: any event rings them in their own colour (error's at 55%). */
+  .dot.unseen { outline: 2px solid currentColor; outline-offset: 2px; box-shadow: none; }
+  .dot.unseen.done { color: var(--status-done); } .dot.unseen.needs { color: var(--status-waiting); } .dot.unseen.error { color: var(--status-error-ring); }
+  .dot.unseen.limit { color: var(--text-muted); }
+  .dot.unseen.ring-done { color: var(--status-done); } .dot.unseen.ring-limit { color: var(--text-muted); }
+  .dot.unseen.ring-needs { color: var(--status-waiting); } .dot.unseen.ring-error { color: var(--status-error); }
+  .dot.muted.working { background: var(--status-working-muted); } .dot.muted.waiting { border-color: var(--status-working-muted); }
+  .dot.muted.done { background: var(--status-done-muted); } .dot.muted.limit { background: var(--text-faint); }
   .status { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; font-size: 11px; }
   .status.needs { color: var(--status-waiting); } .status.error, .status.limit { color: var(--text-muted); }
 
@@ -1017,7 +1026,7 @@
 
   <section class="kb" id="status">
     <div class="kb-label"><h2>Statuses</h2><span class="id">KIT: status</span></div>
-    <ul class="kb-note"><li>Dot: 8 — sidebar rows and project tabs, 7 — tabs and sub-rows, 6 — pane header.</li><li>A word only for needs you (yellow), error and limit (grey <code>status-idle</code> dot, <code>limit · 20:20</code>); working, waiting, idle, done — in the tooltip, except in the pane header.</li><li>An unseen event — a ring in its colour, 1.5 out.</li><li>A summary dot shows the most important: error &gt; needs you &gt; working &gt; waiting &gt; limit &gt; done.</li></ul>
+    <ul class="kb-note"><li>Dot: 8 — sidebar rows and project tabs, 7 — tabs and sub-rows, 6 — pane header.</li><li>A word only for needs you (yellow), error and limit (grey <code>status-idle</code> dot, <code>limit · 20:20</code>); working, waiting, idle, done — in the tooltip, except in the pane header.</li><li>An unseen event — a ring 2 wide past a dark gap 2 (16 across round an 8 dot), outside the dot's place; the limit ring is <code>text-muted</code>. Under a ring of another colour a calm middle (working, waiting, done, limit) keeps its hue, muted (<code>status-working-muted</code>, <code>status-done-muted</code>, grey <code>text-faint</code>); idle under a ring shows the event itself; needs you and error ring any event in their own colour, error's softer (<code>status-error-ring</code>).</li><li>Every status dot has a tooltip in words: <code>waiting · not seen: done</code>.</li><li>A summary dot shows the most important: error &gt; needs you &gt; working &gt; waiting &gt; limit &gt; done.</li></ul>
     <div class="spec">
 <!-- KIT: status -->
 <div class="k" style="display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 16px 24px; max-width: 900px; font-size: 12px">
@@ -1028,9 +1037,14 @@
   <span style="display: flex; align-items: center; gap: 10px"><span class="dot needs"></span><span class="status needs">needs you</span></span>
   <span style="display: flex; align-items: center; gap: 10px"><span class="dot error"></span><span class="status error">error</span></span>
   <span style="display: flex; align-items: center; gap: 10px"><span class="dot limit"></span><span class="status limit">limit · 20:20</span></span>
-  <span style="display: flex; align-items: center; gap: 10px"><span class="dot done unseen"></span>done, unseen</span>
-  <span style="display: flex; align-items: center; gap: 10px"><span class="dot needs unseen"></span>needs you, unseen</span>
-  <span style="display: flex; align-items: center; gap: 10px"><span class="dot error unseen"></span>error, unseen</span>
+  <span style="display: flex; align-items: center; gap: 10px"><span class="dot done unseen"></span>done · not seen: done</span>
+  <span style="display: flex; align-items: center; gap: 10px"><span class="dot waiting muted unseen ring-done"></span>waiting · not seen: done</span>
+  <span style="display: flex; align-items: center; gap: 10px"><span class="dot working muted unseen ring-limit"></span>working · not seen: limit</span>
+  <span style="display: flex; align-items: center; gap: 10px"><span class="dot done muted unseen ring-limit"></span>done · not seen: limit</span>
+  <span style="display: flex; align-items: center; gap: 10px"><span class="dot limit muted unseen ring-done"></span>limit · not seen: done</span>
+  <span style="display: flex; align-items: center; gap: 10px"><span class="dot limit unseen"></span>idle · not seen: limit</span>
+  <span style="display: flex; align-items: center; gap: 10px"><span class="dot needs unseen"></span>needs you · not seen</span>
+  <span style="display: flex; align-items: center; gap: 10px"><span class="dot error unseen"></span>error · not seen</span>
   <span style="display: flex; align-items: center; gap: 10px"><span class="dot d7 working"></span><span class="dot d6 working"></span>7 · 6</span>
 </div>
 <!-- /KIT: status -->

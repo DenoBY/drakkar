@@ -428,6 +428,7 @@ extension WorkspacesSidebar {
     func missingContent(_ content: WorkspaceRowContent) -> WorkspaceRowContent {
         var missing = content
         missing.status = .idle
+        missing.agentStatus = nil
         missing.ringColor = Theme.Color.statusError
         missing.note = "missing · folder not found"
         missing.noteColor = Theme.Color.statusError

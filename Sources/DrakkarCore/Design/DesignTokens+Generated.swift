@@ -57,6 +57,12 @@ extension DesignTokens {
         package static let statusDone = RGBA(hex: 0x8FB573)
         /// Failed, error, removed lines and counts.
         package static let statusError = RGBA(hex: 0xE5776F)
+        /// Middle of a working dot or the waiting ring under the ring of an unseen event of another colour: the live state stays readable, the ring speaks first.
+        package static let statusWorkingMuted = RGBA(hex: 0x77A6CB, alpha: 0.5)
+        /// Middle of a done dot under the ring of an unseen event of another colour (limit, needs you, error).
+        package static let statusDoneMuted = RGBA(hex: 0x8FB573, alpha: 0.5)
+        /// Ring of an unseen event round an error dot: the red dot already speaks, the ring only says something is not seen.
+        package static let statusErrorRing = RGBA(hex: 0xE5776F, alpha: 0.55)
         /// Remote host and git branch markers.
         package static let statusRemote = RGBA(hex: 0xB08FC2)
         /// Ring (1.5px, no fill) around an idle dot; also the filled dot of an Inbox row the user has read that asks nothing of them. 3.2:1 on surface-chrome: meets the 3:1 for graphics.

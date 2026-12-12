@@ -519,8 +519,7 @@ package final class NoticeView: Surface {
     }
 }
 
-/// The mark before a notice's title, with the ring of a missed history row: 1.5 points of the mark's colour
-/// past a 1.5-point gap, as on tabs.
+/// The mark before a notice's title, with the ring of a missed history row in the mark's colour, as on tabs.
 private final class NoticeMarkView: NSView {
     /// The view is this wide and tall, so a dot's ring fits inside it.
     static let side: CGFloat = Metrics.dotLarge + 2 * (Metrics.unseenRingGap + Metrics.unseenRingWidth)

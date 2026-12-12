@@ -78,10 +78,8 @@ package final class ModeRail: Surface {
         // while the list of workspaces is not on screen: shown, its rows tell the same.
         let listShown = project.mode == .workspaces && panelShown && !project.isInboxOpen
         let status = listShown ? nil : project.stripStatus
-        top.first?.show(
-            dot: status?.dotStyle ?? .hidden,
-            unseen: status == nil ? nil : project.stripUnseenEvent?.dotStyle
-        )
+        let unseen = status == nil ? nil : project.stripUnseenEvent
+        top.first?.show(dot: status?.dotStyle ?? .hidden, unseen: unseen?.dotStyle, tip: status?.dotTip(unseen: unseen))
         gitLog.isHidden = !project.repository.hasRepositories
         needsLayout = true
     }
@@ -107,9 +105,11 @@ package final class ModeRail: Surface {
         scratch.selection = isShown ? .on : .off
         scratch.toolTip = Keymap.tip(scratch.name, command: scratch.command, in: keymap)
         if let store, !isShown {
+            let dot = Self.scratchDot(store.status, unseen: store.unseenEvent)
             scratch.show(
-                dot: Self.scratchDot(store.status, unseen: store.unseenEvent),
-                unseen: store.unseenEvent?.dotStyle
+                dot: dot,
+                unseen: store.unseenEvent?.dotStyle,
+                tip: dot == .hidden ? nil : store.status.dotTip(unseen: store.unseenEvent)
             )
         } else {
             scratch.show(dot: .hidden, unseen: nil)
@@ -277,10 +277,11 @@ private final class RailButton: Surface {
         fatalError("init(coder:) is not supported")
     }
 
-    /// Shows the dot of `style`, ringed by `unseen` for an event not seen yet.
-    func show(dot style: DotStyle, unseen: DotStyle?) {
+    /// Shows the dot of `style`, ringed by `unseen` for an event not seen yet; `tip` is the dot's tooltip.
+    func show(dot style: DotStyle, unseen: DotStyle?, tip: String? = nil) {
         dot.style = style
         dot.unseenRing = unseen
+        dot.toolTip = tip
         cutout.isHidden = style == .hidden
     }
 

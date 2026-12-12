@@ -224,6 +224,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
             name: project.mainName,
             note: project.mainNote,
             status: mainTabs.isEmpty ? .idle : mainStatus.dotStyle,
+            agentStatus: mainTabs.isEmpty ? .idle : mainStatus,
             noteColor: mainStatus == .needsYou
                 ? Theme.Color.statusWaiting : (isMainCurrent ? Theme.Color.textBody : Theme.Color.textMuted),
             isCurrent: isMainCurrent,
@@ -478,6 +479,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
             name: workspace.name,
             note: project.rowNote(for: workspace),
             status: tab == nil ? .idle : status.dotStyle,
+            agentStatus: tab == nil ? .idle : status,
             noteColor: status == .needsYou
                 ? Theme.Color.statusWaiting : (isCurrent ? Theme.Color.textBody : Theme.Color.textMuted),
             isCurrent: isCurrent,

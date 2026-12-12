@@ -5,9 +5,10 @@ extension AppStore {
     /// Rings the dots of `tab` when its agent finished, needs the user or failed while the user did not
     /// see the tab: the condition of the agent notices (``isVisible(_:in:)``).
     ///
-    /// The ring goes again once that agent works again: what it did before is old news then. A finish
-    /// counts after work, as its notice does; what a restored session reports before its first work, and what a host
-    /// told before the window followed it, is old news.
+    /// The ring goes again once that agent works again: what it did before is old news then. A needs you goes as soon
+    /// as the agent no longer needs the user, the user's answer or not. A finish counts after work, as its notice does;
+    /// what a restored session reports before its first work, and what a host told before the window followed it, is
+    /// old news.
     func noteUnseen(of pane: PaneModel, in tab: TabModel, of project: ProjectStore, from before: AgentStatus) {
         guard !takesEarlierNotice else { return }
         let after = pane.displayStatus
@@ -15,6 +16,7 @@ extension AppStore {
             project.forgetUnseen(of: tab, from: pane)
             return
         }
+        if after != .needsYou { project.forgetUnseen(of: tab, from: pane, only: .needsYou) }
         guard UnseenEvents.event(for: after, from: before) != nil, !pane.isQuietAfterRestore,
             !isVisible(tab, in: project)
         else { return }

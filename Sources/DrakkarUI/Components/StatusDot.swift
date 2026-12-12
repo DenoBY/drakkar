@@ -34,7 +34,82 @@ package enum DotStyle: Sendable, Hashable {
     }
 }
 
+extension DotStyle {
+    /// Colour of this style's own middle, the fill or the ring; `idleRing` for the idle ring, `nil` for the hidden dot.
+    fileprivate func ownColor(idleRing: RGBA) -> RGBA? {
+        switch self {
+        case .idle: idleRing
+        case .workingRing: Theme.Color.statusWorking
+        default: fill
+        }
+    }
+
+    /// Colour of the ring of this unseen event: its fill, the limit's lighter grey, which reads on the dark rows.
+    fileprivate var ringColor: RGBA? {
+        self == .limit ? Theme.Color.textMuted : fill
+    }
+
+    /// Colour of this calm middle under the ring of an unseen event of another colour: its hue muted, a grey
+    /// fainter.
+    fileprivate var mutedColor: RGBA? {
+        switch self {
+        case .working, .workingRing: Theme.Color.statusWorkingMuted
+        case .done: Theme.Color.statusDoneMuted
+        case .limit, .quiet: Theme.Color.textFaint
+        case .waiting, .error, .idle, .hidden: ownColor(idleRing: Theme.Color.statusIdle)
+        }
+    }
+}
+
+/// What a status dot draws: the live state in the middle and, past a dark gap, the ring of an event the user has not
+/// seen.
+///
+/// Under a ring of another colour a calm middle (working, waiting, done, the usage limit) keeps its shape and hue,
+/// muted, so the ring speaks first; a ring of its own colour leaves it as it is. Idle has no middle under a ring: the
+/// dot shows the event itself. Needs you and error take the whole dot: anything unseen rings it in their own colour.
+package struct DotLook: Equatable {
+    /// The shape in the middle; ``DotStyle/hidden`` draws none.
+    package var middle: DotStyle
+    /// Colour of the middle, `nil` for none.
+    package var middleColor: RGBA?
+    /// Colour of the ring of an unseen event, `nil` without one.
+    package var ring: RGBA?
+
+    /// The look of a dot of `style` ringed by `unseen`, an event not seen yet; `idleRing` colours an idle middle.
+    package init(_ style: DotStyle, unseen: DotStyle?, idleRing: RGBA = Theme.Color.statusIdle) {
+        guard let unseen, let eventColor = unseen.fill else {
+            self.init(middle: style, middleColor: style.ownColor(idleRing: idleRing), ring: nil)
+            return
+        }
+        switch style {
+        case .waiting:
+            self.init(middle: style, middleColor: Theme.Color.statusWaiting, ring: Theme.Color.statusWaiting)
+        case .error:
+            self.init(middle: style, middleColor: Theme.Color.statusError, ring: Theme.Color.statusErrorRing)
+        case .idle, .hidden:
+            self.init(unseen, unseen: unseen)
+        case .working, .workingRing, .done, .limit, .quiet:
+            let isSameColor = style.fill == eventColor
+            self.init(middle: style, middleColor: isSameColor ? style.fill : style.mutedColor, ring: unseen.ringColor)
+        }
+    }
+
+    private init(middle: DotStyle, middleColor: RGBA?, ring: RGBA?) {
+        self.middle = middle
+        self.middleColor = middleColor
+        self.ring = ring
+    }
+}
+
 extension AgentStatus {
+    /// The tooltip of this status's dot: `word`, or the status's own, and the event the user has not seen,
+    /// `waiting · not seen: done`.
+    package func dotTip(word: String? = nil, unseen: AgentStatus?) -> String {
+        let own = word ?? self.word
+        guard let unseen else { return own }
+        return "\(own) · not seen: \(unseen.wordParts.word)"
+    }
+
     /// The dot of this status: working blue, needs you yellow, done green, the usage limit grey, errors red,
     /// idle ring; a blue ring while the agent waits for its background subagents.
     package var dotStyle: DotStyle {
@@ -50,7 +125,8 @@ extension AgentStatus {
     }
 }
 
-/// A status dot: filled circle, or a 1.5-point ring for idle.
+/// A status dot: filled circle, or a ring for idle and waiting; an unseen event rings it past a dark gap
+/// (``DotLook``).
 package final class StatusDotView: NSView {
     /// The dot drawn.
     package var style: DotStyle {
@@ -66,6 +142,8 @@ package final class StatusDotView: NSView {
     }
     /// True while the dot wears the ring of an unseen event.
     package var showsUnseenRing: Bool { unseenRing != nil }
+    /// What the dot draws: its middle, muted under a ring of another colour, and the ring.
+    package var look: DotLook { DotLook(style, unseen: unseenRing, idleRing: ringColor) }
     /// Colour of the idle ring: muted, or yellow and red for an abandoned copy and a missing folder.
     package var ringColor = Theme.Color.statusIdle {
         didSet { needsDisplay = true }
@@ -124,28 +202,33 @@ package final class StatusDotView: NSView {
             width: diameter,
             height: diameter
         )
-        if showsHalo, style == .working {
+        let look = look
+        let gapIsFree = look.ring == nil
+        if showsHalo, style == .working, gapIsFree {
             Theme.Color.statusWorkingHalo.nsColor.setFill()
             NSBezierPath(ovalIn: rect.insetBy(dx: -Metrics.haloWidth, dy: -Metrics.haloWidth)).fill()
         }
-        if let fill = style.fill {
-            fill.nsColor.setFill()
-            NSBezierPath(ovalIn: rect).fill()
-        } else if style == .idle || style == .workingRing {
-            let inset = Metrics.idleRingWidth / 2
-            let ring = NSBezierPath(ovalIn: rect.insetBy(dx: inset, dy: inset))
-            ring.lineWidth = Metrics.idleRingWidth
-            (style == .workingRing ? Theme.Color.statusWorking : ringColor).nsColor.setStroke()
-            ring.stroke()
+        if let color = look.middleColor {
+            color.nsColor.set()
+            switch look.middle {
+            case .idle: stroke(rect, width: Metrics.idleRingWidth)
+            case .workingRing: stroke(rect, width: diameter * Metrics.waitingRingShare)
+            case .hidden: break
+            default: NSBezierPath(ovalIn: rect).fill()
+            }
         }
-        if let fill = unseenRing?.fill {
-            // The ring's middle line: past the gap, half the stroke out.
-            let inset = -(Metrics.unseenRingGap + Metrics.unseenRingWidth / 2)
-            let ring = NSBezierPath(ovalIn: rect.insetBy(dx: inset, dy: inset))
-            ring.lineWidth = Metrics.unseenRingWidth
-            fill.nsColor.setStroke()
-            ring.stroke()
+        if let ring = look.ring {
+            ring.nsColor.setStroke()
+            let outerEdge = Metrics.unseenRingGap + Metrics.unseenRingWidth
+            stroke(rect.insetBy(dx: -outerEdge, dy: -outerEdge), width: Metrics.unseenRingWidth)
         }
+    }
+
+    /// Strokes a ring `width` wide inside `rect`, in the current stroke colour.
+    private func stroke(_ rect: NSRect, width: CGFloat) {
+        let ring = NSBezierPath(ovalIn: rect.insetBy(dx: width / 2, dy: width / 2))
+        ring.lineWidth = width
+        ring.stroke()
     }
 }
 

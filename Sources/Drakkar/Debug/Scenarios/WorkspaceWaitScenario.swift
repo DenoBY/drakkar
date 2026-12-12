@@ -64,7 +64,8 @@ enum WorkspaceWaitScenario {
             + "message, its next Stop hook waits again with waiting · 1 workspace, and cart's final turn wakes it "
             + "with Workspace cart finished; cart's claude stops for a moment while its background agents hand back "
             + "results — the creator, done with a ring, waits again with no ring once cart is woken, its dot blue; "
-            + "its answer the user has not seen keeps the ring around the waiting dot when cart holds it again; "
+            + "its answer the user has not seen keeps the ring around the waiting dot, muted inside the green "
+            + "ring, when cart holds it again; "
             + "cart's claude runs into the usage limit — cart and the creator say limit · HH:mm, the creator a grey "
             + "ring and no notice of its own; its Stop hook waits without the report, and after the user's prompt "
             + "its next Stop hook wakes it with Workspace cart hit the usage limit; it resets at HH:mm"
@@ -439,7 +440,16 @@ enum WorkspaceWaitScenario {
         try await s.step("Look at the creator's tab: it waits again, ringed for the answer the user has not seen") {
         } expect: {
             try ScenarioCheckFailure.requireEqual(creator.displayStatus, waiting, "the creator's status")
-            try requireDot(of: tab, (waiting.dotStyle, .done), in: project, window: window, s: s)
+            let dot = try requireDot(of: tab, (waiting.dotStyle, .done), in: project, window: window, s: s)
+            let look = DotLook(waiting.dotStyle, unseen: .done)
+            try ScenarioCheckFailure.requireEqual(look.middleColor, Theme.Color.statusWorkingMuted, "a muted middle")
+            try ScenarioCheckFailure.requireEqual(look.ring, Theme.Color.statusDone, "a green ring")
+            try ScenarioCheckFailure.requireEqual(dot.look, look, "the look of the creator's tab")
+            try ScenarioCheckFailure.requireEqual(
+                dot.toolTip,
+                "waiting · 1 workspace · not seen: done",
+                "the tooltip of the creator's dot"
+            )
             _ = try s.ui.label("waiting · 1 workspace", in: window)
         }
         await s.shot("held-again-ringed", of: window)
@@ -447,14 +457,17 @@ enum WorkspaceWaitScenario {
 
     /// Fails unless the dot of `tab` in the strip is `look.style`, ringed with `look.ring` or with none for
     /// `nil`, and a dot that looks the same stands in the sidebar too.
+    ///
+    /// - Returns: The dot of `tab` in the strip.
     @MainActor
+    @discardableResult
     private static func requireDot(
         of tab: TabModel,
         _ look: (style: DotStyle, ring: DotStyle?),
         in project: ProjectStore,
         window: NSWindow,
         s: ScenarioContext
-    ) throws {
+    ) throws -> StatusDotView {
         let button = try AgentStatusScenario.stripTab(tab, of: project, in: window, s: s)
         let dot = try s.found(
             UIProbe.subtree(button).compactMap { $0 as? StatusDotView }.first,
@@ -466,6 +479,7 @@ enum WorkspaceWaitScenario {
             $0 !== dot && $0.style == look.style && $0.unseenRing == look.ring && !$0.isHiddenOrHasHiddenAncestor
         }
         try s.check(!alike.isEmpty, "the creator's dot in the sidebar too", got: "none")
+        return dot
     }
 
     /// Has the child's claude pause for its check in the background: the creator is woken with that turn's

@@ -901,7 +901,7 @@ private final class TabButton: Surface {
         // The ring draws in the gap around the dot, so the tab keeps its width when it goes.
         dot.unseenRing = unseen?.dotStyle
         dot.toolTip =
-            tab.retirement?.note ?? tab.statusPane?.statusWord
+            tab.retirement?.note ?? tab.statusPane.map { $0.displayStatus.dotTip(word: $0.statusWord, unseen: unseen) }
         close.iconSize = StripMetrics.closeIcon
         // Close pane's key closes this tab only when it is the one in front and has one pane.
         let keyClosesTab = isSelected && tab.orderedPanes.count == 1
