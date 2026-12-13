@@ -1069,8 +1069,8 @@ final class WindowHarness {
             guard let commands = drakkar.workspaceSettings().repositoryCommands else { return true }
             await demo.setCreateSetup(.needsApproval(command: "uv sync\ncp .env.example .env", commands: commands))
             await drakkar.newWorkspace(agent: .claude)
-            if state == "setupskipped" {
-                drakkar.skipSetup()
+            if state == "setupskipped", let approval = drakkar.setupApproval {
+                drakkar.skipSetup(hash: approval.hash)
                 await settle()
             }
         case "setupfailed":

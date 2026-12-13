@@ -144,7 +144,7 @@ struct FullSetupTests {
         // The agent runs on: the row is not "creating…" and the agent that made it is not held.
         #expect(!project.waitsForApproval(path) && !project.isPreparing(workspace))
 
-        project.skipSetup()
+        project.skipSetup(hash: try #require(project.setupApproval).hash)
         #expect(project.setupApprovals.isEmpty)
         #expect(project.setupStatus(at: path) == nil)
         #expect(harness.store.preferences(for: project.project.root).skippedCommands.isEmpty)
