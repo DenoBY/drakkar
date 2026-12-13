@@ -91,6 +91,32 @@ struct GroupPushTests {
         #expect(await setup.review.groupBranchProposal(of: setup.model) == nil)
     }
 
+    @Test("A project whose branch tracks origin's other branch is not pushed into it; the others still go")
+    func chosenUpstreamNotPushedInto() async throws {
+        let setup = try await setup()
+        let api = try await setup.addOrigin(to: "api")
+        let web = try await setup.addOrigin(to: "web")
+        let repo = setup.disk.repo("ivroshe/api")
+        try await setup.disk.git("push", "--quiet", "origin", "main:refs/heads/release", in: repo)
+        try await setup.disk.git("fetch", "--quiet", "origin", in: repo)
+        let release = try await setup.disk.git("rev-parse", "origin/release", in: repo)
+        try await setup.disk.git("branch", "--quiet", "--set-upstream-to=origin/release", in: setup.worktree("api"))
+
+        #expect(await setup.review.pushGroup(setup.model))
+
+        guard case .groupFinished(let report)? = setup.review.notice else {
+            Issue.record("No notice: \(String(describing: setup.review.notice))")
+            return
+        }
+        let refusal =
+            "\(setup.unnamed) tracks origin/release, and git pushes it to origin/\(setup.unnamed). "
+            + "Push it with Push… (⇧⌘K), which shows where it goes."
+        #expect(report.projects.map(\.state) == [.failed(refusal), .pushed(remoteBranch: setup.unnamed)])
+        #expect(try await setup.disk.git("rev-parse", "release", in: api) == release)
+        #expect(try await setup.disk.git("branch", "--list", setup.unnamed, in: api).isEmpty)
+        #expect(try await setup.disk.git("branch", "--list", setup.unnamed, in: web).contains(setup.unnamed))
+    }
+
     @Test("A name taken in one project is refused before any project is renamed, naming the project")
     func takenNameRenamesNone() async throws {
         let setup = try await setup()

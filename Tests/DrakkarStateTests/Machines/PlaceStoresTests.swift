@@ -89,6 +89,7 @@ struct PlaceStoresTests {
                                 readFile: { _ in nil },
                                 fileSize: { _ in nil },
                                 rollBackBlocks: { _ in .changedOnDisk },
+                                details: FakeDetails(),
                                 notes: notes
                             ),
                             files: FilesServices(

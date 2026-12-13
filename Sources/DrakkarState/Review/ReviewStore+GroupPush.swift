@@ -41,7 +41,7 @@ extension ReviewStore {
     // MARK: - Push
 
     /// Pushes the branch of every project of the workspace `workspace` of several repositories that has
-    /// commits, each under its own name on its origin with the upstream set, and tells the outcome a line per
+    /// commits, each to its origin as Push of a workspace of one does, and tells the outcome a line per
     /// project with Retry for the ones that failed.
     ///
     /// - Parameters:
@@ -87,7 +87,7 @@ extension ReviewStore {
         return true
     }
 
-    /// Pushes one project's branch under the name it has on origin, or its own.
+    /// Pushes one project's branch where Push of a workspace of one sends it (``pushRoute(of:status:in:)``).
     private func push(_ member: GroupFinishProject) async -> GroupProjectEnd {
         guard let project else {
             return GroupProjectEnd(project: member.name, target: member.into.branch, state: .failed("closed"))
@@ -95,15 +95,17 @@ extension ReviewStore {
         let git = project.services.git
         do {
             let status = try await git.status(in: member.place.folder)
-            let remote = status.upstream.map { ReviewNaming.remoteBranch(fromUpstream: $0) } ?? member.branch
-            try await git.push(
-                PushRequest(branch: member.branch, remoteBranch: remote, setUpstream: true),
-                in: member.place.folder
-            )
+            let destination: PushStore.Destination
+            switch try await pushRoute(of: member.branch, status: status, in: member.place.folder) {
+            case .to(let found, _): destination = found
+            case .refused(let reason):
+                return GroupProjectEnd(project: member.name, target: member.into.branch, state: .failed(reason))
+            }
+            try await git.push(PushRequest(member.branch, to: destination), in: member.place.folder)
             return GroupProjectEnd(
                 project: member.name,
                 target: member.into.branch,
-                state: .pushed(remoteBranch: remote)
+                state: .pushed(remoteBranch: destination.branch)
             )
         } catch {
             return GroupProjectEnd(
