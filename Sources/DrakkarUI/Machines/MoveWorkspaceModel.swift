@@ -268,10 +268,14 @@ package final class MoveWorkspaceModel: MoveSheetModel {
         mover.move(stopAgent: facts.agentWorking, runSetup: runSetup && facts.setup != nil)
     }
 
-    /// Cancel: the move is taken back before Switch; after it the workspace is on the target, and nothing is.
+    /// Cancel: the move is taken back before Switch; from Switch on the target may take the workspace, and nothing
+    /// is.
     private func cancel() {
         guard progress[.switchOver] != .done else { return }
-        if stage == .moving { mover.cancel() }
+        if stage == .moving {
+            guard progress[.switchOver] == nil else { return }
+            mover.cancel()
+        }
         onClose()
     }
 
@@ -401,7 +405,7 @@ package final class MoveWorkspaceModel: MoveSheetModel {
             sheet.note =
                 "The move continues from \(lostAt)% when \(facts.to) is back. Nothing changed on \(facts.from)."
         }
-        let switched = progress[.switchOver] == .done
+        let switched = progress[.switchOver] != nil
         sheet.footnote = switched ? nil : "Cancel works until Switch"
         sheet.buttons = [.init(title: "Cancel", kind: .secondary, isEnabled: !switched, action: .cancel)]
     }

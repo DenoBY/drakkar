@@ -46,6 +46,8 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
     private var hasArrived = false
     /// A machine stayed away: both journals keep the move for Retry, with the same id.
     private var waitsForMachine = false
+    /// The move reached Switch: from then on the target may hold the workspace, and Cancel takes nothing back.
+    private var switching = false
     /// The look at the target's sign-in under way.
     private var signInCheck: Task<Void, Never>?
     /// Told once the move ended, however it did.
@@ -80,25 +82,40 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
     }
 
     func cancel() {
-        guard let run else { return }
+        guard let run, !switching else { return }
         cancelled = true
         run.cancel()
         let move = makeMove()
         let id = id
-        let target = HostWorkspaceMove(client: route.targetClient)
+        let target = route.targetClient
         Task { [weak self] in
             await run.value
             // Re-check after await: the move may have reached the target before Cancel did.
             guard let self, !hasArrived else { return }
-            if let status = try? await target.status(id), status.step >= .committed {
+            let took: Bool?
+            if relay == nil {
+                // The move never ran: the target has nothing of it.
+                took = false
+            } else {
+                took = await Self.targetTook(id, on: target)
+            }
+            // Re-check after await: a Retry may have started the move again.
+            guard self.run == nil, !hasArrived else { return }
+            switch took {
+            case true?:
                 // The target took the workspace: the move goes on to its end instead.
                 cancelled = false
                 start(stopAgent: false)
-                return
+            case nil:
+                // Taking the move back now could leave the workspace on both machines: it waits for Retry.
+                if Self.givesBackTabs(targetTook: nil, switching: switching) { giveBackTabs() }
+                relay?.failed(.interrupted)
+                waitForMachine()
+            case false?:
+                await move.abort(id)
+                giveBackTabs()
+                finish()
             }
-            await move.abort(id)
-            giveBackTabs()
-            finish()
         }
     }
 
@@ -236,6 +253,7 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
         guard run == nil else { return }
         cancelled = false
         waitsForMachine = false
+        switching = false
         let activity = beginActivity()
         self.activity = activity
         run = Task { [weak self] in
@@ -323,18 +341,49 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
             relay?.failed(.notReleased(result, error))
             show(setup)
             finish()
+        case .failure(.interrupted):
+            await interrupted()
         case .failure(let failure):
             guard !cancelled else { return }
             giveBackTabs()
             relay?.failed(failure)
-            if case .interrupted = failure {
-                // Both journals keep the move: Retry goes on from where it stopped, its row says it waits.
-                waitsForMachine = true
-                places?.machines?.marks.moves[route.workspace.path.path] = MoveMark(target: route.to, isWaiting: true)
-                return
-            }
             finish()
         }
+    }
+
+    /// A machine stayed away past the move's wait: both journals keep the move for Retry.
+    private func interrupted() async {
+        guard !cancelled else { return }
+        let took = await Self.targetTook(id, on: route.targetClient)
+        // Re-check after await: a Cancel that came meanwhile decides for itself.
+        guard !cancelled else { return }
+        // A move cut off from Switch on may have left the workspace on the target: its tabs open there on Retry.
+        if Self.givesBackTabs(targetTook: took, switching: switching) { giveBackTabs() }
+        relay?.failed(.interrupted)
+        waitForMachine()
+    }
+
+    /// Whether the target took the workspace of the move `id`, as its journal says; `nil` when it did not tell.
+    static func targetTook(_ id: UUID, on target: HostClient) async -> Bool? {
+        do {
+            guard let status = try await HostWorkspaceMove(client: target).status(id) else { return false }
+            return status.step >= .committed
+        } catch {
+            Self.log.error("A move's target did not tell where the move is", detail: MachineWords.of(error))
+            return nil
+        }
+    }
+
+    /// Whether the tabs a move closed open again where the workspace stayed, once it stopped short: not when the target
+    /// took it, nor when the target did not tell and the move had reached Switch.
+    static func givesBackTabs(targetTook: Bool?, switching: Bool) -> Bool {
+        !(targetTook ?? switching)
+    }
+
+    /// Leaves the move in both journals: Retry goes on from where it stopped, its row says it waits.
+    private func waitForMachine() {
+        waitsForMachine = true
+        places?.machines?.marks.moves[route.workspace.path.path] = MoveMark(target: route.to, isWaiting: true)
     }
 
     /// The store of the project's place on the target, cloned there first when it has none.
@@ -414,6 +463,7 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
     }
 
     private func report(_ progress: MoveProgress) {
+        if case .switching = progress { switching = true }
         guard !cancelled else { return }
         relay?.report(progress)
         var share: Double?

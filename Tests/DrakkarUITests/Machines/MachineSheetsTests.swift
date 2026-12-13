@@ -133,14 +133,20 @@ struct MachineSheetsTests {
         model.lost(at: 62)
         #expect(model.sheet.steps[1].title == "Send to dev-1 — connection lost at 62%")
         #expect(model.sheet.note == "The move continues from 62% when dev-1 is back. Nothing changed on This Mac.")
-        model.finished(.switchOver)
-        #expect(model.sheet.buttons.first?.isEnabled == false)
-        // After Switch nothing is taken back, Esc included.
+        // From Switch on nothing is taken back, Esc included: the target may take the workspace any moment.
         var closed = false
         model.onClose = { closed = true }
-        model.press(.cancel)
-        #expect(!closed)
-        #expect(!recorder.asked.contains("cancel"))
+        func expectNoCancel() {
+            #expect(model.sheet.buttons.first?.isEnabled == false)
+            #expect(model.sheet.footnote == nil)
+            model.press(.cancel)
+            #expect(!closed)
+            #expect(!recorder.asked.contains("cancel"))
+        }
+        model.started(.switchOver)
+        expectNoCancel()
+        model.finished(.switchOver)
+        expectNoCancel()
     }
 
     @Test func aFailureShowsOnlyTheStepsItReachedAndWhatStays() {
