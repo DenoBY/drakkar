@@ -167,7 +167,9 @@ extension AppStore {
             for folder in folders where store.hasRetiredTabs(of: batch, in: folder) {
                 if await store.services.files.isFolder(folder) == true { present.insert(PathKey.normalized(folder)) }
             }
-            // Re-check after await: another restore may have opened them meanwhile, which took them.
+            // Re-check after await: another restore may have opened them meanwhile, which took them, or the project
+            // may have closed.
+            guard !store.isClosed else { continue }
             store.restoreRetiredTabs(batch: batch, at: present)
         }
     }
