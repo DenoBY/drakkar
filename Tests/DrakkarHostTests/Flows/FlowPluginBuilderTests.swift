@@ -208,6 +208,23 @@ struct FlowPluginBuilderTests {
         #expect(try FileManager.default.contentsOfDirectory(atPath: built) == ["default"])
     }
 
+    @Test("A flow whose name is no slug is neither built nor linked: its folder would lie outside the built ones")
+    func badNameSkipped() async throws {
+        let (writer, temp) = try Self.builder()
+        defer { try? FileManager.default.removeItem(at: temp) }
+        let root = URL(filePath: "/Users/dev/Projects/app")
+        let built = writer.builtFolder(of: "work").deletingLastPathComponent()
+        let escaping = Flow(slug: "../escape", name: "Escape")
+        let linked = await writer.sync(
+            flows: [Self.flow, escaping],
+            projects: [FlowPluginProject(root: root, flow: "../escape")]
+        )
+        #expect(linked.isEmpty)
+        #expect(!FileManager.default.fileExists(atPath: built.appending(path: "../escape").path(percentEncoded: false)))
+        #expect(try FileManager.default.contentsOfDirectory(atPath: built.path(percentEncoded: false)) == ["work"])
+        await #expect(throws: FlowPluginFailure.self) { try await writer.link(root, to: "..") }
+    }
+
     @Test("A project's folder keeps its path; its drakkar link swaps to the new flow")
     func link() async throws {
         let (writer, temp) = try Self.builder()
