@@ -73,8 +73,8 @@ package actor FileAppStateStore: AppStateStore {
         } catch {
             throw setAside(reason: error.localizedDescription)
         }
-        // A newer layout could hold what this version does not know, and the next save would erase it; an older one
-        // is converted by a one-time script outside the app. Either stays as it is.
+        // A newer layout could hold what this version does not know, and the next save would erase it; no release
+        // wrote an older one. Either stays as it is.
         guard version == AppState.currentVersion else {
             keepsFile = true
             if version < AppState.currentVersion {
