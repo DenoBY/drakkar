@@ -425,6 +425,7 @@ package actor ConnectionsConfig {
             to: allowedFile,
             bindings: bindings
         )
+        signIns.noteRenamed(renames.map(\.from))
         forgetMoving()
     }
 

@@ -1,6 +1,7 @@
 import DrakkarCore
 import DrakkarModel
 import Foundation
+import Synchronization
 
 /// Which machine a sign-in is for: its tokens go to this Mac's Keychain, or back to the caller for a server.
 package enum MCPSignInPlace: Sendable, Hashable {
@@ -67,6 +68,7 @@ package struct ConnectionSignIns: Sendable {
 
     private let secrets: ConnectionSecrets
     private let lock: MCPSignInLock
+    private let renames = RenameCounts()
     private let http: MCPOAuthHTTP
     private let browserLimit: Duration
     private let now: @Sendable () -> Date
@@ -118,6 +120,12 @@ package struct ConnectionSignIns: Sendable {
     /// A name no lock file can have, as an older version may have saved, needs none: no renewal of it runs.
     func lock(_ connections: [String]) async -> MCPSignInLock.Held? {
         await lock.take(connections.filter(SyncedConnection.isValidName))
+    }
+
+    /// Notes that `connections` lost their names, under their locks: a sign-in to one that began before writes
+    /// nothing, as its record would stay under a name no connection has.
+    func noteRenamed(_ connections: [String]) {
+        renames.note(connections)
     }
 
     // MARK: - Calls
@@ -258,6 +266,7 @@ package struct ConnectionSignIns: Sendable {
         open: @escaping @Sendable (URL) async -> Bool,
         progress: @escaping @Sendable (MCPSignInStep) -> Void = { _ in }
     ) async throws(MCPSignInError) -> MCPSignIn {
+        let renamesBefore = renames.count(of: connection)
         progress(.discovering)
         let challenge = await http.challenge(of: server)
         let resource = try await resourceMetadata(of: server.url, challenge: challenge)
@@ -318,6 +327,7 @@ package struct ConnectionSignIns: Sendable {
             throw Task.isCancelled ? .cancelled : .keychain(.noAnswer)
         }
         defer { held.release() }
+        guard renames.count(of: connection) == renamesBefore else { throw .cancelled }
         do throws(KeychainError) {
             try await secrets.setSignIn(signedIn, of: connection)
         } catch {
@@ -500,3 +510,18 @@ package struct ConnectionSignIns: Sendable {
 }
 
 extension ConnectionSignIns: MCPSignInService {}
+
+/// How many times each connection lost its name in this process, by the name it lost.
+private final class RenameCounts: Sendable {
+    private let counts = Mutex<[String: Int]>([:])
+
+    func count(of connection: String) -> Int {
+        counts.withLock { $0[connection, default: 0] }
+    }
+
+    func note(_ connections: [String]) {
+        counts.withLock { counts in
+            for connection in connections { counts[connection, default: 0] += 1 }
+        }
+    }
+}
