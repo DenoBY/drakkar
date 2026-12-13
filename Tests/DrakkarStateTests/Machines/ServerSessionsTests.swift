@@ -146,6 +146,21 @@ struct ServerSessionsTests {
         #expect(sessions.favourites == ["s-dev", "s-moved"])
     }
 
+    @Test("A renamed session keeps its new title when another machine's list comes")
+    func renameOutlivesOtherPlacesNews() async throws {
+        let fixture = try await fixture()
+        let sessions = fixture.sessions
+        await sessions.rename("s-mac", to: "Reattach after an ssh drop")
+        let dev = try #require(sessions.summaries.first { $0.id == "s-dev" })
+        let more = summary("s-more", title: "More scrollback", in: fixture.server.root, updated: 300)
+
+        fixture.server.sessions.publish([dev, more])
+        #expect(await eventually { sessions.summaries.count == 3 })
+        let renamed = try #require(sessions.summaries.first { $0.id == "s-mac" })
+        #expect(renamed.title == "Reattach after an ssh drop")
+        #expect(renamed.titleSource == .custom)
+    }
+
     @Test("A place shown from what the last run kept lists its sessions as they were")
     func cachedPlaceListsItsSessions() async throws {
         let fixture = try await fixture()

@@ -500,12 +500,15 @@ package final class SessionsStore {
         }
         // Re-check after await: the list may have been reloaded with the new title already, and
         // the Session screen may show another session by now.
-        guard let index = summaries.firstIndex(where: { $0.id == id }), summaries[index].title != trimmed else {
-            return
-        }
-        summaries[index].title = trimmed
-        summaries[index].titleSource = .custom
-        if let viewer, viewer.summary.id == id { viewer.update(summaries[index]) }
+        guard let owner = owners[id], var listed = listedByPlace[owner],
+            let index = listed.firstIndex(where: { $0.id == id }), listed[index].title != trimmed
+        else { return }
+        // In the place's own list too: the next merge, on any place's news, builds the list from it.
+        listed[index].title = trimmed
+        listed[index].titleSource = .custom
+        listedByPlace[owner] = listed
+        merge()
+        if let viewer, viewer.summary.id == id { viewer.update(listed[index]) }
     }
 
     // MARK: - The Session screen
