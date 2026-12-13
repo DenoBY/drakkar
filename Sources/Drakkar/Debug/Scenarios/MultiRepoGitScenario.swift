@@ -84,7 +84,8 @@ enum MultiRepoGitScenario {
                 got: "\(project.repository)"
             )
             let branch = try s.ui.titleBranch(in: s.ui.projectWindow(of: root))
-            try ScenarioCheckFailure.requireEqual(branch.text, "main", "the branch button")
+            // api's own commit is ahead of its origin until the update.
+            try ScenarioCheckFailure.requireEqual(branch.text, "main ↑1", "the branch button")
             try s.check(
                 branch.button.toolTip?.contains("Every project is on main") == true,
                 "the hint “Every project is on main”",
