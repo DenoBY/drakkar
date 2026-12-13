@@ -48,7 +48,7 @@ extension ProjectStore {
     }
 
     private func queueMergeChecks(_ candidates: [WorkspaceModel]) {
-        guard !candidates.isEmpty else { return }
+        guard !isClosed, !candidates.isEmpty else { return }
         pendingMergeChecks.formUnion(candidates.map { PathKey.normalized($0.path) })
         guard mergeCheckTask == nil else { return }
         // Holds the store only while one child is checked; closing the project cancels it.
