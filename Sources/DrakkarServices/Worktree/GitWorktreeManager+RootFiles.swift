@@ -41,10 +41,6 @@ extension GitWorktreeManager {
         await remover.unchangedRootCopies(in: folder)
     }
 
-    package func removeOwnRootCopies(in folder: URL, roots: [String]) async throws {
-        try await remover.removeOwnRootCopies(in: folder, roots: roots)
-    }
-
     package func removeGroupFolderIfEmpty(_ folder: URL) async throws -> Bool {
         try await remover.removeGroupFolderIfEmpty(folder)
     }

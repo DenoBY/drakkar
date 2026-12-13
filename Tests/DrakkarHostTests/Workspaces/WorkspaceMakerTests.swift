@@ -223,4 +223,25 @@ struct WorkspaceMakerTests {
         try await maker.changeMarker(of: made.workspace.path, .requester(paneID: "pane-new", sessionID: "sess-new"))
         #expect(String(bytes: try Data(contentsOf: file), encoding: .utf8) == MarkerSamples.changed["hook.requester"])
     }
+
+    @Test("Removing Drakkar's own copies from a folder without git takes nothing outside it")
+    func ownCopiesStayInside() async throws {
+        let repo = try await repository()
+        let folder = repo.sibling("ws-1")
+        let neighbour = repo.sibling("ws-2")
+        for (place, text) in [(folder, "mine\n"), (neighbour, "theirs\n")] {
+            try FileManager.default.createDirectory(at: place, withIntermediateDirectories: true)
+            try Data(text.utf8).write(to: place.appending(path: "CLAUDE.md"))
+        }
+        try FileManager.default.createSymbolicLink(at: folder.appending(path: "out"), withDestinationURL: neighbour)
+
+        try await maker.removeOwnRootCopies(
+            in: folder,
+            roots: ["CLAUDE.md", "../ws-2", neighbour.path(percentEncoded: false), "out/CLAUDE.md"]
+        )
+
+        #expect(!FileManager.default.fileExists(atPath: folder.appending(path: "CLAUDE.md").path))
+        #expect(try Data(contentsOf: neighbour.appending(path: "CLAUDE.md")) == Data("theirs\n".utf8))
+        withExtendedLifetime(repo) {}
+    }
 }

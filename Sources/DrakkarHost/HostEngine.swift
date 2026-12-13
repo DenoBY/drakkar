@@ -358,7 +358,7 @@ package actor HostEngine {
             trash: EngineTrash(remover: remover, purge: erase) { purge in
                 await (try? deleteSource.engine())?.trashPurged(purge)
             },
-            linker: maker,
+            ownFolders: maker,
             log: platform.log
         )
         var services: [any CallService] = [
