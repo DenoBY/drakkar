@@ -16,7 +16,8 @@ import Foundation
 /// the session, now with the copy's folder of session transcripts beside it, read-only, and the fifth line; Finish
 /// conversation leaves it to Sessions, marked `ask` with its files. In Workspaces, with a terminal in front, a
 /// question about the project starts a new session, and commands that would write into the copy or its transcripts
-/// are refused by the sandbox.
+/// are refused by the sandbox. On a narrow window Ask hides the side panel it does not fit beside, and closing it shows
+/// the panel again, unless ⌘B showed or hid the panel meanwhile.
 enum AskAboutCodeScenario {
     static let file = "app.py"
     static let committedApp = "def main():\n    return 0\n"
@@ -41,11 +42,15 @@ enum AskAboutCodeScenario {
             "Sources/DrakkarProtocol/Ask/",
             "Sources/DrakkarModel/Ask/",
             "Sources/DrakkarModel/Claude/Headless/ClaudeAskCommand.swift",
+            "Sources/DrakkarModel/Process/ProcessStop.swift",
             "Sources/Drakkar/MacAskParts.swift",
+            "Sources/DrakkarUI/Window/ProjectView.swift",
+            "Sources/DrakkarState/Project/ProjectStore+Places.swift",
         ),
         summary: "Ask about code: lines selected in Review's diff go with ⇧⌘A and ⌘↵ to a new read-only session, "
             + "its answer links to code, a follow-up from another file resumes it, Finish leaves it to Sessions "
-            + "marked ask; with a terminal in front a question about the project, its sandbox refusing a write"
+            + "marked ask; with a terminal in front a question about the project, its sandbox refusing a write; "
+            + "on a narrow window Ask hides the side panel until it closes, unless ⌘B came between"
     ) { s in
         let record = s.root.url.appending(path: "record", directoryHint: .isDirectory)
         let commands = s.root.url.appending(path: "commands.txt")
@@ -148,6 +153,7 @@ enum AskAboutCodeScenario {
             first: id,
             s: s
         )
+        try await makeRoom(in: window, project: project, s: s)
     }
 
     // MARK: - Steps
@@ -341,7 +347,76 @@ enum AskAboutCodeScenario {
         await s.shot("project-question", of: window)
     }
 
+    /// On the narrowest window Ask hides the side panel when it opens and shows it again when it closes; once ⌘B showed
+    /// the panel beside Ask and hid it again, closing Ask leaves it hidden.
+    private static func makeRoom(in window: NSWindow, project: ProjectStore, s: ScenarioContext) async throws {
+        try await s.step("Click Ask in the right rail") {
+            try s.user.press(try s.ui.railButton("Ask", in: window))
+        } expect: {
+            try s.check(!project.isAskPanelShown, "Ask closed", got: "open")
+            try requireSidebar(shown: true, in: window, project: project, s: s)
+        }
+        try await s.step("Narrow the window to its narrowest") {
+            var frame = window.frame
+            frame.size.width = window.minSize.width
+            window.setFrame(frame, display: true)
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(window.frame.width, window.minSize.width, "the window's width")
+            try requireSidebar(shown: true, in: window, project: project, s: s)
+            _ = try s.ui.railButton("Ask", in: window)
+        }
+        try await s.step("Click Ask in the right rail: the side panel makes room") {
+            try s.user.press(try s.ui.railButton("Ask", in: window))
+        } expect: {
+            _ = try askPanel(in: window, s: s)
+            try requireSidebar(shown: false, in: window, project: project, s: s)
+        }
+        await s.shot("ask-hides-sidebar", of: window)
+        try await s.step("Click Ask in the right rail: the side panel back") {
+            try s.user.press(try s.ui.railButton("Ask", in: window))
+        } expect: {
+            try s.check(!project.isAskPanelShown, "Ask closed", got: "open")
+            try requireSidebar(shown: true, in: window, project: project, s: s)
+        }
+        try await s.step("Click Ask in the right rail once more") {
+            try s.user.press(try s.ui.railButton("Ask", in: window))
+        } expect: {
+            _ = try askPanel(in: window, s: s)
+            try requireSidebar(shown: false, in: window, project: project, s: s)
+        }
+        try await s.step("Press ⌘B: the side panel beside Ask") {
+            try s.user.press("b", .command, in: window)
+        } expect: {
+            _ = try askPanel(in: window, s: s)
+            try requireSidebar(shown: true, in: window, project: project, s: s)
+        }
+        try await s.step("Press ⌘B again") {
+            try s.user.press("b", .command, in: window)
+        } expect: {
+            _ = try askPanel(in: window, s: s)
+            try requireSidebar(shown: false, in: window, project: project, s: s)
+        }
+        try await s.step("Click Ask in the right rail: the side panel stays hidden, as ⌘B left it") {
+            try s.user.press(try s.ui.railButton("Ask", in: window))
+        } expect: {
+            try s.check(!project.isAskPanelShown, "Ask closed", got: "open")
+            try requireSidebar(shown: false, in: window, project: project, s: s)
+        }
+    }
+
     // MARK: - Probes
+
+    /// Fails unless the side panel is on screen when `shown`, and gone when not.
+    private static func requireSidebar(
+        shown: Bool,
+        in window: NSWindow,
+        project: ProjectStore,
+        s: ScenarioContext
+    ) throws {
+        try ScenarioCheckFailure.requireEqual(!project.isSidebarHidden, shown, "the side panel shown")
+        let isOnScreen = s.ui.views(in: window).contains { $0 is SidebarView }
+        try ScenarioCheckFailure.requireEqual(isOnScreen, shown, "the side panel on screen")
+    }
 
     /// Fails unless the last run the agent got only reads: the tools, the commands, the sandbox and the instructions;
     /// with `sessions`, the copy's folder of session transcripts beside it, read-only, else none.
