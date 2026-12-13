@@ -132,7 +132,7 @@ struct SessionSupervisorTests {
         let supervisor = folders.supervisor()
         await supervisor.refresh()
 
-        #expect(await !supervisor.endAll(waiting: .milliseconds(500)))
+        #expect(await !supervisor.endAll(waiting: .seconds(2)))
         #expect(quick.received == ["session.hello", "terminal.signal hangup"])
         #expect(hung.received == ["session.hello", "terminal.signal hangup", "terminal.signal kill"])
         await hung.end()

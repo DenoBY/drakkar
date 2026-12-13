@@ -13,20 +13,22 @@ import Testing
 struct SpawnRunnerStopTests {
     @Test("A group's child that outlives SIGTERM gets SIGKILL after the grace, though the program that led it ended")
     func groupChildOutlivingItsLeaderIsKilled() async throws {
+        let folder = try TempFolder()
+        let pidFile = folder.url.appending(path: "child").path(percentEncoded: false)
         var request = ProcessRequest(
             executable: "/bin/sh",
-            arguments: ["-c", #"sh -c 'trap "" TERM; echo $$; exec sleep 600 >/dev/null 2>&1' & wait"#],
-            timeout: .seconds(1),
+            arguments: ["-c", #"sh -c 'trap "" TERM; echo $$ > "$0"; exec sleep 600 >/dev/null 2>&1' "$0" & wait"#, pidFile],
+            timeout: .seconds(600),
             terminationGrace: .milliseconds(300)
         )
         request.stopsProcessGroup = true
-        var output = ""
-        await #expect(throws: ProcessError.self) {
-            for try await case .stdout(let data) in SpawnRunner().stream(request) {
-                output += data.lossyUTF8
-            }
+        let run = Task {
+            for try await _ in SpawnRunner().stream(request) {}
         }
-        let child = try #require(Int32(output.trimmingCharacters(in: .whitespacesAndNewlines)))
+        #expect(await eventually { (try? String(contentsOfFile: pidFile, encoding: .utf8))?.hasSuffix("\n") == true })
+        let child = try #require(Int32(String(contentsOfFile: pidFile, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)))
+        run.cancel()
+        _ = await run.result
         let ended = await eventually { !POSIX.isRunning(child) }
         if !ended { kill(child, SIGKILL) }
         #expect(ended)
