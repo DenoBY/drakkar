@@ -193,6 +193,10 @@ if [ "$("$windows_tool")" = 0 ]; then
     echo "Run Scripts/scenarios.sh outside the sandbox." >&2
     exit 2
 fi
+if [ "$("$windows_tool" --locked)" = yes ]; then
+    echo "The screen is locked: no scenario window shows on it. Unlock the Mac and run again." >&2
+    exit 2
+fi
 # No display sleep or idle lock while the scenarios run: they and their pictures need the window
 # on screen, and a wheel scroll lands on the screen's next frame, which an unlit display never draws.
 # -u lights a display already off, -d keeps it lit; -w ends caffeinate with this script, however it
