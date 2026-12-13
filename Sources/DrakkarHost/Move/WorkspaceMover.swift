@@ -231,15 +231,22 @@ struct WorkspaceMover: Sendable {
         }
     }
 
-    private func unchanged(_ journal: MoveJournal) async throws {
+    /// Checks that the workspace holds what was packed, and that no folder that stays came into it since.
+    ///
+    /// - Returns: The folders that stay now.
+    /// - Throws: `MoveRefusal.changed` with the paths that changed.
+    @discardableResult
+    private func unchanged(_ journal: MoveJournal) async throws -> [String] {
         let now = try await MoveSnapshot.read(
             journal.workspace,
             copyLines: journal.copyLines,
             git: git,
             sha256: platform.sha256
         )
-        let changed = journal.source.fingerprint.differences(from: now.fingerprint)
-        guard changed.isEmpty else { throw MoveRefusal.changed(changed) }
+        let came = Set(now.left).subtracting(journal.source.left)
+        let changed = Set(journal.source.fingerprint.differences(from: now.fingerprint)).union(came)
+        guard changed.isEmpty else { throw MoveRefusal.changed(changed.sorted()) }
+        return now.left
     }
 
     /// Removes the workspace the other machine took, as Delete does: its folder to the machine's trash, its
@@ -254,8 +261,8 @@ struct WorkspaceMover: Sendable {
                 let entry = try await gitEntry(of: workspace)
                 // What changed after the pack is not on the other machine: the workspace stays with it. Checked
                 // last, right before the folder goes.
-                try await unchanged(journal)
-                try await remove(workspace, entry: entry, of: project, leaving: journal.source.left)
+                let left = try await unchanged(journal)
+                try await remove(workspace, entry: entry, of: project, leaving: left)
             }
             let fingerprint = journal.source.fingerprint
             do {

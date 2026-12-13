@@ -294,6 +294,32 @@ struct WorkspaceMoveTests {
     }
 
     @Test
+    func repositoryThatCameIntoTheWorkspaceAfterThePackKeepsItThere() async throws {
+        try await withTwoHosts { mac, server in
+            let moving = try await MoveWorkspace.make(on: mac)
+            let place = try await moving.place(on: server)
+            let made = moving.root.appending(path: "nested", directoryHint: .isDirectory)
+            try await mac.disk.write("inner\n", to: made.appending(path: "inner.txt"))
+            try await mac.shell("git init -q && git add -A && git commit -q -m Inner", in: made)
+            let nested = moving.workspace.appending(path: "nested", directoryHint: .isDirectory)
+            do throws(MoveFailure) {
+                _ = try await WorkspaceMove(source: mac.client, target: server.client, sourceClaude: nil, targetClaude: nil)
+                    .run(Self.plan(moving, to: place)) { progress in
+                        if progress == .cleaningUp { try? FileManager.default.moveItem(at: made, to: nested) }
+                    }
+                Issue.record("The workspace went with a repository the move did not see")
+            } catch {
+                guard case .notReleased(_, .move(.changed(["nested/"]))) = error else {
+                    Issue.record("Not released for another reason: \(error)")
+                    return
+                }
+            }
+            #expect(try await mac.disk.exists(nested.appending(path: "inner.txt")))
+            #expect(try await mac.disk.exists(moving.workspace.appending(path: "big.bin")))
+        }
+    }
+
+    @Test
     func workspaceInTheMiddleOfAMergeDoesNotMove() async throws {
         try await withTwoHosts { mac, server in
             let moving = try await MoveWorkspace.make(on: mac)
