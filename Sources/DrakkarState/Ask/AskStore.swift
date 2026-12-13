@@ -544,9 +544,10 @@ package final class AskStore {
         UUID().uuidString.lowercased()
     }
 
-    /// The title of a conversation: its first question on one line.
-    private static func title(of question: String) -> String {
-        question.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    /// The title of a conversation: its first question on one line, without the backticks of inline code, which
+    /// the header and Sessions show as plain text.
+    static func title(of question: String) -> String {
+        question.replacing("`", with: "").split(whereSeparator: \.isWhitespace).joined(separator: " ")
     }
 }
 

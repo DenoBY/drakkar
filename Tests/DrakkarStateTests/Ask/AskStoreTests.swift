@@ -152,6 +152,11 @@ struct AskStoreTests {
         #expect(try await kept(harness, project) == [followed])
     }
 
+    @Test("A title drops the backticks of inline code")
+    func titleWithoutBackticks() {
+        #expect(AskStore.title(of: "Why `count()` and not\n``len(store.all())``?") == "Why count() and not len(store.all())?")
+    }
+
     @Test("Places hold only the code sent with a question")
     func placesFromSentCode() async throws {
         let harness = harness(workspaces: ["ws-1"])
