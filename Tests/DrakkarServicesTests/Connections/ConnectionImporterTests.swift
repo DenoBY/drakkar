@@ -1,10 +1,12 @@
 import DrakkarCore
+import DrakkarModel
 import DrakkarTestSupport
 import Foundation
 import Testing
 
 @testable import DrakkarServices
 
+@Suite(.hangGuard)
 struct ConnectionImporterTests {
     /// Written only into temporary folders: no test reads the real `~/.claude.json`.
     private static let settings = #"""
@@ -121,6 +123,47 @@ struct ConnectionImporterTests {
         await #expect(throws: ConnectionsConfigError.nameTaken("web")) {
             try await config.add(try #require(result.connections.last))
         }
+    }
+
+    @Test func anImportWhoseNameWasTakenMeanwhileLeavesNoValue() async throws {
+        let support = try TempFolder()
+        let keychain = FakeKeychain()
+        let config = ConnectionsConfig(folder: AppSupportFolder(url: support.url), keychain: keychain)
+        let saved = Latch()
+        keychain.holdStores(of: "srv/TOKEN", until: saved)
+        let imported = Self.imported(values: ["TOKEN": "value"])
+        let adding = Task { try await config.add(imported) }
+        #expect(await eventually { keychain.items["srv/TOKEN"] != nil })
+
+        await #expect(throws: ConnectionsConfigError.nameTaken("srv")) { try await config.add(imported) }
+        try await config.propose(imported.connection)
+        saved.open()
+
+        await #expect(throws: ConnectionsConfigError.nameTaken("srv")) { try await adding.value }
+        #expect(keychain.items.isEmpty)
+    }
+
+    @Test func anImportKeychainRefusedTakesBackTheValuesItWrote() async throws {
+        let support = try TempFolder()
+        let keychain = FakeKeychain()
+        let config = ConnectionsConfig(folder: AppSupportFolder(url: support.url), keychain: keychain)
+        keychain.failStores(of: "srv/B", with: .needsPermission)
+
+        await #expect(throws: ConnectionsConfigError.secrets(.keychain(.needsPermission))) {
+            try await config.add(Self.imported(values: ["A": "a", "B": "b"]))
+        }
+
+        #expect(keychain.items.isEmpty)
+        #expect(await config.snapshot().entries.isEmpty)
+    }
+
+    private static func imported(values: [String: String]) -> ImportedConnection {
+        let env = Dictionary(uniqueKeysWithValues: values.keys.map { ($0, "${\($0)}") })
+        let server = MCPStdioServer(command: "c", args: [], env: env)
+        return ImportedConnection(
+            connection: Connection(name: "srv", kind: .mcpStdio(server)),
+            secrets: ConnectionSecretSet(values: values)
+        )
     }
 
     @Test func anImportedConnectionPrintsNoValue() async throws {

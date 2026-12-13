@@ -18,6 +18,8 @@ final class FakeKeychain: KeychainStore, Sendable {
         var failingStores: [String: KeychainError] = [:]
         /// Accounts whose removals fail, each with its error.
         var failingRemovals: [String: KeychainError] = [:]
+        /// Accounts whose saves wait for their gate once the value is in.
+        var heldStores: [String: Latch] = [:]
     }
 
     private let state = Mutex(State())
@@ -49,6 +51,11 @@ final class FakeKeychain: KeychainStore, Sendable {
         state.withLock { $0.failingRemovals[account] = error }
     }
 
+    /// Makes saves of `account` wait for `gate` once the value is in, as a save behind a Keychain dialog does.
+    func holdStores(of account: String, until gate: Latch) {
+        state.withLock { $0.heldStores[account] = gate }
+    }
+
     /// Makes reads of `accounts` fail, the rest reading as usual.
     func failReads(of accounts: Set<String>) {
         state.withLock { $0.failingAccounts = accounts }
@@ -69,12 +76,13 @@ final class FakeKeychain: KeychainStore, Sendable {
     }
 
     func store(_ value: String, for account: String) async throws(KeychainError) {
-        let failure = state.withLock { state -> KeychainError? in
-            if let failure = state.failingStores[account] { return failure }
+        let (failure, gate) = state.withLock { state -> (KeychainError?, Latch?) in
+            if let failure = state.failingStores[account] { return (failure, nil) }
             state.items[account] = value
-            return nil
+            return (nil, state.heldStores[account])
         }
         if let failure { throw failure }
+        await gate?.wait()
     }
 
     func remove(_ account: String) async throws(KeychainError) {
