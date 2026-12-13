@@ -530,6 +530,21 @@ extension AppStore {
         knownProject(at: record.project.root) != nil || project(at: record.project.root) != nil
     }
 
+    /// Drops the records, and stops the purges not started yet, of the project at `root`, opened again: a later
+    /// Remove from list or Move to Trash must not find a purge still waiting to erase it.
+    func forgetTrash(ofProjectAt root: URL) {
+        let key = PathKey.normalized(root)
+        let dropped = Set(
+            trashedProjects.filter {
+                PathKey.normalized($0.project.root) == key && !purgingProjects.contains($0.id)
+            }.map(\.id)
+        )
+        guard !dropped.isEmpty else { return }
+        for id in dropped { projectPurges.removeValue(forKey: id)?.cancel() }
+        trashedProjects.removeAll { dropped.contains($0.id) }
+        scheduleSave()
+    }
+
     /// Tells why the project at `root` on `machine` does not open: its purge runs, and would delete the workspaces and
     /// the folder of the project the user works in.
     ///

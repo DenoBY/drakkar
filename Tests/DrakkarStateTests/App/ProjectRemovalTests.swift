@@ -131,6 +131,39 @@ struct ProjectRemovalTests {
         #expect(store.knownProjects == [project])
     }
 
+    @Test("A project opened again after Move to Trash drops its record and its purge, saved too")
+    func reopenDropsTrash() async throws {
+        let harness = Harness()
+        await harness.store.start(launchDirectory: nil)
+        let store = harness.store
+        store.knownProjects = [Project(root: harness.root)]
+        let removed = try #require(store.moveProjectToTrash(ProjectTrashFacts(root: harness.root, name: "project")))
+        #expect(store.projectPurges[removed.id] != nil)
+        #expect(await store.open(harness.root) != nil)
+        #expect(store.trashedProjects.isEmpty)
+        #expect(store.projectPurges.isEmpty)
+        #expect(store.snapshot().trashedProjects.isEmpty)
+        #expect(!store.canAct(on: .projectRemoved(removed)))
+        // Off the list later, it is not erased by the purge it had escaped.
+        store.removeKnownProject(harness.root)
+        #expect(store.trashedProjects.isEmpty)
+    }
+
+    @Test("Trash, open again, Trash again: only the second record and its purge wait")
+    func trashAgainAfterReopen() async throws {
+        let harness = Harness()
+        await harness.store.start(launchDirectory: nil)
+        let store = harness.store
+        store.knownProjects = [Project(root: harness.root)]
+        let facts = ProjectTrashFacts(root: harness.root, name: "project")
+        let first = try #require(store.moveProjectToTrash(facts))
+        #expect(await store.open(harness.root) != nil)
+        let second = try #require(store.moveProjectToTrash(facts))
+        #expect(store.trashedProjects.map(\.id) == [second.id])
+        #expect(Array(store.projectPurges.keys) == [second.id])
+        #expect(!store.canAct(on: .projectRemoved(first)))
+    }
+
     @Test("A project listed again while its purge deletes its workspaces keeps the rest, its folder and its data")
     func reopenedDuringPurge() async throws {
         let disk = try await DiskWorkspaces()
