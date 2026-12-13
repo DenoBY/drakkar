@@ -268,7 +268,7 @@ final class GroupDeleteDialog {
                 row(
                     TextLabel(mark: agent, font: Typography.glyph),
                     facts.workspace.name,
-                    agent.isAgent ? "last screen stays" : "tab closes",
+                    "tab closes",
                     color: removal.agentBusy ? Theme.Color.statusWaiting : Theme.Color.textMuted
                 )
             )

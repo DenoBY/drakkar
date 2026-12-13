@@ -5,8 +5,8 @@ import Foundation
 
 /// Answers the automation and connection tools of Drakkar's MCP server (`AutomationMCPTools`).
 ///
-/// The caller is only the pane `X-Drakkar-Agent` names (``AppStore/toolCaller(ofAgent:)``); an unknown or retired pane
-/// gets an error. An agent of a project, in a workspace too, reaches only that project's automations and the
+/// The caller is only the pane `X-Drakkar-Agent` names (``AppStore/toolCaller(ofAgent:)``); an unknown pane gets an
+/// error. An agent of a project, in a workspace too, reaches only that project's automations and the
 /// connections bound to it, changes only those bound to it alone, and what it saves belongs to that project; the agent
 /// of Scratch reaches them all. Everything saved here waits for the user's Allow
 /// (``AutomationsStore/propose(_:prompt:edits:by:)``, ``ConnectionsStore/propose(_:by:)``) and is written to Drakkar's
@@ -95,8 +95,6 @@ final class AutomationToolBroker {
     private func caller(ofAgent agentID: String) -> Caller? {
         switch app?.toolCaller(ofAgent: agentID) {
         case .project(let place):
-            // A retired agent's workspace is gone: it may not act.
-            guard place.pane.retirement == nil else { return nil }
             let project = (place.project.owner ?? place.project).project
             let root = ConnectionReach.key(project.root.path(percentEncoded: false)) ?? ""
             return Caller(

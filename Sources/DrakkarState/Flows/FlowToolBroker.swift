@@ -31,7 +31,7 @@ final class FlowToolBroker {
 
     /// Runs flow tool `tool` for the agent in pane `agentID`.
     func call(tool: String, arguments: [String: JSONValue], agentID: String) async -> MCPToolResult {
-        guard let app, let found = app.toolCaller(ofAgent: agentID), !found.isRetired else {
+        guard let app, let found = app.toolCaller(ofAgent: agentID) else {
             return .error("Drakkar has no pane \(agentID); this agent cannot use Drakkar's tools.")
         }
         guard app.flows.isLoaded else { return .error("Drakkar is still reading the flows. Try again in a moment.") }

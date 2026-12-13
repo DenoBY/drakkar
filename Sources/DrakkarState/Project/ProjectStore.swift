@@ -298,6 +298,8 @@ package final class ProjectStore: Identifiable {
     @ObservationIgnored var agentTasks: [String: AgentTask] = [:]
     /// Tabs of the main checkout closed this run, the last one last: what ⇧⌘T brings back.
     @ObservationIgnored var closedMainTabs: [ClosedTab] = []
+    /// Tabs of agents that removals closed, by trash batch: what the batch's Undo, or its stop, opens again.
+    @ObservationIgnored var retiredTabs: [UUID: [RetiredTab]] = [:]
     /// Changes when a workspace is created or removed or its branch renamed, so a git refresh started
     /// before knows its list is old.
     @ObservationIgnored var workspaceGeneration = 0
@@ -403,17 +405,13 @@ package final class ProjectStore: Identifiable {
     }
 
     /// The terminal tabs of a copy in strip order, open or in the background.
-    ///
-    /// A tab kept after its workspace was deleted belongs to no copy any more: it holds no row.
     package func tabs(for workspace: WorkspaceModel) -> [TabModel] {
-        tabs.filter { $0.workspacePath == workspace.path && $0.content == .panes && $0.retirement == nil }
+        tabs.filter { $0.workspacePath == workspace.path && $0.content == .panes }
     }
 
     /// The working copy a tab runs in.
     package func workspace(of tab: TabModel) -> WorkspaceModel {
-        // A retired tab's workspace is gone; a new one made at the same path later is not its.
-        guard tab.retirement == nil else { return main }
-        return workspace(at: tab.workspacePath) ?? main
+        workspace(at: tab.workspacePath) ?? main
     }
 
     /// The working copy at `path`: the main checkout, a workspace, an agent's copy or an external worktree;

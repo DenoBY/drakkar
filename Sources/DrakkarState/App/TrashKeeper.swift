@@ -330,8 +330,8 @@ extension AppStore {
     /// Brings back everything one Delete put in the trash, and the record of a workspace of several
     /// repositories it removed.
     ///
-    /// Closed tabs do not open again: the user picks up the workspace from the sidebar. Agents kept with
-    /// their last screens belong to it again, stopped.
+    /// Tabs the user closed do not open again: the user picks up the workspace from the sidebar. The agents' tabs
+    /// the Delete closed open again, their agents stopped.
     ///
     /// - Returns: The worktrees that stayed in the trash, with why; `nil` when the batch is purged or
     ///   being restored already. An Undo that did not reach the machine keeps the batch, Undo offered again.

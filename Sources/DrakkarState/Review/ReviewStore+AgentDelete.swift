@@ -374,8 +374,7 @@ extension ReviewStore {
             workspace: workspace,
             tabs: Set(project.tabs(for: workspace).map(\.id)),
             target: mergedInto?.branch ?? mergeTarget(of: workspace).branch,
-            merged: merged,
-            mergedInto: mergedInto
+            merged: merged
         )
         let answer: DeleteAnswer
         do {

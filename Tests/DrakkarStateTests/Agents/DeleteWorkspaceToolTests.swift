@@ -122,7 +122,7 @@ struct DeleteWorkspaceToolTests {
 
     // MARK: - Deleted
 
-    @Test("A workspace merged into main goes with its branch as Review's Delete does; its agent keeps its last screen")
+    @Test("A workspace merged into main goes with its branch as Review's Delete does; its tabs close, its agent's too")
     func deletesMerged() async throws {
         let fixture = try await fixture(commit: true, merged: true)
         // A claude typed in the workspace's shell, idle: its first event makes the pane an agent's.
@@ -132,10 +132,7 @@ struct DeleteWorkspaceToolTests {
         #expect(!result.isError, "\(result.text)")
         #expect(result.text == "Deleted \(fixture.name) \(Self.deleted)")
         #expect(!fixture.disk.exists(fixture.workspace.path))
-        #expect(fixture.project.tabs(for: fixture.workspace).isEmpty)
-        let tab = try #require(fixture.project.tabs.first { $0.workspacePath == fixture.workspace.path })
-        #expect(tab.retirement?.title == "\(fixture.workspace.name) deleted")
-        #expect(tab.agentPane?.agentID == fixture.ownAgent)
+        #expect(!fixture.project.tabs.contains { $0.workspacePath == fixture.workspace.path })
         #expect(!fixture.project.tabs.contains { $0 === shell })
         guard case .deleted(let title, _, false, _, let undo?)? = fixture.review.notice else {
             Issue.record("expected the deleted notice with Undo, got \(String(describing: fixture.review.notice))")
@@ -158,7 +155,7 @@ struct DeleteWorkspaceToolTests {
         #expect(!fixture.disk.exists(fixture.workspace.path))
     }
 
-    @Test("Its own workspace goes once the agent's turn ends; the strip says it was deleted, with no merge")
+    @Test("Its own workspace goes once the agent's turn ends; its tab closes, with no notice")
     func ownAfterTurn() async throws {
         let fixture = try await fixture()
         let tab = try #require(fixture.project.tabs(for: fixture.workspace).first)
@@ -172,9 +169,7 @@ struct DeleteWorkspaceToolTests {
         app.handle(ClaudeHookEvent(name: .stop, sessionID: "ws", agentID: fixture.ownAgent))
         #expect(await eventually { !fixture.disk.exists(fixture.workspace.path) })
         #expect(await eventually { !fixture.review.isRunning })
-        let pane = try #require(tab.orderedPanes.first)
-        #expect(pane.retirement?.title == "\(fixture.workspace.name) deleted")
-        #expect(pane.statusWord == "deleted")
+        #expect(!fixture.project.tabs.contains { $0 === tab })
         #expect(fixture.review.notice == nil)
     }
 
@@ -374,7 +369,7 @@ struct DeleteWorkspaceToolTests {
         let result = await delete(fixture, ["workspace": .string(childName)], by: fixture.ownAgent)
         #expect(result.text == "Deleted \(childName) \(Self.deleted)")
         #expect(!fixture.disk.exists(child.path))
-        #expect(childAgent.retirement?.title == "\(child.name) deleted")
+        #expect(!fixture.project.tabs.contains { $0.agentPane === childAgent })
     }
 
     // MARK: - Left behind
@@ -439,15 +434,15 @@ struct DeleteWorkspaceToolTests {
                 + "there was stopped first: ugrep (pid \(pids[0]))."
         )
         #expect(fixture.disk.exists(copy))
-        #expect(fixture.project.tabs.contains { $0.workspacePath == copy && $0.retirement == nil })
+        #expect(fixture.project.tabs.contains { $0.workspacePath == copy })
     }
 
-    @Test("A Delete the host never answered keeps its tabs retired and says it is unknown, not that nothing went")
+    @Test("A Delete the host never answered keeps its tabs closed and says it is unknown, not that nothing went")
     func unknownOutcome() async throws {
         let cut = CallCut()
         let fixture = try await fixture(cut: cut)
         let path = fixture.workspace.path
-        // A claude typed in the workspace's shell, idle: its tab retires rather than closes.
+        // A claude typed in the workspace's shell, idle.
         fixture.disk.app.handle(ClaudeHookEvent(name: .sessionStart, sessionID: "ws", agentID: fixture.ownAgent))
         // The connection drops once the window agreed to retire the tabs, before the host's answer comes.
         cut.arm(after: "workspace.deleteAfterTurn.retired")
@@ -466,9 +461,8 @@ struct DeleteWorkspaceToolTests {
             fixture.review.notice
                 == .failure(title: "\(fixture.name) may be deleted", detail: HostErrorText.sentence(.outcomeUnknown))
         )
-        // It may be gone: its agents stay retired, and nothing marks it as being removed any more.
-        #expect(fixture.project.tabs.contains { $0.workspacePath == path && $0.retirement != nil })
-        #expect(!fixture.project.tabs.contains { $0.workspacePath == path && $0.retirement == nil })
+        // It may be gone: its tabs stay closed, and nothing marks it as being removed any more.
+        #expect(!fixture.project.tabs.contains { $0.workspacePath == path })
         #expect(fixture.review.deletingInHost.isEmpty)
         #expect(!fixture.project.removingWorktrees.contains(PathKey.normalized(path)))
         cut.heal()
@@ -512,7 +506,7 @@ struct DeleteWorkspaceToolTests {
         #expect(await eventually { fixture.review.unknownInHost.isEmpty })
         #expect(fixture.disk.exists(path))
         #expect(
-            await eventually { fixture.project.tabs.contains { $0.workspacePath == path && $0.retirement == nil } }
+            await eventually { fixture.project.tabs.contains { $0.workspacePath == path } }
         )
         let kept = ReviewNotice.failure(
             title: ReviewStore.keptTitle(fixture.workspace.name, merged: false),
@@ -562,7 +556,7 @@ struct DeleteWorkspaceToolTests {
                 batch: UUID()
             )
         )
-        #expect(tab.retirement != nil)
+        #expect(!fixture.project.tabs.contains { $0 === tab })
         let reason = "Where it merges changed meanwhile."
         await fixture.disk.app.take(
             DeleteEnded(
@@ -574,7 +568,7 @@ struct DeleteWorkspaceToolTests {
                 outcome: .kept(DeleteRefusal(reason: reason))
             )
         )
-        #expect(tab.retirement == nil)
+        #expect(fixture.project.tabs(for: fixture.workspace).contains { $0.agentPane?.agentID == fixture.ownAgent })
         #expect(fixture.review.retiredForOthers.isEmpty)
         #expect(
             fixture.review.notice
@@ -595,8 +589,7 @@ struct DeleteWorkspaceToolTests {
             return
         }
         #expect(!fixture.disk.exists(path))
-        let tab = try #require(fixture.project.tabs.first { $0.workspacePath == path })
-        #expect(tab.retirement?.title == "\(fixture.workspace.name) deleted")
+        #expect(!fixture.project.tabs.contains { $0.workspacePath == path })
         #expect(await eventually { fixture.project.workspace(at: path) == nil })
     }
 
@@ -609,9 +602,9 @@ struct DeleteWorkspaceToolTests {
         // As the window answered the host's ask of that Delete.
         let id = UUID()
         let batch = UUID()
-        fixture.project.retireTabs(at: [PathKey.normalized(path)], mergedInto: nil, batch: batch)
+        fixture.project.retireTabs(at: [PathKey.normalized(path)], batch: batch)
         fixture.review.retiredForOthers[.now(id)] = (batch, [path])
-        #expect(tab.retirement != nil)
+        #expect(!fixture.project.tabs.contains { $0 === tab })
         await fixture.disk.app.take(
             DeleteEnded(
                 project: fixture.repo,
@@ -623,7 +616,7 @@ struct DeleteWorkspaceToolTests {
                 delete: id
             )
         )
-        #expect(tab.retirement == nil)
+        #expect(fixture.project.tabs(for: fixture.workspace).contains { $0.agentPane?.agentID == fixture.ownAgent })
         #expect(fixture.review.notice == nil)
         #expect(fixture.review.retiredForOthers.isEmpty)
     }

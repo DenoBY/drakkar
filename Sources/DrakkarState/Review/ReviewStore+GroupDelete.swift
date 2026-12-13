@@ -78,7 +78,7 @@ extension ReviewStore {
     /// The dialog's facts of `workspace` from what this Mac's host read, with the agent of its tab.
     private func groupDeleteFacts(_ read: GroupDeleteDialogFacts, of workspace: WorkspaceModel) -> GroupDeleteFacts {
         let folder = PathKey.normalized(read.group.folder)
-        let tabs = project?.tabs.filter { PathKey.normalized($0.workspacePath) == folder && $0.retirement == nil } ?? []
+        let tabs = project?.tabs.filter { PathKey.normalized($0.workspacePath) == folder } ?? []
         let removal = { (part: GroupRemovalPart) -> ProjectRemoval? in
             let snapshot = part.snapshot
             guard let removed = snapshot.targetMember else { return nil }
@@ -304,8 +304,7 @@ extension ReviewStore {
     }
 
     /// Shows what this Mac's host removed of a workspace of several repositories its agent left to the end of its
-    /// turn: the strip under the agent's last answer says it went, so a plain success has no notice, and none offers
-    /// Undo.
+    /// turn: a plain success has no notice, and none offers Undo.
     func showAfterTurn(_ removal: GroupRemoval, of workspace: WorkspaceModel, group: WorkspaceGroup, retired: [URL]?)
         async
     {

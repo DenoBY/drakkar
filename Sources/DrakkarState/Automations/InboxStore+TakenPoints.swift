@@ -64,9 +64,10 @@ extension InboxStore {
             }
         }
         guard let pane = agentPane(of: taken, in: workspace, of: project) else {
+            // Its tab closed with its folder, and the removal's Undo or stop may open it again.
+            if let id = taken.paneID, project.keepsRetiredPane(id) { return taken }
             return withoutPane(taken, in: workspace, of: project)
         }
-        if pane.retirement != nil { return taken }
         followed.paneID = pane.id
         if let session = pane.sessionID { followed.sessionID = session }
         followed.status = pane.pointStatus(after: taken.status)

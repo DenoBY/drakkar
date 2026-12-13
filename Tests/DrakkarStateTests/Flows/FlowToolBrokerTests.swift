@@ -125,11 +125,11 @@ struct FlowToolBrokerTests {
         #expect(fixture.flows.notices.isEmpty)
     }
 
-    @Test("The agent of a retired pane gets the unknown pane's error; nothing changes")
+    @Test("The agent of a tab closed with its folder gets the unknown pane's error; nothing changes")
     func retiredPane() async throws {
         let fixture = try await fixture()
-        let pane = try #require(fixture.harness.store.place(ofAgent: fixture.agent)?.pane)
-        pane.retirement = PaneRetirement(workspace: "ws-1", mergedInto: nil, date: .now, batch: UUID())
+        let place = try #require(fixture.harness.store.place(ofAgent: fixture.agent))
+        place.project.retireTabs(at: [PathKey.normalized(place.tab.workspacePath)], batch: UUID())
 
         let list = await fixture.call(FlowMCPTools.flowsList)
         let save = await fixture.call(FlowMCPTools.flowLineSave, ["kind": "rule", "title": "X", "text": "Y"])

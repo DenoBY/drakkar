@@ -242,6 +242,7 @@ enum MultiRepoMCPScenario {
             try s.check(screen.contains("Not deleted: "), "the refusal", got: s.tail(screen))
             try s.check(s.disk.exists(group.folder), "\(name) still there", got: "gone")
         }
+        let agentProcess = try s.found(try s.ui.terminal(of: agent).foregroundProcessID, "its claude's process")
         try await s.prepare("The agent of \(name) has done its task") {
             s.app.store.handle(
                 ClaudeHookEvent(name: .sessionStart, sessionID: agent.sessionID ?? name, agentID: agent.agentID)
@@ -265,8 +266,9 @@ enum MultiRepoMCPScenario {
                 )
             }
             try s.check(!project.workspaces.contains { $0 === workspace }, "no \(name) row", got: "still listed")
-            try s.check(agent.retirement != nil, "its agent kept with its last screen", got: "a live pane")
+            try s.check(!project.tabs.contains { $0.agentPane === agent }, "its agent's tab closed", got: "still open")
         }
+        try await s.requireEnded(agentProcess)
     }
 
     /// The workspace's claude committed in api and web, and web's main changed README.md too: its

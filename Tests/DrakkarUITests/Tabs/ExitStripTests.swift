@@ -53,22 +53,6 @@ struct ExitStripShownTests {
         #expect(shown.detail == "(code 1) · \(time)")
     }
 
-    @Test("A deleted workspace's agent: green after a merge, the idle ring without one, and the time")
-    func retired() {
-        let main = MergeTarget(branch: "main", folder: URL(filePath: "/repo"), isParent: false)
-        let merged = ExitStrip.Shown.retired(
-            PaneRetirement(workspace: "ring-buffer", mergedInto: main, date: date, batch: UUID())
-        )
-        #expect(
-            merged
-                == ExitStrip.Shown(lead: .dot(.done), title: "ring-buffer merged into main and deleted", detail: time)
-        )
-        let deleted = ExitStrip.Shown.retired(
-            PaneRetirement(workspace: "docs-update", mergedInto: nil, date: date, batch: UUID())
-        )
-        #expect(deleted == ExitStrip.Shown(lead: .dot(.idle), title: "docs-update deleted", detail: time))
-    }
-
     @Test("Scratch reconnecting to its server leads with a grey dot and names its agent; its other links are a pane's")
     func scratchLink() {
         #expect(
@@ -127,7 +111,7 @@ struct ExitStripShownTests {
     @Test(
         "However narrow the strip, the note, the code and time, and the key's hint stay clear of the buttons",
         arguments: [
-            ExitStrip.Kind.paneExited, .retired, .startFailed, .scratchExited, .linkLost, .linkSignIn,
+            ExitStrip.Kind.paneExited, .startFailed, .scratchExited, .linkLost, .linkSignIn,
             .serverStartFailed, .serverSetUp, .scratchLost,
         ]
     )
@@ -135,7 +119,6 @@ struct ExitStripShownTests {
         let strip = ExitStrip(kind)
         let shown: ExitStrip.Shown =
             switch kind {
-            case .retired: .retired(PaneRetirement(workspace: "docs", mergedInto: nil, date: date, batch: UUID()))
             case .startFailed: .startFailed(at: date)
             case .paneExited, .scratchExited: .exited(PaneExit(code: 1, date: date), of: .claude)
             case .linkLost, .scratchLost: .link(.lost(at: "03:12"), on: "dev-1")

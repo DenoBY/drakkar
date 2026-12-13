@@ -123,7 +123,7 @@ package final class TabStripView: Surface {
         newButton.toolTip = Keymap.tip("New tab", command: "newTab", in: keymap)
         splitRightButton.toolTip = Keymap.tip("Split right", command: "splitr", in: keymap) + folder
         splitDownButton.toolTip = Keymap.tip("Split down", command: "splitd", in: keymap) + folder
-        let hasPanes = project.activeTab?.content == .panes && project.activeTab?.retirement == nil
+        let hasPanes = project.activeTab?.content == .panes
         splitRightButton.isEnabled = hasPanes
         splitDownButton.isEnabled = hasPanes
         let showsFile = project.activeTab?.isFile == true
@@ -568,8 +568,7 @@ package final class TabStripView: Surface {
     }
 
     func showSplitMenu(_ axis: SplitAxis) {
-        guard let project, let window, let tab = project.activeTab, tab.content == .panes, tab.retirement == nil
-        else { return }
+        guard let project, let window, let tab = project.activeTab, tab.content == .panes else { return }
         let button = axis == .sideBySide ? splitRightButton : splitDownButton
         let workspace = project.workspace(of: tab)
         let place = workspace.isMain ? project.mainName : workspace.name
@@ -781,10 +780,12 @@ package final class TabStripView: Surface {
                     trailing: project.title(of: tab)
                 ),
                 .item(rename),
+                .item(right),
+                .item(down),
+                .divider,
+                .item(close),
+                .item(others),
             ]
-            // A retired tab's folder is gone: no split there.
-            + (tab.retirement == nil ? [.item(right), .item(down)] : [])
-            + [.divider, .item(close), .item(others)]
         let menu = PopupMenu(entries, width: Metrics.tabMenuWidth)
         menu.show(in: window, anchor: nil, placement: .at(point))
     }
@@ -900,8 +901,7 @@ private final class TabButton: Surface {
         dot.style = tab.agentPane == nil ? .hidden : Self.dot(of: tab, in: project, marks: hooks.machines)
         // The ring draws in the gap around the dot, so the tab keeps its width when it goes.
         dot.unseenRing = unseen?.dotStyle
-        dot.toolTip =
-            tab.retirement?.note ?? tab.statusPane.map { $0.displayStatus.dotTip(word: $0.statusWord, unseen: unseen) }
+        dot.toolTip = tab.statusPane.map { $0.displayStatus.dotTip(word: $0.statusWord, unseen: unseen) }
         close.iconSize = StripMetrics.closeIcon
         // Close pane's key closes this tab only when it is the one in front and has one pane.
         let keyClosesTab = isSelected && tab.orderedPanes.count == 1

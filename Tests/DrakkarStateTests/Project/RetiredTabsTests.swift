@@ -6,7 +6,7 @@ import Testing
 
 @testable import DrakkarState
 
-/// The tabs of agents whose workspace was deleted, on real repositories: what stays, Resume and Undo.
+/// The tabs of a workspace that is deleted, on real repositories: they close, and Undo opens its agents' tabs again.
 @Suite("Retired tabs", .serialized, .hangGuard)
 @MainActor
 struct RetiredTabsTests {
@@ -14,7 +14,6 @@ struct RetiredTabsTests {
 
     private struct Fixture {
         let disk: DiskWorkspaces
-        let sessions: FakeSessions
         let project: ProjectStore
         let workspace: WorkspaceModel
         /// The workspace's own tab, a shell.
@@ -28,9 +27,11 @@ struct RetiredTabsTests {
     }
 
     /// A repository with the workspace `docs` that has a shell tab and a tab with claude and a shell.
-    private func fixture(commit: Bool = false) async throws -> Fixture {
-        let sessions = FakeSessions()
-        let disk = try await DiskWorkspaces(sessions: { _ in sessions })
+    private func fixture(
+        commit: Bool = false,
+        start: AgentStart = .resume(sessionID: session)
+    ) async throws -> Fixture {
+        let disk = try await DiskWorkspaces()
         await disk.app.start(launchDirectory: nil)
         let project = await disk.open(disk.repo())
         let workspace = try await disk.newWorkspace(in: project, type: "feature", name: "docs")
@@ -40,12 +41,11 @@ struct RetiredTabsTests {
             await project.refreshGit()
         }
         let shellTab = try #require(project.tabs(for: workspace).first)
-        let tab = project.addTab(in: workspace.path, kind: .claude, start: .resume(sessionID: Self.session))
+        let tab = project.addTab(in: workspace.path, kind: .claude, start: start)
         let agent = try #require(tab.orderedPanes.first)
         let split = try #require(project.openShellOnTheRight())
         return Fixture(
             disk: disk,
-            sessions: sessions,
             project: project,
             workspace: workspace,
             shellTab: shellTab,
@@ -67,55 +67,44 @@ struct RetiredTabsTests {
         return undo
     }
 
+    /// The tab of the workspace whose first pane has the id `id`, once Undo brought it back.
+    private func restoredTab(of id: UUID, in fixture: Fixture) throws -> TabModel {
+        let workspace = try #require(fixture.project.workspaces.first { same($0.path, fixture.workspace.path) })
+        return try #require(fixture.project.tabs(for: workspace).first { $0.orderedPanes.first?.id == id })
+    }
+
     private func same(_ one: URL, _ other: URL) -> Bool {
         PathKey.normalized(one) == PathKey.normalized(other)
     }
 
     // MARK: - Delete
 
-    @Test("Delete keeps every claude with its last screen and a deleted strip; shells and claude-less tabs close")
-    func deleteRetires() async throws {
+    @Test("Delete closes every tab of the workspace, those of agents too")
+    func deleteCloses() async throws {
         let fixture = try await fixture()
         let project = fixture.project
-        let tab = fixture.tab
-        let agent = fixture.agent
         _ = try await delete(fixture)
         #expect(!fixture.disk.exists(fixture.workspace.path))
         #expect(!project.tabs.contains { $0 === fixture.shellTab })
-        #expect(project.tabs.contains { $0 === tab })
-        #expect(tab.orderedPanes.map(\.id) == [agent.id])
-        #expect(tab.panes[fixture.split.id] == nil)
-        let retirement = try #require(agent.retirement)
-        #expect(retirement.title == "docs deleted")
-        #expect(retirement.mergedInto == nil)
-        #expect(tab.retirement?.note == "deleted")
-        #expect(agent.statusWord == "deleted")
-        #expect(agent.displayStatus == .idle)
-        #expect(!agent.displayStatus.isFailure)
-        #expect(project.title(of: tab) == "docs")
-        #expect(project.workspace(of: tab).isMain)
-        #expect(tab.savedLayout == nil)
+        #expect(!project.tabs.contains { $0 === fixture.tab })
+        #expect(!project.tabs.flatMap(\.orderedPanes).contains { $0.id == fixture.agent.id })
         #expect(project.tabs(for: fixture.workspace).isEmpty)
     }
 
-    @Test("A retired tab drops its unseen ring, and the project shows none for a retired tab")
-    func retiredTabHasNoRing() async throws {
+    @Test("Delete ends the agent while its tab is still open, so its terminal is found to hang up")
+    func deleteEndsTheAgentFirst() async throws {
         let fixture = try await fixture()
         let project = fixture.project
-        let tab = fixture.tab
-        project.noteUnseen(.done, of: tab, from: fixture.agent)
-        #expect(project.unseenEvent == .done)
+        var endedInTab: [UUID] = []
+        fixture.disk.center.endAgent = { _, pane in
+            if project.tab(of: pane) != nil { endedInTab.append(pane.id) }
+        }
         _ = try await delete(fixture)
-        #expect(tab.retirement != nil)
-        #expect(project.unseenEvent(of: tab) == nil)
-        #expect(project.unseenEvent == nil)
-
-        project.noteUnseen(.error, of: tab, from: fixture.agent)
-        #expect(project.unseenEvent == nil)
+        #expect(endedInTab == [fixture.agent.id])
     }
 
-    @Test("A retired tab takes back its macOS notification and its notice, so no badge stays without a ring")
-    func retiredTabClearsNotifications() async throws {
+    @Test("A closed tab takes back its macOS notification and its notice")
+    func deleteClearsNotifications() async throws {
         let fixture = try await fixture()
         let app = fixture.disk.app
         let tab = fixture.tab
@@ -129,28 +118,23 @@ struct RetiredTabsTests {
         )
         #expect(app.notices.count == 1)
         _ = try await delete(fixture)
-        #expect(tab.retirement != nil)
         #expect(app.notices.isEmpty)
         let id = tab.id.uuidString
         #expect(await eventually { notifier.cleared.withLock { $0.contains(id) } })
     }
 
-    @Test("Merge with Delete in Review keeps the agent with a merged strip")
-    func mergeWithDeleteRetires() async throws {
+    @Test("Merge with Delete in Review closes the agent's tab")
+    func mergeWithDeleteCloses() async throws {
         let fixture = try await fixture(commit: true)
         let review = fixture.review
         await review.beginMerge(fixture.workspace)
         await review.runMerge(.mergeCommit, deleteAfter: true)
         #expect(await eventually { !fixture.disk.exists(fixture.workspace.path) })
-        let retirement = try #require(fixture.agent.retirement)
-        #expect(retirement.title == "docs merged into main and deleted")
-        #expect(retirement.mergedInto?.isParent == false)
-        #expect(fixture.agent.statusWord == "merged")
-        #expect(fixture.tab.retirement?.note == "merged into main and deleted")
+        #expect(!fixture.project.tabs.contains { $0 === fixture.tab })
     }
 
-    @Test("A claude in an agent's copy inside the workspace stays under the copy's own name")
-    func copyInsideRetires() async throws {
+    @Test("A claude in an agent's copy inside the workspace closes with it")
+    func copyInsideCloses() async throws {
         let fixture = try await fixture(commit: true)
         let disk = fixture.disk
         let project = fixture.project
@@ -164,186 +148,129 @@ struct RetiredTabsTests {
         choice.confirmedBusy = true
         await review.runDelete(choice: choice)
         #expect(!disk.exists(copy))
-        #expect(copyTab.retirement?.title == "agent-a1 deleted")
-        #expect(fixture.tab.retirement?.title == "docs deleted")
+        #expect(!project.tabs.contains { $0 === copyTab })
+        #expect(!project.tabs.contains { $0 === fixture.tab })
     }
 
     // MARK: - Undo
 
-    @Test("Undo gives the tab back to the workspace: its claude is stopped, not exited, and Restart runs it")
-    func undoStops() async throws {
+    @Test("Undo opens the agent's tab again with the same pane and session, stopped, without starting it")
+    func undoReopensStopped() async throws {
         let fixture = try await fixture()
         let project = fixture.project
         let agent = fixture.agent
         let undo = try await delete(fixture)
-        #expect(agent.retirement != nil)
+        let active = project.activeTabID
 
         await fixture.review.undoDelete(undo)
         #expect(fixture.disk.exists(fixture.workspace.path))
-        let restored = try #require(project.workspaces.first { same($0.path, fixture.workspace.path) })
-        #expect(project.tabs(for: restored).contains { $0 === fixture.tab })
-        #expect(agent.retirement == nil)
-        #expect(agent.status == .stopped)
-        #expect(agent.statusWord == "stopped")
-        #expect(agent.exit != nil)
-        #expect(!agent.displayStatus.isFailure)
-        let generation = agent.generation
-        project.restart(agent)
-        #expect(await eventually { agent.generation > generation })
-        #expect(agent.retirement == nil)
-    }
-
-    // MARK: - Resume
-
-    @Test("Resume after a Delete resumes the session in main, in the same pane and tab, once the old claude ended")
-    func resumeInMain() async throws {
-        let fixture = try await fixture()
-        let project = fixture.project
-        let tab = fixture.tab
-        let agent = fixture.agent
-        _ = try await delete(fixture)
-        let generation = agent.generation
-
-        // Two processes must not write one transcript: Resume waits for the hung-up claude to end.
-        let resuming = Task { await project.resumeRetired(agent) }
-        for _ in 0..<20 { await Task.yield() }
-        #expect(agent.retirement != nil)
-        #expect(agent.generation == generation)
-        project.paneExited(agent, code: 129)
-        await resuming.value
-
-        #expect(agent.retirement == nil)
-        #expect(same(agent.directory, project.main.path))
-        #expect(same(tab.workspacePath, project.main.path))
-        #expect(project.mainTabs.contains { $0 === tab })
+        let tab = try restoredTab(of: agent.id, in: fixture)
         #expect(tab.orderedPanes.map(\.id) == [agent.id])
-        #expect(tab.customTitle == nil)
-        #expect(project.title(of: tab) == ProjectStore.newSessionTitle)
-        #expect(await eventually { agent.generation > generation })
-        #expect(agent.sessionID == Self.session)
-        let command = try #require(agent.command)
-        #expect(same(command.directory, project.main.path))
-        #expect(command.command?.contains("--resume \(Self.session)") == true)
-        #expect(command.command?.contains("--fork-session") == false)
+        let pane = try #require(tab.orderedPanes.first)
+        #expect(pane.kind == .claude)
+        #expect(pane.sessionID == Self.session)
+        #expect(pane.hasTranscript)
+        #expect(pane.status == .stopped)
+        #expect(pane.statusWord == "stopped")
+        #expect(pane.exit != nil)
+        #expect(!pane.displayStatus.isFailure)
+        #expect(pane.command == nil)
+        #expect(pane.waitingStart == nil)
+        #expect(project.tabs.last === tab)
+        #expect(project.activeTabID == active)
+        #expect(tab.savedLayout != nil)
     }
 
-    @Test("Return under the strip resumes, as the strip says")
-    func returnResumes() async throws {
-        let fixture = try await fixture()
-        let agent = fixture.agent
-        _ = try await delete(fixture)
-        fixture.project.paneExited(agent, code: 129)
-        fixture.project.paneRequestedClose(agent)
-        #expect(await eventually { agent.retirement == nil })
-        #expect(fixture.project.tabs.contains { $0 === fixture.tab })
-    }
-
-    @Test("A transcript that cannot be looked for keeps the tab retired, with a notice that says so")
-    func resumeWithoutConnection() async throws {
+    @Test("Undo opens the agents' tabs in their order, with their titles, at the end of the strip")
+    func undoKeepsOrderAndTitles() async throws {
         let fixture = try await fixture()
         let project = fixture.project
-        let agent = fixture.agent
-        _ = try await delete(fixture)
-        project.paneExited(agent, code: 129)
-        fixture.sessions.transcriptsUnknown.withLock { $0 = true }
-
-        await project.resumeRetired(agent)
-        #expect(
-            project.notice
-                == .failure(
-                    title: "Not resumed",
-                    detail: "Not connected — couldn't find this conversation's transcript. Try again."
-                )
+        let second = project.addTab(
+            in: fixture.workspace.path,
+            kind: .claude,
+            start: .resume(sessionID: UUID().uuidString.lowercased())
         )
-        #expect(agent.retirement != nil)
+        project.rename(second, to: "Second")
+        let secondAgent = try #require(second.orderedPanes.first)
+        let undo = try await delete(fixture)
+        let mainTab = project.addTab(in: project.main.path, kind: .shell, start: nil)
+
+        await fixture.review.undoDelete(undo)
+        let first = try restoredTab(of: fixture.agent.id, in: fixture)
+        let next = try restoredTab(of: secondAgent.id, in: fixture)
+        #expect(project.tabs.suffix(3).map(\.id) == [mainTab.id, first.id, next.id])
+        #expect(first.customTitle == nil)
+        #expect(next.customTitle == "Second")
     }
 
-    @Test("A folder to resume in that cannot be looked for keeps the tab retired, with a notice that says so")
-    func resumeWithoutFolder() async throws {
+    @Test("Restart in a reopened tab goes on with the same session")
+    func restartResumes() async throws {
         let fixture = try await fixture()
         let project = fixture.project
-        let agent = fixture.agent
-        _ = try await delete(fixture)
-        project.paneExited(agent, code: 129)
-        fixture.disk.files.unknown.withLock { $0 = [PathKey.normalized(project.main.path)] }
+        let undo = try await delete(fixture)
+        await fixture.review.undoDelete(undo)
+        let pane = try #require(try restoredTab(of: fixture.agent.id, in: fixture).orderedPanes.first)
 
-        await project.resumeRetired(agent)
-        #expect(
-            project.notice
-                == .failure(
-                    title: "Not resumed",
-                    detail: "Not connected — couldn't find the folder to resume in. Try again."
-                )
-        )
-        #expect(agent.retirement != nil)
+        project.restart(pane)
+        #expect(await eventually { pane.command != nil })
+        let command = try #require(pane.command?.command)
+        #expect(command.contains("--resume \(Self.session)"))
+        #expect(!command.contains("--fork-session"))
+        #expect(pane.sessionID == Self.session)
     }
 
-    @Test("A tab closed while the folder to resume in is looked for is not resumed")
-    func tabClosedWhileFolderIsLookedFor() async throws {
-        let fixture = try await fixture()
+    @Test("Restart in a reopened tab whose agent had no transcript starts a new session")
+    func restartWithoutTranscriptStartsAnew() async throws {
+        let session = UUID()
+        let fixture = try await fixture(start: .new(sessionID: session))
         let project = fixture.project
-        let agent = fixture.agent
-        let tab = fixture.tab
-        _ = try await delete(fixture)
-        project.paneExited(agent, code: 129)
-        let main = PathKey.normalized(project.main.path)
-        fixture.disk.files.beforeAnswer.withLock { hook in
-            hook = { url in
-                guard PathKey.normalized(url) == main else { return }
-                await MainActor.run {
-                    project.activate(tab)
-                    project.requestCloseFocusedPane(.prompt)
-                }
-            }
-        }
+        let undo = try await delete(fixture)
+        await fixture.review.undoDelete(undo)
+        let pane = try #require(try restoredTab(of: fixture.agent.id, in: fixture).orderedPanes.first)
+        #expect(!pane.hasTranscript)
 
-        await project.resumeRetired(agent)
-        #expect(!project.tabs.contains { $0 === tab })
-        #expect(agent.retirement != nil)
-        #expect(project.notice == nil)
+        project.restart(pane)
+        #expect(await eventually { pane.command != nil })
+        let command = try #require(pane.command?.command)
+        #expect(!command.contains("--resume"))
+        #expect(pane.sessionID != session.uuidString.lowercased())
     }
 
-    @Test("A transcript that is not found keeps the tab retired, with the Not resumed notice")
-    func resumeWithoutTranscript() async throws {
+    @Test("Once the batch's Undo is over, its Undo opens no tab")
+    func batchGoneOpensNothing() async throws {
         let fixture = try await fixture()
         let project = fixture.project
-        let agent = fixture.agent
-        _ = try await delete(fixture)
-        project.paneExited(agent, code: 129)
-        fixture.sessions.lostTranscripts.withLock { _ = $0.insert(Self.session) }
-        let generation = agent.generation
+        let undo = try await delete(fixture)
+        fixture.disk.app.trash.onBatchGone?(undo.batch)
 
-        await project.resumeRetired(agent)
-        #expect(
-            project.notice
-                == .failure(title: "Not resumed", detail: "The transcript of this conversation was not found.")
-        )
-        #expect(agent.retirement != nil)
-        #expect(same(fixture.tab.workspacePath, fixture.workspace.path))
-        #expect(agent.generation == generation)
+        await fixture.review.undoDelete(undo)
+        #expect(fixture.disk.exists(fixture.workspace.path))
+        #expect(!project.tabs.flatMap(\.orderedPanes).contains { $0.id == fixture.agent.id })
     }
 
-    @Test("Without claude the tab stays retired, with the reason")
-    func resumeWithoutClaude() async throws {
-        let fixture = try await fixture()
-        let project = fixture.project
-        _ = try await delete(fixture)
-        project.paneExited(fixture.agent, code: 129)
-        fixture.disk.locator.missing.withLock { $0 = true }
+    // MARK: - Server places
 
-        await project.resumeRetired(fixture.agent)
-        #expect(project.notice == .failure(title: "Not resumed", detail: "claude was not found."))
-        #expect(fixture.agent.retirement != nil)
-    }
+    @Test("A server place's tab closed by a removal opens again when its folder stays there")
+    func serverPlaceReopens() async throws {
+        let server = PlaceStoresTests.Server(workspaces: ["ring-buffer"])
+        let harness = Harness(servers: server.parts)
+        let project = await harness.open()
+        server.answers(harness, try await server.add(to: harness, project: project))
+        let place = try #require(project.placeStores.first)
+        #expect(await eventually { !place.workspaces.isEmpty })
+        let workspace = place.workspaces[0]
+        let tab = place.addTab(in: workspace.path, kind: .defaultAgent, start: .new(sessionID: UUID()))
+        let agent = try #require(tab.orderedPanes.first)
+        let batch = UUID()
 
-    @Test("Close tab closes the retired tab whole, without a question")
-    func closeTab() async throws {
-        let fixture = try await fixture()
-        let project = fixture.project
-        _ = try await delete(fixture)
-        project.activate(fixture.tab)
-        project.requestCloseFocusedPane(.prompt)
-        #expect(project.dialog == nil)
-        #expect(!project.tabs.contains { $0 === fixture.tab })
+        place.retireTabs(at: [PathKey.normalized(workspace.path)], batch: batch)
+        #expect(!place.tabs.contains { $0 === tab })
+
+        server.files.add(workspace.path, .folder)
+        await harness.store.restoreRetiredTabs(batch: batch, in: [workspace.path])
+        let restored = try #require(place.tabs.first { $0.orderedPanes.first?.id == agent.id })
+        #expect(restored.orderedPanes.first?.status == .stopped)
+        #expect(restored.orderedPanes.first?.command == nil)
+        await server.client.disconnect()
     }
 }

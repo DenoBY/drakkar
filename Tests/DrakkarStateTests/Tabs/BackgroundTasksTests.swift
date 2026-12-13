@@ -693,12 +693,6 @@ func statusWordParts() {
         nil,
         "not started"
     )
-    let retirement = PaneRetirement(workspace: "ring-buffer", mergedInto: nil, date: .now, batch: UUID())
-    let retired = pane {
-        $0.status = waiting
-        $0.retirement = retirement
-    }
-    expect(retired, retirement.word, nil, retirement.word)
     expect(
         pane {
             $0.status = waiting

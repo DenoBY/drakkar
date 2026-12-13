@@ -220,9 +220,7 @@ struct ReviewDeleteDialogTests {
         await project.refreshGit()
         #expect(project.workspaces.isEmpty)
         #expect(project.tabs(for: workspace).isEmpty)
-        let tab = try #require(project.tabs.first { $0.workspacePath == workspace.path })
-        #expect(tab.retirement?.title == "\(workspace.name) deleted")
-        #expect(tab.agentPane?.statusWord == "deleted")
+        #expect(!project.tabs.contains { $0.workspacePath == workspace.path })
         #expect(review.target === project.main)
     }
 
@@ -270,8 +268,7 @@ struct ReviewDeleteDialogTests {
         #expect(facts.agentBusy)
         await opened.review.runDelete(choice: facts.defaultChoice)
         #expect(!opened.disk.exists(opened.workspace.path))
-        let tab = try #require(opened.project.tabs.first { $0.workspacePath == opened.workspace.path })
-        #expect(tab.retirement?.title == "\(opened.workspace.name) deleted")
+        #expect(!opened.project.tabs.contains { $0.workspacePath == opened.workspace.path })
     }
 
     @Test("A Delete whose dialog closed before the host asks before the folders go keeps the workspace, silently")
@@ -292,6 +289,6 @@ struct ReviewDeleteDialogTests {
         await review.runDelete(choice: try review.deleteDialog().defaultChoice)
         #expect(opened.disk.exists(opened.workspace.path))
         #expect(review.notice == nil)
-        #expect(opened.project.tabs(for: opened.workspace).allSatisfy { $0.retirement == nil })
+        #expect(!opened.project.tabs(for: opened.workspace).isEmpty)
     }
 }

@@ -48,7 +48,7 @@ enum MergeToolScenario {
             "claude in a workspace asks workspace_status by name, is refused a taken name by create_workspaces, "
             + "calls merge_workspace with delete: a merge commit on main, the merged notice "
             + "says when it goes; its View in Git log opens the log at the merge commit, the list of commits with the "
-            + "keyboard; at the turn's end the row goes, the tab stays with its last answer, Close tab"
+            + "keyboard; at the turn's end the row and the agent's tab go"
     ) { s in
         let repo = try await s.prepare("Make the repository shop on main") {
             try await s.disk.makeGitRepository("shop")
@@ -109,13 +109,13 @@ enum MergeToolScenario {
         await s.shot("during-turn", of: window)
         try await viewInGitLog(notice: "Merged \(name) into main", repo: repo, project: project, window: window, s: s)
 
+        let claudeProcess = try s.found(try s.ui.terminal(of: pane).foregroundProcessID, "claude's process")
         try await s.prepare("claude finishes its turn (Stop)") {
             let session = try s.found(pane.sessionID, "the session Drakkar started claude with")
             s.app.store.handle(ClaudeHookEvent(name: .stop, sessionID: session, agentID: pane.agentID))
         }
 
-        var tab: TabModel?
-        try await s.step("The turn ends: Drakkar deletes the workspace and keeps the tab", within: .seconds(30)) {
+        try await s.step("The turn ends: Drakkar deletes the workspace and closes its tab", within: .seconds(30)) {
         } expect: {
             try s.check(!s.disk.exists(workspace.path), "the workspace folder gone", got: "still there")
             try s.check(
@@ -123,27 +123,10 @@ enum MergeToolScenario {
                 "the workspace row gone",
                 got: "still listed"
             )
-            let kept = try s.found(project.tabs.first { $0.agentPane === pane }, "the agent's tab kept")
-            try s.check(kept.retirement != nil, "the tab retired", got: "live")
-            try s.check(pane.exit != nil, "its claude ended", got: "still running")
-            _ = try s.ui.label("\(name) merged into main and deleted", in: window)
-            _ = try s.ui.label("Its last answer is above.", in: window)
-            _ = try s.ui.button("Close tab", in: window)
-            try s.check(
-                s.ui.labels("claude exited", in: window).isEmpty,
-                "no “claude exited” strip",
-                got: "shown"
-            )
-            tab = kept
+            try s.check(!project.tabs.contains { $0.agentPane === pane }, "the agent's tab closed", got: "still open")
         }
         await s.shot("after-deletion", of: window)
-        let kept = try s.found(tab, "the retired tab")
-
-        try await s.step("Click Close tab") {
-            try s.user.press(try s.ui.button("Close tab", in: window))
-        } expect: {
-            try s.check(!project.tabs.contains { $0 === kept }, "the tab closed", got: "still open")
-        }
+        try await s.requireEnded(claudeProcess)
     }
 
     /// View in Git log of the merged notice, with a newer commit on another branch on top of the merge: the log opens

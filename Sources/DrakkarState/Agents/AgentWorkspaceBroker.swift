@@ -162,9 +162,7 @@ final class AgentWorkspaceBroker: MCPToolHandler {
     /// The answer to an agent ``info(forAgent:)`` finds no place for: its pane is gone, or its tab is in a folder
     /// that is no copy the project lists.
     private func refusal(forAgent agentID: String) -> MCPToolResult {
-        guard let place = app?.place(ofAgent: agentID), place.pane.retirement == nil else {
-            return Self.noPane(agentID)
-        }
+        guard let place = app?.place(ofAgent: agentID) else { return Self.noPane(agentID) }
         return .error(
             "This agent runs in \(WorkspaceEnvironment.path(of: place.tab.workspacePath)), which is no workspace "
                 + "\(place.project.project.name) lists any more: it cannot use Drakkar's workspace tools."
@@ -189,8 +187,7 @@ final class AgentWorkspaceBroker: MCPToolHandler {
     }
 
     private func info(forAgent agentID: String) -> AgentInfo? {
-        // A retired agent's workspace is gone: it may not act, as main's agent least of all.
-        guard let app, let place = app.place(ofAgent: agentID), place.pane.retirement == nil else { return nil }
+        guard let app, let place = app.place(ofAgent: agentID) else { return nil }
         let workspace = place.project.workspace(of: place.tab)
         // `workspace(of:)` falls back to main for a tab in no listed copy, such as one of a workspace that went
         // outside Drakkar: its agent acts on nothing, with main's rights least of all.

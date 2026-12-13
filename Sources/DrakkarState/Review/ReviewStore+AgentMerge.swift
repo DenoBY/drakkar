@@ -197,13 +197,12 @@ extension ReviewStore {
             workspace: workspace,
             tabs: own ? Set(project.tabs(for: workspace).map(\.id)) : [],
             target: into.branch,
-            merged: true,
-            mergedInto: into
+            merged: true
         )
         let id = UUID()
         if deletes {
             askedInHost.insert(id)
-            deletingInHost[id] = DeletingInHost(workspace: workspace, byUser: false, mergedInto: into)
+            deletingInHost[id] = DeletingInHost(workspace: workspace, byUser: false)
         }
         let params = MergeParams(
             request: request,
@@ -233,7 +232,7 @@ extension ReviewStore {
         report = await take(done, of: workspace, delete: deletes ? id : nil, asker: asker, report: report)
         if own {
             var asked = asked
-            if let facts = done.facts { (asked.target, asked.mergedInto) = (facts.into.branch, facts.into) }
+            if let facts = done.facts { asked.target = facts.into.branch }
             takeDeferred(done, asked: asked, caller: caller, report: &report)
         }
         // An agent's workspace goes once merged and idle (``ProjectStore/scheduleMergeChecks(after:)``).
