@@ -119,6 +119,7 @@ enum Scenarios {
         ("delete-unsaved-files", DeleteUnsavedFilesScenario.scenario),
         ("backlog", BacklogScenario.scenario),
         ("backlog-notices", BacklogNoticesScenario.scenario),
+        ("backlog-resize", BacklogResizeScenario.scenario),
         ("mode-rail", ModeRailScenario.scenario),
         ("notifications", NotificationsScenario.scenario),
         ("scratch", ScratchScenario.scenario),
