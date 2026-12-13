@@ -28,6 +28,19 @@ struct ServerStartsTests {
         )
     }
 
+    @Test("Settings a server took before it connected again are not counted as its own: the next telling sends them")
+    func tookBeforeReconnect() {
+        let server = PlaceStoresTests.Server(workspaces: [])
+        let settings = MacAgentSettings(canCreateWorkspaces: true, branchTypes: ["fix"], projects: [])
+        var host = FollowedSettingsHost(client: server.client, following: Task {})
+        let toldOn = host.connection
+        host.connected()
+        host.took(settings, toldOn: toldOn)
+        #expect(host.sent == nil)
+        host.took(settings, toldOn: host.connection)
+        #expect(host.sent == settings)
+    }
+
     @Test("An agent the server started shows as a background tab of its workspace in the place, once")
     func startedAgentShowsAsATab() async throws {
         let server = PlaceStoresTests.Server(workspaces: ["ring-buffer"])
