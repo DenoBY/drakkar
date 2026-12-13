@@ -1,3 +1,4 @@
+import DrakkarModel
 import DrakkarProtocol
 import DrakkarTestSupport
 import Foundation
@@ -5,8 +6,10 @@ import Testing
 
 @testable import DrakkarMachineLink
 @testable import DrakkarRemote
+@testable import DrakkarState
 
-/// What a move cut off or cancelled does by the target's journal: goes on, waits, or gives the tabs back.
+/// What a move cut off or cancelled does by the target's journal: goes on, waits, or gives the tabs back; and a move
+/// whose project closed.
 @MainActor
 @Suite(.hangGuard)
 struct WorkspaceMoveRunnerTests {
@@ -57,5 +60,32 @@ struct WorkspaceMoveRunnerTests {
         #expect(!WorkspaceMoveRunner.givesBackTabs(targetTook: true, switching: false))
         #expect(WorkspaceMoveRunner.givesBackTabs(targetTook: nil, switching: false))
         #expect(!WorkspaceMoveRunner.givesBackTabs(targetTook: nil, switching: true))
+    }
+
+    @Test func aMoveWhoseProjectClosedEndsAtItsNextStepAndLeavesItsJournalsToTheCleanup() async {
+        let root = URL(filePath: "/Users/me/Projects/app")
+        let route = WorkspaceMoveRunner.Route(
+            tab: nil,
+            source: nil,
+            workspace: WorkspaceModel(
+                path: root.appending(path: "ws-1"),
+                isMain: false,
+                branch: "fix",
+                folderName: "ws-1"
+            ),
+            project: Project(root: root),
+            sourceClient: Self.client(),
+            from: "This Mac",
+            to: "dev-1",
+            target: HostID(rawValue: "server-1"),
+            targetClient: Self.client(),
+            targetIsServer: true,
+            sourceIsServer: false
+        )
+        let runner = WorkspaceMoveRunner(route: route, places: nil)
+        var ended = false
+        runner.ended = { ended = true }
+        runner.retry()
+        #expect(await eventually { ended && !runner.holdsMove })
     }
 }

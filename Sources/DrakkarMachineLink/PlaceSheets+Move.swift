@@ -66,6 +66,8 @@ extension PlaceSheets {
                 tab: tab,
                 source: source,
                 workspace: workspace,
+                project: tab.project,
+                sourceClient: source.placeClient ?? client,
                 from: from,
                 to: machine,
                 target: target,
