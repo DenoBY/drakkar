@@ -415,8 +415,9 @@ struct FlowInlineField: View {
         TextField("", text: $text, axis: lines > 1 ? .vertical : .horizontal)
             .textFieldStyle(.plain)
             .font(Font(font))
-            // SwiftUI at times sizes a new field by a smaller font and keeps that height until the next layout:
-            // the page under it then sits higher and jumps down later.
+            // Workaround: SwiftUI on macOS 27 at times sizes a new field by a smaller font and keeps that height
+            // until the next layout, so the page under it jumps down later. Remove when the flow-sets scenario's
+            // Keep tidy line keeps its About in place without it.
             .frame(minHeight: NSLayoutManager().defaultLineHeight(for: font))
             // Not typed in, the text is drawn over the field: a field cuts a long one off mid-letter,
             // the label ends it with “…”.

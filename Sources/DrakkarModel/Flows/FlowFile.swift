@@ -77,7 +77,6 @@
 /// - `finish-check` — `condition` (`always`, `files-changed`; default `always`), `action`
 ///   (`command`, `reminder`, `hand-to`; required), `role` (only with `hand-to`, required there),
 ///   `time-limit`; `block`; the command, the reminder, or what to ask the role.
-
 /// - `raw-hook` — `event` (required), `matcher` (default empty); the hook handler as a JSON object.
 /// - `plugin` — `plugin` (the imported plugin's folder name, required); no text.
 ///
