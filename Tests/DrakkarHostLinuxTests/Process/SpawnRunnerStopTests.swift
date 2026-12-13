@@ -17,7 +17,9 @@ struct SpawnRunnerStopTests {
         let pidFile = folder.url.appending(path: "child").path(percentEncoded: false)
         var request = ProcessRequest(
             executable: "/bin/sh",
-            arguments: ["-c", #"sh -c 'trap "" TERM; echo $$ > "$0"; exec sleep 600 >/dev/null 2>&1' "$0" & wait"#, pidFile],
+            arguments: [
+                "-c", #"sh -c 'trap "" TERM; echo $$ > "$0"; exec sleep 600 >/dev/null 2>&1' "$0" & wait"#, pidFile,
+            ],
             timeout: .seconds(600),
             terminationGrace: .milliseconds(300)
         )
@@ -26,7 +28,9 @@ struct SpawnRunnerStopTests {
             for try await _ in SpawnRunner().stream(request) {}
         }
         #expect(await eventually { (try? String(contentsOfFile: pidFile, encoding: .utf8))?.hasSuffix("\n") == true })
-        let child = try #require(Int32(String(contentsOfFile: pidFile, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)))
+        let child = try #require(
+            Int32(String(contentsOfFile: pidFile, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines))
+        )
         run.cancel()
         _ = await run.result
         let ended = await eventually { !POSIX.isRunning(child) }

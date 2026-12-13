@@ -122,9 +122,11 @@ actor SessionSupervisor {
         }
     }
 
-    /// Ends every session the daemon meets, for a daemon that stops with them: SIGHUP to each program's group, as a
-    /// pane closed; what still runs after `wait`, SIGKILL to its group; a session still there after that, SIGKILL to
-    /// its own process. A session that does not answer a signal within `wait` is not waited for.
+    /// Ends every session the daemon meets, for a daemon that stops with them.
+    ///
+    /// SIGHUP goes to each program's group, as a pane closed; what still runs after `wait` gets SIGKILL to its group,
+    /// and a session still there after that, SIGKILL to its own process. A session that does not answer a signal
+    /// within `wait` is not waited for.
     ///
     /// - Returns: Whether none is left; one that never answered its socket is not known to end.
     func endAll(waiting wait: Duration) async -> Bool {

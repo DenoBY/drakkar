@@ -303,10 +303,15 @@ struct WorkspaceMoveTests {
             try await mac.shell("git init -q && git add -A && git commit -q -m Inner", in: made)
             let nested = moving.workspace.appending(path: "nested", directoryHint: .isDirectory)
             do throws(MoveFailure) {
-                _ = try await WorkspaceMove(source: mac.client, target: server.client, sourceClaude: nil, targetClaude: nil)
-                    .run(Self.plan(moving, to: place)) { progress in
-                        if progress == .cleaningUp { try? FileManager.default.moveItem(at: made, to: nested) }
-                    }
+                _ = try await WorkspaceMove(
+                    source: mac.client,
+                    target: server.client,
+                    sourceClaude: nil,
+                    targetClaude: nil
+                )
+                .run(Self.plan(moving, to: place)) { progress in
+                    if progress == .cleaningUp { try? FileManager.default.moveItem(at: made, to: nested) }
+                }
                 Issue.record("The workspace went with a repository the move did not see")
             } catch {
                 guard case .notReleased(_, .move(.changed(["nested/"]))) = error else {

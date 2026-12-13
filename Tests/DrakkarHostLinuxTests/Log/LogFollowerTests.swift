@@ -28,7 +28,7 @@ struct LogFollowerTests {
             while true {
                 let count = read(reading, &buffer, buffer.count)
                 guard count > 0 else { break }
-                text.withLock { $0 += String(decoding: buffer[..<count], as: UTF8.self) }
+                text.withLock { $0 += String(bytes: buffer[..<count], encoding: .utf8) ?? "" }
             }
             return text.withLock { $0 }
         }
@@ -41,7 +41,13 @@ struct LogFollowerTests {
         try file.write(contentsOf: Data(text.utf8))
     }
 
-    private static func follow(_ path: String) throws -> (shown: Shown, task: Task<Int32, Never>, close: () -> Void) {
+    private struct Following {
+        let shown: Shown
+        let task: Task<Int32, Never>
+        let close: () -> Void
+    }
+
+    private static func follow(_ path: String) throws -> Following {
         var ends: [Int32] = [-1, -1]
         try #require(pipe(&ends) == 0)
         let (reading, writing) = (ends[0], ends[1])
@@ -53,16 +59,17 @@ struct LogFollowerTests {
                 output: writing
             )
         }
-        return (Shown(reading: reading), task, {
+        return Following(shown: Shown(reading: reading), task: task) {
             close(reading)
             close(writing)
-        })
+        }
     }
 
     @Test func aFileMadeLaterIsFollowedThroughItsRotationAndTruncation() async throws {
         let folder = try TempFolder()
         let path = folder.url.appending(path: "logs/host.log").path(percentEncoded: false)
-        let (shown, task, close) = try Self.follow(path)
+        let following = try Self.follow(path)
+        let (shown, task, close) = (following.shown, following.task, following.close)
         defer { close() }
 
         try folder.write("one\ntwo\n", to: "logs/host.log")
@@ -86,7 +93,8 @@ struct LogFollowerTests {
         let folder = try TempFolder()
         let lines = (1...(LogFollower.lastLines + 50)).map { "line \($0)\n" }
         let file = try folder.write(lines.joined(), to: "host.log")
-        let (shown, task, close) = try Self.follow(file.path(percentEncoded: false))
+        let following = try Self.follow(file.path(percentEncoded: false))
+        let (shown, task, close) = (following.shown, following.task, following.close)
         defer { close() }
 
         #expect(await eventually { shown.value == lines.suffix(LogFollower.lastLines).joined() })

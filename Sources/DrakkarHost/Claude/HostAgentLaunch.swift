@@ -206,22 +206,15 @@ extension HostEngine {
         guard let program = claudeSetup.installer.current() else { throw .claude(.notInstalled) }
         let files = try currentAgentFiles(given, setup: claudeSetup)
         if case .automationSession(let item) = params.profile {
-            // Its settings only report its status: without them it would get the regular ones.
-            guard files.cleanSettings != nil else { throw .internal }
-            let session = try await automationSession(
-                item: item,
-                start: params.session,
-                agentID: params.placement.agentID
-            )
-            return HostAgentLaunch.terminal(
+            return try await automationTerminal(
                 for: params,
+                item: item,
                 parts: HostAgentLaunch.Parts(
                     program: program,
                     files: files,
                     pluginFolder: nil,
                     environment: claudeSetup.agentEnvironment(),
-                    sessionByWorkspaceID: false,
-                    automationSession: session
+                    sessionByWorkspaceID: false
                 )
             )
         }
@@ -262,6 +255,22 @@ extension HostEngine {
         )
         if bound == .scratch { scratchAgents.insert(params.placement.agentID) }
         return terminal
+    }
+
+    private func automationTerminal(
+        for params: AgentRunParams,
+        item: UUID,
+        parts: HostAgentLaunch.Parts
+    ) async throws(HostError) -> TerminalOpenParams {
+        // Its settings only report its status: without them it would get the regular ones.
+        guard parts.files.cleanSettings != nil else { throw .internal }
+        var parts = parts
+        parts.automationSession = try await automationSession(
+            item: item,
+            start: params.session,
+            agentID: params.placement.agentID
+        )
+        return HostAgentLaunch.terminal(for: params, parts: parts)
     }
 
     /// True when `path` and `other` name the same folder, whatever slash ends them.

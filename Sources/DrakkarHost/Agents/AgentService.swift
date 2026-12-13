@@ -62,23 +62,7 @@ struct AgentService: CallService {
             return .value(try await terminals.open(params.terminal))
         case RPCMethod.agentRun.name:
             let params = try call.params(AgentRunParams.self)
-            // Words of the client that go into the agent's argv and a path: session ids only as UUIDs, folders only as
-            // absolute paths, never one an option could be read from.
-            guard params.session.sessionIDs.allSatisfy({ UUID(uuidString: $0) != nil }) else {
-                throw RPCErrorObject(code: RPCErrorObject.invalidParams, message: "a session id is no UUID")
-            }
-            let folders = [params.cwd] + (params.placement.workspace?.addedFolders ?? [])
-            guard folders.allSatisfy({ $0.hasPrefix("/") }) else {
-                throw RPCErrorObject(code: RPCErrorObject.invalidParams, message: "a folder is no absolute path")
-            }
-            // A clean start allows Drakkar's tools without asking, and a session of an automation has its own: only
-            // for a pane outside every project.
-            if params.profile?.isOutsideProjects == true, params.placement.workspace != nil {
-                throw RPCErrorObject(
-                    code: RPCErrorObject.invalidParams,
-                    message: "a clean start is placed in no workspace"
-                )
-            }
+            try Self.check(params)
             let terminal = try await (try engine.engine()).agentTerminal(for: params)
             let placement = params.placement
             places.place(placement)
@@ -106,6 +90,26 @@ struct AgentService: CallService {
             return .value(Empty())
         default:
             return try await answerByEngine(call)
+        }
+    }
+
+    private static func check(_ params: AgentRunParams) throws {
+        // Words of the client that go into the agent's argv and a path: session ids only as UUIDs, folders only as
+        // absolute paths, never one an option could be read from.
+        guard params.session.sessionIDs.allSatisfy({ UUID(uuidString: $0) != nil }) else {
+            throw RPCErrorObject(code: RPCErrorObject.invalidParams, message: "a session id is no UUID")
+        }
+        let folders = [params.cwd] + (params.placement.workspace?.addedFolders ?? [])
+        guard folders.allSatisfy({ $0.hasPrefix("/") }) else {
+            throw RPCErrorObject(code: RPCErrorObject.invalidParams, message: "a folder is no absolute path")
+        }
+        // A clean start allows Drakkar's tools without asking, and a session of an automation has its own: only
+        // for a pane outside every project.
+        if params.profile?.isOutsideProjects == true, params.placement.workspace != nil {
+            throw RPCErrorObject(
+                code: RPCErrorObject.invalidParams,
+                message: "a clean start is placed in no workspace"
+            )
         }
     }
 
