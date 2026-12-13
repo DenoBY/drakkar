@@ -217,7 +217,7 @@ package protocol MachineCacheStoring: Sendable {
 /// What this Mac last knew of each machine, in `machines/<host id>/cache.json` of the data folder.
 package actor FileMachineCache: MachineCacheStoring {
     private let folder: URL
-    /// Servers whose cache is of another layout: this run must not write over the notes it may hold.
+    /// Servers whose cache is of another layout or cannot be read: this run must not write over the notes it may hold.
     private var keptFiles: Set<HostID> = []
     private static let log = DrakkarLog(.machines)
 
@@ -227,7 +227,16 @@ package actor FileMachineCache: MachineCacheStoring {
     }
 
     package func load(_ host: HostID) -> MachineCache? {
-        guard let url = url(of: host), let data = try? Data(contentsOf: url) else { return nil }
+        guard let url = url(of: host) else { return nil }
+        let data: Data
+        do {
+            guard let read = try JSONFile.read(url) else { return nil }
+            data = read
+        } catch {
+            Self.log.error("A server's cache cannot be read; left as it is", error: error)
+            keptFiles.insert(host)
+            return nil
+        }
         // The layout first: the rest of a file of another layout may not decode at all.
         if let header = try? JSONDecoder().decode(Header.self, from: data),
             !MachineCache.readableVersions.contains(header.version)
