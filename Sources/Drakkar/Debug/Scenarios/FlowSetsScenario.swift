@@ -12,7 +12,8 @@ import Foundation
 /// skill and delete it with Undo; New file from a skill's menu, whose name stays in the tree with the reason on a taken
 /// one, and from a folder's; a folder collapses with its file still shown; the arrows and ↵ in the tree; an earlier version from a file's History;
 /// the border above a line's text, its height the same for every line until a double click; ⌥⌘P through a rule's
-/// Markdown modes, no switch on a check; Add to of a set's menu, a submenu without Set, puts a rule into the set, and
+/// Markdown modes, no switch on a check; Block once of a check writes `block: once` to its file and takes it out;
+/// Add to of a set's menu, a submenu without Set, puts a rule into the set, and
 /// the Add button, with the set selected, at the top level; New flow, with no dialog, whose Projects… says a project
 /// adds it to Default.
 ///
@@ -82,7 +83,8 @@ enum FlowSetsScenario {
         summary: "Settings › Flows: Allow a check, move it into the set Review, delete the set and Undo; "
             + "a skill's form and its files; edit a file, delete it and Undo; files move, the Allow stays; New file "
             + "with a taken name and in a folder; a folder collapses; the arrows and ↵; a file's History; the border above a line's "
-            + "text; ⌥⌘P through a rule's Markdown modes, no switch on a check; Add to of a set's menu adds into the set, "
+            + "text; ⌥⌘P through a rule's Markdown modes, no switch on a check; Block once in the check's file; "
+            + "Add to of a set's menu adds into the set, "
             + "+ Add at the top level with the set selected; New flow, adding to Default"
     ) { s in
         let support = s.root.url.appending(path: "support", directoryHint: .isDirectory)
@@ -233,6 +235,7 @@ enum FlowSetsScenario {
         try await bringBackVersion(s, settings: settings, folder: folder)
         try await dragBorder(s, settings: settings)
         try await previewRule(s, settings: settings)
+        try await blockOnce(s, settings: settings, folder: folder)
         try await addIntoSet(s, settings: settings)
         try await addAtTop(s, settings: settings)
         try await newFlow(s, settings: settings)
@@ -700,6 +703,37 @@ enum FlowSetsScenario {
             try s.requireNoMarkdownSwitch(in: settings)
         }
         await s.shot("check-no-switch", of: settings)
+    }
+
+    /// Block once of a check that runs a command writes `block: once` to the line's file; off, the key is gone.
+    private static func blockOnce(_ s: ScenarioContext, settings: NSWindow, folder: URL) async throws {
+        let file = folder.appending(path: "\(setID)/\(check).md")
+        let key = "block: once"
+        try await s.step("Click Block once") {
+            try s.user.press(try blockOnceBox(in: settings, s: s))
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(try blockOnceBox(in: settings, s: s).value, "on", "Block once")
+            let blocking = try line(check, flows: s.app.store.flows).commandBlocking
+            try ScenarioCheckFailure.requireEqual(blocking, .once, "the blocking of \(checkTitle)")
+            let text = try String(contentsOf: file, encoding: .utf8)
+            try s.check(text.contains("\n\(key)\n"), "“\(key)” in \(relative(file))", got: text)
+        }
+        await s.shot("block-once", of: settings)
+
+        try await s.step("Click Block once again") {
+            try s.user.press(try blockOnceBox(in: settings, s: s))
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(try blockOnceBox(in: settings, s: s).value, "off", "Block once")
+            let text = try String(contentsOf: file, encoding: .utf8)
+            try s.check(!text.contains("block:"), "no block in \(relative(file))", got: text)
+        }
+    }
+
+    /// The Block once checkbox of the selected line.
+    private static func blockOnceBox(in window: NSWindow, s: ScenarioContext) throws(ScenarioCheckFailure)
+        -> AccessibleElement
+    {
+        try s.found(s.ui.accessibleElements(in: window).first { $0.name == "Block once" }, "the Block once checkbox")
     }
 
     /// Add to of a set's menu opens the kinds of + Add beside it, without Set; the rule picked there goes into the set.
