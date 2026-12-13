@@ -154,7 +154,8 @@ struct AskStoreTests {
 
     @Test("A title drops the backticks of inline code")
     func titleWithoutBackticks() {
-        #expect(AskStore.title(of: "Why `count()` and not\n``len(store.all())``?") == "Why count() and not len(store.all())?")
+        let question = "Why `count()` and not\n``len(store.all())``?"
+        #expect(AskStore.title(of: question) == "Why count() and not len(store.all())?")
     }
 
     @Test("A question takes the live chip: the same selection stays out, a new or different one brings it back")
