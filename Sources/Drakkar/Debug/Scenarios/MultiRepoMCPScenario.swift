@@ -265,7 +265,7 @@ enum MultiRepoMCPScenario {
                 )
             }
             try s.check(!project.workspaces.contains { $0 === workspace }, "no \(name) row", got: "still listed")
-            try s.check(agent.retirement != nil, "its agent kept with its last screen", got: "a live pane")
+            try s.check(!project.tabs.contains { $0.agentPane === agent }, "its agent's tab closed", got: "still open")
         }
     }
 

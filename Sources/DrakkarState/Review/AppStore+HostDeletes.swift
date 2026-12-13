@@ -19,9 +19,6 @@ struct DeferredInHost {
     /// True for a Delete the agent asked for with its merge (`merge_workspace` with `delete`): the notice of a
     /// workspace that stays says it was merged.
     var merged = false
-    /// Where that merge went, which the strips of the agents whose tabs retire name; `nil` for a Delete by itself and
-    /// one of a workspace of several repositories.
-    var mergedInto: MergeTarget?
 }
 
 /// A Delete this Mac's host runs now, as an agent asked for one of a workspace other than its own, as the user
@@ -46,9 +43,6 @@ struct DeletingInHost {
     ///
     /// Those the Delete dialog or the Merge dialog listed; any other keeps the workspace.
     var agreedUnsaved: Set<UUID> = []
-    /// Where the merge the Delete follows went, which the strips of the agents whose tabs retire name; `nil` for a
-    /// Delete by itself.
-    var mergedInto: MergeTarget?
     /// What the window did once the host asked, `nil` before it did.
     var retired: Retired?
     /// How it ended, once the host told every client before its answer came: an answer lost after it is no unknown.
@@ -163,7 +157,7 @@ extension AppStore {
                 project.review?.retiredForOthers[other] = (retiring.batch, retiring.folders)
             }
             if retiring.group == nil {
-                retire(keys, batch: retiring.batch, in: project, mergedInto: asked?.mergedInto)
+                retire(keys, batch: retiring.batch, in: project)
             } else {
                 retireGroup(keys, batch: retiring.batch)
             }
@@ -212,7 +206,7 @@ extension AppStore {
                 folders: retiring.folders,
                 marked: marked
             )
-            retire(keys, batch: retiring.batch, in: project, mergedInto: own?.mergedInto)
+            retire(keys, batch: retiring.batch, in: project)
         }
         await hostDeletes(of: project).retired(DeleteRetiredParams(id: retiring.id, kept: kept))
     }
@@ -275,7 +269,7 @@ extension AppStore {
     /// project before they go, under the trash batch `batch`: its agent runs in the folder and writes into every
     /// project; Review forgets the copies there once the folder is gone.
     func retireGroup(_ keys: Set<String>, batch: UUID, in stores: [ProjectStore]? = nil) {
-        for store in stores ?? projects { store.retireTabs(at: keys, mergedInto: nil, batch: batch) }
+        for store in stores ?? projects { store.retireTabs(at: keys, batch: batch) }
     }
 
     /// The stores of the machine `project` is on, which a Delete there touches: every store that reads its projects,
@@ -324,11 +318,10 @@ extension AppStore {
         return nil
     }
 
-    /// Retires the tabs of the folders at the normalized paths `keys` before they go, under the trash batch `batch`;
-    /// `mergedInto` is where a merge before the Delete went, which the strips name.
-    func retire(_ keys: Set<String>, batch: UUID, in project: ProjectStore, mergedInto: MergeTarget? = nil) {
-        // Agents must not keep running in folders that are about to disappear; their last screens stay.
-        project.retireTabs(at: keys, mergedInto: mergedInto, batch: batch)
+    /// Retires the tabs of the folders at the normalized paths `keys` before they go, under the trash batch `batch`.
+    func retire(_ keys: Set<String>, batch: UUID, in project: ProjectStore) {
+        // Agents must not keep running in folders that are about to disappear.
+        project.retireTabs(at: keys, batch: batch)
         if let review = project.review {
             for copy in project.copies where keys.contains(PathKey.normalized(copy.path)) {
                 if review.target === copy { review.pick(project.main) }
@@ -402,8 +395,8 @@ extension AppStore {
     }
 
     /// The folder name of a copy inside the workspace at `workspace` that a tab of `project` is open in: one of the
-    /// Delete's `folders`, or one nested in the workspace that the Delete did not list, as one made since, while its
-    /// tab is not retired (a copy deleted before keeps its retired tab); `nil` when none is.
+    /// Delete's `folders`, or one nested in the workspace that the Delete did not list, as one made since; `nil` when
+    /// none is.
     ///
     /// A tab in a copy inside is another agent's work, which only the Delete dialog agrees to close: with `agreed`, the
     /// dialog's Delete passes the copies it listed.
@@ -418,7 +411,7 @@ extension AppStore {
         let tabbed = project.tabs.first { tab in
             let folder = PathKey.normalized(tab.workspacePath)
             if listed.contains(folder) { return !agreed }
-            return tab.retirement == nil && folder.hasPrefix(key + "/")
+            return folder.hasPrefix(key + "/")
         }
         return tabbed?.workspacePath.lastPathComponent
     }
@@ -464,8 +457,7 @@ extension AppStore {
         return asked
     }
 
-    /// Shows how a Delete the host ran ended, as the window's own did: a plain success says nothing, the strip under
-    /// the agent's last answer says it.
+    /// Shows how a Delete the host ran ended, as the window's own did: a plain success says nothing.
     ///
     /// The end of a Delete the window asked to run now shows through its answer: only one whose answer was lost shows
     /// here.

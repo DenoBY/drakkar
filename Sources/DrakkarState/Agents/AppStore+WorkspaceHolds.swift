@@ -50,9 +50,7 @@ extension AppStore {
         }
         // It creates no workspaces and has no backlog either, and its item names the pane, not the session.
         if inboxPanes.item(of: pane) != nil { return }
-        let agents = projects.flatMap(\.tabs).flatMap(\.orderedPanes).filter {
-            $0.kind.isAgent && $0.retirement == nil
-        }
+        let agents = projects.flatMap(\.tabs).flatMap(\.orderedPanes).filter(\.kind.isAgent)
         let sharesOld = agents.contains { $0 !== pane && $0.sessionID == old }
         for project in projects {
             project.recordWorkspaceEvent(.sessionMoved(pane: pane.id, from: sharesOld ? nil : old, to: session))
@@ -75,7 +73,7 @@ extension ProjectStore {
         let named = workspace.requester
         let agents = app?.projects.flatMap(\.tabs).flatMap(\.orderedPanes) ?? tabs.flatMap(\.orderedPanes)
         guard workspace.createdBy == .agent, let paneID = named.pane,
-            let agent = agents.first(where: { $0.agentID == paneID && $0.kind.isAgent && $0.retirement == nil }),
+            let agent = agents.first(where: { $0.agentID == paneID && $0.kind.isAgent }),
             let session = agent.sessionID, session != named.session
         else { return }
         setRequester(of: workspace, pane: paneID, session: session)

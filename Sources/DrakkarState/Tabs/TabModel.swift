@@ -38,8 +38,7 @@ package struct CustomTabContent: Sendable, Hashable {
 @Observable
 package final class TabModel: Identifiable {
     package let id: UUID
-    /// The working copy the tab's panes run in: the project root or a worktree; a retired agent's Resume
-    /// moves the tab to the folder it resumes in.
+    /// The working copy the tab's panes run in: the project root or a worktree.
     package internal(set) var workspacePath: URL
     package let content: TabContent
     /// Title the user gave the tab with Rename, or the app when it opened the tab for a task; `nil` for the automatic
@@ -122,14 +121,6 @@ package final class TabModel: Identifiable {
         return agents.max { $0.focusOrder < $1.focusOrder } ?? focusedPane
     }
 
-    /// Set when the tab's workspace was deleted and none of its agents resumed since: it keeps only
-    /// their last screens and belongs to no copy.
-    package var retirement: PaneRetirement? {
-        let panes = orderedPanes
-        guard panes.allSatisfy({ $0.retirement != nil }) else { return nil }
-        return panes.first?.retirement
-    }
-
     func add(_ pane: PaneModel, beside target: UUID?, axis: SplitAxis) {
         panes[pane.id] = pane
         if let tree, let target {
@@ -195,10 +186,7 @@ package final class TabModel: Identifiable {
 
     /// The tab as the next launch or ⇧⌘T opens it again; `nil` when none of its panes can be saved.
     var savedLayout: TabLayout? {
-        // Its processes and folder are gone: the sessions are in Sessions, the tab does not come back.
-        // An agent that did not resume with the others stays behind.
-        let saved = { (id: UUID) in self.panes[id].flatMap { $0.retirement == nil ? $0.persistedState : nil } }
-        guard retirement == nil, let content = tree?.layout(saved) else { return nil }
+        guard let content = tree?.layout({ self.panes[$0]?.persistedState }) else { return nil }
         return TabLayout(title: customTitle, content: content, inBackground: isOpen ? nil : true)
     }
 }

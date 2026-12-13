@@ -87,9 +87,7 @@ final class BacklogToolBroker {
     /// Has this Mac's host run the tool for the project's agent in pane `agentID`, then reads the backlog again and
     /// tells the user what the agent did.
     private func callInHost(tool: String, arguments: [String: JSONValue], agentID: String) async -> MCPToolResult {
-        // A retired pane's agent is stopped with its folder going: it changes nothing.
-        guard let app, let place = app.place(ofAgent: agentID), place.pane.retirement == nil,
-            let backlog = place.project.rootBacklog
+        guard let app, let place = app.place(ofAgent: agentID), let backlog = place.project.rootBacklog
         else { return Self.unknown(agentID) }
         // What the window changed goes to the host first: the host changes the backlog as it keeps it.
         await backlog.flush()
@@ -103,8 +101,8 @@ final class BacklogToolBroker {
             return .error(AppStore.hostToolFailure(tool, error, check: BacklogMCPTools.backlogList))
         }
         if tool != BacklogMCPTools.backlogList, tool != BacklogMCPTools.backlogGet { await backlog.reload() }
-        // Re-check after await: the tab may have closed, or the pane retired or moved, meanwhile.
-        if let change = answer.backlog, let place = app.place(ofAgent: agentID), place.pane.retirement == nil {
+        // Re-check after await: the tab may have closed, or the pane moved, meanwhile.
+        if let change = answer.backlog, let place = app.place(ofAgent: agentID) {
             let items = change.items.map { BacklogNotice.Item(task: $0.task, index: $0.index) }
             app.noteBacklog(BacklogNotice.Change(change.kind), of: items, by: place.tab, in: place.project)
         }

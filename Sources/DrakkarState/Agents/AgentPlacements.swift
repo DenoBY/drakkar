@@ -241,8 +241,8 @@ extension AppStore {
         placeServerAgents()
     }
 
-    /// Tells this Mac's host a fact about the turn of the agent in `pane` that only the window knows; the pane's own
-    /// turn has it already, or shows it another way, as a retirement.
+    /// Tells this Mac's host a fact about the turn of the agent in `pane` that only the window knows, such as that its
+    /// tab closed with its folder; the pane's own turn has it already, or needs it no more.
     func tellTurn(_ fact: AgentTurnFact, of pane: PaneModel) {
         placements(of: pane).tell(fact, of: pane.agentID)
     }

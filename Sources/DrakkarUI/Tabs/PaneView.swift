@@ -62,7 +62,6 @@ package final class PaneView: Surface {
     private let roundTrip = RoundTripWatch()
     private let content = FlippedView()
     private let exitStrip = ExitStrip(.paneExited)
-    private let retiredStrip = ExitStrip(.retired)
     private let startStrip = ExitStrip(.startFailed)
     /// A server's agent that did not start: why, as the server told, with Retry and the way to fix it.
     private let serverStartStrips: [ExitStrip.Kind: ExitStrip] = [
@@ -95,7 +94,6 @@ package final class PaneView: Surface {
         addSubview(header)
         addSubview(content)
         addSubview(exitStrip)
-        addSubview(retiredStrip)
         addSubview(startStrip)
         serverStartStrips.values.forEach { strip in
             strip.isHidden = true
@@ -137,15 +135,6 @@ package final class PaneView: Surface {
         exitStrip.onSecondary = { [weak self] in
             guard let self else { return }
             self.project?.openShell(in: self.pane)
-        }
-        retiredStrip.onSecondary = { [weak self] in
-            guard let self, let tab = self.tab, let project = self.project else { return }
-            self.pool.closeTab(tab, in: project)
-        }
-        retiredStrip.onPrimary = { [weak self] in
-            guard let self, let project = self.project else { return }
-            let pane = self.pane
-            Task { await project.resumeRetired(pane) }
         }
         startStrip.onPrimary = { [weak self] in self?.terminal?.retryStart() }
         setUpFind()
@@ -214,12 +203,9 @@ package final class PaneView: Surface {
         }
         // The frame marks the focused split; a lone pane needs none (the 1pt inset stays, so nothing shifts).
         updateFrameMark()
-        // A retired agent's strip stands in for the exit strip: its folder is gone, so it resumes elsewhere.
         // A session that ended with its server tells Lost in the link's strip instead.
-        exitStrip.isHidden = pane.exit == nil || pane.retirement != nil || pane.endedWithMachine != nil
+        exitStrip.isHidden = pane.exit == nil || pane.endedWithMachine != nil
         if let exit = pane.exit { exitStrip.show(.exited(exit, of: pane.kind)) }
-        retiredStrip.isHidden = pane.retirement == nil
-        if let retirement = pane.retirement { retiredStrip.show(.retired(retirement)) }
         showStartFailure(in: project)
         showLink(in: project)
         let setup = tab.flatMap { project.setupStrip(in: $0) }.flatMap { $0.pane === pane ? $0.status : nil }
@@ -342,12 +328,11 @@ package final class PaneView: Surface {
         layoutHeader()
         // A pane whose terminal did not start has no process to exit, so the two strips share the bottom.
         let noStrip =
-            exitStrip.isHidden && startStrip.isHidden && retiredStrip.isHidden
+            exitStrip.isHidden && startStrip.isHidden
             && linkStrips.values.allSatisfy(\.isHidden) && serverStartStrips.values.allSatisfy(\.isHidden)
         let exitHeight: CGFloat = noStrip ? 0 : PaneMetrics.exitStripHeight
         let bottom = NSRect(x: 0, y: bounds.height - exitHeight, width: bounds.width, height: exitHeight)
         exitStrip.frame = bottom
-        retiredStrip.frame = bottom
         startStrip.frame = bottom
         serverStartStrips.values.forEach { $0.frame = bottom }
         linkStrips.values.forEach { $0.frame = bottom }
@@ -618,14 +603,14 @@ extension PaneView {
         let machine = marks?.machine(ofCopy: path, place: root, onServer: onServer)
         var link = marks?.link(ofCopy: path, place: root, onServer: onServer)
         // The agent's own session ended with its server: Lost, whatever the server does now.
-        if let ended = pane.endedWithMachine, pane.exit != nil, pane.retirement == nil {
+        if let ended = pane.endedWithMachine, pane.exit != nil {
             link = .lost(at: Self.lostTime(ended))
         }
         roundTrip.follow(machine?.name, in: marks?.machines, link: link)
         let look = machine.flatMap { PaneLinkLook(link, on: $0.name, kind: pane.kind) }
         // An exit of its own comes first: the agent ended, whatever its machine does.
         let started = startStrip.isHidden && serverStartStrips.values.allSatisfy(\.isHidden)
-        let shown = exitStrip.isHidden && retiredStrip.isHidden && started ? look : nil
+        let shown = exitStrip.isHidden && started ? look : nil
         for (strip, view) in linkStrips {
             view.isHidden = strip != shown?.strip
         }

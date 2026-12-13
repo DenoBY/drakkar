@@ -173,8 +173,7 @@ extension ProjectStore {
     /// Adds a shell or agent pane next to the focused pane of the active tab, in the same copy.
     @discardableResult
     package func split(_ axis: SplitAxis, kind: AgentKind, in tab: TabModel? = nil) -> PaneModel? {
-        // A retired tab's folder is gone: nothing new runs there.
-        guard let tab = tab ?? activeTab, tab.content == .panes, tab.retirement == nil else { return nil }
+        guard let tab = tab ?? activeTab, tab.content == .panes else { return nil }
         let pane = PaneModel(kind: kind, directory: tab.workspacePath)
         tab.add(pane, beside: tab.focusedPane?.id, axis: axis)
         launch(pane, start: kind.isAgent ? .new(sessionID: UUID()) : nil)
@@ -187,7 +186,7 @@ extension ProjectStore {
     ///
     /// - Returns: The new shell pane.
     package func openShellOnTheRight() -> PaneModel? {
-        if let tab = activeTab, tab.content == .panes, tab.retirement == nil {
+        if let tab = activeTab, tab.content == .panes {
             let pane = PaneModel(kind: .shell, directory: tab.workspacePath)
             tab.addRight(pane)
             launch(pane, start: nil)
@@ -208,8 +207,7 @@ extension ProjectStore {
     /// - Parameter foreground: What runs in the focused pane's terminal.
     package func requestCloseFocusedPane(_ foreground: PaneForeground) {
         guard dialog == nil, let tab = activeTab else { return }
-        // A retired tab goes whole, as its strip's Close tab does: nothing in it runs.
-        guard let pane = tab.focusedPane, tab.retirement == nil else {
+        guard let pane = tab.focusedPane else {
             requestClose(tab)
             return
         }
@@ -602,8 +600,7 @@ extension ProjectStore {
 
     /// The agent ended; its last screen stays with Restart and Open shell here under it.
     package func paneExited(_ pane: PaneModel, code: Int32) {
-        // A retired agent typed in a shell stays the agent its strip names.
-        if pane.isInShell, pane.retirement == nil {
+        if pane.isInShell {
             commandFinished(in: pane)
             return
         }
@@ -659,12 +656,6 @@ extension ProjectStore {
     /// The terminal asks to close the pane: a shell exited, or a key was pressed after the agent exited.
     package func paneRequestedClose(_ pane: PaneModel) {
         guard let tab = tabs.first(where: { $0.panes[pane.id] === pane }) else { return }
-        if pane.retirement != nil {
-            // ↵ under a retired agent's strip means Resume, as the strip says. The shell a retired agent
-            // was typed in exits too: its strip stays until Resume or Close tab.
-            if pane.kind.isAgent, !pane.isInShell, pane.exit != nil { Task { await resumeRetired(pane) } }
-            return
-        }
         if pane.kind.isAgent, !pane.isInShell {
             // ↵ under the exit strip means Restart, as the strip says.
             if pane.exit != nil { restart(pane) }
@@ -687,7 +678,6 @@ extension ProjectStore {
             if let duration { app?.commandFinished(in: pane, of: self, exitCode: exitCode, duration: duration) }
             return
         }
-        guard pane.retirement == nil else { return }
         app?.endSubagentSessions(of: [pane])
         pane.leaveShell()
         app?.tellTurn(.shellLeft, of: pane)
@@ -697,8 +687,6 @@ extension ProjectStore {
     /// Starts the agent again in the pane, the default one in a shell: the start that could not run, the same session when it has
     /// one, a new one otherwise.
     package func restart(_ pane: PaneModel) {
-        // Its folder is gone: nothing can run there.
-        guard pane.retirement == nil else { return }
         if !pane.kind.isAgent { pane.kind = .defaultAgent }
         let start: AgentStart =
             if let unlaunched = pane.unlaunchedStart {
@@ -713,7 +701,6 @@ extension ProjectStore {
 
     /// Replaces the exited agent with a shell in the same folder.
     package func openShell(in pane: PaneModel) {
-        guard pane.retirement == nil else { return }
         pane.kind = .shell
         launch(pane, start: nil)
     }

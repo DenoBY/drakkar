@@ -697,7 +697,7 @@ package final class FilesStore {
         }
         activeID = nil
         let copy = project.workspace(of: tab).path
-        if copyPath != copy, tab.retirement == nil { showCopy(copy) }
+        if copyPath != copy { showCopy(copy) }
     }
 
     /// The open file whose tab has `id`.

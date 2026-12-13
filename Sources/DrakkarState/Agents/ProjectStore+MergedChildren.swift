@@ -251,8 +251,7 @@ extension ProjectStore {
 }
 
 // This Mac's host removes an agent's merged child once the window agreed at its ask before the folders go
-// (``AppStore/answer(_:)``): the window retires the tabs with strips that name the target, and shows how it ended with
-// Undo.
+// (``AppStore/answer(_:)``): the window retires the tabs, and shows how it ended with Undo.
 extension AppStore {
     /// Answers the host before the folders of a merged child go: retires their tabs, or keeps it for what only the
     /// window knows.
@@ -279,7 +278,7 @@ extension AppStore {
                     group: record.map { ($0, workspace) }
                 )
                 if retiring.group == nil {
-                    project.retireTabs(at: [key], mergedInto: target, batch: retiring.batch)
+                    project.retireTabs(at: [key], batch: retiring.batch)
                 } else {
                     retireGroup(Set(retiring.folders.map(PathKey.normalized)), batch: retiring.batch)
                 }

@@ -57,20 +57,13 @@ struct RetiredPane {
 }
 
 extension ProjectStore {
-    // MARK: - Retired tabs
-
-    /// How long Resume waits for a retired agent's old process to end: it was hung up, and its terminal
-    /// kills it 5 s later.
-    static let retiredExitWait: Duration = .seconds(8)
-
     /// Closes the tabs in the folders `keys` before a removal of those folders, their agents ended; the agents' panes
     /// are kept under `batch` (``retiredTabs``), so its Undo or its stop opens them again.
     ///
     /// - Parameters:
     ///   - keys: Normalized paths of the folders that go.
-    ///   - mergedInto: Where the removed copy was merged first; `nil` for a Delete without a merge.
     ///   - batch: The trash batch of the removal, whose Undo gives the agents back.
-    func retireTabs(at keys: Set<String>, mergedInto: MergeTarget?, batch: UUID) {
+    func retireTabs(at keys: Set<String>, batch: UUID) {
         let date = Date()
         for tab in tabs where keys.contains(PathKey.normalized(tab.workspacePath)) {
             let panes = tab.content == .panes ? tab.orderedPanes : []
@@ -131,6 +124,11 @@ extension ProjectStore {
         return retiredTabs[batch]?.contains { Self.isInside($0.workspacePath, anyOf: [key]) } == true
     }
 
+    /// True when a removal closed the tab of the pane `id`, and its Undo or its stop may open it again.
+    func keepsRetiredPane(_ id: UUID) -> Bool {
+        retiredTabs.values.contains { $0.contains { $0.panes.contains { $0.id == id } } }
+    }
+
     private func reopen(_ retired: RetiredTab) -> TabModel {
         // The copy may come back under another spelling of its path, which the tab must match to be its.
         let key = PathKey.normalized(retired.workspacePath)
@@ -148,85 +146,6 @@ extension ProjectStore {
     private static func isInside(_ folder: URL, anyOf keys: Set<String>) -> Bool {
         let path = PathKey.normalized(folder)
         return keys.contains { path == $0 || path.hasPrefix($0 + "/") }
-    }
-
-    // MARK: - Resume
-
-    /// Resumes a retired agent's conversation in its own pane and tab.
-    ///
-    /// The same session goes on (resumed) in the folder its copy merged into, or the main
-    /// checkout when that one is gone or there was no merge. The agent's sessions are found from any
-    /// folder, so the transcript stays where it is.
-    ///
-    /// The old process ends first: two processes must not write one transcript. When the transcript is not
-    /// found, the agent's program is not, the old one does not end or the folder went meanwhile, the pane stays
-    /// retired and a notice says why. Afterwards the tab belongs to that folder.
-    package func resumeRetired(_ pane: PaneModel) async {
-        guard let retirement = pane.retirement, tab(of: pane) != nil else { return }
-        var found: Bool? = false
-        if let session = pane.sessionID { found = await services.sessions.hasTranscript(ofSession: session) }
-        guard found == true, let session = pane.sessionID else {
-            let detail =
-                found == nil
-                ? "Not connected — couldn't find this conversation's transcript. Try again."
-                : "The transcript of this conversation was not found."
-            notice = .failure(title: "Not resumed", detail: detail)
-            return
-        }
-        let locator = services.adapters[pane.kind]?.locator
-        guard case .found = await locator?.locate(configuredPath: app?.settings.agentPaths[pane.kind]) else {
-            notice = .failure(title: "Not resumed", detail: "\(pane.kind.name) was not found.")
-            return
-        }
-        guard await oldAgentEnded(pane) else {
-            notice = .failure(title: "Not resumed", detail: "Its \(pane.kind.name) has not ended yet. Try again.")
-            return
-        }
-        // Re-check after await: the tab may have closed, this pane resumed already, or the folder gone.
-        guard pane.retirement == retirement, let tab = tab(of: pane) else { return }
-        let folder = resumeFolder(of: tab, after: retirement)
-        if let problem = await problem(ofResumeFolder: folder) {
-            notice = .failure(title: "Not resumed", detail: problem)
-            return
-        }
-        // Re-check after await: the tab may have closed, or this pane resumed already.
-        guard pane.retirement == retirement, self.tab(of: pane) === tab else { return }
-        pane.retirement = nil
-        pane.directory = folder
-        tab.workspacePath = folder
-        if !pane.kind.isAgent { pane.kind = .defaultAgent }
-        launch(pane, start: .resume(sessionID: session))
-        app?.scheduleSave()
-    }
-
-    /// Waits, at most ``retiredExitWait``, until the pane's old agent has ended; true when it has or
-    /// never ran.
-    private func oldAgentEnded(_ pane: PaneModel) async -> Bool {
-        let deadline = ContinuousClock.now + Self.retiredExitWait
-        // The terminal reports the end through `paneExited`; nothing else announces it.
-        while pane.command != nil, pane.exit == nil {
-            guard ContinuousClock.now < deadline else { return false }
-            try? await Task.sleep(for: .milliseconds(50))
-        }
-        return true
-    }
-
-    /// Why the agent cannot resume in `folder`: it is gone, or its machine cannot tell; `nil` when it is there.
-    private func problem(ofResumeFolder folder: URL) async -> String? {
-        switch await services.files.isFolder(folder) {
-        case true?: nil
-        case false?: "The folder to resume in is gone."
-        case nil: "Not connected — couldn't find the folder to resume in. Try again."
-        }
-    }
-
-    private func resumeFolder(of tab: TabModel, after retirement: PaneRetirement) -> URL {
-        if tab.orderedPanes.contains(where: { $0.retirement == nil }), let resumed = workspace(at: tab.workspacePath) {
-            return resumed.path
-        }
-        guard let target = retirement.mergedInto, target.isParent else { return main.path }
-        let key = PathKey.normalized(target.folder)
-        return workspaces.first { PathKey.normalized($0.path) == key && $0.availability == .present }?.path ?? main.path
     }
 }
 

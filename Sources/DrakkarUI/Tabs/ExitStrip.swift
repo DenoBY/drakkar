@@ -6,15 +6,13 @@ import DrakkarState
 /// The strip under a terminal whose agent ended or which did not start: what happened on the left, the
 /// way on to the right.
 ///
-/// One strip serves a pane whose agent exited, a pane whose workspace was deleted, a pane whose terminal
-/// did not start, and the Scratch window; `Kind` picks the note, the key's hint and the buttons.
+/// One strip serves a pane whose agent exited, a pane whose terminal did not start, and the Scratch window; `Kind`
+/// picks the note, the key's hint and the buttons.
 final class ExitStrip: Surface {
     /// Which strip it is.
     enum Kind {
         /// A pane's agent exited: Restart and Open shell here.
         case paneExited
-        /// A pane's workspace was deleted, merged first or not: Resume and Close tab.
-        case retired
         /// A pane's terminal did not start: Retry.
         case startFailed
         /// A server did not start a pane's agent for a reason Drakkar does not fix: why, and Retry.
@@ -36,7 +34,6 @@ final class ExitStrip: Surface {
         var note: String? {
             switch self {
             case .paneExited, .scratchExited: "Its last output is above."
-            case .retired: "Its last answer is above."
             case .startFailed: nil
             case .linkLost, .linkSignIn, .linkQuiet, .scratchLost, .serverStartFailed, .serverSetUp: ""
             }
@@ -46,7 +43,7 @@ final class ExitStrip: Surface {
         var key: KeyHint? {
             switch self {
             case .paneExited: KeyHint("↵", "restart")
-            case .retired, .linkLost, .scratchLost: KeyHint("↵", "resume")
+            case .linkLost, .scratchLost: KeyHint("↵", "resume")
             case .startFailed, .serverStartFailed: KeyHint("↵", "retry")
             case .serverSetUp: KeyHint("↵", "set up")
             case .scratchExited: KeyHint("↵", "new session")
@@ -59,7 +56,7 @@ final class ExitStrip: Surface {
         var primary: String? {
             switch self {
             case .paneExited: "Restart"
-            case .retired, .linkLost, .scratchLost: "Resume"
+            case .linkLost, .scratchLost: "Resume"
             case .startFailed, .serverStartFailed: "Retry"
             case .serverSetUp: "Set up…"
             case .scratchExited: ScratchStore.newSessionTitle
@@ -72,7 +69,6 @@ final class ExitStrip: Surface {
         var secondary: String? {
             switch self {
             case .paneExited, .linkLost: "Open shell here"
-            case .retired: "Close tab"
             case .startFailed, .linkSignIn, .linkQuiet, .scratchLost, .serverStartFailed: nil
             case .serverSetUp: "Retry"
             case .scratchExited: "Resume"
@@ -107,15 +103,6 @@ final class ExitStrip: Surface {
                 lead: .mark(agent),
                 title: "\(agent.name) exited",
                 detail: exit.code == 0 ? "" : "(code \(exit.code)) · \(time(exit.date))"
-            )
-        }
-
-        /// An agent whose workspace was deleted: green after a merge, the idle ring after a Delete without one.
-        static func retired(_ retirement: PaneRetirement) -> Shown {
-            Shown(
-                lead: .dot(retirement.mergedInto == nil ? .idle : .done),
-                title: retirement.title,
-                detail: time(retirement.date)
             )
         }
 

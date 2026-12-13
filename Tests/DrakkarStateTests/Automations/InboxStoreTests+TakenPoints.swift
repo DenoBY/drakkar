@@ -98,7 +98,7 @@ private final class Sighting {
     var taken: Taken?
     var hasLooked = false
     var tabCount: Int?
-    var isRetired: Bool?
+    var isTabClosed: Bool?
 }
 
 /// A project folder on disk with a setup from the repository, not allowed yet.
@@ -165,6 +165,13 @@ private func agentOnDisk(_ disk: DiskWorkspaces, project: ProjectStore, report i
     let pane = try #require(project.pane(id: paneID, session: nil))
     #expect(await eventually { pane.command != nil })
     return PointAgent(inbox: disk.app.inbox, app: disk.app, report: id, project: project, pane: pane)
+}
+
+/// The agent of a point in the pane that took the id of its own, once its tab opened again.
+@MainActor
+private func reopened(_ agent: PointAgent) throws -> PointAgent {
+    let pane = try #require(agent.project.pane(id: agent.pane.id, session: nil))
+    return PointAgent(inbox: agent.inbox, app: agent.app, report: agent.report, project: agent.project, pane: pane)
 }
 
 /// Deletes `workspace` through the dialog and returns the notice's Undo.
@@ -917,29 +924,31 @@ extension InboxStoreTests {
         #expect(agent.taken == nil)
     }
 
-    @Test("A retired agent says nothing of its point; given back stopped, it says what any process that ended says")
+    @Test("An agent whose tab closed with its folder keeps its point; given back stopped, it says it ended")
     func retiredAgent() async throws {
         let working = try await agent(in: .newWorkspace, try AutomationsFixture())
         working.starts()
         let key = PathKey.normalized(try #require(working.project.workspaces.first?.path))
         let batch = UUID()
-        working.project.retireTabs(at: [key], mergedInto: nil, batch: batch)
-        #expect(working.pane.retirement != nil)
+        working.project.retireTabs(at: [key], batch: batch)
+        #expect(working.tab == nil)
         #expect(await working.followedStatus() == .working)
         working.project.restoreRetiredTabs(batch: batch, at: [key])
-        #expect(working.pane.status == .stopped)
-        #expect(await working.arrives(at: .needsYou))
+        let back = try reopened(working)
+        #expect(back.pane.status == .stopped)
+        #expect(await back.arrives(at: .needsYou))
 
-        working.project.restart(working.pane)
-        working.send(.sessionStart, source: "resume")
-        working.send(.userPromptSubmit)
-        working.send(.stop)
-        #expect(await working.arrives(at: .finished))
+        back.project.restart(back.pane)
+        back.send(.sessionStart, source: "resume")
+        back.send(.userPromptSubmit)
+        back.send(.stop)
+        #expect(await back.arrives(at: .finished))
         let again = UUID()
-        working.project.retireTabs(at: [key], mergedInto: nil, batch: again)
-        working.project.restoreRetiredTabs(batch: again, at: [key])
-        #expect(working.pane.status == .stopped)
-        #expect(await working.followedStatus() == .finished)
+        back.project.retireTabs(at: [key], batch: again)
+        back.project.restoreRetiredTabs(batch: again, at: [key])
+        let last = try reopened(back)
+        #expect(last.pane.status == .stopped)
+        #expect(await last.followedStatus() == .finished)
     }
 
     @Test("A Delete in flight frees nothing and changes nothing; Undo brings the point back as Needs you")
@@ -965,7 +974,7 @@ extension InboxStoreTests {
         let look = { @MainActor @Sendable in
             await inbox.followTakenPoints()
             sighting.taken = inbox.item(id)?.planPoints.first?.taken
-            sighting.isRetired = pane.retirement != nil
+            sighting.isTabClosed = project.tab(of: pane) == nil
         }
         disk.removals.beforeRemove.withLock { hook in
             hook = { _ in await look() }
@@ -973,7 +982,7 @@ extension InboxStoreTests {
         let review = disk.center.store(for: project)
         let undo = try await delete(workspace, in: review)
 
-        #expect(sighting.isRetired == true)
+        #expect(sighting.isTabClosed == true)
         #expect(sighting.taken == was)
         #expect(agent.taken == nil)
         #expect(agent.inbox.item(id)?.planPoints.first?.released?.batch == undo.batch)
@@ -981,8 +990,8 @@ extension InboxStoreTests {
         await review.undoDelete(undo)
         #expect(agent.taken?.status == .needsYou)
         #expect(agent.taken?.workspacePath == was.workspacePath)
-        #expect(agent.pane.status == .stopped)
-        #expect(agent.pane.retirement == nil)
+        let back = try reopened(agent)
+        #expect(back.pane.status == .stopped)
         await agent.inbox.tick()
         #expect(agent.taken?.status == .needsYou)
         #expect(agent.taken?.paneID == agent.pane.id)

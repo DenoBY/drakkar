@@ -27,7 +27,10 @@ struct RetiredTabsTests {
     }
 
     /// A repository with the workspace `docs` that has a shell tab and a tab with claude and a shell.
-    private func fixture(commit: Bool = false, start: AgentStart = .resume(sessionID: session)) async throws -> Fixture {
+    private func fixture(
+        commit: Bool = false,
+        start: AgentStart = .resume(sessionID: session)
+    ) async throws -> Fixture {
         let disk = try await DiskWorkspaces()
         await disk.app.start(launchDirectory: nil)
         let project = await disk.open(disk.repo())
@@ -260,7 +263,7 @@ struct RetiredTabsTests {
         let agent = try #require(tab.orderedPanes.first)
         let batch = UUID()
 
-        place.retireTabs(at: [PathKey.normalized(workspace.path)], mergedInto: nil, batch: batch)
+        place.retireTabs(at: [PathKey.normalized(workspace.path)], batch: batch)
         #expect(!place.tabs.contains { $0 === tab })
 
         server.files.add(workspace.path, .folder)

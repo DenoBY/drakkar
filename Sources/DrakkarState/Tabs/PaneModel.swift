@@ -29,38 +29,6 @@ package struct TerminalGrid: Sendable, Hashable {
     }
 }
 
-/// An agent pane whose workspace was deleted, merged first or not: its agent ended, the last screen
-/// stays until the tab is closed or the conversation resumes in another folder.
-package struct PaneRetirement: Sendable, Hashable {
-    /// The name of the deleted copy, `ring-buffer`.
-    package var workspace: String
-    /// Where its branch went before it was deleted; `nil` for a Delete without a merge.
-    package var mergedInto: MergeTarget?
-    package var date: Date
-    /// The trash batch of the removal: its Undo, or its stop, gives back only the agents it retired.
-    package var batch: UUID
-
-    package init(workspace: String, mergedInto: MergeTarget?, date: Date, batch: UUID) {
-        self.workspace = workspace
-        self.mergedInto = mergedInto
-        self.date = date
-        self.batch = batch
-    }
-
-    /// `ring-buffer merged into main and deleted` or `docs-update deleted`, the strip's title.
-    package var title: String { "\(workspace) \(note)" }
-
-    /// `merged into main and deleted` or `deleted`, the tab's dot says it.
-    package var note: String {
-        mergedInto.map { "merged into \($0.name) and deleted" } ?? "deleted"
-    }
-
-    /// The word next to the dot: `merged` or `deleted`.
-    package var word: String {
-        mergedInto == nil ? "deleted" : "merged"
-    }
-}
-
 /// Why an agent could not start in a pane: its program was not found.
 package struct AgentMissing: Sendable, Hashable {
     /// The path from Settings when that one is wrong; `nil` when the lookup found nothing.
@@ -74,7 +42,7 @@ package struct AgentMissing: Sendable, Hashable {
 package final class PaneModel: Identifiable {
     package let id: UUID
     package internal(set) var kind: AgentKind
-    /// The folder the pane's program starts in; a retired agent's Resume moves it.
+    /// The folder the pane's program starts in.
     package internal(set) var directory: URL
     /// The agent's turn as its events and the facts about it tell: its status, session and background work.
     ///
@@ -161,9 +129,6 @@ package final class PaneModel: Identifiable {
     /// When the server of the pane's agent restarted and its session ended with it, as the attach broker saw it: the
     /// pane tells Lost rather than an exit; `nil` for an agent that ended by itself, and on this Mac.
     package internal(set) var endedWithMachine: Date?
-    /// Set once the pane's workspace was deleted: nothing runs or starts in its folder again, only Resume
-    /// in another one.
-    package internal(set) var retirement: PaneRetirement?
     /// True while an agent the user typed in the pane's shell reports to Drakkar: the pane
     /// shows an agent, but its process is still the shell.
     package internal(set) var isInShell = false
@@ -324,8 +289,6 @@ package final class PaneModel: Identifiable {
 
     /// ``displayStatus`` before the workspaces the agent created hold it.
     var ownDisplayStatus: AgentStatus {
-        // Not an error and nothing to wait for: an idle ring, outside the counters.
-        if retirement != nil { return .idle }
         if agentMissing != nil { return .notFound }
         if isRefusedAgent { return .error }
         // Read through the observed parts, so a count that reads it follows them.
@@ -350,7 +313,6 @@ package final class PaneModel: Identifiable {
 
     /// ``statusWord`` apart: a tab's row shows the background work before the dot.
     package var statusParts: StatusWordParts {
-        if let retirement { return StatusWordParts(word: retirement.word) }
         if agentMissing != nil { return displayStatus.wordParts }
         if isRefusedAgent { return StatusWordParts(word: "not started") }
         // "exited" whatever the code: the dot tells a clean exit from a failed one.

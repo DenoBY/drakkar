@@ -28,7 +28,7 @@ struct AgentPlacementsTests {
         #expect(await eventually { engine.workspace(ofAgent: pane.agentID) == nil })
     }
 
-    @Test("The host follows the turn of a pane's agent from its start, and takes its exit and its retirement")
+    @Test("The host follows the turn of a pane's agent from its start, and takes its exit and its folder's removal")
     func toldTurn() async throws {
         let harness = Harness(repository: FakeRepository(workspaces: ["ws-1"]))
         let project = await harness.open()
@@ -43,7 +43,7 @@ struct AgentPlacementsTests {
         project.open(child)
         let other = try #require(project.tab(for: child)?.orderedPanes.first { $0.kind.isAgent })
         #expect(await eventually { await engine.turn(ofAgent: other.agentID)?.isStarting == true })
-        project.retireTabs(at: [PathKey.normalized(child.path)], mergedInto: nil, batch: UUID())
+        project.retireTabs(at: [PathKey.normalized(child.path)], batch: UUID())
         #expect(await eventually { await engine.turn(ofAgent: other.agentID)?.isRetired == true })
     }
 

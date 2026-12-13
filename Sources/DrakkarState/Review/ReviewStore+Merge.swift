@@ -230,8 +230,7 @@ extension ReviewStore {
             deletingInHost[asked.delete] = DeletingInHost(
                 workspace: workspace,
                 byUser: true,
-                agreedUnsaved: Set(facts.unsavedInWorkspace.map(\.id)),
-                mergedInto: facts.into
+                agreedUnsaved: Set(facts.unsavedInWorkspace.map(\.id))
             )
         }
         let id = UUID()

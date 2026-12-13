@@ -148,7 +148,7 @@ struct MergeWorkspaceToolTests {
         #expect(body == "Merge \(branch): Add the work")
     }
 
-    @Test("delete: true deletes the merged workspace and its branch; its agent keeps its last screen")
+    @Test("delete: true deletes the merged workspace and its branch; its tabs close, its agent's too")
     func mergedAndDeleted() async throws {
         let fixture = try await fixture()
         // A claude typed in the workspace's shell: its first event makes the pane an agent's.
@@ -160,10 +160,7 @@ struct MergeWorkspaceToolTests {
         #expect(!result.isError, "\(result.text)")
         #expect(result.text.contains("Deleted \(fixture.workspace.name) with its branch."))
         #expect(!fixture.disk.exists(fixture.workspace.path))
-        #expect(fixture.project.tabs(for: fixture.workspace).isEmpty)
-        let tab = try #require(fixture.project.tabs.first { $0.workspacePath == fixture.workspace.path })
-        #expect(tab.retirement?.title == "\(fixture.workspace.name) merged into main and deleted")
-        #expect(tab.agentPane?.agentID == fixture.ownAgent)
+        #expect(!fixture.project.tabs.contains { $0.workspacePath == fixture.workspace.path })
         #expect(!fixture.project.tabs.contains { $0 === shell })
         #expect(read("work.txt", in: fixture.repo) == "work\n")
         guard case .merged(_, _, _, _, true, _, _, _, _, _)? = fixture.review.notice else {
@@ -564,7 +561,7 @@ struct MergeWorkspaceToolTests {
     }
 
     @Test(
-        "Deleting its own workspace waits for the agent's turn; then the row goes, the tab stays with its last answer"
+        "Deleting its own workspace waits for the agent's turn; then the row goes, and its tabs with it"
     )
     func ownDeleteAfterTurn() async throws {
         let fixture = try await fixture()
@@ -572,7 +569,7 @@ struct MergeWorkspaceToolTests {
         let tab = try #require(project.tabs(for: fixture.workspace).first)
         let otherTab = project.addTab(in: fixture.workspace.path, kind: .shell, start: nil)
         project.activate(tab)
-        let split = try #require(project.openShellOnTheRight())
+        _ = try #require(project.openShellOnTheRight())
         fixture.disk.app.handle(
             ClaudeHookEvent(name: .userPromptSubmit, sessionID: workspaceSession, agentID: fixture.ownAgent)
         )
@@ -595,25 +592,9 @@ struct MergeWorkspaceToolTests {
         #expect(await eventually { !review.isRunning })
         // This Mac's host tells the end once the folders went; the window's refresh then takes the row away.
         #expect(await eventually { !project.workspaces.contains { $0 === fixture.workspace } })
-        // The agent's tab stays, alone with its pane; the folder's other panes and tabs went.
-        #expect(project.tabs.contains { $0 === tab })
+        #expect(!project.tabs.contains { $0 === tab })
         #expect(!project.tabs.contains { $0 === otherTab })
-        #expect(tab.panes[split.id] == nil)
-        let pane = try #require(tab.orderedPanes.first)
-        #expect(tab.orderedPanes.count == 1)
-        #expect(pane.agentID == fixture.ownAgent)
-        #expect(pane.retirement?.title == "\(fixture.workspace.name) merged into main and deleted")
-        #expect(pane.displayStatus == .idle)
-        #expect(pane.statusWord == "merged")
-        #expect(project.title(of: tab) == fixture.workspace.name)
-        // No notice of its own: the strip says it. It does not come back after a restart, nor does ↵ restart it.
         #expect(fixture.review.notice == nil)
-        #expect(tab.savedLayout == nil)
-        let generation = pane.generation
-        project.paneExited(pane, code: 1)
-        project.paneRequestedClose(pane)
-        #expect(pane.generation == generation)
-        #expect(pane.retirement != nil)
     }
 
     @Test("Deleting its own workspace waits for the agent's background subagents too: their results wake it")
@@ -690,9 +671,8 @@ struct MergeWorkspaceToolTests {
         #expect(title == "Merged; \(fixture.workspace.name) kept")
         #expect(detail.contains("late.txt"))
         #expect(fixture.disk.exists(fixture.workspace.path))
-        // The tab and the row stay live.
-        let tab = try #require(fixture.project.tabs(for: fixture.workspace).first)
-        #expect(tab.retirement == nil)
+        // The tab and the row stay.
+        #expect(!fixture.project.tabs(for: fixture.workspace).isEmpty)
     }
 
     @Test("A new prompt before the turn's Stop, or right after it, keeps the workspace: a later Stop deletes nothing")
@@ -723,7 +703,7 @@ struct MergeWorkspaceToolTests {
         fixture.disk.app.handle(ClaudeHookEvent(name: .userPromptSubmit, sessionID: workspaceSession, agentID: agent))
         _ = await eventually { !fixture.review.isRunning }
         #expect(fixture.disk.exists(fixture.workspace.path))
-        #expect(fixture.project.tabs(for: fixture.workspace).first?.retirement == nil)
+        #expect(!fixture.project.tabs(for: fixture.workspace).isEmpty)
     }
 
     @Test("At the turn's end a tab opened since the merge, or a Review dialog about it, keeps the workspace")
@@ -757,33 +737,8 @@ struct MergeWorkspaceToolTests {
         #expect(fixture.disk.exists(fixture.workspace.path))
     }
 
-    @Test("A retired tab takes no split and no pane, and a claude split into it gets no tools")
-    func retiredTabTakesNothing() async throws {
-        let fixture = try await fixture()
-        let project = fixture.project
-        let tab = try #require(project.tabs(for: fixture.workspace).first)
-        _ = await merge(fixture, ["delete": true], by: fixture.ownAgent)
-        fixture.disk.app.handle(ClaudeHookEvent(name: .stop, sessionID: workspaceSession, agentID: fixture.ownAgent))
-        #expect(await eventually { !fixture.disk.exists(fixture.workspace.path) })
-        #expect(tab.retirement != nil)
-        #expect(project.split(.sideBySide, kind: .shell, in: tab) == nil)
-        project.activate(tab)
-        let shell = project.openShellOnTheRight()
-        #expect(shell.map { tab.panes[$0.id] == nil } ?? true)
-        #expect(project.workspace(of: tab).isMain)
-        let mainTab = try #require(project.mainTabs.first)
-        let pane = try #require(mainTab.orderedPanes.first)
-        #expect(!project.canMove(pane, to: .tab(tab.id)))
-        let list = await fixture.broker.call(
-            tool: DrakkarMCPTools.listWorkspaces,
-            arguments: [:],
-            agentID: fixture.ownAgent
-        )
-        #expect(list.isError)
-    }
-
-    @Test("A retired pane's agent gets no tools: its workspace is gone")
-    func retiredPaneHasNoTools() async throws {
+    @Test("An agent whose tab closed with its workspace gets no tools")
+    func closedTabsAgentHasNoTools() async throws {
         let fixture = try await fixture()
         _ = await merge(fixture, ["delete": true], by: fixture.ownAgent)
         fixture.disk.app.handle(ClaudeHookEvent(name: .stop, sessionID: workspaceSession, agentID: fixture.ownAgent))
@@ -1072,7 +1027,7 @@ struct MergeWorkspaceToolTests {
     }
 
     @Test(
-        "A workspace's agent merges and deletes its child workspace at once, into its own branch; the child's agent resumes there"
+        "A workspace's agent merges and deletes its child workspace at once, into its own branch; the child's tab closes"
     )
     func childWorkspace() async throws {
         let fixture = try await fixture()
@@ -1103,15 +1058,7 @@ struct MergeWorkspaceToolTests {
         #expect(read("form.txt", in: fixture.workspace.path) == "form\n")
         #expect(read("form.txt", in: fixture.repo) == nil)
         #expect(!fixture.disk.exists(child.path))
-        let parent = BranchName.withoutType(try #require(fixture.workspace.branch))
-        #expect(childAgent.retirement?.title == "\(child.name) merged into \(parent) and deleted")
-
-        // Resume goes on in the folder the child merged into, and the tab is the parent's now.
-        fixture.project.paneExited(childAgent, code: 129)
-        await fixture.project.resumeRetired(childAgent)
-        #expect(childAgent.retirement == nil)
-        #expect(childAgent.directory == fixture.workspace.path)
-        #expect(fixture.project.tabs(for: fixture.workspace).contains { $0 === childTab })
+        #expect(!fixture.project.tabs.contains { $0 === childTab })
     }
 
     @Test("Merged without delete, an agent's workspace is said to go by itself; the user's is not")

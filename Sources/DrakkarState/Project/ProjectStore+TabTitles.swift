@@ -18,8 +18,6 @@ extension ProjectStore {
     /// The title of a tab without the name the user gave it: the one an empty Rename tab… gives back.
     package func automaticTitle(of tab: TabModel) -> String {
         if case .custom(let content) = tab.content { return files?.document(id: tab.id)?.name ?? content.title }
-        // Its workspace is gone: the tab keeps the name it had.
-        if let retirement = tab.retirement { return tab.titlePane?.sessionName ?? retirement.workspace }
         let workspace = workspace(of: tab)
         let own = tabs(for: workspace)
         if !workspace.isMain, tab === Self.workspaceTab(among: own) { return workspace.name }
@@ -40,7 +38,7 @@ extension ProjectStore {
     /// The tooltip of a tab named after its workspace: the workspace and the session of its agent,
     /// `health-endpoint · Add /health endpoint`; `nil` for any other tab and before the session has a name.
     package func titleTip(of tab: TabModel) -> String? {
-        guard tab.customTitle == nil, tab.retirement == nil, let name = tab.titlePane?.sessionName else { return nil }
+        guard tab.customTitle == nil, let name = tab.titlePane?.sessionName else { return nil }
         let workspace = workspace(of: tab)
         guard !workspace.isMain, tab === Self.workspaceTab(among: tabs(for: workspace)) else { return nil }
         return "\(workspace.name) · \(name)"

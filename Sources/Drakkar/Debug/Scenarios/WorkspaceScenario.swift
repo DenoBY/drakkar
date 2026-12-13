@@ -63,9 +63,8 @@ enum WorkspaceScenario {
             + "fix-login from the form, ↵ in its name field: Set up workspaces for shop? answered Nothing to set up; worktree, branch, "
             + "row, tab; the lit row, no tooltip; an agent's workspace listed in WORKSPACES; claude deletes another "
             + "with delete_workspace, refused while its agent starts; claude in fix-login leaves tail | ugrep running; "
-            + "Delete asks nothing for it, ↵ does not confirm, ⌘↵ stops it, moves fix-login to the trash and keeps "
-            + "claude's tab with its last screen and the deleted strip; Resume goes on with the same session in main; "
-            + "the next ⌘N does not ask"
+            + "Delete asks nothing for it, ↵ does not confirm, ⌘↵ stops it, moves fix-login to the trash and closes "
+            + "claude's tab; the next ⌘N does not ask"
     ) { s in
         let repo = try await s.prepare("Make the repository shop on main") {
             try await s.disk.makeRepository("shop")
@@ -343,7 +342,6 @@ enum WorkspaceScenario {
         }
 
         let commonDir = try await s.disk.commonDir(of: repo)
-        var kept: TabModel?
         try await s.step("Press ⌘↵ to delete", within: .seconds(30)) {
             try s.user.press("\r", .command, in: window)
         } expect: {
@@ -360,53 +358,12 @@ enum WorkspaceScenario {
                 got: "the row"
             )
             let left = project.tabs.filter { same($0.workspacePath, made.path) }
-            try s.check(
-                !left.isEmpty && left.allSatisfy { $0.retirement != nil && $0.agentPane != nil },
-                "the workspace's claude kept with its last screen",
-                got: left.isEmpty ? "the tab closed" : "a live tab"
-            )
-            let tab = try s.found(project.tabs.first { $0.agentPane === pane }, "claude's tab kept")
-            try s.check(pane.exit != nil, "its claude ended", got: "still running")
-            _ = try s.ui.label("\(made.name) deleted", in: window)
-            _ = try s.ui.label("Its last answer is above.", in: window)
-            _ = try s.ui.label("↵ resume", in: window)
-            _ = try s.ui.button("Close tab", in: window)
-            _ = try s.ui.button("Resume", in: window)
-            try ScenarioCheckFailure.requireEqual(pane.statusWord, "deleted", "the word in the pane's header")
+            try s.check(left.isEmpty, "the workspace's tabs closed", got: "\(left.count) open")
             let running = leftBehind.filter(s.disk.isRunning)
             try s.check(running.isEmpty, "what claude left running stopped", got: "pids \(running) still run")
             try await requireTrashed(made.path, branch: branch, repo: repo, commonDir: commonDir, s: s)
-            kept = tab
         }
         await s.shot("deleted", of: window)
-        let retired = try s.found(kept, "the retired tab")
-        let generation = pane.generation
-
-        try await s.step("Click Resume", within: .seconds(30)) {
-            try s.user.press(try s.ui.button("Resume", in: window))
-        } expect: {
-            try s.check(pane.retirement == nil, "the pane resumed", got: "still retired")
-            try s.check(project.tabs.contains { $0 === retired }, "the same tab", got: "closed")
-            try s.check(retired.agentPane === pane, "the same pane", got: "another one")
-            try s.check(project.mainTabs.contains { $0 === retired }, "the tab in main", got: "elsewhere")
-            try s.check(pane.generation > generation, "claude started again", got: "not started")
-            try s.check(
-                pane.command.map { same($0.directory, repo) } == true,
-                "claude started in main",
-                got: pane.command?.directory.path(percentEncoded: false) ?? "nothing"
-            )
-            try s.check(pane.command?.command?.contains("--resume \(session)") == true, "claude --resume", got: "")
-            try s.check(
-                claudeHome.projectFolders(for: made.path).contains {
-                    s.disk.exists($0.appending(path: "\(session).jsonl"))
-                },
-                "the transcript where it was: --resume finds it from any folder",
-                got: "moved"
-            )
-            // The Delete notice keeps its own "fix-login deleted"; the strip's words go.
-            try s.check(s.ui.labels("Its last answer is above.", in: window).isEmpty, "the strip gone", got: "shown")
-        }
-        await s.shot("resumed", of: window)
 
         try await s.step("Press ⌘N: the answered project does not ask again", within: .seconds(30)) {
             try s.user.press("n", .command, in: window)
@@ -480,7 +437,7 @@ enum WorkspaceScenario {
             try s.check(screen.contains(deleted), "the answer in claude's pane", got: s.tail(screen))
             try s.check(!s.disk.exists(workspace.path), "the folder of \(name) gone", got: "still there")
             try s.check(!project.workspaces.contains { $0 === workspace }, "no \(name) row", got: "still listed")
-            try s.check(agent.retirement != nil, "its agent kept with its last screen", got: "a live pane")
+            try s.check(!project.tabs.contains { $0.agentPane === agent }, "its agent's tab closed", got: "still open")
         }
     }
 

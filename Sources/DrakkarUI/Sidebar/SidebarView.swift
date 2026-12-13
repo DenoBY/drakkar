@@ -169,24 +169,12 @@ package final class StatusBarView: Surface {
         let reviewed =
             project.mode == .review ? project.reviewPosition.flatMap { project.workspace(at: $0.target) } : nil
         let workspace = reviewed ?? tab.map(project.workspace(of:)) ?? project.main
-        // A tab whose workspace was deleted keeps its path; its branch is gone.
-        let retired = reviewed == nil ? tab.flatMap { $0.retirement == nil ? nil : $0 } : nil
-        let shows = Self.showsLocation(
-            isMain: workspace.isMain,
-            isRetired: retired != nil,
-            onServer: project.isServerPlace
-        )
         locationPath =
-            shows
-            ? Self.locationPath(
-                of: retired?.workspacePath ?? workspace.path,
-                root: project.project.root,
-                name: project.project.name
-            ) : ""
+            Self.showsLocation(isMain: workspace.isMain, onServer: project.isServerPlace)
+            ? Self.locationPath(of: workspace.path, root: project.project.root, name: project.project.name) : ""
         // The branch is in the title bar and a workspace's projects are on its row: the bar names only a folder
         // without git.
-        branch.attributedStringValue =
-            project.repository.hasRepositories || retired != nil ? NSAttributedString() : Self.noGit
+        branch.attributedStringValue = project.repository.hasRepositories ? NSAttributedString() : Self.noGit
         trackResize(of: tab?.focusedPane)
         // The grid and the shell belong to terminal tabs, which Review does not show.
         let inReview = project.mode == .review
@@ -240,9 +228,9 @@ package final class StatusBarView: Surface {
     }
 
     /// Returns whether the bar names where the copy is: not for this Mac's main checkout, whose folder the project's tab
-    /// names already; a workspace, a retired tab's folder and any copy on a server have a path worth telling.
-    static func showsLocation(isMain: Bool, isRetired: Bool, onServer: Bool) -> Bool {
-        !isMain || isRetired || onServer
+    /// names already; a workspace and any copy on a server have a path worth telling.
+    static func showsLocation(isMain: Bool, onServer: Bool) -> Bool {
+        !isMain || onServer
     }
 
     /// Returns where a copy at `path` is: `<name>/<path inside the project>` inside the project's

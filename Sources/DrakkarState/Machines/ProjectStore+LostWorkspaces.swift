@@ -19,7 +19,7 @@ extension ProjectStore {
         where workspace.availability == .missing && present.contains(ObjectIdentifier(workspace)) {
             let key = PathKey.normalized(workspace.path)
             guard !finishingByUser.contains(key), !removingWorktrees.contains(key),
-                let tab = tabs(for: workspace).first(where: { $0.retirement == nil })
+                let tab = tabs(for: workspace).first
             else { continue }
             app.post(.workspaceLost(workspace: workspace.name, machine: machine), showing: tab, of: self)
         }
