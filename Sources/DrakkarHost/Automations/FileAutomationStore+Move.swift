@@ -236,13 +236,13 @@ extension FileAutomationStore {
         let runs = AutomationRunStore(places: places, log: DrakkarLog.silent)
         if runs.running().contains(where: { $0.automationID == id }) { throw .automationMove(.running) }
         let inbox = InboxFolder(places: places)
-        let asked = AutomationRequestFolder(places: places, log: DrakkarLog.silent).pending().contains { request in
+        let asked = !AutomationRequestFolder(places: places, log: DrakkarLog.silent).pending { request in
             switch request.action {
             case .runNow(let automation): automation == id
             case .answer(let item, _): inbox.item(item)?.automationID == id
             default: false
             }
-        }
+        }.isEmpty
         if asked { throw .automationMove(.running) }
     }
 
@@ -276,12 +276,11 @@ extension FileAutomationStore {
     private func scheduleTimes(of id: UUID) -> AutomationScheduleTimes.Times {
         let times = places.schedule.read()[id]
         guard times.lastRun == nil, times.since == nil else { return times }
-        for request in AutomationRequestFolder(places: places, log: DrakkarLog.silent).pending() {
-            if case .adoptSchedule(id, let lastRun, let since) = request.action {
-                return AutomationScheduleTimes.Times(lastRun: lastRun, since: since)
-            }
-        }
-        return times
+        let adoption = AutomationRequestFolder(places: places, log: DrakkarLog.silent).pending { request in
+            if case .adoptSchedule(id, _, _) = request.action { true } else { false }
+        }.first
+        guard case .adoptSchedule(_, let lastRun, let since)? = adoption?.action else { return times }
+        return AutomationScheduleTimes.Times(lastRun: lastRun, since: since)
     }
 
     /// The records of the runs of `id`, newest first; a run's output only while it fits in `budget` with the rest.

@@ -129,7 +129,7 @@ package actor AutomationRunner {
     }
 
     private func hasWaitingRequest() -> Bool {
-        requests.pending().contains { $0.action.isForBackgroundProgram }
+        !requests.pending { $0.action.isForBackgroundProgram }.isEmpty
     }
 
     /// Acts on a termination by the mode: launchd sends SIGTERM for `bootout`, a logout and a shutdown alike.
@@ -455,7 +455,7 @@ package actor AutomationRunner {
     // MARK: - Requests
 
     private func handleRequests() async {
-        let waiting = requests.pending().filter { $0.action.isForBackgroundProgram }
+        let waiting = requests.pending { $0.action.isForBackgroundProgram }
         // Stopping goes first, whatever the order they came in.
         handleStops(among: waiting)
         // A copy on its way out starts nothing: what starts waits for the next copy.

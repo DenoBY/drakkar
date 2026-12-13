@@ -630,6 +630,27 @@ struct HostAutomationRunnerTests {
         #expect(fixture.record.ran == 0 && fixture.agent.requests.isEmpty)
     }
 
+    @Test("a Run now behind a pile of the window's requests still reaches the scheduler")
+    func runNowPastTheWindowsPile() async throws {
+        let fixture = try Fixture()
+        let automation = try await fixture.make("Morning logs") { $0.showInInbox = .always }
+        let requests = AutomationRequestFolder(places: fixture.places, log: DrakkarLog.silent)
+        for _ in 0..<200 { try requests.submit(.showItem(UUID()), now: fixture.clock.now) }
+        let last = try #require(UUID(uuidString: "ffffffff-ffff-4fff-bfff-ffffffffffff"))
+        let action = AutomationRequest.Action.runNow(automationID: automation.id)
+        let runNow = AutomationRequest(id: last, createdAt: fixture.clock.now, action: action)
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        try encoder.encode(runNow).write(to: requests.url.appending(path: "\(last.uuidString.lowercased()).json"))
+        let runner = fixture.runner()
+        await runner.tick()
+        await runner.waitForRuns()
+
+        #expect(fixture.record.ran == 1)
+        #expect(fixture.inbox.all().first?.automationID == automation.id)
+        #expect(requests.pending().count == 200)
+    }
+
     @Test("A server's scheduler reads the Mac's clock once a Mac told it, and its own zone until then")
     func serverReadsTheMacClock() async throws {
         let fixture = try Fixture()
