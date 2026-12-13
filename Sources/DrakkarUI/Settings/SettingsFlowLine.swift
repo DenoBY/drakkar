@@ -160,15 +160,34 @@ struct FlowPaneHead: View {
 }
 
 /// The yellow box of a flow item waiting for Allow: what changed, what it runs in its groups, when, and Allow.
+///
+/// What it runs scrolls inside the box when the pane has no room for all of it, so the editor and the footer under
+/// the box stay in sight.
 struct FlowAllowBox: View {
     var head: String
     var rows: [AllowRow]
     var when: String?
     var allow: () -> Void
+    /// The height of the rows laid out whole, the most the box gives them.
+    @State private var rowsHeight: CGFloat?
 
     var body: some View {
         SettingsAllowBox(head: head, allow: allow) {
-            AllowBoxRows(rows: rows)
+            ScrollView {
+                VStack(alignment: .leading, spacing: AllowBoxMetrics.gap) {
+                    AllowBoxRows(rows: rows)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .onGeometryChange(for: CGFloat.self) {
+                    $0.size.height
+                } action: {
+                    rowsHeight = $0
+                }
+                .padding(.trailing, ScrollerMetrics.strip)
+                .chromeScrollers()
+            }
+            .padding(.trailing, -ScrollerMetrics.strip)
+            .frame(maxHeight: rowsHeight)
             if let when { AllowBoxCaption(text: when) }
         }
         .padding(FlowsSettingsMetrics.allowMargins)
