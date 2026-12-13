@@ -174,7 +174,12 @@ package struct DiskFiles: ProjectFiles, FileReader {
 
     /// The path with every link resolved by `realpath(3)`; the path itself when it does not resolve.
     static func realPath(_ path: String) -> String {
-        guard let resolved = realpath(path, nil) else { return path }
+        existingRealPath(path) ?? path
+    }
+
+    /// `nil` when `path` does not exist.
+    static func existingRealPath(_ path: String) -> String? {
+        guard let resolved = realpath(path, nil) else { return nil }
         defer { free(resolved) }
         return String(cString: resolved)
     }
