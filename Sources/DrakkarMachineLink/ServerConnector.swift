@@ -9,6 +9,8 @@ package struct ConnectedServer: Sendable {
     package var check: ServerCheck
     /// The key file chosen for the server with Use another key file…, `nil` for ssh's own choice.
     package var keyFile: String?
+    /// Takes the questions of its ssh once the list adds the server; `nil` when they go to the list already.
+    var prompts: PromptRelay?
 
     package init(target: ConnectTarget, session: any ServerSession, check: ServerCheck, keyFile: String?) {
         self.target = target
@@ -16,6 +18,13 @@ package struct ConnectedServer: Sendable {
         self.check = check
         self.keyFile = keyFile
     }
+}
+
+/// Where the questions of the ssh Connect a server made go once its card is gone: the card's connector goes with
+/// the card, while the ssh lives on as the server's.
+final class PromptRelay {
+    /// Answers the questions from now on; `nil` while the card asks them.
+    var next: AskpassHandler?
 }
 
 /// Connect a server over the system ssh: signs in with the user's answers in the card, adds this Mac's key with a
@@ -34,7 +43,7 @@ package final class ServerConnector: ServerConnecting {
     private let makeChecker: (any ServerSession) -> any ServerChecking
     private let publicKey: () throws -> String
     private let pickKeyFile: () async -> String?
-    private var session: (target: ConnectTarget, session: any ServerSession)?
+    private var session: Session?
     private var keyFile: String?
     private var work: Task<Void, Never>?
     /// The question of ssh waiting for the user's answer in the card.
@@ -128,8 +137,9 @@ package final class ServerConnector: ServerConnecting {
 
     private func run(_ target: ConnectTarget) async {
         let session: any ServerSession
+        let prompts: PromptRelay
         do {
-            session = try await self.session(for: target)
+            (session, prompts) = try await self.session(for: target)
             try await session.ensureSignedIn()
         } catch let failure as SSHFailure {
             signInFailed(failure)
@@ -153,7 +163,9 @@ package final class ServerConnector: ServerConnecting {
             model?.notLinux(Self.system(of: check))
             return
         }
-        connected = ConnectedServer(target: target, session: session, check: check, keyFile: keyFile)
+        var server = ConnectedServer(target: target, session: session, check: check, keyFile: keyFile)
+        server.prompts = prompts
+        connected = server
         model?.connected()
     }
 
@@ -187,7 +199,7 @@ package final class ServerConnector: ServerConnecting {
             passwordRefused = false
         }
         do {
-            let session = try await self.session(for: target)
+            let session = try await self.session(for: target).session
             try await session.ensureSignedIn()
             let run = try await session.run(Self.appendKey, input: Array((key + "\n").utf8), limit: .seconds(30))
             guard run.status == 0 else {
@@ -227,14 +239,25 @@ package final class ServerConnector: ServerConnecting {
 
     // MARK: - The session
 
-    private func session(for target: ConnectTarget) async throws(SSHTargetError) -> any ServerSession {
-        if let session, session.target == target { return session.session }
+    /// The ssh of the server picked, with where its questions go.
+    private struct Session {
+        var target: ConnectTarget
+        var session: any ServerSession
+        var prompts: PromptRelay
+    }
+
+    private func session(
+        for target: ConnectTarget
+    ) async throws(SSHTargetError) -> (session: any ServerSession, prompts: PromptRelay) {
+        if let session, session.target == target { return (session.session, session.prompts) }
         await dropSession()
+        let prompts = PromptRelay()
         let made = try makeSession(target, keyFile) { [weak self] prompt in
-            await self?.ask(prompt) ?? .cancel
+            if let next = await prompts.next { return await next(prompt) }
+            return await self?.ask(prompt) ?? .cancel
         }
-        session = (target, made)
-        return made
+        session = Session(target: target, session: made, prompts: prompts)
+        return (made, prompts)
     }
 
     private func dropSession() async {

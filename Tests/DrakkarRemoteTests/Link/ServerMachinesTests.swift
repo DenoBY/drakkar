@@ -317,6 +317,35 @@ struct ServerMachinesTests {
         await store.stop()
     }
 
+    @Test func aServerAddedByConnectAsksItsLaterQuestionsInItsOwnSignIn() async throws {
+        try await host.answer("notices.list", with: Self.page(events: 0, waiting: 0, complete: true))
+        let password = AskpassPrompt(kind: .password, text: "deploy@dev-4's password: ")
+        let (machines, store) = machines(
+            MemoryList(MachineList(client: "mac-1")),
+            signIns: [.init(), .init(asks: [password])]
+        )
+        store.start()
+        await store.serversLoaded()
+        machines.perform(.connectServer)
+        #expect(await eventually { machines.connecting != nil })
+        let connect = try #require(machines.connecting?.card)
+        connect.pick(connect.hosts[0])
+        #expect(await eventually { machines.setup != nil })
+        machines.closeSetup(startingLink: false)
+
+        // Connect's card is gone; its ssh, now the server's, asks again.
+        let signing = Task { await machines.signIn("dev-4") }
+        #expect(await eventually { machines.signingIn["dev-4"]?.model != nil })
+        let card = try #require(machines.signingIn["dev-4"]?.model)
+        #expect(await eventually { card.stage == .question("deploy@dev-4's password: ") })
+        card.secret = "pw"
+        card.confirm()
+        #expect(await signing.value)
+        #expect(await seen.sessions.first?.answers == [.text("pw")])
+        #expect(seen.sessions.count == 1)
+        await store.stop()
+    }
+
     @Test func aServerOfTheConfigTakesTheConfigsPort() async throws {
         try await host.answer("notices.list", with: Self.page(events: 0, waiting: 0, complete: true))
         let saved = SavedServer(name: "dev-4", address: "deploy@dev-4", configHost: "dev-4", setupFinished: true)

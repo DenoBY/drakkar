@@ -314,9 +314,7 @@ package final class ServerMachines {
         let session: any ServerSession
         let route = PromptRoute(name: saved.name)
         do throws(SSHTargetError) {
-            session = try kit.makeSession(target, saved.keyFile) { [weak self] prompt in
-                await self?.answer(prompt, of: route) ?? .cancel
-            }
+            session = try kit.makeSession(target, saved.keyFile, prompts(of: route))
         } catch {
             Self.log.error("A saved server makes no ssh target", error: error)
             return UnreachableServer(name: saved.name)
@@ -426,6 +424,18 @@ package final class ServerMachines {
     }
 
     // MARK: - Signing in
+
+    /// Sends the questions of the ssh Connect a server signed in to, of the server saved as `name`, to its sign-ins
+    /// from now on, as a saved server's go: with the card gone, nothing else answers them.
+    func takePrompts(of server: ConnectedServer, savedAs name: String) {
+        let route = PromptRoute(name: name)
+        promptRoutes[name] = route
+        server.prompts?.next = prompts(of: route)
+    }
+
+    private func prompts(of route: PromptRoute) -> AskpassHandler {
+        { [weak self] prompt in await self?.answer(prompt, of: route) ?? .cancel }
+    }
 
     /// A question of the ssh of the server of `route`: the sign-in under way shows it; none asks nothing.
     private func answer(_ prompt: AskpassPrompt, of route: PromptRoute) async -> AskpassAnswer {

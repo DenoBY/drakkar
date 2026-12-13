@@ -93,6 +93,7 @@ extension ServerMachines {
                 configHost: server.target.configHost,
                 keyFile: server.keyFile
             )
+            takePrompts(of: server, savedAs: saved.name)
             let remote = remote(for: saved, session: server.session, client: client)
             store.add(saved, link: remote)
             refresh()
