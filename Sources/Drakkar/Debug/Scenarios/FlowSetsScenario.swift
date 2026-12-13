@@ -610,11 +610,23 @@ enum FlowSetsScenario {
 
     /// The border above a line's text: a drag holds for other lines, a double click puts it back, and a list of the
     /// fields still opens whole over it.
+    ///
+    /// The head of a line is as tall for each line, so nothing under it moves later.
     private static func dragBorder(_ s: ScenarioContext, settings: NSWindow) async throws {
+        var ruleHead: CGFloat = 0
+        try await s.step("Click \(ruleTitle) in the tree") {
+            try s.user.press(try s.ui.accessibleButton(ruleTitle, in: settings))
+        } expect: {
+            try s.requireRow(ruleTitle, isLit: true, in: settings)
+            ruleHead = try aboutTop(in: settings, s: s)
+        }
+
         try await s.step("Click \(checkTitle) in the tree") {
             try s.user.press(try s.ui.accessibleButton(checkTitle, in: settings))
         } expect: {
             _ = try edge(in: settings, s: s)
+            let head = try aboutTop(in: settings, s: s)
+            try s.check(abs(head - ruleHead) < 1, "About at \(ruleHead), as for \(ruleTitle)", got: "\(head)")
         }
         let start = try edge(in: settings, s: s).y
 
@@ -875,6 +887,16 @@ enum FlowSetsScenario {
             "the border above the text"
         )
         return edge.convert(NSPoint(x: edge.bounds.midX, y: edge.bounds.midY), to: nil)
+    }
+
+    /// The top of the About field under a line's name, in the window: the name's height puts it there.
+    private static func aboutTop(in window: NSWindow, s: ScenarioContext) throws(ScenarioCheckFailure) -> CGFloat {
+        let about = try s.found(
+            s.ui.accessibleElements(in: window).first { $0.role == .textField && $0.name == "About" },
+            "the About field"
+        )
+        let frame = try s.found(about.object.accessibilityFrame?(), "the frame of the About field")
+        return window.convertFromScreen(frame).maxY
     }
 
     /// Fails unless the border stands at `height` in the window, give or take the rounding to pixels.

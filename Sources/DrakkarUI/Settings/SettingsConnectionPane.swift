@@ -101,7 +101,7 @@ struct ConnectionPane: View {
         FlowInlineField(
             value: ConnectionName.short(of: entry.name),
             placeholder: "Name",
-            font: fonts.title,
+            font: fonts.nsFont(DesignTokens.Text.title),
             color: Theme.Color.textPrimary,
             focusRequest: state.renameRequest == entry.name,
             keyHints: FlowsSettingsMetrics.renameHints,

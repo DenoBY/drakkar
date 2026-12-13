@@ -338,7 +338,7 @@ private struct MachinePane: View {
             FlowInlineField(
                 value: machine.name,
                 placeholder: "Name",
-                font: fonts.title,
+                font: fonts.nsFont(DesignTokens.Text.title),
                 color: Theme.Color.textPrimary,
                 focusRequest: machines.renameRequest == machine.name,
                 keyHints: FlowsSettingsMetrics.renameHints,

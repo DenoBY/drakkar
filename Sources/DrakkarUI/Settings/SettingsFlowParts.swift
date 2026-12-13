@@ -363,7 +363,7 @@ extension VerticalAlignment {
 struct FlowInlineField: View {
     var value: String
     var placeholder: String
-    var font: Font
+    var font: NSFont
     var color: RGBA
     /// Lines shown while not typed in; more while it is.
     var lines = 1
@@ -414,7 +414,10 @@ struct FlowInlineField: View {
     private var field: some View {
         TextField("", text: $text, axis: lines > 1 ? .vertical : .horizontal)
             .textFieldStyle(.plain)
-            .font(font)
+            .font(Font(font))
+            // SwiftUI at times sizes a new field by a smaller font and keeps that height until the next layout:
+            // the page under it then sits higher and jumps down later.
+            .frame(minHeight: NSLayoutManager().defaultLineHeight(for: font))
             // Not typed in, the text is drawn over the field: a field cuts a long one off mid-letter,
             // the label ends it with “…”.
             .foregroundStyle(focused ? color.color : .clear)
@@ -424,7 +427,7 @@ struct FlowInlineField: View {
             .overlay(alignment: .topLeading) {
                 if !focused {
                     Text(text)
-                        .font(font)
+                        .font(Font(font))
                         .foregroundStyle(color.color)
                         .lineLimit(lines)
                         .truncationMode(.tail)
@@ -436,7 +439,7 @@ struct FlowInlineField: View {
             .background(alignment: .topLeading) {
                 if text.isEmpty {
                     Text(placeholder)
-                        .font(font)
+                        .font(Font(font))
                         .foregroundStyle(Theme.Color.textFaint.color)
                         .lineLimit(1)
                         .allowsHitTesting(false)
