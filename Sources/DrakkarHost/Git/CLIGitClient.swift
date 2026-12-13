@@ -23,8 +23,8 @@ package struct CLIGitClient: GitClient {
     /// Where a choice that resolves a conflict moves what it removes from the work tree.
     let trash: Trash
     let log: DrakkarLog
-    /// What git runs with, on top of its own, when it talks to a remote.
-    let remoteEnvironment: @Sendable () async -> [String: String]
+    /// What git runs with, on top of its own, when it talks to a remote from a repository, or with `nil` from none.
+    let remoteEnvironment: @Sendable (_ repository: URL?) async -> [String: String]
     /// What reads of a stopped merge or rebase keep between refreshes; copies of the client share it.
     let operationCache = OperationCache()
 
@@ -40,7 +40,7 @@ package struct CLIGitClient: GitClient {
         runner: any ProcessRunner,
         trash: @escaping Trash = noTrash,
         log: DrakkarLog = .silent,
-        remoteEnvironment: @escaping @Sendable () async -> [String: String] = { [:] }
+        remoteEnvironment: @escaping @Sendable (_ repository: URL?) async -> [String: String] = { _ in [:] }
     ) {
         self.runner = runner
         self.trash = trash
@@ -96,7 +96,7 @@ package struct CLIGitClient: GitClient {
             in: repository,
             timeout: Self.networkTimeout,
             accepting: accepting,
-            environment: await remoteEnvironment()
+            environment: await remoteEnvironment(repository)
         )
     }
 
@@ -701,12 +701,15 @@ package struct CLIGitClient: GitClient {
     }
 
     package func cloneWithoutCheckout(_ url: String, into folder: URL) async throws {
-        try await remoteGit(
+        try await git(
             [
                 "clone", "--depth", "1", "--no-checkout", "--no-recurse-submodules", "--quiet", "--", url,
                 folder.path(percentEncoded: false),
             ],
-            in: folder.deletingLastPathComponent()
+            in: folder.deletingLastPathComponent(),
+            timeout: Self.networkTimeout,
+            // No repository yet: one the parent folder is in has a config of its own, not the clone's.
+            environment: await remoteEnvironment(nil)
         )
     }
 

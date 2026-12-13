@@ -209,21 +209,24 @@ package actor GitAccess {
         return GitRemoteAccess.greeting(status: result.status, output: result.stdoutText + "\n" + result.stderrText)
     }
 
-    /// What git runs with to reach a remote by itself, a clone's origin too: the agents' proxy, no prompt that would
-    /// wait for an answer nobody gives, and the host's key.
-    func remoteEnvironment() async -> [String: String] {
-        let environment = (try? await networkEnvironment()) ?? ["GIT_TERMINAL_PROMPT": "0", "LC_ALL": "C"]
+    /// What git runs with to reach a remote by itself from `repository`, or with `nil` for a clone's origin: the
+    /// agents' proxy, no prompt that would wait for an answer nobody gives, and the host's key.
+    func remoteEnvironment(in repository: URL?) async -> [String: String] {
+        let environment =
+            (try? await networkEnvironment(in: repository)) ?? ["GIT_TERMINAL_PROMPT": "0", "LC_ALL": "C"]
         return variables().merging(environment) { _, own in own }
     }
 
-    private func networkEnvironment() async throws(HostError) -> [String: String] {
+    private func networkEnvironment(in repository: URL? = nil) async throws(HostError) -> [String: String] {
         // Git's words in English, the only ones read: `ls-remote` has no other way to say why.
         var environment = ["GIT_TERMINAL_PROMPT": "0", "SSH_ASKPASS_REQUIRE": "never", "LC_ALL": "C"]
-        // The user's own way to ssh wins; otherwise one that asks nothing, offers the host's key, and takes a hosting's
-        // key the first time, as the user who answers yes to the first push does.
+        // The user's own way to ssh wins: the host's environment's, or a core.sshCommand of the repository's config or
+        // the global one, which a GIT_SSH_COMMAND of ours would override. Otherwise one that asks nothing, offers the
+        // host's key, and takes a hosting's key the first time, as the user who answers yes to the first push does.
         let ownSSH = try await run(
             "git",
             ["config", "--get", "core.sshCommand"],
+            in: repository,
             limit: Self.localLimit,
             missing: .noGit
         )
@@ -236,11 +239,15 @@ package actor GitAccess {
         return environment
     }
 
-    private func run(_ program: String, _ arguments: [String], limit: Duration, missing: HostError.RefusalReason)
-        async throws(HostError) -> ProcessResult
-    {
+    private func run(
+        _ program: String,
+        _ arguments: [String],
+        in folder: URL? = nil,
+        limit: Duration,
+        missing: HostError.RefusalReason
+    ) async throws(HostError) -> ProcessResult {
         do {
-            return try await runner.run(request(program, arguments, environment: [:], limit: limit))
+            return try await runner.run(request(program, arguments, in: folder, environment: [:], limit: limit))
         } catch ProcessError.executableNotFound {
             throw .refused(missing)
         } catch {
@@ -249,13 +256,17 @@ package actor GitAccess {
         }
     }
 
-    private func request(_ program: String, _ arguments: [String], environment: [String: String], limit: Duration)
-        -> ProcessRequest
-    {
+    private func request(
+        _ program: String,
+        _ arguments: [String],
+        in folder: URL? = nil,
+        environment: [String: String],
+        limit: Duration
+    ) -> ProcessRequest {
         ProcessRequest(
             executable: program,
             arguments: arguments,
-            currentDirectory: URL(filePath: home, directoryHint: .isDirectory),
+            currentDirectory: folder ?? URL(filePath: home, directoryHint: .isDirectory),
             environment: variables().merging(environment) { _, own in own },
             timeout: limit
         )

@@ -224,7 +224,7 @@ package actor HostEngine {
             runner: platform.processes,
             trash: { try platform.trash($0) },
             log: platform.log,
-            remoteEnvironment: { await gitAccess?.remoteEnvironment() ?? [:] }
+            remoteEnvironment: { await gitAccess?.remoteEnvironment(in: $0) ?? [:] }
         )
         let files = DiskFiles(runner: platform.processes, trash: { try platform.trash($0) })
         let probes: [AgentKind: any AgentCopyProbe] = [
@@ -410,7 +410,7 @@ package actor HostEngine {
             PlaceService(
                 keeper: PlaceKeeper(git: git, platform: platform, home: home, folder: storage.folder) {
                     // A Mac's git reaches origin the user's way, asking nothing of a terminal it has not got.
-                    await gitAccess?.remoteEnvironment() ?? ["GIT_TERMINAL_PROMPT": "0"]
+                    await gitAccess?.remoteEnvironment(in: nil) ?? ["GIT_TERMINAL_PROMPT": "0"]
                 }
             ),
         ]

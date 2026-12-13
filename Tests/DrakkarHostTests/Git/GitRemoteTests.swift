@@ -27,7 +27,10 @@ struct GitRemoteTests {
         let calls = tools.url.appending(path: "ssh.log").path(percentEncoded: false)
         let ssh = try tools.writeProgram("#!/bin/sh\necho \"$*\" >> '\(calls)'\nexit 1\n", to: "ssh")
             .path(percentEncoded: false)
-        let git = CLIGitClient(runner: TempRepository.runner, remoteEnvironment: { ["GIT_SSH_COMMAND": "'\(ssh)'"] })
+        let git = CLIGitClient(
+            runner: TempRepository.runner,
+            remoteEnvironment: { _ in ["GIT_SSH_COMMAND": "'\(ssh)'"] }
+        )
 
         await #expect(throws: GitError.self) { try await git.fetch(in: repo.url) }
         await #expect(throws: GitError.self) { try await git.fetchRemoteBranch("main", remote: "origin", in: repo.url) }
@@ -40,5 +43,47 @@ struct GitRemoteTests {
         let lines = try String(contentsOfFile: calls, encoding: .utf8).split(separator: "\n")
         #expect(lines.filter { $0.contains("git-upload-pack") }.count == 3)
         #expect(lines.filter { $0.contains("git-receive-pack") }.count == 2)
+    }
+
+    @Test("A repository's own core.sshCommand beats the host's way to ssh; one without takes the host's")
+    func repositorysOwnSSHCommandWins() async throws {
+        let tools = try TempFolder()
+        let own = tools.url.appending(path: "own.log").path(percentEncoded: false)
+        let hosts = tools.url.appending(path: "host.log").path(percentEncoded: false)
+        let ownSSH = try tools.writeProgram("#!/bin/sh\necho \"$*\" >> '\(own)'\nexit 1\n", to: "own-ssh")
+            .path(percentEncoded: false)
+        let bin = tools.url.appending(path: "bin", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+        _ = try tools.writeProgram("#!/bin/sh\necho \"$*\" >> '\(hosts)'\nexit 1\n", to: "bin/ssh")
+        let home = tools.url.path(percentEncoded: false)
+        let path = bin.path(percentEncoded: false) + ":" + (TestProcesses.environment["PATH"] ?? "/usr/bin:/bin")
+        let access = GitAccess(
+            home: home,
+            keyComment: "drakkar-host@test",
+            runner: TestProcesses(),
+            variables: { ["HOME": home, "PATH": path] },
+            hostEnvironment: [:],
+            log: .silent
+        )
+        let git = CLIGitClient(
+            runner: TempRepository.runner,
+            remoteEnvironment: { await access.remoteEnvironment(in: $0) }
+        )
+
+        let configured = try await TempRepository()
+        try await configured.git("remote", "add", "origin", "git@example.invalid:team/project.git")
+        try await configured.git("config", "core.sshCommand", "'\(ownSSH)'")
+        await #expect(throws: GitError.self) { try await git.fetch(in: configured.url) }
+        #expect(try String(contentsOfFile: own, encoding: .utf8).contains("git-upload-pack"))
+        #expect(!FileManager.default.fileExists(atPath: hosts))
+
+        let plain = try await TempRepository()
+        try await plain.git("remote", "add", "origin", "git@example.invalid:team/project.git")
+        await #expect(throws: GitError.self) { try await git.fetch(in: plain.url) }
+        let hostCall = try String(contentsOfFile: hosts, encoding: .utf8)
+        #expect(hostCall.contains("git-upload-pack"))
+        #expect(hostCall.contains("IdentityFile=\(home)/.ssh/id_ed25519"))
+        let ownCalls = try String(contentsOfFile: own, encoding: .utf8).split(separator: "\n")
+        #expect(ownCalls.filter { $0.contains("git-upload-pack") }.count == 1)
     }
 }
