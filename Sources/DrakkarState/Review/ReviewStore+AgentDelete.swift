@@ -282,6 +282,7 @@ extension ReviewStore {
         if !retired { app.retire(Set(removed.folders.map(PathKey.normalized)), batch: batch, in: project) }
         app.trash.keepElsewhere(result.trashed, batch: batch, undo: app.trash.undo, on: app.serverDeletes(of: project))
         project.noteRemoval(result)
+        forgetRemoved(result)
         await project.refreshGit()
         let gone = report(
             result,

@@ -311,6 +311,7 @@ extension AppStore {
         if !result.stopped {
             trash.keepElsewhere(result.trashed, batch: batch)
             project.noteWorkspaceDeleted(at: key, batch: trash.keeps(batch) ? batch : nil, wasMerged: true)
+            project.review?.forgetRemoved(result)
         }
         await project.refreshGit()
         guard result.stopped else {
