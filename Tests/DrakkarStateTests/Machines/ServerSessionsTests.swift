@@ -115,6 +115,37 @@ struct ServerSessionsTests {
         )
     }
 
+    @Test("A Mac that lists no sessions while a server answers keeps the stars of the Mac's sessions")
+    func emptyPlaceListKeepsStars() async throws {
+        let fixture = try await fixture()
+        let sessions = fixture.sessions
+        sessions.toggleFavourite("s-mac")
+        sessions.toggleFavourite("s-dev")
+
+        fixture.harness.sessions.publish([])
+        #expect(await eventually { sessions.summaries.map(\.id) == ["s-dev"] })
+        #expect(sessions.favourites == ["s-mac", "s-dev"])
+    }
+
+    @Test("A session gone from its machine's list loses its star, unless another machine lists it")
+    func goneSessionLosesStar() async throws {
+        let fixture = try await fixture()
+        let sessions = fixture.sessions
+        let moved = summary("s-moved", title: "Move the session", in: fixture.harness.root, updated: 150)
+        let mac = try #require(sessions.summaries.first { $0.id == "s-mac" })
+        let dev = try #require(sessions.summaries.first { $0.id == "s-dev" })
+        fixture.harness.sessions.publish([mac, moved])
+        #expect(await eventually { sessions.summaries.count == 3 })
+        for id in ["s-mac", "s-dev", "s-moved"] { sessions.toggleFavourite(id) }
+        fixture.server.sessions.publish([dev, moved])
+        #expect(await eventually { fixture.place.listedSessions?.map(\.id) == ["s-dev", "s-moved"] })
+
+        let new = summary("s-new", title: "Start over", in: fixture.harness.root, updated: 300)
+        fixture.harness.sessions.publish([new])
+        #expect(await eventually { sessions.summaries.map(\.id) == ["s-new", "s-dev", "s-moved"] })
+        #expect(sessions.favourites == ["s-dev", "s-moved"])
+    }
+
     @Test("A place shown from what the last run kept lists its sessions as they were")
     func cachedPlaceListsItsSessions() async throws {
         let fixture = try await fixture()
