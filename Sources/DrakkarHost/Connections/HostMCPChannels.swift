@@ -317,6 +317,16 @@ actor HostHTTPChannel: HostMCPChannel {
             return try await HostCurl.post(post, folder: folder, processes: processes)
         } catch {
             switch error {
+            case .lineBreakInURL:
+                let words = "The server's address has a line break."
+                throw ConnectionCallRefusal(
+                    words,
+                    failure: ConnectionFailure(
+                        .other("Bad address"),
+                        detail: words,
+                        fix: ConnectionFailure.httpServerFix
+                    )
+                )
             case .notWritten:
                 throw ConnectionCallRefusal("The call could not be written.")
             case .notRun(let reason):
