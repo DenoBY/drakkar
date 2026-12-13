@@ -178,6 +178,23 @@ struct ConnectionMCPClientTests {
         #expect(!logged.contains { ($0.message + ($0.detail ?? "")).contains(secretValue) })
     }
 
+    @Test func aServerLoggingToStderrWhileNotAskedKeepsRunning() async throws {
+        let fixture = try Fixture()
+        let script = try FakeStdioServer.write(.chatters, in: fixture.temp.url)
+        let channel = try MCPStdioChannel(
+            server: MCPStdioServer(command: script.path(percentEncoded: false)),
+            environment: ["PATH": "/usr/bin:/bin"],
+            directory: fixture.temp.url,
+            secrets: ConnectionSecretSet(values: [:]),
+            relayLimit: 4
+        )
+        #expect(await eventually { (try? fixture.noted("chattered")) != nil })
+
+        let answer = try await channel.request(id: 1, method: "initialize", params: nil)
+        #expect(answer.objectValue?["serverInfo"] != nil)
+        await channel.close()
+    }
+
     @Test func aServerWritingMoreThanIsReadIsStoppedAndSaysSo() async throws {
         let fixture = try Fixture()
         let script = try FakeStdioServer.write(.floods, in: fixture.temp.url)

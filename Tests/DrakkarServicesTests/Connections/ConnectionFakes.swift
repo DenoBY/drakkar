@@ -118,6 +118,8 @@ enum FakeStdioServer {
         case calls
         /// Writes lines that are no messages, without end, and reads nothing.
         case floods
+        /// Writes many lines to stderr, notes `chattered`, then answers as ``answers`` does.
+        case chatters
     }
 
     /// Writes the script; it notes the start and its `API_KEY` next to itself.
@@ -183,6 +185,20 @@ enum FakeStdioServer {
         case .silent:
             return start + """
                 while IFS= read -r line; do :; done
+
+                """
+        case .chatters:
+            return start + reply + """
+                i=0
+                while [ $i -lt 40 ]; do echo "log line $i" >&2; sleep 0.01; i=$((i + 1)); done
+                : > "$here/chattered"
+                while IFS= read -r line; do
+                \(readID)
+                  case "$line" in
+                    *initialized*) ;;
+                    *initialize*) \(handshake) ;;
+                  esac
+                done
 
                 """
         case .floods:

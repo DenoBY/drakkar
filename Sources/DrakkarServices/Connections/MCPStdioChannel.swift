@@ -1,6 +1,7 @@
 import DrakkarCore
 import DrakkarModel
 import Foundation
+import Synchronization
 
 /// MCP over a server's standard input and output: one JSON message per line.
 ///
@@ -14,13 +15,16 @@ actor MCPStdioChannel: MCPChannel {
     private static let loggedStderrLines = 10
     /// How long a server may ignore SIGTERM after close before SIGKILL.
     private static let stopGrace: Duration = .seconds(5)
-    /// The pieces of output the server may write ahead of the conversation: one that writes without being read is
+    /// The pieces of stdout the server may write ahead of the conversation: one that writes without being read is
     /// stopped there, not kept in memory without limit.
+    ///
+    /// Its stderr goes to a bounded tail instead: a server idle between calls may log there.
     static let relayLimit = 256
 
     /// What the relay passes on to the conversation.
     private enum Relayed: Sendable {
-        case event(ProcessEvent)
+        case stdout(Data)
+        case exited(Int32)
         case couldNotStart
         /// The server wrote ``relayLimit`` pieces ahead of the conversation, and was stopped.
         case overflowed
@@ -40,7 +44,7 @@ actor MCPStdioChannel: MCPChannel {
     private var ended = false
     /// The code the server exited with, once it did.
     private var exitCode: Int32?
-    private var errors = CommandOutputTail()
+    private let errors = StderrTail()
     private var buffer = Data()
 
     /// Starts the server.
@@ -78,11 +82,20 @@ actor MCPStdioChannel: MCPChannel {
             bufferingPolicy: .bufferingOldest(relayLimit)
         )
         output = received.makeAsyncIterator()
+        let errors = errors
         reading = Task {
             do {
                 for try await event in events {
+                    let relayed: Relayed
+                    switch event {
+                    case .stderr(let data):
+                        errors.append(data)
+                        continue
+                    case .stdout(let data): relayed = .stdout(data)
+                    case .exited(let code): relayed = .exited(code)
+                    }
                     // The last place is the overflow's.
-                    guard case .enqueued(let free) = deliver.yield(.event(event)), free > 1 else {
+                    guard case .enqueued(let free) = deliver.yield(relayed), free > 1 else {
                         deliver.yield(.overflowed)
                         stop.stop()
                         break
@@ -166,7 +179,7 @@ actor MCPStdioChannel: MCPChannel {
         }
     }
 
-    /// Takes the server's next output: stdout into the buffer, stderr into what explains its end.
+    /// Takes the server's next stdout into the buffer.
     ///
     /// - Throws: `MCPClientError.exited` once the server ended or the channel was closed, `.couldNotStart`, or `.failed`
     ///   once it wrote more than the relay holds.
@@ -176,8 +189,7 @@ actor MCPStdioChannel: MCPChannel {
         let next = await reader.next(isolation: self)
         output = reader
         switch next {
-        case .event(.stdout(let data)): buffer.append(data)
-        case .event(.stderr(let data)): errors.append(data)
+        case .stdout(let data): buffer.append(data)
         case .couldNotStart:
             ended = true
             log.error("An MCP server could not start", detail: command)
@@ -186,7 +198,7 @@ actor MCPStdioChannel: MCPChannel {
             ended = true
             log.error("An MCP server wrote more than was read, and was stopped", detail: command)
             throw .failed("The server wrote more than Drakkar asked for, and was stopped.")
-        case .event(.exited(let code)):
+        case .exited(let code):
             ended = true
             exitCode = code
             log.error("An MCP server stopped", detail: "\(command): \(stderrTail(lines: Self.loggedStderrLines))")
@@ -207,5 +219,16 @@ actor MCPStdioChannel: MCPChannel {
     private func stderrTail(lines: Int) -> String {
         let tail = (String(bytes: errors.kept, encoding: .utf8) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         return secrets.hiding(in: tail.split(separator: "\n").suffix(lines).joined(separator: "\n"))
+    }
+}
+
+/// The server's stderr as the relay reads it, kept for what explains its end.
+private final class StderrTail: Sendable {
+    private let tail = Mutex(CommandOutputTail())
+
+    var kept: Data { tail.withLock { $0.kept } }
+
+    func append(_ data: Data) {
+        tail.withLock { $0.append(data) }
     }
 }
