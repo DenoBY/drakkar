@@ -298,6 +298,8 @@ package final class ProjectStore: Identifiable {
     @ObservationIgnored var agentTasks: [String: AgentTask] = [:]
     /// Tabs of the main checkout closed this run, the last one last: what ⇧⌘T brings back.
     @ObservationIgnored var closedMainTabs: [ClosedTab] = []
+    /// Tabs of agents that removals closed, by trash batch: what the batch's Undo, or its stop, opens again.
+    @ObservationIgnored var retiredTabs: [UUID: [RetiredTab]] = [:]
     /// Changes when a workspace is created or removed or its branch renamed, so a git refresh started
     /// before knows its list is old.
     @ObservationIgnored var workspaceGeneration = 0

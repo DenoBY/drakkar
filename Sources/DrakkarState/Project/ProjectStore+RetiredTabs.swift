@@ -2,6 +2,60 @@ import DrakkarModel
 import DrakkarServices
 import Foundation
 
+/// A tab of agents a removal of its copy closed, as the removal's Undo, or its stop, opens it again.
+struct RetiredTab {
+    /// The tab's copy, as its path was spelled then.
+    var workspacePath: URL
+    /// Its agents' panes as they were placed; the tab's other panes are left out.
+    var tree: PaneTree
+    var customTitle: String?
+    var inBackground: Bool
+    var panes: [RetiredPane]
+    /// When the removal closed it: its agents stopped then.
+    var date: Date
+}
+
+/// An agent's pane in a ``RetiredTab``.
+struct RetiredPane {
+    /// The pane's id, which the agent's workspaces and the host's holds name it by.
+    var id: UUID
+    var kind: AgentKind
+    var directory: URL
+    var sessionID: String?
+    var sessionName: String?
+    var hasTranscript: Bool
+    var unlaunchedStart: AgentStart?
+    var lastActivity: Date?
+    /// The pane's process count: Restart starts past it, never in the hung-up terminal kept for the old pane.
+    var generation: Int
+
+    init(_ pane: PaneModel) {
+        id = pane.id
+        kind = pane.kind
+        directory = pane.directory
+        sessionID = pane.sessionID
+        sessionName = pane.sessionName
+        hasTranscript = pane.hasTranscript
+        unlaunchedStart = pane.unlaunchedStart
+        lastActivity = pane.lastActivity
+        generation = pane.generation
+    }
+
+    /// The pane again, its agent stopped at `date`: Restart goes on with its session, or runs the start that never ran.
+    func restored(stoppedAt date: Date) -> PaneModel {
+        let pane = PaneModel(id: id, kind: kind, directory: directory)
+        pane.sessionID = sessionID
+        pane.savedName = sessionName
+        pane.hasTranscript = hasTranscript
+        pane.unlaunchedStart = unlaunchedStart
+        pane.lastActivity = lastActivity
+        pane.generation = generation
+        pane.status = .stopped
+        pane.exit = PaneExit(code: 0, date: date)
+        return pane
+    }
+}
+
 extension ProjectStore {
     // MARK: - Retired tabs
 
@@ -9,37 +63,37 @@ extension ProjectStore {
     /// kills it 5 s later.
     static let retiredExitWait: Duration = .seconds(8)
 
-    /// Takes the tabs in the folders `keys` from a removal of those folders: every agent there that runs
-    /// keeps its last screen under a retirement that names the tab's own copy, the tab's other panes
-    /// close; a tab without an agent closes.
-    ///
-    /// The agents end, as their folders are about to go. An agent retired by an earlier removal keeps
-    /// its retirement, and a tab retired before, which a later copy at the same path does not own, stays
-    /// as it is.
+    /// Closes the tabs in the folders `keys` before a removal of those folders, their agents ended; the agents' panes
+    /// are kept under `batch` (``retiredTabs``), so its Undo or its stop opens them again.
     ///
     /// - Parameters:
     ///   - keys: Normalized paths of the folders that go.
     ///   - mergedInto: Where the removed copy was merged first; `nil` for a Delete without a merge.
     ///   - batch: The trash batch of the removal, whose Undo gives the agents back.
-    /// - Returns: The panes retired.
-    @discardableResult
-    func retireTabs(at keys: Set<String>, mergedInto: MergeTarget?, batch: UUID) -> [PaneModel] {
+    func retireTabs(at keys: Set<String>, mergedInto: MergeTarget?, batch: UUID) {
         let date = Date()
-        var retired: [PaneModel] = []
-        for tab in tabs where keys.contains(PathKey.normalized(tab.workspacePath)) && tab.retirement == nil {
+        for tab in tabs where keys.contains(PathKey.normalized(tab.workspacePath)) {
             let panes = tab.content == .panes ? tab.orderedPanes : []
-            guard panes.contains(where: { $0.kind.isAgent }) else {
-                removeTab(tab)
-                continue
+            let agents = panes.filter(\.kind.isAgent)
+            let others = panes.filter { !$0.kind.isAgent }
+            if !agents.isEmpty, let tree = others.reduce(tab.tree, { $0?.removing($1.id) }) {
+                let retired = RetiredTab(
+                    workspacePath: tab.workspacePath,
+                    tree: tree,
+                    customTitle: tab.customTitle,
+                    inBackground: !tab.isOpen,
+                    panes: agents.map(RetiredPane.init),
+                    date: date
+                )
+                retiredTabs[batch, default: []].append(retired)
             }
-            let key = PathKey.normalized(tab.workspacePath)
-            let name = copies.first { PathKey.normalized($0.path) == key }?.name ?? tab.workspacePath.lastPathComponent
-            let agents = panes.filter { $0.kind.isAgent && $0.retirement == nil }
-            let retirement = PaneRetirement(workspace: name, mergedInto: mergedInto, date: date, batch: batch)
-            retire(agents, in: tab, as: retirement)
-            retired += agents
+            // While the tab is open: the host finds the agent by its tab, and its terminal is still in the pool.
+            for pane in agents {
+                app?.tellTurn(.retired, of: pane)
+                app?.reviews?.endAgent?(self, pane)
+            }
+            removeTab(tab)
         }
-        return retired
     }
 
     /// The files open in the editor with edits not on disk in the copies at the normalized paths `keys`: their tabs
@@ -58,59 +112,36 @@ extension ProjectStore {
         }
     }
 
-    /// Keeps `agents` in `tab` under `retirement` with their last screens; the tab's panes that are not
-    /// agents close with the folder.
-    ///
-    /// Nothing runs in the folder again: no Restart, no shell, and the tab is not saved for the next
-    /// launch. Resume carries a conversation on in another folder.
-    private func retire(_ agents: [PaneModel], in tab: TabModel, as retirement: PaneRetirement) {
-        for other in tab.orderedPanes where !other.kind.isAgent {
-            dropQuestions(aboutPane: other.id)
-            app?.agentsStopped([other])
-            review?.forgetDeferredDelete(of: other.agentID)
-            _ = tab.remove(other.id)
-        }
-        app?.agentsStopped(agents)
-        for pane in agents {
-            review?.forgetDeferredDelete(of: pane.agentID)
-            pane.retirement = retirement
-            app?.tellTurn(.retired, of: pane)
-            pane.usage = nil
-            app?.reviews?.endAgent?(self, pane)
-        }
-        if tab.focusedPaneID.flatMap({ tab.panes[$0] }) == nil { tab.focusedPaneID = tab.orderedPanes.first?.id }
-        // The strip says what happened; a ring there would point at no row of the sidebar, and neither
-        // would the Dock badge or a notice.
-        markSeen(tab)
-        app?.forgetNotifications(of: tab)
-        if lastTabIDs[tab.workspacePath] == tab.id { lastTabIDs[tab.workspacePath] = nil }
+    /// Opens again, at the end of the strip, the tabs the removal `batch` closed in the folders `keys`, whose folders
+    /// stayed or came back with Undo: their agents are stopped, and Restart brings them back.
+    func restoreRetiredTabs(batch: UUID, at keys: Set<String>) {
+        let retired = retiredTabs[batch] ?? []
+        let back = retired.filter { Self.isInside($0.workspacePath, anyOf: keys) }
+        guard !back.isEmpty else { return }
+        let left = retired.filter { !Self.isInside($0.workspacePath, anyOf: keys) }
+        retiredTabs[batch] = left.isEmpty ? nil : left
+        for retired in back { tabs.append(reopen(retired)) }
+        app?.inbox.noteAgentStatusChanged()
         app?.scheduleSave()
     }
 
-    /// Gives back the agents the removal `batch` retired in the folders `keys`, whose folders stayed or
-    /// came back with Undo: each is a stopped agent there, which Restart brings back.
-    func restoreRetiredTabs(batch: UUID, at keys: Set<String>) {
-        for tab in tabs {
-            let restored = tab.orderedPanes.filter { pane in
-                pane.retirement?.batch == batch && Self.isInside(pane.directory, anyOf: keys)
-            }
-            guard !restored.isEmpty else { continue }
-            // The copy may come back under another spelling of its path, which the tab must match to be its.
-            let key = PathKey.normalized(tab.workspacePath)
-            if let copy = copies.first(where: { PathKey.normalized($0.path) == key }), copy.path != tab.workspacePath {
-                tab.workspacePath = copy.path
-            }
-            for pane in restored {
-                guard let retirement = pane.retirement else { continue }
-                pane.retirement = nil
-                pane.isStarting = false
-                pane.status = .stopped
-                // Its process may not have reported its end yet; the strip shows when it was stopped.
-                if pane.exit == nil { pane.exit = PaneExit(code: 0, date: retirement.date) }
-            }
-        }
-        app?.inbox.noteAgentStatusChanged()
-        app?.scheduleSave()
+    /// True when the removal `batch` closed tabs of agents in `folder` or inside it.
+    func hasRetiredTabs(of batch: UUID, in folder: URL) -> Bool {
+        let key = PathKey.normalized(folder)
+        return retiredTabs[batch]?.contains { Self.isInside($0.workspacePath, anyOf: [key]) } == true
+    }
+
+    private func reopen(_ retired: RetiredTab) -> TabModel {
+        // The copy may come back under another spelling of its path, which the tab must match to be its.
+        let key = PathKey.normalized(retired.workspacePath)
+        let path = copies.first { PathKey.normalized($0.path) == key }?.path ?? retired.workspacePath
+        let tab = TabModel(workspacePath: path)
+        for pane in retired.panes { tab.panes[pane.id] = pane.restored(stoppedAt: retired.date) }
+        tab.tree = retired.tree
+        tab.focusedPaneID = retired.tree.firstLeaf
+        tab.rename(retired.customTitle)
+        if retired.inBackground { tab.setOpen(false) }
+        return tab
     }
 
     /// True when `folder` is one of the folders `keys` or inside one.
@@ -208,17 +239,28 @@ extension AppStore {
         return "It has " + ReviewNaming.plural(count, "unsaved file", "unsaved files") + "."
     }
 
-    /// Gives back the agents the removal `batch` retired in those of `folders` that are on disk: the
-    /// removal stopped before them, or Undo brought them back.
+    /// Opens again the tabs the removal `batch` closed in those of `folders` that are on disk: the removal stopped
+    /// before them, or Undo brought them back.
     func restoreRetiredTabs(batch: UUID, in folders: [URL]) async {
-        var present: Set<String> = []
-        for folder in folders where await services.files.isFolder(folder) == true {
-            present.insert(PathKey.normalized(folder))
+        for store in retiredTabStores {
+            var present: Set<String> = []
+            // Each store asks its own machine: a server's place has its folders there.
+            for folder in folders where store.hasRetiredTabs(of: batch, in: folder) {
+                if await store.services.files.isFolder(folder) == true { present.insert(PathKey.normalized(folder)) }
+            }
+            // Re-check after await: another restore may have opened them meanwhile, which took them.
+            store.restoreRetiredTabs(batch: batch, at: present)
         }
-        guard !present.isEmpty else { return }
-        // Re-check after await: the projects are taken as they are now.
-        for project in projects {
-            project.restoreRetiredTabs(batch: batch, at: present)
-        }
+    }
+
+    /// Forgets the tabs the removal `batch` closed: its Undo is over.
+    func forgetRetiredTabs(of batch: UUID) {
+        for store in retiredTabStores { store.retiredTabs[batch] = nil }
+    }
+
+    /// The stores whose tabs a removal closes, each once: those of this Mac's projects and of the servers' places.
+    private var retiredTabStores: [ProjectStore] {
+        var seen: Set<ObjectIdentifier> = []
+        return (allStores + placeStores).filter { seen.insert(ObjectIdentifier($0)).inserted }
     }
 }

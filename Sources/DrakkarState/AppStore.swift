@@ -411,6 +411,7 @@ package final class AppStore {
         trash.onBatchGone = { [weak self] batch in
             self?.noteBatchPurgedInBacklogs(batch)
             self?.inbox.record(.batchPurged(batch))
+            self?.forgetRetiredTabs(of: batch)
         }
         connectNoticeCenter()
     }
