@@ -57,7 +57,6 @@ package struct AskConversation: Codable, Sendable, Hashable, Identifiable {
         isFinished = try container.decodeIfPresent(Bool.self, forKey: .isFinished) ?? false
         // Kept before Drakkar noted it: the session most likely began.
         isStarted = try container.decodeIfPresent(Bool.self, forKey: .isStarted) ?? true
-        // A message this Drakkar cannot read costs only itself.
         messages = try container.decodeEachIfPresent(AskMessage.self, forKey: .messages) ?? []
     }
 }

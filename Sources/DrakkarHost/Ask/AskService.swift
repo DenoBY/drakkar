@@ -260,7 +260,6 @@ struct AskConversationsFile: ProjectFileContent {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         version = try container.decode(Int.self, forKey: .version)
         root = try container.decode(String.self, forKey: .root)
-        // A conversation this Drakkar cannot read costs only itself.
         conversations = try container.decodeEachIfPresent(AskConversation.self, forKey: .conversations) ?? []
     }
 

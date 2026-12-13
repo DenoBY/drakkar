@@ -695,8 +695,8 @@ final class ReviewView: FlippedView, DiffViewDelegate {
 
     func diffViewDidChangeSelection(_ diffView: DiffView) {
         guard let project, let target = store.target else { return }
-        // A commit's line numbers are not the copy's.
-        let code = shownSelection?.commit == nil ? diffView.selectedCode : nil
+        let showsCopyLines = shownSelection?.commit == nil
+        let code = showsCopyLines ? diffView.selectedCode : nil
         project.shownStore.askSelected(code, in: target.path)
     }
 

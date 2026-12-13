@@ -671,7 +671,6 @@ struct MergeWorkspaceToolTests {
         #expect(title == "Merged; \(fixture.workspace.name) kept")
         #expect(detail.contains("late.txt"))
         #expect(fixture.disk.exists(fixture.workspace.path))
-        // The tab and the row stay.
         #expect(!fixture.project.tabs(for: fixture.workspace).isEmpty)
     }
 

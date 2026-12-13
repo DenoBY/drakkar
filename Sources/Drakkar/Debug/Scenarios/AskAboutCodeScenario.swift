@@ -395,10 +395,10 @@ enum AskAboutCodeScenario {
         let text = try String(contentsOf: record.appending(path: "args"), encoding: .utf8)
         var lines = text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
         if lines.last == "" { lines.removeLast() }
-        // The instructions are the one argument of several lines: the lines up to the next flag.
         guard let start = lines.firstIndex(of: "--append-system-prompt"), start + 1 < lines.count else { return lines }
         let end = lines[(start + 1)...].firstIndex { $0.hasPrefix("--") } ?? lines.count
-        return Array(lines[...start]) + [lines[(start + 1)..<end].joined(separator: "\n")] + Array(lines[end...])
+        let multilineInstructions = lines[(start + 1)..<end].joined(separator: "\n")
+        return Array(lines[...start]) + [multilineInstructions] + Array(lines[end...])
     }
 
     private static func value(after flag: String, in args: [String]) -> String? {
@@ -454,7 +454,6 @@ enum AskAboutCodeScenario {
         ]
         var file = Data()
         for record in records {
-            // Compact, as Claude Code writes: the message counter looks for `"type":"user"` without spaces.
             file.append(try JSONSerialization.data(withJSONObject: record, options: [.sortedKeys]))
             file.append(Data("\n".utf8))
         }

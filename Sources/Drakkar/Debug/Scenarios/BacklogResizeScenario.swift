@@ -75,7 +75,6 @@ enum BacklogResizeScenario {
         } expect: {
             try ScenarioCheckFailure.requireEqual(card.frame.width, startWidth + widening, "the card's width")
             try ScenarioCheckFailure.requireEqual(page.frame.width, pageWidth + widening, "the page's width")
-            // Where the page is not drawn yet, as along the edge it has just gained, the card's fill shows.
             let background = page.focusView.layer?.backgroundColor?.alpha ?? 0
             try ScenarioCheckFailure.requireEqual(background, 0, "the opacity of the web view's own background")
         }

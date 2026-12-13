@@ -131,7 +131,6 @@ package final class AskConversationView: FlippedView, MarkdownPreviewOwner {
                 try? await Task.sleep(for: Self.loadPoll)
                 if Task.isCancelled { return }
             }
-            // A new width reaches the page with the next layout.
             if page.bounds.width != bounds.width { layoutSubtreeIfNeeded() }
             // The page takes the text and its width on a turn of its own, after the call that gave them.
             try? await Task.sleep(for: Self.loadPoll)
@@ -150,7 +149,6 @@ package final class AskConversationView: FlippedView, MarkdownPreviewOwner {
                 pageHeight = CGFloat(truncating: value)
                 needsLayout = true
             }
-            // The text or the width changed while the page was asked: ask again.
             if measured?.html != html || measured?.width != bounds.width { measure() }
         }
     }
@@ -160,7 +158,6 @@ package final class AskConversationView: FlippedView, MarkdownPreviewOwner {
         super.setFrameSize(newSize)
         guard widthChanges else { return }
         needsLayout = true
-        // Another width wraps the text anew.
         measure()
     }
 
@@ -212,11 +209,10 @@ package final class AskConversationView: FlippedView, MarkdownPreviewOwner {
             y += height
         }
         y += AskMetrics.messagesBottom
-        // A short conversation stands at the bottom, over the field.
         let height = max(y, bounds.height)
-        let shift = height - y
-        if shift > 0 {
-            for view in column.subviews where !view.isHidden { view.frame.origin.y += shift }
+        let dropToBottom = height - y
+        if dropToBottom > 0 {
+            for view in column.subviews where !view.isHidden { view.frame.origin.y += dropToBottom }
         }
         column.frame = NSRect(x: 0, y: 0, width: width, height: height)
         if followsEnd { column.scroll(NSPoint(x: 0, y: max(0, height - scroll.contentView.bounds.height))) }

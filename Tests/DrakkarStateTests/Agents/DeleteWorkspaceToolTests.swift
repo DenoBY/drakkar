@@ -442,8 +442,8 @@ struct DeleteWorkspaceToolTests {
         let cut = CallCut()
         let fixture = try await fixture(cut: cut)
         let path = fixture.workspace.path
-        // A claude typed in the workspace's shell, idle.
-        fixture.disk.app.handle(ClaudeHookEvent(name: .sessionStart, sessionID: "ws", agentID: fixture.ownAgent))
+        let idleClaudeTypedInShell = ClaudeHookEvent(name: .sessionStart, sessionID: "ws", agentID: fixture.ownAgent)
+        fixture.disk.app.handle(idleClaudeTypedInShell)
         // The connection drops once the window agreed to retire the tabs, before the host's answer comes.
         cut.arm(after: "workspace.deleteAfterTurn.retired")
         let call = Task { await deleteByName(fixture) }
@@ -461,7 +461,6 @@ struct DeleteWorkspaceToolTests {
             fixture.review.notice
                 == .failure(title: "\(fixture.name) may be deleted", detail: HostErrorText.sentence(.outcomeUnknown))
         )
-        // It may be gone: its tabs stay closed, and nothing marks it as being removed any more.
         #expect(!fixture.project.tabs.contains { $0.workspacePath == path })
         #expect(fixture.review.deletingInHost.isEmpty)
         #expect(!fixture.project.removingWorktrees.contains(PathKey.normalized(path)))

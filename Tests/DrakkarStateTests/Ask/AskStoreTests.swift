@@ -501,10 +501,13 @@ struct AskStoreTests {
         #expect(again.answerState(of: retried.id) == .done)
         await again.kept()
         #expect(try await self.kept(harness, project).allSatisfy { $0.messages.last?.failure == nil })
+    }
 
-        // A conversation kept before Drakkar noted whether its session began resumes it.
+    @Test("A conversation kept before Drakkar noted whether its session began resumes it")
+    func restoreKeptBeforeStartNoted() throws {
+        let conversation = AskConversation(sessionID: "s1", agent: .claude, copy: "/copy", title: "", isStarted: false)
         var record = try #require(
-            JSONSerialization.jsonObject(with: JSONEncoder().encode(kept[1])) as? [String: Any]
+            JSONSerialization.jsonObject(with: JSONEncoder().encode(conversation)) as? [String: Any]
         )
         record["isStarted"] = nil
         let old = try JSONDecoder().decode(AskConversation.self, from: JSONSerialization.data(withJSONObject: record))

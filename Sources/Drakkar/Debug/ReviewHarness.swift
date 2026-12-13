@@ -609,7 +609,7 @@ final class ReviewHarness {
         diff.selectLines(from: .old(46), to: .new(49))
         switch state {
         case "linemenu":
-            // The window losing the keyboard closes the menu: show it again for a while so a screenshot finds it.
+            // The window losing the keyboard closes the menu.
             repeatForAShot(diff) { $0.showLineMenu() }
         case "copied":
             // The notice fades in 3 s: pick and copy again for a while so a screenshot finds it.
