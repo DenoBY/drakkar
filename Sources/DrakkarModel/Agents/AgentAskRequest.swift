@@ -37,6 +37,8 @@ package struct AgentAskRequest: Sendable, Hashable {
     package var environment: [String: String]
     /// Time between the stop of the run and the kill of its program.
     package var terminationGrace: Duration
+    /// Stops the run while its caller reads on: the events end once its program is gone.
+    package var stop: ProcessStop?
 
     package init(
         copy: URL,
@@ -45,7 +47,8 @@ package struct AgentAskRequest: Sendable, Hashable {
         session: AskSession,
         configuredProgram: String? = nil,
         environment: [String: String],
-        terminationGrace: Duration = .seconds(2)
+        terminationGrace: Duration = .seconds(2),
+        stop: ProcessStop? = nil
     ) {
         self.copy = copy
         self.filesFolder = filesFolder
@@ -54,6 +57,7 @@ package struct AgentAskRequest: Sendable, Hashable {
         self.configuredProgram = configuredProgram
         self.environment = environment
         self.terminationGrace = terminationGrace
+        self.stop = stop
     }
 }
 
@@ -61,7 +65,8 @@ package struct AgentAskRequest: Sendable, Hashable {
 package protocol AgentAskRunning: Sendable {
     /// Runs the agent once on `request`.
     ///
-    /// Ending the iteration stops the run: its program gets SIGTERM, and SIGKILL after the request's grace.
+    /// Ending the iteration stops the run: its program gets SIGTERM, and SIGKILL after the request's grace. So does the
+    /// request's ``AgentAskRequest/stop``, after which the events go on until the program is gone.
     ///
     /// - Parameter request: The question and where it is asked.
     /// - Returns: What the agent does as it answers, up to `.finished`; `.output` carries only what its program

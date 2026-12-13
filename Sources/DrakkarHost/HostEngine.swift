@@ -477,7 +477,7 @@ package actor HostEngine {
                     folder: storage.folder(named: AskConversationsFile.folderName),
                     log: log
                 ),
-                runs: AskRuns()
+                runs: AskRuns(stopLimit: parts.stopGrace + parts.killWait)
             )
         ]
     }

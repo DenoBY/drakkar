@@ -30,21 +30,23 @@ struct AskService: CallService {
             await runs.expect(id)
             let runs = runs
             return .live { stream in
-                let task = Task { await ask(question, into: stream) }
-                guard await runs.add(id, task) else {
-                    task.cancel()
-                    await task.value
+                let stop = ProcessStop()
+                let run = await runs.add(id) {
+                    AskRuns.Run(task: Task { await ask(question, stop: stop, into: stream) }, stop: stop)
+                }
+                guard let run else {
+                    stream.finish()
                     return
                 }
                 await withTaskCancellationHandler {
-                    await task.value
+                    _ = await run.task.value
                 } onCancel: {
-                    task.cancel()
+                    Task { _ = await runs.stop(id) }
                 }
-                await runs.remove(id, task)
+                await runs.remove(id, run.task)
             }
         case .stop(let id):
-            await runs.stop(id)
+            guard await runs.stop(id) else { throw HostError.internal }
             return .value(Empty())
         case .conversations(let project):
             return .streamed(await conversations.content(of: project).conversations)
@@ -67,14 +69,15 @@ struct AskService: CallService {
 
     /// Asks `question` and writes what comes of it to `stream`, which it then ends.
     ///
-    /// A question stopped midway ends only once its agent's program is gone: the program gets SIGKILL at the grace,
-    /// and its session may be resumed after.
-    private func ask(_ question: AskQuestion, into stream: LiveStream) async {
+    /// After `stop` it writes nothing more, and ends once its agent's program is gone: its session may be resumed then.
+    ///
+    /// - Returns: False when it was cancelled before the program of the stopped question was gone.
+    private func ask(_ question: AskQuestion, stop: ProcessStop, into stream: LiveStream) async -> Bool {
         let lines = LineWriter(stream: stream)
         defer { stream.finish() }
         guard let agent = parts.agents[question.agent] else {
             await lines.write(.failed(reason: "\(question.agent.name) can't answer questions here.", output: ""))
-            return
+            return true
         }
         let request = AgentAskRequest(
             copy: URL(filePath: question.copy, directoryHint: .isDirectory),
@@ -83,32 +86,31 @@ struct AskService: CallService {
             session: question.session,
             configuredProgram: await parts.agentPrograms()[question.agent],
             environment: await parts.environment(),
-            terminationGrace: parts.stopGrace
+            terminationGrace: parts.stopGrace,
+            stop: stop
         )
-        guard !Task.isCancelled else { return }
+        guard !stop.isStopped else { return true }
         var answer = Answer(agent: question.agent)
         do {
-            for try await event in agent.ask(request) {
+            for try await event in agent.ask(request) where !stop.isStopped {
                 if let line = answer.take(event) { await lines.write(line) }
             }
-        } catch let refusal as AgentHeadlessRefusal {
+        } catch let refusal as AgentHeadlessRefusal where !stop.isStopped {
             answer.ended = true
             let line: AskLine =
                 refusal.cause == .programNotFound
                 ? .programNotFound(reason: refusal.description) : .failed(reason: refusal.description, output: "")
             await lines.write(line)
-        } catch let error where !Task.isCancelled {
+        } catch let error where !stop.isStopped {
             answer.ended = true
             await lines.write(answer.failure("\(question.agent.name) stopped: \(error)"))
         } catch {
             // Stopped: what the program did since is no failure.
         }
-        guard !answer.ended else { return }
-        if Task.isCancelled {
-            await waitForKill()
-        } else {
+        if !answer.ended, !stop.isStopped {
             await lines.write(answer.failure("\(question.agent.name) ended without a result."))
         }
+        return !Task.isCancelled
     }
 
     /// What a question's agent said so far, and the lines its events make.
@@ -144,16 +146,6 @@ struct AskService: CallService {
         }
     }
 
-    /// Waits until the program of a stopped question has surely gone: its runner kills it at the grace.
-    private func waitForKill() async {
-        let grace = parts.stopGrace
-        // The question's task is cancelled already, and a sleep in it would end at once.
-        await Task { try? await Task.sleep(for: grace + Self.killMargin) }.value
-    }
-
-    /// How long after the grace a killed program is taken as gone.
-    private static let killMargin = Duration.milliseconds(250)
-
     /// Writes lines to a live stream; once a write fails, the rest go nowhere.
     private struct LineWriter: Sendable {
         let stream: LiveStream
@@ -167,46 +159,72 @@ struct AskService: CallService {
 
 /// The questions under way, by the id their asker gave them.
 actor AskRuns {
-    private var running: [UUID: Task<Void, Never>] = [:]
-    /// Questions a stop came for whose program may still run.
-    private var stopping: [UUID: Task<Void, Never>] = [:]
+    /// A question under way.
+    struct Run: Sendable {
+        /// Asks the question; false when it was cancelled before the program of the stopped question was gone.
+        let task: Task<Bool, Never>
+        /// Stops the question's agent.
+        let stop: ProcessStop
+    }
+
+    /// How long after its stop a question's program may take to be gone.
+    private let stopLimit: Duration
+    private var running: [UUID: Run] = [:]
+    /// Questions a stop came for whose program may still run: whether it went within ``stopLimit``.
+    private var stopping: [UUID: Task<Bool, Never>] = [:]
     /// Questions answered whose stream has not started yet.
     private var expected: Set<UUID> = []
     /// Expected questions a stop came for before their stream started.
     private var stopped: Set<UUID> = []
+
+    init(stopLimit: Duration) {
+        self.stopLimit = stopLimit
+    }
 
     /// Notes a question about to be answered.
     func expect(_ id: UUID) {
         expected.insert(id)
     }
 
-    /// Adds the work of a question whose stream started.
+    /// Adds the work `start` makes for a question whose stream started.
     ///
-    /// - Returns: False when a stop came first: the work must not run.
-    func add(_ id: UUID, _ task: Task<Void, Never>) -> Bool {
+    /// - Returns: The work; `nil` when a stop came first, and none was made.
+    func add(_ id: UUID, _ start: @Sendable () -> Run) -> Run? {
         expected.remove(id)
-        guard stopped.remove(id) == nil else { return false }
-        running[id] = task
-        return true
+        guard stopped.remove(id) == nil else { return nil }
+        let run = start()
+        running[id] = run
+        return run
     }
 
     /// Drops the work of a question that ended.
-    func remove(_ id: UUID, _ task: Task<Void, Never>) {
-        if running[id] == task { running[id] = nil }
+    func remove(_ id: UUID, _ task: Task<Bool, Never>) {
+        if running[id]?.task == task { running[id] = nil }
     }
 
-    /// Stops a question and waits for its end; a question another stop came for first, too.
-    func stop(_ id: UUID) async {
-        if let task = running.removeValue(forKey: id) {
-            stopping[id] = task
-            task.cancel()
-            await task.value
+    /// Stops a question and waits until its program is gone; a question another stop came for first, too.
+    ///
+    /// - Returns: False when the program was not gone within ``stopLimit``: the question's work is cancelled then.
+    func stop(_ id: UUID) async -> Bool {
+        if let run = running.removeValue(forKey: id) {
+            // A task of its own: the time limit ends at once for a cancelled caller, such as a stop whose connection
+            // dropped.
+            let ending = Task { [stopLimit] in await Self.end(run, within: stopLimit) }
+            stopping[id] = ending
+            let gone = await ending.value
             stopping[id] = nil
-        } else if let task = stopping[id] {
-            await task.value
-        } else if expected.remove(id) != nil {
-            stopped.insert(id)
+            return gone
         }
+        if let ending = stopping[id] { return await ending.value }
+        if expected.remove(id) != nil { stopped.insert(id) }
+        return true
+    }
+
+    private static func end(_ run: Run, within limit: Duration) async -> Bool {
+        run.stop.stop()
+        if let gone = await TimeLimit.run(within: limit, { await run.task.value }) { return gone }
+        run.task.cancel()
+        return false
     }
 }
 

@@ -16,7 +16,8 @@ struct AskServiceTests {
     /// pieces with `--include-partial-messages`:
     /// - FAKE_CLAUDE_RECORD=<folder> keeps `args` (one a line), `stdin`, `cwd`, `pid`, and `settings` with
     ///   `settings-mode`;
-    /// - FAKE_CLAUDE_HANG=1 keeps it running after the first piece, until it is stopped;
+    /// - FAKE_CLAUDE_HANG=1 keeps it running after the first piece, until it is stopped, and notes it in `hanging`;
+    ///   =late makes it end a second after SIGTERM, which it notes in `term`; =stubborn makes it ignore SIGTERM;
     /// - FAKE_CLAUDE_READ=<path> reads that file with its Read tool before it answers;
     /// - FAKE_CLAUDE_FAIL=1 ends it with an error and status 1, FAKE_CLAUDE_STDERR=<text> goes to stderr.
     private static let fakeClaudeScript = #"""
@@ -58,7 +59,24 @@ struct AskServiceTests {
             printf '{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Read","input":{"file_path":"%s"}}]}}\n' "$FAKE_CLAUDE_READ"
         delta='{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"%s"}}}\n'
         [ -z "$partial" ] || printf "$delta" 'Because '
-        [ -z "${FAKE_CLAUDE_HANG:-}" ] || exec sleep 600
+        case "${FAKE_CLAUDE_HANG:-}" in
+        '') ;;
+        late)
+            trap ': >"$FAKE_CLAUDE_RECORD/term"; kill $!; sleep 1; exit 143' TERM
+            sleep 600 </dev/null >/dev/null 2>&1 &
+            : >"$FAKE_CLAUDE_RECORD/hanging"
+            wait $!
+            ;;
+        stubborn)
+            trap '' TERM
+            : >"$FAKE_CLAUDE_RECORD/hanging"
+            exec sleep 600
+            ;;
+        *)
+            : >"$FAKE_CLAUDE_RECORD/hanging"
+            exec sleep 600
+            ;;
+        esac
         [ -z "$partial" ] || printf "$delta" 'resume needs it.'
         printf '{"type":"assistant","message":{"content":[{"type":"text","text":"Because resume needs it."}]}}\n'
         if [ -n "${FAKE_CLAUDE_FAIL:-}" ]; then
@@ -85,12 +103,14 @@ struct AskServiceTests {
         ///   - findsProgram: Whether the fake `claude` is found.
         ///   - reads: A file the fake `claude` reads before it answers: a path from the copy's root, or an absolute one.
         ///   - stopGrace: Time between the stop of a question and the kill of its program.
+        ///   - killWait: How long after the kill a stopped question's program may take to be gone.
         /// - Throws: When the folders can't be made or the host can't be reached.
         init(
             variables: [String: String] = [:],
             findsProgram: Bool = true,
             reads: String? = nil,
-            stopGrace: Duration = .milliseconds(200)
+            stopGrace: Duration = .milliseconds(200),
+            killWait: Duration = .seconds(600)
         ) async throws {
             let temp = try TempFolder()
             self.temp = temp
@@ -124,7 +144,8 @@ struct AskServiceTests {
                     agents: [.claude: runner],
                     environment: { environment },
                     agentPrograms: { findsProgram ? [.claude: program.path(percentEncoded: false)] : [:] },
-                    stopGrace: stopGrace
+                    stopGrace: stopGrace,
+                    killWait: killWait
                 )
             )
             client = HostClient(
@@ -149,6 +170,31 @@ struct AskServiceTests {
             var lines: [AskLine] = []
             for await line in ask.ask(question).lines { lines.append(line) }
             return lines
+        }
+
+        /// A question whose program hangs.
+        struct Held {
+            let id: UUID
+            let pid: Int32
+            /// Reads its lines to their end.
+            let reading: Task<[AskLine], Never>
+        }
+
+        /// Starts `question` and reads its lines in the background, until its program hangs.
+        func held(_ question: AskQuestion) async throws -> Held {
+            let (id, lines) = ask.ask(question)
+            let reading = Task {
+                var read: [AskLine] = []
+                for await line in lines { read.append(line) }
+                return read
+            }
+            try #require(await eventually { has("hanging") })
+            let pid = try #require(Int32(try recorded("pid").trimmingCharacters(in: .whitespacesAndNewlines)))
+            return Held(id: id, pid: pid, reading: reading)
+        }
+
+        func has(_ name: String) -> Bool {
+            FileManager.default.fileExists(atPath: record.appending(path: name).path(percentEncoded: false))
         }
 
         func recorded(_ name: String) throws -> String {
@@ -240,9 +286,28 @@ struct AskServiceTests {
         #expect(read == [.started(sessionID: Self.session), .textDelta("Because ")])
         let pid = try #require(Int32(try bench.recorded("pid").trimmingCharacters(in: .whitespacesAndNewlines)))
         try await bench.ask.stop(id)
+        #expect(kill(pid, 0) != 0)
         while let line = await iterator.next() { read.append(line) }
         #expect(!read.contains(.finished))
-        #expect(await eventually { kill(pid, 0) != 0 })
+    }
+
+    @Test("A stop answers once a program that takes its time to end is gone")
+    func stopLateExit() async throws {
+        let bench = try await Bench(variables: ["FAKE_CLAUDE_HANG": "late"])
+        let held = try await bench.held(bench.question(.new(Self.session)))
+        try await bench.ask.stop(held.id)
+        #expect(kill(held.pid, 0) != 0)
+        #expect(!(await held.reading.value).contains(.finished))
+    }
+
+    @Test("A stop of a program that outlives its kill fails, and the question ends")
+    func stopStubborn() async throws {
+        let bench = try await Bench(variables: ["FAKE_CLAUDE_HANG": "stubborn"], killWait: .milliseconds(300))
+        let held = try await bench.held(bench.question(.new(Self.session)))
+        defer { kill(held.pid, SIGKILL) }
+        await #expect(throws: HostError.internal) { try await bench.ask.stop(held.id) }
+        #expect(kill(held.pid, 0) == 0)
+        _ = await held.reading.value
     }
 
     @Test("A failure tells the agent's reason and what its program printed besides the answer")
@@ -322,20 +387,13 @@ struct AskServiceTests {
 
     @Test("A stop of a question another stop came for first returns once its program is gone too")
     func stopWhileStopping() async throws {
-        let bench = try await Bench(variables: ["FAKE_CLAUDE_HANG": "1"], stopGrace: .seconds(2))
-        let (id, lines) = bench.ask.ask(bench.question(.new(Self.session)))
-        let reading = Task {
-            for await _ in lines {}
-        }
-        try #require(await eventually { (try? bench.recorded("pid")) != nil })
-        let pid = try #require(Int32(try bench.recorded("pid").trimmingCharacters(in: .whitespacesAndNewlines)))
-        let first = Task { try await bench.ask.stop(id) }
-        #expect(await eventually { kill(pid, 0) != 0 })
-        let clock = ContinuousClock()
-        let start = clock.now
-        try await bench.ask.stop(id)
-        #expect(clock.now - start > .seconds(1), "back before the first stop waited out the grace")
+        let bench = try await Bench(variables: ["FAKE_CLAUDE_HANG": "late"])
+        let held = try await bench.held(bench.question(.new(Self.session)))
+        let first = Task { try await bench.ask.stop(held.id) }
+        try #require(await eventually { bench.has("term") })
+        try await bench.ask.stop(held.id)
+        #expect(kill(held.pid, 0) != 0)
         try await first.value
-        await reading.value
+        _ = await held.reading.value
     }
 }

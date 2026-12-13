@@ -132,7 +132,8 @@ package struct ClaudeHeadlessRunner: AgentHeadlessRunning, AgentAskRunning {
         let start = try await start(
             environment: request.environment,
             configuredProgram: request.configuredProgram,
-            purpose: "questions about code"
+            purpose: "questions about code",
+            stop: request.stop
         ) { settings in
             ClaudeHeadlessEnvironment.variables(
                 environment: request.environment,
@@ -178,6 +179,7 @@ package struct ClaudeHeadlessRunner: AgentHeadlessRunning, AgentAskRunning {
         )
         process.inheritsEnvironment = false
         process.stopsProcessGroup = true
+        process.stop = request.stop
         // Its stdout is the answer, every piece of it many times over: only what else it says is kept.
         try await follow(process, parser: ClaudeStreamParser(readFolder: copy), outputsStdout: false, emit: emit)
     }
@@ -215,6 +217,7 @@ package struct ClaudeHeadlessRunner: AgentHeadlessRunning, AgentAskRunning {
     ///   - environment: The user's environment, which also says where Claude Code keeps its settings.
     ///   - configuredProgram: The path from Settings, `nil` or empty to look for it.
     ///   - purpose: What needs the version, as a refusal names it.
+    ///   - stop: Ends the check of the version too.
     ///   - variables: Makes the run's environment with the variables of the user's settings it takes.
     /// - Returns: What the run starts with.
     /// - Throws: ``AgentHeadlessRefusal`` when `claude` is not found or will not do.
@@ -222,6 +225,7 @@ package struct ClaudeHeadlessRunner: AgentHeadlessRunning, AgentAskRunning {
         environment: [String: String],
         configuredProgram: String?,
         purpose: String,
+        stop: ProcessStop? = nil,
         variables: (_ settings: [String: String]) -> [String: String]
     ) async throws(AgentHeadlessRefusal) -> Start {
         var settings = Self.settingsVariables(environment: environment)
@@ -230,7 +234,7 @@ package struct ClaudeHeadlessRunner: AgentHeadlessRunning, AgentAskRunning {
         if !proxy.isEmpty { settings = settings.filter { !ClaudeSettingsEnvironment.proxyNames.contains($0.key) } }
         let variables = variables(settings)
         let program = try await findProgram(configured: configuredProgram, variables: variables)
-        try await checkVersion(of: program, variables: variables, purpose: purpose)
+        try await checkVersion(of: program, variables: variables, purpose: purpose, stop: stop)
         return Start(program: program, variables: variables, proxy: proxy)
     }
 
@@ -292,7 +296,7 @@ package struct ClaudeHeadlessRunner: AgentHeadlessRunning, AgentAskRunning {
     ///
     /// In the run's environment, not the host's: a `claude` that needs an interpreter from the user's `PATH`
     /// cannot even tell its version without it.
-    private func checkVersion(of program: String, variables: [String: String], purpose: String)
+    private func checkVersion(of program: String, variables: [String: String], purpose: String, stop: ProcessStop?)
         async
         throws(AgentHeadlessRefusal)
     {
@@ -303,6 +307,7 @@ package struct ClaudeHeadlessRunner: AgentHeadlessRunning, AgentAskRunning {
             timeout: versionTimeout
         )
         request.inheritsEnvironment = false
+        request.stop = stop
         let output = try? await runner.run(request)
         try ClaudeHeadlessProgram.check(
             version: output.flatMap { $0.succeeded ? ClaudeHeadlessProgram.version(in: $0.stdoutText) : nil },

@@ -7,7 +7,7 @@ import Synchronization
 ///
 /// Git runs with the user's and the system's config switched off, so hooks, signing and aliases of the
 /// machine do not change what the tests see. A request's script goes in a temporary file after its arguments, or runs
-/// as the program, as the app's runner passes it; a stop ends the program, not its whole group.
+/// as the program, as the app's runner passes it; a stop sends SIGTERM to the program alone, never SIGKILL.
 package struct TestProcesses: ProcessRunner {
     package static let environment: [String: String] = {
         var environment = ProcessInfo.processInfo.environment.filter { !$0.key.hasPrefix("DRAKKAR_") }
@@ -135,6 +135,7 @@ package struct TestProcesses: ProcessRunner {
                 )
                 return
             }
+            request.stop?.whenStopped { [weak running] in terminate(running) }
             if let input { feed(request, to: input.fileHandleForWriting) }
             // Each pipe has its own reader: a full one would stall the process. stdout goes on as it comes, so a
             // caller that stops reading stops the program, as the app's runner does.
@@ -154,6 +155,11 @@ package struct TestProcesses: ProcessRunner {
             }
         }
     }
+}
+
+/// Sends SIGTERM to `process` unless it ended.
+private func terminate(_ process: Process?) {
+    if let process, process.isRunning { process.terminate() }
 }
 
 /// Writes the request's stdin and closes it: its bytes at once, or what the caller writes as the program runs, a

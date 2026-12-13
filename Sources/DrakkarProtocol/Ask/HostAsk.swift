@@ -50,7 +50,8 @@ package struct HostAsk: Sendable {
         return (id, lines)
     }
 
-    /// Stops the question `id`; returns once its agent's program is gone, so its session may be resumed.
+    /// Stops the question `id`; returns once its agent's program is gone, so its session may be resumed, and throws
+    /// `.internal` when the program outlives its kill.
     package func stop(_ id: UUID) async throws(HostError) {
         _ = try await call(.stop(id: id), as: Empty.self)
     }

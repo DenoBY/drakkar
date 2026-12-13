@@ -37,6 +37,7 @@ enum AskHarnessSample {
                     try? await Task.sleep(for: .seconds(3600))
                     continuation.finish()
                 }
+                request.stop?.whenStopped { task.cancel() }
                 continuation.onTermination = { _ in task.cancel() }
             }
         }

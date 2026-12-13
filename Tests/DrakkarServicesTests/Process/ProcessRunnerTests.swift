@@ -263,6 +263,20 @@ struct ProcessRunnerTests {
         #expect(await exits(pid))
     }
 
+    @Test("A stop kills a process that ignores SIGTERM after the grace period, and the run ends with its exit")
+    func stop() async throws {
+        let started = FileManager.default.temporaryDirectory.appending(path: "drakkar-started-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: started) }
+        let script = "trap '' TERM; : > '\(started.path(percentEncoded: false))'; while :; do sleep 1; done"
+        var request = shell(script, grace: .milliseconds(300))
+        let stop = ProcessStop()
+        request.stop = stop
+        let task = Task { try await runner.run(request) }
+        try #require(await eventually { FileManager.default.fileExists(atPath: started.path(percentEncoded: false)) })
+        stop.stop()
+        #expect(try await task.value.status == SIGKILL)
+    }
+
     /// Starts a shell that loops forever, cancels its run once it is going, and returns its pid.
     ///
     /// The pid is written after the trap, so the cancel cannot land before SIGTERM is ignored.

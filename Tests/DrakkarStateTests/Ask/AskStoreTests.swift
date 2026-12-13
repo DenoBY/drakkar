@@ -73,6 +73,7 @@ final class ScriptedAsker: AgentAskRunning {
                     continuation.finish()
                 }
             }
+            request.stop?.whenStopped { task.cancel() }
             continuation.onTermination = { _ in
                 task.cancel()
                 registry?.live.withLock { $0.removeAll { $0.sessionID == session } }

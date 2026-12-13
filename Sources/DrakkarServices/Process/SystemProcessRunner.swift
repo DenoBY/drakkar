@@ -102,6 +102,8 @@ package struct SystemProcessRunner: ProcessRunner {
         if request.stopsProcessGroup {
             run.leadOwnGroup()
         }
+        // Not the request: it holds the stop, which would hold it back for good.
+        request.stop?.whenStopped { [weak run, grace = request.terminationGrace] in run?.terminate(grace: grace) }
         if let stdin = stdio.stdin, let input = request.input {
             Self.write(input, to: stdin.fileHandleForWriting)
         }

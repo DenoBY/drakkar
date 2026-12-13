@@ -15,7 +15,7 @@ package enum AskCall: Codable, Hashable, Sendable {
     /// with `id`.
     case question(AskQuestion, id: UUID)
     /// Stops the question `id`, and answers once its program is gone, after a stop that came first too: its session
-    /// may be resumed then.
+    /// may be resumed then. A program that outlives its kill fails the stop with `HostError.internal`.
     case stop(id: UUID)
     /// The conversations of `project`, on a stream: they can outgrow an RPC frame.
     case conversations(project: String)

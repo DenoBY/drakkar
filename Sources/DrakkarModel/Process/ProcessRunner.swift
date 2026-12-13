@@ -48,8 +48,10 @@ package struct ProcessRequest: Sendable, Hashable {
     package var outputDescriptor: Int32?
     /// Time limit after which the process is terminated, `nil` for none.
     package var timeout: Duration?
-    /// Time between SIGTERM and SIGKILL when the run is cancelled or times out.
+    /// Time between SIGTERM and SIGKILL when the run is cancelled, stopped or times out.
     package var terminationGrace: Duration
+    /// Ends the program while its caller reads on to the exit, `nil` for none.
+    package var stop: ProcessStop?
 
     package init(
         executable: String,
@@ -131,7 +133,8 @@ package protocol ProcessRunner: Sendable {
 
     /// Runs a process and delivers its output as it arrives.
     ///
-    /// The stream ends after `.exited`. Ending the iteration early terminates the process.
+    /// The stream ends after `.exited`. Ending the iteration early terminates the process; so does the request's
+    /// ``ProcessRequest/stop``, and the stream goes on to `.exited`.
     /// - Parameter request: The program and how to run it.
     /// - Returns: Output chunks followed by the exit status; fails with `ProcessError`.
     func stream(_ request: ProcessRequest) -> AsyncThrowingStream<ProcessEvent, any Error>
