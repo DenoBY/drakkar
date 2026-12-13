@@ -52,7 +52,7 @@ struct FlowApprovalTests {
     }
 
     @Test(
-        "The approval text changes with the command, trigger, line or flow, not with title, About, switch, set or limit"
+        "The approval text changes with the command, trigger, block once, line or flow, not with title, About, switch, set or limit"
     )
     func approvalText() {
         func text(_ line: FlowLine, _ flow: String = "default") -> String? {
@@ -83,6 +83,11 @@ struct FlowApprovalTests {
             #expect(text(changed) != base)
         }
         #expect(text(Self.command, "work") != base)
+        var blockOnce = Self.command
+        blockOnce.setBlocking(.once)
+        #expect(text(blockOnce) != base)
+        blockOnce.setBlocking(.always)
+        #expect(text(blockOnce) == base)
         // What reads a skill's text never changes the text of a command line.
         #expect(Self.command.approvalText(inFlow: "default", loading: DollarLoad(prefix: "> ")) == base)
     }

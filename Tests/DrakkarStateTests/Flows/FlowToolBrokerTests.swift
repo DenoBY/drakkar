@@ -438,6 +438,19 @@ struct FlowToolBrokerTests {
         #expect(fixture.flows.notices.last?.awaitsAllow == true)
     }
 
+    @Test("An agent turning an allowed check to block once makes it wait for Allow; back to always, it runs again")
+    func agentBlocksOnce() async throws {
+        let fixture = try await fixture()
+        try await fixture.flows.saveLine(Self.tests, in: "mine", approvedByUser: true)
+
+        let once = await fixture.call(FlowMCPTools.flowLineSave, ["id": "tests", "block": "once"])
+        #expect(!once.isError, "\(once.text)")
+        #expect(fixture.flows.isAwaitingApproval("tests", in: "mine"))
+
+        _ = await fixture.call(FlowMCPTools.flowLineSave, ["id": "tests", "block": "always"])
+        #expect(!fixture.flows.isAwaitingApproval("tests", in: "mine"))
+    }
+
     private static let tests = FlowLine(
         id: "tests",
         title: "Tests",

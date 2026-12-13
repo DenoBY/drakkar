@@ -21,8 +21,9 @@ extension FlowLine {
     /// The exact text the user approves for this line in `flow`, `nil` when it runs nothing.
     ///
     /// It covers the flow, the line id, the kind and everything that decides what runs and when: a
-    /// changed command, hook or trigger gives a different text and needs Allow again. The title,
-    /// `enabled` and time limit are not part of it. Fields are length-prefixed, so text moved from
+    /// changed command, hook or trigger gives a different text and needs Allow again, and so does a check turned to
+    /// block once, which lets the agent past it; back to always, it is the text allowed before. The title, `enabled`
+    /// and time limit are not part of it. Fields are length-prefixed, so text moved from
     /// one field to the next does not give the same result.
     ///
     /// - Parameters:
@@ -58,13 +59,17 @@ extension FlowLine {
             return [command.command]
         case .toolCheck(let check):
             guard case .command(let command) = check.action else { return nil }
-            return [check.timing.rawValue, check.tools, command]
+            return [check.timing.rawValue, check.tools, command] + Self.approvalParts(of: check.blocking)
         case .finishCheck(let check):
             guard case .command(let command) = check.action else { return nil }
-            return [check.condition.rawValue, command]
+            return [check.condition.rawValue, command] + Self.approvalParts(of: check.blocking)
         case .rawHook(let hook):
             return [hook.event, hook.matcher, hook.handler]
         }
+    }
+
+    private static func approvalParts(of blocking: FlowBlocking) -> [String] {
+        blocking == .once ? ["block-once"] : []
     }
 }
 
