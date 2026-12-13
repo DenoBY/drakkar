@@ -209,19 +209,6 @@ struct ReplicationTests {
         }
     }
 
-    @Test("A backlog kept before replicas reads the same as a replica, numbers, order and fields")
-    func heldBacklogReadsTheSame() throws {
-        var backlog = Backlog()
-        try backlog.add(title: "One", body: "Body", label: .feature, projects: ["api"], at: Self.created)
-        try backlog.add(title: "Two", at: Self.created)
-        try backlog.add(title: "Three", at: Self.created)
-        try backlog.move(2, to: .done, listed: { _ in false }, at: Self.created.addingTimeInterval(60))
-        _ = try backlog.delete(3, listed: { _ in false })
-        let replica = BacklogReplica(id: "a", holding: backlog, now: 1_000)
-        #expect(replica.backlog == backlog)
-        #expect(replica.backlog.nextNumber == 4)
-    }
-
     @Test("A task added between two keeps its place on the machine that gets it")
     func orderBetween() throws {
         var (a, b) = try Self.pair(["One", "Two", "Three"])

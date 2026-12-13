@@ -5,7 +5,7 @@ enum StorageSamples {
     static let project = "/Users/dev/Projects/sundial"
     static let fileName = "2508b95286c21963.json"
 
-    /// A backlog as Drakkar before remote mode wrote it: version 1, the backlog alone.
+    /// A backlog as Drakkar before remote mode wrote it: version 1, which the host does not read.
     static let backlog = #"""
         {
           "nextNumber" : 4,
@@ -450,18 +450,6 @@ enum StorageSamples {
           "root" : "/Users/dev/Projects/sundial",
           "version" : 2
         }
-        """#
-
-    /// A backlog of version 1 with fields left out, an entry that cannot be read, a label and a link of another build.
-    static let backlogOld = #"""
-        {"version": 1, "tasks": [
-          {"number": 3, "title": "Old task", "status": "todo", "createdAt": 700000000},
-          {"number": 5, "title": "Labelled", "status": "done", "createdAt": 700000100, "doneAt": 700000200,
-           "label": "unknown-label", "commit": "abc1234"},
-          {"title": "No number"},
-          {"number": 7, "title": "Linked", "status": "inProgress", "createdAt": 700000300,
-           "link": {"weird": true}, "projects": ["web"]}
-        ]}
         """#
 
     /// Review's notes as the app writes them.

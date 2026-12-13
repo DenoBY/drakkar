@@ -52,20 +52,6 @@ package struct BacklogReplica: Codable, Hashable, Sendable {
         replica = Replica(id: id)
     }
 
-    /// A replica of id `id` holding `backlog` as its own writes, for a backlog kept before replicas.
-    ///
-    /// - Parameters:
-    ///   - id: The new replica's id.
-    ///   - backlog: The backlog kept before.
-    ///   - now: The wall clock in milliseconds since 1970.
-    package init(id: String, holding backlog: Backlog, now: Int64) {
-        replica = Replica(id: id)
-        for (index, task) in backlog.tasks.enumerated() {
-            write(task, as: Self.newRecord(), order: Double(index), now: now)
-        }
-        if !backlog.isUnused { keepNextNumber(backlog.nextNumber, now: now) }
-    }
-
     /// True for a replica that never had a write.
     package var isUnused: Bool { replica.records.isEmpty }
 
