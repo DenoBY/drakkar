@@ -902,8 +902,10 @@ package struct CLIGitClient: GitClient {
     }
 
     package func revision(_ name: String, in repository: URL) async throws -> String? {
+        // rev-parse takes `--end-of-options` only from git 2.30, older than some servers' git.
+        guard !name.hasPrefix("-") else { return nil }
         let result = try await git(
-            ["rev-parse", "--verify", "--quiet", "--end-of-options", name],
+            ["rev-parse", "--verify", "--quiet", name],
             in: repository,
             accepting: [0, 1]
         )
@@ -960,10 +962,13 @@ package struct CLIGitClient: GitClient {
     }
 
     package func addWorktree(at path: URL, newBranch branch: String, base: String, in repository: URL) async throws {
+        // `--end-of-options` came in git 2.24, after the git of some servers.
+        guard !base.hasPrefix("-") else {
+            throw GitError.commandFailed(command: "git worktree add", status: 128, message: "\(base) is no revision")
+        }
         let track = try await tracking(branch, from: base, in: repository)
         try await git(
-            ["worktree", "add", "--quiet", track, "-b", branch, "--end-of-options"]
-                + [path.path(percentEncoded: false), base],
+            ["worktree", "add", "--quiet", track, "-b", branch, path.path(percentEncoded: false), base],
             in: repository
         )
     }
