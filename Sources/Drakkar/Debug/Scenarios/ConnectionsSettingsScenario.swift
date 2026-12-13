@@ -622,7 +622,7 @@ enum ConnectionsSettingsScenario {
         try await s.prepare("An agent's call of prod-logs timed out, as its gateway notes it") {
             s.app.store.isSettingsInFront = true
             let support = AppSupportFolder(url: s.root.url.appending(path: "support", directoryHint: .isDirectory))
-            ConnectionCallJournal(folder: support).note(
+            await ConnectionCallJournal(folder: support).note(
                 "prod-logs",
                 failure: .timedOut(place, seconds: 15),
                 caller: "claude in shop",

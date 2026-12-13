@@ -643,7 +643,7 @@ package final class ConnectionsStore {
         guard case .passed = outcome, let services else { return }
         let journal = ConnectionCallJournal(folder: services.folder)
         let caller = Self.testCaller
-        await readingFiles { journal.note(name, failure: nil, caller: caller) }
+        await journal.note(name, failure: nil, caller: caller)
         await refreshCalls()
     }
 
@@ -886,13 +886,10 @@ package final class ConnectionsStore {
         let known = calls.filter { entry(named: $0.key) != nil }
         guard !known.isEmpty else { return }
         let journal = ConnectionCallJournal(folder: services.folder)
-        let kept = await readingFiles {
-            var kept: [String: ConnectionCallRecord] = [:]
-            for (name, call) in known {
-                let caller = "\(call.caller ?? "a call") on \(server)"
-                kept[name] = journal.merge(name, failure: call.failure, caller: caller, at: call.at)
-            }
-            return kept
+        var kept: [String: ConnectionCallRecord] = [:]
+        for (name, call) in known {
+            let caller = "\(call.caller ?? "a call") on \(server)"
+            kept[name] = await journal.merge(name, failure: call.failure, caller: caller, at: call.at)
         }
         for (name, record) in kept where record.failure != nil && record.at < madeAt {
             toldCalls[name] = record.failingSince
@@ -1056,7 +1053,7 @@ package final class ConnectionsStore {
         listed.remove(name)
         if let folder = services?.folder {
             let journal = ConnectionCallJournal(folder: folder)
-            await readingFiles { journal.forget(name) }
+            await journal.forget(name)
         }
         failedCalls[name] = nil
         toldCalls[name] = nil
@@ -1216,7 +1213,7 @@ package final class ConnectionsStore {
         signIns.renamed(renames)
         let journal = ConnectionCallJournal(folder: services.folder)
         let moves = renames.map { (from: $0.from, to: $0.to) }
-        await readingFiles { journal.rename(moves) }
+        await journal.rename(moves)
         await refresh()
         whenRenamed()
         await followRenames(renames)
