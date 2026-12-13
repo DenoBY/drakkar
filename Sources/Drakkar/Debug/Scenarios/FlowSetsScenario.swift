@@ -7,7 +7,8 @@ import DrakkarState
 import DrakkarUI
 import Foundation
 
-/// Settings › Flows on the tree: Allow a check that runs a command, move it into a set, delete the set
+/// Settings › Flows on the tree: Allow a check that runs a command, and one whose command is taller than the window
+/// with the tree, its name, its text and footer in sight, move it into a set, delete the set
 /// from its right-click menu and Undo; a skill's row shows its form alone and a file its text alone; edit a file of a
 /// skill and delete it with Undo; New file from a skill's menu, whose name stays in the tree with the reason on a taken
 /// one, and from a folder's; a folder collapses with its file still shown; the arrows and ↵ in the tree; an earlier version from a file's History;
@@ -28,6 +29,14 @@ enum FlowSetsScenario {
     static let setID = "review"
     static let check = "run-tests"
     static let checkTitle = "Run tests"
+    static let longCheck = "lint-comments"
+    static let longCheckTitle = "Lint comments"
+    /// Far taller than the window, with lines that wrap.
+    static let longCommand = (1...200).map { step in
+        step.isMultiple(of: 20)
+            ? "echo 'step \(step): " + String(repeating: "a line long enough to wrap in the box ", count: 6) + "'"
+            : "echo 'step \(step)'"
+    }.joined(separator: "\n")
     static let rule = "keep-tidy"
     static let ruleTitle = "Keep tidy"
     static let ruleText = "Remove what you no longer use."
@@ -80,7 +89,8 @@ enum FlowSetsScenario {
             "Sources/DrakkarServices/Flows/FlowStore.swift",
             "Sources/DrakkarUI/Welcome/",
         ).adding(Scenarios.notices),
-        summary: "Settings › Flows: Allow a check, move it into the set Review, delete the set and Undo; "
+        summary: "Settings › Flows: Allow a check, one with a command taller than the window, move it into the set "
+            + "Review, delete the set and Undo; "
             + "a skill's form and its files; edit a file, delete it and Undo; files move, the Allow stays; New file "
             + "with a taken name and in a folder; a folder collapses; the arrows and ↵; a file's History; the border above a line's "
             + "text; ⌥⌘P through a rule's Markdown modes, no switch on a check; Block once in the check's file; "
@@ -118,6 +128,8 @@ enum FlowSetsScenario {
                 got: s.ui.buttonSummary(in: settings)
             )
         }
+
+        try await allowLongCommand(s, settings: settings)
 
         try await s.step("Click \(checkTitle) in the tree") {
             try s.user.press(try s.ui.accessibleButton(checkTitle, in: settings))
@@ -271,6 +283,59 @@ enum FlowSetsScenario {
             _ = try s.ui.accessibleButton("Flow", in: settings)
         }
         return settings
+    }
+
+    /// A check whose command is taller than the window: its Allow box scrolls the command inside, and the tree, the
+    /// name, Allow, the text and the footer all stay in the window.
+    private static func allowLongCommand(_ s: ScenarioContext, settings: NSWindow) async throws {
+        let flows = s.app.store.flows
+        try await s.step("Click \(longCheckTitle) in the tree") {
+            try s.user.press(try s.ui.accessibleButton(longCheckTitle, in: settings))
+        } expect: {
+            try s.requireRow(longCheckTitle, isLit: true, in: settings)
+            let box = s.ui.texts(after: "Added", count: 1, in: settings)
+            try ScenarioCheckFailure.requireEqual(box.first, longCommand, "the whole command under Added")
+        }
+        await s.shot("waiting-long", of: settings)
+
+        try await s.step("Look at the tree and the pane") {
+        } expect: {
+            for name in [checkTitle, longCheckTitle, "Allow", "History", "Delete"] {
+                try requireInWindow(try s.ui.accessibleButton(name, in: settings), settings: settings, s: s)
+            }
+            let name = s.ui.accessibleElements(in: settings).first { $0.name == "Name" }
+            try requireInWindow(try s.found(name, "the field Name"), settings: settings, s: s)
+            let editor = try codeEditor(in: settings, s: s)
+            try ScenarioCheckFailure.requireEqual(editor.string, longCommand, "the editor's text")
+            let scroll = try s.found(editor.enclosingScrollView, "the editor's scroll view")
+            try s.check(UIProbe.isOnScreen(scroll), "the editor on screen", got: "\(scroll.visibleRect)")
+            try requireInWindow(scroll, settings: settings, s: s)
+        }
+
+        try await s.step("Click Allow") {
+            try s.user.press(try s.ui.accessibleButton("Allow", in: settings))
+        } expect: {
+            let waits = flows.isAwaitingApproval(longCheck, in: slug)
+            try s.check(!waits, "\(longCheckTitle) allowed", got: "still waiting")
+        }
+    }
+
+    /// Fails unless all of `element` is inside the content of `settings`.
+    private static func requireInWindow(
+        _ element: AccessibleElement,
+        settings: NSWindow,
+        s: ScenarioContext
+    ) throws(ScenarioCheckFailure) {
+        let frame = try s.found(element.object.accessibilityFrame?(), "where \(element.description) is")
+        let content = settings.convertToScreen(settings.contentLayoutRect).insetBy(dx: -0.5, dy: -0.5)
+        try s.check(content.contains(frame), "\(element.description) in the window \(content)", got: "\(frame)")
+    }
+
+    /// Fails unless all of `view` is inside the content of `settings`.
+    private static func requireInWindow(_ view: NSView, settings: NSWindow, s: ScenarioContext) throws {
+        let frame = view.convert(view.bounds, to: nil)
+        let content = settings.contentLayoutRect.insetBy(dx: -0.5, dy: -0.5)
+        try s.check(content.contains(frame), "\(UIProbe.name(of: view)) in the window \(content)", got: "\(frame)")
     }
 
     /// Shows the skill's form, opens its file, types into it, deletes it from its row's menu and brings it back.
@@ -934,7 +999,7 @@ enum FlowSetsScenario {
             )
         }
         let manifest = """
-            {"lines": ["\(rule)", "\(check)", "\(skill)"], "name": "\(flowName)",
+            {"lines": ["\(rule)", "\(check)", "\(skill)", "\(longCheck)"], "name": "\(flowName)",
              "sets": [{"about": "Checks before claude says done", "enabled": true, "id": "\(setID)", "name": "\(setName)"}]}
 
             """
@@ -963,6 +1028,19 @@ enum FlowSetsScenario {
             swift test
 
             """
+        let longCheckFile = """
+            ---
+            kind: tool-check
+            title: \(longCheckTitle)
+            enabled: true
+            timing: before
+            tools: Edit, Write
+            action: command
+            ---
+
+            \(longCommand)
+
+            """
         let skillText = """
             ---
             kind: skill
@@ -977,6 +1055,7 @@ enum FlowSetsScenario {
         try Data(manifest.utf8).write(to: folder.appending(path: FlowFile.manifestName))
         try Data(ruleFile.utf8).write(to: folder.appending(path: "\(setID)/\(rule).md"))
         try Data(checkFile.utf8).write(to: folder.appending(path: "\(check).md"))
+        try Data(longCheckFile.utf8).write(to: folder.appending(path: "\(longCheck).md"))
         try Data(skillText.utf8).write(to: folder.appending(path: "\(skill)/\(FlowFile.skillFileName)"))
         try Data(templateText.utf8).write(to: folder.appending(path: "\(skill)/\(skillFile)"))
         try Data(folderFileText.utf8).write(to: folder.appending(path: "\(skill)/\(folderFile)"))
