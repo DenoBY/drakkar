@@ -168,7 +168,7 @@ enum AskAboutCodeScenario {
     }
 
     /// Drags in the diff from the row of `start` to the row of `end`, which picks the lines.
-    private static func select(
+    static func select(
         from start: String,
         to end: String,
         in window: NSWindow,
@@ -193,7 +193,7 @@ enum AskAboutCodeScenario {
     }
 
     /// Presses ⇧⌘A from the code: the Ask panel shows the selection as its live chip, the keyboard in its field.
-    private static func askFromCode(in window: NSWindow, chip: String, s: ScenarioContext) async throws {
+    static func askFromCode(in window: NSWindow, chip: String, s: ScenarioContext) async throws {
         try await s.step("Press ⇧⌘A") {
             try s.user.press("A", .command, in: window)
         } expect: {
@@ -402,20 +402,20 @@ enum AskAboutCodeScenario {
         return args[index + 1]
     }
 
-    private static func askPanel(in window: NSWindow, s: ScenarioContext) throws -> AskPanelView {
+    static func askPanel(in window: NSWindow, s: ScenarioContext) throws -> AskPanelView {
         let panel = s.ui.views(in: window).compactMap { $0 as? AskPanelView }.first { !$0.isHiddenOrHasHiddenAncestor }
         return try s.found(panel, "the Ask panel")
     }
 
     /// The panel's field for the question.
-    private static func field(in window: NSWindow, s: ScenarioContext) throws -> NSTextView {
+    static func field(in window: NSWindow, s: ScenarioContext) throws -> NSTextView {
         let editor = UIProbe.subtree(try askPanel(in: window, s: s)).compactMap { $0 as? NSTextView }
             .first { $0.accessibilityLabel() == "Question" }
         return try s.found(editor, "the question's field")
     }
 
     /// The page of the conversation's questions and answers, once loaded.
-    private static func answerPage(in window: NSWindow, s: ScenarioContext) throws -> MarkdownPreviewView {
+    static func answerPage(in window: NSWindow, s: ScenarioContext) throws -> MarkdownPreviewView {
         let page = UIProbe.subtree(try askPanel(in: window, s: s)).compactMap { $0 as? MarkdownPreviewView }.first
         let found = try s.found(page, "the conversation's page")
         try s.check(found.isLoaded, "the page loaded", got: "loading")

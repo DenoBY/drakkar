@@ -102,6 +102,10 @@ extension SiteShotsScenario {
         }
         .inWindow { _, s in try s.ui.settingsWindow() }
         .cropped { _, s in try signInFrame(s: s) },
+        Shot.still("ask-review") { site, s in
+            try await showAsk(site, s: s)
+        }
+        .uncoveredForPicture(),
     ]
 
     /// The picture of `shot`: the whole window, or for a cut one the whole window as `<id>-full` and the cut beside it.

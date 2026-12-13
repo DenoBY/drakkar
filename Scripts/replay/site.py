@@ -469,8 +469,13 @@ TURNS = {
 # How each folder's claude may edit: the line under the prompt.
 MODES = {"bookmarks:fix/validate-urls": "manual", "scratch": "manual"}
 
-# What the claude of an automation answers with `-p`, by words of its prompt: README check, answered in the Inbox's film.
+# What a claude answers with `-p`, by words of its prompt: the automation's README check, answered in the Inbox's film,
+# and the question about the health agent's lines in the Ask panel of Review.
 HEADLESS = {
     "Add the API's errors to the README?": "Added an Errors section under the curl examples in README.md: the 400 for "
                                            "a body without url and the 404 for any other path.",
+    "Why count() and not": "`count()` returns `len(self._items)` (`bookmarks/store.py:38`). `len(store.all())` "
+                           "would copy the whole list first (`bookmarks/store.py:35`), on every health check.\n\n"
+                           "The agent of this workspace added `count()` for `/health` in its session for that "
+                           "reason: the count without copying the list.",
 }
