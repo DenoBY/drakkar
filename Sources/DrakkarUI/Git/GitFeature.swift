@@ -476,7 +476,7 @@ package final class GitFeature {
                 // Commits of the branch's own came meanwhile: Merge or Rebase is the user's to choose.
                 state.isUpdating = false
             }
-        case .choose:
+        case .diverged, .cannotUpdate:
             activity?.end()
             state.isUpdating = false
         }
@@ -636,8 +636,11 @@ package final class GitFeature {
 
     // MARK: - All projects of a folder of several
 
-    /// Update all projects ⌥⌘T: Update project in each repository with the last Update choice, in the corner of the
-    /// status bar while it runs, then a notice with a line per project.
+    /// Update all projects ⌥⌘T: Update project in each repository, in the corner of the status bar while it runs, then
+    /// a notice with a line per project.
+    ///
+    /// Branches with no commits of their own fast-forward at once; those with commits on both sides wait for one
+    /// Update window that asks Merge or Rebase for all of them.
     package func updateAllProjects(_ root: ProjectStore) async {
         let git = state(of: root)
         guard root.repository.isMultiRepo, !git.isBusy else { return }
@@ -648,12 +651,46 @@ package final class GitFeature {
             of: root,
             detail: repositories.map(\.project.name).joined(separator: ", ")
         )
-        let report = await ProjectsUpdate.run(repositories, details: services(for: root).details, mode: git.updateMode)
+        let report = await ProjectsUpdate.run(repositories, details: services(for: root).details) { [weak self] in
+            await self?.chooseMode(forDiverged: $0, of: root)
+        }
         // Off before the notice: an action picked as soon as it shows would be refused while the log reloads.
         git.isUpdatingAll = false
         activity?.end()
         post(.projectsReport(report), category: .gitReview, for: root)
         await git.log.reload()
+    }
+
+    /// Asks in the Update window how to update the projects of `root` whose branch has diverged.
+    ///
+    /// - Returns: Merge or Rebase, kept as the last Update choice; `nil` on Cancel or with no window.
+    private func chooseMode(forDiverged projects: [String], of root: ProjectStore) async -> UpdateMode? {
+        let git = state(of: root)
+        guard let window = window(for: root) else { return nil }
+        let question = DivergedUpdate(projects: projects, mode: git.updateMode)
+        let mode: UpdateMode? = await withCheckedContinuation { continuation in
+            var answered = false
+            // Weak: the dialog holds these closures through its buttons.
+            weak var shown: DialogView?
+            let finish: (UpdateMode?) -> Void = { [weak self, weak root] mode in
+                guard !answered else { return }
+                answered = true
+                shown?.close()
+                if let root { self?.dismissed(root) }
+                continuation.resume(returning: mode)
+            }
+            let dialog = UpdateDialog.make(
+                question: question,
+                onUpdate: { finish(question.mode) },
+                onCancel: { finish(nil) }
+            )
+            shown = dialog
+            // Shown while Update all projects runs, which ``present(_:for:focus:)`` refuses as busy.
+            git.presented = dialog
+            focusDialog(dialog, focus: nil, in: window)
+        }
+        if let mode { git.updateMode = mode }
+        return mode
     }
 
     /// Push… ⇧⌘K of a folder of several: the Push window of each project with commits to push, one after

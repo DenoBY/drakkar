@@ -35,7 +35,7 @@ struct UpdateDialogTests {
         await project.store.refreshGit()
 
         let store = UpdateStore(project: project.store, details: project.git)
-        #expect(await store.start() == .choose)
+        #expect(await store.start() == .diverged)
         let dialog = UpdateDialog.make(store: store, onUpdate: {}, onCancel: {})
         let texts = descendants(of: dialog).compactMap { ($0 as? NSTextField)?.stringValue }
         #expect(texts.contains("main"))
@@ -44,6 +44,19 @@ struct UpdateDialogTests {
         let buttons = descendants(of: dialog).compactMap { $0 as? ChromeButton }
         let update = try #require(buttons.first { $0.title == "Update" })
         #expect(update.isEnabled)
+    }
+
+    @Test("Update all projects asks once for the diverged projects, naming them, and the card picked is the choice")
+    func divergedProjectsQuestion() throws {
+        let question = DivergedUpdate(projects: ["api", "web"], mode: .merge)
+        let dialog = UpdateDialog.make(question: question, onUpdate: {}, onCancel: {})
+        let texts = descendants(of: dialog).compactMap { ($0 as? NSTextField)?.stringValue }
+        #expect(texts.contains("Update all projects"))
+        #expect(texts.contains("In 2 projects the branch has diverged: api, web"))
+        let cards = descendants(of: dialog).filter { $0.accessibilityRole() == .radioButton }
+        let rebase = try #require(cards.first { $0.accessibilityLabel() == "Rebase" })
+        #expect(rebase.accessibilityPerformPress())
+        #expect(question.mode == .rebase)
     }
 }
 
