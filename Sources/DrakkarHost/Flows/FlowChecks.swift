@@ -23,10 +23,11 @@ struct FlowCheckTarget: Sendable, Equatable {
 /// its hook was written (`FlowLine.checkFingerprint`); again after the command, so a line turned off or changed
 /// meanwhile says nothing. An around-tools check runs only for a tool its line names.
 ///
-/// A command runs as a script of `/bin/sh` from a private temporary file, byte for byte as the user wrote it and
-/// never spliced into another command line, in the pane's folder, with the call's body on stdin and without
-/// `DRAKKAR_TOKEN`; an after-tool check gets the edited file in `$FILE`. It is stopped at the line's time limit. The
-/// ``FlowCheckDialect`` of the agent that posted the call reads it and writes the reply.
+/// A command runs from a private temporary file, byte for byte as the user wrote it and never spliced into another
+/// command line: as a script of `/bin/sh`, or, when it starts with `#!`, as a program the system starts by that line.
+/// It runs in the pane's folder, with the call's body on stdin and without `DRAKKAR_TOKEN`; an after-tool check gets
+/// the edited file in `$FILE`. It is stopped at the line's time limit. The ``FlowCheckDialect`` of the agent that
+/// posted the call reads it and writes the reply.
 actor FlowChecks {
     /// Reads the tree of a working copy as git would commit it (`GitClient.worktreeTree(in:)`).
     typealias TreeReader = @Sendable (URL) async throws -> String
@@ -145,7 +146,7 @@ actor FlowChecks {
     /// Runs `command` for `line` within the line's time limit.
     ///
     /// - Parameters:
-    ///   - command: The command as the user wrote it, run by `/bin/sh` as a script.
+    ///   - command: The command as the user wrote it, run by its `#!` line or by `/bin/sh` as a script.
     ///   - line: The line, for its time limit.
     ///   - folder: The working directory.
     ///   - input: The check call's body, written to the command's stdin.
@@ -159,8 +160,9 @@ actor FlowChecks {
         file: String? = nil
     ) async -> FlowCommandResult {
         let limit = line.timeLimit ?? FlowLine.defaultTimeLimit
+        let interpreter = Self.interpreter(of: command)
         var request = ProcessRequest(
-            executable: "/bin/sh",
+            executable: interpreter ?? "/bin/sh",
             currentDirectory: folder,
             environment: file.map { ["FILE": $0] } ?? [:],
             input: input,
@@ -169,6 +171,7 @@ actor FlowChecks {
         // Not `-c`: Foundation decomposes accented letters in arguments, and `grep 'й'` would not
         // match the composed text on stdin.
         request.script = command
+        request.scriptIsProgram = interpreter != nil
         request.removedEnvironment = [DrakkarEnvironment.token]
         request.stopsProcessGroup = true
         do {
@@ -186,6 +189,14 @@ actor FlowChecks {
             log.error("A flow check's command did not run", detail: String(describing: error))
             return .notStarted(reason: String(describing: error))
         }
+    }
+
+    /// The program the `#!` line of `command` names, which the system starts it with; `nil` for a command without
+    /// one, a script of `/bin/sh`.
+    private static func interpreter(of command: String) -> String? {
+        guard command.hasPrefix("#!") else { return nil }
+        let program = command.dropFirst(2).drop { $0 == " " || $0 == "\t" }.prefix { !$0.isWhitespace }
+        return program.isEmpty ? "#!" : String(program)
     }
 
     // MARK: - Files changed in the reply

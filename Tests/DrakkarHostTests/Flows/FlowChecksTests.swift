@@ -6,9 +6,9 @@ import Testing
 
 @testable import DrakkarHost
 
-/// The runner of the flows' checks on a check on the files a reply changed: it compares the trees of the pane's
-/// folders from the user's message to the finish.
-@Suite("Flow checks on changed files", .hangGuard)
+/// The runner of the flows' checks: how a line's command runs, and, on a check on the files a reply changed, the trees
+/// of the pane's folders from the user's message to the finish.
+@Suite("Flow checks", .hangGuard)
 struct FlowChecksTests {
     /// Runs nothing: counts the commands and fails each.
     private final class FailingCommands: ProcessRunner, Sendable {
@@ -17,6 +17,21 @@ struct FlowChecksTests {
         func run(_ request: ProcessRequest) async throws -> ProcessResult {
             count.withLock { $0 += 1 }
             return ProcessResult(status: 1, stdout: Data("fail".utf8))
+        }
+
+        func stream(_ request: ProcessRequest) -> AsyncThrowingStream<ProcessEvent, any Error> {
+            AsyncThrowingStream { $0.finish() }
+        }
+    }
+
+    /// Records the requests and fails each with the output it is given.
+    private final class RecordingCommands: ProcessRunner, Sendable {
+        let requests = Mutex<[ProcessRequest]>([])
+        let output = Mutex("fail")
+
+        func run(_ request: ProcessRequest) async throws -> ProcessResult {
+            requests.withLock { $0.append(request) }
+            return ProcessResult(status: 1, stdout: Data(output.withLock { $0 }.utf8))
         }
 
         func stream(_ request: ProcessRequest) -> AsyncThrowingStream<ProcessEvent, any Error> {
@@ -90,5 +105,58 @@ struct FlowChecksTests {
         let output = try #require(await reply(checks, Self.stop))
         #expect(output.contains(#""decision":"block""#), "\(output)")
         #expect(commands.count.withLock { $0 } == 1)
+    }
+
+    // MARK: - Commands
+
+    private static func editCheck(_ command: String) -> FlowLine {
+        FlowLine(
+            id: "no-comments",
+            title: "No comments",
+            kind: .toolCheck(FlowToolCheck(timing: .before, tools: "Edit", action: .command(command)))
+        )
+    }
+
+    private static func edit(session: String = "s") -> String {
+        #"{"hook_event_name":"PreToolUse","session_id":"\#(session)","tool_name":"Edit","tool_input":{}}"#
+    }
+
+    private func checks(_ commands: any ProcessRunner) -> FlowChecks {
+        FlowChecks(tree: { _ in "" }, commands: commands, log: DrakkarLog.silent, snapshotLimit: FlowLine.snapshotLimit)
+    }
+
+    private func reply(_ checks: FlowChecks, line: FlowLine, _ input: String) async -> String? {
+        let target = FlowCheckTarget(line: line, folder: Self.folder, folders: [Self.folder])
+        let reply = await checks.reply(to: Data(input.utf8), dialect: ClaudeFlowChecks()) { target }
+        return reply.flatMap { String(bytes: $0, encoding: .utf8) }
+    }
+
+    @Test("A command that starts with #! runs by that line: a failing Python check blocks with its output")
+    func shebangCommand() async throws {
+        let folder = try TempFolder()
+        let line = Self.editCheck("#!/usr/bin/env python3\nimport sys\nprint('Comment on line 3')\nsys.exit(1)")
+        let target = FlowCheckTarget(line: line, folder: folder.url, folders: [folder.url])
+        let checks = checks(TestProcesses())
+        let reply = await checks.reply(to: Data(Self.edit().utf8), dialect: ClaudeFlowChecks()) { target }
+        let output = try #require(reply.flatMap { String(bytes: $0, encoding: .utf8) })
+        #expect(output.contains(#""permissionDecision":"deny""#), "\(output)")
+        #expect(output.contains("exit status 1"), "\(output)")
+        #expect(output.contains("Comment on line 3"), "\(output)")
+    }
+
+    @Test("A command runs as its own program only with #! first; any other goes to /bin/sh as a script")
+    func shellOrProgram() async throws {
+        let commands = RecordingCommands()
+        let checks = checks(commands)
+        _ = await reply(checks, line: Self.editCheck("#!/usr/bin/python3 -I\nprint(1)"), Self.edit())
+        _ = await reply(checks, line: Self.editCheck("grep -q x\n#!/usr/bin/python3"), Self.edit())
+        let requests = commands.requests.withLock { $0 }
+        try #require(requests.count == 2)
+        #expect(requests[0].scriptIsProgram)
+        #expect(requests[0].executable == "/usr/bin/python3")
+        #expect(requests[0].script == "#!/usr/bin/python3 -I\nprint(1)")
+        #expect(!requests[1].scriptIsProgram)
+        #expect(requests[1].executable == "/bin/sh")
+        #expect(requests[1].script == "grep -q x\n#!/usr/bin/python3")
     }
 }

@@ -6,8 +6,8 @@ import Synchronization
 /// own runner lives with the app, and a Linux host brings its own.
 ///
 /// Git runs with the user's and the system's config switched off, so hooks, signing and aliases of the
-/// machine do not change what the tests see. A request's script goes in a temporary file after its arguments, as the
-/// app's runner passes it; a stop ends the program, not its whole group.
+/// machine do not change what the tests see. A request's script goes in a temporary file after its arguments, or runs
+/// as the program, as the app's runner passes it; a stop ends the program, not its whole group.
 package struct TestProcesses: ProcessRunner {
     package static let environment: [String: String] = {
         var environment = ProcessInfo.processInfo.environment.filter { !$0.key.hasPrefix("DRAKKAR_") }
@@ -70,6 +70,8 @@ package struct TestProcesses: ProcessRunner {
         guard let text = request.script else { return nil }
         let file = FileManager.default.temporaryDirectory.appending(path: "drakkar-script-\(UUID().uuidString)")
         try Data(text.utf8).write(to: file)
+        let mode = request.scriptIsProgram ? 0o700 : 0o600
+        try FileManager.default.setAttributes([.posixPermissions: mode], ofItemAtPath: file.path(percentEncoded: false))
         return file
     }
 
@@ -82,8 +84,11 @@ package struct TestProcesses: ProcessRunner {
             // Its own scope: what it opens closes with it.
             let process = Process()
             process.executableURL = URL(filePath: "/usr/bin/env")
+            let scriptPath = script.map { [$0.path(percentEncoded: false)] } ?? []
             process.arguments =
-                [request.executable] + request.arguments + (script.map { [$0.path(percentEncoded: false)] } ?? [])
+                request.scriptIsProgram && script != nil
+                ? scriptPath + request.arguments
+                : [request.executable] + request.arguments + scriptPath
             let base = request.inheritsEnvironment ? Self.environment : [:]
             process.environment = base.merging(request.environment) { _, new in new }
                 .filter { !request.removedEnvironment.contains($0.key) }

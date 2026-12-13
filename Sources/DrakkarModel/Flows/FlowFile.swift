@@ -56,8 +56,9 @@
 /// in `flow.json`; the line then works only while that set is on, and a line naming a set
 /// `flow.json` does not have does nothing. A `role-done` line is in its role's set and works only
 /// while its role does. Every kind takes `about`, one line on what the line does, shown under its
-/// name (default: empty). `time-limit` is whole seconds, 1 to 3600, default 120. Whether a
-/// command may run is not in these files: Drakkar keeps approvals on this Mac (see
+/// name (default: empty). `time-limit` is whole seconds, 1 to 3600, default 120. A command is a
+/// script of `/bin/sh`; one that starts with `#!` is a program the system runs by that line, such
+/// as `#!/usr/bin/python3 -I`. Whether a command may run is not in these files: Drakkar keeps approvals on this Mac (see
 /// ``FlowLine/approvalText(inFlow:loading:)``), so editing a file cannot approve it. Kinds, their keys and
 /// what the text below the header is:
 ///
