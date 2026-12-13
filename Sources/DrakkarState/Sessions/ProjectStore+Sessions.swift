@@ -24,7 +24,7 @@ extension ProjectStore {
     var copyFolders: [URL] {
         var folders = workspacesFolders
         if let root = worktreeLayout?.root {
-            folders.append(root.appending(path: "links", directoryHint: .isDirectory))
+            folders.insert(root.appending(path: "links", directoryHint: .isDirectory), at: 1)
         }
         folders += services.sessions.copyFolders(inProject: project.root)
         return folders
