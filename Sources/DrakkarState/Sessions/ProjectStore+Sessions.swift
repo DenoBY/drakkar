@@ -23,7 +23,9 @@ extension ProjectStore {
     /// own copies in the main checkout, which belong to the project.
     var copyFolders: [URL] {
         var folders = workspacesFolders
-        if let root = worktreeLayout?.root { folders.append(root.appending(path: "links", directoryHint: .isDirectory)) }
+        if let root = worktreeLayout?.root {
+            folders.append(root.appending(path: "links", directoryHint: .isDirectory))
+        }
         folders += services.sessions.copyFolders(inProject: project.root)
         return folders
     }

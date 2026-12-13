@@ -222,6 +222,14 @@ extension ReviewStore {
         case name(String)
         /// The branch is in use: ``renameRefusal(of:)``.
         case busy(String)
+
+        /// The notice of Rename and push that stopped here.
+        var notice: ReviewNotice {
+            switch self {
+            case .name(let problem): .failure(title: "Not pushed", detail: problem)
+            case .busy(let refusal): .failure(title: "Not renamed", detail: refusal)
+            }
+        }
     }
 
     /// Returns why the branch of `workspace` must not be renamed now, `nil` when it may
@@ -288,15 +296,9 @@ extension ReviewStore {
                 notice = .failure(title: "Not pushed", detail: reason)
                 return false
             }
-            switch try await rename(workspace, from: branch, to: newName) {
-            case .name(let problem)?:
-                notice = .failure(title: "Not pushed", detail: problem)
+            if let stop = try await rename(workspace, from: branch, to: newName) {
+                notice = stop.notice
                 return false
-            case .busy(let refusal)?:
-                notice = .failure(title: "Not renamed", detail: refusal)
-                return false
-            case nil:
-                break
             }
             destination.branch = newName
             try await pushBranch(newName, to: destination, in: workspace)
