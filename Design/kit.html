@@ -1080,10 +1080,11 @@
   <!-- ═══════════════════════════════════════════════════════════════ -->
   <section class="kb" id="empty">
     <div class="kb-label"><h2>Empty state</h2><span class="id">KIT: empty</span></div>
-    <ul class="kb-note"><li>Centred in the panel: an icon only where one exists (Inbox: 40, <code>border-control</code>, class <code>e-ic</code>), title 15/600, 8 below text <code>text-body</code> in a column up to 460 (Inbox: 400 and <code>text-muted</code>), 8 below the buttons, 18 apart, the main one on the right (<code>EmptyStateView</code>).</li></ul>
+    <ul class="kb-note"><li>Centred in the panel: an icon only where one exists (Inbox, No tab open <code>terminal</code>, Ask <code>ask</code>, Find in files no matches <code>search</code>, Connections: 40, <code>border-control</code>, 8 above the title, class <code>e-ic</code>), title 15/600, 8 below text <code>text-body</code> in a column up to 460 (Inbox: 400 and <code>text-muted</code>), 8 below the buttons, 18 apart, the main one on the right (<code>EmptyStateView</code>).</li></ul>
     <div class="spec">
 <!-- KIT: empty -->
 <div class="k empty" style="height: 260px; background: var(--surface-terminal)">
+  <svg class="ic e-ic"><use href="#i-terminal"/></svg>
   <div class="e-title">No tab open</div>
   <div class="e-text">Open a tab with + or ⌘T, or click a workspace in the sidebar.</div>
   <div class="e-acts"><button class="btn secondary">New shell tab</button><button class="btn primary">New claude tab</button></div>

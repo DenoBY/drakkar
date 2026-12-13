@@ -172,7 +172,7 @@ struct SharedAskTests {
         let row = try #require(card.form.sharedRows.first { $0.isAsked })
         card.form.allowShared(row)
         #expect(card.save())
-        #expect(Set(fixture.mac.workspaceSettings().shared.rows.map(\.path)) == [".claude/skills", "notes.md"])
+        #expect(Set(fixture.mac.workspaceSettings().shared.rows.map(\.path)) == [".claude/skills", "/notes.md"])
     }
 
     @Test("× drops the request: nothing is shared")

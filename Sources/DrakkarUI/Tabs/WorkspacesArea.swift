@@ -147,6 +147,7 @@ package final class WorkspacesArea: FlippedView {
         // The empty state shows right after a project opens, under the pointer that opened it.
         [shell, agent].forEach { $0.ignoresRepeatClicks = true }
         let view = EmptyStateView(
+            icon: .terminal,
             title: "No tab open",
             message: message,
             actions: [shell, agent]

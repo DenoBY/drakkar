@@ -58,9 +58,9 @@ struct WorkspaceSettingsMoveTests {
 
         form.moveToThisMac()
         form.addCopy([fixture.bench.root.appending(path: "notes.md")], shared: true)
-        #expect(form.isSharedLine("notes.md"))
+        #expect(form.isSharedLine("/notes.md"))
         #expect(await eventually { !form.isFromRepository })
-        #expect(form.isSharedLine("notes.md"))
+        #expect(form.isSharedLine("/notes.md"))
         #expect(form.hasEdits)
     }
 }

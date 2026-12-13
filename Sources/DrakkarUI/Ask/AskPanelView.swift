@@ -22,6 +22,7 @@ package final class AskPanelView: Surface {
     private let title = AskTitleButton()
     private let newButton = ChromeButton(icon: .plus, style: .statusIcon)
     private let empty = EmptyStateView(
+        icon: .ask,
         title: AskPanelText.emptyTitle,
         message: AskPanelText.emptyMessage,
         messageColor: Theme.Color.textMuted,

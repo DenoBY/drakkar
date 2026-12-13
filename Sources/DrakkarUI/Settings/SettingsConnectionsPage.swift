@@ -742,6 +742,9 @@ private struct ConnectionsEmptyPane: View {
 
     var body: some View {
         VStack(spacing: ConnectionsMetrics.emptyGap) {
+            SettingsIcon(data: SettingsPage.connections.icon)
+                .icon(size: Metrics.emptyStateIcon, color: Theme.Color.borderControl.color)
+                .padding(.bottom, Metrics.emptyStateIconGap - ConnectionsMetrics.emptyGap)
             Text(ConnectionsPage.emptyTitle)
                 .font(fonts.title)
                 .foregroundStyle(Theme.Color.textPrimary.color)

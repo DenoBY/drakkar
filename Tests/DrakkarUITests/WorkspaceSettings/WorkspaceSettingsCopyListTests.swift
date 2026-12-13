@@ -307,27 +307,36 @@ struct WorkspaceSettingsCopyListTests {
         )
     }
 
-    @Test("Files picked in the project are copied lines; what the list shows already and .drakkar/workspace/ are not")
+    @Test(
+        "Files picked in the project are copied lines from the root; what the list shows already and .drakkar/workspace/ are not"
+    )
     func picked() {
         let root = URL(filePath: "/tmp/shop/", directoryHint: .isDirectory)
-        var draft = Self.draft(copy: ["Vendor/"])
+        var draft = Self.draft(copy: ["Vendor/", "/build/"])
         let urls = [
             root.appending(path: "docs", directoryHint: .isDirectory),
             root.appending(path: ".env.local"),
+            root.appending(path: "config/app.json"),
             root.appending(path: "Vendor", directoryHint: .isDirectory),
+            root.appending(path: "build", directoryHint: .isDirectory),
             root.appending(path: ".claude", directoryHint: .isDirectory),
             root.appending(path: ".drakkar", directoryHint: .isDirectory),
             root.appending(path: ".drakkar/workspace", directoryHint: .isDirectory),
             URL(filePath: "/tmp/elsewhere/a.txt"),
         ]
         WorkspaceSettingsForm.addPicked(urls, root: root, to: &draft)
-        #expect(draft.rows == [Self.copied("Vendor/"), Self.copied("docs/"), Self.copied(".env.local")])
+        #expect(
+            draft.rows == [
+                Self.copied("Vendor/"), Self.copied("/build/"), Self.copied("/docs/"), Self.copied("/.env.local"),
+                Self.copied("config/app.json"),
+            ]
+        )
         // Of the shared lines, what each machine keeps its own is left out.
         let own = [root.appending(path: ".claude/settings.local.json"), root.appending(path: "notes.md")]
         WorkspaceSettingsForm.addPicked(own, root: root, to: &draft, shared: true) {
             Self.agents.machineOwn($0) != nil
         }
-        #expect(draft.sharedRows.map(\.path) == ["notes.md"])
+        #expect(draft.sharedRows.map(\.path) == ["/notes.md"])
     }
 
     /// A line of a group as ``WorkspaceSettingsForm/arranged(_:order:)`` takes it: a folder ends with `/`.

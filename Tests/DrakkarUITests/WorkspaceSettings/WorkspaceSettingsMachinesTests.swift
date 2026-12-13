@@ -162,10 +162,10 @@ struct WorkspaceSettingsMachinesTests {
         try Data("KEY=1\n".utf8).write(to: env)
         card.form.addCopy([env], shared: true)
         try addCopy(".env.mac", of: fixture.mac, in: card)
-        #expect(card.form.sharedRows.map(\.title) == [".env.local"])
+        #expect(card.form.sharedRows.map(\.title) == ["/.env.local"])
         card.select(1)
-        #expect(card.form.sharedRows.map(\.title) == [".env.local"])
-        #expect(!card.form.ownRows.contains { $0.title == ".env.mac" })
+        #expect(card.form.sharedRows.map(\.title) == ["/.env.local"])
+        #expect(!card.form.ownRows.contains { $0.title == "/.env.mac" })
         // The setup of the machine picked stays its own.
         #expect(card.form.setup.isEmpty)
     }
@@ -181,8 +181,8 @@ struct WorkspaceSettingsMachinesTests {
         try addCopy(".env.mac", of: fixture.mac, in: card)
         #expect(card.save())
         let mac = fixture.kept.entry(of: fixture.mac.project.root)
-        #expect(mac?.sharedCopyList?.copy == [".env.local"])
-        #expect(mac?.copyPaths?.contains(".env.mac") == true)
+        #expect(mac?.sharedCopyList?.copy == ["/.env.local"])
+        #expect(mac?.copyPaths?.contains("/.env.mac") == true)
         fixture.sync()
         for project in [fixture.dev, fixture.home] {
             let entry = fixture.kept.entry(of: project.project.root)
@@ -208,7 +208,7 @@ struct WorkspaceSettingsMachinesTests {
         let saved = { (project: ProjectStore) in
             fixture.app.preferences(for: project.project.root).sharedCopyList?.copy ?? []
         }
-        #expect(saved(fixture.dev) == [".env.local", ".secrets"])
+        #expect(saved(fixture.dev) == ["/.env.local", "/.secrets"])
         #expect(saved(fixture.mac) == saved(fixture.dev))
     }
 
@@ -221,7 +221,7 @@ struct WorkspaceSettingsMachinesTests {
         try Data("KEY=1\n".utf8).write(to: env)
         card.form.addCopy([env], shared: true)
         card.select(1)
-        let row = try #require(card.form.sharedRows.first { $0.title == ".env.local" })
+        let row = try #require(card.form.sharedRows.first { $0.title == "/.env.local" })
         card.form.removeCopy(row)
         card.select(0)
         #expect(card.form.sharedRows.isEmpty)
@@ -236,7 +236,7 @@ struct WorkspaceSettingsMachinesTests {
         defer { fixture.remove() }
         let card = WorkspaceSettingsMachines(project: fixture.mac, machines: fixture.machines)
         try addCopy(".env.testing", of: fixture.mac, in: card)
-        let row = try #require(card.form.ownRows.first { $0.title == ".env.testing" })
+        let row = try #require(card.form.ownRows.first { $0.title == "/.env.testing" })
         #expect(
             card.sendChoices(of: row) == [
                 CopySendChoice(title: "Send to dev-1", targets: [1], hint: "Sends it from this Mac to dev-1 now"),
@@ -267,7 +267,7 @@ struct WorkspaceSettingsMachinesTests {
         defer { fixture.remove() }
         let card = WorkspaceSettingsMachines(project: fixture.mac, machines: fixture.machines)
         try addCopy(".env.testing", of: fixture.mac, in: card)
-        let row = try #require(card.form.ownRows.first { $0.title == ".env.testing" })
+        let row = try #require(card.form.ownRows.first { $0.title == "/.env.testing" })
         await card.send(row, to: [1])
         let sent = { (project: ProjectStore) in
             FileManager.default.fileExists(atPath: project.project.root.appending(path: ".env.testing").path())

@@ -169,6 +169,9 @@ extension WorkspaceSettingsForm {
     /// Adds files or folders picked under `root` to `draft` as copied lines, of the machine's own list or of the
     /// shared ones; a folder is written `name/`.
     ///
+    /// One picked at the root is written from it, `/Vendor/`: as in `.gitignore`, `Vendor/` would also find every
+    /// `vendor` folder deeper down.
+    ///
     /// A path the list already shows is left out, a preset synced without a line among them; so is
     /// `.drakkar/workspace/`, which Drakkar brings itself, anything outside `root`, and of the shared lines what
     /// `isMachineOwn` says each machine keeps its own.
@@ -183,13 +186,14 @@ extension WorkspaceSettingsForm {
         for url in urls {
             let path = url.standardizedFileURL.path(percentEncoded: false)
             guard path.hasPrefix(base) else { continue }
-            var relative = String(path.dropFirst(base.count)).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-            guard !relative.isEmpty else { continue }
-            if url.hasDirectoryPath { relative += "/" }
-            guard draft.row(relative) == nil, !WorkspaceConfig.namesDrakkarFolder(relative),
+            let trimmed = String(path.dropFirst(base.count)).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            guard !trimmed.isEmpty else { continue }
+            let relative = url.hasDirectoryPath ? trimmed + "/" : trimmed
+            let line = trimmed.contains("/") ? relative : "/" + relative
+            guard draft.row(relative) == nil, draft.row(line) == nil, !WorkspaceConfig.namesDrakkarFolder(relative),
                 !shared || !isMachineOwn(relative)
             else { continue }
-            draft.addRow(relative, mode: .copy, shared: shared)
+            draft.addRow(line, mode: .copy, shared: shared)
         }
     }
 
