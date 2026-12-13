@@ -377,6 +377,28 @@ struct FlowPluginImporterTests {
         #expect(updated.loadedFolder == first)
     }
 
+    @Test("A file made executable after its Allow changes the key, so the copy waits again")
+    func executableBit() async throws {
+        let temp = try TempFolder()
+        let source = try temp.folder("source")
+        try Self.writePlugin(into: source, runs: true)
+        let importer = Self.importer(temp)
+        let copy = try #require(
+            try await importer.commit(try await importer.stage(folder: source), allowing: true).loadedFolder
+        )
+        let key = FlowPluginImporter.allowKey(of: copy)
+        #expect(await importer.imported().readable.first?.mayLoad == true)
+
+        try FileManager.default.setAttributes(
+            [.posixPermissions: 0o755],
+            ofItemAtPath: copy.appending(path: "skills/style/SKILL.md").path(percentEncoded: false)
+        )
+        #expect(FlowPluginImporter.allowKey(of: copy) != key)
+        let changed = try #require(await importer.imported().readable.first)
+        #expect(!changed.isAllowed)
+        #expect(changed.loadedFolder == nil)
+    }
+
     @Test("A copy changed in place after its Allow waits again and no longer loads")
     func changedInPlace() async throws {
         let temp = try TempFolder()

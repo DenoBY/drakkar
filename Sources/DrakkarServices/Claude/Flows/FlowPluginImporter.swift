@@ -7,7 +7,7 @@ import Foundation
 /// and copies in `flow-plugins/claude/imported.json`, Allows in `<AppSupport>/flow-plugin-approvals.json`.
 ///
 /// Every copy is a new folder, never written over: `<version>` is the start of the SHA-256 of all its
-/// files (paths and bytes, Markdown too, `.git` dropped). A plugin keeps two copies at most: the
+/// files (paths, bytes and exec bits, Markdown too, `.git` dropped). A plugin keeps two copies at most: the
 /// newest (`current`) and the one projects load (`loaded`, the newest the user allowed or that runs
 /// nothing), so an Update waiting for Allow never reaches a running project. The Allow key is that
 /// same hash: any changed file, a script a hook runs or a skill's `` !`command` `` included, asks
@@ -635,16 +635,18 @@ package actor FlowPluginImporter: FlowPluginImports {
 
     /// The Allow key and version of the plugin in `folder`: SHA-256 of every file but `.git`, by path.
     ///
-    /// Markdown counts too: a hook may run a `.md` file, and a skill may run `` !`commands` ``.
+    /// Markdown counts too: a hook may run a `.md` file, and a skill may run `` !`commands` ``. So does
+    /// whether a file is executable: `chmod +x` turns a script into a program.
     package static func allowKey(of folder: URL) -> String {
         var hasher = SHA256()
         for path in files(in: folder) {
-            let file = folder.appending(path: path, directoryHint: .notDirectory)
-            let target = (try? FileManager.default.destinationOfSymbolicLink(atPath: file.path(percentEncoded: false)))
-            let bytes =
-                target.map { Data("→\($0)".utf8) }
-                ?? FileManager.default.contents(atPath: file.path(percentEncoded: false)) ?? Data()
-            hasher.update(data: Data("\(path.utf8.count):\(path)\n\(bytes.count):".utf8))
+            let file = folder.appending(path: path, directoryHint: .notDirectory).path(percentEncoded: false)
+            let target = (try? FileManager.default.destinationOfSymbolicLink(atPath: file))
+            let bytes = target.map { Data("→\($0)".utf8) } ?? FileManager.default.contents(atPath: file) ?? Data()
+            let permissions = (try? FileManager.default.attributesOfItem(atPath: file)[.posixPermissions]) as? Int ?? 0
+            // Only an executable file adds a mark, so a copy without one keeps the key it was allowed by.
+            let mark = target == nil && permissions & 0o111 != 0 ? "x" : ""
+            hasher.update(data: Data("\(path.utf8.count):\(path)\n\(bytes.count)\(mark):".utf8))
             hasher.update(data: bytes)
         }
         return hasher.finalize().map { String(format: "%02x", $0) }.joined()
