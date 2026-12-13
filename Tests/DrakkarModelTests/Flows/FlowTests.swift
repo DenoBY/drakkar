@@ -149,4 +149,45 @@ struct FlowPathTests {
         #expect(flow.filePath(of: file) == "planning/plan.md")
         #expect(flow.itemPath(of: keep) == "keep.md" && flow.filePath(of: keep) == "keep.md")
     }
+
+    @Test("Block once is a command's: a reminder keeps it hidden until the check runs a command again")
+    func blockOnceAcrossActions() {
+        var line = FlowLine(
+            id: "gate",
+            title: "Gate",
+            kind: .toolCheck(FlowToolCheck(timing: .before, tools: "Edit", action: .command("exit 1")))
+        )
+        #expect(line.commandBlocking == .always)
+        line.setBlocking(.once)
+        #expect(line.commandBlocking == .once)
+        guard case .toolCheck(var check) = line.kind else { return }
+        check.action = .reminder("exit 1")
+        line.kind = .toolCheck(check)
+        #expect(line.commandBlocking == nil)
+        check.action = .command("exit 1")
+        line.kind = .toolCheck(check)
+        #expect(line.commandBlocking == .once)
+
+        var finish = FlowLine(
+            id: "review",
+            title: "Review",
+            kind: .finishCheck(FlowFinishCheck(action: .handTo(role: "reviewer", message: "")))
+        )
+        #expect(finish.commandBlocking == nil)
+        finish.setBlocking(.once)
+        #expect(finish.commandBlocking == nil)
+        #expect(FlowLine(id: "x", title: "X", kind: .rule(text: "")).commandBlocking == nil)
+    }
+
+    @Test("Block once leaves the check's fingerprint alone: sessions started before keep running the line")
+    func blockOnceKeepsFingerprint() {
+        var line = FlowLine(
+            id: "gate",
+            title: "Gate",
+            kind: .finishCheck(FlowFinishCheck(action: .command("swift test")))
+        )
+        let before = line.checkFingerprint
+        line.setBlocking(.once)
+        #expect(line.checkFingerprint == before)
+    }
 }

@@ -7,6 +7,9 @@
 // The time limits of flow lines go on the wire and into the host's files as seconds: `Duration`'s own coding is two
 // 64-bit halves of attoseconds, which an event's payload (`JSONValue`, numbers as `Double`) would round, and a line
 // whose limit changed would no longer read as its hook was written.
+//
+// `blocking` goes only when it is `once`: a host or a Mac of a version before it reads the line as it always did, and
+// without it a line reads as `always`.
 
 extension FlowRoleDone {
     private enum CodingKeys: String, CodingKey {
@@ -52,7 +55,7 @@ extension FlowCommand {
 
 extension FlowToolCheck {
     private enum CodingKeys: String, CodingKey {
-        case timing, tools, action, timeLimit
+        case timing, tools, action, timeLimit, blocking
     }
 
     package init(from decoder: any Decoder) throws {
@@ -61,7 +64,8 @@ extension FlowToolCheck {
             timing: try container.decode(Timing.self, forKey: .timing),
             tools: try container.decode(String.self, forKey: .tools),
             action: try container.decode(FlowCheckAction.self, forKey: .action),
-            timeLimit: try container.decodeSeconds(forKey: .timeLimit)
+            timeLimit: try container.decodeSeconds(forKey: .timeLimit),
+            blocking: try container.decodeIfPresent(FlowBlocking.self, forKey: .blocking) ?? .always
         )
     }
 
@@ -71,12 +75,13 @@ extension FlowToolCheck {
         try container.encode(tools, forKey: .tools)
         try container.encode(action, forKey: .action)
         try container.encodeSeconds(timeLimit, forKey: .timeLimit)
+        try container.encodeBlocking(blocking, forKey: .blocking)
     }
 }
 
 extension FlowFinishCheck {
     private enum CodingKeys: String, CodingKey {
-        case condition, action, timeLimit
+        case condition, action, timeLimit, blocking
     }
 
     package init(from decoder: any Decoder) throws {
@@ -84,7 +89,8 @@ extension FlowFinishCheck {
         self.init(
             condition: try container.decode(Condition.self, forKey: .condition),
             action: try container.decode(Action.self, forKey: .action),
-            timeLimit: try container.decodeSeconds(forKey: .timeLimit)
+            timeLimit: try container.decodeSeconds(forKey: .timeLimit),
+            blocking: try container.decodeIfPresent(FlowBlocking.self, forKey: .blocking) ?? .always
         )
     }
 
@@ -93,6 +99,7 @@ extension FlowFinishCheck {
         try container.encode(condition, forKey: .condition)
         try container.encode(action, forKey: .action)
         try container.encodeSeconds(timeLimit, forKey: .timeLimit)
+        try container.encodeBlocking(blocking, forKey: .blocking)
     }
 }
 
@@ -104,6 +111,10 @@ extension KeyedDecodingContainer {
 }
 
 extension KeyedEncodingContainer {
+    fileprivate mutating func encodeBlocking(_ blocking: FlowBlocking, forKey key: Key) throws {
+        if blocking != .always { try encode(blocking, forKey: key) }
+    }
+
     /// Keeps `duration` as seconds, to the millisecond.
     fileprivate mutating func encodeSeconds(_ duration: Duration, forKey key: Key) throws {
         let milliseconds = duration.components.seconds * 1000 + duration.components.attoseconds / 1_000_000_000_000_000

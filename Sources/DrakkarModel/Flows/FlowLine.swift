@@ -55,6 +55,36 @@ package struct FlowLine: Sendable, Hashable, Identifiable, Codable {
         }
     }
 
+    /// How often the failing command of a check stops the agent; `nil` for a line whose check runs no command now, such
+    /// as a reminder, which stops nothing.
+    package var commandBlocking: FlowBlocking? {
+        switch kind {
+        case .toolCheck(let check):
+            guard case .command = check.action else { return nil }
+            return check.blocking
+        case .finishCheck(let check):
+            guard case .command = check.action else { return nil }
+            return check.blocking
+        case .rule, .ruleWhenFits, .skill, .role, .roleDone, .messageCommand, .rawHook, .plugin:
+            return nil
+        }
+    }
+
+    /// Sets how often a check's failing command stops the agent, kept while the check is a reminder; a line that is
+    /// not a check stays as it is.
+    package mutating func setBlocking(_ blocking: FlowBlocking) {
+        switch kind {
+        case .toolCheck(var check):
+            check.blocking = blocking
+            kind = .toolCheck(check)
+        case .finishCheck(var check):
+            check.blocking = blocking
+            kind = .finishCheck(check)
+        case .rule, .ruleWhenFits, .skill, .role, .roleDone, .messageCommand, .rawHook, .plugin:
+            break
+        }
+    }
+
     /// How long the snapshot of the working copies for "files changed in this reply" may take, all
     /// folders together; past it the reply counts as changed.
     package static let snapshotLimit = Duration.seconds(30)
@@ -279,17 +309,22 @@ package struct FlowToolCheck: Sendable, Hashable, Codable {
     package var tools: String
     package var action: FlowCheckAction
     package var timeLimit: Duration
+    /// ``FlowBlocking/once`` lets a failing command through when the agent saw each line of its output before; kept
+    /// for a reminder too, which stops nothing, so a switch back to a command keeps it.
+    package var blocking: FlowBlocking
 
     package init(
         timing: Timing,
         tools: String,
         action: FlowCheckAction,
-        timeLimit: Duration = FlowLine.defaultTimeLimit
+        timeLimit: Duration = FlowLine.defaultTimeLimit,
+        blocking: FlowBlocking = .always
     ) {
         self.timing = timing
         self.tools = tools
         self.action = action
         self.timeLimit = timeLimit
+        self.blocking = blocking
     }
 }
 
@@ -313,12 +348,29 @@ package struct FlowFinishCheck: Sendable, Hashable, Codable {
     package var condition: Condition
     package var action: Action
     package var timeLimit: Duration
+    /// As ``FlowToolCheck/blocking``; only a command stops the agent.
+    package var blocking: FlowBlocking
 
-    package init(condition: Condition = .always, action: Action, timeLimit: Duration = FlowLine.defaultTimeLimit) {
+    package init(
+        condition: Condition = .always,
+        action: Action,
+        timeLimit: Duration = FlowLine.defaultTimeLimit,
+        blocking: FlowBlocking = .always
+    ) {
         self.condition = condition
         self.action = action
         self.timeLimit = timeLimit
+        self.blocking = blocking
     }
+}
+
+/// How often a check's failing command stops the agent.
+package enum FlowBlocking: String, Sendable, Hashable, CaseIterable, Codable {
+    /// Each time it fails.
+    case always
+    /// Once: a failure whose every output line this line already showed the agent in its session lets it through, as
+    /// the agent knows those objections and chose to go on.
+    case once
 }
 
 /// A hook of the agent kept as written; the agent's adapter reads its event, matcher and handler.

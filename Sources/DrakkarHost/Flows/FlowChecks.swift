@@ -23,6 +23,10 @@ struct FlowCheckTarget: Sendable, Equatable {
 /// its hook was written (`FlowLine.checkFingerprint`); again after the command, so a line turned off or changed
 /// meanwhile says nothing. An around-tools check runs only for a tool its line names.
 ///
+/// A check that blocks once (``FlowBlocking/once``) lets a failing command through when this line showed the agent of
+/// the session every line of its output before; what it showed it keeps in memory only, by session and line, and
+/// forgets when the line's check changes.
+///
 /// A command runs from a private temporary file, byte for byte as the user wrote it and never spliced into another
 /// command line: as a script of `/bin/sh`, or, when it starts with `#!`, as a program the system starts by that line.
 /// It runs in the pane's folder, with the call's body on stdin and without `DRAKKAR_TOKEN`; an after-tool check gets
@@ -41,9 +45,20 @@ actor FlowChecks {
     private var snapshotOrder: [String] = []
     /// How long reading the trees of all folders may take.
     private let snapshotLimit: Duration
+    /// The output lines each line that blocks once showed the agent, by session id, then line id.
+    private var shown: [String: [String: ShownObjections]] = [:]
+    /// Session ids of ``shown``, oldest first.
+    private var shownOrder: [String] = []
 
-    /// How many sessions keep a snapshot; the oldest goes first.
-    static let maxSnapshots = 64
+    /// How many sessions keep a snapshot, and how many keep what their checks showed; the oldest goes first.
+    static let maxSessions = 64
+
+    /// The output lines a line that blocks once showed the agent of a session, as the line's check read then.
+    private struct ShownObjections {
+        /// The line's `FlowLine.checkFingerprint` when it showed them.
+        var check: String
+        var lines: Set<String>
+    }
 
     /// - Parameters:
     ///   - tree: Reads the tree of a working copy, for a check on the files a reply changed.
@@ -103,7 +118,7 @@ actor FlowChecks {
             case .command(let command):
                 let file = check.timing == .before ? nil : input.file
                 let result = await run(command, line: line, in: target.folder, input: body, file: file)
-                return .check(title: line.title, result: result)
+                return verdict(on: result, of: line, blocking: check.blocking, session: input.sessionID)
             case .reminder(let text):
                 return .context(text)
             }
@@ -133,12 +148,45 @@ actor FlowChecks {
         switch check.action {
         case .command(let command):
             let result = await run(command, line: target.line, in: target.folder, input: body)
-            return .check(title: target.line.title, result: result)
+            return verdict(on: result, of: target.line, blocking: check.blocking, session: input.sessionID)
         case .handTo(let role, let message):
             return dialect.handTo(role: role, message: message)
         case .reminder(let text):
             return .context(text)
         }
+    }
+
+    // MARK: - Blocking once
+
+    /// What a check's command says; when the line blocks once, a failure whose every output line it showed the agent
+    /// of `session` before lets it through, and one with a new line blocks and is remembered.
+    private func verdict(
+        on result: FlowCommandResult,
+        of line: FlowLine,
+        blocking: FlowBlocking,
+        session: String
+    ) -> FlowVerdict {
+        let verdict = FlowVerdict.check(title: line.title, result: result)
+        guard blocking == .once, case .block = verdict, case .finished(_, let output) = result, !session.isEmpty,
+            let check = line.checkFingerprint
+        else { return verdict }
+        let objections = Self.objections(in: output)
+        let before = shown[session]?[line.id].flatMap { $0.check == check ? $0.lines : nil } ?? []
+        if objections.isSubset(of: before) { return .proceed }
+        shown[session, default: [:]][line.id] = ShownObjections(check: check, lines: before.union(objections))
+        shownOrder.removeAll { $0 == session }
+        shownOrder.append(session)
+        while shownOrder.count > Self.maxSessions {
+            shown[shownOrder.removeFirst()] = nil
+        }
+        return verdict
+    }
+
+    /// The objections of a failing command: its output lines that are not blank, without the blanks around them; an
+    /// output with none is one empty objection, so a silent failure too blocks once.
+    private static func objections(in output: String) -> Set<String> {
+        let lines = output.split(whereSeparator: \.isNewline).map { $0.trimming(.whitespaces) }.filter { !$0.isEmpty }
+        return lines.isEmpty ? [""] : Set(lines)
     }
 
     // MARK: - Commands
@@ -209,7 +257,7 @@ actor FlowChecks {
         snapshots[session] = trees
         snapshotOrder.removeAll { $0 == session }
         snapshotOrder.append(session)
-        while snapshotOrder.count > Self.maxSnapshots {
+        while snapshotOrder.count > Self.maxSessions {
             snapshots[snapshotOrder.removeFirst()] = nil
         }
     }

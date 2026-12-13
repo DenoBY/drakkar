@@ -159,4 +159,78 @@ struct FlowChecksTests {
         #expect(requests[1].executable == "/bin/sh")
         #expect(requests[1].script == "grep -q x\n#!/usr/bin/python3")
     }
+
+    // MARK: - Blocking once
+
+    private static func onceCheck(_ command: String = "lint") -> FlowLine {
+        var line = editCheck(command)
+        line.setBlocking(.once)
+        return line
+    }
+
+    private static func denies(_ reply: String?) -> Bool {
+        reply?.contains(#""permissionDecision":"deny""#) == true
+    }
+
+    @Test("Block once: the first failure blocks, the same objections pass, a new one blocks again")
+    func blockOnce() async {
+        let commands = RecordingCommands()
+        let checks = checks(commands)
+        let line = Self.onceCheck()
+        commands.output.withLock { $0 = "a.swift:3: new comment\n\nb.swift:9: new comment\n" }
+        #expect(Self.denies(await reply(checks, line: line, Self.edit())))
+        #expect(await reply(checks, line: line, Self.edit()) == nil)
+
+        commands.output.withLock { $0 = "  b.swift:9: new comment  " }
+        #expect(await reply(checks, line: line, Self.edit()) == nil)
+
+        commands.output.withLock { $0 = "b.swift:9: new comment\nc.swift:1: new comment" }
+        let blocked = await reply(checks, line: line, Self.edit())
+        #expect(Self.denies(blocked))
+        #expect(blocked?.contains("c.swift:1") == true)
+        #expect(await reply(checks, line: line, Self.edit()) == nil)
+    }
+
+    @Test("Block once remembers per session and per line, and forgets when the line's check changes")
+    func blockOnceScope() async {
+        let commands = RecordingCommands()
+        let checks = checks(commands)
+        let line = Self.onceCheck()
+        #expect(Self.denies(await reply(checks, line: line, Self.edit(session: "one"))))
+        #expect(Self.denies(await reply(checks, line: line, Self.edit(session: "two"))))
+        #expect(await reply(checks, line: line, Self.edit(session: "one")) == nil)
+
+        var other = Self.onceCheck()
+        other.id = "other-check"
+        #expect(Self.denies(await reply(checks, line: other, Self.edit(session: "one"))))
+
+        let changed = Self.onceCheck("lint --strict")
+        #expect(Self.denies(await reply(checks, line: changed, Self.edit(session: "one"))))
+        #expect(await reply(checks, line: changed, Self.edit(session: "one")) == nil)
+    }
+
+    @Test("Block once: a silent failure blocks once too; a check that always blocks blocks each time")
+    func blockOnceEdges() async {
+        let commands = RecordingCommands()
+        let checks = checks(commands)
+        commands.output.withLock { $0 = "" }
+        #expect(Self.denies(await reply(checks, line: Self.onceCheck(), Self.edit())))
+        #expect(await reply(checks, line: Self.onceCheck(), Self.edit()) == nil)
+
+        commands.output.withLock { $0 = "same" }
+        let always = Self.editCheck("lint")
+        #expect(Self.denies(await reply(checks, line: always, Self.edit())))
+        #expect(Self.denies(await reply(checks, line: always, Self.edit())))
+    }
+
+    @Test("Block once on a finish check: the same objections let the next reply finish")
+    func blockOnceFinish() async throws {
+        let commands = RecordingCommands()
+        let checks = checks(commands)
+        var line = FlowLine(id: "tests", title: "Tests", kind: .finishCheck(FlowFinishCheck(action: .command("test"))))
+        line.setBlocking(.once)
+        let blocked = try #require(await reply(checks, line: line, Self.stop))
+        #expect(blocked.contains(#""decision":"block""#), "\(blocked)")
+        #expect(await reply(checks, line: line, Self.stop) == nil)
+    }
 }
