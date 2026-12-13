@@ -693,23 +693,26 @@ extension ProjectStore {
             && !app.subagentActivity.mayWork(in: clean.marker, at: copy.path, liveSessions: app.liveAgentSessions)
     }
 
-    /// Removes a copy ``cleanForRemoval(_:)`` found clean: `worktree remove` without `--force`, which still
-    /// refuses new changes, then its branch while the parent's branch still holds it.
+    /// Removes a copy ``cleanForRemoval(_:)`` found clean while its HEAD is still the commit that check read:
+    /// `worktree remove` without `--force`, which still refuses new changes, then its branch while the parent's
+    /// branch still holds it.
     ///
     /// Its language servers stop first: the host removes their indexes with the copy, and a running server would
     /// write them again.
     ///
-    /// - Returns: False when git refused the removal; the next refresh tries again.
+    /// - Returns: False when the copy changed meanwhile or git refused the removal; the next refresh tries again.
     @discardableResult
     func remove(_ clean: CleanCopy) async -> Bool {
         let copy = clean.copy
         await files?.stopLanguageServers(in: copy.path)?.value
-        // Re-check after await: a tab or an agent may have come back to the copy while its servers stopped.
-        guard isStillClean(clean) else {
-            copy.removalCheckedAt = nil
-            return false
-        }
         do {
+            // Re-check after await: a tab or an agent may have come back to the copy while its servers stopped, or
+            // the agent committed there since its work was read; `worktree remove` refuses only uncommitted changes.
+            let head = try await services.git.revision("HEAD", in: copy.path)
+            guard head == clean.head, isStillClean(clean) else {
+                copy.removalCheckedAt = nil
+                return false
+            }
             try await services.git.removeWorktree(at: copy.path, force: .none, in: project.root)
         } catch {
             Self.log.error("Removing a subagent's copy failed", error: error)
