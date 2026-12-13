@@ -163,7 +163,8 @@ struct InProcessHost: HostUnderTest {
         ask: AskParts? = nil,
         turnTimings: AgentTurnTimings = AgentTurnTimings(),
         liveSessions: (@Sendable () -> AsyncStream<[AgentPresence]>)? = nil,
-        flowPlugins: URL? = nil
+        flowPlugins: URL? = nil,
+        languageServers: LanguageServerSetup = Self.languageServers
     ) {
         self.flowPlugins = flowPlugins
         engine = HostEngine(
@@ -172,7 +173,7 @@ struct InProcessHost: HostUnderTest {
             storage: storage,
             claude: claude,
             agents: agents,
-            languageServers: .plain(environment: TestProcesses.environment),
+            languageServers: languageServers,
             connections: connections,
             automations: automations,
             ask: ask,
@@ -186,6 +187,15 @@ struct InProcessHost: HostUnderTest {
 
     func connect() async -> any HostTransport {
         await engine.connectInMemory()
+    }
+
+    /// The setup of a server's host, its indexes in a folder of the test's rather than the user's cache.
+    static var languageServers: LanguageServerSetup {
+        var setup = LanguageServerSetup.plain(environment: TestProcesses.environment)
+        setup.cacheFolder = FileManager.default.temporaryDirectory
+            .appending(path: "drakkar-lsp-\(UUID().uuidString)", directoryHint: .isDirectory)
+            .path(percentEncoded: false)
+        return setup
     }
 
     var disk: any TestDisk { LocalDisk() }

@@ -9,17 +9,17 @@ struct LanguageServerRunsTests {
         let runs = LanguageServerRuns()
         let id = UUID()
         await runs.stop(id)
-        #expect(await !runs.expect(id))
+        #expect(await !runs.expect(id, directory: "/x/app", input: nil))
         // Told once: a later open of the id starts.
-        #expect(await runs.expect(id))
+        #expect(await runs.expect(id, directory: "/x/app", input: nil))
     }
 
     @Test("What a server that ended wrote stays after its close: the client's stop and its question about it race")
     func errorsAfterClose() async {
         let runs = LanguageServerRuns()
         let id = UUID()
-        #expect(await runs.expect(id))
-        #expect(await runs.add(id, Task {}))
+        #expect(await runs.expect(id, directory: "/x/app", input: nil))
+        #expect(await runs.add(id, Task {}) { true })
         await runs.noteErrors(Array("boom\n".utf8), of: id)
         await runs.end(id)
         await runs.stop(id)
@@ -30,8 +30,8 @@ struct LanguageServerRunsTests {
     func closeBeforeTheStream() async {
         let runs = LanguageServerRuns()
         let id = UUID()
-        #expect(await runs.expect(id))
+        #expect(await runs.expect(id, directory: "/x/app", input: nil))
         await runs.stop(id)
-        #expect(await !runs.add(id, Task {}))
+        #expect(await !runs.add(id, Task {}) { true })
     }
 }

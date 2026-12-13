@@ -17,6 +17,7 @@ struct LanguageServerService: CallService {
     let setup: LanguageServerSetup
     let processes: any ProcessRunner
     let runs: LanguageServerRuns
+    let indexes: LanguageServerIndexes
 
     /// The longest `lsp.stderr` waits for a server's stderr to close.
     static let longestErrorWait: Duration = .seconds(10)
@@ -64,19 +65,29 @@ struct LanguageServerService: CallService {
             throw HostError.refused(.notInstalled)
         }
         guard LanguageServerSetup.isFolder(launch.directory) else { throw HostError.notFound }
+        let program = program(for: launch)
         // Known before the answer goes: a close that comes before the stream starts still stops it. A close or a
         // cancel that came before this call got here, as calls run side by side, starts nothing.
-        guard await runs.expect(id) else { throw HostError.cancelled }
+        guard await runs.expect(id, directory: launch.directory, input: program.streamedInput) else {
+            throw HostError.cancelled
+        }
         do {
             try Task.checkCancellation()
         } catch {
             await runs.stop(id)
             throw error
         }
-        let program = program(for: launch)
+        let indexes = indexes
         return .live { stream in
             let work = Task { await run(program, id: id, input: input, output: stream) }
-            guard await runs.add(id, work) else {
+            // The folder is checked again where the removal of its indexes stops its servers: a folder gone
+            // meanwhile gets no server, and no note of its root after its indexes went.
+            let starts = await runs.add(id, work) {
+                guard LanguageServerSetup.isFolder(launch.directory) else { return false }
+                indexes.noteStart(language: launch.language, root: launch.directory)
+                return true
+            }
+            guard starts else {
                 work.cancel()
                 await work.value
                 stream.finish()
@@ -155,6 +166,10 @@ struct LanguageServerService: CallService {
 /// connection, and `lsp.stderr` reads what a server wrote after it ended.
 actor LanguageServerRuns {
     private struct Run {
+        /// The folder the server runs in, with its links resolved.
+        var directory: String
+        /// The server's stdin, which a stop for its folder closes first.
+        var input: ProcessInput?
         var work: Task<Void, Never>?
         var errors = ErrorLines()
         var ended = false
@@ -176,22 +191,52 @@ actor LanguageServerRuns {
     /// Notes a server about to be answered.
     ///
     /// - Returns: False when a close of it came first: it must not start.
-    func expect(_ id: UUID) -> Bool {
+    func expect(_ id: UUID, directory: String, input: ProcessInput?) -> Bool {
         if stopsEarly(id) { return false }
-        runs[id] = Run()
+        runs[id] = Run(directory: LanguageServerIndexes.resolvedPath(of: directory), input: input)
         return true
     }
 
-    /// Adds the work of a server whose stream started.
+    /// Adds the work of a server whose stream started, once `starts` agrees; nothing else of the runs happens
+    /// meanwhile, a stop for its folder included.
     ///
-    /// - Returns: False when a close already stopped it: the work must not run.
-    func add(_ id: UUID, _ work: Task<Void, Never>) -> Bool {
-        guard !stopsEarly(id) else {
+    /// - Returns: False when a close already stopped it or `starts` refused: the work must not run.
+    func add(_ id: UUID, _ work: Task<Void, Never>, starts: () -> Bool) -> Bool {
+        guard !stopsEarly(id), var run = runs[id], starts() else {
             runs[id] = nil
             return false
         }
-        runs[id, default: Run()].work = work
+        run.work = work
+        runs[id] = run
         return true
+    }
+
+    /// Stops the servers running in `folder` or below it and returns once each is gone: its stdin closed, as a
+    /// server ends at the end of its input, then, after `grace`, its program stopped by the runner.
+    ///
+    /// One whose stream has not started will not start.
+    func stop(inside folder: String, grace: Duration) async {
+        let folders = LanguageServerIndexes.spellings(of: folder)
+        let inside = runs.filter { _, run in
+            !run.ended && LanguageServerIndexes.isPath(run.directory, inside: folders)
+        }
+        await withTaskGroup(of: Void.self) { group in
+            for (id, run) in inside {
+                guard let work = run.work else {
+                    runs[id] = nil
+                    stopEarly(id)
+                    continue
+                }
+                run.input?.close()
+                group.addTask { await self.stop(id, work, after: grace) }
+            }
+        }
+    }
+
+    private func stop(_ id: UUID, _ work: Task<Void, Never>, after grace: Duration) async {
+        await waitForEnd(of: id, upTo: grace)
+        work.cancel()
+        await work.value
     }
 
     func noteErrors(_ bytes: [UInt8], of id: UUID) {
@@ -246,18 +291,22 @@ actor LanguageServerRuns {
     /// The last lines a server wrote to stderr, once it ended or after `wait`; empty for a server the host does not
     /// know.
     func errors(of id: UUID, waitingUpTo wait: Duration) async -> String {
-        guard let run = runs[id] else { return "" }
-        if !run.ended, wait > .zero {
-            let (ending, waiter) = AsyncStream.makeStream(of: Void.self)
-            runs[id]?.waiting.append(waiter)
-            let timer = Task {
-                try? await Task.sleep(for: wait)
-                waiter.finish()
-            }
-            for await _ in ending {}
-            timer.cancel()
-        }
+        guard runs[id] != nil else { return "" }
+        await waitForEnd(of: id, upTo: wait)
         return runs[id]?.errors.text ?? ""
+    }
+
+    /// Returns once a known server ended, or after `wait`.
+    private func waitForEnd(of id: UUID, upTo wait: Duration) async {
+        guard let run = runs[id], !run.ended, wait > .zero else { return }
+        let (ending, waiter) = AsyncStream.makeStream(of: Void.self)
+        runs[id]?.waiting.append(waiter)
+        let timer = Task {
+            try? await Task.sleep(for: wait)
+            waiter.finish()
+        }
+        for await _ in ending {}
+        timer.cancel()
     }
 }
 

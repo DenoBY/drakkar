@@ -130,6 +130,13 @@ package final class FilesStore {
     @ObservationIgnored var serverAvailability: [String: LanguageServerAvailability] = [:]
     /// Ends the wait of a rename for its language servers early, as Revoke does.
     @ObservationIgnored var renameWait: AsyncStream<Void>.Continuation?
+    /// The starts of the language servers not ready yet, which the corner of the status bar shows, by server.
+    @ObservationIgnored var serverStarts: [LanguageServerKey: ServerStart] = [:]
+    /// The short name of each language's server, `intelephense` for `php`, as its tabs name it.
+    @ObservationIgnored var serverNames: [String: String] = [:]
+    /// How long a server starts before its start counts as an activity, unless it tells its progress sooner: one
+    /// without progress is ready only once a probe a second after `initialize` answers, past the corner's threshold.
+    @ObservationIgnored var serverStartQuiet = Duration.seconds(2)
 
     nonisolated static let log = DrakkarLog(.editor)
     /// Wait after the last change on disk before listing again: a checkout touches many files.
@@ -154,6 +161,7 @@ package final class FilesStore {
         languageEventsTask?.cancel()
         refreshTasks.values.forEach { $0.cancel() }
         ignoredFilesTasks.values.forEach { $0.cancel() }
+        endServerStarts { _ in true }
     }
 
     // MARK: - Copies

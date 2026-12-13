@@ -129,8 +129,15 @@ enum FakeLanguageServer {
                     time.sleep(600)
                 send({'id': 'cfg', 'method': 'workspace/configuration',
                       'params': {'items': [{'section': 'fake.option'}]}})
-                send({'method': '$/progress', 'params': {'token': 1, 'value': {'kind': 'begin', 'title': 'Indexing'}}})
-                send({'method': '$/progress', 'params': {'token': 1, 'value': {'kind': 'end'}}})
+                if os.environ.get('FAKE_SLOW_INDEXING'):
+                    # Indexing that never ends: a share on the begin, then a report without the title.
+                    send({'method': '$/progress', 'params': {'token': 1, 'value': {
+                        'kind': 'begin', 'title': 'Indexing', 'percentage': 10}}})
+                    send({'method': '$/progress', 'params': {'token': 1, 'value': {
+                        'kind': 'report', 'message': '3/7 files', 'percentage': 42}}})
+                else:
+                    send({'method': '$/progress', 'params': {'token': 1, 'value': {'kind': 'begin', 'title': 'Indexing'}}})
+                    send({'method': '$/progress', 'params': {'token': 1, 'value': {'kind': 'end'}}})
             elif ident == 'cfg' and method is None:
                 config = message.get('result')
             elif method == 'textDocument/didOpen':

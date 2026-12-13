@@ -80,8 +80,8 @@ extension FilesStore {
                 message: message
             )
             return
-        case .available(_, let executable):
-            let name = Self.shortName(executable)
+        case .available(let language, let executable):
+            let name = nameServer(executable, of: language)
             // A server can run the repository's code, so it waits for the project's Start.
             guard serversAllowed else {
                 document.languageStatus = .off(name)
@@ -360,6 +360,7 @@ extension FilesStore {
         // Crashes before Revoke do not count toward the limit after the next Start.
         serverCrashes = ServerCrashes()
         renameWait?.finish()
+        endServerStarts { _ in true }
         reviewedServersRevoked()
         for document in tabs {
             guard let name = document.languageStatus.runningServerName else { continue }
@@ -375,15 +376,21 @@ extension FilesStore {
 
     /// Stops the language servers rooted in a copy that is gone, such as a deleted workspace: nothing reads its
     /// index any more.
-    func stopLanguageServers(in copy: URL) {
-        guard let languageServers else { return }
+    ///
+    /// - Returns: The stop, done once the servers shut down; `nil` without servers.
+    @discardableResult
+    func stopLanguageServers(in copy: URL) -> Task<Void, Never>? {
+        guard let languageServers else { return nil }
         let folder = copy.path(percentEncoded: false)
-        Task { await languageServers.stopServers(in: folder) }
+        let root = (folder as NSString).standardizingPath
+        endServerStarts { key in key.root == root || key.root.hasPrefix(root + "/") }
+        return Task { await languageServers.stopServers(in: folder) }
     }
 
     /// Stops the project's language servers, as the project closes.
     package func stopLanguageServers() async {
         languageEventsTask?.cancel()
+        endServerStarts { _ in true }
         serverRestarts.values.forEach { $0.cancel() }
         serverRestarts = [:]
         countedCrashes = [:]
@@ -569,8 +576,10 @@ extension FilesStore {
     private func handle(_ event: LanguageServerEvent) {
         switch event {
         case .failed(let key, let serial, let reason):
+            serverStartEnded(key, serial: serial)
             serverCrashed(key, serial: serial, reason: reason)
-        case .state(let key, let state):
+        case .state(let key, let serial, let state):
+            followServerStart(key, serial: serial, state: state)
             serverStateChanged(key, to: state)
         case .diagnostics(let key, let params, let text):
             for document in tabs where document.server?.key == key {
@@ -584,7 +593,8 @@ extension FilesStore {
                     to: document.buffer
                 )
             }
-        case .stopped(let key):
+        case .stopped(let key, let serial):
+            serverStartEnded(key, serial: serial)
             serverStopped(key)
         case .semanticTokensChanged(let key):
             for document in tabs where document.server?.key == key {

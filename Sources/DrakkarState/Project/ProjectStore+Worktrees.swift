@@ -141,12 +141,19 @@ extension ProjectStore {
             workspaces = lists.workspaces
             for workspace in gone { forgetWorkspaceState(at: workspace.path) }
         }
+        let listed = Set(
+            (lists.workspaces + lists.agents.values.joined() + lists.external).map { PathKey.normalized($0.path) }
+        )
+        let otherCopiesGone = (agentWorktrees.values.joined() + externalWorktrees).filter {
+            !listed.contains(PathKey.normalized($0.path))
+        }
         if lists.agents.mapValues({ $0.map(\.path) }) != agentWorktrees.mapValues({ $0.map(\.path) }) {
             agentWorktrees = lists.agents
         }
         if lists.external.map(\.path) != externalWorktrees.map(\.path) {
             externalWorktrees = lists.external
         }
+        for copy in otherCopiesGone { files?.stopLanguageServers(in: copy.path) }
         rebuildWorkspaceTree()
         copiesWereListed = true
         askStore?.copiesListed()
@@ -738,8 +745,12 @@ extension ProjectStore {
         }
         for (parent, agentCopies) in agentWorktrees where agentCopies.contains(where: { $0 === copy }) {
             agentWorktrees[parent] = agentCopies.filter { $0 !== copy }
+            files?.stopLanguageServers(in: copy.path)
         }
-        externalWorktrees.removeAll { $0 === copy }
+        if externalWorktrees.contains(where: { $0 === copy }) {
+            externalWorktrees.removeAll { $0 === copy }
+            files?.stopLanguageServers(in: copy.path)
+        }
         scheduleRefresh()
     }
 

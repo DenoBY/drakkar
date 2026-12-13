@@ -324,8 +324,9 @@ final class RestartingServers: LanguageServerProvider, Sendable {
 
     /// Stops the running server the way the pool does when it starts a fifth one.
     func evict() async {
-        await current?.stop()
-        sink.yield(.stopped(key))
+        guard let current else { return }
+        await current.stop()
+        sink.yield(.stopped(key, serial: current.serial))
     }
 
     /// Kills the running server the way a crash does.

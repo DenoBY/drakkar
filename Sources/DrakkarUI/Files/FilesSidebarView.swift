@@ -30,6 +30,8 @@ package final class FilesSidebarView: FlippedView, SidebarPaddedContent {
     private var pendingReveal: TreeReveal?
     /// The store's request already taken into ``pendingReveal``.
     private var takenReveal: TreeReveal?
+    /// The project's tab in front as ``pendingReveal`` was taken.
+    private var revealTab: UUID?
     /// The store's Rename… or New file… as of the last render.
     private var shownNameForm: FileNameForm?
     /// The question of Send to, Replace N files on <machine>, while it is open.
@@ -95,6 +97,7 @@ package final class FilesSidebarView: FlippedView, SidebarPaddedContent {
         if let reveal = store.treeReveal, reveal != takenReveal {
             takenReveal = reveal
             pendingReveal = reveal
+            revealTab = store.project?.activeTabID
         }
         copyButton.title = store.name(of: store.copyPath)
         copyButton.machine = store.project.flatMap { actions.machine(of: store.copyPath, in: $0) }
@@ -113,7 +116,8 @@ package final class FilesSidebarView: FlippedView, SidebarPaddedContent {
         let activePath = store.active.flatMap { $0.copy == store.copyPath ? $0.path : nil }
         // Another tab shown, from the tree or elsewhere, brings the cursor to its file.
         if activePath != renderState.active { cursor = nil }
-        let revealed = pendingReveal.flatMap { $0.copy == store.copyPath ? Self.row(of: $0, in: rows) : nil }
+        dropStaleReveal(in: rows)
+        let revealed = pendingReveal.flatMap { shownRow(of: $0, in: rows) }
         if let revealed, pendingReveal?.takesKeyboard == true { cursor = revealed.id }
         followNameForm()
         presentSendDialog()
@@ -136,6 +140,23 @@ package final class FilesSidebarView: FlippedView, SidebarPaddedContent {
             if reveal.takesKeyboard { takeKeyboard(on: revealed) }
         }
         needsLayout = true
+    }
+
+    /// Drops a reveal that takes the keyboard once its row will not come by itself.
+    ///
+    /// That is when the tree read its place without it, or another tab came to the front: shown later, by the eye
+    /// button or a late read, the row would move the cursor and take the keyboard from wherever the user went on.
+    private func dropStaleReveal(in rows: [FileTreeRow]) {
+        guard let reveal = pendingReveal, reveal.takesKeyboard else { return }
+        let missing = reveal.copy == store.copyPath && Self.row(of: reveal, in: rows) == nil && store.hasListed(reveal)
+        if missing || store.project?.activeTabID != revealTab { pendingReveal = nil }
+    }
+
+    /// The row of `reveal` among the shown copy's rows; one that takes the keyboard only once the tree read its place:
+    /// a folder git's lists vouch for may hold nothing the tree shows.
+    private func shownRow(of reveal: TreeReveal, in rows: [FileTreeRow]) -> FileTreeRow? {
+        guard reveal.copy == store.copyPath, !reveal.takesKeyboard || store.hasListed(reveal) else { return nil }
+        return Self.row(of: reveal, in: rows)
     }
 
     /// The row a reveal asks for: a file's own, a folder's or the joined row (`Sources/Drakkar`) it is part of.

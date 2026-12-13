@@ -56,16 +56,9 @@ package struct LanguageServerLocator: Sendable {
 }
 
 extension LanguageServerSearch {
-    /// The `${CACHE}` directory for a server and root on the machine: the folder name for readability plus a hash
-    /// of the path, so two projects with the same name do not share an index.
+    /// The `${CACHE}` directory for a server and root on the machine (``LanguageServerIndex``).
     package func indexDirectory(language: String, root: String) -> String {
-        var hash: UInt64 = 0xcbf2_9ce4_8422_2325
-        for byte in root.utf8 {
-            hash = (hash ^ UInt64(byte)) &* 0x100_0000_01b3
-        }
-        let name = (root as NSString).lastPathComponent
-        let digest = String(hash, radix: 16).prefix(8)
-        return "\(cacheFolder)/index/\(language)/\(name.isEmpty ? "repo" : name)-\(digest)"
+        LanguageServerIndex.directory(language: language, root: root, cacheFolder: cacheFolder)
     }
 
     /// Placeholder values for a server started in `root` on the machine.

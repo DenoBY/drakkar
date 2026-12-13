@@ -487,15 +487,19 @@ enum FilesEditorScenario {
 
     /// Open file lists folders with files; ↵ on a folder shows the Files panel with the folder selected and open,
     /// the keyboard in the tree; a query ending with `/` lists folders only.
+    ///
+    /// A folder the tree leaves out (`tools/`, only `node_modules` inside), shown later by the eye, neither moves the
+    /// cursor nor takes the keyboard.
     private static func openFileFolders(s: ScenarioContext) async throws {
         let web = try await s.prepare(
-            "Make web: app/, config/app.php, resources/js/app.js, resources/views/app/, ignored public/build/app/"
+            "Make web: app/, config/app.php, resources/js/app.js, resources/views/app/, ignored public/build/app/, "
+                + "ignored tools/node_modules/left-pad/"
         ) {
             let web = try await s.disk.makeGitRepository("web")
             try await s.disk.commit(
                 "Add the app",
                 writing: [
-                    ".gitignore": "public/build/\n",
+                    ".gitignore": "public/build/\nnode_modules/\n",
                     "app/Models/User.php": "<?php\n",
                     "app/Providers/AppServiceProvider.php": "<?php\n",
                     "config/app.php": "<?php\n",
@@ -505,6 +509,7 @@ enum FilesEditorScenario {
                 in: web
             )
             try s.disk.write("body {}\n", to: "public/build/app/main.css", in: web)
+            try s.disk.write("module.exports = {};\n", to: "tools/node_modules/left-pad/index.js", in: web)
             return web
         }
         let window = try await s.openProject(web)
@@ -563,6 +568,63 @@ enum FilesEditorScenario {
             s.user.pressInFocus("\u{1b}", [], in: window)
         } expect: {
             try s.check(s.ui.quickOpen(in: window) == nil, "the panel closed", got: "still open")
+        }
+
+        try await openFileLeftOutFolder(window: window, mode: mode, s: s)
+    }
+
+    /// ↵ on a folder the tree leaves out shows no row; the eye shows it later without the cursor or the keyboard.
+    private static func openFileLeftOutFolder(window: NSWindow, mode: FilesStore, s: ScenarioContext) async throws {
+        let inTree = { () -> Bool in
+            let focused = window.firstResponder as? NSView
+            return focused.map { sequence(first: $0, next: \.superview).contains { $0 is FilesSidebarView } } == true
+        }
+        try await s.step("Press ⇧⌘O (Open File…), type “config/app.php” and press Return") {
+            try s.user.press("O", .command, in: window)
+            s.user.type("config/app.php\n", in: window)
+        } expect: {
+            try s.check(s.ui.quickOpen(in: window) == nil, "the panel closed", got: "still open")
+            try ScenarioCheckFailure.requireEqual(mode.active?.path, "config/app.php", "the open file")
+            _ = try s.ui.editorText(in: window)
+        }
+
+        try await s.step("Click in the editor") {
+            try s.user.focus(try s.ui.editorText(in: window))
+        } expect: {
+            let editor = try s.ui.editorText(in: window)
+            try s.check(window.firstResponder === editor, "the editor has the keyboard", got: s.ui.focus(in: window))
+        }
+
+        try await s.step("Press ⇧⌘O twice (Include excluded) and type “tools/”") {
+            try s.user.press("O", .command, in: window)
+            _ = try s.found(s.ui.quickOpen(in: window), "the Open file panel")
+            try s.user.press("O", .command, in: window)
+            s.user.type("tools/", in: window)
+        } expect: {
+            try s.check(mode.quickOpenIncludesExcluded, "Include excluded on", got: "off")
+            let folderHint = s.ui.views(in: window).compactMap { $0 as? NSTextField }.contains {
+                $0.stringValue.hasPrefix("↵ show in Files")
+            }
+            try s.check(folderHint, "“↵ show in Files” on the tools folder, the first row", got: "another hint")
+        }
+
+        try await s.step("Press Return on the tools folder") {
+            s.user.type("\n", in: window)
+        } expect: {
+            try s.check(s.ui.quickOpen(in: window) == nil, "the panel closed", got: "still open")
+            try s.check(mode.expanded[mode.copyPath]?.contains("tools") == true, "tools/ open", got: "closed")
+            try s.check(mode.listings[mode.copyPath]?.contents["tools"] != nil, "tools/ read", got: "not yet")
+            let rows = s.ui.treeRowNames(in: window)
+            let shown = rows.contains { $0.hasPrefix("tools/") }
+            try s.check(!shown, "no tools/ row: only excluded inside", got: "\(rows)")
+        }
+
+        try await s.step("Click the eye (Show excluded folders)") {
+            try s.user.press(try s.ui.treeButton("Show excluded folders", in: window))
+        } expect: {
+            let row = try s.ui.treeRow("tools/ · ignored", in: window)
+            try s.check(!row.isAccessibilitySelected(), "tools/ not selected", got: "selected")
+            try s.check(!inTree(), "the tree without the keyboard", got: "\(s.ui.focus(in: window)) focused")
         }
     }
 

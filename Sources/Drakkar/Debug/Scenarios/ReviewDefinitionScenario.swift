@@ -8,14 +8,16 @@ import Foundation
 /// Go to definition in Review's diff, as in Files.
 ///
 /// A workspace changed two Python files. Review of it asks over the diff whether the project's language servers
-/// may start, and again when Review comes back on the same file; Start runs the server. ⌘ over a name of an added line underlines it, the server knowing its
+/// may start, and again when Review comes back on the same file; Start runs the server. While it indexes, the corner of
+/// the status bar shows it with its share, ⌘ over a name says so in the tooltip and ⌘-click in a notice; the corner
+/// empties once it is done. ⌘ over a name of an added line underlines it, the server knowing its
 /// definition; over the same name on a removed line it does not, that line is not in the file. ⌘-click on a name
 /// defined in the other changed file shows that file in Review, the cursor on the definition's line; on a name
 /// defined in a file the workspace did not change, Files opens that file on the definition's line.
 ///
 /// The server is a stand-in named `pyright-langserver` (``LanguageServerScenario/installServer(root:servers:script:)``),
 /// which answers a definition with the `def` or `class` of the name under the position in the files it was told
-/// of or the `.py` files beside the asked one.
+/// of or the `.py` files beside the asked one. It indexes at 42% until `pyright-langserver.indexed` lies beside it.
 enum ReviewDefinitionScenario {
     static let app = "app.py"
     static let models = "models.py"
@@ -55,12 +57,15 @@ enum ReviewDefinitionScenario {
             "Sources/DrakkarUI/Files/FilesBars.swift",
             "Sources/DrakkarState/Files/FilesStore+ReviewedFile.swift",
             "Sources/DrakkarState/Files/FilesStore+Language.swift",
+            "Sources/DrakkarState/Files/FilesStore+ServerStarts.swift",
+            "Sources/DrakkarServices/LSP/LanguageServer.swift",
             "Sources/DrakkarState/Files/DefinitionLink.swift",
             "Sources/DrakkarState/Project/ProjectStore+LanguageServers.swift",
         ),
         summary:
-            "Review asks Start / Not now; ⌘ underlines a name the server defines, ⌘-click shows its changed file or opens it in Files"
+            "Review asks Start / Not now; indexing shows in the corner and at ⌘; ⌘ underlines a defined name, ⌘-click shows its changed file or opens it in Files"
     ) { s in
+        let indexed = s.root.url.appending(path: "bin/pyright-langserver.indexed")
         let repo = try await s.prepare(
             "Make shop with three Python files and a stand-in pyright in the scenario's lsp.json"
         ) {
@@ -120,7 +125,44 @@ enum ReviewDefinitionScenario {
             try s.user.press(try s.ui.button("Start", in: window, inside: try s.ui.serverQuestion(in: window)))
         } expect: {
             try s.check((try? s.ui.serverQuestion(in: window)) == nil, "the question gone", got: "still asked")
+            try ScenarioCheckFailure.requireEqual(files.reviewServerStatus, .indexing("pyright"), "the server's state")
+        }
+
+        try await s.step("Wait for the indexing in the corner of the status bar") {
+        } expect: {
+            let told = try s.ui.activityCorner(in: window).accessibilityValue() as? String ?? ""
+            try s.check(told.hasPrefix("pyright · Indexing · 42%"), "the indexing with its share", got: told)
+        }
+        await s.shot("indexing", of: window)
+
+        let stillIndexing = "pyright is still indexing"
+        try await s.step("Hold ⌘ over make_shop in “\(shopLine)” while the server indexes") {
+            try s.user.hover(at: try middle(of: makeShop, in: window, s: s), modifiers: .command, in: window)
+        } expect: {
+            let tip = try s.user.viewAt(try middle(of: makeShop, in: window, s: s), in: window).toolTip
+            try ScenarioCheckFailure.requireEqual(tip, stillIndexing, "the tooltip")
+            try ScenarioCheckFailure.requireEqual(try s.ui.diffView(in: window).shownDefinitionLink, nil, "the link")
+        }
+
+        try await s.step("⌘-click make_shop while the server indexes") {
+            try s.user.click(at: try middle(of: makeShop, in: window, s: s), modifiers: .command, in: window)
+        } expect: {
+            let told = s.app.store.noticeCenter.stacks.values.joined().contains { notice in
+                if case .message(let message) = notice.content { message.title == stillIndexing } else { false }
+            }
+            try s.check(told, "a notice that \(stillIndexing)", got: "none")
+            try requireShown(app, in: window, s: s)
+        }
+        await s.shot("still-indexing", of: window)
+
+        try await s.prepare("The server finishes indexing") {
+            try s.disk.write("", to: indexed.lastPathComponent, in: indexed.deletingLastPathComponent())
+        }
+
+        try await s.step("Wait for the server to be ready") {
+        } expect: {
             try ScenarioCheckFailure.requireEqual(files.reviewServerStatus, .ready("pyright"), "the server's state")
+            try s.check(s.ui.hasNoActivityCorner(in: window), "the corner empty", got: "the corner")
         }
 
         try await s.step("Hold ⌘ over make_shop in “\(shopLine)”") {
@@ -213,12 +255,34 @@ enum ReviewDefinitionScenario {
         import os
         import re
         import sys
+        import threading
+        import time
         from urllib.parse import quote, unquote, urlparse
 
         docs = {}
 
 
         \#(LanguageServerScenario.pythonRPC)
+
+
+        written = threading.Lock()
+        send_unlocked = send
+
+
+        def send(message):
+            with written:
+                send_unlocked(message)
+
+
+        def index():
+            progress = {'token': 'index', 'value': {'kind': 'begin', 'title': 'Indexing', 'percentage': 0}}
+            send({'method': '$/progress', 'params': progress})
+            progress['value'] = {'kind': 'report', 'message': '3/7 files', 'percentage': 42}
+            send({'method': '$/progress', 'params': progress})
+            while not os.path.exists(sys.argv[0] + '.indexed'):
+                time.sleep(0.1)
+            progress['value'] = {'kind': 'end'}
+            send({'method': '$/progress', 'params': progress})
 
 
         def path_of(uri):
@@ -265,6 +329,8 @@ enum ReviewDefinitionScenario {
             if method == 'initialize':
                 capabilities = {'textDocumentSync': {'openClose': True, 'change': 1}, 'definitionProvider': True}
                 send({'id': ident, 'result': {'capabilities': capabilities}})
+            elif method == 'initialized':
+                threading.Thread(target=index, daemon=True).start()
             elif method == 'textDocument/didOpen':
                 docs[params['textDocument']['uri']] = params['textDocument']['text']
             elif method == 'textDocument/didChange':

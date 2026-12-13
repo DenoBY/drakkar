@@ -595,6 +595,23 @@ struct FilesStoreTests {
         #expect(store.treeReveal != first)
     }
 
+    @Test("Open file's folder counts as listed once git's list, the folders above it and its own are read")
+    func folderRevealListedOnceRead() async throws {
+        let (store, project) = await makeStore()
+        let main = project.main.path
+        #expect(!store.hasListed(TreeReveal(copy: main, path: "src", isFolder: true)))
+        await onDisk(["src/app/a.py", "z.py"], store, project)
+        store.revealFolder("src/app", in: main)
+        let reveal = try #require(store.treeReveal)
+        #expect(!store.hasListed(reveal))
+        #expect(await eventually { store.hasListed(reveal) })
+        #expect(store.rows.contains { $0.id == "src/app/" })
+        store.revealFolder("gone", in: main)
+        let gone = try #require(store.treeReveal)
+        #expect(await eventually { store.hasListed(gone) })
+        #expect(!store.rows.contains { $0.id == "gone/" })
+    }
+
     @Test("A file opened while the Files panel is hidden leaves the tree as it was and does not show the panel")
     func hiddenPanelKeepsTree() async {
         let (store, project) = await makeStore()

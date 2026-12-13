@@ -1212,6 +1212,11 @@ extension ReviewView: DiffDefinitionProvider {
         return files.canAskDefinitions(in: heldFile)
     }
 
+    func diffViewDefinitionsWait(_ diffView: DiffView) -> String? {
+        guard let heldFile, let files else { return nil }
+        return files.definitionsWait(in: heldFile)?.message
+    }
+
     func diffView(_ diffView: DiffView, hasDefinitionAt position: BufferPosition) async -> Bool {
         guard let heldFile, let files else { return false }
         return await files.hasDefinition(in: heldFile, at: position)

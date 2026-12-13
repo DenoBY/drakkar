@@ -320,6 +320,7 @@ extension DiskWorkspaceMaker {
         } catch {
             return (false, error.message)
         }
+        await languageServerIndexes?.removeIndexes(inside: record.originalPath)
         var problems: [String] = []
         do throws(WorktreeEntryError) {
             try WorktreeEntries().dropEntry(id: record.gitdirID, commonDir: URL(filePath: record.commonDir))

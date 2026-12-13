@@ -2,6 +2,7 @@ import DrakkarCore
 import DrakkarModel
 import DrakkarTestSupport
 import Foundation
+import Synchronization
 import Testing
 
 @testable import DrakkarServices
@@ -229,7 +230,7 @@ struct LanguageServerPoolTests {
         #expect(capabilities.completionTriggerCharacters == ["."])
         #expect(capabilities.textDocumentSync == .incremental)
         _ = try await waitFor(events) { event in
-            if case .state(_, .ready) = event { true } else { nil }
+            if case .state(_, _, .ready) = event { true } else { nil }
         }
 
         try await session.synchronize(path: file, text: "one\ntwo\n")
@@ -380,8 +381,63 @@ struct LanguageServerPoolTests {
     }
 }
 
+/// A machine whose server starts wait for the test, whatever cancels them, and that keeps what they started.
+private final class HeldStarts: LanguageServerMachine {
+    let machine: any LanguageServerMachine
+    let gate = Latch(endsOnCancellation: false)
+    let channels = Mutex<[any LanguageServerChannel]>([])
+    let waiting = Mutex(false)
+
+    init(_ machine: any LanguageServerMachine) {
+        self.machine = machine
+    }
+
+    func find(_ programs: [String]) async throws -> LanguageServerSearch {
+        try await machine.find(programs)
+    }
+
+    func projectRoot(of file: String, repositoryRoot: String, markers: [String]) async throws -> String {
+        try await machine.projectRoot(of: file, repositoryRoot: repositoryRoot, markers: markers)
+    }
+
+    func start(_ launch: LanguageServerLaunch) async throws -> any LanguageServerChannel {
+        waiting.withLock { $0 = true }
+        await gate.wait()
+        // Started apart from the caller: its start goes on after the pool cancelled the caller.
+        let machine = machine
+        let channel = try await Task { try await machine.start(launch) }.value
+        channels.withLock { $0.append(channel) }
+        return channel
+    }
+}
+
 @Suite(.serialized)
 struct LanguageServerLifecycleTests {
+    @Test("A copy's servers stopped while one of them starts leave none running")
+    func stopDuringStart() async throws {
+        let sandbox = try Sandbox(command: ["python3", "$ROOT/server.py"])
+        defer { sandbox.remove() }
+        let (machine, files) = try await sandbox.host.connect()
+        let held = HeldStarts(machine)
+        let pool = LanguageServerPool(
+            repositoryRoot: sandbox.root,
+            locator: sandbox.locator,
+            machine: held,
+            files: files
+        )
+        let file = sandbox.root + "/main.fake"
+        let start = Task { try await pool.session(forFile: file, in: sandbox.root, firstLine: "") }
+        #expect(await eventually { held.waiting.withLock { $0 } })
+
+        await pool.stopServers(in: sandbox.root)
+        held.gate.open()
+        await #expect(throws: (any Error).self) { try await start.value }
+        let channel = try #require(held.channels.withLock { $0.first })
+        #expect(await eventually { await !channel.isRunning() })
+        #expect(await pool.runningSession(forFile: file, in: sandbox.root, firstLine: "") == nil)
+        await pool.stopAll()
+    }
+
     @Test("Document changes from tasks of any priority reach the server in version order")
     func changeOrder() async throws {
         let sandbox = try Sandbox(command: ["python3", "$ROOT/server.py"])
@@ -438,11 +494,35 @@ struct LanguageServerLifecycleTests {
         let last = try #require(projects.last)
         _ = try await pool.session(forFile: "\(sandbox.root)/\(last)/main.fake", in: sandbox.root, firstLine: "")
         let stopped = try await waitFor(events) { event in
-            if case .stopped(let key) = event { key } else { nil }
+            if case .stopped(let key, _) = event { key } else { nil }
         }
         #expect(stopped == sessions[1].key)
         #expect(await sessions[0].isAlive())
         #expect(await !sessions[1].isAlive())
+        await pool.stopAll()
+    }
+
+    @Test("Indexing tells the begin's share and title, and a report's share and message under the same title")
+    func indexingProgress() async throws {
+        let sandbox = try Sandbox(command: ["python3", "$ROOT/server.py"], env: ["FAKE_SLOW_INDEXING": "1"])
+        defer { sandbox.remove() }
+        let pool = try await sandbox.pool()
+        let events = pool.events
+        let session = try await pool.session(forFile: sandbox.root + "/main.fake", in: sandbox.root, firstLine: "")
+        let begun = try await waitFor(events) { event in
+            switch event {
+            case .state(_, let serial, .indexing(10, let title, let message)): (serial, title, message)
+            default: nil
+            }
+        }
+        #expect(begun.0 == session.serial)
+        #expect(begun.1 == "Indexing")
+        #expect(begun.2 == "")
+        let reported = try await waitFor(events) { event in
+            if case .state(_, _, .indexing(42, let title, let message)) = event { (title, message) } else { nil }
+        }
+        #expect(reported.0 == "Indexing")
+        #expect(reported.1 == "3/7 files")
         await pool.stopAll()
     }
 

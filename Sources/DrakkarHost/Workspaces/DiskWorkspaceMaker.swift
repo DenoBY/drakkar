@@ -39,6 +39,9 @@ package struct DiskWorkspaceMaker: WorkspaceMaker {
     /// The teardowns Delete readied, kept where the repository cannot write: the purge runs only these.
     let teardowns: TrashTeardownLedger
     let numbers: WorkspaceNumbers
+    /// The indexes of the host's language servers, which go with the folders they index; `nil` for a host that
+    /// runs none.
+    let languageServerIndexes: LanguageServerIndexes?
 
     /// Makes workspaces on the host's disk.
     ///
@@ -49,12 +52,14 @@ package struct DiskWorkspaceMaker: WorkspaceMaker {
     ///   - trash: Moves deleted worktrees aside for Undo.
     ///   - teardowns: Keeps the teardowns Delete readied for the purge, in the host's data folder; `nil` keeps them
     ///     in memory only.
+    ///   - languageServerIndexes: The indexes of the host's language servers, removed with the folders they index.
     package init(
         platform: any HostPlatform,
         agents: AgentRegistry,
         ports: PortLedger = PortLedger(),
         trash: WorktreeTrash = WorktreeTrash(),
-        teardowns: TrashTeardownLedger? = nil
+        teardowns: TrashTeardownLedger? = nil,
+        languageServerIndexes: LanguageServerIndexes? = nil
     ) {
         let git = CLIGitClient(runner: platform.processes, trash: { try platform.trash($0) }, log: platform.log)
         self.git = git
@@ -66,6 +71,7 @@ package struct DiskWorkspaceMaker: WorkspaceMaker {
         copier = WorkspaceFileCopier(git: git, agents: agents, platform: platform)
         markers = WorktreeMarkers(log: platform.log)
         numbers = WorkspaceNumbers(log: platform.log)
+        self.languageServerIndexes = languageServerIndexes
     }
 
     package func layout(for project: URL, root: URL?, legacyFolder: String, isRepository: Bool) async throws

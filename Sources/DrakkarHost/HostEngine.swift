@@ -273,10 +273,20 @@ package actor HostEngine {
         let scopes = EditScopes(lists: lists, groups: groups, preferences: preferences) { toldCreation.yield() }
         editScopes = scopes
         alwaysWritable = EditGuard.writable(in: claude)
+        let serverRuns = LanguageServerRuns()
+        let indexes = languageServers.map { setup in
+            LanguageServerIndexes(
+                cacheFolder: setup.cacheFolder,
+                servers: serverRuns,
+                stopGrace: setup.stopGrace,
+                log: platform.log
+            )
+        }
         let maker = DiskWorkspaceMaker(
             platform: platform,
             agents: agents,
-            teardowns: TrashTeardownLedger(folder: storage.folder, log: platform.log)
+            teardowns: TrashTeardownLedger(folder: storage.folder, log: platform.log),
+            languageServerIndexes: indexes
         )
         self.maker = maker
         let moves = MoveFolders(
@@ -347,7 +357,7 @@ package actor HostEngine {
             log: platform.log
         )
         var services: [any CallService] = [
-            GitService(git: git),
+            GitService(git: git, languageServerIndexes: indexes),
             FilesService(files: files, watcher: platform.watcher, watches: Watches(), sha256: platform.sha256),
             SearchService(files: files),
             TerminalService(terminals: platform.terminals, attachments: Attachments(), places: places),
@@ -410,9 +420,14 @@ package actor HostEngine {
             services.append(InboxService(parts: automations, trashed: trashed))
         }
         services += Self.askServices(ask, storage: storage, log: platform.log)
-        if let languageServers {
+        if let languageServers, let indexes {
             services.append(
-                LanguageServerService(setup: languageServers, processes: platform.processes, runs: LanguageServerRuns())
+                LanguageServerService(
+                    setup: languageServers,
+                    processes: platform.processes,
+                    runs: serverRuns,
+                    indexes: indexes
+                )
             )
         }
         self.services = Dictionary(uniqueKeysWithValues: services.map { ($0.group, $0) })
