@@ -123,7 +123,8 @@ package enum Spawn {
     ///
     /// - Returns: Its exit status, or 128 plus the signal that ended it.
     package static func exit(of pid: pid_t) async -> Int32 {
-        await BlockingThread.run { waitBlocking(pid) } ?? 127
+        // A task of its own: a cancelled caller's wait would end before the child's, and leave it unreaped.
+        await Task { await BlockingThread.run { waitBlocking(pid) } ?? 127 }.value
     }
 
     private static func waitBlocking(_ pid: pid_t) -> Int32 {

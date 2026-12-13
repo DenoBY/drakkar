@@ -171,15 +171,18 @@ package struct SpawnRunner: ProcessRunner {
     ///
     /// - Returns: Its exit code, or the number of the signal that ended it.
     private static func waitForExit(_ pid: pid_t) async -> Int32 {
-        await BlockingThread.run {
-            var status: Int32 = 0
-            while waitpid(pid, &status, 0) < 0 {
-                guard errno == EINTR else { return -1 }
-            }
-            // WIFEXITED and WEXITSTATUS are macros Swift does not import.
-            let signal = status & 0x7f
-            return signal == 0 ? (status >> 8) & 0xff : signal
-        } ?? -1
+        // A task of its own: a cancelled run's wait would end before the program, which no SIGKILL would reach then.
+        await Task {
+            await BlockingThread.run {
+                var status: Int32 = 0
+                while waitpid(pid, &status, 0) < 0 {
+                    guard errno == EINTR else { return -1 }
+                }
+                // WIFEXITED and WEXITSTATUS are macros Swift does not import.
+                let signal = status & 0x7f
+                return signal == 0 ? (status >> 8) & 0xff : signal
+            } ?? -1
+        }.value
     }
 
     private static func executable(_ name: String) -> String? {
