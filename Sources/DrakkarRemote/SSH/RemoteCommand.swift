@@ -11,10 +11,6 @@ package struct RemoteCommand: Sendable, Hashable {
         line = words.map(Self.quoted).joined(separator: " ")
     }
 
-    private init(line: String) {
-        self.line = line
-    }
-
     /// `drakkar-host proxy --stdio` of one build: the bridge between this ssh channel and the
     /// server's daemon.
     ///
@@ -23,8 +19,7 @@ package struct RemoteCommand: Sendable, Hashable {
     /// - Throws: `RemoteCommandError` for a build that is not a plain version string.
     package static func hostProxy(build: String) throws(RemoteCommandError) -> RemoteCommand {
         guard HostBuildName.isValid(build) else { throw RemoteCommandError(build: build) }
-        // `$HOME` stays outside the quotes so the remote shell expands it.
-        return RemoteCommand(line: "exec \"$HOME\"/.drakkar-host/bin/\(build)/drakkar-host proxy --stdio")
+        return host(build: build, ["proxy", "--stdio"])
     }
 
     /// `drakkar-host daemon --replace --detach` of one build: Restart host.
@@ -37,8 +32,14 @@ package struct RemoteCommand: Sendable, Hashable {
     /// - Throws: `RemoteCommandError` for a build that is not a plain version string.
     package static func hostRestart(build: String) throws(RemoteCommandError) -> RemoteCommand {
         guard HostBuildName.isValid(build) else { throw RemoteCommandError(build: build) }
-        // `$HOME` stays outside the quotes so the remote shell expands it.
-        return RemoteCommand(line: "\"$HOME\"/.drakkar-host/bin/\(build)/drakkar-host daemon --replace --detach")
+        return host(build: build, ["daemon", "--replace", "--detach"])
+    }
+
+    /// `drakkar-host` of `build` with `arguments`, through `/bin/sh` whatever the login shell: a binary missing from
+    /// the build's folder exits 127, which tells the Mac to install it, where csh and tcsh exit 1.
+    private static func host(build: String, _ arguments: [String]) -> RemoteCommand {
+        let script = #"p=$HOME/.drakkar-host/bin/$1/drakkar-host; shift; [ -x "$p" ] || exit 127; exec "$p" "$@""#
+        return RemoteCommand(["/bin/sh", "-c", script, "sh", build] + arguments)
     }
 
     /// A POSIX shell script as one line: its lines joined by `; `, each a whole statement.

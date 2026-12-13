@@ -1,3 +1,4 @@
+import DrakkarTestSupport
 import Foundation
 import Testing
 
@@ -134,11 +135,49 @@ struct RemoteCommandTests {
     @Test func hostProxyNamesThisBuildsFolder() throws {
         #expect(
             try RemoteCommand.hostProxy(build: "1.4.0-42").line
-                == "exec \"$HOME\"/.drakkar-host/bin/1.4.0-42/drakkar-host proxy --stdio"
+                == "'/bin/sh' '-c' 'p=$HOME/.drakkar-host/bin/$1/drakkar-host; shift; [ -x \"$p\" ] || exit 127; "
+                + "exec \"$p\" \"$@\"' 'sh' '1.4.0-42' 'proxy' '--stdio'"
         )
         for build in ["", "../x", "a b", "1;rm", "$(id)", ".hidden"] {
             #expect(throws: RemoteCommandError(build: build)) { try RemoteCommand.hostProxy(build: build) }
+            #expect(throws: RemoteCommandError(build: build)) { try RemoteCommand.hostRestart(build: build) }
         }
+    }
+
+    /// The login shells of servers: csh and tcsh say 1 for a program that is not there, which would not install it.
+    static let loginShells = ["/bin/sh", "/bin/bash", "/bin/zsh", "/bin/csh", "/bin/tcsh"]
+
+    @Test(arguments: loginShells)
+    func hostMissingFromTheBuildsFolderExits127InAnyLoginShell(shell: String) async throws {
+        let home = try TempFolder()
+        for command in [try RemoteCommand.hostProxy(build: "1.4.0-42"), try RemoteCommand.hostRestart(build: "1.4.0-42")]
+        {
+            let run = try await runToEnd(shell, ["-c", command.line], environment: Self.environment(home))
+            #expect(run.status == 127, "\(command.line)")
+            #expect(SSHFailure.classify(status: run.status, stderr: "", promptCancelled: false) == .commandNotFound)
+        }
+    }
+
+    @Test(arguments: loginShells)
+    func hostInTheBuildsFolderRunsWithItsArgumentsInAnyLoginShell(shell: String) async throws {
+        let home = try TempFolder()
+        try home.writeProgram("#!/bin/sh\necho \"$@\"\n", to: ".drakkar-host/bin/1.4.0-42/drakkar-host")
+        let proxy = try await runToEnd(
+            shell,
+            ["-c", try RemoteCommand.hostProxy(build: "1.4.0-42").line],
+            environment: Self.environment(home)
+        )
+        #expect(proxy.status == 0 && proxy.output == "proxy --stdio\n")
+        let restart = try await runToEnd(
+            shell,
+            ["-c", try RemoteCommand.hostRestart(build: "1.4.0-42").line],
+            environment: Self.environment(home)
+        )
+        #expect(restart.status == 0 && restart.output == "daemon --replace --detach\n")
+    }
+
+    static func environment(_ home: TempFolder) -> [String: String] {
+        ["HOME": home.url.path(percentEncoded: false), "PATH": "/usr/bin:/bin"]
     }
 }
 
