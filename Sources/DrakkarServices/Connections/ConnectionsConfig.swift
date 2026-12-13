@@ -401,6 +401,8 @@ package actor ConnectionsConfig {
         var moved: [ConnectionRename] = []
         // A rename Keychain stopped halfway that could not put all its values back: the next start does.
         var isStuck = false
+        // What `connections.json` held before it took the new names, while the copy is still to take them.
+        var liveBefore: FileBefore?
         do throws(ConnectionsConfigError) {
             try await moveValues(of: renames, plainSecrets: plainSecrets, moved: &moved, isStuck: &isStuck)
             // Read again: the moves let other calls in.
@@ -413,22 +415,64 @@ package actor ConnectionsConfig {
             let newNames = Dictionary(renames.map { ($0.from, $0.to) }) { first, _ in first }
             for rename in renames { layout.rename(.connection(rename.from), to: rename.to) }
             change(&layout)
+            let before = try FileBefore(liveFile)
             try write(live.renamed(by: newNames), to: liveFile, layout: layout)
+            liveBefore = before
+            var bindings = allowedBindings().renamed(connections: renames)
+            rebinding(&bindings)
+            try write(allowed.renamed(by: newNames), to: allowedFile, bindings: bindings)
         } catch {
-            // The files still name the old names: the values go back to them, or a start would take them for left.
-            // What could not go back stays noted, for the next start's ``recoverMoves()``.
-            if await moveBack(moved, plainSecrets: plainSecrets), !isStuck { forgetMoving() }
+            await undoRename(moved, plainSecrets: plainSecrets, isStuck: isStuck, liveBefore: liveBefore, after: error)
             throw error
         }
-        var bindings = allowedBindings().renamed(connections: renames)
-        rebinding(&bindings)
-        try write(
-            allowed.renamed(by: Dictionary(renames.map { ($0.from, $0.to) }) { first, _ in first }),
-            to: allowedFile,
-            bindings: bindings
-        )
         signIns.noteRenamed(renames.map(\.from))
         forgetMoving()
+    }
+
+    /// Takes back a rename that did not finish: `connections.json` as it was, then the values to the old names.
+    private func undoRename(
+        _ moved: [ConnectionRename],
+        plainSecrets: Set<String>,
+        isStuck: Bool,
+        liveBefore: FileBefore?,
+        after error: ConnectionsConfigError
+    ) async {
+        if let liveBefore, !liveBefore.putBack() {
+            // `connections.json` keeps the new names, so the values stay with them; only the copy lost the rename.
+            Self.log.error("A rename the copy missed stayed in connections.json", error: error)
+            forgetMoving()
+            return
+        }
+        // The files still name the old names: the values go back to them, or a start would take them for left.
+        // What could not go back stays noted, for the next start's ``recoverMoves()``.
+        if await moveBack(moved, plainSecrets: plainSecrets), !isStuck { forgetMoving() }
+    }
+
+    /// What a file held before a change, to put back when the change cannot finish.
+    private struct FileBefore {
+        let file: URL
+        /// `nil` when there was no file.
+        let data: Data?
+
+        init(_ file: URL) throws(ConnectionsConfigError) {
+            self.file = file
+            do throws(PersistenceError) {
+                data = try JSONFile.read(file)
+            } catch {
+                throw .notSaved(error)
+            }
+        }
+
+        /// Returns whether the file holds again what it held.
+        func putBack() -> Bool {
+            guard let data else { return (try? FileManager.default.removeItem(at: file)) != nil }
+            do throws(PersistenceError) {
+                try JSONFile.write(data, to: file, permissions: 0o600)
+                return true
+            } catch {
+                return false
+            }
+        }
     }
 
     /// Moves the values of `renames` one connection at a time, noting in `moved` each that went whole; `isStuck` tells
