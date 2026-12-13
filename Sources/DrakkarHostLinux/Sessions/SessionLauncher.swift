@@ -14,17 +14,25 @@ import DrakkarModel
 /// a user systemd to talk to (no bus, no login session, no lingering) the session only leaves the starter's
 /// session (`setsid`), and the log says why.
 package enum SessionLauncher {
+    /// A session as it started: its process, and the scope its program runs in with it.
+    struct Started: Sendable {
+        /// The session's process, the starter's child.
+        let process: pid_t
+        /// Its systemd scope, `drakkar-session-<id>.scope`; `nil` for a session started without one.
+        let scope: String?
+    }
+
     /// Starts `drakkar-host session <id> … -- <program…>` of this binary and returns at once.
     ///
     /// - Parameters:
     ///   - command: The session's id, folder, size and program; its `detach` is not passed on.
     ///   - environment: The program's environment, `NAME=value`; `nil` for this process's.
     ///   - log: Where the way it starts, and why, is told.
-    /// - Returns: The session's process, this one's child.
+    /// - Returns: The session's process and scope.
     /// - Throws: `SystemError` when no process could be started.
     @discardableResult
-    package static func start(_ command: SessionCommand, environment: [String]? = nil, log: DrakkarLog)
-        async throws(SystemError) -> pid_t
+    static func start(_ command: SessionCommand, environment: [String]? = nil, log: DrakkarLog)
+        async throws(SystemError) -> Started
     {
         guard let own = Spawn.ownProgram else {
             throw SystemError("readlink", path: "/proc/self/exe", reason: "does not read")
@@ -33,21 +41,52 @@ package enum SessionLauncher {
         command.detach = false
         let id = command.id
         let session = [own, "session"] + command.arguments
-        let started: pid_t
+        let started: Started
         switch await userSystemd() {
         case .available(let systemdRun):
-            started = try Spawn.start(
-                [systemdRun, "--user", "--scope", "--collect", "--unit=drakkar-session-\(id)", "--"] + session,
-                environment: environment
+            let scope = "drakkar-session-\(id).scope"
+            started = Started(
+                process: try Spawn.start(
+                    [systemdRun, "--user", "--scope", "--collect", "--unit=\(scope)", "--"] + session,
+                    environment: environment
+                ),
+                scope: scope
             )
         case .unavailable(let reason):
             log.info("Session \(id) starts without a scope of its own: \(reason).")
-            started = try Spawn.start(session, environment: environment)
+            started = Started(process: try Spawn.start(session, environment: environment), scope: nil)
         }
         // The session is the starter's child to its end (systemd-run --scope becomes it): unreaped, it would stay
         // a zombie of the daemon's.
-        Task { _ = await Spawn.exit(of: started) }
+        Task { _ = await Spawn.exit(of: started.process) }
         return started
+    }
+
+    /// Stops a session that hangs: SIGTERM, then SIGKILL after `grace`, to its process and to every process of its
+    /// scope, its program's included, which would run on without the session.
+    ///
+    /// - Parameters:
+    ///   - session: The session as it started.
+    ///   - systemctl: The `systemctl` that signals the scope; `nil` where there is none.
+    ///   - grace: How long the session and its program have to end after SIGTERM.
+    static func stop(
+        _ session: Started,
+        systemctl: String? = Executables.find("systemctl"),
+        grace: Duration = .seconds(2)
+    ) async {
+        let deadline = ContinuousClock.now + grace
+        let scope = session.scope.flatMap { scope in systemctl.map { (unit: scope, systemctl: $0) } }
+        kill(session.process, SIGTERM)
+        if let scope { await signal(scope.unit, "SIGTERM", systemctl: scope.systemctl) }
+        if await !ProcessEnd.wait(for: session.process, upTo: grace) { kill(session.process, SIGKILL) }
+        guard let scope else { return }
+        try? await Task.sleep(until: deadline)
+        await signal(scope.unit, "SIGKILL", systemctl: scope.systemctl)
+    }
+
+    /// Sends `signal` to every process of the user's systemd unit `unit`; one that is gone already takes none.
+    private static func signal(_ unit: String, _ signal: String, systemctl: String) async {
+        _ = try? await Spawn.run([systemctl, "--user", "kill", "--signal=\(signal)", unit])
     }
 
     /// `drakkar-host session <id> --detach … -- <program…>`: starts the session as the daemon does, and returns.
