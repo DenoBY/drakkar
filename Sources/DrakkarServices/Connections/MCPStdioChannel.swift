@@ -14,6 +14,17 @@ actor MCPStdioChannel: MCPChannel {
     private static let loggedStderrLines = 10
     /// How long a server may ignore SIGTERM after close before SIGKILL.
     private static let stopGrace: Duration = .seconds(5)
+    /// The pieces of output the server may write ahead of the conversation: one that writes without being read is
+    /// stopped there, not kept in memory without limit.
+    static let relayLimit = 256
+
+    /// What the relay passes on to the conversation.
+    private enum Relayed: Sendable {
+        case event(ProcessEvent)
+        case couldNotStart
+        /// The server wrote ``relayLimit`` pieces ahead of the conversation, and was stopped.
+        case overflowed
+    }
 
     /// The server's command with its values hidden, for the log and for what the user reads.
     private let command: String
@@ -22,8 +33,8 @@ actor MCPStdioChannel: MCPChannel {
     private let log: DrakkarLog
     /// Lines for the server's stdin, written in order as it reads them.
     private let lines: AsyncStream<[UInt8]>.Continuation
-    /// What the server wrote, then `nil` once it could not start.
-    private var output: AsyncStream<ProcessEvent?>.Iterator
+    /// What the server wrote, then why the relay stopped, if it did.
+    private var output: AsyncStream<Relayed>.Iterator
     /// Reads the server's output; cancelled, it stops the server.
     private let reading: Task<Void, Never>
     private var ended = false
@@ -40,6 +51,7 @@ actor MCPStdioChannel: MCPChannel {
         environment: [String: String],
         directory: URL,
         secrets: ConnectionSecretSet,
+        relayLimit: Int = MCPStdioChannel.relayLimit,
         log: DrakkarLog = DrakkarLog(.automations)
     ) throws(MCPClientError) {
         command = secrets.hiding(in: server.command)
@@ -58,14 +70,26 @@ actor MCPStdioChannel: MCPChannel {
         )
         request.inheritsEnvironment = false
         request.streamedInput = input
+        let stop = ProcessStop()
+        request.stop = stop
         let events = SystemProcessRunner().stream(request)
-        let (received, deliver) = AsyncStream.makeStream(of: ProcessEvent?.self)
+        let (received, deliver) = AsyncStream.makeStream(
+            of: Relayed.self,
+            bufferingPolicy: .bufferingOldest(relayLimit)
+        )
         output = received.makeAsyncIterator()
         reading = Task {
             do {
-                for try await event in events { deliver.yield(event) }
+                for try await event in events {
+                    // The last place is the overflow's.
+                    guard case .enqueued(let free) = deliver.yield(.event(event)), free > 1 else {
+                        deliver.yield(.overflowed)
+                        stop.stop()
+                        break
+                    }
+                }
             } catch {
-                deliver.yield(nil)
+                deliver.yield(.couldNotStart)
             }
             deliver.finish()
         }
@@ -144,20 +168,25 @@ actor MCPStdioChannel: MCPChannel {
 
     /// Takes the server's next output: stdout into the buffer, stderr into what explains its end.
     ///
-    /// - Throws: `MCPClientError.exited` once the server ended, could not start, or the channel was closed.
+    /// - Throws: `MCPClientError.exited` once the server ended or the channel was closed, `.couldNotStart`, or `.failed`
+    ///   once it wrote more than the relay holds.
     private func read() async throws(MCPClientError) {
         guard !ended else { throw stopped }
         var reader = output
         let next = await reader.next(isolation: self)
         output = reader
         switch next {
-        case .some(.some(.stdout(let data))): buffer.append(data)
-        case .some(.some(.stderr(let data))): errors.append(data)
-        case .some(nil):
+        case .event(.stdout(let data)): buffer.append(data)
+        case .event(.stderr(let data)): errors.append(data)
+        case .couldNotStart:
             ended = true
             log.error("An MCP server could not start", detail: command)
             throw .couldNotStart(program: command)
-        case .some(.some(.exited(let code))):
+        case .overflowed:
+            ended = true
+            log.error("An MCP server wrote more than was read, and was stopped", detail: command)
+            throw .failed("The server wrote more than Drakkar asked for, and was stopped.")
+        case .event(.exited(let code)):
             ended = true
             exitCode = code
             log.error("An MCP server stopped", detail: "\(command): \(stderrTail(lines: Self.loggedStderrLines))")

@@ -116,6 +116,8 @@ enum FakeStdioServer {
         case refusesInitialize(message: String)
         /// Lists `echo` and answers each `tools/call` with its `API_KEY` and its pid; notes each start in `starts`.
         case calls
+        /// Writes lines that are no messages, without end, and reads nothing.
+        case floods
     }
 
     /// Writes the script; it notes the start and its `API_KEY` next to itself.
@@ -181,6 +183,11 @@ enum FakeStdioServer {
         case .silent:
             return start + """
                 while IFS= read -r line; do :; done
+
+                """
+        case .floods:
+            return start + """
+                while :; do echo "not a message"; done
 
                 """
         case .refusesInitialize(let message):
