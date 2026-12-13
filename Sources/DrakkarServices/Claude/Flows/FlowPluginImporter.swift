@@ -130,8 +130,9 @@ package actor FlowPluginImporter: FlowPluginImports {
             allowKey: key,
             isAllowed: allowed,
             loadedFolder: loaded.map(folder).flatMap { copy in
-                // The copy as it is on disk now: one changed in place since its Allow waits again.
-                // Scripts it runs may still change while a session has it loaded; the next read sees it.
+                // The copy as it is on disk now: one changed in place since its Allow waits again. The store
+                // reads again before it links and before an agent starts; a session running already keeps
+                // what it loaded.
                 guard exists(copy) else { return nil }
                 if copy == current { return allowed ? copy : nil }
                 guard let read = try? Self.contents(of: copy) else { return nil }

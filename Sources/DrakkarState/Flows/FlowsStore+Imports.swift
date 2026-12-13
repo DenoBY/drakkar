@@ -154,15 +154,22 @@ extension FlowsStore {
 
     /// Reads the imported plugins again and links them into the projects anew.
     func reloadImports() async {
-        guard let imports else { return }
+        if await rereadImports() { scheduleSync() }
+    }
+
+    /// Reads the imported plugins again, each copy as it is on disk now: one an agent changed in place since its
+    /// Allow no longer loads.
+    ///
+    /// - Returns: Whether what projects load changed.
+    func rereadImports() async -> Bool {
+        guard let imports else { return false }
         let read = await imports.imported()
         if read.unreadable != unreadablePlugins {
             unreadablePlugins = read.unreadable
         }
-        if read.readable != importedPlugins {
-            importedPlugins = read.readable
-            scheduleSync()
-        }
+        guard read.readable != importedPlugins else { return false }
+        importedPlugins = read.readable
+        return true
     }
 
     /// What the plugin copy `folder` holds, `nil` when it can't be read.
