@@ -163,14 +163,24 @@ extension Connection {
         }
     }
 
+    /// Reads a server's JSON, refusing one that names a secret Drakkar keeps for itself.
+    ///
+    /// - Parameters:
+    ///   - name: The connection's name.
+    ///   - value: The server's JSON.
+    ///   - refused: The secrets of ``ownSecrets`` it may not name.
+    /// - Returns: The kind.
+    /// - Throws: `ConnectionConfigError` with the reason.
     fileprivate static func serverKind(
         named name: String,
-        _ value: JSONValue
+        _ value: JSONValue,
+        refusing refused: Set<String> = Set(ownSecrets.keys)
     ) throws(ConnectionConfigError) -> ConnectionKind {
         let kind = try anyServerKind(named: name, value)
-        if Connection(name: name, kind: kind).secretNames.contains(MCPSignIn.secretName) {
+        let names = Connection(name: name, kind: kind).secretNames
+        if let secret = names.first(where: refused.contains), let what = ownSecrets[secret] {
             throw ConnectionConfigError(
-                message: "\(name): ${\(MCPSignIn.secretName)} is the name Drakkar keeps its sign-in under.",
+                message: "\(name): ${\(secret)} is the name Drakkar keeps \(what) under.",
                 fix: "Give this secret another name."
             )
         }
@@ -309,7 +319,10 @@ extension Connection: Codable {
             switch try container.decode(String.self, forKey: .kind) {
             case "mcp":
                 let server = try container.decode(JSONValue.self, forKey: .server)
-                self = Connection(name: name, kind: try Self.serverKind(named: name, server))
+                // A file that named an SSH secret before they were Drakkar's own still reads, and keeps its Allow:
+                // its values are refused only at start (`namedOwnSecret`).
+                let kind = try Self.serverKind(named: name, server, refusing: [MCPSignIn.secretName])
+                self = Connection(name: name, kind: kind)
                 self.environment = Self.environment(in: container)
             case "ssh":
                 let keyFile = try container.decodeIfPresent(String.self, forKey: .keyFile)

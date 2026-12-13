@@ -86,13 +86,13 @@ struct ConnectionFoldersConfigTests {
     @Test("A connection moved into a folder takes it into its name, with its values and its Allow; out, it drops it")
     func move() async throws {
         _ = try await config.saveFromForm(ssh("logs"), replacing: nil)
-        try await keychain.store("key", for: "logs/\(ConnectionSecrets.sshKeyName)")
+        try await keychain.store("key", for: "logs/\(SSHServer.keySecretName)")
         let moved = try await config.addFolder("prod", moving: "logs")
         #expect(moved == [ConnectionRename(from: "logs", to: "prod.logs")])
         let filed = await config.snapshot()
         #expect(filed.folder(of: "prod.logs") == "prod")
         #expect(filed.entry(named: "prod.logs")?.change == nil)
-        #expect(keychain.items == ["prod.logs/\(ConnectionSecrets.sshKeyName)": "key"])
+        #expect(keychain.items == ["prod.logs/\(SSHServer.keySecretName)": "key"])
 
         try await config.addFolder("stage")
         #expect(
@@ -331,11 +331,11 @@ struct ConnectionFoldersConfigTests {
     @Test("The same rename asked twice at once moves the values once and keeps them under the new name")
     func renameTwiceAtOnce() async throws {
         _ = try await config.saveFromForm(ssh("prod-logs"), replacing: nil)
-        try await keychain.store("key", for: "prod-logs/\(ConnectionSecrets.sshKeyName)")
+        try await keychain.store("key", for: "prod-logs/\(SSHServer.keySecretName)")
         async let first: Void = config.rename("prod-logs", to: "edge-logs")
         async let second: Void = config.rename("prod-logs", to: "edge-logs")
         _ = try? await (first, second)
-        #expect(keychain.items == ["edge-logs/\(ConnectionSecrets.sshKeyName)": "key"])
+        #expect(keychain.items == ["edge-logs/\(SSHServer.keySecretName)": "key"])
         #expect(await config.snapshot().entry(named: "edge-logs") != nil)
     }
 

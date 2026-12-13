@@ -36,8 +36,8 @@ struct ConnectionRenameValuesTests {
             ),
             Sample(
                 connection: Connection(name: "box", kind: .ssh(SSHServer(host: "h", user: "u", key: .stored))),
-                values: [ConnectionSecrets.sshPassphraseName: "phrase", ConnectionSecrets.sshKeyName: "key"],
-                last: ConnectionSecrets.sshKeyName
+                values: [SSHServer.passphraseSecretName: "phrase", SSHServer.keySecretName: "key"],
+                last: SSHServer.keySecretName
             ),
         ]
 
@@ -116,7 +116,7 @@ struct ConnectionRenameValuesTests {
         let samples = Sample.all
         for sample in samples { try await add(sample) }
         try await config.addFolder("prod")
-        keychain.failRemovals(of: "box/\(ConnectionSecrets.sshKeyName)", with: .refusedByUser)
+        keychain.failRemovals(of: "box/\(SSHServer.keySecretName)", with: .refusedByUser)
 
         await #expect(throws: ConnectionsConfigError.self) { try await config.file("box", in: "prod") }
 

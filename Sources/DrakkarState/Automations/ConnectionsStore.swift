@@ -1505,8 +1505,8 @@ package final class ConnectionsStore {
 
     private static func sshValues(key: String?, passphrase: String) -> [String: String] {
         var values: [String: String] = [:]
-        if let key { values[ConnectionSecrets.sshKeyName] = key }
-        if !passphrase.isEmpty { values[ConnectionSecrets.sshPassphraseName] = passphrase }
+        if let key { values[SSHServer.keySecretName] = key }
+        if !passphrase.isEmpty { values[SSHServer.passphraseSecretName] = passphrase }
         return values
     }
 
@@ -1682,9 +1682,9 @@ package final class ConnectionsStore {
     {
         guard let config = services?.connections else { throw .noSuchAutomation }
         do throws(ConnectionSecretError) {
-            if let key { try await config.secrets.set(key, for: ConnectionSecrets.sshKeyName, in: connection) }
+            if let key { try await config.secrets.set(key, for: SSHServer.keySecretName, in: connection) }
             if !passphrase.isEmpty {
-                try await config.secrets.set(passphrase, for: ConnectionSecrets.sshPassphraseName, in: connection)
+                try await config.secrets.set(passphrase, for: SSHServer.passphraseSecretName, in: connection)
             }
         } catch {
             throw .refused(reason: error.description)

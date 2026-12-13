@@ -21,7 +21,7 @@ package struct ResolvedConnection: Sendable, Hashable {
 
     /// The private key a pasted SSH key resolves to, `nil` for a key in a file or another kind.
     package var sshPrivateKey: String? {
-        secrets.values[ConnectionSecrets.sshKeyName]
+        secrets.values[SSHServer.keySecretName]
     }
 }
 

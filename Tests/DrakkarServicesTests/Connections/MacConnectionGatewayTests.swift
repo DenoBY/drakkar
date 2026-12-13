@@ -45,7 +45,7 @@ private struct GatewayFixture {
 
     /// Saves `app`, an SSH host with a pasted key whose key is trusted, bound to `primrose`.
     func saveHost() async throws {
-        try await keychain.store("KEY", for: "app/\(ConnectionSecrets.sshKeyName)")
+        try await keychain.store("KEY", for: "app/\(SSHServer.keySecretName)")
         let server = SSHServer(host: "app.example", port: 22, user: "deploy", key: .stored)
         _ = try await config.saveFromForm(Connection(name: "app", kind: .ssh(server)), replacing: nil)
         let hosts = SSHKnownHosts(folder: AppSupportFolder(url: temp.url), processes: FakeProcessRunner())
