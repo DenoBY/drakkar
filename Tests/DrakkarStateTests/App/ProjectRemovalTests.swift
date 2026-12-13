@@ -164,6 +164,47 @@ struct ProjectRemovalTests {
         #expect(!store.canAct(on: .projectRemoved(first)))
     }
 
+    @Test("A purge whose repository's worktrees git could not list keeps the folder and says so")
+    func purgeOfUnlistedRepository() async throws {
+        let repository = try await TempRepository()
+        let harness = Harness(root: repository.url)
+        await harness.store.start(launchDirectory: nil)
+        let store = harness.store
+        harness.worktrees.failList.withLock { $0 = true }
+        var steps: [ProjectPurgeProgress.Step] = []
+        store.onProjectPurge = { steps.append($0.step) }
+        store.trashedProjects = [
+            TrashedProjectRecord(
+                project: Project(root: repository.url, name: "Primrose"),
+                index: 0,
+                purgeAt: Date(timeIntervalSince1970: 0)
+            )
+        ]
+        store.schedulePurges()
+        #expect(await eventually { store.trashedProjects.isEmpty })
+        // The folder never went for the Trash.
+        #expect(steps == [.ended])
+        #expect(FileManager.default.fileExists(atPath: repository.url.path(percentEncoded: false)))
+        #expect(leftovers(in: store).map(\.folder) == [repository.url])
+    }
+
+    @Test("A purge of a folder without git, whose worktrees git cannot list, goes on to the folder")
+    func purgeOfFolderWithoutGit() async throws {
+        let folder = try await TempRepository(initialise: false)
+        let harness = Harness(root: folder.url)
+        await harness.store.start(launchDirectory: nil)
+        let store = harness.store
+        harness.worktrees.failList.withLock { $0 = true }
+        var steps: [ProjectPurgeProgress.Step] = []
+        store.onProjectPurge = { steps.append($0.step) }
+        store.trashedProjects = [
+            TrashedProjectRecord(project: Project(root: folder.url), index: 0, purgeAt: Date(timeIntervalSince1970: 0))
+        ]
+        store.schedulePurges()
+        #expect(await eventually { store.trashedProjects.isEmpty })
+        #expect(steps == [.folder, .ended])
+    }
+
     @Test("A project listed again while its purge deletes its workspaces keeps the rest, its folder and its data")
     func reopenedDuringPurge() async throws {
         let disk = try await DiskWorkspaces()
