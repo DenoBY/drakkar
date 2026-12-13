@@ -389,7 +389,9 @@ package actor HostEngine {
                 )
             ),
             BacklogService(files: backlogFiles),
-            PreferencesService(store: preferences),
+            PreferencesService(store: preferences) { [deleteSource] in
+                await (try? deleteSource.engine())?.scheduleCount()
+            },
             SessionsService(
                 sessions: sessions,
                 projects: ClaudeProjects(home: claude),
