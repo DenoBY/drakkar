@@ -85,6 +85,8 @@ package actor HostClient {
     private var handshakeWaiters: [CheckedContinuation<Void, Never>] = []
     /// The callers of ``connections()``, told of each handshake with a host of the client's build.
     private var connectionFollowers: [UUID: AsyncStream<Void>.Continuation] = [:]
+    /// The callers of ``states()``, told of each change of `state`.
+    private var stateFollowers: [UUID: AsyncStream<State>.Continuation] = [:]
 
     /// Who the client is to its host: the events of a change it made name it.
     package nonisolated var clientInfo: ClientInfo { identity.client }
@@ -134,6 +136,7 @@ package actor HostClient {
         roundTripContinuation.finish()
         for subscription in subscriptions.values { subscription.sink.finish() }
         for follower in connectionFollowers.values { follower.finish() }
+        for follower in stateFollowers.values { follower.finish() }
     }
 
     // MARK: - Connection
@@ -772,6 +775,7 @@ package actor HostClient {
     private func setState(_ state: State) {
         self.state = state
         stateContinuation.yield(state)
+        for follower in stateFollowers.values { follower.yield(state) }
         if state != .connecting {
             let waiters = handshakeWaiters
             handshakeWaiters = []
@@ -799,6 +803,25 @@ package actor HostClient {
 
     private func stopFollowingConnections(_ id: UUID) {
         connectionFollowers[id] = nil
+    }
+
+    /// The state now, then each change, for any number of callers beside the one of ``stateChanges``: one that waits
+    /// for the connection follows it rather than asking the state again and again.
+    ///
+    /// A slow reader gets the newest state; ending the sequence stops it.
+    package func states() -> AsyncStream<State> {
+        let id = UUID()
+        let (stream, continuation) = AsyncStream.makeStream(of: State.self, bufferingPolicy: .bufferingNewest(1))
+        stateFollowers[id] = continuation
+        continuation.onTermination = { [weak self] _ in
+            Task { await self?.stopFollowingStates(id) }
+        }
+        continuation.yield(state)
+        return stream
+    }
+
+    private func stopFollowingStates(_ id: UUID) {
+        stateFollowers[id] = nil
     }
 
     // MARK: - Events
