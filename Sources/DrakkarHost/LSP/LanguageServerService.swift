@@ -34,6 +34,11 @@ struct LanguageServerService: CallService {
             return .value(find(programs))
         case .projectRoot(let file, let repositoryRoot, let markers):
             return .value(LanguageServerRoot(root: Self.projectRoot(of: file, in: repositoryRoot, markers: markers)))
+        case .projectIndex(let language, let root):
+            guard root.hasPrefix("/") else {
+                throw RPCErrorObject(code: RPCErrorObject.invalidParams, message: "the root is no absolute path")
+            }
+            return .value(LanguageServerProjectIndex(ready: ProjectIndex.isReady(language: language, root: root)))
         case .open(let id, let launch, let inputStream):
             return try await open(id, launch, input: await call.connection.inboundStream(inputStream))
         case .close(let id):

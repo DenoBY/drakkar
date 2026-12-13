@@ -400,6 +400,10 @@ private final class HeldStarts: LanguageServerMachine {
         try await machine.projectRoot(of: file, repositoryRoot: repositoryRoot, markers: markers)
     }
 
+    func hasProjectIndex(language: String, root: String) async throws -> Bool {
+        try await machine.hasProjectIndex(language: language, root: root)
+    }
+
     func start(_ launch: LanguageServerLaunch) async throws -> any LanguageServerChannel {
         waiting.withLock { $0 = true }
         await gate.wait()
@@ -428,6 +432,10 @@ private final class HeldAliveChecks: LanguageServerMachine {
 
     func projectRoot(of file: String, repositoryRoot: String, markers: [String]) async throws -> String {
         try await machine.projectRoot(of: file, repositoryRoot: repositoryRoot, markers: markers)
+    }
+
+    func hasProjectIndex(language: String, root: String) async throws -> Bool {
+        try await machine.hasProjectIndex(language: language, root: root)
     }
 
     func start(_ launch: LanguageServerLaunch) async throws -> any LanguageServerChannel {
@@ -469,8 +477,75 @@ private struct HeldChannel: LanguageServerChannel {
     }
 }
 
+/// A machine that answers whether a project is indexed as the test says, and keeps what it was asked.
+private final class IndexAnswers: LanguageServerMachine {
+    let machine: any LanguageServerMachine
+    let ready: Bool
+    let asked = Mutex<[String]>([])
+
+    init(_ machine: any LanguageServerMachine, ready: Bool) {
+        self.machine = machine
+        self.ready = ready
+    }
+
+    func find(_ programs: [String]) async throws -> LanguageServerSearch {
+        try await machine.find(programs)
+    }
+
+    func projectRoot(of file: String, repositoryRoot: String, markers: [String]) async throws -> String {
+        try await machine.projectRoot(of: file, repositoryRoot: repositoryRoot, markers: markers)
+    }
+
+    func hasProjectIndex(language: String, root: String) async throws -> Bool {
+        asked.withLock { $0.append(language + " " + root) }
+        return ready
+    }
+
+    func start(_ launch: LanguageServerLaunch) async throws -> any LanguageServerChannel {
+        try await machine.start(launch)
+    }
+}
+
 @Suite(.serialized)
 struct LanguageServerLifecycleTests {
+    @Test(
+        "A server finds references across its project as its machine says, asked once at its start",
+        arguments: [false, true]
+    )
+    func projectIndexOfTheMachine(ready: Bool) async throws {
+        let sandbox = try Sandbox(command: ["python3", "$ROOT/server.py"])
+        defer { sandbox.remove() }
+        let (machine, files) = try await sandbox.host.connect()
+        let answers = IndexAnswers(machine, ready: ready)
+        let pool = LanguageServerPool(
+            repositoryRoot: sandbox.root,
+            locator: sandbox.locator,
+            machine: answers,
+            files: files
+        )
+        let session = try await pool.session(forFile: sandbox.root + "/main.fake", in: sandbox.root, firstLine: "")
+
+        #expect(await session.findsProjectReferences() == ready)
+        #expect(await session.findsProjectReferences() == ready)
+        #expect(answers.asked.withLock { $0 } == ["fake " + sandbox.root])
+        await pool.stopAll()
+    }
+
+    @Test("A host tells a Swift project indexed once a build left its index store, and other projects always")
+    func projectIndexOfThisMac() async throws {
+        let sandbox = try Sandbox(command: ["python3", "$ROOT/server.py"])
+        defer { sandbox.remove() }
+        let (machine, _) = try await sandbox.host.connect()
+
+        #expect(try await machine.hasProjectIndex(language: "fake", root: sandbox.root))
+        #expect(try await !machine.hasProjectIndex(language: "swift", root: sandbox.root))
+        try FileManager.default.createDirectory(
+            atPath: sandbox.root + "/.build/debug/index/store",
+            withIntermediateDirectories: true
+        )
+        #expect(try await machine.hasProjectIndex(language: "swift", root: sandbox.root))
+    }
+
     @Test("A server stopped while a request checks it is not handed out: a new one starts")
     func stopDuringAliveCheck() async throws {
         let sandbox = try Sandbox(command: ["python3", "$ROOT/server.py"])

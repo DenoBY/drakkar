@@ -270,22 +270,12 @@ struct UnusedMembersTests {
     }
 
     @Test(
-        "sourcekit-lsp is asked about Swift members only once a build has indexed the project",
+        "sourcekit-lsp is asked about Swift members only once its machine says a build has indexed the project",
         arguments: [false, true]
     )
     func swiftIndex(indexed: Bool) async throws {
-        let root = FileManager.default.temporaryDirectory.appending(
-            path: "drakkar-index-\(UUID().uuidString)",
-            directoryHint: .isDirectory
-        )
-        defer { try? FileManager.default.removeItem(at: root) }
-        try FileManager.default.createDirectory(
-            at: root.appending(path: indexed ? ".build/debug/index/store" : ".build/debug"),
-            withIntermediateDirectories: true
-        )
-        let servers = RestartingServers(
-            key: LanguageServerKey(language: "swift", root: root.path(percentEncoded: false))
-        )
+        let servers = RestartingServers(key: LanguageServerKey(language: "swift", root: "/work/app"))
+        servers.findsReferences.withLock { $0 = indexed }
         servers.declarations.withLock { $0 = [Self.constant("LIMIT", line: 1)] }
         let project = await harness.open()
         project.allowLanguageServers()

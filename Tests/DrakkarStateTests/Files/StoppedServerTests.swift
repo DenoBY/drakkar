@@ -63,11 +63,17 @@ final class FakeSession: LanguageServerSession, Sendable {
     /// The paths definitions were asked in, in order.
     let definitionRequests = Mutex<[String]>([])
 
-    init(key: LanguageServerKey, serial: Int, coloursDocuments: Bool = false) {
+    /// Whether its machine said the project has what the server needs to find references.
+    let findsReferences: Bool
+
+    init(key: LanguageServerKey, serial: Int, coloursDocuments: Bool = false, findsReferences: Bool = true) {
         self.key = key
         self.serial = serial
         self.coloursDocuments = coloursDocuments
+        self.findsReferences = findsReferences
     }
+
+    func findsProjectReferences() async -> Bool { findsReferences }
 
     func capabilities() async -> ServerCapabilities {
         var capabilities = ServerCapabilities()
@@ -265,6 +271,8 @@ final class RestartingServers: LanguageServerProvider, Sendable {
     let sessions = Mutex<[FakeSession]>([])
     /// Whether the servers it starts colour documents.
     let coloursDocuments = Mutex(false)
+    /// Whether the machine of the servers it starts says their project has what they need to find references.
+    let findsReferences = Mutex(true)
     /// What the servers it starts list as declarations, and the names of those the project uses.
     let declarations = Mutex<[MemberDeclaration]>([])
     let usedNames = Mutex<Set<String>>([])
@@ -309,7 +317,12 @@ final class RestartingServers: LanguageServerProvider, Sendable {
         }
         return sessions.withLock { sessions in
             if let last = sessions.last, last.alive.withLock({ $0 }) { return last }
-            let session = FakeSession(key: key, serial: serial, coloursDocuments: coloursDocuments.withLock { $0 })
+            let session = FakeSession(
+                key: key,
+                serial: serial,
+                coloursDocuments: coloursDocuments.withLock { $0 },
+                findsReferences: findsReferences.withLock { $0 }
+            )
             session.declarations.withLock { $0 = declarations.withLock { $0 } }
             session.used.withLock { $0 = usedNames.withLock { $0 } }
             sessions.append(session)

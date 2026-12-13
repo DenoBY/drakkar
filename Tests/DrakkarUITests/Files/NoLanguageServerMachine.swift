@@ -16,6 +16,10 @@ struct NoLanguageServerMachine: LanguageServerMachine {
         repositoryRoot
     }
 
+    func hasProjectIndex(language: String, root: String) async throws -> Bool {
+        true
+    }
+
     func start(_ launch: LanguageServerLaunch) async throws -> any LanguageServerChannel {
         throw LanguageServerStartFailure.notInstalled
     }
