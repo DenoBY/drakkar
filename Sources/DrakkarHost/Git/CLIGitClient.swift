@@ -23,6 +23,8 @@ package struct CLIGitClient: GitClient {
     /// Where a choice that resolves a conflict moves what it removes from the work tree.
     let trash: Trash
     let log: DrakkarLog
+    /// What git runs with, on top of its own, when it talks to a remote.
+    let remoteEnvironment: @Sendable () async -> [String: String]
     /// What reads of a stopped merge or rebase keep between refreshes; copies of the client share it.
     let operationCache = OperationCache()
 
@@ -33,11 +35,17 @@ package struct CLIGitClient: GitClient {
     package static let noTrash: Trash = { _ in throw CocoaError(.featureUnsupported) }
 
     /// Creates a client that starts `git` (looked up in `PATH`) through `runner`, moves what a conflict's
-    /// choice removes to `trash` and writes what went wrong to `log`.
-    package init(runner: any ProcessRunner, trash: @escaping Trash = noTrash, log: DrakkarLog = .silent) {
+    /// choice removes to `trash`, reaches remotes with `remoteEnvironment` and writes what went wrong to `log`.
+    package init(
+        runner: any ProcessRunner,
+        trash: @escaping Trash = noTrash,
+        log: DrakkarLog = .silent,
+        remoteEnvironment: @escaping @Sendable () async -> [String: String] = { [:] }
+    ) {
         self.runner = runner
         self.trash = trash
         self.log = log
+        self.remoteEnvironment = remoteEnvironment
     }
 
     // MARK: - Running git
@@ -75,6 +83,21 @@ package struct CLIGitClient: GitClient {
             throw error
         }
         return result
+    }
+
+    /// Runs git with `arguments` that talk to a remote, with ``remoteEnvironment``, and throws on an exit status outside
+    /// `accepting`.
+    @discardableResult
+    func remoteGit(_ arguments: [String], in repository: URL, accepting: Set<Int32> = [0]) async throws
+        -> ProcessResult
+    {
+        try await git(
+            arguments,
+            in: repository,
+            timeout: Self.networkTimeout,
+            accepting: accepting,
+            environment: await remoteEnvironment()
+        )
     }
 
     /// Bytes of git's words a failure keeps: a hook that prints megabytes would not fit the answer.
@@ -674,21 +697,16 @@ package struct CLIGitClient: GitClient {
     package func fetch(in repository: URL) async throws {
         // `--no-write-fetch-head`: a background fetch must not replace the FETCH_HEAD a running pull checks its
         // stopped merge or rebase against.
-        try await git(
-            ["fetch", "--all", "--prune", "--quiet", "--no-write-fetch-head"],
-            in: repository,
-            timeout: Self.networkTimeout
-        )
+        try await remoteGit(["fetch", "--all", "--prune", "--quiet", "--no-write-fetch-head"], in: repository)
     }
 
     package func cloneWithoutCheckout(_ url: String, into folder: URL) async throws {
-        try await git(
+        try await remoteGit(
             [
                 "clone", "--depth", "1", "--no-checkout", "--no-recurse-submodules", "--quiet", "--", url,
                 folder.path(percentEncoded: false),
             ],
-            in: folder.deletingLastPathComponent(),
-            timeout: Self.networkTimeout
+            in: folder.deletingLastPathComponent()
         )
     }
 
@@ -742,7 +760,7 @@ package struct CLIGitClient: GitClient {
 
     package func checkoutHead(in repository: URL) async throws {
         // LFS smudge filters fetch while checking out.
-        try await git(["checkout", "--quiet", "--force", "HEAD"], in: repository, timeout: Self.networkTimeout)
+        try await remoteGit(["checkout", "--quiet", "--force", "HEAD"], in: repository)
     }
 
     package func pull(_ mode: PullMode, from source: UpstreamRef?, in repository: URL) async throws
@@ -763,11 +781,7 @@ package struct CLIGitClient: GitClient {
         // A branch without an upstream names what to bring in: plain `git pull` has nothing to go by.
         let from = source.map { [$0.remote, "refs/heads/\($0.branch)"] } ?? []
         do {
-            try await git(
-                ["pull", modeFlag, "--autostash", "--no-edit", "--quiet"] + from,
-                in: repository,
-                timeout: Self.networkTimeout
-            )
+            try await remoteGit(["pull", modeFlag, "--autostash", "--no-edit", "--quiet"] + from, in: repository)
         } catch {
             // Exit status 1 is a merge or rebase that stopped on conflicts; any other failure changed nothing.
             if case GitError.commandFailed(_, 1, _, _) = error {
@@ -909,7 +923,7 @@ package struct CLIGitClient: GitClient {
 
     /// Runs a `git push --porcelain` and throws on the remote's refusal.
     func runPush(_ arguments: [String], in repository: URL) async throws {
-        let result = try await git(arguments, in: repository, timeout: Self.networkTimeout, accepting: [0, 1])
+        let result = try await remoteGit(arguments, in: repository, accepting: [0, 1])
         if let rejection = GitParser.pushRejection(result.stdoutText, errors: result.stderrText) {
             throw GitError.pushRejected(rejection)
         }

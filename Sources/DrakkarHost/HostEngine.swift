@@ -220,7 +220,12 @@ package actor HostEngine {
         connectionStore = connections
         self.claudeSetup = claudeSetup
         serverProbe = platform.serverProbe
-        let git = CLIGitClient(runner: platform.processes, trash: { try platform.trash($0) }, log: platform.log)
+        let git = CLIGitClient(
+            runner: platform.processes,
+            trash: { try platform.trash($0) },
+            log: platform.log,
+            remoteEnvironment: { await gitAccess?.remoteEnvironment() ?? [:] }
+        )
         let files = DiskFiles(runner: platform.processes, trash: { try platform.trash($0) })
         let probes: [AgentKind: any AgentCopyProbe] = [
             .claude: ClaudeCopyProbe(home: claude, processStart: { platform.processStart(of: $0) })
