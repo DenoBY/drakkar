@@ -320,6 +320,43 @@ struct WorkspaceMoveTests {
     }
 
     @Test
+    func commitCutShortAfterTheDraftMovedIsTakenBack() async throws {
+        try await withTwoHosts { mac, server in
+            let moving = try await MoveWorkspace.make(on: mac)
+            let before = try await MovedState.read(moving.workspace, on: mac)
+            let place = try await moving.place(on: server)
+            // A folder where the commit writes the marker: the commit fails once the draft is in its place.
+            let marker = place.project.appending(
+                path: ".git/worktrees/ws-1/\(DrakkarWorktreeMarker.fileName)",
+                directoryHint: .isDirectory
+            )
+            await #expect(throws: MoveFailure.self) {
+                try await WorkspaceMove(source: mac.client, target: server.client, sourceClaude: nil, targetClaude: nil)
+                    .run(Self.plan(moving, to: place)) { progress in
+                        guard progress == .switching else { return }
+                        try? FileManager.default.createDirectory(at: marker, withIntermediateDirectories: false)
+                        try? Data().write(to: marker.appending(path: "held"))
+                    }
+            }
+            let target = place.layout.workspacesFolder(project: place.project)
+            #expect(try await !server.disk.exists(target.appending(path: "ws-1")))
+            #expect(
+                try await server.disk.run(
+                    ["git", "rev-parse", "--verify", "--quiet", "refs/heads/ws-1"],
+                    in: place.project
+                ).status != 0
+            )
+            #expect(
+                try await server.git(["worktree", "list", "--porcelain"], in: place.project).components(
+                    separatedBy: "worktree "
+                ).count == 2
+            )
+            #expect(try await HostWorkspaceMove(client: server.client).list().isEmpty)
+            #expect(try await MovedState.read(moving.workspace, on: mac) == before)
+        }
+    }
+
+    @Test
     func workspaceInTheMiddleOfAMergeDoesNotMove() async throws {
         try await withTwoHosts { mac, server in
             let moving = try await MoveWorkspace.make(on: mac)
