@@ -38,6 +38,8 @@ enum HostCurl {
     }
 
     enum Failure: Error {
+        /// The address has a line break, which would end its line of the request's file and start another option.
+        case lineBreakInURL
         /// The request's file could not be written.
         case notWritten
         /// `curl` did not run, in its runner's words.
@@ -67,6 +69,7 @@ enum HostCurl {
     /// - Throws: ``Failure``.
     static func post(_ post: Post, folder: URL, processes: any ProcessRunner) async throws(Failure) -> Answer {
         let (url, headers, timeout) = (post.url, post.headers, post.timeout)
+        guard !url.contains(where: \.isNewline) else { throw .lineBreakInURL }
         let call = folder.appending(path: "drakkar-mcp-\(UUID().uuidString.lowercased())", directoryHint: .isDirectory)
         let config = call.appending(path: "headers", directoryHint: .notDirectory)
         let head = call.appending(path: "head", directoryHint: .notDirectory)

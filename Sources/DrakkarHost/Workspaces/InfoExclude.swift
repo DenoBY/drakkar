@@ -157,7 +157,7 @@ enum InfoExclude {
             return file
         case .exclude(let commonDir):
             let file = commonDir.appending(path: "info/exclude", directoryHint: .notDirectory)
-            let resolved = resolvedPath(file)
+            let resolved = DiskFiles.realPathOfExistingPart(file)
             let home = DiskFiles.realPath(commonDir.path(percentEncoded: false))
             guard resolved.hasPrefix(home.hasSuffix("/") ? home : home + "/") else {
                 throw .writeFailed(
@@ -167,15 +167,6 @@ enum InfoExclude {
             }
             return URL(filePath: resolved, directoryHint: .notDirectory)
         }
-    }
-
-    /// The path `url` leads to with every link followed, for the part of it that exists; the rest as it is.
-    private static func resolvedPath(_ url: URL) -> String {
-        let path = url.path(percentEncoded: false)
-        var status = stat()
-        guard lstat(path, &status) != 0, url.pathComponents.count > 1 else { return DiskFiles.realPath(path) }
-        let parent = resolvedPath(url.deletingLastPathComponent())
-        return (parent.hasSuffix("/") ? parent : parent + "/") + url.lastPathComponent
     }
 
     /// Writes `text` over `target` while it still holds `original`, as read before, keeping its mode.

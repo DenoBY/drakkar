@@ -73,17 +73,18 @@ enum WorkTreeFile {
         return try? handle.rest()
     }
 
-    /// Writes `contents` over the regular file at `path`, keeping its mode, only while it still holds
+    /// Puts `contents` in place of the regular file at `path`, keeping its mode, only while it still holds
     /// `expected`; with `expected` `nil`, creates it only while there is none.
     ///
-    /// The file is compared and written through one descriptor opened without following a link, so only
-    /// a write in the moment between the two goes unseen.
+    /// The file is compared through a descriptor opened without following a link, and the new one, written
+    /// beside it, takes its place in one rename: a reader or a crash never finds it half written, and only a
+    /// write in the moment between the compare and the rename goes unseen.
     /// - Returns: False when the file is no longer `expected`: it changed, went, or a link or another kind
     ///   of file took its place; nothing is written then.
     /// - Throws: `POSIXError` when the file could not be opened, read or written.
     static func replace(with contents: Data, expecting expected: Data?, at path: String) throws -> Bool {
         guard let expected else { return try create(contents, at: path) }
-        let descriptor = open(path, O_RDWR | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+        let descriptor = open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
         guard descriptor >= 0 else {
             // Gone, or a link or a folder in its place.
             if [ENOENT, ELOOP, EISDIR].contains(errno) { return false }
@@ -93,8 +94,21 @@ enum WorkTreeFile {
         var info = stat()
         guard fstat(descriptor, &info) == 0 else { throw Descriptor.lastError }
         guard info.st_mode & S_IFMT == S_IFREG, try handle.rest() == expected else { return false }
-        guard ftruncate(descriptor, 0) == 0, lseek(descriptor, 0, SEEK_SET) == 0 else { throw Descriptor.lastError }
-        try handle.writeAll(contents)
+        let name = path.lastIndex(of: "/").map(path.index(after:)) ?? path.startIndex
+        let temporary = String(path[..<name]) + ".\(path[name...]).\(UUID().uuidString).drakkar"
+        let created = open(temporary, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
+        guard created >= 0 else { throw Descriptor.lastError }
+        let written = Descriptor(created)
+        do {
+            try withExtendedLifetime(written) {
+                guard fchmod(written.descriptor, info.st_mode & 0o7777) == 0 else { throw Descriptor.lastError }
+                try written.writeAll(contents)
+            }
+            guard rename(temporary, path) == 0 else { throw Descriptor.lastError }
+        } catch {
+            unlink(temporary)
+            throw error
+        }
         return true
     }
 

@@ -271,7 +271,7 @@ extension HostEngine {
         let group = delete.group
         let folder = PathKey.normalized(group.folder)
         guard dialog(at: folder) == nil, busyStatuses(in: Self.folders(of: group), besides: nil).isEmpty,
-            claimRemoval(of: folder)
+            claimGroupRemoval(of: folder) == nil
         else { return }
         defer { deletes.removing.remove(folder) }
         let choice = RemovalChoice(deleteBranch: request.told.branchChoice)

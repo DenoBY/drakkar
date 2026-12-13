@@ -55,14 +55,17 @@ extension DiskWorkspaceMaker {
     }
 
     /// Removes from the folder of a workspace without git the synced files at `roots` and the copied entries of the
-    /// root (``PlainRootCopies``), each when unchanged, then the notes.
+    /// root (``PlainRootCopies``), each when unchanged, then the notes; a root that leads out of the folder stays.
     ///
     /// - Throws: The first error of removing one; the others go all the same.
     @concurrent
     private static func removeOwnCopies(in workspace: URL, roots: [String], sha256: SHA256Source) async throws {
         guard let notes = WorkspaceNotes.folder(of: workspace) else { return }
-        let paths = (roots + RootCopyNotes.unchanged(in: workspace, sha256: sha256)).map {
+        let home = DiskFiles.realPath(workspace.path(percentEncoded: false))
+        let paths = (roots + RootCopyNotes.unchanged(in: workspace, sha256: sha256)).filter(CLIGitClient.isInside).map {
             workspace.appending(path: $0)
+        }.filter {
+            DiskFiles.isInside(DiskFiles.realPath($0.deletingLastPathComponent().path(percentEncoded: false)), home)
         }
         var failure: (any Error)?
         for path in paths + [notes] {

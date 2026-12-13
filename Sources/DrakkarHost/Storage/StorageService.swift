@@ -109,6 +109,8 @@ struct BacklogService: CallService {
 /// setting.
 struct PreferencesService: CallService {
     let store: PreferencesStore
+    /// Told after the settings changed: the names of workspaces are among them, which the reports of agents' work use.
+    let changed: @Sendable () async -> Void
 
     var group: String { "preferences" }
 
@@ -127,6 +129,7 @@ struct PreferencesService: CallService {
                 throw RPCErrorObject(code: RPCErrorObject.invalidParams, message: "a setting of another shape")
             }
             call.changed(.preferences, key: change.root.path(percentEncoded: false), naming: true)
+            await changed()
             return .value(Empty())
         case .position, .changes, .apply:
             return try await synced(request, call: call)
@@ -146,7 +149,10 @@ struct PreferencesService: CallService {
         case .apply(let root, let changes):
             guard let applied = await store.applyReplica(changes, of: root) else { throw HostError.internal }
             // Another machine's change: every client reads it, the one that brought it too.
-            if applied.changed { call.changed(.preferences, key: root.path(percentEncoded: false)) }
+            if applied.changed {
+                call.changed(.preferences, key: root.path(percentEncoded: false))
+                await changed()
+            }
             return .streamed(applied.position)
         case .load, .change:
             throw RPCErrorObject(code: RPCErrorObject.invalidParams, message: "not a call of the sync")

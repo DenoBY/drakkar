@@ -762,9 +762,11 @@ package actor ClaudeSessions: SessionStore {
 
     package nonisolated func rename(_ session: SessionSummary, to title: String) async throws(SessionStoreError) {
         guard let record = CustomTitleRecord.line(title: title, sessionID: session.id) else { throw .emptyTitle }
-        let path = session.transcript.path(percentEncoded: false)
+        guard let path = Self.transcriptPath(of: session, in: home.projects) else {
+            throw .writeFailed(path: session.transcript.path(percentEncoded: false), reason: "it is no transcript")
+        }
         // O_APPEND makes the write land at the real end even while Claude Code appends to a live session.
-        let descriptor = open(path, O_RDWR | O_APPEND | O_CLOEXEC)
+        let descriptor = open(path, O_RDWR | O_APPEND | O_CLOEXEC | O_NOFOLLOW)
         guard descriptor >= 0 else { throw .writeFailed(path: path, reason: FileFailure.text(errno: errno)) }
         let file = Descriptor(descriptor)
         var data = Data()
@@ -782,6 +784,23 @@ package actor ClaudeSessions: SessionStore {
             throw .writeFailed(path: path, reason: written < 0 ? FileFailure.text(errno: errno) : "short write")
         }
         withExtendedLifetime(file) {}
+    }
+
+    /// The path of the transcript of `session` when it is `<projects>/<folder>/<id>.jsonl`, its id a UUID and its
+    /// folder no link; `nil` otherwise: the client names the file, and a rename writes to no other.
+    static func transcriptPath(of session: SessionSummary, in projects: URL) -> String? {
+        guard UUID(uuidString: session.id) != nil else { return nil }
+        let path = session.transcript.path(percentEncoded: false)
+        let parts = path.split(separator: "/", omittingEmptySubsequences: false)
+        guard parts.count > 3, parts[parts.count - 1] == "\(session.id).jsonl" else { return nil }
+        let folder = parts[parts.count - 2]
+        guard !folder.isEmpty, folder != ".", folder != ".." else { return nil }
+        let above = parts.dropLast(2).joined(separator: "/")
+        let aboveURL = URL(filePath: above, directoryHint: .isDirectory)
+        guard ClaudeFolders.realPath(of: aboveURL) == ClaudeFolders.realPath(of: projects) else { return nil }
+        var info = stat()
+        guard lstat(above + "/" + folder, &info) == 0, info.st_mode & S_IFMT == S_IFDIR else { return nil }
+        return path
     }
 
     // MARK: - Lookup

@@ -34,8 +34,9 @@ struct WorkspaceDeleter: Sendable {
     let settings: WorkspaceSettingsDisk
     let agents: AgentRegistry
     let trash: EngineTrash
-    /// Links the root's files into the folder of a workspace of several repositories again when it stays.
-    let linker: any WorkspaceMaker
+    /// The engine's own maker: removes Drakkar's copies from the folder of a workspace whose root is no repository, and
+    /// links the root's files into the folder of a workspace of several repositories again when it stays.
+    let ownFolders: DiskWorkspaceMaker
     let log: DrakkarLog
 
     /// What the engine knows of the agents of the folders a Delete takes.

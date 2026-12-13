@@ -71,6 +71,20 @@ struct GitSafetyTests {
         #expect(try await git.upstream(of: "feature-y", in: mine.url) == nil)
     }
 
+    @Test("A base that reads as an option is a name git does not know: no workspace, no branch")
+    func optionAsBase() async throws {
+        let repo = try await TempRepository()
+        try repo.write("a.txt", "a\n")
+        try await repo.commitAll("init")
+        let worktree = repo.sibling("ws-1")
+        await #expect(throws: GitError.self) {
+            try await git.addWorktree(at: worktree, newBranch: "ws-1", base: "--no-checkout", in: repo.url)
+        }
+        #expect(!FileManager.default.fileExists(atPath: worktree.path(percentEncoded: false)))
+        #expect(try await git.revision("refs/heads/ws-1", in: repo.url) == nil)
+        #expect(try await git.revision("--no-checkout", in: repo.url) == nil)
+    }
+
     // MARK: - Paths
 
     @Test("Paths are literal: a bracket in a file name is no pattern")

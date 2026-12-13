@@ -94,6 +94,43 @@ struct NoticeBookTests {
         #expect(FileManager.default.fileExists(atPath: folder.appending(path: "notices.broken.json").path))
     }
 
+    @Test("A journal of a newer Drakkar is neither read nor written over: the host keeps its notices in memory")
+    func newerFile() throws {
+        let folder = try LocalDisk().makeFolder(named: "drakkar-notices")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appending(path: NoticeBook.fileName)
+        let journal = UUID().uuidString
+        let newer = #"{"version": 2, "id": "\#(journal)", "head": 7, "floor": 0, "notices": [], "dismissed": []}"#
+        try Data(newer.utf8).write(to: file)
+        let book = NoticeBook(folder: folder, log: DrakkarLog.silent)
+        #expect(book.page(after: nil).position.seq == 0)
+        _ = book.post(notice(.done, "agent:a"))
+        #expect(book.page(after: nil).notices.map(\.subject) == ["agent:a"])
+        #expect(try String(contentsOf: file, encoding: .utf8) == newer)
+    }
+
+    @Test("Notices of long texts come a page within a frame at a time, and an ask's subject is cut")
+    func pagesFitAFrame() throws {
+        let book = NoticeBook(folder: nil, log: DrakkarLog.silent)
+        let wide = String(repeating: "\u{1F600}", count: 5000)
+        for index in 0..<NoticeBook.pageLimit {
+            let ask = AgentAsk.Draft(verb: .run, subject: .command("cat <<EOF\n" + wide))
+            _ = book.post(
+                HostNotice(at: Timestamp(now), kind: .needsYou, subject: "agent:\(index)", body: wide, ask: ask)
+            )
+        }
+        let first = book.page(after: nil)
+        #expect(first.more && first.notices.count < NoticeBook.pageLimit)
+        #expect(try JSONEncoder().encode(first).count <= Frame.maximumRPCBytes)
+        let ask = try #require(first.notices.first?.ask)
+        guard case .command(let command) = ask.subject else {
+            Issue.record("Not a command")
+            return
+        }
+        #expect(command.count == HostNotice.askLimit && command.hasPrefix("cat <<EOF") && command.hasSuffix("…"))
+        #expect(standing(in: book).count == NoticeBook.pageLimit)
+    }
+
     @Test("Past its limits the journal drops the oldest notice, and a client from before what it remembers gets all")
     func limits() {
         let book = NoticeBook(folder: nil, log: DrakkarLog.silent)

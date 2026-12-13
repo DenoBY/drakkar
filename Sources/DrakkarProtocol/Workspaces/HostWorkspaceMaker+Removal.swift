@@ -86,10 +86,6 @@ extension HostWorkspaceMaker: WorkspaceRemover {
         (try? await value(.unchangedRootCopies(folder: folder))) ?? []
     }
 
-    package func removeOwnRootCopies(in folder: URL, roots: [String]) async throws {
-        let _: Empty = try await value(.removeOwnRootCopies(folder: folder, roots: roots))
-    }
-
     package func removeGroupFolderIfEmpty(_ folder: URL) async throws -> Bool {
         try await value(.removeGroupFolderIfEmpty(folder: folder))
     }

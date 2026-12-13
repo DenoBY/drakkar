@@ -138,8 +138,6 @@ package enum WorkspaceCall: Codable, Hashable, Sendable {
     case groupFolderEntries(folder: URL, root: URL)
     /// The root's entries a folder without git copied and holds unchanged; the answer is a `[String]`.
     case unchangedRootCopies(folder: URL)
-    /// Removes what Drakkar put in the folder of a workspace whose root is no repository.
-    case removeOwnRootCopies(folder: URL, roots: [String])
     /// Removes the folder of a workspace whose root is no repository once empty; the answer is a `Bool`.
     case removeGroupFolderIfEmpty(folder: URL)
     /// The projects' copies in the folder of a subagent's copy of a workspace of several repositories; the answer
@@ -250,7 +248,6 @@ package enum WorkspaceCall: Codable, Hashable, Sendable {
         case .rootLinks: "workspace.rootFiles.links"
         case .groupFolderEntries: "workspace.groupFolder.entries"
         case .unchangedRootCopies: "workspace.rootCopies.unchanged"
-        case .removeOwnRootCopies: "workspace.rootCopies.remove"
         case .removeGroupFolderIfEmpty: "workspace.groupFolder.removeIfEmpty"
         case .groupCopyProjects: "workspace.groupCopy.projects"
         case .removeGroupCopyFolderIfOnlyLinks: "workspace.groupCopy.removeIfOnlyLinks"
@@ -289,7 +286,6 @@ package enum WorkspaceCall: Codable, Hashable, Sendable {
             .restore, .purge,
             .keepTrashed,
             .unlinkRootFiles,
-            .removeOwnRootCopies,
             .removeGroupFolderIfEmpty,
             .removeGroupCopyFolderIfOnlyLinks, .agentFilesCheck, .agentFilesCarry, .agentFilesResolve, .agentFilesJoin,
             .agentFilesResolveForMerge, .forgetEntry, .stopProcesses:

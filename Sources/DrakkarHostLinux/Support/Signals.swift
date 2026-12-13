@@ -36,4 +36,12 @@ package enum Signals {
             }
         }
     }
+
+    /// Makes a write to a pipe or socket whose reader is gone fail with `EPIPE` rather than end the process.
+    ///
+    /// An empty handler, not `SIG_IGN`: a program this process becomes (`execve`) gets SIGPIPE's default back, where
+    /// an ignored one would stay ignored in it.
+    package static func outliveClosedPipes() {
+        signal(SIGPIPE) { _ in }
+    }
 }

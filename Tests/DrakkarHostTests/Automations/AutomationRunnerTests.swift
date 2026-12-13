@@ -53,7 +53,13 @@ private final class ScriptedAgent: AgentHeadlessRunning {
 
 /// A machine whose automations reach no connection.
 struct NoConnections: AutomationConnectionSource {
-    func stands(_ automation: Automation) async -> Bool { false }
+    /// Awaited each time the scheduler asks whether an automation stands.
+    var asked: @Sendable () async -> Void = {}
+
+    func stands(_ automation: Automation) async -> Bool {
+        await asked()
+        return false
+    }
     func checkReach(of automation: Automation) async throws(AutomationConnectionRefusal) {}
     func tools(of automation: Automation) async -> [AgentHeadlessTool] { AutomationInboxTools.always }
     func servers(of automation: Automation, run: UUID) async throws(AutomationConnectionRefusal) -> [AgentMCPServer] {
@@ -592,6 +598,59 @@ struct HostAutomationRunnerTests {
         #expect(await serving.value == 0)
     }
 
+    @Test(
+        "a firing whose tick waited while the scheduler went away starts no run",
+        arguments: [AutomationRunnerExit.stopped, .draining]
+    )
+    func noStartOnTheWayOut(_ exit: AutomationRunnerExit) async throws {
+        let fixture = try Fixture()
+        let automation = try await fixture.make("Morning logs")
+        let (asked, ask) = AsyncStream.makeStream(of: Void.self)
+        let (answers, answer) = AsyncStream.makeStream(of: Void.self)
+        var parts = fixture.parts
+        parts.connections = NoConnections {
+            ask.yield()
+            for await _ in answers { break }
+        }
+        let runner = AutomationRunner(parts: parts, news: fixture.record.news)
+        await runner.tick()
+        fixture.clock.move(by: 3660)
+        let ticking = Task { await runner.tick() }
+        var waits = asked.makeAsyncIterator()
+        _ = await waits.next()
+        switch exit {
+        case .stopped: await runner.stopRuns()
+        case .draining: await runner.receivedTermination()
+        }
+        answer.yield()
+        await ticking.value
+        await runner.waitForRuns()
+
+        #expect(AutomationRunStore(places: fixture.places, log: DrakkarLog.silent).runs(of: automation.id).isEmpty)
+        #expect(fixture.record.ran == 0 && fixture.agent.requests.isEmpty)
+    }
+
+    @Test("a Run now behind a pile of the window's requests still reaches the scheduler")
+    func runNowPastTheWindowsPile() async throws {
+        let fixture = try Fixture()
+        let automation = try await fixture.make("Morning logs") { $0.showInInbox = .always }
+        let requests = AutomationRequestFolder(places: fixture.places, log: DrakkarLog.silent)
+        for _ in 0..<200 { try requests.submit(.showItem(UUID()), now: fixture.clock.now) }
+        let last = try #require(UUID(uuidString: "ffffffff-ffff-4fff-bfff-ffffffffffff"))
+        let action = AutomationRequest.Action.runNow(automationID: automation.id)
+        let runNow = AutomationRequest(id: last, createdAt: fixture.clock.now, action: action)
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        try encoder.encode(runNow).write(to: requests.url.appending(path: "\(last.uuidString.lowercased()).json"))
+        let runner = fixture.runner()
+        await runner.tick()
+        await runner.waitForRuns()
+
+        #expect(fixture.record.ran == 1)
+        #expect(fixture.inbox.all().first?.automationID == automation.id)
+        #expect(requests.pending().count == 200)
+    }
+
     @Test("A server's scheduler reads the Mac's clock once a Mac told it, and its own zone until then")
     func serverReadsTheMacClock() async throws {
         let fixture = try Fixture()
@@ -657,6 +716,19 @@ private final class TaskProcesses: AutomationRunProcesses {
 
     func waitForEnd(of run: UUID) async {
         await processes.withLock { $0[run]?.end }?.value
+    }
+}
+
+/// How a scheduler goes away.
+enum AutomationRunnerExit: CustomTestStringConvertible {
+    case stopped
+    case draining
+
+    var testDescription: String {
+        switch self {
+        case .stopped: "stopped with its host"
+        case .draining: "draining at a termination"
+        }
     }
 }
 

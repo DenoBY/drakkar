@@ -153,8 +153,10 @@ extension HostEngine {
             let name = item.automationName
             throw sessionRefusal("\(name) is still running, so its agent can't go on in a terminal yet.")
         }
-        let answers = AutomationRequestFolder(places: places, log: parts.log).pending()
-        if answers.contains(where: { if case .answer(id, _) = $0.action { true } else { false } }) {
+        let answers = AutomationRequestFolder(places: places, log: parts.log).pending { request in
+            if case .answer(id, _) = request.action { true } else { false }
+        }
+        if !answers.isEmpty {
             throw sessionRefusal("Your answer is on its way to the agent, so it can't go on in a terminal.")
         }
         return item

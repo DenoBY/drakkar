@@ -29,9 +29,9 @@ struct SessionTerminals: HostTerminals {
         guard params.cwd?.hasPrefix("/") ?? true else { throw .refused(.relativeFolder) }
         let command = SessionCommand(id: id, cwd: params.cwd ?? folder.home, size: params.size, program: program)
         let environment = TerminalEnvironment.make(adding: params.environment, folder: folder)
-        let process: pid_t
+        let started: SessionLauncher.Started
         do {
-            process = try await SessionLauncher.start(command, environment: environment, log: log)
+            started = try await SessionLauncher.start(command, environment: environment, log: log)
         } catch {
             log.error("Session \(id) cannot be started", error: error)
             throw .internal
@@ -41,7 +41,7 @@ struct SessionTerminals: HostTerminals {
         let clock = ContinuousClock()
         let deadline = clock.now + Self.startLimit
         while await sessions.link(id) == nil {
-            let running = POSIX.isRunning(process)
+            let running = POSIX.isRunning(started.process)
             await sessions.refresh()
             guard await sessions.link(id) == nil else { break }
             guard running else {
@@ -50,7 +50,7 @@ struct SessionTerminals: HostTerminals {
             }
             guard clock.now < deadline else {
                 log.error("Session \(id) did not answer within \(Self.startLimit); stopping it.")
-                await Self.stop(process)
+                await SessionLauncher.stop(started)
                 throw .internal
             }
             try? await Task.sleep(for: .milliseconds(20))
@@ -66,13 +66,6 @@ struct SessionTerminals: HostTerminals {
 
     /// How long a session that runs may take to answer on its socket: far longer than a start under load.
     static let startLimit: Duration = .seconds(60)
-
-    /// Stops a session that hangs: SIGTERM, then SIGKILL if it is still there.
-    private static func stop(_ process: pid_t) async {
-        kill(process, SIGTERM)
-        guard await !ProcessEnd.wait(for: process, upTo: .seconds(2)) else { return }
-        kill(process, SIGKILL)
-    }
 
     func attach(_ params: TerminalAttachParams, input: InboundStream) async throws(HostError) -> any TerminalFeed {
         let link = try await link(params.sessionId)

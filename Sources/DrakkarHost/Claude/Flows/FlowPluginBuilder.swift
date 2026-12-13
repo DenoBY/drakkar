@@ -204,6 +204,7 @@ package actor FlowPluginBuilder {
     /// - Throws: ``FlowPluginFailure``.
     @discardableResult
     package func build(_ flow: Flow) throws(FlowPluginFailure) -> URL {
+        try Self.checkName(flow.slug)
         let target = builtFolder(of: flow.slug)
         let hooks = hookURL.flatMap { FlowHooks.json(for: flow, hookURL: $0, log: platform.log) }
         let files = ClaudeFlowPlugin.allFiles(of: flow, hooks: hooks)
@@ -227,12 +228,21 @@ package actor FlowPluginBuilder {
     /// - Throws: ``FlowPluginFailure``.
     @discardableResult
     package func link(_ root: URL, to flow: String) throws(FlowPluginFailure) -> URL {
+        try Self.checkName(flow)
         let folder = projectFolder(forProject: root)
         try replaceLink(
             folder.appending(path: ClaudeFlowPlugin.pluginName, directoryHint: .notDirectory),
             with: builtFolder(of: flow).path(percentEncoded: false)
         )
         return folder
+    }
+
+    /// Refuses a flow whose name is no kebab-case slug: it names a folder of ``builtRoot``, and `..` or a `/` would
+    /// lead out of it.
+    private static func checkName(_ flow: String) throws(FlowPluginFailure) {
+        guard FlowSlug.isValid(flow, reserved: []) else {
+            throw FlowPluginFailure(reason: "\(flow) is no name of a flow")
+        }
     }
 
     /// Points the symlink `link` at `destination` in one `rename`, creating its folder when needed.

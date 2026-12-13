@@ -171,15 +171,18 @@ package struct SpawnRunner: ProcessRunner {
     ///
     /// - Returns: Its exit code, or the number of the signal that ended it.
     private static func waitForExit(_ pid: pid_t) async -> Int32 {
-        await BlockingThread.run {
-            var status: Int32 = 0
-            while waitpid(pid, &status, 0) < 0 {
-                guard errno == EINTR else { return -1 }
-            }
-            // WIFEXITED and WEXITSTATUS are macros Swift does not import.
-            let signal = status & 0x7f
-            return signal == 0 ? (status >> 8) & 0xff : signal
-        } ?? -1
+        // A task of its own: a cancelled run's wait would end before the program, which no SIGKILL would reach then.
+        await Task {
+            await BlockingThread.run {
+                var status: Int32 = 0
+                while waitpid(pid, &status, 0) < 0 {
+                    guard errno == EINTR else { return -1 }
+                }
+                // WIFEXITED and WEXITSTATUS are macros Swift does not import.
+                let signal = status & 0x7f
+                return signal == 0 ? (status >> 8) & 0xff : signal
+            } ?? -1
+        }.value
     }
 
     private static func executable(_ name: String) -> String? {
@@ -318,7 +321,8 @@ private struct Pipe {
     }
 }
 
-/// Ends a program that runs past its time or whose caller gave up: SIGTERM, then SIGKILL after the grace.
+/// Ends a program that runs past its time or whose caller gave up: SIGTERM, then SIGKILL after the grace, to its
+/// group whether or not the program itself is still there.
 private actor Stopper {
     let target: pid_t
     let grace: Duration
@@ -337,8 +341,9 @@ private actor Stopper {
         stopping = true
         kill(target, SIGTERM)
         try? await Task.sleep(for: grace)
-        // A pid that was waited for may be another program by now.
-        guard !gone else { return }
+        // A pid that was waited for may be another program by now; a group's children outlive the program that led
+        // them, and its number stays theirs while one of them runs: a group that is gone gives ESRCH.
+        guard !gone || target < 0 else { return }
         kill(target, SIGKILL)
     }
 

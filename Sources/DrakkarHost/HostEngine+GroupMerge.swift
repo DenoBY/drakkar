@@ -149,9 +149,7 @@ extension HostEngine {
         let byAgent = !params.request.byUser
         if byAgent, delete.copy != nil { return ended(kept("Only the user deletes an agent's copy.")) }
         if byAgent, let stop = await agentStop(request, delete) { return ended(stop) }
-        guard claimRemoval(of: folder) else {
-            return ended(kept("It is being merged or removed right now. Try again when that is done."))
-        }
+        if let busy = claimGroupRemoval(of: folder) { return ended(kept(busy)) }
         defer { deletes.removing.remove(folder) }
         let read: GroupRemovalRead
         switch await deleter.groupRead(delete, agents: deleteAgents) {
