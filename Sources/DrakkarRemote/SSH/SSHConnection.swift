@@ -23,9 +23,10 @@ package protocol RemoteLink: Sendable {
     /// - Returns: Why it ended; `nil` when the host just closed it.
     func ended(_ transport: any HostTransport) async -> SSHFailure?
 
-    /// Checks the way to the machine after the Mac woke or the network changed.
+    /// Checks the link's own part of the way, such as whether its master still runs, after the Mac woke or the
+    /// network changed; the client then PINGs the host over the whole way.
     ///
-    /// - Returns: Whether it still answers; `false` makes the client reconnect at once.
+    /// - Returns: Whether it is still up; `false` makes the client reconnect at once.
     func isHealthy() async -> Bool
 
     /// Closes the link: Drakkar's own master exits.

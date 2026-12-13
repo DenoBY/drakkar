@@ -96,6 +96,8 @@ package actor RemoteHostClient {
         package var backoff = Backoff()
         /// How long after a drop the machine counts as offline rather than reconnecting.
         package var offlineAfter: Duration = .seconds(30)
+        /// How long a connection that looks online has to answer a PING after the Mac woke or the network changed.
+        package var probeLimit: Duration = .seconds(3)
 
         package init() {}
     }
@@ -157,6 +159,8 @@ package actor RemoteHostClient {
 
     /// Whether a kick waits for the next pause.
     var hasMissedKick: Bool { missedKick != nil }
+    /// Whether a connection that looks online is being checked after a wake or a change of network.
+    private var probing = false
     private var stopped = false
 
     /// Creates the client of a machine; nothing connects until `start()`.
@@ -597,19 +601,27 @@ package actor RemoteHostClient {
             return
         }
         if case .online = status {
-            guard kick == .system else { return }
-            // A connection that looks online may have died while the Mac slept: check it now rather
-            // than after the heartbeat's misses.
-            Task { if await !link.isHealthy() { await dropUnhealthy() } }
+            guard kick == .system, !probing else { return }
+            probing = true
+            let attempt = attemptsStarted
+            Task { await probe(attempt) }
             return
         }
         // Mid-attempt: remembered, so the next pause does not swallow it.
         if missedKick != .user { missedKick = kick }
     }
 
-    private func dropUnhealthy() async {
-        // Re-check after await: the connection may have changed meanwhile.
-        guard case .online = status else { return }
+    /// Checks a connection that looks online after the Mac woke or the network changed, and drops it when the host
+    /// does not answer: a channel over a dead network can still look open to ssh until its keepalives run out, and
+    /// the heartbeat would notice only after its misses.
+    ///
+    /// - Parameter attempt: The attempt that connected it.
+    private func probe(_ attempt: Int) async {
+        defer { probing = false }
+        var answers = await link.isHealthy()
+        if answers { answers = await client.answers(within: configuration.probeLimit) }
+        // Re-check after await: the connection may have dropped, and another come up, meanwhile.
+        guard !answers, attemptsStarted == attempt, case .online = status else { return }
         missedKick = .system
         await client.disconnect()
     }

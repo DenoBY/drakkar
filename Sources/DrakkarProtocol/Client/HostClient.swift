@@ -263,6 +263,15 @@ package actor HostClient {
         expiry?.cancel()
     }
 
+    /// Whether the host answers a PING within `limit`: the whole way there works, not only the process that carries
+    /// the connection.
+    ///
+    /// - Returns: `false` while not connected, and when no answer came in time.
+    package func answers(within limit: Duration) async -> Bool {
+        guard case .connected = state, let connection else { return false }
+        return await TimeLimit.run(within: limit) { await connection.ping() } == true
+    }
+
     /// The smallest round trip of the connection, measured by PING.
     package func minRTT() async -> Duration? {
         await connection?.window.minRTT
