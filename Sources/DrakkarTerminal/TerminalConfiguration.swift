@@ -35,7 +35,7 @@ package struct TerminalConfiguration: Sendable, Hashable {
     /// The configuration in Ghostty's `key = value` file syntax.
     package var ghosttyConfig: String {
         var lines = [
-            "font-family = \(fontFamily)",
+            "font-family = \(Self.oneLine(fontFamily))",
             "font-size = \(fontSize)",
             "cursor-style = \(cursor == .underline ? "underline" : "block")",
             "scrollback-limit-lines = \(max(0, scrollbackLines))",
@@ -50,6 +50,11 @@ package struct TerminalConfiguration: Sendable, Hashable {
         lines.append("shell-integration-features = \(cursor == .bar ? "cursor" : "no-cursor")")
         lines += keybindLines
         return lines.joined(separator: "\n") + "\n"
+    }
+
+    /// `value` without control characters: a line break in it would end the line and start one of its own.
+    private static func oneLine(_ value: String) -> String {
+        String(String.UnicodeScalarView(value.unicodeScalars.filter { $0.properties.generalCategory != .control }))
     }
 
     private static var colorLines: [String] {
