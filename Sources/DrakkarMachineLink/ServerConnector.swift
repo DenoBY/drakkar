@@ -50,6 +50,9 @@ package final class ServerConnector: ServerConnecting {
     private var pending: CheckedContinuation<AskpassAnswer, Never>?
     /// The password Add this Mac's key gives ssh once.
     private var keyPassword: String?
+    /// How the ssh of Add this Mac's key reaches the server while it runs: only a direct one gets the password, since
+    /// through a jump host or a proxy command the question may be theirs.
+    private var keyRoute: SSHRoute?
     /// Whether ssh asked for the password again while Add this Mac's key ran: the one typed was wrong.
     private var passwordRefused = false
 
@@ -192,14 +195,22 @@ package final class ServerConnector: ServerConnecting {
             model?.unreachable("This Mac's public key does not read: \(error.localizedDescription)")
             return
         }
-        keyPassword = password
         passwordRefused = false
         defer {
             keyPassword = nil
+            keyRoute = nil
             passwordRefused = false
         }
         do {
             let session = try await self.session(for: target).session
+            do throws(SSHFailure) {
+                keyRoute = try await session.route()
+            } catch {
+                // Not knowing whose questions they are, it fills nothing in.
+                keyRoute = .proxyCommand
+            }
+            guard !Task.isCancelled else { return }
+            if keyRoute == .direct { keyPassword = password }
             try await session.ensureSignedIn()
             let run = try await session.run(Self.appendKey, input: Array((key + "\n").utf8), limit: .seconds(30))
             guard run.status == 0 else {
@@ -266,7 +277,8 @@ package final class ServerConnector: ServerConnecting {
         await old.session.close()
     }
 
-    /// Shows ssh's question in the card and waits for the answer; the password of Add this Mac's key goes at once.
+    /// Shows ssh's question in the card and waits for the answer; the password of Add this Mac's key goes at once over
+    /// a direct ssh.
     private func ask(_ prompt: AskpassPrompt) async -> AskpassAnswer {
         // Keyboard-interactive sign-in asks for the password as a question of the server's own words.
         let asksPassword =
@@ -276,7 +288,7 @@ package final class ServerConnector: ServerConnecting {
             keyPassword = nil
             return .text(password)
         }
-        if asksPassword, work != nil, model?.stage == .noKey(.password) {
+        if asksPassword, keyRoute == .direct, work != nil, model?.stage == .noKey(.password) {
             passwordRefused = true
             return .cancel
         }

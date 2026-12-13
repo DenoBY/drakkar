@@ -29,6 +29,7 @@ struct ServerConnectorTests {
     func connector(
         check: ServerCheck = .ready,
         signIns: [FakeSession.SignIn] = [],
+        route: SSHRoute = .direct,
         publicKey: @escaping () throws -> String = { "ssh-ed25519 AAAAmac me@mac\n" }
     ) -> (ServerConnector, ConnectServerModel) {
         let made = made
@@ -39,7 +40,8 @@ struct ServerConnectorTests {
                 let session = FakeSession(
                     prompts: prompts,
                     check: check,
-                    signIns: made.sessions.isEmpty ? signIns : []
+                    signIns: made.sessions.isEmpty ? signIns : [],
+                    route: route
                 )
                 made.sessions.append(session)
                 return session
@@ -97,6 +99,31 @@ struct ServerConnectorTests {
         #expect(await eventually { connector.connected != nil })
         // One session for the server: the one signed in with the password goes on.
         #expect(made.sessions.count == 1)
+    }
+
+    @Test func throughAJumpHostThePasswordForTheKeyGoesToNoQuestionAndEachShowsInTheCard() async throws {
+        let jumpQuestion = AskpassPrompt(kind: .password, text: "me@bastion's password: ")
+        let (connector, model) = connector(
+            signIns: [
+                .init(failure: .authenticationFailed),
+                .init(asks: [jumpQuestion, Self.passwordQuestion]),
+            ],
+            route: .jump("bastion")
+        )
+        model.pick(model.hosts[0])
+        #expect(await eventually { model.stage == .noKey(.offered(showsCommands: false)) })
+        model.confirm()
+        model.secret = "secret"
+        model.confirm()
+        for (question, answer) in [(jumpQuestion, "jump"), (Self.passwordQuestion, "secret")] {
+            #expect(await eventually { model.stage == .question(question.text) })
+            model.secret = answer
+            model.confirm()
+        }
+        #expect(await eventually { model.stage == .noKey(.added) })
+        let session = try #require(made.sessions.first)
+        #expect(await session.answers == [.text("jump"), .text("secret")])
+        withExtendedLifetime(connector) {}
     }
 
     @Test func aWrongPasswordForTheKeySaysWhyAndAsksAgain() async throws {
