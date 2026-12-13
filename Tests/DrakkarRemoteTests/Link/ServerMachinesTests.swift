@@ -566,7 +566,9 @@ struct ServerMachinesTests {
         #expect(machines.model.details["dev-1"]?.restarting == true)
         let session = try #require(seen.sessions.first)
         #expect(
-            await eventually { await session.runs.contains { $0.command.line.contains("daemon --replace --detach") } }
+            await eventually {
+                await session.runs.contains { $0.command.line.contains("'daemon' '--replace' '--detach'") }
+            }
         )
         #expect(await eventually { machines.model.details["dev-1"]?.restarting == false })
         await store.stop()
