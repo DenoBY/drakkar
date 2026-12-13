@@ -109,6 +109,7 @@ enum MergeToolScenario {
         await s.shot("during-turn", of: window)
         try await viewInGitLog(notice: "Merged \(name) into main", repo: repo, project: project, window: window, s: s)
 
+        let claudeProcess = try s.found(try s.ui.terminal(of: pane).foregroundProcessID, "claude's process")
         try await s.prepare("claude finishes its turn (Stop)") {
             let session = try s.found(pane.sessionID, "the session Drakkar started claude with")
             s.app.store.handle(ClaudeHookEvent(name: .stop, sessionID: session, agentID: pane.agentID))
@@ -125,6 +126,7 @@ enum MergeToolScenario {
             try s.check(!project.tabs.contains { $0.agentPane === pane }, "the agent's tab closed", got: "still open")
         }
         await s.shot("after-deletion", of: window)
+        try await s.requireEnded(claudeProcess)
     }
 
     /// View in Git log of the merged notice, with a newer commit on another branch on top of the merge: the log opens

@@ -14,11 +14,10 @@ import Foundation
 /// The first New workspace of the project asks "Set up workspaces for shop?"; Nothing to set up makes
 /// the workspace and marks the project, so the last ⌘N makes one without asking.
 ///
-/// Delete keeps the claude's tab with its last screen and a "deleted" strip and moves the worktree folder
-/// to the trash: git keeps the entry, marked `drakkar-trashed` and prunable, and the branch until the
-/// trash is purged (Undo lasts two minutes), so the scenario checks the trash rather than waiting for the
-/// purge. Resume carries the conversation on in main, in the same tab and pane, its transcript left where
-/// it was.
+/// Delete closes the workspace's tabs, ends claude and moves the worktree folder to the trash: git keeps the
+/// entry, marked `drakkar-trashed` and prunable, and the branch until the trash is purged (Undo lasts two minutes),
+/// so the scenario checks the trash rather than waiting for the purge. Undo in the notice brings the folder back and
+/// opens claude's tab again, the same pane with its session, its claude stopped.
 enum WorkspaceScenario {
     static let name = "fix-login"
 
@@ -63,8 +62,9 @@ enum WorkspaceScenario {
             + "fix-login from the form, ↵ in its name field: Set up workspaces for shop? answered Nothing to set up; worktree, branch, "
             + "row, tab; the lit row, no tooltip; an agent's workspace listed in WORKSPACES; claude deletes another "
             + "with delete_workspace, refused while its agent starts; claude in fix-login leaves tail | ugrep running; "
-            + "Delete asks nothing for it, ↵ does not confirm, ⌘↵ stops it, moves fix-login to the trash and closes "
-            + "claude's tab; the next ⌘N does not ask"
+            + "Delete asks nothing for it, ↵ does not confirm, ⌘↵ stops it, moves fix-login to the trash, closes "
+            + "claude's tab and ends claude; Undo in the notice opens the tab again with claude stopped; the next ⌘N "
+            + "does not ask"
     ) { s in
         let repo = try await s.prepare("Make the repository shop on main") {
             try await s.disk.makeRepository("shop")
@@ -313,6 +313,7 @@ enum WorkspaceScenario {
         }
 
         let leftBehind = try await leaveRunning(in: pane, window: window, s: s)
+        let claudeProcess = try s.found(try s.ui.terminal(of: pane).foregroundProcessID, "claude's process")
 
         try await s.step("Right-click the \(name) row") {
             try s.user.rightClick(try s.ui.workspaceRow(name, in: window))
@@ -324,7 +325,7 @@ enum WorkspaceScenario {
             try s.user.press(try s.ui.menuItem("Delete workspace…", in: window))
         } expect: {
             let dialog = try s.ui.requireDialog("Delete workspace", in: window)
-            _ = try s.ui.label("last screen stays", in: window, inside: dialog)
+            _ = try s.ui.label("tab closes", in: window, inside: dialog)
             // What claude left running asks nothing: Delete stops it first, and the plan says so.
             _ = try s.ui.button("Delete workspace", in: window, inside: dialog)
             _ = try s.ui.label("ugrep", in: window, inside: dialog)
@@ -364,6 +365,23 @@ enum WorkspaceScenario {
             try await requireTrashed(made.path, branch: branch, repo: repo, commonDir: commonDir, s: s)
         }
         await s.shot("deleted", of: window)
+        try await s.requireEnded(claudeProcess)
+
+        try await s.step("Click Undo in the notice", within: .seconds(30)) {
+            let notice = try s.notice("\(made.name) deleted", in: window)
+            try s.user.press(try s.ui.button("Undo", in: window, inside: notice))
+        } expect: {
+            try s.check(s.disk.exists(made.path), "the worktree folder back", got: "still gone")
+            let tab = try s.found(
+                project.tabs.first { same($0.workspacePath, made.path) && $0.agentPane?.id == pane.id },
+                "claude's tab of \(name) open again"
+            )
+            let back = try s.found(tab.agentPane, "its claude")
+            try ScenarioCheckFailure.requireEqual(back.status, .stopped, "claude's status")
+            try ScenarioCheckFailure.requireEqual(back.sessionID, session, "claude's session")
+            try s.check(back.command == nil, "claude not started", got: "started")
+        }
+        await s.shot("undone", of: window)
 
         try await s.step("Press ⌘N: the answered project does not ask again", within: .seconds(30)) {
             try s.user.press("n", .command, in: window)

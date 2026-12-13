@@ -416,11 +416,11 @@ final class DeleteDialog {
         return rows
     }
 
-    /// What happens to the agent's tab: an agent keeps its last screen, a shell's tab closes.
+    /// What happens to the agent's tab: it closes, its program stopped.
     private static func note(_ agent: AgentKind, busy: Bool) -> String {
         switch (agent.isAgent, busy) {
-        case (true, true): "\(agent.name) stops · last screen stays"
-        case (true, false): "last screen stays"
+        case (true, true): "\(agent.name) stops · tab closes"
+        case (true, false): "tab closes"
         case (false, true): "tab closes, shell stops"
         case (false, false): "tab closes"
         }

@@ -506,6 +506,15 @@ enum FakeClaude {
 }
 
 extension ScenarioContext {
+    /// Waits until the agent process `pid`, whose tab closed with its folder, has ended: the hang-up kills what
+    /// ignores it after 5 s, and the wait outlasts that.
+    func requireEnded(_ pid: Int32, of agent: String = "claude") async throws {
+        try await step("Wait for \(agent)'s process to end", within: .seconds(15)) {
+        } expect: {
+            try check(!disk.isRunning(pid), "\(agent)'s process \(pid) ended", got: "still running")
+        }
+    }
+
     /// Opens `repo` as Finder hands a folder over and returns its project window, once the project
     /// reads as a repository on its branch.
     func openProject(_ repo: URL) async throws -> NSWindow {
