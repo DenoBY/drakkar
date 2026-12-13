@@ -13,6 +13,9 @@ package struct SSHOptions: Sendable, Hashable {
     package var serverAliveCountMax = 3
     /// How long `ssh -G` or `ssh -O` may take: neither connects, so a slow one is stuck.
     package var shortRunLimit: Duration = .seconds(5)
+    /// How long a command run without a limit, as an upload, may go without a byte to it or from it: a network that
+    /// stopped moving fails it, to be tried again, rather than holding it for good.
+    package var idleLimit: Duration = .seconds(60)
 
     package init() {}
 }

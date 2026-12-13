@@ -152,6 +152,8 @@ package actor RemoteHostClient {
     private var attemptsStarted = 0
     /// The callers of ``attemptNow()``, by the number of the attempt each waits to end.
     private var attemptWaiters: [(attempt: Int, continuation: CheckedContinuation<Bool, Never>)] = []
+    /// The install under way: the user's Reconnect stops it and tries again at once.
+    private var installing: Task<Result<Void, HostInstallFailure>, Never>?
 
     /// Whether a kick waits for the next pause.
     var hasMissedKick: Bool { missedKick != nil }
@@ -369,7 +371,7 @@ package actor RemoteHostClient {
             await needsUser(state.installed ? .install(.notTakenUp) : .ssh(.commandNotFound), &state)
             return true
         }
-        do {
+        do throws(HostInstallFailure) {
             // Megabytes of the binary would go for nothing to an install the user has not taken.
             if !confirmed, let expectedHost,
                 let another = Self.another(try await installer.installedHost(), than: expectedHost)
@@ -379,19 +381,50 @@ package actor RemoteHostClient {
                 return true
             }
             guard !Task.isCancelled else { return false }
-            publish(.updating)
-            try await installer.install()
-            state.installed = true
-            (state.attempts, state.lost) = (0, nil)
         } catch {
             guard !Task.isCancelled else { return false }
-            if error.retriesOnItsOwn {
-                await retry(&state)
-            } else {
-                await needsUser(.install(error), &state)
-            }
+            await installFailed(error, &state)
+            return true
+        }
+        publish(.updating)
+        let installing = Task { await Self.result(of: installer) }
+        self.installing = installing
+        let result = await withTaskCancellationHandler {
+            await installing.value
+        } onCancel: {
+            installing.cancel()
+        }
+        self.installing = nil
+        guard !Task.isCancelled else { return false }
+        switch result {
+        case .success:
+            state.installed = true
+            (state.attempts, state.lost) = (0, nil)
+        case .failure where installing.isCancelled:
+            // The user's Reconnect: their attempt starts now, and installs anew if the host is still missing.
+            missedKick = nil
+            (state.attempts, state.lost, state.interactive) = (0, nil, true)
+        case .failure(let error):
+            await installFailed(error, &state)
         }
         return true
+    }
+
+    private static func result(of installer: any HostInstalling) async -> Result<Void, HostInstallFailure> {
+        do throws(HostInstallFailure) {
+            try await installer.install()
+            return .success(())
+        } catch {
+            return .failure(error)
+        }
+    }
+
+    private func installFailed(_ error: HostInstallFailure, _ state: inout LoopState) async {
+        if error.retriesOnItsOwn {
+            await retry(&state)
+        } else {
+            await needsUser(.install(error), &state)
+        }
     }
 
     /// The host a machine's folder belongs to when it is not `expected`; `nil` when it is, or when the folder does not
@@ -555,6 +588,10 @@ package actor RemoteHostClient {
 
     private func kick(_ kick: Kick) {
         if kick == .user, tries.attempt == .automatic { changeTries { $0.attempt = .user } }
+        if kick == .user, let installing {
+            installing.cancel()
+            return
+        }
         if let waiting {
             if kick == .user || waiting.takesSystem { waiting.continuation.yield(kick) }
             return

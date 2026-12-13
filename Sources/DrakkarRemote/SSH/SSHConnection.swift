@@ -174,22 +174,16 @@ package actor SSHConnection: RemoteLink, RemoteShell {
         } catch {
             throw .local(error)
         }
-        let timedOut = Shared(false)
-        let timer = limit.map { limit in
-            Task {
-                try await Task.sleep(for: limit)
-                timedOut.withLock { $0 = true }
-                process.terminate(grace: .seconds(1))
-            }
-        }
-        defer { timer?.cancel() }
+        let stopped = Shared(false)
+        let moved = Shared(ContinuousClock.now)
+        let timer = Self.stop(process, after: limit, orIdleFor: options.idleLimit, since: moved, noting: stopped)
         let run = await withTaskCancellationHandler {
-            // A command that ends before it read all of its input leaves the rest unwritten: its output tells why.
-            try? await process.write(input)
+            await Self.write(input, to: process, noting: moved)
             await process.closeInput()
             var output: [UInt8] = []
             for await chunk in process.output {
                 output += chunk
+                moved.withLock { $0 = .now }
             }
             return RemoteRun(
                 status: await process.status(),
@@ -199,11 +193,56 @@ package actor SSHConnection: RemoteLink, RemoteShell {
         } onCancel: {
             process.terminate(grace: .seconds(1))
         }
+        // A command that ended well just as the time ran out did not time out.
+        let timedOut = run.status != 0 && stopped.withLock { $0 }
+        timer.cancel()
         if Task.isCancelled { throw .cancelled }
-        if timedOut.withLock({ $0 }) { throw .timedOut }
+        if timedOut { throw .timedOut }
         // 255 is ssh's own error: the commands Drakkar runs never exit with it.
         if run.status == 255 { throw Self.channelFailure(status: run.status, stderr: run.errors) ?? .failed("") }
         return run
+    }
+
+    /// How much of a command's input goes to ssh at a time: each piece written counts as the run moving.
+    private static let inputChunk = 64 << 10
+
+    /// Stops a command's ssh once `limit` passed, or without a limit once no byte moved for `idleLimit`, and notes it
+    /// in `stopped`; cancelling the task keeps it running.
+    private static func stop(
+        _ process: SSHProcess,
+        after limit: Duration?,
+        orIdleFor idleLimit: Duration,
+        since moved: Shared<ContinuousClock.Instant>,
+        noting stopped: Shared<Bool>
+    ) -> Task<Void, Never> {
+        Task {
+            if let limit {
+                guard (try? await Task.sleep(for: limit)) != nil else { return }
+            } else {
+                while true {
+                    let last = moved.withLock { $0 }
+                    guard (try? await Task.sleep(until: last + idleLimit, clock: .continuous)) != nil else { return }
+                    if moved.withLock({ $0 }) == last { break }
+                }
+            }
+            stopped.withLock { $0 = true }
+            process.terminate(grace: .seconds(1))
+        }
+    }
+
+    /// Writes a command's input piece by piece, noting each in `moved`.
+    ///
+    /// A command that ends before it read all of its input leaves the rest unwritten: its output tells why.
+    private static func write(_ input: [UInt8], to process: SSHProcess, noting moved: Shared<ContinuousClock.Instant>)
+        async
+    {
+        var written = 0
+        while written < input.count {
+            let end = min(written + inputChunk, input.count)
+            guard (try? await process.write(Array(input[written..<end]))) != nil else { return }
+            moved.withLock { $0 = .now }
+            written = end
+        }
     }
 
     // MARK: - Control connection

@@ -51,8 +51,10 @@ struct SSHConnectionTests {
         chmod(options.executable, 0o700)
     }
 
-    func connection() -> SSHConnection {
-        SSHConnection(
+    func connection(idleLimit: Duration = .seconds(60)) -> SSHConnection {
+        var options = options
+        options.idleLimit = idleLimit
+        return SSHConnection(
             target: target,
             command: RemoteCommand(["true"]),
             options: options,
@@ -114,6 +116,27 @@ struct SSHConnectionTests {
         #expect(try await link.signIn(interactive: false) == ownPath)
         #expect(lines(of: "exits").count == 1)
         #expect(await eventually { LeftBehindControls.start(of: pid) != start })
+        await link.close()
+    }
+
+    @Test func uploadThatStopsMovingTimesOut() async throws {
+        let link = connection(idleLimit: .seconds(1))
+        // A command that reads nothing: the pipe fills and nothing moves after.
+        await #expect(throws: SSHFailure.timedOut) {
+            try await link.run(RemoteCommand(["sleep", "600"]), input: Array(repeating: 7, count: 4 << 20), limit: nil)
+        }
+        #expect(SSHFailure.timedOut.retriesOnItsOwn)
+        await link.close()
+    }
+
+    @Test func runWithoutALimitGoesOnPastTheIdleLimitWhileBytesMove() async throws {
+        let link = connection(idleLimit: .seconds(1))
+        let slow = RemoteCommand([
+            "/bin/sh", "-c", "cat >/dev/null; for i in 1 2 3 4 5 6 7 8; do echo $i; sleep 0.25; done",
+        ])
+        let run = try await link.run(slow, input: Array(repeating: 7, count: 1 << 20), limit: nil)
+        #expect(run.status == 0)
+        #expect(run.output.split(separator: "\n") == ["1", "2", "3", "4", "5", "6", "7", "8"])
         await link.close()
     }
 }
