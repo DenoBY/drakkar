@@ -925,7 +925,7 @@ package final class AppStore {
 
     /// Takes new settings at once and saves them in a task: until the store notes them, the stream's echo of an
     /// earlier save would put back what they replace.
-    func saveSettingsSoon(_ updated: Settings) {
+    package func saveSettingsSoon(_ updated: Settings) {
         settings = updated
         settingsEchoes.saved(updated)
         Task { await writeSettings(updated) }
