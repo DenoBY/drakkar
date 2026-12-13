@@ -881,4 +881,20 @@ struct ClaudeHeadlessRunnerTests {
             )
         )
     }
+
+    @Test("Without CLAUDE_CONFIG_DIR the session is removed from .claude in the run's HOME, as claude wrote it there")
+    func removeTranscriptInRunHome() async throws {
+        let temp = try TempFolder()
+        let home = try temp.folder("home")
+        let claude = ClaudeFolders(root: home.appending(path: ".claude", directoryHint: .isDirectory))
+        let automation = try temp.folder("automation")
+        let projectFolder = try #require(claude.projectFolders(for: automation).first)
+        let session = UUID().uuidString
+        try FileManager.default.createDirectory(at: projectFolder, withIntermediateDirectories: true)
+        let transcript = projectFolder.appending(path: "\(session).jsonl")
+        try Data().write(to: transcript)
+        let environment = ["HOME": home.path(percentEncoded: false)]
+        await runner().removeHeadlessSession(session, ranIn: automation, environment: environment)
+        #expect(!FileManager.default.fileExists(atPath: transcript.path(percentEncoded: false)))
+    }
 }

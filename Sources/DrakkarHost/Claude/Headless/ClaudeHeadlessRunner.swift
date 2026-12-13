@@ -58,7 +58,7 @@ package struct ClaudeHeadlessRunner: AgentHeadlessRunning, AgentAskRunning {
     package func removeHeadlessSession(_ sessionID: String, ranIn folder: URL, environment: [String: String]) async {
         // The id comes from a record a tool with a shell could change: only a real id may name files here.
         guard UUID(uuidString: sessionID) != nil else { return }
-        let claude = ClaudeFolders(root: Self.claudeRoot(environment: environment, home: Self.processHome))
+        let claude = ClaudeFolders(root: Self.claudeRoot(environment: environment, home: Self.home(of: environment)))
         for projectFolder in claude.projectFolders(for: folder) {
             let session = projectFolder.appending(path: sessionID, directoryHint: .isDirectory)
             let transcript = projectFolder.appending(path: "\(sessionID).jsonl", directoryHint: .notDirectory)
