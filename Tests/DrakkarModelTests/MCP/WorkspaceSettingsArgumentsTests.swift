@@ -58,6 +58,8 @@ struct WorkspaceSettingsArgumentsTests {
         #expect(failure(["copy": ["vendor/../../x"]])?.contains("`..`") == true)
         #expect(failure(["copy": ["--output=x"]]) == "copy[0] must be a pattern, not an option starting with `-`.")
         #expect(failure(["copy": ["a..b", ".env.local"]]) == nil)
+        #expect(failure(["copy": ["/Vendor/", "/notes.md"]]) == nil)
+        #expect(failure(["copy": ["//"]])?.hasPrefix("copy[0] must be relative") == true)
     }
 
     @Test("Shape errors name the field in one sentence")

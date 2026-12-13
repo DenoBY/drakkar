@@ -110,7 +110,8 @@ package enum WorkspaceSettingsMCPTools {
                             "description": .string(
                                 "The whole copy list, replacing its copy and sync entries: paths relative to "
                                     + "the project root. A string is a copy entry and may be a gitignore pattern, "
-                                    + "such as `.env*` or `vendor/`; an object gives the mode: {\"path\": \"notes/\", "
+                                    + "such as `.env*` or `vendor/` (every vendor folder; `/vendor/` only the one at "
+                                    + "the root); an object gives the mode: {\"path\": \"notes/\", "
                                     + "\"mode\": \"sync\"} (or \"copy\"). \(presets) you leave out keep their mode. "
                                     + "A sync entry Drakkar cannot "
                                     + "sync is not saved, an entry that waits for the user's Allow is, and the answer "
@@ -412,7 +413,9 @@ package struct WorkspaceSettingsArguments: Sendable, Hashable {
 
     private static func check(_ pattern: String, place: String) throws(ParseError) {
         guard !pattern.isEmpty else { throw ParseError("\(place) is empty.") }
-        if pattern.hasPrefix("/") || pattern.hasPrefix("~") {
+        let namesOneAtRoot = pattern.dropFirst().split(separator: "/").count == 1
+        let isDiskPath = pattern.hasPrefix("/") && !namesOneAtRoot
+        if isDiskPath || pattern.hasPrefix("~") {
             throw ParseError("\(place) must be relative to the project root, such as `vendor/`.")
         }
         if pattern.split(separator: "/").contains("..") {
