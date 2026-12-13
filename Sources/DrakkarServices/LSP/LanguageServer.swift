@@ -424,15 +424,9 @@ package actor LanguageServer: LanguageServerSession {
                     params: JSONValue(encoding: TextDocumentParams(uri: uri))
                 )
             }
-            let deadline = spec.shutdownWait
-            await withTaskGroup(of: Void.self) { group in
-                group.addTask {
-                    _ = try? await connection.request("shutdown", params: nil, timeout: nil)
-                    try? connection.notify("exit", params: nil)
-                }
-                group.addTask { try? await Task.sleep(for: deadline) }
-                await group.next()
-                group.cancelAll()
+            _ = await TimeLimit.run(within: spec.shutdownWait) {
+                _ = try? await connection.request("shutdown", params: nil, timeout: nil)
+                try? connection.notify("exit", params: nil)
             }
         }
         documents.removeAll()

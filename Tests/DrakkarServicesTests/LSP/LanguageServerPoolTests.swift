@@ -563,6 +563,25 @@ struct LanguageServerLifecycleTests {
         #expect(await session.isAlive() == false)
     }
 
+    @Test("A server that answers shutdown after its wait is ended, and its late answer is dropped")
+    func lateShutdownAnswer() async throws {
+        let pidFile = FileManager.default.temporaryDirectory.appending(path: "drakkar-lsp-pid-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: pidFile) }
+        let sandbox = try Sandbox(
+            command: ["python3", "$ROOT/server.py"],
+            env: ["FAKE_LATE_SHUTDOWN": pidFile.path(percentEncoded: false)]
+        )
+        defer { sandbox.remove() }
+        let pool = try await sandbox.pool()
+        let session = try await pool.session(forFile: sandbox.root + "/main.fake", in: sandbox.root, firstLine: "")
+        let pid = try #require(await eventuallyRead { Int32(try String(contentsOf: pidFile, encoding: .utf8)) })
+
+        await pool.stopAll()
+
+        #expect(await session.isAlive() == false)
+        #expect(await eventually { kill(pid, 0) != 0 })
+    }
+
     @Test("A repository's lsp.json cannot change what runs")
     func repositoryConfigCannotRunCode() async throws {
         let attack: JSONValue = ["/bin/sh", "-c", "touch pwned"]
