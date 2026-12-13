@@ -104,7 +104,10 @@ extension DiskFiles {
         // A link at the file's place is written through, as the editor writes one, only to a file inside the root.
         let target = try Self.target(of: URL(filePath: folder + "/" + parts[parts.count - 1]))
         let targetPath = target.path(percentEncoded: false)
-        guard FileSendPath.contains(base, targetPath) else { throw Self.outside(path) }
+        let targetFolder = Self.realPath(target.deletingLastPathComponent().path(percentEncoded: false))
+        guard FileSendPath.contains(base, targetFolder + "/" + target.lastPathComponent) else {
+            throw Self.outside(path)
+        }
         var info = stat()
         if stat(targetPath, &info) == 0, info.st_mode & S_IFMT == S_IFDIR {
             throw ProjectFilesError.failed("\(Self.name(of: path)) is a folder there")

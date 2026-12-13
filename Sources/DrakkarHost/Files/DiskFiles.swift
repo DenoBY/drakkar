@@ -149,9 +149,12 @@ package struct DiskFiles: ProjectFiles, FileReader {
     /// Links followed at most, against a loop of links.
     static let maximumLinks = 32
 
-    /// The file a path stands for: its folders resolved, then every symlink of the file itself
+    /// The file a path stands for: its folder resolved, then every symlink of the file itself
     /// followed, also to a target that does not exist yet (a broken link is written through,
     /// never replaced).
+    ///
+    /// A link's destination is joined as written, so a folder link on its way stays unresolved: whoever keeps the
+    /// file inside a folder checks the real path of the result's folder.
     ///
     /// - Throws: ``ProjectFilesError/failed(_:)`` for a loop of links.
     static func target(of file: URL) throws -> URL {
