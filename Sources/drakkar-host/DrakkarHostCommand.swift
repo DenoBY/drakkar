@@ -308,7 +308,8 @@ enum DrakkarHostCommand {
         )
     }
 
-    /// What `drakkar-host automation-run`, `mcp-run` and `mcp-launch` work on: the daemon's files, without a daemon.
+    /// What `drakkar-host automation-run`, `mcp-run`, `mcp-launch` and `mcp-ssh` work on: the daemon's files, without a
+    /// daemon; an agent that closed their stdio ends a write with an error, not the process.
     private struct CommandSetup {
         /// This machine's folder of automations.
         let data: URL
@@ -316,6 +317,7 @@ enum DrakkarHostCommand {
         let connections: ConnectionStore
 
         init?() {
+            Signals.outliveClosedPipes()
             guard let folder = try? HostFolder.ofCurrentUser(), let state = try? folder.subfolder("state"),
                 let machine = try? folder.machineStateFolder()
             else { return nil }
