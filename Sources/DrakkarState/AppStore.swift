@@ -880,7 +880,7 @@ package final class AppStore {
         entry.lastOpened = now()
         knownProjects.removeAll { PathKey.normalized($0.root) == PathKey.normalized(project.root) }
         knownProjects.insert(entry, at: 0)
-        forgetTrash(ofProjectAt: project.root)
+        forgetTrash(ofProjectAt: project.root, on: project.rootHost)
     }
 
     // MARK: - Agents

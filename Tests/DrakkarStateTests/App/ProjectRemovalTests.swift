@@ -149,6 +149,22 @@ struct ProjectRemovalTests {
         #expect(store.trashedProjects.isEmpty)
     }
 
+    @Test("A project opened on this Mac leaves the purge of a server's project at the same path waiting")
+    func reopenLeavesOtherMachinesTrash() async throws {
+        let harness = Harness()
+        await harness.store.start(launchDirectory: nil)
+        let store = harness.store
+        let server = TrashedProjectRecord(
+            project: Project(root: harness.root),
+            index: 0,
+            purgeAt: Date().addingTimeInterval(120),
+            machine: HostID(rawValue: "dev-1")
+        )
+        store.trashedProjects = [server]
+        #expect(await store.open(harness.root) != nil)
+        #expect(store.trashedProjects.map(\.id) == [server.id])
+    }
+
     @Test("Trash, open again, Trash again: only the second record and its purge wait")
     func trashAgainAfterReopen() async throws {
         let harness = Harness()
