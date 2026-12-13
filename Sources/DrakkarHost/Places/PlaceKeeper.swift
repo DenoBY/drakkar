@@ -32,7 +32,16 @@ package actor PlaceKeeper {
     /// The file is one this host must not write: of a newer Drakkar, or not readable and not set aside.
     private var keepsFile = false
     /// The clones and receipts under way, by the folder they make: one at a time each, stopped by ``cancel(_:)``.
-    private var making: [String: Task<Void, any Error>] = [:]
+    private var making: [String: Making] = [:]
+
+    /// A clone or receipt under way, and the hidden folder it makes the repository in.
+    private struct Making {
+        let task: Task<Void, any Error>
+        let draft: URL
+    }
+
+    /// What starts the hidden folder of a making, followed by a lowercased UUID.
+    static let draftPrefix = ".drakkar-making-"
 
     /// The file of the list in the host's data folder.
     static let fileName = "places.json"
@@ -156,7 +165,7 @@ package actor PlaceKeeper {
     /// Stops the clone or receipt making the folder at `path`; what it made goes.
     func cancel(_ text: String) {
         guard let path = try? resolve(text) else { return }
-        making[Self.key(path)]?.cancel()
+        making[Self.key(path)]?.task.cancel()
     }
 
     /// Makes the place at the path `text` names, one making at a time in a folder, and tells on `stream` how it ended.
@@ -174,9 +183,10 @@ package actor PlaceKeeper {
             let path = try resolve(text)
             let before = try claim(path, for: project)
             let draft = path.deletingLastPathComponent()
-                .appending(path: ".drakkar-making-\(UUID().uuidString.lowercased())", directoryHint: .isDirectory)
+                .appending(path: Self.draftPrefix + UUID().uuidString.lowercased(), directoryHint: .isDirectory)
+            try note(draft)
             let run = Task { try await work(draft) }
-            making[Self.key(path)] = run
+            making[Self.key(path)] = Making(task: run, draft: draft)
             defer { making[Self.key(path)] = nil }
             do {
                 try await withTaskCancellationHandler {
@@ -187,6 +197,7 @@ package actor PlaceKeeper {
                 line = .done(try settle(draft, at: path, for: project, before: before))
             } catch {
                 try? FileManager.default.removeItem(at: draft)
+                forget(draft)
                 throw error
             }
         } catch {
@@ -507,7 +518,8 @@ package actor PlaceKeeper {
     private func settle(_ draft: URL, at path: URL, for project: ProjectID, before: FolderBefore) throws -> HostPlace {
         let place = HostPlace(project: project, path: path)
         // Re-check after await: the project may have got another place on the machine meanwhile.
-        guard let book = try adding(place) else { throw PlaceRefusal.projectHasPlace(path) }
+        guard var book = try adding(place) else { throw PlaceRefusal.projectHasPlace(path) }
+        book.drafts.removeAll { $0 == Self.key(draft) }
         // rename(2) puts a folder only over an empty one: it never replaces what came to the path.
         guard rename(Self.key(draft), Self.key(path)) == 0 else {
             let failure = Descriptor.lastError
@@ -525,6 +537,60 @@ package actor PlaceKeeper {
             throw error
         }
         return place
+    }
+
+    /// Writes down `draft` before anything is made in it: a host that stops mid-making leaves it for the next run's
+    /// ``sweepLeftDrafts()``.
+    private func note(_ draft: URL) throws {
+        var book = loaded()
+        book.drafts.append(Self.key(draft))
+        try save(book)
+    }
+
+    /// Drops `draft` from the list once it is gone; one that is still there waits for the next run's sweep.
+    private func forget(_ draft: URL) {
+        var info = stat()
+        guard lstat(Self.key(draft), &info) != 0, errno == ENOENT else { return }
+        var book = loaded()
+        book.drafts.removeAll { $0 == Self.key(draft) }
+        // A failed write logs itself; the entry left over finds no folder next time.
+        try? save(book)
+    }
+
+    /// Removes the hidden folders makings of an earlier run left, as the list names them, and forgets them.
+    func sweepLeftDrafts() {
+        var book = loaded()
+        guard !book.drafts.isEmpty else { return }
+        let underWay = Set(making.values.map { Self.key($0.draft) })
+        let kept = Self.sweep(book.drafts, sparing: underWay, log: platform.log)
+        guard kept != book.drafts else { return }
+        book.drafts = kept
+        // A failed write logs itself; the next run sweeps again.
+        try? save(book)
+    }
+
+    /// Removes each of `drafts` but those `underWay`, when it is still a folder named as a making names its own, never
+    /// a link or anything else that came to the path.
+    ///
+    /// - Returns: The drafts still to remember: those under way and those that could not be removed.
+    static func sweep(_ drafts: [String], sparing underWay: Set<String>, log: DrakkarLog) -> [String] {
+        drafts.filter { path in
+            if underWay.contains(path) { return true }
+            let name = URL(filePath: path).lastPathComponent
+            guard name.hasPrefix(Self.draftPrefix),
+                let id = UUID(uuidString: String(name.dropFirst(Self.draftPrefix.count))),
+                name == Self.draftPrefix + id.uuidString.lowercased()
+            else { return false }
+            var info = stat()
+            guard lstat(path, &info) == 0, info.st_mode & S_IFMT == S_IFDIR else { return false }
+            do {
+                try FileManager.default.removeItem(atPath: path)
+                return false
+            } catch {
+                log.error("A making's folder an earlier run left was not removed", detail: FileFailure.text(of: error))
+                return true
+            }
+        }
     }
 
     /// Adds `place` to the list.
@@ -685,4 +751,21 @@ struct PlaceBookFile: Codable, Hashable, Sendable {
     var version = Self.currentVersion
     var places: [HostPlace] = []
     var removed: [Held] = []
+    /// The paths of the hidden folders of makings begun and not settled, which a host that stopped mid-making left.
+    var drafts: [String] = []
+
+    enum CodingKeys: String, CodingKey {
+        case version, places, removed, drafts
+    }
+}
+
+extension PlaceBookFile {
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        version = try container.decode(Int.self, forKey: .version)
+        places = try container.decode([HostPlace].self, forKey: .places)
+        removed = try container.decode([Held].self, forKey: .removed)
+        // A file of an earlier host has none.
+        drafts = try container.decodeIfPresent([String].self, forKey: .drafts) ?? []
+    }
 }

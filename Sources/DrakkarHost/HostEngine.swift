@@ -361,6 +361,11 @@ package actor HostEngine {
             ownFolders: maker,
             log: platform.log
         )
+        let placeKeeper = PlaceKeeper(git: git, platform: platform, home: home, folder: storage.folder) {
+            // A Mac's git reaches origin the user's way, asking nothing of a terminal it has not got.
+            await gitAccess?.remoteEnvironment(in: nil) ?? ["GIT_TERMINAL_PROMPT": "0"]
+        }
+        Task { await placeKeeper.sweepLeftDrafts() }
         var services: [any CallService] = [
             GitService(git: git, languageServerIndexes: indexes),
             FilesService(files: files, watcher: platform.watcher, watches: Watches(), sha256: platform.sha256),
@@ -407,12 +412,7 @@ package actor HostEngine {
             ),
             MoveService(mover: mover, sessions: sessionMover),
             HostCheckService(platform: platform, started: Date()),
-            PlaceService(
-                keeper: PlaceKeeper(git: git, platform: platform, home: home, folder: storage.folder) {
-                    // A Mac's git reaches origin the user's way, asking nothing of a terminal it has not got.
-                    await gitAccess?.remoteEnvironment(in: nil) ?? ["GIT_TERMINAL_PROMPT": "0"]
-                }
-            ),
+            PlaceService(keeper: placeKeeper),
         ]
         if let claudeSetup { services.append(ClaudeService(setup: claudeSetup, watches: Watches())) }
         if let gitAccess { services.append(GitAccessService(access: gitAccess)) }

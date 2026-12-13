@@ -222,7 +222,7 @@ extension HostSuites.HostConformanceTests {
 }
 
 /// The lines of a `places.receiveBundle` answer, one at a time.
-private struct PlaceAnswer {
+struct PlaceAnswer {
     private let stream: InboundStream
     private var chunks: InboundStream.Iterator
     private var pending: [UInt8] = []
