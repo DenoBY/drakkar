@@ -368,6 +368,21 @@ struct SessionsStoreTests {
         #expect(project.place(of: summary("d", in: URL(filePath: "/elsewhere/"))) == .elsewhere)
     }
 
+    @Test("A session of a workspace removed from under the workspace root ran in a removed workspace, not elsewhere")
+    func removedUnderWorkspaceRoot() async {
+        let harness = SessionsHarness()
+        let project = await harness.open()
+        let root = URL(filePath: "/drakkar/worktrees", directoryHint: .isDirectory)
+        project.worktreeLayout = WorktreeLayout(root: root, repoKey: "project-1a2b")
+        let removed = summary("a", in: root.appending(path: "project-1a2b/ws-7/sub", directoryHint: .isDirectory))
+        #expect(project.place(of: removed) == .removedWorkspace(name: "ws-7"))
+        #expect(
+            project.place(of: summary("b", in: harness.folder(".worktrees/ws-9"))) == .removedWorkspace(name: "ws-9")
+        )
+        let other = summary("c", in: root.appending(path: "other-3c4d/ws-1", directoryHint: .isDirectory))
+        #expect(project.place(of: other) == .elsewhere)
+    }
+
     @Test("A session in a pane is live in its tab; one in the registry is live elsewhere")
     func liveness() async throws {
         let harness = SessionsHarness()
