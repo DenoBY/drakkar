@@ -357,6 +357,22 @@ struct WorkspaceMoveTests {
     }
 
     @Test
+    func exportFromBeyondAnyFileEndsAtOnce() async throws {
+        try await withTwoHosts { mac, _ in
+            let moving = try await MoveWorkspace.make(on: mac, bigBytes: 1000)
+            let moves = HostWorkspaceMove(client: mac.client)
+            let id = UUID()
+            _ = try await moves.prepare(id, workspace: moving.workspace, copy: MoveWorkspace.copy)
+            _ = try await moves.pack(id, known: [])
+            var bytes = 0
+            let stream = try await moves.export(id, part: .workspace, from: .max)
+            for try await chunk in stream { bytes += chunk.bytes.count }
+            #expect(bytes == 0)
+            try await moves.abort(id)
+        }
+    }
+
+    @Test
     func workspaceInTheMiddleOfAMergeDoesNotMove() async throws {
         try await withTwoHosts { mac, server in
             let moving = try await MoveWorkspace.make(on: mac)

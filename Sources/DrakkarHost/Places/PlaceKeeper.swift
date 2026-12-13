@@ -299,7 +299,7 @@ package actor PlaceKeeper {
             return
         }
         let reader = Descriptor(descriptor)
-        guard lseek(descriptor, off_t(offset), SEEK_SET) >= 0 else {
+        guard let start = off_t(exactly: offset), lseek(descriptor, start, SEEK_SET) >= 0 else {
             stream.finish()
             return
         }

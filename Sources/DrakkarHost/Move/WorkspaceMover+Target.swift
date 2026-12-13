@@ -157,7 +157,8 @@ extension WorkspaceMover {
         guard descriptor >= 0 else { throw Descriptor.lastError }
         let writer = Descriptor(descriptor)
         let offset = incoming.offset
-        guard ftruncate(descriptor, off_t(offset)) == 0, lseek(descriptor, off_t(offset), SEEK_SET) >= 0 else {
+        guard let start = off_t(exactly: offset) else { throw MoveRefusal.outOfOrder }
+        guard ftruncate(descriptor, start) == 0, lseek(descriptor, start, SEEK_SET) >= 0 else {
             throw Descriptor.lastError
         }
         var size = offset

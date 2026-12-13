@@ -120,6 +120,20 @@ extension HostSuites.HostConformanceTests {
     }
 
     @Test(arguments: HostKind.allCases)
+    func bundleBytesFromBeyondAnyFileEndAtOnce(kind: HostKind) async throws {
+        try await Self.withMoveSide(kind) { side in
+            let repository = try await Self.makeRepository(on: side)
+            let places = HostPlaces(client: side.client)
+            let id = UUID()
+            _ = try await places.sendBundle(id, from: repository.path)
+            var bytes = 0
+            for try await chunk in try await places.bundleBytes(id, from: .max) { bytes += chunk.bytes.count }
+            #expect(bytes == 0)
+            try await places.dropBundle(id)
+        }
+    }
+
+    @Test(arguments: HostKind.allCases)
     func aCloneTakesOnlyANetworksOriginAndLeavesNothingWhenItFails(kind: HostKind) async throws {
         try await Self.withMoveSide(kind) { side in
             let places = HostPlaces(client: side.client)
