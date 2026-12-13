@@ -11,6 +11,8 @@ package struct SSHOptions: Sendable, Hashable {
     /// Keepalives a master may miss before it exits: a network gone during sleep ends it, and its
     /// channels with it, instead of leaving a master that answers locally and reaches nothing.
     package var serverAliveCountMax = 3
+    /// How long `ssh -G` or `ssh -O` may take: neither connects, so a slow one is stuck.
+    package var shortRunLimit: Duration = .seconds(5)
 
     package init() {}
 }

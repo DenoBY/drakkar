@@ -132,11 +132,11 @@ package actor SSHConnection: RemoteLink, RemoteShell {
         )
     }
 
-    /// Why a channel's ssh exited by itself; `nil` when the host closed it.
+    /// Why a channel's ssh, or a command's, exited by itself; `nil` for status 0, as when the host closed the channel.
     ///
-    /// Only the master signs in: a channel that finds its socket gone connects by itself under
-    /// BatchMode and is refused, which says nothing about the user's keys, so ssh's own errors here
-    /// are retried.
+    /// Only the master signs in: a channel whose master is gone connects by itself under BatchMode, and what refuses
+    /// it there says nothing about the keys or the host key the master signed in with, so ssh's own errors here are
+    /// retried; the next attempt signs in with a master again.
     static func channelFailure(status: Int32, stderr: String) -> SSHFailure? {
         if status == 0 { return nil }
         let failure = SSHFailure.classify(status: status, stderr: stderr, promptCancelled: false)
@@ -148,7 +148,8 @@ package actor SSHConnection: RemoteLink, RemoteShell {
 
     package func isHealthy() async -> Bool {
         guard let controlPath else { return false }
-        return await controlProcess(controlPath) != nil
+        if case .running = await control(at: controlPath) { return true }
+        return false
     }
 
     package func close() async {
@@ -210,9 +211,15 @@ package actor SSHConnection: RemoteLink, RemoteShell {
     /// What ssh makes of the target with the user's config.
     ///
     /// - Returns: The resolved config.
-    /// - Throws: `SSHFailure.local` when `ssh -G` fails, as it does for a config with errors.
+    /// - Throws: `SSHFailure.local` when `ssh -G` fails, as it does for a config with errors; `.timedOut` when it
+    ///   does not end in time, as with a `Match exec` that hangs for a while, which trying again may get past.
     package func resolve() async throws(SSHFailure) -> ResolvedSSHConfig {
-        let run = try await Self.run(options.executable, SSHArguments.resolve(target, options))
+        let run = try await Self.run(
+            options.executable,
+            SSHArguments.resolve(target, options),
+            limit: options.shortRunLimit
+        )
+        if run.timedOut { throw .timedOut }
         guard run.status == 0, let resolved = ResolvedSSHConfig(parsing: run.output) else {
             throw .local(.unreadableConfig(run.errors))
         }
@@ -271,34 +278,47 @@ package actor SSHConnection: RemoteLink, RemoteShell {
     }
 
     private func signInInTurn(interactive: Bool, started: Int) async throws(SSHFailure) -> String {
-        if let controlPath, await controlProcess(controlPath) != nil { return controlPath }
+        if let controlPath {
+            let check = await control(at: controlPath)
+            try stillWanted(started)
+            switch check {
+            case .running: return controlPath
+            // A master that does not answer in time may still carry channels: it stays, and the next attempt looks
+            // again.
+            case .silent: throw .timedOut
+            case .gone: break
+            }
+        }
         await stopOwnControl()
         controlPath = nil
         let resolved = try await resolve()
+        try stillWanted(started)
         if let userPath = resolved.controlPath, Self.isTrustedSocket(userPath),
-            let pid = await controlProcess(userPath), passedOver != PassedOver(path: userPath, pid: pid)
+            case .running(let pid) = await control(at: userPath), passedOver != PassedOver(path: userPath, pid: pid)
         {
-            // Re-check after await: a close() during the look wins.
-            guard generation == started else { throw .cancelled }
+            try stillWanted(started)
             usesUsersControl = true
             controlPath = userPath
             return userPath
         }
+        try stillWanted(started)
         usesUsersControl = false
         let ownPath = directory.file(ControlSocketName.of(target, options))
-        if let pid = await controlProcess(ownPath) {
+        switch await control(at: ownPath) {
+        case .gone:
+            break
+        case .silent:
+            // Another master on the socket: a new one would take its name while it is still signed in.
+            throw .timedOut
+        case .running(let pid):
+            try stillWanted(started)
             // One an earlier Drakkar left behind is closed: a master is never left without its app.
             guard pid > 0, LeftBehindControls.isLeftBehind(pid) else {
                 controlPath = ownPath
                 return ownPath
             }
-            let exit = try? await Self.run(options.executable, SSHArguments.control("exit", controlPath: ownPath))
-            if exit?.status != 0 {
-                // Its socket goes below: a master that did not exit would stay signed in where no one finds it. Its
-                // parent is launchd, looked at a moment ago, so the pid is still its.
-                Self.log.error("ssh control connection \(pid) left behind did not exit; stopping it")
-                kill(pid, SIGTERM)
-            }
+            await closeLeftBehind(pid, at: ownPath)
+            try stillWanted(started)
         }
         unlink(ownPath)
         let control = try await startControl(
@@ -312,6 +332,25 @@ package actor SSHConnection: RemoteLink, RemoteShell {
         controlPath = ownPath
         Self.log.info("ssh control connection \(control.processIdentifier) is up")
         return ownPath
+    }
+
+    /// Throws `.cancelled` when a `close()` or the caller's cancel came during the sign-in's last await.
+    private func stillWanted(_ started: Int) throws(SSHFailure) {
+        if generation != started || Task.isCancelled { throw .cancelled }
+    }
+
+    /// Closes a master an earlier Drakkar left on this connection's socket; one that does not exit when asked is
+    /// stopped, as its socket goes next and it would stay signed in where no one finds it.
+    private func closeLeftBehind(_ pid: Int32, at path: String) async {
+        guard let start = LeftBehindControls.start(of: pid) else { return }
+        let exit = try? await Self.run(
+            options.executable,
+            SSHArguments.control("exit", controlPath: path),
+            limit: options.shortRunLimit
+        )
+        guard exit?.status != 0 else { return }
+        Self.log.error("ssh control connection \(pid) left behind did not exit; stopping it")
+        LeftBehindControls.stop(pid, start: start)
     }
 
     /// Starts Drakkar's master and waits until it answers on its socket or exits.
@@ -355,7 +394,7 @@ package actor SSHConnection: RemoteLink, RemoteShell {
                     promptCancelled: session.promptCancelled
                 )
             }
-            if access(path, F_OK) == 0, await controlProcess(path) != nil { break }
+            if access(path, F_OK) == 0, case .running = await self.control(at: path) { break }
             do {
                 try await Task.sleep(for: .milliseconds(100))
             } catch {
@@ -375,12 +414,14 @@ package actor SSHConnection: RemoteLink, RemoteShell {
     /// Drakkar's own is stopped only if it no longer answers.
     private func controlTimedOut() async {
         guard let path = controlPath else { return }
-        let pid = await controlProcess(path)
+        let check = await control(at: path)
+        // Re-check after await: a close() or a sign-in may have changed the master meanwhile.
+        guard controlPath == path else { return }
         if usesUsersControl {
-            if let pid { passedOver = PassedOver(path: path, pid: pid) }
+            if case .running(let pid) = check { passedOver = PassedOver(path: path, pid: pid) }
             controlPath = nil
             usesUsersControl = false
-        } else if pid == nil || ownControl?.hasExited == true {
+        } else if check == .gone || ownControl?.hasExited == true {
             await stopOwnControl()
         }
     }
@@ -394,7 +435,11 @@ package actor SSHConnection: RemoteLink, RemoteShell {
         ownControl = nil
         ownWatcher?.terminate()
         ownWatcher = nil
-        _ = try? await Self.run(options.executable, SSHArguments.control("exit", target, options, controlPath: path))
+        _ = try? await Self.run(
+            options.executable,
+            SSHArguments.control("exit", target, options, controlPath: path),
+            limit: options.shortRunLimit
+        )
         control.terminate()
         unlink(path)
     }
@@ -419,15 +464,18 @@ package actor SSHConnection: RemoteLink, RemoteShell {
         }
     }
 
-    /// The process id of the master listening on `controlPath`, `nil` when none answers.
-    private func controlProcess(_ controlPath: String) async -> Int32? {
+    /// What `ssh -O check` tells of the master listening on `controlPath`.
+    private func control(at controlPath: String) async -> ControlCheck {
         let arguments = SSHArguments.control("check", target, options, controlPath: controlPath)
-        guard let run = try? await Self.run(options.executable, arguments), run.status == 0 else { return nil }
-        return Self.processIdentifier(checked: run.errors)
+        guard let run = try? await Self.run(options.executable, arguments, limit: options.shortRunLimit) else {
+            return .gone
+        }
+        if run.status == 0 { return .running(Self.processIdentifier(checked: run.errors)) }
+        return run.timedOut ? .silent : .gone
     }
 
     /// The process id of the master listening on `controlPath`, asked without a machine's config; `nil` when none
-    /// answers.
+    /// answers in time.
     static func controlProcess(at controlPath: String, ssh: String) async -> Int32? {
         let arguments = SSHArguments.control("check", controlPath: controlPath)
         guard let run = try? await run(ssh, arguments), run.status == 0 else { return nil }
@@ -463,12 +511,13 @@ package actor SSHConnection: RemoteLink, RemoteShell {
         return environment.filter { !$0.key.hasPrefix("DRAKKAR_ASKPASS_") && $0.key != "SSH_ASKPASS" }
     }
 
-    /// How long `ssh -G` or `ssh -O` may take: neither connects, so a slow one is stuck.
-    static let shortRunLimit: Duration = .seconds(5)
-
-    /// Runs a short ssh command that neither connects nor prompts; it is stopped after
-    /// `shortRunLimit` or when the task is cancelled.
-    static func run(_ executable: String, _ arguments: [String]) async throws(SSHFailure) -> ShortRun {
+    /// Runs a short ssh command that neither connects nor prompts; it is stopped after `limit` or when the task is
+    /// cancelled.
+    static func run(
+        _ executable: String,
+        _ arguments: [String],
+        limit: Duration = SSHOptions().shortRunLimit
+    ) async throws(SSHFailure) -> ShortRun {
         let process: SSHProcess
         do {
             process = try SSHProcess(
@@ -480,12 +529,13 @@ package actor SSHConnection: RemoteLink, RemoteShell {
         } catch {
             throw .local(error)
         }
-        let limit = Task {
-            try await Task.sleep(for: shortRunLimit)
+        let stopped = Shared(false)
+        let timer = Task {
+            guard (try? await Task.sleep(for: limit)) != nil else { return }
+            stopped.withLock { $0 = true }
             process.terminate(grace: .seconds(1))
         }
-        defer { limit.cancel() }
-        return await withTaskCancellationHandler {
+        var run = await withTaskCancellationHandler {
             await process.closeInput()
             var output: [UInt8] = []
             for await chunk in process.output {
@@ -500,6 +550,10 @@ package actor SSHConnection: RemoteLink, RemoteShell {
         } onCancel: {
             process.terminate(grace: .seconds(1))
         }
+        // A command that ended well just as the time ran out did not time out.
+        run.timedOut = run.status != 0 && stopped.withLock { $0 }
+        timer.cancel()
+        return run
     }
 }
 
@@ -508,6 +562,18 @@ struct ShortRun {
     var status: Int32
     var output: String
     var errors: String
+    /// Whether it was stopped for taking longer than its limit: it told nothing of the master or the config.
+    var timedOut = false
+}
+
+/// What `ssh -O check` told of a control socket.
+private enum ControlCheck: Equatable {
+    /// A master answered, with its process id; 0 when it did not say.
+    case running(Int32)
+    /// No master answered: none listens there.
+    case gone
+    /// The check did not end in time: a master may listen there all the same.
+    case silent
 }
 
 /// A user's master Drakkar no longer uses: its socket and the process that answered there.
