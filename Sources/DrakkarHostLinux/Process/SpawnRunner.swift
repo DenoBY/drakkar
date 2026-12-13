@@ -318,7 +318,8 @@ private struct Pipe {
     }
 }
 
-/// Ends a program that runs past its time or whose caller gave up: SIGTERM, then SIGKILL after the grace.
+/// Ends a program that runs past its time or whose caller gave up: SIGTERM, then SIGKILL after the grace, to its
+/// group whether or not the program itself is still there.
 private actor Stopper {
     let target: pid_t
     let grace: Duration
@@ -337,8 +338,9 @@ private actor Stopper {
         stopping = true
         kill(target, SIGTERM)
         try? await Task.sleep(for: grace)
-        // A pid that was waited for may be another program by now.
-        guard !gone else { return }
+        // A pid that was waited for may be another program by now; a group's children outlive the program that led
+        // them, and its number stays theirs while one of them runs: a group that is gone gives ESRCH.
+        guard !gone || target < 0 else { return }
         kill(target, SIGKILL)
     }
 
