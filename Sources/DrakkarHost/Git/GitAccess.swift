@@ -21,6 +21,9 @@ package actor GitAccess {
     /// The host's own environment, whose way to ssh git takes.
     private let hostEnvironment: [String: String]
     private let log: DrakkarLog
+    /// The making of the key under way, which every caller meanwhile waits for: two ssh-keygen at once would refuse
+    /// each other's file.
+    private var keyMaking: Task<Result<GitAccessKey, HostError>, Never>?
 
     /// How long a check of a remote may take: a network's or a proxy's, not the user's.
     static let checkLimit: Duration = .seconds(60)
@@ -62,6 +65,20 @@ package actor GitAccess {
 
     /// Makes the key when the host has none; one already there stays as it is.
     func createKey() async throws(HostError) -> GitAccessKey {
+        if let making = keyMaking { return try await making.value.get() }
+        let making = Task { () async -> Result<GitAccessKey, HostError> in
+            do throws(HostError) {
+                return .success(try await self.makeKey())
+            } catch {
+                return .failure(error)
+            }
+        }
+        keyMaking = making
+        defer { keyMaking = nil }
+        return try await making.value.get()
+    }
+
+    private func makeKey() async throws(HostError) -> GitAccessKey {
         if let key = try await key() { return key }
         // A key there that does not open, one with a passphrase: ssh-keygen would ask to overwrite it, and it is the
         // user's.
