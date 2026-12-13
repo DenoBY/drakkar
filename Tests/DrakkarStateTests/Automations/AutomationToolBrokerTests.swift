@@ -1,5 +1,6 @@
 import DrakkarCore
 import DrakkarModel
+import DrakkarProtocol
 import DrakkarServices
 import DrakkarTestSupport
 import Foundation
@@ -330,6 +331,33 @@ struct AutomationToolBrokerTests {
 
         let unknown = await setup.save("Lost", agent: setup.scratchAgent, ["project": "no-such-project"])
         #expect(unknown.isError && unknown.text.contains("no project no-such-project"))
+    }
+
+    @Test("Scratch's change to a server's automation is refused: nothing changes there or on this Mac")
+    func scratchServerRowRefused() async throws {
+        let setup = try await setup()
+        let server = try InboxMachinesTests.Server(base: setup.fixture.base)
+        let client = try await server.client()
+        let theirs = try await HostAutomations(client: client)
+            .create(Automation(id: UUID(), name: "Disk watch"), prompt: "Look.")
+        setup.fixture.automations.syncServers(
+            reached: [server.id: ("dev-1", client)],
+            known: [server.id: "dev-1"],
+            cached: [:]
+        )
+        let key = AutomationsStore.rowKey(theirs.slug, on: server.id)
+        #expect(await eventually { setup.fixture.automations.entry(slug: key) != nil })
+
+        let result = await setup.call(
+            AutomationMCPTools.automationSave,
+            ["automation": .string(key), "prompt": "Look harder."],
+            agent: setup.scratchAgent
+        )
+        #expect(result.isError && result.text.contains("runs on dev-1"), "\(result.text)")
+        #expect(result.text.contains("you, the agent"))
+        #expect(await HostAutomations(client: client).list().first?.hash == theirs.hash)
+        #expect(await setup.fixture.automations.services?.store.list().isEmpty == true)
+        await client.disconnect()
     }
 
     @Test("What an agent creates or changes waits for Allow, without a tick; its skills and scripts come with it")
