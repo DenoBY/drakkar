@@ -408,7 +408,10 @@ struct FlowFileTests {
                 "---\nkind: tool-check\ntiming: before\ntools: Edit\naction: command\nblock: twice\n---\nls\n",
                 #"reviewer.md: unknown block "twice""#
             ),
-            ("---\nkind: message-command\nblock: once\n---\nls\n", #"reviewer.md: unknown key "block" for kind message-command"#),
+            (
+                "---\nkind: message-command\nblock: once\n---\nls\n",
+                #"reviewer.md: unknown key "block" for kind message-command"#
+            ),
             (
                 "---\nkind: finish-check\naction: command\nrole: reviewer\n---\nls\n",
                 #"reviewer.md: "role" is only for action hand-to"#
