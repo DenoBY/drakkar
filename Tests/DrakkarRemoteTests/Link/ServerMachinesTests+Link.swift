@@ -2,6 +2,7 @@ import DrakkarCore
 import DrakkarModel
 import DrakkarProtocol
 import DrakkarState
+import DrakkarTestSupport
 import Foundation
 import Testing
 
@@ -23,6 +24,44 @@ extension ServerMachinesTests {
             runId: UUID()
         )
     )
+
+    @Test func whatAServerDoesNotTellAsItComesBackStaysAsItWasAndIsReadAgain() async throws {
+        await host.tell(home: "/home/me")
+        let trouble = HostNotice(at: Timestamp(rawValue: 1), kind: .machine, subject: "machine:git", trouble: .gitAccess)
+        let position = NoticePosition(journal: Self.journal, seq: 9)
+        try await host.answer(
+            "notices.list",
+            with: NoticesPage(position: position, complete: true, more: false, notices: [trouble], dismissed: [], summary: Self.nothing)
+        )
+        var saved = SavedServer(name: "dev-1", address: "me@dev-1", setupFinished: true)
+        saved.signInMethod = "account"
+        // Waits long enough between reads again for the test to answer in between.
+        let (machines, store) = machines(
+            MemoryList(MachineList(client: "mac-1", servers: [saved])),
+            rereads: Backoff(first: .milliseconds(300), longest: .milliseconds(300))
+        )
+        store.start()
+        #expect(await eventually { machines.model.servers.first?.health == .attention(.noGitAccess) })
+        let link = try #require(store.link(of: "dev-1") as? RemoteHostClient)
+        let connects = await host.params(of: "host.initialize").count
+        // Its git is looked at once what the server told on coming online is taken: once a connection.
+        #expect(await eventually { await host.params(of: "gitAccess.status").count == 1 })
+
+        await host.forget("notices.list")
+        await link.client.disconnect()
+        #expect(await eventually { await host.params(of: "host.initialize").count > connects })
+        #expect(await eventually { await host.params(of: "gitAccess.status").count == 2 })
+        #expect(machines.model.servers.first?.health == .attention(.noGitAccess))
+
+        try await host.answer(
+            "notices.list",
+            with: NoticesPage(position: position, complete: true, more: false, notices: [], dismissed: [], summary: Self.nothing)
+        )
+        #expect(await eventually { machines.model.servers.first?.health == .online })
+        await store.stop()
+    }
+
+    private static let nothing = NoticeSummary(events: 0, waiting: 0)
 
     /// Takes the server named `name` through `statuses` one after another, as its client tells them.
     private func go(_ machines: ServerMachines, _ name: String, through statuses: [RemoteHostClient.Status]) {

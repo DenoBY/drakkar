@@ -25,6 +25,11 @@ actor ScriptedHost {
         answers[method] = try results.map { try JSONValue(encoding: $0) }
     }
 
+    /// Takes back the answers of `method`: its calls fail from now on.
+    func forget(_ method: String) {
+        answers[method] = nil
+    }
+
     /// The params of each call of `method`, in order.
     func params(of method: String) -> [JSONValue?] {
         calls.filter { $0.method == method }.map(\.params)

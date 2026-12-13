@@ -59,7 +59,8 @@ struct ServerMachinesTests {
         signIns: [FakeSession.SignIn] = [],
         connectAsks: [AskpassPrompt] = [],
         gate: Gate? = nil,
-        installs: HeldInstalls? = nil
+        installs: HeldInstalls? = nil,
+        rereads: Backoff = Backoff(first: .milliseconds(10))
     ) -> (ServerMachines, MachineStore) {
         let (host, thisMac, seen) = (host, thisMac, seen)
         let store = MachineStore(
@@ -97,6 +98,7 @@ struct ServerMachinesTests {
         kit.tell = { seen.told.append($0) }
         kit.awayGathering = .milliseconds(20)
         kit.connection.backoff = Backoff(first: .milliseconds(10))
+        kit.rereads = rereads
         let machines = ServerMachines(
             store: store,
             thisMac: MachineSummary(name: "This Mac", address: "Mac", kind: .thisMac),
