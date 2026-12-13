@@ -407,6 +407,18 @@ struct FlowsStoreTests {
         Flow(slug: "work", name: "Work", lines: [reviewer]),
     ]
 
+    @Test("A copy a host took before it connected again is not counted as the host's: the next sending sends it")
+    func tookBeforeReconnect() {
+        let harness = Harness()
+        var host = FollowedFlowsHost(client: harness.thisMac.client, following: [])
+        let sentOn = host.connection
+        host.connected()
+        host.took("v2", sentOn: sentOn)
+        #expect(host.sent == nil)
+        host.took("v2", sentOn: host.connection)
+        #expect(host.sent == "v2")
+    }
+
     @Test("A project follows the default flow until it names one; a slug that names no flow falls back")
     func mapping() async {
         let harness = Harness(flowStore: FakeFlowStore(Self.flows))
