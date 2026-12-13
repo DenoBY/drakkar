@@ -172,6 +172,73 @@ extension HostSuites.HostConformanceTests {
             #expect(try await side.shell("ls -A", in: empty).isEmpty)
         }
     }
+
+    @Test(arguments: HostKind.allCases)
+    func aFolderThatCameToThePathWhileAReceiptRanStaysWhenItFails(kind: HostKind) async throws {
+        try await Self.withMoveSide(kind) { side in
+            let places = HostPlaces(client: side.client)
+            let parent = try await side.disk.makeFolder(named: "places")
+            let target = parent.appending(path: "sundial", directoryHint: .isDirectory)
+            let bundle = PlaceBundle(size: 4 << 20, sha256: String(repeating: "0", count: 64))
+            let streams = try await places.receiveBundle(
+                UUID(),
+                project: ProjectID(),
+                at: target.path,
+                origin: nil,
+                bundle: bundle
+            )
+            var answer = PlaceAnswer(streams.inbound)
+            let piece = [UInt8](repeating: 7, count: DataChunk.maximumBytes)
+            var sent: UInt64 = 0
+            while sent < 1 << 20 {
+                try await streams.outbound.write(piece, at: sent)
+                sent += UInt64(piece.count)
+            }
+            #expect(try await answer.next() == .received(1 << 20))
+
+            let notes = target.appending(path: "notes.txt")
+            try await side.disk.write("mine\n", to: notes)
+            try await streams.outbound.write([], at: sent, flags: .end)
+            #expect(try await answer.last() == .failed(.offline))
+            #expect(try await side.disk.read(notes) == Data("mine\n".utf8))
+            #expect(try await !side.shell("ls -A", in: parent).contains(".drakkar-making-"))
+            #expect(try await places.list().isEmpty)
+        }
+    }
+}
+
+/// The lines of a `places.receiveBundle` answer, one at a time.
+private struct PlaceAnswer {
+    private let stream: InboundStream
+    private var chunks: InboundStream.Iterator
+    private var pending: [UInt8] = []
+
+    init(_ stream: InboundStream) {
+        self.stream = stream
+        chunks = stream.makeAsyncIterator()
+    }
+
+    /// The next line; `nil` once the answer ended.
+    mutating func next() async throws -> PlaceLine? {
+        while true {
+            if let newline = pending.firstIndex(of: UInt8(ascii: "\n")) {
+                let line = Array(pending[..<newline])
+                pending.removeSubrange(...newline)
+                return try RPCCoding.decoder.decode(PlaceLine.self, from: Data(line))
+            }
+            guard let chunk = try await chunks.next() else { return nil }
+            pending += chunk.bytes
+            await stream.processed(chunk)
+            if chunk.flags.contains(.end), pending.isEmpty { return nil }
+        }
+    }
+
+    /// The last line.
+    mutating func last() async throws -> PlaceLine? {
+        var last: PlaceLine?
+        while let line = try await next() { last = line }
+        return last
+    }
 }
 
 /// The stages a send went through, in order.
