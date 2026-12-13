@@ -156,7 +156,10 @@ enum DrakkarHostCommand {
             return 1
         }
         let offset = LogFollower.utcOffset(zone: command.zone, fallback: command.utcOffset)
-        return await LogFollower.run(path: file, utcOffset: offset)
+        let watcher = InotifyWatcher(log: LinuxPlatform(logFile: file, process: "log").log)
+        let status = await LogFollower.run(path: file, watcher: watcher, utcOffset: offset)
+        if status != 0 { Output.write("drakkar-host: the log's folder cannot be watched\n", to: STDERR_FILENO) }
+        return status
     }
 
     /// The engine of the daemon: this process's composition root builds it.
