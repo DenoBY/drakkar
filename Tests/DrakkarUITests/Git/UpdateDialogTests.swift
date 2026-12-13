@@ -17,6 +17,20 @@ struct UpdateDialogTests {
         view.subviews.flatMap { [$0] + descendants(of: $0) }
     }
 
+    @Test("Update all projects' question gets no answer once its window closes: the update goes on without it")
+    func divergedQuestionEndsWithItsWindow() async {
+        let window = NSWindow(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        var answered = 0
+        let mode: UpdateMode? = await withCheckedContinuation { continuation in
+            let answer = DivergedAnswer(continuation, closingWith: window) { answered += 1 }
+            window.close()
+            answer.give(.rebase)
+        }
+        #expect(mode == nil)
+        #expect(answered == 1)
+    }
+
     @Test("Over a slow link to the host, ⌥⌘T's read opens the window on the branch, its upstream and the counts")
     func slowHostReadFillsTheWindow() async throws {
         let project = try BenchProject(name: "shop", runner: SlowRunner(), throughHost: true)

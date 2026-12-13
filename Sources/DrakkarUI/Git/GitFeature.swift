@@ -669,20 +669,16 @@ package final class GitFeature {
         guard let window = window(for: root) else { return nil }
         let question = DivergedUpdate(projects: projects, mode: git.updateMode)
         let mode: UpdateMode? = await withCheckedContinuation { continuation in
-            var answered = false
-            // Weak: the dialog holds these closures through its buttons.
+            // Weak: the dialog holds the answer through its buttons.
             weak var shown: DialogView?
-            let finish: (UpdateMode?) -> Void = { [weak self, weak root] mode in
-                guard !answered else { return }
-                answered = true
+            let answer = DivergedAnswer(continuation, closingWith: window) { [weak self, weak root] in
                 shown?.close()
                 if let root { self?.dismissed(root) }
-                continuation.resume(returning: mode)
             }
             let dialog = UpdateDialog.make(
                 question: question,
-                onUpdate: { finish(question.mode) },
-                onCancel: { finish(nil) }
+                onUpdate: { answer.give(question.mode) },
+                onCancel: { answer.give(nil) }
             )
             shown = dialog
             // Shown while Update all projects runs, which ``present(_:for:focus:)`` refuses as busy.
@@ -971,5 +967,37 @@ final class ProjectGit {
     init(project: ProjectStore, services: GitScreenServices) {
         self.project = project
         log = GitLogStore(project: project, services: services)
+    }
+}
+
+/// The one answer to the Update window of Update all projects: its buttons', or none once its window closes, since a
+/// window's close leaves its dialogs without their Cancel and the projects' update would wait forever.
+final class DivergedAnswer {
+    private var continuation: CheckedContinuation<UpdateMode?, Never>?
+    private var windowClose: (any NSObjectProtocol)?
+    private let onAnswer: () -> Void
+
+    init(
+        _ continuation: CheckedContinuation<UpdateMode?, Never>,
+        closingWith window: NSWindow,
+        onAnswer: @escaping () -> Void
+    ) {
+        self.continuation = continuation
+        self.onAnswer = onAnswer
+        windowClose = NotificationCenter.default.addObserver(
+            forName: NSWindow.willCloseNotification,
+            object: window,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.give(nil) }
+        }
+    }
+
+    func give(_ mode: UpdateMode?) {
+        guard let continuation else { return }
+        self.continuation = nil
+        if let windowClose { NotificationCenter.default.removeObserver(windowClose) }
+        onAnswer()
+        continuation.resume(returning: mode)
     }
 }
