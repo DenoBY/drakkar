@@ -131,7 +131,15 @@ struct FlowChecksTests {
         return reply.flatMap { String(bytes: $0, encoding: .utf8) }
     }
 
-    @Test("A command that starts with #! runs by that line: a failing Python check blocks with its output")
+    /// Whether `python3` is on `PATH`: the Linux image of the shared check has none.
+    private static let hasPython = (ProcessInfo.processInfo.environment["PATH"] ?? "").split(separator: ":").contains {
+        FileManager.default.isExecutableFile(atPath: "\($0)/python3")
+    }
+
+    @Test(
+        "A command that starts with #! runs by that line: a failing Python check blocks with its output",
+        .enabled(if: hasPython)
+    )
     func shebangCommand() async throws {
         let folder = try TempFolder()
         let line = Self.editCheck("#!/usr/bin/env python3\nimport sys\nprint('Comment on line 3')\nsys.exit(1)")
