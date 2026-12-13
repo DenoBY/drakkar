@@ -44,13 +44,13 @@ package enum SessionLauncher {
         let started: Started
         switch await userSystemd() {
         case .available(let systemdRun):
-            let scope = "drakkar-session-\(id).scope"
+            let unit = "drakkar-session-\(id)"
             started = Started(
                 process: try Spawn.start(
-                    [systemdRun, "--user", "--scope", "--collect", "--unit=\(scope)", "--"] + session,
+                    [systemdRun, "--user", "--scope", "--collect", "--unit=\(unit)", "--"] + session,
                     environment: environment
                 ),
-                scope: scope
+                scope: unit + ".scope"
             )
         case .unavailable(let reason):
             log.info("Session \(id) starts without a scope of its own: \(reason).")
