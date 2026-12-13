@@ -26,6 +26,7 @@ extension HostEngine {
     package func agentGone(_ key: String) {
         awake.work.forget(agent: key)
         turns.forget(key)
+        scratchAgents.remove(key)
         // Its pane closed: a Delete waiting for the end of its turn goes with it, without a word.
         dropDeferredDelete(of: key, tells: false)
         endReportWait(of: key)

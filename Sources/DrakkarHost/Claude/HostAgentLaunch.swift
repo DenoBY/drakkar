@@ -231,7 +231,6 @@ extension HostEngine {
             guard files.cleanSettings != nil else { throw .internal }
             let scratch = claudeSetup.folders.scratch
             if params.placement.workspace == nil, Self.samePath(params.cwd, scratch.path(percentEncoded: false)) {
-                scratchAgents.insert(params.placement.agentID)
                 bound = .scratch
                 do {
                     try FileManager.default.createDirectory(
@@ -250,7 +249,7 @@ extension HostEngine {
         // The plain secrets bound to its project, every one for Scratch, under everything the launch sets itself.
         var secrets: [String: String] = [:]
         if let bound { secrets = await connectionEnvironment(for: bound) }
-        return HostAgentLaunch.terminal(
+        let terminal = HostAgentLaunch.terminal(
             for: params,
             parts: HostAgentLaunch.Parts(
                 program: program,
@@ -261,6 +260,8 @@ extension HostEngine {
                 sessionByWorkspaceID: Self.liesByWorkspaceID(params, in: claudeSetup.folders.claudeFolders)
             )
         )
+        if bound == .scratch { scratchAgents.insert(params.placement.agentID) }
+        return terminal
     }
 
     /// True when `path` and `other` name the same folder, whatever slash ends them.

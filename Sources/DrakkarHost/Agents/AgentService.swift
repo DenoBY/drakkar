@@ -62,9 +62,14 @@ struct AgentService: CallService {
             return .value(try await terminals.open(params.terminal))
         case RPCMethod.agentRun.name:
             let params = try call.params(AgentRunParams.self)
-            // Words of the client that go into the agent's argv and a path: ids only, never an option or a folder.
+            // Words of the client that go into the agent's argv and a path: session ids only as UUIDs, folders only as
+            // absolute paths, never one an option could be read from.
             guard params.session.sessionIDs.allSatisfy({ UUID(uuidString: $0) != nil }) else {
                 throw RPCErrorObject(code: RPCErrorObject.invalidParams, message: "a session id is no UUID")
+            }
+            let folders = [params.cwd] + (params.placement.workspace?.addedFolders ?? [])
+            guard folders.allSatisfy({ $0.hasPrefix("/") }) else {
+                throw RPCErrorObject(code: RPCErrorObject.invalidParams, message: "a folder is no absolute path")
             }
             // A clean start allows Drakkar's tools without asking, and a session of an automation has its own: only
             // for a pane outside every project.

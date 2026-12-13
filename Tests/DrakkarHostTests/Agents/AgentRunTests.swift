@@ -133,6 +133,13 @@ struct AgentRunTests {
         await #expect(throws: (any Error).self) {
             _ = try await client.call(.agentRun, Self.params(.resume(sessionID: "--dangerously-skip-permissions")))
         }
+        var optionFolder = Self.params(.new(sessionID: Self.session))
+        optionFolder.placement.workspace?.addedFolders = ["--dangerously-skip-permissions"]
+        var relativeFolder = Self.params(.new(sessionID: Self.session))
+        relativeFolder.cwd = "sundial"
+        for refused in [optionFolder, relativeFolder] {
+            await #expect(throws: (any Error).self) { _ = try await client.call(.agentRun, refused) }
+        }
         await client.disconnect()
     }
 
@@ -308,6 +315,38 @@ struct AgentRunTests {
         files.cleanSettings = nil
         await server.engine.useAgentFiles(files)
         await #expect(throws: HostError.internal) { _ = try await client.call(.agentRun, params) }
+        await client.disconnect()
+    }
+
+    @Test("Scratch's tools go to a pane whose agent's terminal was made, until the pane is gone")
+    func scratchToolsFollowThePane() async throws {
+        let server = try Server()
+        defer { try? FileManager.default.removeItem(at: server.root) }
+        await server.engine.useAgentFiles(server.files)
+        let (client, handshake) = try await server.connected()
+        func params(_ agentID: String) throws -> AgentRunParams {
+            AgentRunParams(
+                agent: .claude,
+                session: .new(sessionID: Self.session),
+                cwd: try #require(handshake.scratch),
+                environment: [:],
+                size: TerminalSize(cols: 100, rows: 30),
+                placement: AgentPlacement(agentID: agentID, workspace: nil),
+                profile: .clean(permissionMode: .acceptEdits)
+            )
+        }
+        let scratch = server.setup.folders.scratch
+        let blocker = scratch.deletingLastPathComponent()
+            .appending(path: scratch.lastPathComponent, directoryHint: .notDirectory)
+        #expect(FileManager.default.createFile(atPath: blocker.path(percentEncoded: false), contents: nil))
+        await #expect(throws: HostError.internal) { _ = try await client.call(.agentRun, try params("pane-broken")) }
+        #expect(await !server.engine.scratchAgents.contains("pane-broken"))
+
+        try FileManager.default.removeItem(at: blocker)
+        _ = try await client.call(.agentRun, try params("pane-scratch"))
+        #expect(await server.engine.scratchAgents.contains("pane-scratch"))
+        await server.engine.agentGone("pane-scratch")
+        #expect(await !server.engine.scratchAgents.contains("pane-scratch"))
         await client.disconnect()
     }
 
