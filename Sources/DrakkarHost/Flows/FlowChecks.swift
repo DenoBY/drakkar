@@ -86,30 +86,51 @@ actor FlowChecks {
         target: @Sendable () async -> FlowCheckTarget?
     ) async -> Data? {
         guard let first = await target(), let input = dialect.checkInput(from: body) else { return nil }
-        let verdict = await decide(first, input: input, body: body, dialect: dialect)
+        let decision = await decide(first, input: input, body: body, dialect: dialect)
         // Re-check after await: the line may have been turned off or changed while its command ran.
         guard let current = await target(), current.line == first.line else { return nil }
-        return dialect.reply(verdict, to: input)
+        if let shown = decision.shown { remember(shown) }
+        return dialect.reply(decision.verdict, to: input)
     }
 
     // MARK: - Deciding
+
+    /// What a check says, and what a line that blocks once shows the agent with it: remembered only when the reply goes
+    /// out, as the agent does not see a reply the re-check drops.
+    private struct Decision {
+        var verdict: FlowVerdict
+        var shown: Shown?
+
+        init(_ verdict: FlowVerdict, shown: Shown? = nil) {
+            self.verdict = verdict
+            self.shown = shown
+        }
+    }
+
+    /// The objections a line that blocks once shows the agent of a session, as its check reads now.
+    private struct Shown {
+        let session: String
+        let line: String
+        let check: String
+        let objections: Set<String>
+    }
 
     private func decide(
         _ target: FlowCheckTarget,
         input: FlowCheckInput,
         body: Data,
         dialect: any FlowCheckDialect
-    ) async -> FlowVerdict {
+    ) async -> Decision {
         let line = target.line
         switch (line.kind, input.moment) {
         case (.messageCommand(let command), .prompt):
             let result = await run(command.command, line: line, in: target.folder, input: body)
-            return .messageOutput(title: line.title, result: result)
+            return Decision(.messageOutput(title: line.title, result: result))
         case (.finishCheck(let check), .prompt):
             if check.condition == .filesChanged {
                 await snapshot(session: input.sessionID, folders: target.folders)
             }
-            return .proceed
+            return Decision(.proceed)
         case (.finishCheck(let check), .beforeFinish):
             return await finish(check, target, input: input, body: body, dialect: dialect)
         case (.toolCheck(let check), let moment)
@@ -118,18 +139,18 @@ actor FlowChecks {
             case .command(let command):
                 let file = check.timing == .before ? nil : input.file
                 let result = await run(command, line: line, in: target.folder, input: body, file: file)
-                return verdict(on: result, of: line, blocking: check.blocking, session: input.sessionID)
+                return decision(on: result, of: line, blocking: check.blocking, session: input.sessionID)
             case .reminder(let text):
-                return .context(text)
+                return Decision(.context(text))
             }
         case (.roleDone(let done), .roleDone):
             guard !input.alreadyHeld, input.subagentRole == done.role else {
-                return .proceed
+                return Decision(.proceed)
             }
             let result = await run(done.command, line: line, in: target.folder, input: body)
-            return .check(title: line.title, result: result)
+            return Decision(.check(title: line.title, result: result))
         default:
-            return .proceed
+            return Decision(.proceed)
         }
     }
 
@@ -140,46 +161,53 @@ actor FlowChecks {
         input: FlowCheckInput,
         body: Data,
         dialect: any FlowCheckDialect
-    ) async -> FlowVerdict {
-        guard !input.alreadyHeld else { return .proceed }
+    ) async -> Decision {
+        guard !input.alreadyHeld else { return Decision(.proceed) }
         if check.condition == .filesChanged, await !changed(session: input.sessionID, folders: target.folders) {
-            return .proceed
+            return Decision(.proceed)
         }
         switch check.action {
         case .command(let command):
             let result = await run(command, line: target.line, in: target.folder, input: body)
-            return verdict(on: result, of: target.line, blocking: check.blocking, session: input.sessionID)
+            return decision(on: result, of: target.line, blocking: check.blocking, session: input.sessionID)
         case .handTo(let role, let message):
-            return dialect.handTo(role: role, message: message)
+            return Decision(dialect.handTo(role: role, message: message))
         case .reminder(let text):
-            return .context(text)
+            return Decision(.context(text))
         }
     }
 
     // MARK: - Blocking once
 
     /// What a check's command says; when the line blocks once, a failure whose every output line it showed the agent
-    /// of `session` before lets it through, and one with a new line blocks and is remembered.
-    private func verdict(
+    /// of `session` before lets it through, and one with a new line blocks and shows them.
+    private func decision(
         on result: FlowCommandResult,
         of line: FlowLine,
         blocking: FlowBlocking,
         session: String
-    ) -> FlowVerdict {
+    ) -> Decision {
         let verdict = FlowVerdict.check(title: line.title, result: result)
         guard blocking == .once, case .block = verdict, case .finished(_, let output) = result, !session.isEmpty,
             let check = line.checkFingerprint
-        else { return verdict }
+        else { return Decision(verdict) }
         let objections = Self.objections(in: output)
         let before = shown[session]?[line.id].flatMap { $0.check == check ? $0.lines : nil } ?? []
-        if objections.isSubset(of: before) { return .proceed }
-        shown[session, default: [:]][line.id] = ShownObjections(check: check, lines: before.union(objections))
-        shownOrder.removeAll { $0 == session }
-        shownOrder.append(session)
+        if objections.isSubset(of: before) { return Decision(.proceed) }
+        return Decision(verdict, shown: Shown(session: session, line: line.id, check: check, objections: objections))
+    }
+
+    private func remember(_ new: Shown) {
+        let before = shown[new.session]?[new.line].flatMap { $0.check == new.check ? $0.lines : nil } ?? []
+        shown[new.session, default: [:]][new.line] = ShownObjections(
+            check: new.check,
+            lines: before.union(new.objections)
+        )
+        shownOrder.removeAll { $0 == new.session }
+        shownOrder.append(new.session)
         while shownOrder.count > Self.maxSessions {
             shown[shownOrder.removeFirst()] = nil
         }
-        return verdict
     }
 
     /// The objections of a failing command: its output lines that are not blank, without the blanks around them; an

@@ -233,4 +233,22 @@ struct FlowChecksTests {
         #expect(blocked.contains(#""decision":"block""#), "\(blocked)")
         #expect(await reply(checks, line: line, Self.stop) == nil)
     }
+
+    @Test("Block once: objections whose reply was dropped, as the line changed meanwhile, still block")
+    func blockOnceDroppedReply() async {
+        let commands = RecordingCommands()
+        let checks = checks(commands)
+        let line = Self.onceCheck()
+        let renamed = FlowLine(id: line.id, title: "Renamed", kind: line.kind)
+        let calls = Mutex(0)
+        let dropped = await checks.reply(to: Data(Self.edit().utf8), dialect: ClaudeFlowChecks()) {
+            let call = calls.withLock { count in
+                count += 1
+                return count
+            }
+            return FlowCheckTarget(line: call == 1 ? line : renamed, folder: Self.folder, folders: [Self.folder])
+        }
+        #expect(dropped == nil)
+        #expect(Self.denies(await reply(checks, line: line, Self.edit())))
+    }
 }

@@ -77,12 +77,13 @@
 /// - `finish-check` — `condition` (`always`, `files-changed`; default `always`), `action`
 ///   (`command`, `reminder`, `hand-to`; required), `role` (only with `hand-to`, required there),
 ///   `time-limit`; `block`; the command, the reminder, or what to ask the role.
+
+/// - `raw-hook` — `event` (required), `matcher` (default empty); the hook handler as a JSON object.
+/// - `plugin` — `plugin` (the imported plugin's folder name, required); no text.
 ///
 /// `block` (`always`, `once`; default `always`) says how often a failing command stops the agent:
 /// `once` lets a failure through when this line showed the agent every line of its output before,
 /// in the same session (``FlowBlocking``). A reminder or a hand-to keeps it and does not use it.
-/// - `raw-hook` — `event` (required), `matcher` (default empty); the hook handler as a JSON object.
-/// - `plugin` — `plugin` (the imported plugin's folder name, required); no text.
 package enum FlowFile {
     /// The name of a flow's manifest file.
     package static let manifestName = "flow.json"
