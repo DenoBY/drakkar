@@ -130,7 +130,7 @@ struct GitBranchDeleteTests {
         let tracking = try #require(try await git.tracking(of: "x", in: repo.url))
         #expect(tracking == BranchTracking(remote: "origin", merge: "refs/heads/x"))
         try await git.deleteBranch("x", at: tip, in: repo.url)
-        try await git.deleteRemoteBranch("x", remote: "origin", in: repo.url)
+        try await git.deleteRemoteBranch("x", remote: "origin", at: tip, in: repo.url)
         #expect(await setup.onOrigin("refs/heads/x") == nil)
         #expect(try await !git.remoteBranchExists("x", remote: "origin", in: repo.url))
         #expect(try await git.tracking(of: "x", in: repo.url) == nil)
@@ -175,18 +175,26 @@ struct GitBranchDeleteTests {
         }
     }
 
-    @Test("A remote branch already gone counts as deleted; a refusal of the remote is thrown")
+    @Test("A remote branch moved or already gone fails the lease and stays; a refusal of the remote is thrown")
     func deleteRemoteRefusals() async throws {
         let setup = try await Pushed()
         let repo = setup.repo
-        try await git.deleteRemoteBranch("missing", remote: "origin", in: repo.url)
+        await #expect(throws: GitError.pushRejected(.staleLease)) {
+            try await git.deleteRemoteBranch("missing", remote: "origin", at: setup.base, in: repo.url)
+        }
+        try await repo.git("push", "-q", "origin", "main:refs/heads/moved")
+        let moved = try await setup.commit("moved")
+        await #expect(throws: GitError.pushRejected(.staleLease)) {
+            try await git.deleteRemoteBranch("moved", remote: "origin", at: moved, in: repo.url)
+        }
+        #expect(await setup.onOrigin("refs/heads/moved") == setup.base)
 
         try await repo.git("push", "-q", "origin", "main:refs/heads/kept")
         try setup.origin.writeProgram("hooks/pre-receive", "#!/bin/sh\necho 'protected branch' >&2\nexit 1\n")
         // The hook's words come after git's `remote: `, as GitHub's do.
         let refusal = PushRejection.remote(reason: "pre-receive hook declined", explanation: ["protected branch"])
         await #expect(throws: GitError.pushRejected(refusal)) {
-            try await git.deleteRemoteBranch("kept", remote: "origin", in: repo.url)
+            try await git.deleteRemoteBranch("kept", remote: "origin", at: moved, in: repo.url)
         }
         #expect(await setup.onOrigin("refs/heads/kept") != nil)
     }

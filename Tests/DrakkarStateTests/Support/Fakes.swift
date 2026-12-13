@@ -199,7 +199,6 @@ final class FakeGit: GitClient, Sendable {
         .nothingToRestore
     }
     func push(_ request: PushRequest, in repository: URL) async throws {}
-    func deleteRemoteBranch(_ name: String, remote: String, in repository: URL) async throws {}
     func deleteRemoteBranch(_ name: String, remote: String, at tip: String, in repository: URL) async throws {}
 
     func checkMerge(_ branch: String, into target: String, in repository: URL) async throws -> MergeTreeResult {

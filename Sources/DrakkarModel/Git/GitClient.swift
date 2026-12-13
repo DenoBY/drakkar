@@ -270,12 +270,6 @@ package protocol GitClient: Sendable {
     /// Sends a branch to a remote.
     func push(_ request: PushRequest, in repository: URL) async throws
 
-    /// Deletes the branch `name` on `remote` for everyone (`git push <remote> --delete`), its remote-tracking
-    /// branch with it; a branch the remote no longer has counts as deleted.
-    ///
-    /// - Throws: `GitError.pushRejected` when the remote refuses, as for a protected branch; another `GitError`.
-    func deleteRemoteBranch(_ name: String, remote: String, in repository: URL) async throws
-
     /// Deletes the branch `name` on `remote` for everyone only while the remote has it at `tip`
     /// (`--force-with-lease`), its remote-tracking branch with it.
     ///
@@ -284,7 +278,7 @@ package protocol GitClient: Sendable {
     ///   - remote: The remote, such as `origin`.
     ///   - tip: The commit the branch was seen at there: one pushed to since stays.
     ///   - repository: Any worktree of the repository.
-    /// - Throws: `GitError.pushRejected(.staleLease)` when the branch moved on the remote, another
+    /// - Throws: `GitError.pushRejected(.staleLease)` when the branch moved on the remote or is gone there, another
     ///   `GitError.pushRejected` when the remote refuses; another `GitError`.
     func deleteRemoteBranch(_ name: String, remote: String, at tip: String, in repository: URL) async throws
 

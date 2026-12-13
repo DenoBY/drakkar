@@ -80,11 +80,6 @@ extension CLIGitClient {
         return value.isEmpty ? nil : value
     }
 
-    package func deleteRemoteBranch(_ name: String, remote: String, in repository: URL) async throws {
-        // A full ref name: a tag of the same name must not be the one deleted.
-        try await runPush(["push", "--porcelain", remote, "--delete", "refs/heads/\(name)"], in: repository)
-    }
-
     package func deleteRemoteBranch(_ name: String, remote: String, at tip: String, in repository: URL) async throws {
         let ref = "refs/heads/\(name)"
         try await runPush(
