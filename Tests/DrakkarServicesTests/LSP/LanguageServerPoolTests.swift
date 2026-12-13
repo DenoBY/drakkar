@@ -411,8 +411,93 @@ private final class HeldStarts: LanguageServerMachine {
     }
 }
 
+/// A machine whose servers' next liveness check, once armed, waits for the test and then says the server runs.
+private final class HeldAliveChecks: LanguageServerMachine {
+    let machine: any LanguageServerMachine
+    let gate = Latch()
+    let armed = Mutex(false)
+    let waiting = Mutex(false)
+
+    init(_ machine: any LanguageServerMachine) {
+        self.machine = machine
+    }
+
+    func find(_ programs: [String]) async throws -> LanguageServerSearch {
+        try await machine.find(programs)
+    }
+
+    func projectRoot(of file: String, repositoryRoot: String, markers: [String]) async throws -> String {
+        try await machine.projectRoot(of: file, repositoryRoot: repositoryRoot, markers: markers)
+    }
+
+    func start(_ launch: LanguageServerLaunch) async throws -> any LanguageServerChannel {
+        HeldChannel(channel: try await machine.start(launch), checks: self)
+    }
+
+    /// Whether this check is the armed one; it disarms.
+    func takesTheHold() -> Bool {
+        armed.withLock { armed in
+            defer { armed = false }
+            return armed
+        }
+    }
+}
+
+private struct HeldChannel: LanguageServerChannel {
+    let channel: any LanguageServerChannel
+    let checks: HeldAliveChecks
+
+    var output: AsyncStream<Data> { channel.output }
+
+    func send(_ bytes: Data) {
+        channel.send(bytes)
+    }
+
+    func isRunning() async -> Bool {
+        guard checks.takesTheHold() else { return await channel.isRunning() }
+        checks.waiting.withLock { $0 = true }
+        await checks.gate.wait()
+        return true
+    }
+
+    func stop() async {
+        await channel.stop()
+    }
+
+    func errorTail(waitingUpTo wait: Duration) async -> String {
+        await channel.errorTail(waitingUpTo: wait)
+    }
+}
+
 @Suite(.serialized)
 struct LanguageServerLifecycleTests {
+    @Test("A server stopped while a request checks it is not handed out: a new one starts")
+    func stopDuringAliveCheck() async throws {
+        let sandbox = try Sandbox(command: ["python3", "$ROOT/server.py"])
+        defer { sandbox.remove() }
+        let (machine, files) = try await sandbox.host.connect()
+        let held = HeldAliveChecks(machine)
+        let pool = LanguageServerPool(
+            repositoryRoot: sandbox.root,
+            locator: sandbox.locator,
+            machine: held,
+            files: files
+        )
+        let file = sandbox.root + "/main.fake"
+        let first = try await pool.session(forFile: file, in: sandbox.root, firstLine: "")
+        held.armed.withLock { $0 = true }
+        let asking = Task { try await pool.session(forFile: file, in: sandbox.root, firstLine: "") }
+        #expect(await eventually { held.waiting.withLock { $0 } })
+
+        await pool.stopServers(in: sandbox.root)
+        held.gate.open()
+
+        let second = try await asking.value
+        #expect(second.serial != first.serial)
+        #expect(await second.isAlive())
+        await pool.stopAll()
+    }
+
     @Test("A copy's servers stopped while one of them starts leave none running")
     func stopDuringStart() async throws {
         let sandbox = try Sandbox(command: ["python3", "$ROOT/server.py"])
