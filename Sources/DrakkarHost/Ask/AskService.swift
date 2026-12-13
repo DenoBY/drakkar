@@ -169,28 +169,40 @@ actor AskRuns {
 
     /// How long after its stop a question's program may take to be gone.
     private let stopLimit: Duration
+    /// How long a question answered may wait for its stream: one whose connection dropped first never gets it.
+    private let expectationLimit: Duration
     private var running: [UUID: Run] = [:]
     /// Questions a stop came for whose program may still run: whether it went within ``stopLimit``.
     private var stopping: [UUID: Task<Bool, Never>] = [:]
-    /// Questions answered whose stream has not started yet.
-    private var expected: Set<UUID> = []
+    /// Questions answered whose stream has not started yet, each with the timer that forgets it.
+    private var expected: [UUID: Task<Void, Never>] = [:]
     /// Expected questions a stop came for before their stream started.
     private var stopped: Set<UUID> = []
 
-    init(stopLimit: Duration) {
+    init(stopLimit: Duration, expectationLimit: Duration = .seconds(60)) {
         self.stopLimit = stopLimit
+        self.expectationLimit = expectationLimit
     }
 
-    /// Notes a question about to be answered.
+    /// Whether it keeps anything of questions whose stream has not started.
+    var awaitsStreams: Bool {
+        !expected.isEmpty || !stopped.isEmpty
+    }
+
+    /// Notes a question about to be answered, until its stream starts or ``expectationLimit`` passes.
     func expect(_ id: UUID) {
-        expected.insert(id)
+        let limit = expectationLimit
+        expected[id] = Task {
+            guard (try? await Task.sleep(for: limit)) != nil else { return }
+            forget(id)
+        }
     }
 
     /// Adds the work `start` makes for a question whose stream started.
     ///
     /// - Returns: The work; `nil` when a stop came first, and none was made.
     func add(_ id: UUID, _ start: @Sendable () -> Run) -> Run? {
-        expected.remove(id)
+        expected.removeValue(forKey: id)?.cancel()
         guard stopped.remove(id) == nil else { return nil }
         let run = start()
         running[id] = run
@@ -216,8 +228,13 @@ actor AskRuns {
             return gone
         }
         if let ending = stopping[id] { return await ending.value }
-        if expected.remove(id) != nil { stopped.insert(id) }
+        if expected[id] != nil { stopped.insert(id) }
         return true
+    }
+
+    private func forget(_ id: UUID) {
+        expected[id] = nil
+        stopped.remove(id)
     }
 
     private static func end(_ run: Run, within limit: Duration) async -> Bool {
