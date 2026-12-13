@@ -228,7 +228,11 @@ extension ConnectionFailure {
     package func hiding(_ values: [String]) -> ConnectionFailure {
         let secrets = AutomationScriptSecrets(hidden: values)
         var hidden = self
-        if case .other(let words) = cause { hidden.cause = .other(secrets.hiding(in: words)) }
+        switch cause {
+        case .other(let words): hidden.cause = .other(secrets.hiding(in: words))
+        case .notFound(let program): hidden.cause = .notFound(program: secrets.hiding(in: program))
+        default: break
+        }
         hidden.detail = secrets.hiding(in: detail)
         hidden.output = secrets.hiding(in: output)
         return hidden
