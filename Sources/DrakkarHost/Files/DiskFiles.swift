@@ -177,6 +177,21 @@ package struct DiskFiles: ProjectFiles, FileReader {
         existingRealPath(path) ?? path
     }
 
+    /// The path `url` leads to with every link followed, for the part of it that exists; the rest, a broken link
+    /// included, as it is.
+    static func realPathOfExistingPart(_ url: URL) -> String {
+        let path = url.path(percentEncoded: false)
+        if let real = existingRealPath(path) { return real }
+        guard url.pathComponents.count > 1 else { return path }
+        let parent = realPathOfExistingPart(url.deletingLastPathComponent())
+        return (parent.hasSuffix("/") ? parent : parent + "/") + url.lastPathComponent
+    }
+
+    /// Returns whether `path` is `folder` or inside it.
+    static func isInside(_ path: String, _ folder: String) -> Bool {
+        path == folder || path.hasPrefix(folder.hasSuffix("/") ? folder : folder + "/")
+    }
+
     /// `nil` when `path` does not exist.
     static func existingRealPath(_ path: String) -> String? {
         guard let resolved = realpath(path, nil) else { return nil }

@@ -148,20 +148,32 @@ package struct WorkspaceSettingsDisk: WorkspaceSettingsStore {
     @discardableResult
     package func write(_ write: WorkspaceConfigWrite, in project: URL) async throws(WorkspaceFilesError) -> Data? {
         let file = project.appending(path: WorkspaceConfig.relativePath)
+        let home = DiskFiles.realPath(project.path(percentEncoded: false))
         return try await Self.gate.run { () throws(WorkspaceFilesError) -> Data? in
             switch write {
             case .create(let config):
-                return try Self.create(config, at: file)
+                return try Self.create(config, at: try Self.inside(home, DiskFiles.realPathOfExistingPart(file), file))
             case .replace(let edit, let expected):
-                return try Self.replace(file, expecting: expected) { current throws(WorkspaceFilesError) in
+                return try Self.replace(file, in: home, expecting: expected) { current throws(WorkspaceFilesError) in
                     try Self.edited(current, by: edit, file: file)
                 }
             case .remove(let expected):
-                return try Self.replace(file, expecting: expected) { _ in nil }
+                return try Self.replace(file, in: home, expecting: expected) { _ in nil }
             case .restore(let previous, let expected):
-                return try Self.replace(file, expecting: expected) { _ in previous }
+                return try Self.replace(file, in: home, expecting: expected) { _ in previous }
             }
         }
+    }
+
+    /// `path`, a real path `file` leads to, while it stays inside the real folder `home` of the project: a committed
+    /// link may aim anywhere.
+    ///
+    /// - Throws: `WorkspaceFilesError.writeFailed` when it leads out of the project.
+    private static func inside(_ home: String, _ path: String, _ file: URL) throws(WorkspaceFilesError) -> URL {
+        guard path != home, DiskFiles.isInside(path, home) else {
+            throw .writeFailed(path: file.path(percentEncoded: false), reason: "it leads out of the project")
+        }
+        return URL(filePath: path, directoryHint: .notDirectory)
     }
 
     /// Writes a new file; an existing one is left alone, the look and the write one step.
@@ -179,7 +191,7 @@ package struct WorkspaceSettingsDisk: WorkspaceSettingsStore {
         } catch {
             throw .writeFailed(path: path, reason: FileFailure.text(of: error))
         }
-        let descriptor = open(path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0o666)
+        let descriptor = open(path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o666)
         guard descriptor >= 0 else {
             if errno == EEXIST { throw .configExists }
             throw .writeFailed(path: path, reason: FileFailure.text(errno: errno))
@@ -243,17 +255,21 @@ package struct WorkspaceSettingsDisk: WorkspaceSettingsStore {
 
     /// Replaces `file` with what `make` returns for its bytes, `nil` to delete it, while it holds `expected`.
     ///
-    /// A linked file is written at its target, with the target's permissions; deleting takes the link.
+    /// A linked file is written at its target, with the target's permissions, only while the target is inside the
+    /// project's real folder `home`; deleting takes the link.
     ///
     /// - Returns: What `make` returned: the bytes written, `nil` when the file was deleted.
     private static func replace(
         _ file: URL,
+        in home: String,
         expecting expected: Data?,
         with make: (Data?) throws(WorkspaceFilesError) -> Data?
     ) throws(WorkspaceFilesError) -> Data? {
+        let folder = DiskFiles.realPathOfExistingPart(file.deletingLastPathComponent())
+        let entry = try inside(home, (folder.hasSuffix("/") ? folder : folder + "/") + file.lastPathComponent, file)
         let target: URL
         do {
-            target = try DiskFiles.target(of: file)
+            target = try DiskFiles.target(of: entry)
         } catch {
             throw .writeFailed(path: file.path(percentEncoded: false), reason: FileFailure.text(of: error))
         }
@@ -266,13 +282,14 @@ package struct WorkspaceSettingsDisk: WorkspaceSettingsStore {
         }
         guard current == expected else { throw .changedMeanwhile }
         guard let data = try make(current) else {
-            if current != nil, unlink(file.path(percentEncoded: false)) != 0 {
+            if current != nil, unlink(entry.path(percentEncoded: false)) != 0 {
                 throw .writeFailed(path: path, reason: FileFailure.text(errno: errno))
             }
             return nil
         }
+        let destination = try inside(home, DiskFiles.realPathOfExistingPart(target), file)
         do {
-            try writeInPlace(data, at: target)
+            try writeInPlace(data, at: destination)
         } catch {
             throw .writeFailed(path: path, reason: FileFailure.text(of: error))
         }
