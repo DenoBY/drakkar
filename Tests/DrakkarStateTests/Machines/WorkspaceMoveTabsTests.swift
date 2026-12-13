@@ -10,6 +10,18 @@ import Testing
 struct WorkspaceMoveTabsTests {
     private static let session = "6f1c7a3e-2b4d-4e8f-9a01-3c5d7e9f1a2b"
 
+    @Test("The wait for a moved workspace ends once the store lists it; one never listed ends the wait empty")
+    func waitForWorkspace() async throws {
+        let harness = Harness(repository: FakeRepository(workspaces: ["fix"]))
+        let project = await harness.open()
+        let path = harness.workspacePath("moved")
+        let waiting = Task { await project.waitForWorkspace(at: path, within: .seconds(600)) }
+        harness.git.repository.withLock { $0.workspaces.append("moved") }
+        await project.refreshGit()
+        #expect(await waiting.value?.path == path)
+        #expect(await project.waitForWorkspace(at: harness.workspacePath("gone"), within: .zero) == nil)
+    }
+
     @Test("A move closes the workspace's tabs and opens them again in their order, split as they were")
     func tabsCloseAndOpenAgainInOrder() async throws {
         let harness = Harness(repository: FakeRepository(workspaces: ["fix", "other"]))
