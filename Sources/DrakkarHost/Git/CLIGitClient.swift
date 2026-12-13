@@ -902,7 +902,11 @@ package struct CLIGitClient: GitClient {
     }
 
     package func revision(_ name: String, in repository: URL) async throws -> String? {
-        let result = try await git(["rev-parse", "--verify", "--quiet", name], in: repository, accepting: [0, 1])
+        let result = try await git(
+            ["rev-parse", "--verify", "--quiet", "--end-of-options", name],
+            in: repository,
+            accepting: [0, 1]
+        )
         return result.succeeded ? Self.trimmed(result) : nil
     }
 
@@ -958,7 +962,8 @@ package struct CLIGitClient: GitClient {
     package func addWorktree(at path: URL, newBranch branch: String, base: String, in repository: URL) async throws {
         let track = try await tracking(branch, from: base, in: repository)
         try await git(
-            ["worktree", "add", "--quiet", track, "-b", branch, path.path(percentEncoded: false), base],
+            ["worktree", "add", "--quiet", track, "-b", branch, "--end-of-options"]
+                + [path.path(percentEncoded: false), base],
             in: repository
         )
     }
