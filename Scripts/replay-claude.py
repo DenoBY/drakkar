@@ -13,7 +13,9 @@ A prompt given after `--` plays at once, a prompt typed and sent with Return whe
 Drakkar wakes an agent with after its Stop play as a prompt too. A step `cue` waits for the file of its name in
 REPLAY_CLAUDE_CUES: the film says when it goes on. Edits and writes change the files, so Drakkar sees the work.
 
-`-p` answers with HEADLESS of the turns file, by the prompt read on stdin, else goes to REPLAY_CLAUDE_FALLBACK.
+`-p` answers with HEADLESS of the turns file, by the prompt read on stdin, else goes to REPLAY_CLAUDE_FALLBACK. With
+`--include-partial-messages`, as a question of the Ask panel runs, it reads each file its answer names with a line and
+streams the answer in pieces, in about three seconds.
 """
 import difflib
 import json
@@ -1020,6 +1022,9 @@ def headless(arguments):
     transcript = Transcript(session, os.getcwd(), branch, "sdk-cli")
     transcript.prompt(prompt)
     transcript.say(answer)
+    if "--include-partial-messages" in arguments:
+        stream(answer, session)
+        return
     lines = [
         {"type": "system", "subtype": "init", "session_id": session, "model": MODEL_ID, "cwd": os.getcwd()},
         {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": answer}]},
@@ -1033,6 +1038,35 @@ def headless(arguments):
             time.sleep(6)
         sys.stdout.write(json.dumps(line) + "\n")
         sys.stdout.flush()
+
+
+def stream(answer, session):
+    """The answer of a run with --include-partial-messages: a Read of each file it names with a line, then its text in
+    pieces as stream_event deltas, then the whole message and the result."""
+    def send(line, pause=0.0):
+        time.sleep(pause)
+        sys.stdout.write(json.dumps(line) + "\n")
+        sys.stdout.flush()
+
+    root = os.path.realpath(os.getcwd())
+    send({"type": "system", "subtype": "init", "session_id": session, "model": MODEL_ID, "cwd": os.getcwd()})
+    paths = list(dict.fromkeys(re.findall(r"`([\w./-]+\.\w+):\d+", answer)))
+    for index, path in enumerate(paths):
+        use = {"type": "tool_use", "id": "toolu_read_%d" % index, "name": "Read",
+               "input": {"file_path": os.path.join(root, path)}}
+        send({"type": "assistant", "message": {"role": "assistant", "content": [use]}, "session_id": session},
+             0.2)
+    pieces = re.findall(r"\S+\s*", answer)
+    time.sleep(0.3)
+    for start in range(0, len(pieces), 3):
+        delta = {"type": "text_delta", "text": "".join(pieces[start:start + 3])}
+        send({"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": delta},
+              "session_id": session}, 0.06)
+    send({"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": answer}]},
+          "session_id": session}, 0.1)
+    send({"type": "result", "subtype": "success", "is_error": False, "result": answer, "session_id": session,
+          "duration_ms": 3100, "num_turns": 3, "usage": {"input_tokens": 21400, "output_tokens": 160},
+          "permission_denials": []})
 
 
 def main():

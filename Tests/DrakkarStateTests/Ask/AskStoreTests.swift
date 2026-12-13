@@ -152,6 +152,46 @@ struct AskStoreTests {
         #expect(try await kept(harness, project) == [followed])
     }
 
+    @Test("A title drops the backticks of inline code")
+    func titleWithoutBackticks() {
+        #expect(AskStore.title(of: "Why `count()` and not\n``len(store.all())``?") == "Why count() and not len(store.all())?")
+    }
+
+    @Test("A question takes the live chip: the same selection stays out, a new or different one brings it back")
+    func sendTakesLiveCode() async throws {
+        let harness = harness()
+        let project = await harness.open()
+        let store = project.ask
+        await store.restored()
+        let main = project.main.path
+        let code = AskCode(path: "a.swift", lines: 3...4, text: "let a = 1\nlet b = 2")
+        store.select(code, in: main)
+        #expect(store.send("Why two?", in: main))
+        #expect(store.liveCode(in: main) == nil)
+        let id = try #require(store.openConversation(of: main)?.sessionID)
+        #expect(await answered(store, id))
+
+        store.select(code, in: main)
+        #expect(store.liveCode(in: main) == nil)
+        #expect(store.send("And then?", in: main))
+        #expect(await eventually { asker.asked.count == 2 })
+        #expect(await answered(store, id))
+        #expect(asker.asked.last?.question == "And then?")
+        #expect(store.openConversation(of: main)?.messages.last?.chips == [])
+
+        let other = AskCode(path: "a.swift", lines: 4...4, text: "let b = 2")
+        store.select(other, in: main)
+        #expect(store.liveCode(in: main) == other)
+        #expect(store.send("What is b?", in: main))
+        #expect(store.liveCode(in: main) == nil)
+        #expect(await eventually { asker.asked.count == 3 })
+        #expect(await answered(store, id))
+
+        store.select(nil, in: main)
+        store.select(other, in: main)
+        #expect(store.liveCode(in: main) == other)
+    }
+
     @Test("Places hold only the code sent with a question")
     func placesFromSentCode() async throws {
         let harness = harness(workspaces: ["ws-1"])

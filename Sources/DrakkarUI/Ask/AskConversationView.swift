@@ -87,7 +87,7 @@ package final class AskConversationView: FlippedView, MarkdownPreviewOwner {
             followsEnd = true
         }
         let isAnswering = content.answer == .running
-        let html = AskPage.html(of: content.messages, answering: isAnswering, location: content.location)
+        let html = AskPage.html(of: content.messages, location: content.location)
         if html != self.html {
             self.html = html
             page.show(MarkdownPage(html: html, lineCount: 1, isEmpty: false), split: false, line: nil)

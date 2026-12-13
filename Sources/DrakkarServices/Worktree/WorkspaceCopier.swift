@@ -40,10 +40,14 @@ struct WorkspaceCopier: Sendable {
     func visibleUntracked(_ lines: [String], among matches: [String], in project: URL) async throws
         -> [String: [String]]
     {
-        var found: [String: [String]] = [:]
-        for line in Set(lines) where !line.isEmpty && !line.hasPrefix("!") {
-            let paths = Self.shared(try await matchingUntracked([line], in: project), with: matches)
-            if !paths.isEmpty { found[line] = paths }
+        // Each line is a walk of the whole working tree by git: one after another, they add up to seconds.
+        let found = try await withThrowingTaskGroup(of: (String, [String]).self) { group in
+            for line in Set(lines) where !line.isEmpty && !line.hasPrefix("!") {
+                group.addTask { (line, Self.shared(try await matchingUntracked([line], in: project), with: matches)) }
+            }
+            var found: [String: [String]] = [:]
+            for try await (line, paths) in group where !paths.isEmpty { found[line] = paths }
+            return found
         }
         let candidates = Set(found.values.joined())
         guard !candidates.isEmpty else { return [:] }

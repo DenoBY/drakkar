@@ -39,10 +39,13 @@ enum AskPanelText {
         return hasLiveCode ? "Ask about the selection…" : "Ask about the project…"
     }
 
-    /// What the answer under way does, after its dot: `Reading tests/test_daemon.py`; `nil` before it read a file.
-    static func reading(_ path: String?) -> String? {
-        path.map { "Reading \($0)" }
+    /// What the answer under way does, after its dot: `Reading tests/test_daemon.py`; ``thinking`` before it read a
+    /// file.
+    static func reading(_ path: String?) -> String {
+        path.map { "Reading \($0)" } ?? thinking
     }
+
+    static let thinking = "Thinking…"
 
     /// The menu item that asks about code: `Ask about lines 43–44`, `Ask about line 7`, `Ask about file`.
     static func askAbout(_ lines: ClosedRange<Int>?) -> String {

@@ -120,10 +120,12 @@ package final class AskStore {
 
     /// Takes the code selected in the editor or in Review's diff of `copy`; `nil` once nothing is selected.
     ///
-    /// A whole file stands for Ask about file.
+    /// A whole file stands for Ask about file. The selection left out stays out while it is reported again; once
+    /// nothing is selected, selecting the same code anew brings its chip back.
     package func select(_ code: AskCode?, in copy: URL) {
         let next = code.map { AskSelection(code: $0, copy: copy, front: front) }
         if selection != next { selection = next }
+        if next == nil, leftOut != nil { leftOut = nil }
     }
 
     /// Takes `code` for the next question, from a menu or ⇧⌘A: its chip shows even when the same was left out.
@@ -162,7 +164,8 @@ package final class AskStore {
         unseen.remove(sessionID)
     }
 
-    /// Sends `question` to the open conversation of `copy`, or starts one with it, with the live chip's code.
+    /// Sends `question` to the open conversation of `copy`, or starts one with it, with the live chip's code: the
+    /// chip goes, and the next question leaves that selection out.
     ///
     /// - Returns: False when nothing went: an empty question, or an answer of the conversation still runs.
     @discardableResult
@@ -544,9 +547,10 @@ package final class AskStore {
         UUID().uuidString.lowercased()
     }
 
-    /// The title of a conversation: its first question on one line.
-    private static func title(of question: String) -> String {
-        question.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    /// The title of a conversation: its first question on one line, without the backticks of inline code, which
+    /// the header and Sessions show as plain text.
+    static func title(of question: String) -> String {
+        question.replacing("`", with: "").split(whereSeparator: \.isWhitespace).joined(separator: " ")
     }
 }
 

@@ -531,8 +531,8 @@ enum SiteShotsScenario {
             + "agents, each as "
             + "<id>.png and <id>.mp4; then stills for the docs: Welcome's first run and list, the history under the "
             + "bell, the Sessions list, Find in files, Commit, Merge, a report in the Inbox, pages of Settings, Workspace "
-            + "settings, agents' copies, find in a terminal, the status bar, a connection's sign-in and Ask about code "
-            + "beside Review's diff "
+            + "settings, agents' copies, find in a terminal, the status bar, a connection's sign-in, and a film and a still of Ask about "
+            + "code beside Review's diff "
             + "(Scripts/site_shots.sh)",
         launches: 2,
         needsServer: true,
@@ -1799,7 +1799,7 @@ enum SiteShotsScenario {
     }
 
     /// Clicks `path` in CHANGED FILES and waits for its diff.
-    private static func showChangedFile(_ path: String, _ site: Site, s: ScenarioContext) async throws {
+    static func showChangedFile(_ path: String, _ site: Site, s: ScenarioContext) async throws {
         let window = site.window
         let review = try s.found(s.app.store.reviews?.store(for: site.project), "the review")
         guard review.selection?.file.path != path else { return }

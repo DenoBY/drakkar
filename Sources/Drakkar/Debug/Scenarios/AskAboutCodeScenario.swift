@@ -11,12 +11,12 @@ import Foundation
 ///
 /// In Review, lines dragged over in the diff are the Ask panel's live chip once ⇧⌘A opens it; ⌘↵ sends the question
 /// with them to a new session that only reads: the read-only tools, the git commands it may run, the sandbox in its
-/// settings and four lines of instructions, as no session ran in the copy yet. The answer streams into the panel and
-/// its place in code goes to that line of the diff. A follow-up about lines of that other file resumes the session,
-/// now with the copy's folder of session transcripts beside it, read-only, and the fifth line; Finish conversation
-/// leaves it to Sessions, marked `ask` with its files. In Workspaces, with a terminal in front, a question about the
-/// project starts a new session, and commands that would write into the copy or its transcripts are refused by the
-/// sandbox.
+/// settings and four lines of instructions, as no session ran in the copy yet; the chip goes. The answer streams into
+/// the panel and its place in code goes to that line of the diff. A follow-up about lines of that other file resumes
+/// the session, now with the copy's folder of session transcripts beside it, read-only, and the fifth line; Finish
+/// conversation leaves it to Sessions, marked `ask` with its files. In Workspaces, with a terminal in front, a
+/// question about the project starts a new session, and commands that would write into the copy or its transcripts
+/// are refused by the sandbox.
 enum AskAboutCodeScenario {
     static let file = "app.py"
     static let committedApp = "def main():\n    return 0\n"
@@ -237,6 +237,10 @@ enum AskAboutCodeScenario {
                 got: open.messages.last?.answer ?? "none"
             )
             try ScenarioCheckFailure.requireEqual(try field(in: window, s: s).string, "", "the field after sending")
+            let live = UIProbe.subtree(try askPanel(in: window, s: s)).contains {
+                $0 is AskLiveChip && !$0.isHiddenOrHasHiddenAncestor
+            }
+            try s.check(!live, "no live chip after sending", got: "a chip")
             let page = try answerPage(in: window, s: s)
             let links =
                 await page.evaluate("return document.querySelectorAll('a[href]:not(.ask-chip)').length", [:]) as? Int

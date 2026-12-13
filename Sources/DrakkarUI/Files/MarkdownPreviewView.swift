@@ -100,8 +100,9 @@ package final class MarkdownPreviewView: FlippedView, EditorMenuCommands, NSMenu
         super.init(frame: .zero)
         let background = flush ?? Theme.Color.surfaceTerminal
         webView.underPageBackgroundColor = background.nsColor
-        // The page draws its own background: the view's white would show wherever the page is not drawn yet.
-        if webView.responds(to: NSSelectorFromString("setDrawsBackground:")) {
+        // The page draws its own background: the view's, near black in Dark, would show wherever the page is not drawn
+        // yet, a dark line along the edge a widening preview gains. WebKit's setter is the private `_setDrawsBackground:`.
+        if webView.responds(to: NSSelectorFromString("_setDrawsBackground:")) {
             webView.setValue(false, forKey: "drawsBackground")
         }
         webView.allowsMagnification = false

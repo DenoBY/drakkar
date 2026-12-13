@@ -19,11 +19,6 @@ enum AskPage {
         static let codeLine = 18
         static let codePadding = "7px 10px"
         static let codeGap = px(2, 0, 8)
-        static let caretWidth = 7
-        static let caretHeight = 14
-        static let caretGap = 2
-        /// How far the caret sits below the text's baseline.
-        static let caretDrop = 2
 
         private static func length(_ value: Double) -> Int {
             Int(InterfaceScale.length(value))
@@ -34,24 +29,19 @@ enum AskPage {
         }
     }
 
-    /// The page's body: the messages in order; while `answering`, the last answer ends in a caret.
+    /// The page's body: the messages in order.
     ///
     /// - Parameters:
     ///   - messages: The conversation's questions and answers.
-    ///   - answering: Whether the last answer is still being written.
     ///   - location: The copy's files and root, which the answers' places in code link in.
     /// - Returns: The HTML of the page's root.
-    static func html(of messages: [AskMessage], answering: Bool, location: MarkdownLocation) -> String {
+    static func html(of messages: [AskMessage], location: MarkdownLocation) -> String {
         var html = ""
-        for (index, message) in messages.enumerated() {
+        for message in messages {
             html += question(message)
-            var answer =
-                message.answer.isEmpty
-                ? ""
-                : MarkdownHTML.render(message.answer, at: location, options: .answerFileLines, lines: .asWritten).html
-            if answering, index == messages.count - 1 { answer = withCaret(answer) }
-            guard !answer.isEmpty else { continue }
-            html += "<div class=\"ask-a\">\(answer)</div>\n"
+            guard !message.answer.isEmpty else { continue }
+            let answer = MarkdownHTML.render(message.answer, at: location, options: .answerFileLines, lines: .asWritten)
+            html += "<div class=\"ask-a\">\(answer.html)</div>\n"
         }
         return html
     }
@@ -98,14 +88,6 @@ enum AskPage {
             + "stroke-linejoin=\"round\"><path d=\"\(Icon.file.pathData)\"/></svg></span>"
     }
 
-    /// The answer so far with the caret at the end of its last line.
-    private static func withCaret(_ answer: String) -> String {
-        let caret = "<span class=\"ask-caret\"></span>"
-        let end = "</p>\n"
-        guard answer.hasSuffix(end) else { return answer + caret }
-        return String(answer.dropLast(end.count)) + caret + end
-    }
-
     /// The rules after the stylesheet's: the panel's surface, the question's box and chips, the answer's type.
     static var css: String {
         typealias Color = DesignTokens.Color
@@ -141,11 +123,6 @@ enum AskPage {
               border: 1px solid \(Color.borderDivider.css); background: \(Color.surfaceTerminal.css); }
             .ask-a pre code { font-size: \(Metrics.codeSize)px; line-height: \(Metrics.codeLine)px;
               color: \(Color.termForeground.css); }
-            .ask-caret { display: inline-block; width: \(Metrics.caretWidth)px; height: \(Metrics.caretHeight)px;
-              margin-left: \(Metrics.caretGap)px; vertical-align: -\(Metrics.caretDrop)px;
-              background: \(Color.textBody.css); animation: ask-blink 1s steps(1) infinite; }
-            @keyframes ask-blink { 50% { opacity: 0; } }
-            @media (prefers-reduced-motion: reduce) { .ask-caret { animation: none; } }
             """
     }
 }
