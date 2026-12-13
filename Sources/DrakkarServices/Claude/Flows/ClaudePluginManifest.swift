@@ -31,13 +31,12 @@ extension FlowPluginContents {
         return "plugin.json: " + detail.prefix(1).lowercased() + detail.dropFirst()
     }
 
-    /// Where `plugin.json` puts one kind of component: nothing, inline JSON, or files in the plugin.
+    /// One place `plugin.json` puts a component's JSON.
     package enum Reference: Sendable, Hashable {
-        case none
         /// The component's JSON written into `plugin.json`.
         case inline(Data)
-        /// Paths relative to the plugin's folder, such as `./config/hooks.json`.
-        case files([String])
+        /// A path relative to the plugin's folder, such as `./config/hooks.json`, or a URL.
+        case file(String)
     }
 
     /// The files and folders `plugin.json` adds for `key` (`skills`, `commands`, `agents`), relative
@@ -65,51 +64,91 @@ extension FlowPluginContents {
         return parts.joined(separator: "/")
     }
 
-    /// Where the manifest puts `key` (`hooks`, `mcpServers`, `lspServers`).
-    package static func reference(_ key: String, inManifest data: Data) -> Reference {
+    /// Where the manifest puts `key` (`hooks`, `mcpServers`, `lspServers`): a path or an object, or a
+    /// list mixing them; `[]` without the key, `nil` for a value written in any other way.
+    package static func references(_ key: String, inManifest data: Data) -> [Reference]? {
         guard let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any], let value = object[key]
-        else { return .none }
-        if let path = value as? String { return .files([path]) }
-        if let paths = value as? [String] { return .files(paths) }
-        if let inline = value as? [String: Any],
-            let data = try? JSONSerialization.data(withJSONObject: inline, options: [.sortedKeys])
-        {
-            return .inline(data)
+        else { return [] }
+        var references: [Reference] = []
+        for item in (value as? [Any]) ?? [value] {
+            if let path = item as? String {
+                references.append(.file(path))
+            } else if let inline = item as? [String: Any],
+                let data = try? JSONSerialization.data(withJSONObject: inline, options: [.sortedKeys])
+            {
+                references.append(.inline(data))
+            } else {
+                return nil
+            }
         }
-        return .none
+        return references
     }
 
-    /// The hooks of a `hooks.json`, or of the `hooks` object of `plugin.json`, in a stable order.
+    /// The hooks of a `hooks.json`, or of a `hooks` object of `plugin.json`, in a stable order, and
+    /// the keys there Drakkar does not read, `""` for all of it.
     ///
     /// Both `{"hooks": {"Event": [...]}}` and the bare `{"Event": [...]}` are read. A `command` hook
-    /// shows its command, `http` its URL, the others their type.
-    package static func hooks(from data: Data) -> [FlowPluginHook] {
-        guard let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return [] }
-        let events = (object["hooks"] as? [String: Any]) ?? object
+    /// shows its command, `http` its URL, the others their type. Anything else, such as the
+    /// `modules` of a mod, may run code too, so it is unread rather than skipped.
+    package static func hooks(from data: Data) -> (hooks: [FlowPluginHook], unread: [String]) {
+        guard let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return ([], [""]) }
+        var events = object
+        var unread: [String] = []
+        if let wrapped = object["hooks"] {
+            guard let wrapped = wrapped as? [String: Any] else { return ([], ["hooks"]) }
+            events = wrapped
+            unread = object.keys.filter { $0 != "hooks" && !isDescription($0, in: object) }
+        }
         var hooks: [FlowPluginHook] = []
-        for event in events.keys.sorted() {
-            guard let groups = events[event] as? [[String: Any]] else { continue }
+        for event in events.keys.sorted() where !isDescription(event, in: events) {
+            guard let groups = events[event] as? [[String: Any]] else {
+                unread.append(event)
+                continue
+            }
             for group in groups {
+                guard let handlers = group["hooks"] as? [[String: Any]] else {
+                    unread.append(event)
+                    continue
+                }
                 let matcher = group["matcher"] as? String ?? ""
-                for handler in group["hooks"] as? [[String: Any]] ?? [] {
+                for handler in handlers {
                     hooks.append(FlowPluginHook(event: event, matcher: matcher, handler: describe(handler)))
                 }
             }
         }
-        return hooks
+        return (hooks, Array(Set(unread)).sorted())
     }
 
-    /// The servers of an `.mcp.json` / `.lsp.json`, or of the matching object of `plugin.json`, by name.
+    /// The servers of an `.mcp.json` / `.lsp.json`, or of the matching object of `plugin.json`, by
+    /// name, and the keys there Drakkar does not read, `""` for all of it.
     ///
     /// Both `{"mcpServers": {...}}` and the bare `{"name": {...}}` are read.
-    package static func servers(from data: Data, kind: FlowPluginServer.Kind) -> [FlowPluginServer] {
-        guard let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return [] }
+    package static func servers(from data: Data, kind: FlowPluginServer.Kind)
+        -> (servers: [FlowPluginServer], unread: [String])
+    {
+        guard let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return ([], [""]) }
         let wrapper = kind == .mcp ? "mcpServers" : "lspServers"
-        let servers = (object[wrapper] as? [String: Any]) ?? object
-        return servers.keys.sorted().compactMap { name in
-            guard let server = servers[name] as? [String: Any] else { return nil }
-            return FlowPluginServer(kind: kind, name: name, launch: launch(of: server))
+        var servers = object
+        var unread: [String] = []
+        if let wrapped = object[wrapper] {
+            guard let wrapped = wrapped as? [String: Any] else { return ([], [wrapper]) }
+            servers = wrapped
+            unread = object.keys.filter { $0 != wrapper }.sorted()
         }
+        var found: [FlowPluginServer] = []
+        for name in servers.keys.sorted() {
+            guard let server = servers[name] as? [String: Any] else {
+                unread.append(name)
+                continue
+            }
+            found.append(FlowPluginServer(kind: kind, name: name, launch: launch(of: server)))
+        }
+        return (found, unread)
+    }
+
+    /// Whether `key` of `object` is a text that only describes the file.
+    private static func isDescription(_ key: String, in object: [String: Any]) -> Bool {
+        key == "description" && object[key] is String
     }
 
     private static func describe(_ handler: [String: Any]) -> String {

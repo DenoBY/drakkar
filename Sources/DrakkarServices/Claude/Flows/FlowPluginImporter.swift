@@ -496,27 +496,76 @@ package actor FlowPluginImporter: FlowPluginImports {
         contents.agents = entries(folder, "agents").filter { $0.hasSuffix(".md") }.compactMap {
             item(folder, "agents/\($0)", fallback: String($0.dropLast(3)))
         }
-        for hooks in componentFiles("hooks", manifest: manifest, folder: folder, standard: "hooks/hooks.json") {
-            contents.hooks += FlowPluginContents.hooks(from: hooks)
+        var unchecked: [String] = []
+        let hooks = componentJSON("hooks", manifest: manifest, folder: folder, standard: Self.hooksFile, &unchecked)
+        for json in hooks {
+            let read = FlowPluginContents.hooks(from: json.data)
+            contents.hooks += read.hooks
+            unchecked += read.unread.map(json.note)
         }
-        for config in componentFiles("mcpServers", manifest: manifest, folder: folder, standard: ".mcp.json") {
-            contents.servers += FlowPluginContents.servers(from: config, kind: .mcp)
-        }
-        for config in componentFiles("lspServers", manifest: manifest, folder: folder, standard: ".lsp.json") {
-            contents.servers += FlowPluginContents.servers(from: config, kind: .lsp)
+        for (key, standard, kind) in [
+            ("mcpServers", ".mcp.json", FlowPluginServer.Kind.mcp), ("lspServers", ".lsp.json", .lsp),
+        ] {
+            for json in componentJSON(key, manifest: manifest, folder: folder, standard: standard, &unchecked) {
+                let read = FlowPluginContents.servers(from: json.data, kind: kind)
+                contents.servers += read.servers
+                unchecked += read.unread.map(json.note)
+            }
         }
         contents.programs = files(in: folder.appending(path: "bin", directoryHint: .isDirectory)).map { "bin/" + $0 }
-        contents.runningFiles = runningFiles(in: folder, manifest: manifest)
+        contents.runningFiles = runningFiles(in: folder, manifest: manifest) + unchecked
         return contents
     }
 
+    /// What `runningFiles` says after a part Drakkar does not check.
+    private static let uncheckedNote = "which Drakkar does not check"
+
+    /// The keys of `plugin.json` that only describe the plugin.
+    private static let quietManifestKeys: Set<String> = [
+        "$schema", "name", "displayName", "version", "description", "author", "homepage", "repository", "license",
+        "keywords",
+    ]
+
+    /// The keys of `plugin.json` ``contents(of:)`` reads; any other may run something, a new one included.
+    private static let checkedManifestKeys: Set<String> = [
+        "skills", "commands", "agents", "hooks", "mcpServers", "lspServers",
+    ]
+
+    /// The folders at a plugin's top whose files ``contents(of:)`` lists or checks, lowercased: the disk
+    /// ignores case. Claude Code loads other folders too (`monitors/`, `workflows/`), and may add more.
+    private static let checkedFolders: Set<String> = [
+        ".claude-plugin", "skills", "commands", "agents", "hooks", "bin",
+    ]
+
+    /// The files at a plugin's top Claude Code does not run, besides Markdown, which is checked.
+    private static let quietFiles: Set<String> = [
+        ".mcp.json", ".lsp.json", "license", "license.txt", ".gitignore", ".gitattributes", ".ds_store",
+    ]
+
     /// What runs in the plugin in `folder` besides its hooks, programs and servers: Markdown files
-    /// that run commands, links out of it, and a `plugin.json` that adds files Drakkar cannot read.
+    /// that run commands, links out of it, and what Drakkar does not check: a `plugin.json` key or
+    /// a folder or file at the top Drakkar does not read.
     private static func runningFiles(in folder: URL, manifest: Data) -> [String] {
         var running: [String] = []
+        let keys = ((try? JSONSerialization.jsonObject(with: manifest)) as? [String: Any])?.keys.sorted() ?? []
+        for key in keys where !quietManifestKeys.contains(key) && !checkedManifestKeys.contains(key) {
+            running.append("plugin.json: \(key), \(uncheckedNote)")
+        }
         for key in ["skills", "commands", "agents"]
         where FlowPluginContents.componentPaths(key, inManifest: manifest) == nil {
             running.append("plugin.json: \(key), written in a way Drakkar does not read")
+        }
+        let top = (try? FileManager.default.contentsOfDirectory(atPath: folder.path(percentEncoded: false))) ?? []
+        for name in top.sorted() where name != ".git" {
+            var isFolder: ObjCBool = false
+            let path = folder.appending(path: name).path(percentEncoded: false)
+            FileManager.default.fileExists(atPath: path, isDirectory: &isFolder)
+            let lowercased = name.lowercased()
+            if isFolder.boolValue {
+                if !checkedFolders.contains(lowercased) { running.append("\(name)/, \(uncheckedNote)") }
+            } else if !quietFiles.contains(lowercased), !lowercased.hasSuffix(".md") {
+                running.append("\(name), \(uncheckedNote)")
+            }
         }
         // Claude Code loads these from the standard folders, from any path plugin.json adds and
         // through links (`commands -> .`), and the disk ignores case (`Commands/`): every Markdown
@@ -533,22 +582,52 @@ package actor FlowPluginImporter: FlowPluginImports {
         return running
     }
 
+    /// The JSON of one component and where it is, for what ``runningFiles`` says of a key in it
+    /// Drakkar does not read.
+    private struct ComponentJSON {
+        var data: Data
+        /// `hooks/hooks.json`, or `plugin.json: hooks` for JSON written into it.
+        var place: String
+        var isInline: Bool
+
+        /// The note on `key` of it, `""` for all of it.
+        func note(_ key: String) -> String {
+            let part = key.isEmpty ? place : place + (isInline ? "." : ": ") + key
+            return "\(part), \(FlowPluginImporter.uncheckedNote)"
+        }
+    }
+
     /// The JSON of one component: the standard file, and what `plugin.json` adds inline or by path.
-    private static func componentFiles(_ key: String, manifest: Data, folder: URL, standard: String) -> [Data] {
-        var found: [Data] = []
-        if let file = data(folder, standard) { found.append(file) }
-        switch FlowPluginContents.reference(key, inManifest: manifest) {
-        case .none:
-            break
-        case .inline(let inline):
-            found.append(inline)
-        case .files(let paths):
-            for path in paths {
+    ///
+    /// What `plugin.json` adds in a way Drakkar does not read, such as an `.mcpb` bundle or a URL,
+    /// goes to `unchecked`.
+    private static func componentJSON(
+        _ key: String,
+        manifest: Data,
+        folder: URL,
+        standard: String,
+        _ unchecked: inout [String]
+    ) -> [ComponentJSON] {
+        var found: [ComponentJSON] = []
+        if let file = data(folder, standard) { found.append(ComponentJSON(data: file, place: standard, isInline: false)) }
+        guard let references = FlowPluginContents.references(key, inManifest: manifest) else {
+            unchecked.append("plugin.json: \(key), written in a way Drakkar does not read")
+            return found
+        }
+        for reference in references {
+            switch reference {
+            case .inline(let inline):
+                found.append(ComponentJSON(data: inline, place: "plugin.json: \(key)", isInline: true))
+            case .file(let path):
+                guard !path.contains("://"), path.lowercased().hasSuffix(".json") else {
+                    unchecked.append("plugin.json: \(key) \(path), \(uncheckedNote)")
+                    continue
+                }
                 // A path out of the plugin is not the plugin's; claude would not load it either.
                 guard let relative = FlowPluginContents.standardPath(path),
                     relative.lowercased() != standard.lowercased(), let file = data(folder, relative)
                 else { continue }
-                found.append(file)
+                found.append(ComponentJSON(data: file, place: relative, isInline: false))
             }
         }
         return found

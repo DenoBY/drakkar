@@ -12,21 +12,23 @@ struct ClaudePluginManifestTests {
             #"{"name": "x", "hooks": {"Stop": [{"hooks": [{"type": "http", "url": "https://h"}]}]}, "mcpServers": "./m.json"}"#
                 .utf8
         )
-        guard case .inline(let hooks) = FlowPluginContents.reference("hooks", inManifest: manifest) else {
+        guard case .inline(let hooks) = FlowPluginContents.references("hooks", inManifest: manifest)?.first else {
             Issue.record("No inline hooks")
             return
         }
         #expect(
-            FlowPluginContents.hooks(from: hooks) == [
+            FlowPluginContents.hooks(from: hooks).hooks == [
                 FlowPluginHook(event: "Stop", matcher: "", handler: "http https://h")
             ]
         )
-        #expect(FlowPluginContents.reference("mcpServers", inManifest: manifest) == .files(["./m.json"]))
+        #expect(FlowPluginContents.references("mcpServers", inManifest: manifest) == [.file("./m.json")])
+        #expect(FlowPluginContents.references("lspServers", inManifest: manifest) == [])
         let servers = FlowPluginContents.servers(
             from: Data(#"{"db": {"command": "db", "args": ["--ro"]}}"#.utf8),
             kind: .mcp
         )
-        #expect(servers == [FlowPluginServer(kind: .mcp, name: "db", launch: "db --ro")])
+        #expect(servers.servers == [FlowPluginServer(kind: .mcp, name: "db", launch: "db --ro")])
+        #expect(servers.unread.isEmpty)
         #expect(FlowPluginContents(name: "x", skills: 1).detail(agent: .claude) == "1 skill")
         #expect(throws: FlowPluginError.badManifest("plugin.json has no name")) {
             try FlowPluginContents.name(fromManifest: Data("{}".utf8))
@@ -34,6 +36,32 @@ struct ClaudePluginManifestTests {
         #expect(throws: FlowPluginError.badManifest("plugin.json is not a JSON object")) {
             try FlowPluginContents.name(fromManifest: Data("[1]".utf8))
         }
+    }
+
+    @Test("What hooks and servers JSON holds besides hooks and servers is unread, not skipped")
+    func unreadParts() {
+        func references(_ json: String) -> [FlowPluginContents.Reference]? {
+            FlowPluginContents.references("hooks", inManifest: Data(json.utf8))
+        }
+        #expect(references(#"{"hooks": ["./a.json", {"Stop": []}]}"#)?.count == 2)
+        #expect(references(#"{"hooks": ["./a.json", 1]}"#) == nil)
+        #expect(references(#"{"hooks": true}"#) == nil)
+
+        func unreadHooks(_ json: String) -> [String] {
+            FlowPluginContents.hooks(from: Data(json.utf8)).unread
+        }
+        #expect(unreadHooks(#"{"description": "d", "hooks": {"Stop": []}}"#).isEmpty)
+        #expect(unreadHooks(#"{"description": "d", "modules": ["./register.ts"]}"#) == ["modules"])
+        #expect(unreadHooks(#"{"hooks": {"Stop": [{"matcher": "x"}]}, "modules": []}"#) == ["Stop", "modules"])
+        #expect(unreadHooks(#"{"hooks": ["./x.json"]}"#) == ["hooks"])
+        #expect(unreadHooks("not json") == [""])
+
+        func unreadServers(_ json: String) -> [String] {
+            FlowPluginContents.servers(from: Data(json.utf8), kind: .mcp).unread
+        }
+        #expect(unreadServers(#"{"mcpServers": {"db": {"command": "db"}}}"#).isEmpty)
+        #expect(unreadServers(#"{"mcpServers": {"db": "./db.mcpb"}, "extra": 1}"#) == ["extra", "db"])
+        #expect(unreadServers(#"{"mcpServers": ["./db.mcpb"]}"#) == ["mcpServers"])
     }
 
     @Test("plugin.json that is not JSON says where it breaks")
