@@ -125,6 +125,19 @@ struct SessionSupervisorTests {
         #expect(stubborn.received == ["session.hello", "terminal.signal hangup", "terminal.signal kill"])
     }
 
+    @Test func endingAllGoesOnPastASessionThatDoesNotAnswerItsSignals() async throws {
+        let folders = try Folders()
+        let hung = try await FakeSession.start("s1", in: folders.sessions, holding: [RPCMethod.terminalSignal.name])
+        let quick = try await FakeSession.start("s2", in: folders.sessions, endsOn: [.hangup])
+        let supervisor = folders.supervisor()
+        await supervisor.refresh()
+
+        #expect(await !supervisor.endAll(waiting: .milliseconds(500)))
+        #expect(quick.received == ["session.hello", "terminal.signal hangup"])
+        #expect(hung.received == ["session.hello", "terminal.signal hangup", "terminal.signal kill"])
+        await hung.end()
+    }
+
     @Test func aDaemonEndingItsSessionsStartsNoNewOne() async throws {
         let folders = try Folders()
         let supervisor = folders.supervisor()

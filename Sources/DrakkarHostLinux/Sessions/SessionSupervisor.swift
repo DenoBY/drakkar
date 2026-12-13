@@ -124,7 +124,7 @@ actor SessionSupervisor {
 
     /// Ends every session the daemon meets, for a daemon that stops with them: SIGHUP to each program's group, as a
     /// pane closed; what still runs after `wait`, SIGKILL to its group; a session still there after that, SIGKILL to
-    /// its own process.
+    /// its own process. A session that does not answer a signal within `wait` is not waited for.
     ///
     /// - Returns: Whether none is left; one that never answered its socket is not known to end.
     func endAll(waiting wait: Duration) async -> Bool {
@@ -132,9 +132,17 @@ actor SessionSupervisor {
         await refresh()
         for signal in [TerminalSignal.hangup, .kill] {
             if isEmpty { return true }
-            for (id, session) in sessions {
-                let params = TerminalSignalParams(sessionId: TerminalSessionID(rawValue: id.rawValue), signal: signal)
-                _ = try? await session.link.call(.terminalSignal, params)
+            let links = sessions.map { (id: $0.key, link: $0.value.link) }
+            await withDiscardingTaskGroup { group in
+                for (id, link) in links {
+                    let params = TerminalSignalParams(
+                        sessionId: TerminalSessionID(rawValue: id.rawValue),
+                        signal: signal
+                    )
+                    group.addTask {
+                        _ = await TimeLimit.run(within: wait) { _ = try? await link.call(.terminalSignal, params) }
+                    }
+                }
             }
             if await waitUntilEmpty(within: wait) { return true }
         }
