@@ -85,6 +85,14 @@ package struct BranchDeletionPlan: Sendable, Hashable {
         merged + unmerged + remote
     }
 
+    /// Moves `item` from the branches that go to those that stay, for `reason`.
+    mutating func keep(_ item: Item, because reason: BranchKeptReason) {
+        merged.removeAll { $0.key == item.key }
+        unmerged.removeAll { $0.key == item.key }
+        remote.removeAll { $0.key == item.key }
+        kept.append(Kept(key: item.key, ref: item.ref, reason: reason))
+    }
+
     /// How many branches go: the N of `Delete N branches`.
     package var count: Int {
         merged.count + unmerged.count + remote.count
