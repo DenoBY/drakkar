@@ -220,7 +220,12 @@ package actor HostEngine {
         connectionStore = connections
         self.claudeSetup = claudeSetup
         serverProbe = platform.serverProbe
-        let git = CLIGitClient(runner: platform.processes, trash: { try platform.trash($0) }, log: platform.log)
+        let git = CLIGitClient(
+            runner: platform.processes,
+            trash: { try platform.trash($0) },
+            log: platform.log,
+            remoteEnvironment: { await gitAccess?.remoteEnvironment(in: $0) ?? [:] }
+        )
         let files = DiskFiles(runner: platform.processes, trash: { try platform.trash($0) })
         let probes: [AgentKind: any AgentCopyProbe] = [
             .claude: ClaudeCopyProbe(home: claude, processStart: { platform.processStart(of: $0) })
@@ -353,9 +358,14 @@ package actor HostEngine {
             trash: EngineTrash(remover: remover, purge: erase) { purge in
                 await (try? deleteSource.engine())?.trashPurged(purge)
             },
-            linker: maker,
+            ownFolders: maker,
             log: platform.log
         )
+        let placeKeeper = PlaceKeeper(git: git, platform: platform, home: home, folder: storage.folder) {
+            // A Mac's git reaches origin the user's way, asking nothing of a terminal it has not got.
+            await gitAccess?.remoteEnvironment(in: nil) ?? ["GIT_TERMINAL_PROMPT": "0"]
+        }
+        Task { await placeKeeper.sweepLeftDrafts() }
         var services: [any CallService] = [
             GitService(git: git, languageServerIndexes: indexes),
             FilesService(files: files, watcher: platform.watcher, watches: Watches(), sha256: platform.sha256),
@@ -379,7 +389,9 @@ package actor HostEngine {
                 )
             ),
             BacklogService(files: backlogFiles),
-            PreferencesService(store: preferences),
+            PreferencesService(store: preferences) { [deleteSource] in
+                await (try? deleteSource.engine())?.scheduleCount()
+            },
             SessionsService(
                 sessions: sessions,
                 projects: ClaudeProjects(home: claude),
@@ -402,12 +414,7 @@ package actor HostEngine {
             ),
             MoveService(mover: mover, sessions: sessionMover),
             HostCheckService(platform: platform, started: Date()),
-            PlaceService(
-                keeper: PlaceKeeper(git: git, platform: platform, home: home, folder: storage.folder) {
-                    // A Mac's git reaches origin the user's way, asking nothing of a terminal it has not got.
-                    await gitAccess?.remoteEnvironment() ?? ["GIT_TERMINAL_PROMPT": "0"]
-                }
-            ),
+            PlaceService(keeper: placeKeeper),
         ]
         if let claudeSetup { services.append(ClaudeService(setup: claudeSetup, watches: Watches())) }
         if let gitAccess { services.append(GitAccessService(access: gitAccess)) }

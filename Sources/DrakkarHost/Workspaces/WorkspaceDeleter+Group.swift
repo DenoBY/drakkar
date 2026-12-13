@@ -286,7 +286,7 @@ extension WorkspaceDeleter {
                 // edits.
                 if !(await AgentFileEdits.uncarried(at: group.folder, in: agentFiles)).keepsCopy {
                     let roots = await agentFiles.record(of: group.folder)?.roots ?? []
-                    try await remover.removeOwnRootCopies(in: group.folder, roots: roots)
+                    try await ownFolders.removeOwnRootCopies(in: group.folder, roots: roots)
                 }
                 return (.emptied(gone: try await remover.removeGroupFolderIfEmpty(group.folder)), nil)
             } catch {
@@ -304,7 +304,7 @@ extension WorkspaceDeleter {
         let group = delete.group
         let location = group.folder.deletingLastPathComponent().deletingLastPathComponent()
         do {
-            _ = try await linker.linkRootFiles(
+            _ = try await ownFolders.linkRootFiles(
                 group.root,
                 into: group.folder,
                 leaving: delete.told.rootProjects + [location],

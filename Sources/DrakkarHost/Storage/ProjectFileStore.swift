@@ -93,8 +93,8 @@ actor ProjectFileStore<Content: ProjectFileContent> {
             setAside(file, of: project)
             return nil
         }
-        // A newer layout could hold what this version does not know, and the next write would erase it; an older one
-        // is converted by a one-time script outside the app, never here.
+        // A newer layout could hold what this version does not know, and the next write would erase it; only the last
+        // release's layout is supported, so an older one is left too.
         guard version == Content.currentVersion else {
             log.error("\(Content.name) is of version \(version), not \(Content.currentVersion); left as it is")
             keptFiles.insert(project)

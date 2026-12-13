@@ -32,7 +32,16 @@ package actor PlaceKeeper {
     /// The file is one this host must not write: of a newer Drakkar, or not readable and not set aside.
     private var keepsFile = false
     /// The clones and receipts under way, by the folder they make: one at a time each, stopped by ``cancel(_:)``.
-    private var making: [String: Task<HostPlace, any Error>] = [:]
+    private var making: [String: Making] = [:]
+
+    /// A clone or receipt under way, and the hidden folder it makes the repository in.
+    private struct Making {
+        let task: Task<Void, any Error>
+        let draft: URL
+    }
+
+    /// What starts the hidden folder of a making, followed by a lowercased UUID.
+    static let draftPrefix = ".drakkar-making-"
 
     /// The file of the list in the host's data folder.
     static let fileName = "places.json"
@@ -148,42 +157,47 @@ package actor PlaceKeeper {
     /// Clones `origin` partially into `path` as the place of `project`, telling git's progress on `stream`; the last
     /// line is the place or why it is not there, and nothing of a failed clone stays.
     func clone(_ project: ProjectID, origin: String, at text: String, stream: LiveStream) async {
-        await make(text, for: project, telling: stream) { path in
-            try await self.runClone(project, origin: origin, at: path, stream: stream)
+        await make(text, for: project, telling: stream) { draft in
+            try await self.runClone(origin: origin, into: draft, stream: stream)
         }
     }
 
     /// Stops the clone or receipt making the folder at `path`; what it made goes.
     func cancel(_ text: String) {
         guard let path = try? resolve(text) else { return }
-        making[Self.key(path)]?.cancel()
+        making[Self.key(path)]?.task.cancel()
     }
 
-    /// Makes the place at the path `text` names by `work`, one making at a time in a folder, and tells on `stream` how
-    /// it ended.
+    /// Makes the place at the path `text` names, one making at a time in a folder, and tells on `stream` how it ended.
+    ///
+    /// `work` makes the repository in a hidden folder beside the path, which only then takes the path: what comes to
+    /// the path meanwhile is never the making's to take away.
     private func make(
         _ text: String,
         for project: ProjectID,
         telling stream: LiveStream,
-        by work: @escaping @Sendable (URL) async throws -> HostPlace
+        by work: @escaping @Sendable (URL) async throws -> Void
     ) async {
         let line: PlaceLine
         do {
             let path = try resolve(text)
             let before = try claim(path, for: project)
-            let run = Task { try await work(path) }
-            making[Self.key(path)] = run
+            let draft = path.deletingLastPathComponent()
+                .appending(path: Self.draftPrefix + UUID().uuidString.lowercased(), directoryHint: .isDirectory)
+            try note(draft)
+            let run = Task { try await work(draft) }
+            making[Self.key(path)] = Making(task: run, draft: draft)
             defer { making[Self.key(path)] = nil }
             do {
-                line = .done(
-                    try await withTaskCancellationHandler {
-                        try await run.value
-                    } onCancel: {
-                        run.cancel()
-                    }
-                )
+                try await withTaskCancellationHandler {
+                    try await run.value
+                } onCancel: {
+                    run.cancel()
+                }
+                line = .done(try settle(draft, at: path, for: project, before: before))
             } catch {
-                Self.discardMade(at: path, before: before)
+                try? FileManager.default.removeItem(at: draft)
+                forget(draft)
                 throw error
             }
         } catch {
@@ -193,23 +207,17 @@ package actor PlaceKeeper {
         stream.finish()
     }
 
-    private func runClone(_ project: ProjectID, origin: String, at path: URL, stream: LiveStream) async throws
-        -> HostPlace
-    {
+    private func runClone(origin: String, into draft: URL, stream: LiveStream) async throws {
         guard GitRemoteAddress.isRemote(origin) else { throw PlaceRefusal.invalidOrigin }
-        let parent = path.deletingLastPathComponent()
+        let parent = draft.deletingLastPathComponent()
         try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true)
         var environment = await remoteEnvironment()
         environment["GIT_TERMINAL_PROMPT"] = "0"
         environment["LC_ALL"] = "C"
         let arguments =
             Self.networkOnly
-            + ["clone", "--progress", "--filter=blob:none", "--", origin, path.path(percentEncoded: false)]
-        let place = HostPlace(project: project, path: path)
+            + ["clone", "--progress", "--filter=blob:none", "--", origin, draft.path(percentEncoded: false)]
         try await runShowingProgress(arguments, in: parent, environment: environment, stream: stream)
-        // Re-check after await: the project may have got another place on the machine meanwhile.
-        try keep(place)
-        return place
     }
 
     /// Only a network's transports: an origin a client sends must not read the host's disk or run a program.
@@ -302,7 +310,7 @@ package actor PlaceKeeper {
             return
         }
         let reader = Descriptor(descriptor)
-        guard lseek(descriptor, off_t(offset), SEEK_SET) >= 0 else {
+        guard let start = off_t(exactly: offset), lseek(descriptor, start, SEEK_SET) >= 0 else {
             stream.finish()
             return
         }
@@ -325,41 +333,37 @@ package actor PlaceKeeper {
     /// Takes a bundle's bytes and clones `path` from it as the place of `project`, its origin set to `origin`; the
     /// last line on `stream` is the place or why it is not there, and nothing of a failed receipt stays.
     func receiveBundle(_ receipt: PlaceReceipt, bytes: InboundStream, stream: LiveStream) async {
-        await make(receipt.path, for: receipt.project, telling: stream) { path in
-            try await self.receive(receipt, at: path, bytes: bytes, stream: stream)
+        await make(receipt.path, for: receipt.project, telling: stream) { draft in
+            try await self.receive(receipt, into: draft, bytes: bytes, stream: stream)
         }
     }
 
-    private func receive(_ receipt: PlaceReceipt, at path: URL, bytes: InboundStream, stream: LiveStream) async throws
-        -> HostPlace
+    private func receive(_ receipt: PlaceReceipt, into draft: URL, bytes: InboundStream, stream: LiveStream)
+        async throws
     {
-        let (id, project, origin, bundle) = (receipt.id, receipt.project, receipt.origin, receipt.bundle)
+        let (id, origin, bundle) = (receipt.id, receipt.origin, receipt.bundle)
         if let origin { guard GitRemoteAddress.isRemote(origin) else { throw PlaceRefusal.invalidOrigin } }
         try FileManager.default.createDirectory(at: bundles, withIntermediateDirectories: true)
         let file = bundles.appending(path: "\(id.uuidString.lowercased()).received", directoryHint: .notDirectory)
         defer { try? FileManager.default.removeItem(at: file) }
         try await take(bytes, into: file, size: bundle.size, telling: stream)
         guard (try? Self.describe(file, sha256: platform.sha256)) == bundle else { throw PlaceRefusal.damaged }
-        let parent = path.deletingLastPathComponent()
+        let parent = draft.deletingLastPathComponent()
         try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true)
         let arguments = [
-            "clone", "--progress", "--", file.path(percentEncoded: false), path.path(percentEncoded: false),
+            "clone", "--progress", "--", file.path(percentEncoded: false), draft.path(percentEncoded: false),
         ]
-        let place = HostPlace(project: project, path: path)
         do {
             try await runShowingProgress(arguments, in: parent, environment: ["LC_ALL": "C"], stream: stream)
             if let origin {
-                try await git.git(["remote", "set-url", "origin", origin], in: path)
+                try await git.git(["remote", "set-url", "origin", origin], in: draft)
             } else {
-                try await git.git(["remote", "remove", "origin"], in: path)
+                try await git.git(["remote", "remove", "origin"], in: draft)
             }
-            // Re-check after await: the project may have got another place on the machine meanwhile.
-            try keep(place)
         } catch {
             if let error = error as? GitError { throw PlaceRefusal.failed(String(describing: error)) }
             throw error
         }
-        return place
     }
 
     /// Writes the upload into `file`, telling on `stream` how many bytes came.
@@ -478,7 +482,7 @@ package actor PlaceKeeper {
 
     // MARK: - Book
 
-    /// What was at the path of a place before its making, so a failed one takes away only what it made.
+    /// What was at the path of a place before its making.
     private enum FolderBefore {
         case nothing
         case emptyFolder
@@ -507,31 +511,107 @@ package actor PlaceKeeper {
         return .emptyFolder
     }
 
-    /// Takes away what a failed making left at `path`: the folder it made, or what it put into a folder already there.
-    private static func discardMade(at path: URL, before: FolderBefore) {
-        switch before {
-        case .nothing:
-            try? FileManager.default.removeItem(at: path)
-        case .emptyFolder:
-            let text = path.path(percentEncoded: false)
-            for name in (try? FileManager.default.contentsOfDirectory(atPath: text)) ?? [] {
-                try? FileManager.default.removeItem(at: path.appending(path: name))
+    /// Puts the repository made in `draft` at `path`, as the place of `project`.
+    ///
+    /// - Throws: `PlaceRefusal.folderTaken` when anything but an empty folder came to the path meanwhile, which stays as
+    ///   it is; the refusals of ``keep(_:)``.
+    private func settle(_ draft: URL, at path: URL, for project: ProjectID, before: FolderBefore) throws -> HostPlace {
+        let place = HostPlace(project: project, path: path)
+        // Re-check after await: the project may have got another place on the machine meanwhile.
+        guard var book = try adding(place) else { throw PlaceRefusal.projectHasPlace(path) }
+        book.drafts.removeAll { $0 == Self.key(draft) }
+        // rename(2) puts a folder only over an empty one: it never replaces what came to the path.
+        guard rename(Self.key(draft), Self.key(path)) == 0 else {
+            let failure = Descriptor.lastError
+            switch failure.code {
+            case .EEXIST, .ENOTEMPTY, .ENOTDIR, .EISDIR: throw PlaceRefusal.folderTaken
+            default: throw PlaceRefusal.failed(FileFailure.text(of: failure))
+            }
+        }
+        do {
+            try save(book)
+        } catch {
+            if rename(Self.key(path), Self.key(draft)) == 0, before == .emptyFolder {
+                try? FileManager.default.createDirectory(at: path, withIntermediateDirectories: false)
+            }
+            throw error
+        }
+        return place
+    }
+
+    /// Writes down `draft` before anything is made in it: a host that stops mid-making leaves it for the next run's
+    /// ``sweepLeftDrafts()``.
+    private func note(_ draft: URL) throws {
+        var book = loaded()
+        book.drafts.append(Self.key(draft))
+        try save(book)
+    }
+
+    /// Drops `draft` from the list once it is gone; one that is still there waits for the next run's sweep.
+    private func forget(_ draft: URL) {
+        var info = stat()
+        guard lstat(Self.key(draft), &info) != 0, errno == ENOENT else { return }
+        var book = loaded()
+        book.drafts.removeAll { $0 == Self.key(draft) }
+        // A failed write logs itself; the entry left over finds no folder next time.
+        try? save(book)
+    }
+
+    /// Removes the hidden folders makings of an earlier run left, as the list names them, and forgets them.
+    func sweepLeftDrafts() {
+        var book = loaded()
+        guard !book.drafts.isEmpty else { return }
+        let underWay = Set(making.values.map { Self.key($0.draft) })
+        let kept = Self.sweep(book.drafts, sparing: underWay, log: platform.log)
+        guard kept != book.drafts else { return }
+        book.drafts = kept
+        // A failed write logs itself; the next run sweeps again.
+        try? save(book)
+    }
+
+    /// Removes each of `drafts` but those `underWay`, when it is still a folder named as a making names its own, never
+    /// a link or anything else that came to the path.
+    ///
+    /// - Returns: The drafts still to remember: those under way and those that could not be removed.
+    static func sweep(_ drafts: [String], sparing underWay: Set<String>, log: DrakkarLog) -> [String] {
+        drafts.filter { path in
+            if underWay.contains(path) { return true }
+            let name = URL(filePath: path).lastPathComponent
+            guard name.hasPrefix(Self.draftPrefix),
+                let id = UUID(uuidString: String(name.dropFirst(Self.draftPrefix.count))),
+                name == Self.draftPrefix + id.uuidString.lowercased()
+            else { return false }
+            var info = stat()
+            guard lstat(path, &info) == 0, info.st_mode & S_IFMT == S_IFDIR else { return false }
+            do {
+                try FileManager.default.removeItem(atPath: path)
+                return false
+            } catch {
+                log.error("A making's folder an earlier run left was not removed", detail: FileFailure.text(of: error))
+                return true
             }
         }
     }
 
     /// Adds `place` to the list.
     private func keep(_ place: HostPlace) throws {
+        if let book = try adding(place) { try save(book) }
+    }
+
+    /// The list with `place` added; `nil` when it has the place already.
+    ///
+    /// - Throws: `PlaceRefusal` when the folder is another project's place or the project has a place elsewhere.
+    private func adding(_ place: HostPlace) throws -> PlaceBookFile? {
         var book = loaded()
         if let other = book.places.first(where: { Self.key($0.path) == Self.key(place.path) }) {
             guard other.project == place.project else { throw PlaceRefusal.placeOfAnother(other.project) }
-            return
+            return nil
         }
         if let other = book.places.first(where: { $0.project == place.project }) {
             throw PlaceRefusal.projectHasPlace(other.path)
         }
         book.places.append(place)
-        try save(book)
+        return book
     }
 
     /// The list as the file holds it, read once: no file is an empty list; a file that does not read is set aside
@@ -671,4 +751,21 @@ struct PlaceBookFile: Codable, Hashable, Sendable {
     var version = Self.currentVersion
     var places: [HostPlace] = []
     var removed: [Held] = []
+    /// The paths of the hidden folders of makings begun and not settled, which a host that stopped mid-making left.
+    var drafts: [String] = []
+
+    enum CodingKeys: String, CodingKey {
+        case version, places, removed, drafts
+    }
+}
+
+extension PlaceBookFile {
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        version = try container.decode(Int.self, forKey: .version)
+        places = try container.decode([HostPlace].self, forKey: .places)
+        removed = try container.decode([Held].self, forKey: .removed)
+        // A file of an earlier host has none.
+        drafts = try container.decodeIfPresent([String].self, forKey: .drafts) ?? []
+    }
 }

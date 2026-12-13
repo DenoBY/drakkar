@@ -245,11 +245,6 @@ package protocol WorkspaceRemover: Sendable {
     /// as copies and still holds as they were copied; none when the machine cannot tell.
     func unchangedRootCopies(in folder: URL) async -> [String]
 
-    /// Removes from the folder of a workspace whose root is no repository what Drakkar put there, before the folder
-    /// goes: the synced files at `roots`, the root's entries it copied and the `.drakkar/workspace/` it copied, each
-    /// when unchanged, then its notes.
-    func removeOwnRootCopies(in folder: URL, roots: [String]) async throws
-
     /// Removes the folder of a workspace whose root is no repository when nothing but Finder's file is left in it.
     ///
     /// - Returns: True when the folder is gone.

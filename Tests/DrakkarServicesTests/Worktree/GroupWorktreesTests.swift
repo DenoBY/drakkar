@@ -587,7 +587,7 @@ struct GroupWorktreesTests {
         try root.folder.write(".idea/workspace.xml", "<project edited/>\n", in: folder)
         #expect(await manager.unchangedRootCopies(in: folder) == [".env"])
 
-        try await manager.removeOwnRootCopies(in: folder, roots: [])
+        try await manager.disk.removeOwnRootCopies(in: folder, roots: [])
         #expect(!root.folder.exists(".env", in: folder))
         #expect(!root.folder.exists(PlainRootCopies.notesName, in: folder))
         #expect(

@@ -177,6 +177,19 @@ struct AgentFilesSyncTests {
         }
     }
 
+    @Test("Joining into the workspace takes only agent files: a project file or a path out of it is left alone")
+    func joinOnlyAgentFiles() async throws {
+        let project = try await Project()
+        let workspace = try await project.workspace()
+        try project.repo.write("README.md", "readme of main\n")
+        try project.repo.write("README.md", "readme of the workspace\n", in: workspace.path)
+        let paths = ["README.md", "../README.md", ".claude/settings.local.json"]
+        let joined = try await project.sync.joinIntoCopy(paths, copy: workspace.path, base: project.base)
+        #expect(joined.merged.isEmpty && joined.conflicts.isEmpty)
+        #expect(project.read("README.md", in: workspace.path) == "readme of the workspace\n")
+        #expect(await project.sync.record(of: workspace.path)?.marked == [])
+    }
+
     @Test("A choice for a merge goes into the workspace with main's version agreed; the merge then carries it")
     func resolveForMergeCarries() async throws {
         let project = try await Project()

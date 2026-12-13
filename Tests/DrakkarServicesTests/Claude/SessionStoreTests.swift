@@ -330,22 +330,62 @@ struct SessionStoreTests {
     @Test("Rename appends a custom-title record, after a newline the file was missing")
     func rename() async throws {
         let fixture = try Fixture()
+        let id = "5f0c2a8e-9a3c-4f5e-8b1d-2c7e6a4b9d10"
         let file = try fixture.temp.write(
             Lines.user("u1", "Start", cwd: fixture.rootPath),
-            to: "claude/projects/\(fixture.folderName(fixture.rootPath))/s.jsonl"
+            to: "claude/projects/\(fixture.folderName(fixture.rootPath))/\(id).jsonl"
         )
         let store = fixture.store()
         let session = try #require(await store.sessions(in: [fixture.root]).first)
         try await store.rename(session, to: "  Better\n name ")
 
         let text = try String(contentsOf: file, encoding: .utf8)
-        #expect(text.hasSuffix("\n{\"customTitle\":\"Better name\",\"sessionId\":\"s\",\"type\":\"custom-title\"}\n"))
+        #expect(
+            text.hasSuffix("\n{\"customTitle\":\"Better name\",\"sessionId\":\"\(id)\",\"type\":\"custom-title\"}\n")
+        )
         let renamed = try #require(await store.sessions(in: [fixture.root]).first)
         #expect(renamed.title == "Better name")
         #expect(renamed.titleSource == .custom)
         #expect(renamed.messageCount == 1)
 
         await #expect(throws: SessionStoreError.emptyTitle) { try await store.rename(session, to: " \n") }
+    }
+
+    @Test("Rename writes only a transcript one folder under the projects, by a UUID, through no link")
+    func renameRefusesOtherFiles() async throws {
+        let fixture = try Fixture()
+        let id = "5f0c2a8e-9a3c-4f5e-8b1d-2c7e6a4b9d10"
+        try fixture.temp.write(
+            Lines.user("u1", "Start", cwd: fixture.rootPath),
+            to: "claude/projects/\(fixture.folderName(fixture.rootPath))/\(id).jsonl"
+        )
+        let store = fixture.store()
+        let session = try #require(await store.sessions(in: [fixture.root]).first)
+        let outside = try fixture.temp.write("keep\n", to: "elsewhere/\(id).jsonl")
+        let projects = fixture.home.root.appending(path: "projects")
+        let linked = projects.appending(path: "linked")
+        try FileManager.default.createSymbolicLink(at: linked, withDestinationURL: outside.deletingLastPathComponent())
+        let deep = try fixture.temp.write("keep\n", to: "claude/projects/a/b/\(id).jsonl")
+        let fileLink = projects.appending(path: "other/\(id).jsonl")
+        try FileManager.default.createDirectory(
+            at: fileLink.deletingLastPathComponent(),
+            withIntermediateDirectories: true
+        )
+        try FileManager.default.createSymbolicLink(at: fileLink, withDestinationURL: outside)
+
+        var named = session
+        named.id = "s"
+        for forged in [
+            outside, linked.appending(path: "\(id).jsonl"), deep, fileLink,
+            projects.appending(path: "x/../../../elsewhere/\(id).jsonl"),
+        ] {
+            var changed = session
+            changed.transcript = forged
+            await #expect(throws: SessionStoreError.self, "\(forged)") { try await store.rename(changed, to: "Hi") }
+        }
+        await #expect(throws: SessionStoreError.self) { try await store.rename(named, to: "Hi") }
+        #expect(try String(contentsOf: outside, encoding: .utf8) == "keep\n")
+        #expect(try String(contentsOf: deep, encoding: .utf8) == "keep\n")
     }
 
     @Test("A whole transcript is parsed")

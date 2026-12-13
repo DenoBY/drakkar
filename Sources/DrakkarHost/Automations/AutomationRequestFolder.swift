@@ -19,7 +19,7 @@ import DrakkarModel
 package struct AutomationRequestFolder: Sendable {
     /// The most bytes of one request: a prompt fits, a flood does not.
     private static let byteLimit = 256 * 1024
-    /// The most requests looked at in one pass, so a flood cannot hold a pass up.
+    /// The most requests a pass takes up, so a flood cannot hold it up.
     private static let passLimit = 200
 
     /// The folder, for watching.
@@ -67,11 +67,20 @@ package struct AutomationRequestFolder: Sendable {
         return request
     }
 
-    /// Returns the requests that can be read, oldest first; what cannot be one is removed for good.
-    package func pending() -> [AutomationRequest] {
+    /// Returns the requests that can be read; what cannot be one is removed for good.
+    ///
+    /// - Parameter wanted: Whether the caller takes up a request: the limit of a pass counts only those, so a pile of
+    ///   another taker's does not hide them.
+    /// - Returns: The requests wanted, oldest first.
+    package func pending(where wanted: (AutomationRequest) -> Bool = { _ in true }) -> [AutomationRequest] {
+        var found: [AutomationRequest] = []
         // A dot starts a write that has not finished.
-        let names = AutomationDisk.names(in: url).filter { !$0.hasPrefix(".") }.sorted().prefix(Self.passLimit)
-        return names.compactMap(read).sorted { $0.createdAt < $1.createdAt }
+        for name in AutomationDisk.names(in: url).sorted() where !name.hasPrefix(".") {
+            guard let request = read(name: name), wanted(request) else { continue }
+            found.append(request)
+            if found.count == Self.passLimit { break }
+        }
+        return found.sorted { $0.createdAt < $1.createdAt }
     }
 
     /// Removes a request that was taken.

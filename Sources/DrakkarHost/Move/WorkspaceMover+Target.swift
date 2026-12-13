@@ -157,7 +157,8 @@ extension WorkspaceMover {
         guard descriptor >= 0 else { throw Descriptor.lastError }
         let writer = Descriptor(descriptor)
         let offset = incoming.offset
-        guard ftruncate(descriptor, off_t(offset)) == 0, lseek(descriptor, off_t(offset), SEEK_SET) >= 0 else {
+        guard let start = off_t(exactly: offset) else { throw MoveRefusal.outOfOrder }
+        guard ftruncate(descriptor, start) == 0, lseek(descriptor, start, SEEK_SET) >= 0 else {
             throw Descriptor.lastError
         }
         var size = offset
@@ -342,6 +343,10 @@ extension WorkspaceMover {
             }
             let workspace = journal.workspace
             let source = journal.source
+            if journal.placing != true {
+                journal.placing = true
+                try folders.write(journal)
+            }
             let arrival = try await maker.addGate.run {
                 try await place(draft, at: workspace, of: source, in: project, layout: layout)
             }
@@ -420,12 +425,32 @@ extension WorkspaceMover {
         return MoveArrival(workspace: arrival, id: marker.id, ports: ports, source: source)
     }
 
-    /// Takes back what the target made: its draft and the branch it made.
+    /// Takes back what the target made: its draft, wherever the commit got it to, and the branch it made.
     func takeBack(_ journal: MoveJournal) async throws {
         try await removeDraft(of: journal)
+        try await removePlaced(journal)
         if journal.madeBranch, let project = journal.project {
-            try await git.git(["branch", "-D", journal.source.fingerprint.branch], in: project, accepting: [0, 1])
+            let branch = journal.source.fingerprint.branch
+            let result = try await git.git(["branch", "-D", branch], in: project, accepting: [0, 1])
+            if result.status != 0 {
+                platform.log.error("Removing a move's branch failed", detail: "\(branch): \(result.stderrText)")
+            }
         }
+    }
+
+    /// Removes the draft a commit cut short moved to the workspace's place: the worktree there on the move's branch,
+    /// which no other can have checked out.
+    private func removePlaced(_ journal: MoveJournal) async throws {
+        guard journal.placing == true, let project = journal.project else { return }
+        let workspace = PathKey.normalized(journal.workspace)
+        let branch = journal.source.fingerprint.branch
+        let placed = try await git.worktrees(in: project).contains {
+            PathKey.normalized($0.path) == workspace && $0.branch == branch
+        }
+        guard placed else { return }
+        let path = journal.workspace.path(percentEncoded: false)
+        try await git.git(["worktree", "unlock", path], in: project, accepting: [0, 128])
+        try await git.git(["worktree", "remove", "--force", "--force", path], in: project)
     }
 
     private func removeDraft(of journal: MoveJournal) async throws {

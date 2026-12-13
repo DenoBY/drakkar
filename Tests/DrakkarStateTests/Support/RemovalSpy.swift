@@ -195,10 +195,6 @@ final class RemovalSpy: WorktreeManager, WorkspaceRemover {
         await inner.unchangedRootCopies(in: folder)
     }
 
-    func removeOwnRootCopies(in folder: URL, roots: [String]) async throws {
-        try await inner.removeOwnRootCopies(in: folder, roots: roots)
-    }
-
     func removeGroupFolderIfEmpty(_ folder: URL) async throws -> Bool {
         try await inner.removeGroupFolderIfEmpty(folder)
     }

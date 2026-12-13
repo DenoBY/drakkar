@@ -97,21 +97,15 @@ extension CLIGitClient {
         let ref = "refs/heads/\(name)"
         let tracking = "refs/remotes/\(remote)/\(name)"
         // `--exit-code` exits with 2 when nothing matches.
-        let listed = try await git(
-            ["ls-remote", "--exit-code", remote, ref],
-            in: repository,
-            timeout: Self.networkTimeout,
-            accepting: [0, 2]
-        )
+        let listed = try await remoteGit(["ls-remote", "--exit-code", remote, ref], in: repository, accepting: [0, 2])
         guard listed.succeeded, GitParser.remoteTip(of: ref, lsRemote: listed.stdoutText) != nil else {
             // As `fetch --prune` does: the remote-tracking branch of a branch the remote no longer has goes.
             try await git(["update-ref", "-d", tracking], in: repository)
             return nil
         }
-        try await git(
+        try await remoteGit(
             ["fetch", "--quiet", "--no-write-fetch-head", "--no-tags", remote, "+\(ref):\(tracking)"],
-            in: repository,
-            timeout: Self.networkTimeout
+            in: repository
         )
         return try await revision(tracking, in: repository)
     }

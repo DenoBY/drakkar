@@ -149,9 +149,12 @@ package struct DiskFiles: ProjectFiles, FileReader {
     /// Links followed at most, against a loop of links.
     static let maximumLinks = 32
 
-    /// The file a path stands for: its folders resolved, then every symlink of the file itself
+    /// The file a path stands for: its folder resolved, then every symlink of the file itself
     /// followed, also to a target that does not exist yet (a broken link is written through,
     /// never replaced).
+    ///
+    /// A link's destination is joined as written, so a folder link on its way stays unresolved: whoever keeps the
+    /// file inside a folder checks the real path of the result's folder.
     ///
     /// - Throws: ``ProjectFilesError/failed(_:)`` for a loop of links.
     static func target(of file: URL) throws -> URL {
@@ -171,7 +174,27 @@ package struct DiskFiles: ProjectFiles, FileReader {
 
     /// The path with every link resolved by `realpath(3)`; the path itself when it does not resolve.
     static func realPath(_ path: String) -> String {
-        guard let resolved = realpath(path, nil) else { return path }
+        existingRealPath(path) ?? path
+    }
+
+    /// The path `url` leads to with every link followed, for the part of it that exists; the rest, a broken link
+    /// included, as it is.
+    static func realPathOfExistingPart(_ url: URL) -> String {
+        let path = url.path(percentEncoded: false)
+        if let real = existingRealPath(path) { return real }
+        guard url.pathComponents.count > 1 else { return path }
+        let parent = realPathOfExistingPart(url.deletingLastPathComponent())
+        return (parent.hasSuffix("/") ? parent : parent + "/") + url.lastPathComponent
+    }
+
+    /// Returns whether `path` is `folder` or inside it.
+    static func isInside(_ path: String, _ folder: String) -> Bool {
+        path == folder || path.hasPrefix(folder.hasSuffix("/") ? folder : folder + "/")
+    }
+
+    /// `nil` when `path` does not exist.
+    static func existingRealPath(_ path: String) -> String? {
+        guard let resolved = realpath(path, nil) else { return nil }
         defer { free(resolved) }
         return String(cString: resolved)
     }

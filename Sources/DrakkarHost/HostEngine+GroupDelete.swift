@@ -271,7 +271,7 @@ extension HostEngine {
     ///
     /// - Returns: Why it may not go now, `nil` once claimed: a project an agent adds now would go with the folder and
     ///   leave its worktree registered in git.
-    private func claimGroupRemoval(of folder: String) -> String? {
+    func claimGroupRemoval(of folder: String) -> String? {
         if childStarts.adding.contains(where: { $0.hasPrefix(folder + "\n") }) {
             return "A project is being added to it right now. Try again when that is done."
         }
@@ -328,7 +328,7 @@ extension HostEngine {
         }
         // Re-check after the wait: a dialog may be open about it now.
         if let open = dialog(at: folder) { return keep("It is open in Review's \(open) dialog.") }
-        guard claimRemoval(of: folder) else { return keep("It is being merged or removed right now.") }
+        if let busy = claimGroupRemoval(of: folder) { return keep(busy) }
         defer { deletes.removing.remove(folder) }
         let choice = RemovalChoice(deleteBranch: request.told.branchChoice)
         let read: GroupRemovalRead

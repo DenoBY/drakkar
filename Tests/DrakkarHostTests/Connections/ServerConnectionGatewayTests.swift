@@ -172,6 +172,53 @@ struct ServerConnectionGatewayTests {
         await gateway.stopAll()
     }
 
+    @Test("What the agent reads of a failed server hides its values: stderr, the filled command, listing its tools")
+    func failureWordsHideValues() async throws {
+        let temp = try TempFolder()
+        let (gateway, store) = try await Self.gateway(in: temp.url)
+        let script = try temp.writeProgram("#!/bin/sh\necho \"no luck with $KEY\" >&2\nexit 3\n", to: "broken.sh")
+        try await store.put(
+            SyncedConnection(
+                name: "broken",
+                definition: [
+                    "name": "broken", "kind": "mcp",
+                    "server": ["command": .string(script.path(percentEncoded: false)), "env": ["KEY": "${KEY}"]],
+                ],
+                binding: ConnectionBinding(projects: [Self.site])
+            )
+        )
+        try await store.put(
+            SyncedConnection(
+                name: "missing",
+                definition: [
+                    "name": "missing", "kind": "mcp", "server": ["command": "${KEY}-program"],
+                ],
+                binding: ConnectionBinding(projects: [Self.site])
+            )
+        )
+        try await store.putSecret(SecretKey(connection: "broken", name: "KEY"), value: "b-secret", stamp: "1")
+        try await store.putSecret(SecretKey(connection: "missing", name: "KEY"), value: "m-secret", stamp: "1")
+        let site = ConnectionCaller.agent(.project(Self.site))
+
+        let called = await gateway.call("broken", tool: "echo", arguments: [:], for: site)
+        #expect(called.isError && called.text.contains("no luck with ••••"))
+        #expect(!called.text.contains("b-secret"))
+        let listing = await #expect(throws: ConnectionCallRefusal.self) {
+            try await gateway.tools(of: "broken", for: site)
+        }
+        #expect(listing.map { !$0.description.contains("b-secret") && $0.description.contains("••••") } == true)
+        #expect(listing?.failure?.output.contains("b-secret") == false)
+
+        let missing = await gateway.call("missing", tool: "echo", arguments: [:], for: site)
+        #expect(missing.isError && !missing.text.contains("m-secret"))
+        let notFound = await #expect(throws: ConnectionCallRefusal.self) {
+            try await gateway.tools(of: "missing", for: site)
+        }
+        #expect(notFound?.failure?.cause == .notFound(program: "••••-program"))
+        #expect(notFound.map { !$0.description.contains("m-secret") } == true)
+        await gateway.stopAll()
+    }
+
     /// Answers each `ssh` with the next of its answers, starting nothing.
     private final class SSHAnswers: ProcessRunner {
         private let answers: Mutex<[Result<ProcessResult, ProcessError>]>

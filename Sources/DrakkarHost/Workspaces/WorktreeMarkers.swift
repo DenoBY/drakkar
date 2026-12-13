@@ -30,13 +30,16 @@ actor WorktreeMarkers {
 
     /// Reads, edits and writes a marker in one step; a marker the edit leaves as it was is not written.
     ///
-    /// - Returns: The marker after the change; `nil` when there is none or it does not decode, which is left alone.
+    /// - Returns: The marker after the change; `nil` when there is none, it does not decode or a newer Drakkar wrote
+    ///   it, which is left alone.
     /// - Throws: `WorktreeError.fileOperationFailed` when the file cannot be written.
     @discardableResult
     func update(at file: URL, _ transform: (inout DrakkarWorktreeMarker) -> Void) throws(WorktreeError)
         -> DrakkarWorktreeMarker?
     {
-        guard var marker = Self.read(at: file, log: log) else { return nil }
+        guard var marker = Self.read(at: file, log: log), marker.version <= DrakkarWorktreeMarker.currentVersion else {
+            return nil
+        }
         let old = marker
         transform(&marker)
         if marker != old { try Self.write(marker, to: file) }

@@ -156,7 +156,10 @@ enum DrakkarHostCommand {
             return 1
         }
         let offset = LogFollower.utcOffset(zone: command.zone, fallback: command.utcOffset)
-        return await LogFollower.run(path: file, utcOffset: offset)
+        let watcher = InotifyWatcher(log: LinuxPlatform(logFile: file, process: "log").log)
+        let status = await LogFollower.run(path: file, watcher: watcher, utcOffset: offset)
+        if status != 0 { Output.write("drakkar-host: the log's folder cannot be watched\n", to: STDERR_FILENO) }
+        return status
     }
 
     /// The engine of the daemon: this process's composition root builds it.
@@ -308,7 +311,8 @@ enum DrakkarHostCommand {
         )
     }
 
-    /// What `drakkar-host automation-run`, `mcp-run` and `mcp-launch` work on: the daemon's files, without a daemon.
+    /// What `drakkar-host automation-run`, `mcp-run`, `mcp-launch` and `mcp-ssh` work on: the daemon's files, without a
+    /// daemon; an agent that closed their stdio ends a write with an error, not the process.
     private struct CommandSetup {
         /// This machine's folder of automations.
         let data: URL
@@ -316,6 +320,7 @@ enum DrakkarHostCommand {
         let connections: ConnectionStore
 
         init?() {
+            Signals.outliveClosedPipes()
             guard let folder = try? HostFolder.ofCurrentUser(), let state = try? folder.subfolder("state"),
                 let machine = try? folder.machineStateFolder()
             else { return nil }

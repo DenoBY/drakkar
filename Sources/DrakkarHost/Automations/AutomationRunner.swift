@@ -129,7 +129,7 @@ package actor AutomationRunner {
     }
 
     private func hasWaitingRequest() -> Bool {
-        requests.pending().contains { $0.action.isForBackgroundProgram }
+        !requests.pending { $0.action.isForBackgroundProgram }.isEmpty
     }
 
     /// Acts on a termination by the mode: launchd sends SIGTERM for `bootout`, a logout and a shutdown alike.
@@ -455,7 +455,7 @@ package actor AutomationRunner {
     // MARK: - Requests
 
     private func handleRequests() async {
-        let waiting = requests.pending().filter { $0.action.isForBackgroundProgram }
+        let waiting = requests.pending { $0.action.isForBackgroundProgram }
         // Stopping goes first, whatever the order they came in.
         handleStops(among: waiting)
         // A copy on its way out starts nothing: what starts waits for the next copy.
@@ -569,6 +569,11 @@ package actor AutomationRunner {
     // MARK: - Starting and stopping
 
     private func start(_ entry: AutomationEntry, _ automation: Automation, trigger: AutomationRunTrigger) async {
+        // The tick may have waited while the copy retired or began to drain: what starts is the next copy's.
+        guard !isRetired, !isDraining else {
+            parts.log.info("A run was left to the next copy: this one is on its way out")
+            return
+        }
         let now = parts.now()
         var run = AutomationRun(id: UUID(), automationID: automation.id, status: .running, startedAt: now)
         if case .resume(let session, _) = trigger { run.sessionID = session }
