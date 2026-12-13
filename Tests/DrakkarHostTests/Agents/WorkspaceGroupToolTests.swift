@@ -72,7 +72,7 @@ struct WorkspaceGroupToolTests {
         let adding = Task {
             await server.call(DrakkarMCPTools.addWorkspaceProject, #"{"project":"web","workspace":"endpoint"}"#)
         }
-        defer { FileManager.default.createFile(atPath: go, contents: nil) }
+        defer { _ = FileManager.default.createFile(atPath: go, contents: nil) }
         #expect(await eventually { FileManager.default.fileExists(atPath: held) })
         let maker = HostWorkspaceMaker(client: server.client)
         let workspaces = server.root.appending(path: "workspaces", directoryHint: .isDirectory)
@@ -107,7 +107,7 @@ struct WorkspaceGroupToolTests {
             return
         }
         #expect(refusal.reason == "A project is being added to it right now. Try again when that is done.")
-        FileManager.default.createFile(atPath: go, contents: nil)
+        #expect(FileManager.default.createFile(atPath: go, contents: nil))
         let added = await adding.value
         #expect(!added.isError, "\(added.text)")
         #expect(FileManager.default.fileExists(atPath: group.folder.path(percentEncoded: false)))
