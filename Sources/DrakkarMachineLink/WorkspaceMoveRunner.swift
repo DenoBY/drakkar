@@ -73,9 +73,10 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
         self.places = places
     }
 
-    /// True from Move until the move ended or was taken back, and while it waits for a machine for Retry: the
-    /// sheet may close meanwhile, and the workspace's row opens it again. A move whose project closed while it waited
-    /// is the machines' cleanup's.
+    /// True from Move until the move ended or was taken back, and while it waits for a machine for Retry.
+    ///
+    /// The sheet may close meanwhile, and the workspace's row opens it again. A move whose project closed while it
+    /// waited is the machines' cleanup's.
     var holdsMove: Bool { run != nil || (waitsForMachine && route.tab != nil) }
 
     // MARK: - WorkspaceMoving

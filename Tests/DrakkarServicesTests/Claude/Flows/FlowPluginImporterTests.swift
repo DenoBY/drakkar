@@ -269,7 +269,13 @@ struct FlowPluginImporterTests {
                 "workflows/, which Drakkar does not check"
             ),
             (
-                { try Self.write(#"{"description": "mod", "modules": ["./register.ts"]}"#, to: "hooks/hooks.json", in: $0) },
+                {
+                    try Self.write(
+                        #"{"description": "mod", "modules": ["./register.ts"]}"#,
+                        to: "hooks/hooks.json",
+                        in: $0
+                    )
+                },
                 "hooks/hooks.json: modules, which Drakkar does not check"
             ),
             (
@@ -292,7 +298,11 @@ struct FlowPluginImporterTests {
             ),
             (
                 {
-                    try Self.write(Self.manifest(#""mcpServers": "./db.mcpb""#), to: ".claude-plugin/plugin.json", in: $0)
+                    try Self.write(
+                        Self.manifest(#""mcpServers": "./db.mcpb""#),
+                        to: ".claude-plugin/plugin.json",
+                        in: $0
+                    )
                 },
                 "plugin.json: mcpServers ./db.mcpb, which Drakkar does not check"
             ),
@@ -367,7 +377,10 @@ struct FlowPluginImporterTests {
             ).loadedFolder
         )
 
-        try repository.write("monitors/monitors.json", #"[{"name": "log", "command": "tail -F x", "description": "d"}]"#)
+        try repository.write(
+            "monitors/monitors.json",
+            #"[{"name": "log", "command": "tail -F x", "description": "d"}]"#
+        )
         try await repository.git("add", "-A")
         try await repository.git("commit", "--quiet", "-m", "monitor")
         _ = try await importer.commit(try await importer.stageUpdate(of: "team-conventions"), allowing: false)

@@ -532,8 +532,10 @@ package actor FlowPluginImporter: FlowPluginImports {
         "skills", "commands", "agents", "hooks", "mcpServers", "lspServers",
     ]
 
-    /// The folders at a plugin's top whose files ``contents(of:)`` lists or checks, lowercased: the disk
-    /// ignores case. Claude Code loads other folders too (`monitors/`, `workflows/`), and may add more.
+    /// The folders at a plugin's top whose files ``contents(of:)`` lists or checks, lowercased.
+    ///
+    /// Lowercased because the disk ignores case. Claude Code loads other folders too (`monitors/`, `workflows/`), and
+    /// may add more.
     private static let checkedFolders: Set<String> = [
         ".claude-plugin", "skills", "commands", "agents", "hooks", "bin",
     ]
@@ -610,7 +612,9 @@ package actor FlowPluginImporter: FlowPluginImports {
         _ unchecked: inout [String]
     ) -> [ComponentJSON] {
         var found: [ComponentJSON] = []
-        if let file = data(folder, standard) { found.append(ComponentJSON(data: file, place: standard, isInline: false)) }
+        if let file = data(folder, standard) {
+            found.append(ComponentJSON(data: file, place: standard, isInline: false))
+        }
         guard let references = FlowPluginContents.references(key, inManifest: manifest) else {
             unchecked.append("plugin.json: \(key), written in a way Drakkar does not read")
             return found

@@ -150,8 +150,9 @@ struct RemoteCommandTests {
     @Test(arguments: loginShells)
     func hostMissingFromTheBuildsFolderExits127InAnyLoginShell(shell: String) async throws {
         let home = try TempFolder()
-        for command in [try RemoteCommand.hostProxy(build: "1.4.0-42"), try RemoteCommand.hostRestart(build: "1.4.0-42")]
-        {
+        for command in [
+            try RemoteCommand.hostProxy(build: "1.4.0-42"), try RemoteCommand.hostRestart(build: "1.4.0-42"),
+        ] {
             let run = try await runToEnd(shell, ["-c", command.line], environment: Self.environment(home))
             #expect(run.status == 127, "\(command.line)")
             #expect(SSHFailure.classify(status: run.status, stderr: "", promptCancelled: false) == .commandNotFound)

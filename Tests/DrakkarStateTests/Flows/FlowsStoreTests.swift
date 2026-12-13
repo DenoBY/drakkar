@@ -748,7 +748,10 @@ struct FlowsStoreTests {
             ImportedFlowPlugin(
                 slug: "team",
                 source: .git("https://example.com/team.git"),
-                contents: FlowPluginContents(name: "team", hooks: [FlowPluginHook(event: "Stop", matcher: "", handler: "x")]),
+                contents: FlowPluginContents(
+                    name: "team",
+                    hooks: [FlowPluginHook(event: "Stop", matcher: "", handler: "x")]
+                ),
                 allowKey: allowed ? "allowed" : "changed",
                 isAllowed: allowed,
                 loadedFolder: allowed ? URL(filePath: "/imported/team@abc") : nil

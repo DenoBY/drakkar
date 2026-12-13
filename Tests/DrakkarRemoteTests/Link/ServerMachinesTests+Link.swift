@@ -27,11 +27,23 @@ extension ServerMachinesTests {
 
     @Test func whatAServerDoesNotTellAsItComesBackStaysAsItWasAndIsReadAgain() async throws {
         await host.tell(home: "/home/me")
-        let trouble = HostNotice(at: Timestamp(rawValue: 1), kind: .machine, subject: "machine:git", trouble: .gitAccess)
+        let trouble = HostNotice(
+            at: Timestamp(rawValue: 1),
+            kind: .machine,
+            subject: "machine:git",
+            trouble: .gitAccess
+        )
         let position = NoticePosition(journal: Self.journal, seq: 9)
         try await host.answer(
             "notices.list",
-            with: NoticesPage(position: position, complete: true, more: false, notices: [trouble], dismissed: [], summary: Self.nothing)
+            with: NoticesPage(
+                position: position,
+                complete: true,
+                more: false,
+                notices: [trouble],
+                dismissed: [],
+                summary: Self.nothing
+            )
         )
         var saved = SavedServer(name: "dev-1", address: "me@dev-1", setupFinished: true)
         saved.signInMethod = "account"
@@ -55,7 +67,14 @@ extension ServerMachinesTests {
 
         try await host.answer(
             "notices.list",
-            with: NoticesPage(position: position, complete: true, more: false, notices: [], dismissed: [], summary: Self.nothing)
+            with: NoticesPage(
+                position: position,
+                complete: true,
+                more: false,
+                notices: [],
+                dismissed: [],
+                summary: Self.nothing
+            )
         )
         #expect(await eventually { machines.model.servers.first?.health == .online })
         await store.stop()
