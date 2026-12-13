@@ -348,11 +348,13 @@ final class WorkspaceSettingsForm {
 
     private func load() async {
         guard let project else { return }
-        await project.app?.failedTeardowns()
+        let app = project.app
+        async let teardowns: Void = { await app?.failedTeardowns() }()
         // On this Mac the folder is kept out of git before the card says so.
         let folder = await project.keepDrakkarFolderOutOfGit()
         let facts = await readFacts()
         let sharing = isFromRepository ? await project.workspaceFileSharing() : sharing
+        _ = await teardowns
         // All in one turn: the card changes height once, not once per read.
         self.sharing = sharing
         drakkarFolder = folder
@@ -376,8 +378,9 @@ final class WorkspaceSettingsForm {
         let read = factsReads
         let agents = project.agents
         let paths = copyLines
-        let facts = await project.copyListFacts(for: paths, copied: draft.joinedList.copied)
-        let found = await project.copyMatches(paths + agents.presets.map(\.path))
+        async let readFacts = project.copyListFacts(for: paths, copied: draft.joinedList.copied)
+        async let readMatches = project.copyMatches(paths + agents.presets.map(\.path))
+        let (facts, found) = await (readFacts, readMatches)
         // Re-check after await: a later read, for lines added meanwhile, has the last word.
         guard read == factsReads else { return nil }
         return CopyListDisk(

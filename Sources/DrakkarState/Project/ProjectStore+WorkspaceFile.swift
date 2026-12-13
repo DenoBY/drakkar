@@ -308,12 +308,14 @@ extension ProjectStore {
         let presets = allPresets.map(\.path)
         let asked = lines.map(WorkspaceCopyList.normalizedPath) + presets
         let plain = isPlainRoot
-        let ignored = plain ? Set(asked) : await services.workspaceFiles.ignoredPaths(asked, in: root)
-        let visible = plain ? [] : await services.workspaceFiles.visibleToGit(asked, in: root)
-        let copyVisible =
-            plain || copied.isEmpty ? [:] : await services.workspaceFiles.visibleCopyPaths(copied, in: root) ?? [:]
+        let files = services.workspaceFiles
+        let settingsFiles = services.workspaceSettings
+        async let askedIgnored = plain ? Set(asked) : files.ignoredPaths(asked, in: root)
+        async let askedVisible = plain ? [] : files.visibleToGit(asked, in: root)
+        async let copiedVisible = plain || copied.isEmpty ? [:] : files.visibleCopyPaths(copied, in: root) ?? [:]
         // A machine that cannot be asked finds nothing: the presets show no count.
-        let found = (try? await services.workspaceSettings.copyMatches(presets, in: root)) ?? [:]
+        async let presetMatches = (try? settingsFiles.copyMatches(presets, in: root)) ?? [:]
+        let (ignored, visible, copyVisible, found) = await (askedIgnored, askedVisible, copiedVisible, presetMatches)
         // Read after the awaits: the marks are those of the settings now.
         let settings = workspaceSettings()
         return CopyListFacts(

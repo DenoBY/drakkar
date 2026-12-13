@@ -470,7 +470,7 @@ struct WorkspaceSettingsView: View {
         // The line is a part's own, as in the rest of the part.
         VStack(alignment: .leading, spacing: WorkspaceSettingsMetrics.fieldGap) {
             HStack(spacing: DesignTokens.Space.s10) {
-                Text("Stored in").font(fonts.small).foregroundStyle(Theme.Color.textMuted.color)
+                Text("Stored in").font(fonts.small).foregroundStyle(Theme.Color.textMuted.color).fixedSize()
                 SettingsSegmented(
                     options: [
                         SettingsSegment(
