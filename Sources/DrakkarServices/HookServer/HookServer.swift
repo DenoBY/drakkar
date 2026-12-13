@@ -85,7 +85,7 @@ package protocol HookServer: Sendable {
     /// - Throws: `HookServerError.listenFailed`.
     func start() async throws(HookServerError) -> HookEndpoint
 
-    /// Stops listening for good; `events` ends, and the server cannot be started again.
+    /// Stops listening for good; `outages` and `unexpandedMCPHeaders` end, and the server cannot be started again.
     func stop() async
 
     /// Sets who answers the MCP tools at `HookEndpoint.mcpURL`; until then calls say to wait.
@@ -240,7 +240,7 @@ package actor LocalHookServer: HookServer {
     }
 
     package func start() async throws(HookServerError) -> HookEndpoint {
-        // `events` has ended; a restarted server would accept requests and drop every event.
+        // `outages` has ended: a restarted server that lost its listener could tell no one.
         precondition(!stopped, "LocalHookServer cannot start after stop(); create a new server")
         if let endpoint {
             return endpoint
@@ -551,7 +551,7 @@ struct RequestHandler: Sendable {
         let kind = request.head.agentKind
         let dialect = dialects[kind]
         if route == .flow {
-            // Not a hook event of the agent: the line's own hook, so `events` never sees it.
+            // Not a hook event of the agent: the line's own hook, so the receiver never sees it.
             return flowCheck(request, of: kind, agentID: agent)
         }
         if route == .copy {
