@@ -131,13 +131,15 @@ extension InlineRenameField: NSTextFieldDelegate {
     }
 }
 
-/// A message in the middle of an empty area: glyph, title with a status dot, text and actions.
+/// A message in the middle of an empty area: glyph or icon, title with a status dot, text and actions.
 ///
 /// Used for an agent's program not found and for areas with nothing to show yet; ``init(loading:icon:)`` is the
 /// quiet line of an area still being read.
 package final class EmptyStateView: FlippedView {
     private let glyph: TextLabel?
     private let icon: IconView?
+    private let iconSide: CGFloat
+    private let iconGap: CGFloat
     private let dot: StatusDotView?
     private let title: TextLabel
     private let titleHeight: CGFloat
@@ -146,12 +148,13 @@ package final class EmptyStateView: FlippedView {
     private let actions: [NSView]
     /// The widest the text column gets; `nil` for the usual width.
     private let messageWidth: CGFloat?
-    /// Whether the title and its dot show: without them the message alone sits in the middle.
+    /// Whether the title, its dot and icon show: without them the message alone sits in the middle.
     package var showsTitle = true {
         didSet {
             guard showsTitle != oldValue else { return }
             title.isHidden = !showsTitle
             dot?.isHidden = !showsTitle
+            icon?.isHidden = !showsTitle
             needsLayout = true
         }
     }
@@ -166,6 +169,7 @@ package final class EmptyStateView: FlippedView {
     ///
     /// - Parameters:
     ///   - glyph: Large glyph on top, such as `✻`, and its colour.
+    ///   - icon: Grey icon on top, as on the empty Inbox.
     ///   - dot: Status dot before the title.
     ///   - title: The one-line headline.
     ///   - message: Explanation in body text.
@@ -176,6 +180,7 @@ package final class EmptyStateView: FlippedView {
     ///   - messageWidth: The widest the text column gets, narrower than the usual one.
     package init(
         glyph: (String, RGBA)? = nil,
+        icon: Icon? = nil,
         dot: DotStyle? = nil,
         title: String,
         message: String? = nil,
@@ -186,7 +191,9 @@ package final class EmptyStateView: FlippedView {
         messageWidth: CGFloat? = nil
     ) {
         self.glyph = glyph.map { TextLabel(marked: $0.0, font: Typography.bigGlyph, color: $0.1) }
-        icon = nil
+        self.icon = icon.map { IconView($0, size: Metrics.emptyStateIcon, color: Theme.Color.borderControl) }
+        iconSide = Metrics.emptyStateIcon
+        iconGap = Metrics.emptyStateIconGap
         self.dot = dot.map { StatusDotView($0, diameter: Metrics.dotLarge) }
         self.title = TextLabel(title, style: DesignTokens.Text.title, color: Theme.Color.textPrimary)
         titleHeight = EmptyStateMetrics.titleHeight
@@ -197,7 +204,7 @@ package final class EmptyStateView: FlippedView {
         }
         self.actions = actions
         super.init(frame: .zero)
-        [self.glyph, self.dot, self.title, self.message, self.detail].compactMap(\.self).forEach(addSubview)
+        [self.glyph, self.icon, self.dot, self.title, self.message, self.detail].compactMap(\.self).forEach(addSubview)
         actions.forEach(addSubview)
         self.message?.alignment = .center
         self.detail?.alignment = .center
@@ -208,6 +215,8 @@ package final class EmptyStateView: FlippedView {
     package init(loading title: String, icon: Icon) {
         glyph = nil
         self.icon = IconView(icon, size: EmptyStateMetrics.loadingIcon, color: Theme.Color.textMuted)
+        iconSide = EmptyStateMetrics.loadingIcon
+        iconGap = EmptyStateMetrics.loadingGap
         dot = nil
         self.title = TextLabel(title, style: DesignTokens.Text.body, color: Theme.Color.textMuted)
         titleHeight = CGFloat(DesignTokens.Text.body.lineHeight)
@@ -231,7 +240,7 @@ package final class EmptyStateView: FlippedView {
         let left = (bounds.width - width) / 2
         var blocks: [Block] = []
         if let glyph { blocks.append(Block(view: glyph, height: glyph.fittingSize.height, gap: Dims.glyphGap)) }
-        if let icon { blocks.append(Block(view: icon, height: Dims.loadingIcon, gap: Dims.loadingGap)) }
+        if let icon, showsTitle { blocks.append(Block(view: icon, height: iconSide, gap: iconGap)) }
         if showsTitle { blocks.append(Block(view: title, height: titleHeight, gap: Dims.textGap)) }
         if let message {
             blocks.append(Block(view: message, height: message.fittingHeight(width: width), gap: Dims.textGap))

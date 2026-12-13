@@ -369,7 +369,8 @@ package final class FindInFilesPanel: Surface, NSTextFieldDelegate, NSOpenSavePa
             query: query.text,
             tail: "” in \(place)",
             note: note,
-            widen: search.error == nil ? widen : nil
+            widen: search.error == nil ? widen : nil,
+            icon: .search
         )
     }
 
@@ -968,6 +969,7 @@ private final class RowLight: Surface {
 /// spinner and `Searching…` while a search runs without hits.
 package final class SearchEmptyState: FlippedView {
     var onWiden: (() -> Void)?
+    private let icon = IconView(.search, size: Metrics.emptyStateIcon, color: Theme.Color.borderControl)
     private let title = TextLabel("", style: DesignTokens.Text.body, color: Theme.Color.textPrimary).wraps()
     private let note = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textMuted).wraps()
     private let widen = ChromeButton("", style: .link)
@@ -988,7 +990,8 @@ package final class SearchEmptyState: FlippedView {
         widen.onPress = { [weak self] in self?.onWiden?() }
         spinner.isHidden = true
         loading.isHidden = true
-        [title, note, widen, spinner, loading].forEach(addSubview)
+        icon.isHidden = true
+        [icon, title, note, widen, spinner, loading].forEach(addSubview)
     }
 
     @available(*, unavailable)
@@ -997,10 +1000,19 @@ package final class SearchEmptyState: FlippedView {
     }
 
     /// Shows the title, with the query in code type between `lead` and `tail`, and the note under it, none
-    /// when `text` is empty.
-    func show(lead: String, query: String, tail: String, note text: String, widen label: String? = nil) {
+    /// when `text` is empty; `icon` over the title, as on the empty Inbox.
+    func show(
+        lead: String,
+        query: String,
+        tail: String,
+        note text: String,
+        widen label: String? = nil,
+        icon shown: Icon? = nil
+    ) {
         let line = Self.titleLine(lead: lead, query: query, tail: tail, color: Theme.Color.textPrimary)
         show(line, note: text, noteColor: Theme.Color.textMuted, widen: label)
+        if let shown { icon.icon = shown }
+        icon.isHidden = shown == nil
     }
 
     /// Shows what to type while the field is empty, dimmer than a result: `text` as a hint, `note` under it.
@@ -1020,6 +1032,7 @@ package final class SearchEmptyState: FlippedView {
     }
 
     private func show(_ line: NSAttributedString, note text: String, noteColor: RGBA, widen label: String?) {
+        icon.isHidden = true
         spinner.isHidden = true
         spinner.isSpinning = false
         loading.isHidden = true
@@ -1057,10 +1070,14 @@ package final class SearchEmptyState: FlippedView {
         let noteHeight = note.isHidden ? 0 : note.fittingHeight(width: width)
         let titleHeight = max(DesignTokens.Text.body.lineHeight + Scale.length(2), title.fittingHeight(width: width))
         let linkHeight: CGFloat = widen.isHidden ? 0 : DesignTokens.Text.small.lineHeight + DesignTokens.Space.s4
+        let iconHeight = icon.isHidden ? 0 : Metrics.emptyStateIcon + Metrics.emptyStateIconGap
         let total =
-            titleHeight + (note.isHidden ? 0 : DesignTokens.Space.s6 + noteHeight)
+            iconHeight + titleHeight + (note.isHidden ? 0 : DesignTokens.Space.s6 + noteHeight)
             + (widen.isHidden ? 0 : DesignTokens.Space.s6 + linkHeight)
-        var y = (bounds.height - total) / 2
+        var y = ((bounds.height - total) / 2).rounded()
+        let side = Metrics.emptyStateIcon
+        icon.frame = NSRect(x: ((bounds.width - side) / 2).rounded(), y: y, width: side, height: side)
+        y += iconHeight
         title.frame = NSRect(x: (bounds.width - width) / 2, y: y, width: width, height: titleHeight)
         y += titleHeight
         if !note.isHidden {
@@ -1071,10 +1088,15 @@ package final class SearchEmptyState: FlippedView {
         y += DesignTokens.Space.s6
         let linkWidth = widen.intrinsicContentSize.width
         widen.frame = NSRect(x: (bounds.width - linkWidth) / 2, y: y, width: linkWidth, height: linkHeight)
-        let side = FilesMetrics.findLoadingSpinner
+        let spinnerSide = FilesMetrics.findLoadingSpinner
         let wordsWidth = loading.fittingWidth
-        let left = (bounds.width - side - FilesMetrics.findLoadingGap - wordsWidth) / 2
-        spinner.frame = NSRect(x: left, y: (bounds.height - side) / 2, width: side, height: side)
-        place(loading, x: left + side + FilesMetrics.findLoadingGap, height: bounds.height, width: wordsWidth)
+        let left = (bounds.width - spinnerSide - FilesMetrics.findLoadingGap - wordsWidth) / 2
+        spinner.frame = NSRect(
+            x: left,
+            y: (bounds.height - spinnerSide) / 2,
+            width: spinnerSide,
+            height: spinnerSide
+        )
+        place(loading, x: left + spinnerSide + FilesMetrics.findLoadingGap, height: bounds.height, width: wordsWidth)
     }
 }
