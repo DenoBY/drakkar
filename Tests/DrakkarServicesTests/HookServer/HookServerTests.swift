@@ -138,7 +138,7 @@ struct HookServerTests {
         }
         let none = Data()
         let own = try await post(none, to: endpoint, token: "t0k", agent: "pane-a", route: .env)
-        #expect(own.0 == 200 && String(decoding: own.1, as: UTF8.self) == "export A_KEY=a\n")
+        #expect(own.0 == 200 && String(bytes: own.1, encoding: .utf8) == "export A_KEY=a\n")
         let unknown = try await post(none, to: endpoint, token: "t0k", agent: "pane-x", route: .env)
         #expect(unknown.0 == 200 && unknown.1.isEmpty)
         #expect(try await post(none, to: endpoint, token: "t0k", agent: nil, route: .env).0 == 400)
