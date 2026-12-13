@@ -144,6 +144,17 @@ package final class EmptyStateView: FlippedView {
     private let message: TextLabel?
     private let detail: TextLabel?
     private let actions: [NSView]
+    /// The widest the text column gets; `nil` for the usual width.
+    private let messageWidth: CGFloat?
+    /// Whether the title and its dot show: without them the message alone sits in the middle.
+    package var showsTitle = true {
+        didSet {
+            guard showsTitle != oldValue else { return }
+            title.isHidden = !showsTitle
+            dot?.isHidden = !showsTitle
+            needsLayout = true
+        }
+    }
 
     private struct Block {
         let view: NSView
@@ -160,20 +171,27 @@ package final class EmptyStateView: FlippedView {
     ///   - message: Explanation in body text.
     ///   - detail: A mono line, such as the command that was run.
     ///   - actions: Buttons and links in one row.
+    ///   - messageColor: Colour of the message: muted in a narrow panel, where it is a hint.
+    ///   - messageFont: Font of the message.
+    ///   - messageWidth: The widest the text column gets, narrower than the usual one.
     package init(
         glyph: (String, RGBA)? = nil,
         dot: DotStyle? = nil,
         title: String,
         message: String? = nil,
         detail: String? = nil,
-        actions: [NSView] = []
+        actions: [NSView] = [],
+        messageColor: RGBA = Theme.Color.textBody,
+        messageFont: NSFont = DesignTokens.Text.body.nsFont,
+        messageWidth: CGFloat? = nil
     ) {
         self.glyph = glyph.map { TextLabel(marked: $0.0, font: Typography.bigGlyph, color: $0.1) }
         icon = nil
         self.dot = dot.map { StatusDotView($0, diameter: Metrics.dotLarge) }
         self.title = TextLabel(title, style: DesignTokens.Text.title, color: Theme.Color.textPrimary)
         titleHeight = EmptyStateMetrics.titleHeight
-        self.message = message.map { TextLabel($0, style: DesignTokens.Text.body, color: Theme.Color.textBody).wraps() }
+        self.message = message.map { TextLabel($0, font: messageFont, color: messageColor).wraps() }
+        self.messageWidth = messageWidth
         self.detail = detail.map {
             TextLabel($0, style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted).wraps()
         }
@@ -196,6 +214,7 @@ package final class EmptyStateView: FlippedView {
         message = nil
         detail = nil
         actions = []
+        messageWidth = nil
         super.init(frame: .zero)
         [self.icon, self.title].compactMap(\.self).forEach(addSubview)
     }
@@ -208,13 +227,12 @@ package final class EmptyStateView: FlippedView {
     override package func layout() {
         super.layout()
         typealias Dims = EmptyStateMetrics
-        let width = min(Dims.contentWidth, bounds.width - Dims.sideRoom)
+        let width = min(messageWidth ?? Dims.contentWidth, bounds.width - Dims.sideRoom)
         let left = (bounds.width - width) / 2
         var blocks: [Block] = []
         if let glyph { blocks.append(Block(view: glyph, height: glyph.fittingSize.height, gap: Dims.glyphGap)) }
         if let icon { blocks.append(Block(view: icon, height: Dims.loadingIcon, gap: Dims.loadingGap)) }
-        // The quiet line ends at its title: no gap under it, so the pair sits in the middle.
-        blocks.append(Block(view: title, height: titleHeight, gap: icon == nil ? Dims.textGap : 0))
+        if showsTitle { blocks.append(Block(view: title, height: titleHeight, gap: Dims.textGap)) }
         if let message {
             blocks.append(Block(view: message, height: message.fittingHeight(width: width), gap: Dims.textGap))
         }
@@ -222,7 +240,8 @@ package final class EmptyStateView: FlippedView {
             blocks.append(Block(view: detail, height: detail.fittingHeight(width: width), gap: Dims.detailGap))
         }
         let actionsHeight: CGFloat = actions.isEmpty ? 0 : Metrics.dialogButtonHeight
-        let total = blocks.reduce(0) { $0 + $1.height + $1.gap } + actionsHeight
+        let trailingGap = actions.isEmpty ? blocks.last?.gap ?? 0 : 0
+        let total = blocks.reduce(0) { $0 + $1.height + $1.gap } + actionsHeight - trailingGap
         var y = ((bounds.height - total) / 2).rounded()
         for block in blocks {
             let view = block.view

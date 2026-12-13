@@ -36,6 +36,8 @@ package final class MarkdownPreviewView: FlippedView, EditorMenuCommands, NSMenu
     private let base: URL
     /// The background of a page set flush with the view's edges; `nil` for the page with its margins.
     private let flushBackground: RGBA?
+    /// Rules after the stylesheet's, for a page of its own look.
+    private let style: String
     /// True once the first page finished loading.
     package private(set) var isLoaded = false
     /// True once the first page is on screen with its fonts: before it the text is still unset or invisible.
@@ -61,17 +63,20 @@ package final class MarkdownPreviewView: FlippedView, EditorMenuCommands, NSMenu
     ///   - links: The ``MarkdownHTML/render(_:at:options:)`` options of the pages it shows.
     ///   - flush: Sets the text flush with the view's edges, without the page's margins and column, over this
     ///     background; `nil` for the page of a file.
+    ///   - style: CSS rules after the stylesheet's, such as the Ask panel's look of a conversation.
     ///   - read: Reads a file of the copy by its path from the root, as a URL writes it; `nil`
     ///     for one outside the copy.
     init(
         directory: String,
         links: MarkdownLinkOptions = [],
         flush: RGBA? = nil,
+        style: String = "",
         read: @escaping @MainActor (String) async -> Data?
     ) {
         self.directory = directory
         self.links = links
         flushBackground = flush
+        self.style = style
         base = MarkdownPreviewScript.fileURL(directory)
         let configuration = WKWebViewConfiguration()
         configuration.defaultWebpagePreferences.allowsContentJavaScript = false
@@ -284,7 +289,8 @@ package final class MarkdownPreviewView: FlippedView, EditorMenuCommands, NSMenu
                 page: page,
                 base: base,
                 split: isSplit,
-                flush: flushBackground
+                flush: flushBackground,
+                style: style
             ),
             baseURL: base
         )

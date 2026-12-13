@@ -43,7 +43,11 @@
 #
 # `-p` reads the prompt from stdin to its end and answers in stream-json, as claude does:
 # - FAKE_CLAUDE_RECORD=<folder> keeps what it got: `args` (one a line), `stdin`, `env`, `cwd`, and a copy
-#   of what lives only as long as the run: `mcp-config` with `mcp-config-mode`, `plugin-files`;
+#   of what lives only as long as the run: `mcp-config` with `mcp-config-mode`, `plugin-files`, and `settings`
+#   when `--settings` names a file;
+# - `--include-partial-messages` sends the usual text in pieces first, as `stream_event` text deltas: up to its
+#   first `: `, then the rest;
+# - FAKE_CLAUDE_TEXT=<text> is the usual text in place of `Fake claude: done.`;
 # - FAKE_CLAUDE_OUTPUT=<file> is printed in place of the usual init, text and successful result;
 # - FAKE_CLAUDE_STATUS=<n> is its exit status, FAKE_CLAUDE_STDERR=<text> goes to stderr;
 # - FAKE_CLAUDE_HANG=1 keeps it running after the output, until it is stopped.
@@ -58,6 +62,7 @@ headless=
 resume=
 mcp_config=
 plugin=
+partial=
 esc=$(printf '\033')
 if [ "${1-}" = auth ] && [ "${2-}" = status ]; then
     if [ -n "${FAKE_CLAUDE_SIGNED_OUT:-}" ]; then
@@ -74,6 +79,7 @@ for argument in "$@"; do
     [ "$previous" = --mcp-config ] && mcp_config=$argument
     [ "$previous" = --plugin-dir ] && plugin=$argument
     [ "$argument" = -p ] && headless=1
+    [ "$argument" = --include-partial-messages ] && partial=1
     if [ "$argument" = --version ]; then
         [ -n "${FAKE_CLAUDE_VERSION-2.1.317}" ] || exit 1
         printf '%s (Claude Code)\n' "${FAKE_CLAUDE_VERSION-2.1.317}"
@@ -100,9 +106,12 @@ if [ -n "$headless" ]; then
         if [ -n "$plugin" ]; then
             (cd "$plugin" && /usr/bin/find . -type f | /usr/bin/sort) >"$FAKE_CLAUDE_RECORD/plugin-files"
         fi
+        [ ! -f "$settings" ] || /bin/cp "$settings" "$FAKE_CLAUDE_RECORD/settings"
     else
         /bin/cat >/dev/null
     fi
+    # The sandbox below reads the settings as claude does, from the file `--settings` names too.
+    [ ! -f "$settings" ] || settings=$(/bin/cat "$settings")
     [ -z "${FAKE_CLAUDE_STDERR:-}" ] || printf '%s\n' "$FAKE_CLAUDE_STDERR" >&2
     if [ -n "${FAKE_CLAUDE_OUTPUT:-}" ]; then
         /bin/cat "$FAKE_CLAUDE_OUTPUT"
@@ -133,8 +142,21 @@ if [ -n "$headless" ]; then
                 printf '{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"%s"}]},"session_id":"%s"}\n' "$text" "$session"
             done <"$FAKE_CLAUDE_COMMANDS"
         fi
-        printf '{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"Fake claude: done."}]},"session_id":"%s"}\n' "$session"
-        printf '{"type":"result","subtype":"success","is_error":false,"result":"Fake claude: done.","session_id":"%s","usage":{"input_tokens":1,"output_tokens":1},"permission_denials":[]}\n' "$session"
+        text=$(printf '%s' "${FAKE_CLAUDE_TEXT:-Fake claude: done.}" | /usr/bin/sed 's/[\\"]/\\&/g')
+        if [ -n "$partial" ]; then
+            delta() {
+                printf '{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"%s"}},"session_id":"%s"}\n' "$1" "$session"
+            }
+            first=${text%%": "*}
+            if [ "$first" = "$text" ]; then
+                delta "$text"
+            else
+                delta "$first: "
+                delta "${text#*": "}"
+            fi
+        fi
+        printf '{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"%s"}]},"session_id":"%s"}\n' "$text" "$session"
+        printf '{"type":"result","subtype":"success","is_error":false,"result":"%s","session_id":"%s","usage":{"input_tokens":1,"output_tokens":1},"permission_denials":[]}\n' "$text" "$session"
     fi
     if [ -n "${FAKE_CLAUDE_HANG:-}" ]; then
         /bin/sleep 600

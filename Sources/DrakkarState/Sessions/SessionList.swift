@@ -83,7 +83,7 @@ package nonisolated struct SessionFilter: Sendable, Hashable {
         if !branchMatches(row) { shown.branch = .all }
         if !row.liveness.isLive { shown.liveOnly = false }
         if !row.isFavourite { shown.favouritesOnly = false }
-        if row.summary.isHeadless { shown.showsSDK = true }
+        if row.isSDK { shown.showsSDK = true }
         return shown
     }
 }
@@ -139,8 +139,15 @@ package nonisolated struct SessionRow: Sendable, Hashable, Identifiable {
     package var when: String
     /// Starred in this project: ★ after the title.
     package var isFavourite = false
+    /// The conversation about code the session is, `nil` for any other.
+    package var ask: SessionAsk?
 
     package var id: String { summary.id }
+
+    /// True for a session a tool started that the sdk toggle hides; a conversation about code shows without it.
+    package var isSDK: Bool {
+        summary.isHeadless && ask == nil
+    }
 
     /// The branch column: the session's git branch, or the folder of its workspace.
     package var branch: String {
@@ -154,6 +161,25 @@ package nonisolated struct SessionRow: Sendable, Hashable, Identifiable {
     /// Why Continue cannot run, `nil` when it can.
     package var continueProblem: String? {
         liveness.isLive ? "Running now; Fork starts a new conversation from it" : nil
+    }
+}
+
+/// The mark of a row of a conversation about code: `ask` and the code it was about, `conn.py · +1 file`.
+package nonisolated struct SessionAsk: Sendable, Hashable {
+    /// The files the questions were sent with, paths from the copy's root, in the order they came.
+    package var places: [String]
+
+    package init(places: [String]) {
+        self.places = places
+    }
+
+    /// The name of the first file and how many others: `conn.py`, `conn.py · +2 files`; empty without code.
+    package var placesLabel: String {
+        guard let first = places.first else { return "" }
+        let name = first.split(separator: "/").last.map(String.init) ?? first
+        let others = places.count - 1
+        guard others > 0 else { return name }
+        return "\(name) · +\(others) " + (others == 1 ? "file" : "files")
     }
 }
 
@@ -188,13 +214,14 @@ package nonisolated enum SessionDay: Sendable, Hashable, CaseIterable {
 package nonisolated struct SessionListing: Sendable, Hashable {
     /// Rows that pass the filters, by day.
     package var groups: [SessionGroup]
-    /// Rows the filters looked at: every session, without sdk ones unless they are shown.
+    /// Rows the filters looked at: every session, without sdk ones unless they are shown; conversations about code
+    /// always.
     package var searched: Int
     /// Sessions that are not sdk ones, for the status bar.
     package var total: Int
     /// Live sessions among them.
     package var live: Int
-    /// Sessions started through the SDK.
+    /// Sessions started through the SDK, conversations about code aside.
     package var sdk: Int
     /// Favourites among the sessions the filters looked at, for the Favourites toggle.
     package var favourites: Int
@@ -217,7 +244,7 @@ package nonisolated struct SessionListing: Sendable, Hashable {
     ///   - calendar: Calendar and time zone of the headings.
     package init(rows: [SessionRow], filter: SessionFilter, now: Date, calendar: Calendar) {
         let sorted = rows.sorted { $0.summary.updatedAt > $1.summary.updatedAt }
-        let pool = sorted.filter { filter.showsSDK || !$0.summary.isHeadless }
+        let pool = sorted.filter { filter.showsSDK || !$0.isSDK }
         let query = filter.query.lowercased()
         let listed = pool.filter { row in
             SessionFilter.text(query, matches: row) && filter.branchMatches(row)
@@ -232,7 +259,7 @@ package nonisolated struct SessionListing: Sendable, Hashable {
         }
         groups = SessionDay.allCases.compactMap { day in byDay[day].map { SessionGroup(day: day, rows: $0) } }
         searched = pool.count
-        let interactive = sorted.filter { !$0.summary.isHeadless }
+        let interactive = sorted.filter { !$0.isSDK }
         total = interactive.count
         live = interactive.filter(\.liveness.isLive).count
         sdk = sorted.count - interactive.count

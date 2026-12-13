@@ -413,6 +413,25 @@ struct AppStateStoreTests {
         #expect(try await FileAppStateStore(file: unreadable).load()?.panels == PanelSizes(sidebarWidth: 300))
     }
 
+    @Test("The width of the Ask panel survives a save and load; a file without it has none")
+    func askPanelWidth() async throws {
+        let folder = try TempFolder()
+        let app = AppSupportFolder(url: folder.url)
+        var state = Self.state
+        state.panels = PanelSizes(filesPanelWidth: 260, askPanelWidth: 440)
+        try await FileAppStateStore(folder: app).save(state)
+        let loaded = try #require(try await FileAppStateStore(folder: app).load())
+        #expect(loaded.panels == PanelSizes(filesPanelWidth: 260, askPanelWidth: 440))
+
+        let older = try folder.write(
+            #"{"version": 4, "projects": [], "groups": [], "windows": [], "panels": {"filesPanelWidth": 260}}"#,
+            to: "older.json"
+        )
+        let panels = try await FileAppStateStore(file: older).load()?.panels
+        #expect(panels == PanelSizes(filesPanelWidth: 260))
+        #expect(panels?.askPanelWidth == nil)
+    }
+
     @Test("Dragged dialog sizes survive a save and load")
     func dialogSizes() async throws {
         let folder = try TempFolder()

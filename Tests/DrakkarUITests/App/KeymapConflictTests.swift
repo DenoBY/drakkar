@@ -36,11 +36,11 @@ struct KeymapConflictTests {
         }
     }
 
-    @Test("The modes take ⌘1 to ⌘3 in the rail's order; Review has no key, the Files panel ⇧⌘E")
+    @Test("The modes take ⌘1 to ⌘3 in the rail's order; Review has no key, the Files panel ⇧⌘E, Ask ⇧⌘A")
     func modesInRailOrder() {
-        let modes = ["workspaces", "sessions", "backlog", "reviewMode", "files"]
+        let modes = ["workspaces", "sessions", "backlog", "reviewMode", "files", "ask"]
         let keys = modes.map { Keymap.keys(ofCommand: $0, in: [:], fixed: []) }
-        #expect(keys == ["⌘1", "⌘2", "⌘3", nil, "⇧⌘E"])
+        #expect(keys == ["⌘1", "⌘2", "⌘3", nil, "⇧⌘E", "⇧⌘A"])
     }
 
     @Test("A shortcut another command of the window menu uses names that command")

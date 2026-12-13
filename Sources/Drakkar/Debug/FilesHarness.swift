@@ -23,7 +23,8 @@ import Foundation
 /// markers-merge (the worktree stopped in a rebase with conflicts in conn.py: Merge… of the bar over it, open),
 /// serveroff (the project's language servers not allowed yet: the question under the tabs),
 /// serversettings (Workspace settings once they are allowed: the Revoke line), tree-deep (the tree four levels deep,
-/// to `daemon/proto/v1/frames.py`, which the worktree must hold beside `daemon/proto/codec.py`).
+/// to `daemon/proto/v1/frames.py`, which the worktree must hold beside `daemon/proto/codec.py`), ask (the Ask panel
+/// in the Files slot on a conversation about conn.py, its lines 54–56 selected and a follow-up typed).
 /// `DRAKKAR_WINDOW_WIDTH=<points>` sets the window's width, for the narrow status bar.
 @MainActor
 final class FilesHarness {
@@ -34,6 +35,8 @@ final class FilesHarness {
     private let gitFeature: GitFeature
     private let root: URL
     private let state: String
+    /// This Mac's host, which keeps the `ask` state's conversation.
+    private let hostClient: HostClient
 
     init(terminalApp: TerminalApp) {
         let environment = ProcessInfo.processInfo.environment
@@ -49,7 +52,8 @@ final class FilesHarness {
         let (thisMac, thisMacHooks) = AppDelegate.makeThisMacEngine(
             storage: ThisMacHost.storage(in: support, appState: appState),
             claude: ClaudeFolders(root: homes.claude.root),
-            home: homes.home
+            home: homes.home,
+            ask: AskHarnessSample.parts
         )
         let git = HostGitClient(client: thisMac.client)
         let watcher = SystemFileWatcher(folders: FSEventsWatcher())
@@ -89,6 +93,7 @@ final class FilesHarness {
             leftBehind: HostWorktrees(client: thisMac.client),
         )
         store = AppStore(services: services, thisMac: thisMac)
+        hostClient = thisMac.client
         let pool = TerminalPool(app: terminalApp, store: store)
         let locator = LanguageServerLocator.standard()
         let files = HostProjectFiles(client: thisMac.client)
@@ -130,6 +135,10 @@ final class FilesHarness {
 
     private func build() async {
         await store.start(launchDirectory: nil)
+        if state == "ask" {
+            let copy = root.appending(path: ".worktrees/fix-reattach", directoryHint: .isDirectory)
+            await AskHarnessSample.keep([AskHarnessSample.editor(copy: copy)], project: root, client: hostClient)
+        }
         guard let project = await store.open(root) else { return }
         await show(project)
     }
@@ -207,7 +216,22 @@ final class FilesHarness {
             openDeepFile(files: files)
             await typeUnsaved(files: files)
             await showMarkdownOrMarkers(files: files, window: window)
+            await showAsk(files: files, project: project)
         }
+    }
+
+    /// `ask`: lines 54–56 of conn.py selected beside the Ask panel, a follow-up typed in its field.
+    private func showAsk(files: FilesStore, project: ProjectStore) async {
+        guard state == "ask", let conn = files.active,
+            let text = try? String(contentsOf: conn.copy.appending(path: conn.path), encoding: .utf8)
+        else { return }
+        let lines = text.split(separator: "\n", omittingEmptySubsequences: false)
+        guard lines.count > 56 else { return }
+        let length = lines[53...55].joined(separator: "\n").utf16.count
+        await AskHarnessSample.showPanel(of: project, typing: nil)
+        files.open(conn.path, in: conn.copy, at: .line(54, column: 0, length: length))
+        await settle(0.5)
+        await AskHarnessSample.showPanel(of: project, typing: AskHarnessSample.editorFollowUp)
     }
 
     /// For `tree-deep`, opens `daemon/proto/v1/frames.py` beside conn.py: the active file's folders open in the tree.

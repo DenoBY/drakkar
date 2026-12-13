@@ -90,6 +90,8 @@ package final class EditorDocument: Identifiable {
     package internal(set) var caret = BufferPosition(line: 0, column: 0)
     /// Length of the selection in UTF-16 units; 0 for a caret.
     package internal(set) var selectionLength = 0
+    /// Where the selection ends, zero-based; the caret for a caret.
+    @ObservationIgnored var selectionEnd = BufferPosition(line: 0, column: 0)
     /// The bytes the viewer shows: an image or a PDF while ``content`` is ``Content/picture``; a workbook, or a video
     /// on a server, while it is ``Content/viewer(_:)``. `nil` for a video on this Mac: the player reads ``url`` itself.
     package internal(set) var picture: PictureBytes?

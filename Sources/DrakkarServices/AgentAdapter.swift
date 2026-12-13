@@ -203,15 +203,17 @@ package enum AgentStart: Sendable, Hashable {
     ///   - sessions: Summaries from `SessionStore.sessions(in:)`.
     ///   - live: Running processes from `SessionStore.liveSessions()`.
     ///   - open: Session ids of Drakkar's own panes, running or not.
+    ///   - asked: Session ids of the conversations about the code, which are no copy's agent.
     /// - Returns: `.resume` of that session, `nil` when there is none. Headless sessions are skipped.
     package static func latestResumable(
         in directory: URL,
         sessions: [SessionSummary],
         live: [AgentPresence],
-        open: Set<String>
+        open: Set<String>,
+        asked: Set<String> = []
     ) -> AgentStart? {
         let paths = Set([FilePaths.plainPath(of: directory), FilePaths.realPath(of: directory)])
-        let busy = open.union(live.map(\.sessionID))
+        let busy = open.union(live.map(\.sessionID)).union(asked)
         let candidates = sessions.filter { session in
             !session.isHeadless && !busy.contains(session.id)
                 && !paths.isDisjoint(with: [

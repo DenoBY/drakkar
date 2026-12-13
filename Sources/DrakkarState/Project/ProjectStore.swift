@@ -309,6 +309,12 @@ package final class ProjectStore: Identifiable {
     @ObservationIgnored weak var review: ReviewStore?
     /// The project's files: the tree, the file tabs and the language servers, once they were made.
     @ObservationIgnored package internal(set) weak var files: FilesStore?
+    /// The conversations about the place's code, once they were made (``ask``).
+    @ObservationIgnored var askStore: AskStore?
+    /// Grows each time a menu or ⇧⌘A asks for the keyboard in the Ask panel's field; the window gives it.
+    package internal(set) var askFieldRequests = 0
+    /// True once the place's copies were first listed: a copy not among them since is gone.
+    @ObservationIgnored var copiesWereListed = false
 
     static let log = DrakkarLog(.workspaces)
 
@@ -611,6 +617,22 @@ package final class ProjectStore: Identifiable {
         isFilesPanelShown = true
     }
 
+    /// Shows or hides the Ask panel of the Workspaces and Review modes; from another mode, goes to Workspaces with it
+    /// shown, and from under the Inbox shows it.
+    package func toggleAskPanel() {
+        if mode == .workspaces || mode == .review, !isInboxOpen {
+            isAskPanelShown.toggle()
+        } else {
+            showAskPanel()
+        }
+    }
+
+    /// Shows the Ask panel of the Workspaces and Review modes; from another mode, in Workspaces.
+    package func showAskPanel() {
+        if mode == .workspaces || mode == .review { closeInbox() } else { show(.workspaces) }
+        isAskPanelShown = true
+    }
+
     /// Shows or hides the side panel (⌘B); Sessions and Backlog have none.
     package func toggleSidebar() {
         guard mode.hasPanel else { return }
@@ -739,6 +761,7 @@ package final class ProjectStore: Identifiable {
         Task { await inventory.unfollow(root) }
         for member in members { member.close() }
         members = []
+        askStore?.close()
         // Notes written while a place's server did not answer would go with its store: the tab's own too, for a
         // project that lives only on a server.
         app?.keepHeldNotes(of: (isServerPlace && home == nil ? [self] : []) + placeStores)

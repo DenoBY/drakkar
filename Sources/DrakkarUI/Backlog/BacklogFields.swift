@@ -187,11 +187,20 @@ package final class DescriptionField: Surface, NSTextViewDelegate {
     ///   - lineHeight: Height of a line of the text.
     ///   - note: Muted word in the bottom right corner.
     ///   - placeholder: Muted text while the field is empty.
-    init(font: NSFont, lineHeight: CGFloat, note: String? = nil, placeholder: String? = nil) {
+    ///   - textColor: Colour of the text.
+    ///   - placeholderColor: Colour of ``placeholder``.
+    init(
+        font: NSFont,
+        lineHeight: CGFloat,
+        note: String? = nil,
+        placeholder: String? = nil,
+        textColor: RGBA = Theme.Color.textBody,
+        placeholderColor: RGBA = Theme.Color.textFaint
+    ) {
         insets = BacklogMetrics.descriptionInsets
         bottomRoom = note == nil ? insets.height : BacklogMetrics.descriptionBottom
         noteLabel = note.map { TextLabel($0, style: DesignTokens.Text.caption, color: Theme.Color.textMuted) }
-        placeholderLabel = placeholder.map { TextLabel($0, font: font, color: Theme.Color.textFaint) }
+        placeholderLabel = placeholder.map { TextLabel($0, font: font, color: placeholderColor) }
         super.init(
             background: Theme.Color.surfaceTerminal,
             border: Theme.Color.borderControl,
@@ -201,11 +210,11 @@ package final class DescriptionField: Surface, NSTextViewDelegate {
         paragraph.minimumLineHeight = lineHeight
         paragraph.maximumLineHeight = lineHeight
         textView.font = font
-        textView.textColor = Theme.Color.textBody.nsColor
+        textView.textColor = textColor.nsColor
         textView.insertionPointColor = Theme.Color.textPrimary.nsColor
         textView.defaultParagraphStyle = paragraph
         textView.typingAttributes = [
-            .font: font, .foregroundColor: Theme.Color.textBody.nsColor, .paragraphStyle: paragraph,
+            .font: font, .foregroundColor: textColor.nsColor, .paragraphStyle: paragraph,
         ]
         textView.drawsBackground = false
         textView.isRichText = false
@@ -254,6 +263,15 @@ package final class DescriptionField: Surface, NSTextViewDelegate {
 
     /// The view that takes the keyboard.
     var editor: NSTextView { textView }
+
+    /// The muted text while the field is empty; only for a field made with one.
+    var placeholder: String {
+        get { placeholderLabel?.stringValue ?? "" }
+        set {
+            guard placeholderLabel?.stringValue != newValue else { return }
+            placeholderLabel?.stringValue = newValue
+        }
+    }
 
     /// Puts the cursor in the field, at the end of its text.
     func focus() {

@@ -249,6 +249,7 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         showOffline(actions.machines()?.offline(place: project.project.root.path))
         header.show(store: store, project: project, target: target, offline: offline)
         find.bar.keymap = keymap
+        diffView.askKeys = Keymap.keys(ofCommand: "ask", in: keymap)
         header.modes.selectedIndex = Self.modes.firstIndex(of: diffView.mode) ?? 1
         header.modes.isHidden = selection == nil
         // First, as a draft opened again or moved by a write changes the drafts read below in this pass.
@@ -692,6 +693,31 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         return true
     }
 
+    func diffViewDidChangeSelection(_ diffView: DiffView) {
+        guard let project, let target = store.target else { return }
+        // A commit's line numbers are not the copy's.
+        let code = shownSelection?.commit == nil ? diffView.selectedCode : nil
+        project.shownStore.askSelected(code, in: target.path)
+    }
+
+    func diffView(_ diffView: DiffView, askAbout code: AskCode) {
+        guard let project, let target = store.target else { return }
+        project.shownStore.askInPanel(about: code, in: target.path)
+    }
+
+    /// The file the diff shows, as Ask about file takes it; `nil` without one or for a commit's.
+    var askFile: (code: AskCode, copy: URL)? {
+        guard let target = store.target, let file = shownSelection?.file, shownSelection?.commit == nil,
+            file.kind != .deleted
+        else { return nil }
+        return (AskCode(path: file.path), target.path)
+    }
+
+    /// Gives the diff the keyboard.
+    func focusDiff() {
+        diffView.takeKeyboard()
+    }
+
     func diffView(_ diffView: DiffView, didChangeModeTo mode: DiffMode) {
         header.modes.selectedIndex = Self.modes.firstIndex(of: mode) ?? 1
         pictures.mode = mode
@@ -1122,7 +1148,11 @@ final class ReviewView: FlippedView, DiffViewDelegate {
     private var treeMenuLinks: ReviewTreeMenu.Links {
         ReviewTreeMenu.Links(
             openFile: { [weak self] url in self?.actions.openFile(url, nil) },
-            window: { [weak self] in self?.window }
+            window: { [weak self] in self?.window },
+            askAbout: { [weak self] path in
+                guard let self, let project, let target = store.target else { return }
+                project.shownStore.askInPanel(about: AskCode(path: path), in: target.path)
+            }
         )
     }
 
@@ -1205,20 +1235,31 @@ extension ReviewView: DiffDefinitionProvider {
     /// Shows a definition: in a file Review lists as changed, that file with the cursor on its line; in any
     /// other file, the file in Files.
     private func goToDefinition(_ target: DefinitionTarget, files: FilesStore) {
-        guard let copy = store.target, store.shownCommit == nil,
-            target.copy.standardizedFileURL == copy.path.standardizedFileURL,
+        guard showLine(target.start.line + 1, of: target.path, in: target.copy) else {
+            return files.openDefinition(target)
+        }
+    }
+
+    /// Shows a file of `copy` Review lists as changed with the cursor on its one-based `line`, or the file alone
+    /// without one: a definition, a place in code an Ask answer links.
+    ///
+    /// - Returns: False when Review does not show such a file of the copy, or shows a commit: nothing changes.
+    func showLine(_ line: Int?, of path: String, in copy: URL) -> Bool {
+        guard let target = store.target, store.shownCommit == nil,
+            copy.standardizedFileURL == target.path.standardizedFileURL,
             // A file of another project than the one picked shows too: selecting it picks its project.
-            store.targetFiles.contains(where: { $0.path == target.path && $0.kind != .deleted })
-        else { return files.openDefinition(target) }
-        let line = DiffLineID.new(target.start.line + 1)
-        if shownSelection?.file.path == target.path, shownSelection?.commit == nil {
+            store.targetFiles.contains(where: { $0.path == path && $0.kind != .deleted })
+        else { return false }
+        let id = line.map(DiffLineID.new)
+        if shownSelection?.file.path == path, shownSelection?.commit == nil {
             // Picking the file shown again would not show it again.
-            revealDefinition(line)
-            return
+            if let id { revealDefinition(id) }
+            return true
         }
         closeEditor()
-        pendingDefinition = (target.path, line)
-        store.select(target.path)
+        pendingDefinition = id.map { (path, $0) }
+        store.select(path)
+        return true
     }
 
     /// Puts the cursor on a definition's line of the file shown, opening the fold it is in.

@@ -78,7 +78,7 @@ extension MultiRepoMCPScenario {
             try s.user.press(try showOfSavedNotice(in: window, s: s))
         } expect: {
             try s.check(s.ui.showsText(agentChangedSetup, in: window), "the box with Allow", got: "none")
-            let ask = try s.ui.accessibleButton("Ask", in: window)
+            let ask = try WorkspaceSettingsScenario.askClaude(in: window, s: s)
             try s.check(ask.name.hasSuffix("claude to set up api"), "api's settings shown", got: ask.name)
         }
         await s.shot("allow-api", of: window)

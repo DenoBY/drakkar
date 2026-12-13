@@ -22,6 +22,9 @@ struct CodeMenuTests {
         func codeViewMenuWillOpen() -> CodeMenuContext { context }
         func codeViewOpenInReview() {}
         func codeViewFocusLost() {}
+
+        var asked = 0
+        func codeViewAsk() { asked += 1 }
     }
 
     private static let systemTitles = [
@@ -63,7 +66,7 @@ struct CodeMenuTests {
         }
     }
 
-    @Test("Our rows: editing, definition with a server, Review for a changed file, Copy path")
+    @Test("Our rows: editing, Ask, definition with a server, Review for a changed file, Copy path")
     func ourRows() {
         let view = CodeTextView.make()
         let commands = Commands()
@@ -71,16 +74,33 @@ struct CodeMenuTests {
         view.string = "let answer = 42"
         view.setSelectedRange(NSRange(location: 0, length: 0))
         let plain = rows(view.contextMenuEntries())
-        #expect(plain.map(\.title) == ["Cut", "Copy", "Paste", "Find…", "Replace…", "Copy path"])
+        #expect(plain.map(\.title) == ["Cut", "Copy", "Paste", "Ask about file", "Find…", "Replace…", "Copy path"])
         #expect(plain.first { $0.title == "Copy" }?.isEnabled == false)
 
-        commands.context = CodeMenuContext(hasDefinition: true, review: .unchanged, path: "/repo/a.py")
+        commands.context = CodeMenuContext(
+            hasDefinition: true,
+            review: .unchanged,
+            path: "/repo/a.py",
+            askLines: 45...47,
+            askKeys: "⇧⌘A"
+        )
         view.setSelectedRange(NSRange(location: 4, length: 6))
-        let full = rows(view.contextMenuEntries())
+        let entries = view.contextMenuEntries()
+        let full = rows(entries)
         #expect(
             full.map(\.title)
-                == ["Cut", "Copy", "Paste", "Go to definition", "Find…", "Replace…", "Open in Review", "Copy path"]
+                == [
+                    "Cut", "Copy", "Paste", "Ask about lines 45–47", "Go to definition", "Find…", "Replace…",
+                    "Open in Review", "Copy path",
+                ]
         )
+        let ask = entries.compactMap { entry -> MenuItem? in
+            guard case .item(let item) = entry, item.title.hasPrefix("Ask") else { return nil }
+            return item
+        }.first
+        #expect(ask?.key == "⇧⌘A")
+        ask?.action?()
+        #expect(commands.asked == 1)
         #expect(full.first { $0.title == "Copy" }?.isEnabled == true)
         #expect(full.first { $0.title == "Open in Review" }?.isEnabled == false)
 

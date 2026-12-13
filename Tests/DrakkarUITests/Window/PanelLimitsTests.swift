@@ -22,6 +22,37 @@ struct PanelLimitsTests {
         #expect(PanelLimits.sidebarWidth(300, totalWidth: 500) == 200)
     }
 
+    @Test("The Ask panel is 380 wide until dragged; dragged, it stays between 300 and 560")
+    func askPanelRange() {
+        #expect(PanelLimits.askPanelWidth(nil, totalWidth: 1440) == 380)
+        #expect(PanelLimits.askPanelWidth(420, totalWidth: 1440) == 420)
+        #expect(PanelLimits.askPanelWidth(120, totalWidth: 1440) == 300)
+        #expect(PanelLimits.askPanelWidth(900, totalWidth: 1440) == 560)
+    }
+
+    @Test("The Ask panel leaves the work area 400 wide, but never gets narrower than 300")
+    func askPanelLeavesWorkArea() {
+        #expect(PanelLimits.askPanelWidth(560, totalWidth: 900) == 500)
+        #expect(PanelLimits.askPanelWidth(nil, totalWidth: 740) == 340)
+        #expect(PanelLimits.askPanelWidth(nil, totalWidth: 500) == 300)
+    }
+
+    @Test("In Review the Ask panel leaves the narrowest header room")
+    func askPanelLeavesReviewHeader() {
+        let review = Metrics.reviewWorkAreaMinWidth
+        #expect(PanelLimits.askPanelWidth(nil, totalWidth: 850, workArea: review) == 850 - review)
+        #expect(PanelLimits.askPanelWidth(nil, totalWidth: 780, workArea: review) == 300)
+    }
+
+    @Test("The sidebar goes for Ask only when the panel at 300 and the work area do not fit beside it")
+    func askHidesSidebar() {
+        let review = Metrics.reviewWorkAreaMinWidth
+        #expect(PanelLimits.askHidesSidebar(panelsWidth: 780, sidebarWidth: 280, workArea: review))
+        #expect(PanelLimits.askHidesSidebar(panelsWidth: 1000, sidebarWidth: 280, workArea: 421))
+        #expect(!PanelLimits.askHidesSidebar(panelsWidth: 1000, sidebarWidth: 280, workArea: 420))
+        #expect(!PanelLimits.askHidesSidebar(panelsWidth: 1360, sidebarWidth: 280, workArea: review))
+    }
+
     @Test("The Session screen's PROMPTS column is 340 wide until dragged")
     func sessionPromptsDefault() {
         #expect(PanelLimits.sessionPromptsWidth(nil, totalWidth: 1200) == 340)

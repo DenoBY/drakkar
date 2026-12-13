@@ -11,6 +11,8 @@ enum ReviewTreeMenu {
         var openFile: (URL) -> Void
         /// The window the "Copied …" notice goes to.
         var window: () -> NSWindow?
+        /// Opens the Ask panel about a file of the copy, by its path from the root.
+        var askAbout: (String) -> Void = { _ in }
     }
 
     static func entries(
@@ -43,7 +45,8 @@ enum ReviewTreeMenu {
         var entries: [MenuEntry] = []
         if case .file(let path) = scope, first.kind != .deleted, let url = store.url(of: path) {
             let open = MenuItem("Open in editor", icon: .file, key: "i") { links.openFile(url) }
-            entries += [.item(open), .divider]
+            let ask = MenuItem(AskPanelText.askAbout(nil), icon: .ask) { links.askAbout(path) }
+            entries += [.item(open), .item(ask), .divider]
         }
         if !untracked.isEmpty { entries.append(.item(addToGit)) }
         entries.append(.item(rollback))

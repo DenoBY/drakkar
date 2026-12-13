@@ -1176,6 +1176,7 @@ struct Harness {
     ///   - servers: What the stores of servers' places are built over; none by default, so no place opens.
     ///   - connectionsSource: What the servers that sync connections get; none by default, so nothing syncs.
     ///   - agentProxy: What the proxy of the agents takes; none by default, so the store has no proxy.
+    ///   - ask: What answers questions about the code on this Mac's host; nothing by default.
     init(
         repository: FakeRepository = FakeRepository(),
         root: URL? = nil,
@@ -1201,7 +1202,8 @@ struct Harness {
         workspaceSettings: any WorkspaceSettingsStore = WorkspaceSettingsDisk(log: DrakkarLog.silent),
         servers: ServerParts? = nil,
         connectionsSource: (any ConnectionsSourceReading)? = nil,
-        agentProxy: AgentProxyServices? = nil
+        agentProxy: AgentProxyServices? = nil,
+        ask: AskParts? = nil
     ) {
         var turns = turns
         let clock = clock
@@ -1226,6 +1228,7 @@ struct Harness {
             listInventory: MarkedInventory(inventory),
             flowCommands: flowCommands,
             flowPlugins: flowPlugins,
+            ask: ask,
             sleepHold: sleepHold
         )
         thisMac =

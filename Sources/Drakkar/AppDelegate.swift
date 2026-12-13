@@ -249,6 +249,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 banners: { _ in },
                 settings: { [settingsStore] in await settingsStore.load() },
                 proxyKeychain: environment.proxyKeychain.refusingDialogs()
+            ),
+            ask: MacAskParts.make(
+                settings: { [settingsStore] in await settingsStore.load() },
+                proxyKeychain: environment.proxyKeychain.refusingDialogs(),
+                claude: environment.claudeFolders
             )
         )
         let thisMacGit = HostGitClient(client: thisMac.client)
@@ -862,6 +867,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     ///   - claude: The folder of Claude Code whose sessions and running processes the host reads.
     ///   - home: The home folder the agents' rules of where their copies live start from.
     ///   - languageServers: Where the host finds the editors' language servers.
+    ///   - ask: What answers questions about the code of this Mac's copies; `nil` for none.
     /// - Returns: The host, for ``AppStore``.
     static func makeThisMac(
         hostId: HostID = HostID(rawValue: UUID().uuidString),
@@ -873,7 +879,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             home: NSHomeDirectory()
         ),
         home: URL = FileManager.default.homeDirectoryForCurrentUser,
-        languageServers: LanguageServerSetup = languageServerSetup(.standard())
+        languageServers: LanguageServerSetup = languageServerSetup(.standard()),
+        ask: AskParts? = nil
     ) -> LocalHost {
         makeThisMacEngine(
             hostId: hostId,
@@ -882,7 +889,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             storage: storage,
             claude: claude,
             home: home,
-            languageServers: languageServers
+            languageServers: languageServers,
+            ask: ask
         ).host
     }
 
@@ -899,6 +907,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     ///   - languageServers: Where the host finds the editors' language servers.
     ///   - keepAwake: The user's setting: keep this Mac awake while its agents and automation runs work.
     ///   - automations: The automations whose files the host serves; `nil` for none.
+    ///   - ask: What answers questions about the code of this Mac's copies; `nil` for none.
     /// - Returns: The host, for ``AppStore``, and the receiver of its agents' hooks, for the hook server.
     static func makeThisMacEngine(
         hostId: HostID = HostID(rawValue: UUID().uuidString),
@@ -912,7 +921,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         home: URL = FileManager.default.homeDirectoryForCurrentUser,
         languageServers: LanguageServerSetup = languageServerSetup(.standard()),
         keepAwake: Bool = false,
-        automations: AutomationRunnerParts? = nil
+        automations: AutomationRunnerParts? = nil,
+        ask: AskParts? = nil
     ) -> (host: LocalHost, hooks: EngineHooks) {
         let identity = HostEngine.Identity(hostId: hostId, build: build)
         let platform = DarwinPlatform(processes: SystemProcessRunner(), trash: trash, lid: MacLidState())
@@ -925,6 +935,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             home: home,
             languageServers: languageServers,
             automations: automations,
+            ask: ask,
             // The window lists what it has not seen of the journal yet at each launch, as of a server's.
             keepsNotices: true,
             // The app sends its flows each launch, and takes its agents' changes of them at once.

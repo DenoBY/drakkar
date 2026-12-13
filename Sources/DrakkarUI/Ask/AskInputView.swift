@@ -1,0 +1,85 @@
+import AppKit
+import DrakkarCore
+import DrakkarState
+
+/// The bottom of the Ask panel: the live chip of the code selected now, the field for the question and its key
+/// hint line.
+package final class AskInputView: Surface {
+    /// ⌘↵ in the field: the question typed.
+    var onSend: ((String) -> Void)?
+    /// Esc in the field.
+    var onEscape: (() -> Void)?
+    /// The live chip's ×.
+    var onDismissCode: (() -> Void)?
+    private let chip = AskLiveChip()
+    let field = DescriptionField(
+        font: DesignTokens.Text.body.nsFont,
+        lineHeight: AskMetrics.fieldLine,
+        placeholder: AskPanelText.placeholder(hasConversation: false, hasLiveCode: false),
+        textColor: Theme.Color.textPrimary,
+        placeholderColor: Theme.Color.textMuted
+    )
+    private let hint = KeyHintLine([KeyHint("⌘↵", "ask"), KeyHint("Esc", "to code")])
+
+    init() {
+        super.init(background: Theme.Color.surfaceSidebar)
+        dividers = [.top]
+        chip.isHidden = true
+        chip.onDismiss = { [weak self] in self?.onDismissCode?() }
+        field.onEscape = { [weak self] in self?.onEscape?() }
+        field.editor.setAccessibilityLabel("Question")
+        [chip, field, hint].forEach(addSubview)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    /// Shows the live chip of `code`, none for `nil`, and the placeholder for a follow-up or a first question.
+    func show(liveCode code: AskCode?, hasConversation: Bool) {
+        if let code { chip.show(code) }
+        if chip.isHidden != (code == nil) {
+            chip.isHidden = code == nil
+            needsLayout = true
+        }
+        field.placeholder = AskPanelText.placeholder(hasConversation: hasConversation, hasLiveCode: code != nil)
+    }
+
+    /// The height of the area: the chip's row only while it shows.
+    var fittingHeight: CGFloat {
+        let padding = AskMetrics.inputPadding
+        let chipRow = chip.isHidden ? 0 : AskMetrics.chipHeight + AskMetrics.inputGap
+        return padding.top + chipRow + AskMetrics.fieldHeight + AskMetrics.inputGap + AskMetrics.hintHeight
+            + padding.bottom
+    }
+
+    /// Sends the question typed with ⌘↵.
+    func send() {
+        onSend?(field.text)
+    }
+
+    /// Whether the field has the keyboard.
+    var hasKeyboard: Bool {
+        window?.firstResponder === field.editor
+    }
+
+    override package func layout() {
+        super.layout()
+        let padding = AskMetrics.inputPadding
+        let width = max(0, bounds.width - padding.left - padding.right)
+        var y = padding.top
+        if !chip.isHidden {
+            chip.frame = NSRect(
+                x: padding.left,
+                y: y,
+                width: min(chip.fittingWidth, width),
+                height: AskMetrics.chipHeight
+            )
+            y += AskMetrics.chipHeight + AskMetrics.inputGap
+        }
+        field.frame = NSRect(x: padding.left, y: y, width: width, height: AskMetrics.fieldHeight)
+        y += AskMetrics.fieldHeight + AskMetrics.inputGap
+        hint.frame = NSRect(x: padding.left, y: y, width: width, height: AskMetrics.hintHeight)
+    }
+}

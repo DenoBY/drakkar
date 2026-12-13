@@ -110,6 +110,7 @@ extension ProjectStore {
         let approvals = setupApprovals.compactMap { $0.without(key) }
         if approvals != setupApprovals { setupApprovals = approvals }
         if stoppingServers { files?.stopLanguageServers(in: path) }
+        askStore?.copyGone(path)
     }
 
     /// Drops the state and the Review notes and choices kept for an earlier workspace at `path` before a new one

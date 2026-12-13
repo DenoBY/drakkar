@@ -70,7 +70,7 @@ extension MultiRepoWorkspaceScenario {
         } expect: {
             // The folder's own, kept on this Mac: its entries, no setup of its own; Ask claude sets up every project.
             try WorkspaceSettingsScenario.requireSheet("Only you see these settings.", in: window, s: s)
-            let ask = try s.ui.accessibleButton("Ask", in: window)
+            let ask = try WorkspaceSettingsScenario.askClaude(in: window, s: s)
             try s.check(
                 ask.name.hasSuffix("claude to set up all projects"),
                 "Ask claude about all projects",
@@ -102,7 +102,7 @@ extension MultiRepoWorkspaceScenario {
                 in: window,
                 s: s
             )
-            let ask = try s.ui.accessibleButton("Ask", in: window)
+            let ask = try WorkspaceSettingsScenario.askClaude(in: window, s: s)
             try s.check(ask.name.hasSuffix("claude to set up api"), "Ask claude about api", got: ask.name)
             try s.check(
                 !s.ui.showsText(".idea/", in: window),

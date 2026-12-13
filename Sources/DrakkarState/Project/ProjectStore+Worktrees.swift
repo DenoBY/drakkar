@@ -155,6 +155,8 @@ extension ProjectStore {
         }
         for copy in otherCopiesGone { files?.stopLanguageServers(in: copy.path) }
         rebuildWorkspaceTree()
+        copiesWereListed = true
+        askStore?.copiesListed()
     }
 
     /// Adds a workspace that was just created, before the next refresh lists it.

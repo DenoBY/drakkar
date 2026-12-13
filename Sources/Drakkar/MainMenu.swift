@@ -83,6 +83,7 @@ enum MainMenu {
                     item("Backlog", #selector(ProjectWindowController.showBacklog(_:))),
                     item("Review", #selector(ProjectWindowController.showReview(_:))),
                     item("Files", #selector(ProjectWindowController.showFiles(_:))),
+                    item("Ask", #selector(ProjectWindowController.showAsk(_:))),
                     .separator(),
                     item(
                         "Add to Favourites",

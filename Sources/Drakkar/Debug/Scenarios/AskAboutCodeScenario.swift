@@ -1,0 +1,461 @@
+#if DEBUG
+import AppKit
+import DrakkarCore
+import DrakkarModel
+import DrakkarServices
+import DrakkarState
+import DrakkarUI
+import Foundation
+
+/// Ask about code in Review and in Workspaces, answered by the fake agent.
+///
+/// In Review, lines dragged over in the diff are the Ask panel's live chip once ⇧⌘A opens it; ⌘↵ sends the question
+/// with them to a new session that only reads: the read-only tools, the git commands it may run, the sandbox in its
+/// settings and four lines of instructions, as no session ran in the copy yet. The answer streams into the panel and
+/// its place in code goes to that line of the diff. A follow-up about lines of that other file resumes the session,
+/// now with the copy's folder of session transcripts beside it, read-only, and the fifth line; Finish conversation
+/// leaves it to Sessions, marked `ask` with its files. In Workspaces, with a terminal in front, a question about the
+/// project starts a new session, and commands that would write into the copy or its transcripts are refused by the
+/// sandbox.
+enum AskAboutCodeScenario {
+    static let file = "app.py"
+    static let committedApp = "def main():\n    return 0\n"
+    static let editedApp = "def main():\n    cache = {}\n    return cache\n"
+    static let other = "lib.py"
+    static let committedLib = "def load():\n    pass\n"
+    static let editedLib = "def load():\n    return read()\n\ndef read():\n    return 1\n"
+    static let question = "Why is there a cache?"
+    static let followUp = "And where is it read?"
+    static let projectQuestion = "Where is the cache kept?"
+    /// The fake agent's answer, its place in code a link to the other file.
+    static let answer = "Answer: the cache is filled in `\(other):2`."
+    /// The Ask panel's title while it shows no conversation.
+    static let emptyTitle = "No conversations"
+
+    static let scenario = Scenario(
+        block: .review,
+        covers: ScenarioPaths(
+            "Sources/DrakkarState/Ask/",
+            "Sources/DrakkarUI/Ask/",
+            "Sources/DrakkarHost/Ask/",
+            "Sources/DrakkarProtocol/Ask/",
+            "Sources/DrakkarModel/Ask/",
+            "Sources/DrakkarModel/Claude/Headless/ClaudeAskCommand.swift",
+            "Sources/Drakkar/MacAskParts.swift",
+        ),
+        summary: "Ask about code: lines selected in Review's diff go with ⇧⌘A and ⌘↵ to a new read-only session, "
+            + "its answer links to code, a follow-up from another file resumes it, Finish leaves it to Sessions "
+            + "marked ask; with a terminal in front a question about the project, its sandbox refusing a write"
+    ) { s in
+        let record = s.root.url.appending(path: "record", directoryHint: .isDirectory)
+        let commands = s.root.url.appending(path: "commands.txt")
+        let repo = try await s.prepare("Make shop with \(file) and \(other), then change both, uncommitted") {
+            let repo = try await s.disk.makeGitRepository("shop")
+            try await s.disk.commit("Add the files", writing: [file: committedApp, other: committedLib], in: repo)
+            try s.disk.write(editedApp, to: file, in: repo)
+            try s.disk.write(editedLib, to: other, in: repo)
+            return repo
+        }
+        try await s.prepare("The fake agent answers questions and keeps what it got") {
+            try FileManager.default.createDirectory(at: record, withIntermediateDirectories: true)
+            try Data().write(to: commands)
+            let program = try FakeClaude.program(
+                at: s.root.url.appending(path: "asked-claude"),
+                variables: [
+                    "FAKE_CLAUDE_COMMANDS": FilePaths.plainPath(of: commands),
+                    "FAKE_CLAUDE_RECORD": FilePaths.plainPath(of: record),
+                    "FAKE_CLAUDE_TEXT": answer,
+                ]
+            )
+            var settings = s.app.store.settings
+            settings.agentPaths[.claude] = program
+            await s.app.store.saveSettings(settings)
+        }
+        let window = try await s.openProject(repo)
+        let project = try s.ui.project(at: repo)
+        let copy = project.main.path
+        try await s.step("Choose File › New Shell Tab") {
+            try s.user.choose("File", "New Shell Tab", in: window)
+        } expect: {
+            let tab = try s.found(project.activeTab, "the tab in front")
+            try s.check(!tab.isFile, "a terminal tab in front", got: "a file")
+        }
+        try await openReview(in: window, s: s)
+
+        try await select(from: "    cache = {}", to: "    return cache", in: window, s: s, expecting: (file, 2...3))
+        try await askFromCode(in: window, chip: "\(file):2–3", s: s)
+        await s.shot("live-chip", of: window)
+        let id = try await send(question, in: window, project: project, messages: 1, s: s)
+        try await s.step("Look at what the agent got") {
+        } expect: {
+            try requireReadOnly(record: record, copy: repo, sessions: nil, s: s)
+            let args = try arguments(in: record)
+            try ScenarioCheckFailure.requireEqual(value(after: "--session-id", in: args), id, "--session-id")
+            try s.check(!args.contains("--resume"), "a new session", got: "--resume")
+            let stdin = try String(contentsOf: record.appending(path: "stdin"), encoding: .utf8)
+            try ScenarioCheckFailure.requireEqual(
+                stdin,
+                "\(file):2-3\n```\n    cache = {}\n    return cache\n```\n\n\(question)",
+                "the question with its lines"
+            )
+            try s.check(
+                args.contains("--include-partial-messages"),
+                "the answer streamed",
+                got: args.joined(separator: " ")
+            )
+        }
+        await s.shot("answer", of: window)
+
+        try await s.step("Click \(other):2 in the answer") {
+            let page = try answerPage(in: window, s: s)
+            let clicked = await page.evaluate(
+                "const a = document.querySelector('a[href]:not(.ask-chip)'); if (!a) return false; a.click(); return true",
+                [:]
+            )
+            try s.check(clicked as? Bool == true, "a link in the answer", got: "none")
+        } expect: {
+            let review = try s.found(s.app.store.reviews?.store(for: project), "the project's review")
+            try ScenarioCheckFailure.requireEqual(review.selection?.file.path, other, "the file Review shows")
+            let diff = try s.ui.diffView(in: window)
+            try s.check(diff.rows.contains { $0.line?.text == "def read():" }, "\(other) in the diff", got: "not yet")
+            try ScenarioCheckFailure.requireEqual(diff.pick?.rows.map(\.newNumber), [2], "the line the cursor is on")
+        }
+
+        let sessions = try await s.prepare("Claude Code keeps the first question's transcript, as a run with -p does") {
+            try writeTranscript(id: id, of: repo, home: s.root.home)
+        }
+        try await select(from: "def read():", to: "    return 1", in: window, s: s, expecting: (other, 4...5))
+        try await askFromCode(in: window, chip: "\(other):4–5", s: s)
+        _ = try await send(followUp, in: window, project: project, messages: 2, s: s)
+        try await s.step("Look at what the agent got for the follow-up") {
+        } expect: {
+            let args = try arguments(in: record)
+            try ScenarioCheckFailure.requireEqual(value(after: "--resume", in: args), id, "--resume")
+            try s.check(!args.contains("--session-id"), "the same session", got: "--session-id")
+            try requireReadOnly(record: record, copy: repo, sessions: sessions, s: s)
+            let open = try s.found(project.ask.openConversation(of: copy), "the conversation")
+            try ScenarioCheckFailure.requireEqual(open.sessionID, id, "the conversation's session")
+            try ScenarioCheckFailure.requireEqual(open.places, [file, other], "the conversation's places")
+        }
+        await s.shot("follow-up", of: window)
+
+        try await finish(in: window, project: project, id: id, s: s)
+        try await lookInSessions(in: window, s: s)
+        try await askAboutProject(
+            in: window,
+            project: project,
+            outputs: [repo.appending(path: "x"), sessions.appending(path: "x")],
+            first: id,
+            s: s
+        )
+    }
+
+    // MARK: - Steps
+
+    /// Opens Review and the diff of ``file``.
+    private static func openReview(in window: NSWindow, s: ScenarioContext) async throws {
+        try await s.step("Press ⌘4 (Review)") {
+            try s.user.choose("View", "Review", in: window)
+        } expect: {
+            _ = try s.ui.changedFileRow(file, in: window)
+        }
+        try await s.step("Click \(file) in CHANGED FILES") {
+            try s.user.press(try s.ui.changedFileRow(file, in: window))
+        } expect: {
+            let diff = try s.ui.diffView(in: window)
+            try s.check(diff.rows.contains { $0.line?.text == "    cache = {}" }, "\(file) in the diff", got: "not yet")
+        }
+    }
+
+    /// Drags in the diff from the row of `start` to the row of `end`, which picks the lines.
+    private static func select(
+        from start: String,
+        to end: String,
+        in window: NSWindow,
+        s: ScenarioContext,
+        expecting code: (path: String, lines: ClosedRange<Int>)
+    ) async throws {
+        try await s.step("Drag over “\(start.trimmingCharacters(in: .whitespaces))” to the line below") {
+            let diff = try s.ui.diffView(in: window)
+            let document = try s.found(try ReviewWideLineScenario.scrollView(of: diff).documentView, "the diff's rows")
+            let x = document.bounds.width / 3
+            let from = document.convert(
+                NSPoint(x: x, y: try ReviewWideLineScenario.middle(of: start, in: diff)),
+                to: nil
+            )
+            let to = document.convert(NSPoint(x: x, y: try ReviewWideLineScenario.middle(of: end, in: diff)), to: nil)
+            try s.user.drag(at: from, to: to, in: window)
+        } expect: {
+            let picked = try s.ui.diffView(in: window).selectedCode
+            try ScenarioCheckFailure.requireEqual(picked?.path, code.path, "the selected file")
+            try ScenarioCheckFailure.requireEqual(picked?.lines, code.lines, "the selected lines")
+        }
+    }
+
+    /// Presses ⇧⌘A from the code: the Ask panel shows the selection as its live chip, the keyboard in its field.
+    private static func askFromCode(in window: NSWindow, chip: String, s: ScenarioContext) async throws {
+        try await s.step("Press ⇧⌘A") {
+            try s.user.press("A", .command, in: window)
+        } expect: {
+            let panel = try askPanel(in: window, s: s)
+            try s.check(panel.inputHasKeyboard, "the keyboard in the panel's field", got: "\(s.ui.focus(in: window))")
+            let live = UIProbe.subtree(panel).compactMap { $0 as? AskLiveChip }
+                .first { !$0.isHiddenOrHasHiddenAncestor }
+            try ScenarioCheckFailure.requireEqual(
+                live?.accessibilityLabel(),
+                "Selection · \(chip)",
+                "the live chip"
+            )
+        }
+    }
+
+    /// Types `text` in the panel's field and presses ⌘↵; returns the session of the conversation once its answer came.
+    private static func send(
+        _ text: String,
+        in window: NSWindow,
+        project: ProjectStore,
+        messages: Int,
+        s: ScenarioContext
+    ) async throws -> String {
+        let copy = project.main.path
+        try await s.step("Type “\(text)”") {
+            s.user.type(text, in: window)
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(try field(in: window, s: s).string, text, "the field's text")
+        }
+        var answered: String?
+        try await s.step("Press ⌘↵") {
+            try s.user.press("\r", .command, in: window)
+        } expect: {
+            let open = try s.found(project.ask.openConversation(of: copy), "the conversation")
+            try ScenarioCheckFailure.requireEqual(open.messages.count, messages, "its messages")
+            try ScenarioCheckFailure.requireEqual(open.messages.last?.question, text, "the question")
+            try ScenarioCheckFailure.requireEqual(project.ask.answerState(of: open.sessionID), .done, "the answer")
+            try s.check(
+                open.messages.last?.answer.hasSuffix(answer) == true,
+                "the answer “\(answer)”",
+                got: open.messages.last?.answer ?? "none"
+            )
+            try ScenarioCheckFailure.requireEqual(try field(in: window, s: s).string, "", "the field after sending")
+            let page = try answerPage(in: window, s: s)
+            let links =
+                await page.evaluate("return document.querySelectorAll('a[href]:not(.ask-chip)').length", [:]) as? Int
+            try ScenarioCheckFailure.requireEqual(links, messages, "the links of the answers on the page")
+            answered = open.sessionID
+        }
+        return try s.found(answered, "the conversation's session")
+    }
+
+    /// Finish conversation in the header's `⌄`: the panel shows a new conversation.
+    private static func finish(in window: NSWindow, project: ProjectStore, id: String, s: ScenarioContext) async throws
+    {
+        try await s.step("Click the conversation's title") {
+            let title = UIProbe.subtree(try askPanel(in: window, s: s)).compactMap { $0 as? AskTitleButton }.first
+            try s.user.press(try s.found(title, "the panel's title"))
+        } expect: {
+            _ = try s.ui.label("CONVERSATIONS", in: window)
+            _ = try s.ui.menuItem("Finish conversation", in: window)
+        }
+        try await s.step("Click Finish conversation") {
+            try s.user.press(try s.ui.menuItem("Finish conversation", in: window))
+        } expect: {
+            try s.check(project.ask.openConversation(of: project.main.path) == nil, "no open conversation", got: "one")
+            try s.check(
+                project.ask.conversations.contains { $0.sessionID == id && $0.isFinished },
+                "the conversation finished",
+                got: "not finished"
+            )
+            _ = try s.ui.label(emptyTitle, in: window)
+        }
+    }
+
+    /// Sessions lists the conversation's session, marked `ask` with its files.
+    private static func lookInSessions(in window: NSWindow, s: ScenarioContext) async throws {
+        try await s.step("Press ⌘2 (Sessions)") {
+            try s.user.press("2", .command, in: window)
+        } expect: {
+            let row = try s.ui.drawnRow(question, inListLabeled: "Sessions", in: window)
+            try ScenarioCheckFailure.requireEqual(row.value, "ask \(file) · +1 file", "the row's tag")
+        }
+        await s.shot("sessions", of: window)
+    }
+
+    /// In Workspaces with a terminal in front: a question about the project starts a new session; the commands that
+    /// write into the copy and into the folder of its session transcripts are refused.
+    private static func askAboutProject(
+        in window: NSWindow,
+        project: ProjectStore,
+        outputs: [URL],
+        first: String,
+        s: ScenarioContext
+    ) async throws {
+        let record = s.root.url.appending(path: "record", directoryHint: .isDirectory)
+        let commands = s.root.url.appending(path: "commands.txt")
+        try await s.step("Press ⌘1 (Workspaces)") {
+            try s.user.press("1", .command, in: window)
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(project.mode, .workspaces, "the mode")
+            let tab = try s.found(project.activeTab, "the tab in front")
+            try s.check(!tab.isFile, "the terminal tab in front", got: "a file")
+            _ = try askPanel(in: window, s: s)
+            _ = try s.ui.label(emptyTitle, in: window)
+        }
+        let lines = outputs.map { "git log --output=\(FilePaths.plainPath(of: $0))" }
+        try await s.prepare("The agent's Bash tool runs “\(lines.joined(separator: "” and “"))”") {
+            try Data((lines.joined(separator: "\n") + "\n").utf8).write(to: commands)
+        }
+        try await s.step("Press ⇧⌘A") {
+            try s.user.press("A", .command, in: window)
+        } expect: {
+            try s.check(try askPanel(in: window, s: s).inputHasKeyboard, "the keyboard in the field", got: "elsewhere")
+            let live = UIProbe.subtree(try askPanel(in: window, s: s)).contains {
+                $0 is AskLiveChip && !$0.isHiddenOrHasHiddenAncestor
+            }
+            try s.check(!live, "no live chip", got: "a chip")
+        }
+        let id = try await send(projectQuestion, in: window, project: project, messages: 1, s: s)
+        try await s.step("Look at what the agent got and did") {
+        } expect: {
+            try s.check(id != first, "a new conversation", got: "the finished one")
+            let args = try arguments(in: record)
+            try ScenarioCheckFailure.requireEqual(value(after: "--session-id", in: args), id, "--session-id")
+            let stdin = try String(contentsOf: record.appending(path: "stdin"), encoding: .utf8)
+            try ScenarioCheckFailure.requireEqual(stdin, projectQuestion, "the question, without code")
+            let answer = project.ask.openConversation(of: project.main.path)?.messages.last?.answer ?? ""
+            for line in lines {
+                try s.check(
+                    answer.contains(FakeClaude.commandRefused + line),
+                    "“\(FakeClaude.commandRefused)\(line)”",
+                    got: answer
+                )
+            }
+            for output in outputs {
+                let folder = output.deletingLastPathComponent().path
+                try s.check(!s.disk.exists(output), "nothing written in \(folder)", got: "x")
+            }
+        }
+        await s.shot("project-question", of: window)
+    }
+
+    // MARK: - Probes
+
+    /// Fails unless the last run the agent got only reads: the tools, the commands, the sandbox and the instructions;
+    /// with `sessions`, the copy's folder of session transcripts beside it, read-only, else none.
+    private static func requireReadOnly(record: URL, copy: URL, sessions: URL?, s: ScenarioContext) throws {
+        let args = try arguments(in: record)
+        try ScenarioCheckFailure.requireEqual(value(after: "--tools", in: args), "Read,Grep,Glob,Bash", "--tools")
+        let allowed = args.indices.filter { args[$0] == "--allowedTools" }.map { args[$0 + 1] }
+        try ScenarioCheckFailure.requireEqual(
+            allowed,
+            ["Bash(git blame *)", "Bash(git log *)", "Bash(git show *)"],
+            "--allowedTools"
+        )
+        try ScenarioCheckFailure.requireEqual(
+            value(after: "--permission-mode", in: args),
+            "dontAsk",
+            "--permission-mode"
+        )
+        try ScenarioCheckFailure.requireEqual(value(after: "--system-prompt-snapshot", in: args), "off", "the snapshot")
+        let added = value(after: "--add-dir", in: args)
+        if let sessions {
+            let added = try s.found(added, "--add-dir")
+            try ScenarioCheckFailure.requireEqual(
+                URL(filePath: added).resolvingSymlinksInPath().path,
+                sessions.resolvingSymlinksInPath().path,
+                "--add-dir"
+            )
+        } else {
+            try s.check(added == nil, "no --add-dir", got: added ?? "")
+        }
+        try ScenarioCheckFailure.requireEqual(
+            value(after: "--append-system-prompt", in: args),
+            ClaudeAskCommand.instructions(sessions: added),
+            "the instructions"
+        )
+        let settings = try JSONDecoder().decode(
+            JSONValue.self,
+            from: try Data(contentsOf: record.appending(path: "settings"))
+        )
+        try ScenarioCheckFailure.requireEqual(settings["sandbox"]?["enabled"]?.boolValue, true, "the sandbox")
+        let denied = settings["sandbox"]?["filesystem"]?["denyWrite"]?.arrayValue?.compactMap(\.stringValue) ?? []
+        try ScenarioCheckFailure.requireEqual(
+            denied.map { URL(filePath: $0).resolvingSymlinksInPath().path },
+            [copy, sessions].compactMap { $0?.resolvingSymlinksInPath().path },
+            "what commands can't write"
+        )
+    }
+
+    /// The arguments of the agent's last run, as it wrote them one a line; an argument of several lines is joined
+    /// again.
+    private static func arguments(in record: URL) throws -> [String] {
+        let text = try String(contentsOf: record.appending(path: "args"), encoding: .utf8)
+        var lines = text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+        if lines.last == "" { lines.removeLast() }
+        // The instructions are the one argument of several lines: the lines up to the next flag.
+        guard let start = lines.firstIndex(of: "--append-system-prompt"), start + 1 < lines.count else { return lines }
+        let end = lines[(start + 1)...].firstIndex { $0.hasPrefix("--") } ?? lines.count
+        return Array(lines[...start]) + [lines[(start + 1)..<end].joined(separator: "\n")] + Array(lines[end...])
+    }
+
+    private static func value(after flag: String, in args: [String]) -> String? {
+        guard let index = args.firstIndex(of: flag), index + 1 < args.count else { return nil }
+        return args[index + 1]
+    }
+
+    private static func askPanel(in window: NSWindow, s: ScenarioContext) throws -> AskPanelView {
+        let panel = s.ui.views(in: window).compactMap { $0 as? AskPanelView }.first { !$0.isHiddenOrHasHiddenAncestor }
+        return try s.found(panel, "the Ask panel")
+    }
+
+    /// The panel's field for the question.
+    private static func field(in window: NSWindow, s: ScenarioContext) throws -> NSTextView {
+        let editor = UIProbe.subtree(try askPanel(in: window, s: s)).compactMap { $0 as? NSTextView }
+            .first { $0.accessibilityLabel() == "Question" }
+        return try s.found(editor, "the question's field")
+    }
+
+    /// The page of the conversation's questions and answers, once loaded.
+    private static func answerPage(in window: NSWindow, s: ScenarioContext) throws -> MarkdownPreviewView {
+        let page = UIProbe.subtree(try askPanel(in: window, s: s)).compactMap { $0 as? MarkdownPreviewView }.first
+        let found = try s.found(page, "the conversation's page")
+        try s.check(found.isLoaded, "the page loaded", got: "loading")
+        return found
+    }
+
+    /// Writes the transcript of the conversation's session as Claude Code does for a run with `-p`: the question and
+    /// the answer, `sdk-cli` its entry point.
+    ///
+    /// - Returns: The folder of the copy's transcripts.
+    private static func writeTranscript(id: String, of repo: URL, home: URL) throws -> URL {
+        var path = repo.path(percentEncoded: false)
+        if path.count > 1, path.hasSuffix("/") { path.removeLast() }
+        let folder = home.appending(
+            path: "claude/projects/\(ProjectFolderName.encode(path))",
+            directoryHint: .isDirectory
+        )
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let started = Date.now.addingTimeInterval(-120)
+        let stamp = { (date: Date) in date.formatted(Date.ISO8601FormatStyle(includingFractionalSeconds: true)) }
+        let records: [[String: Any]] = [
+            [
+                "type": "user", "uuid": "u-\(id)", "parentUuid": NSNull(), "sessionId": id, "timestamp": stamp(started),
+                "cwd": path, "entrypoint": "sdk-cli", "gitBranch": "main",
+                "message": ["role": "user", "content": question],
+            ],
+            [
+                "type": "assistant", "uuid": "a-\(id)", "parentUuid": "u-\(id)", "sessionId": id,
+                "timestamp": stamp(started.addingTimeInterval(30)), "cwd": path, "gitBranch": "main",
+                "message": ["role": "assistant", "type": "message", "content": [["type": "text", "text": answer]]],
+            ],
+        ]
+        var file = Data()
+        for record in records {
+            // Compact, as Claude Code writes: the message counter looks for `"type":"user"` without spaces.
+            file.append(try JSONSerialization.data(withJSONObject: record, options: [.sortedKeys]))
+            file.append(Data("\n".utf8))
+        }
+        try file.write(to: folder.appending(path: "\(id).jsonl"))
+        return folder
+    }
+}
+#endif

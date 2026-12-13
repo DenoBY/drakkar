@@ -150,6 +150,8 @@ package struct PanelSizes: Sendable, Hashable, Codable {
     package var sidebarWidth: Double?
     /// Width of the Files panel right of the Workspaces work area in points, its own apart from the sidebar's.
     package var filesPanelWidth: Double?
+    /// Width of the Ask panel, in the same slot as Files, in points.
+    package var askPanelWidth: Double?
     /// Height of the Git log panel in points.
     package var gitLogHeight: Double?
     /// Width of the branches column of the Git log panel in points.
@@ -171,7 +173,7 @@ package struct PanelSizes: Sendable, Hashable, Codable {
 
     // A `reviewFilesWidth` in older files sizes no column and is ignored when read.
     private enum CodingKeys: String, CodingKey {
-        case sidebarWidth, filesPanelWidth, gitLogHeight, gitTreeWidth, gitTreeHidden, gitDetailsWidth
+        case sidebarWidth, filesPanelWidth, askPanelWidth, gitLogHeight, gitTreeWidth, gitTreeHidden, gitDetailsWidth
         case gitCommitFilesShare
         case pushCommitsWidth
         case sessionPromptsWidth, dialogs, scratchWindow
@@ -180,6 +182,7 @@ package struct PanelSizes: Sendable, Hashable, Codable {
     package init(
         sidebarWidth: Double? = nil,
         filesPanelWidth: Double? = nil,
+        askPanelWidth: Double? = nil,
         gitLogHeight: Double? = nil,
         gitTreeWidth: Double? = nil,
         gitTreeHidden: Bool = false,
@@ -192,6 +195,7 @@ package struct PanelSizes: Sendable, Hashable, Codable {
     ) {
         self.sidebarWidth = sidebarWidth
         self.filesPanelWidth = filesPanelWidth
+        self.askPanelWidth = askPanelWidth
         self.gitLogHeight = gitLogHeight
         self.gitTreeWidth = gitTreeWidth
         self.gitTreeHidden = gitTreeHidden
@@ -208,6 +212,7 @@ package struct PanelSizes: Sendable, Hashable, Codable {
         // A size this Drakkar cannot read is the default size, not a broken file.
         sidebarWidth = try? container.decodeIfPresent(Double.self, forKey: .sidebarWidth)
         filesPanelWidth = try? container.decodeIfPresent(Double.self, forKey: .filesPanelWidth)
+        askPanelWidth = try? container.decodeIfPresent(Double.self, forKey: .askPanelWidth)
         gitLogHeight = try? container.decodeIfPresent(Double.self, forKey: .gitLogHeight)
         gitTreeWidth = try? container.decodeIfPresent(Double.self, forKey: .gitTreeWidth)
         gitTreeHidden = (try? container.decodeIfPresent(Bool.self, forKey: .gitTreeHidden)) == true
@@ -224,6 +229,7 @@ package struct PanelSizes: Sendable, Hashable, Codable {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encodeIfPresent(sidebarWidth, forKey: .sidebarWidth)
         try container.encodeIfPresent(filesPanelWidth, forKey: .filesPanelWidth)
+        try container.encodeIfPresent(askPanelWidth, forKey: .askPanelWidth)
         try container.encodeIfPresent(gitLogHeight, forKey: .gitLogHeight)
         try container.encodeIfPresent(gitTreeWidth, forKey: .gitTreeWidth)
         // Written only when hidden, as the sizes only when dragged: a file of the default reads as before.

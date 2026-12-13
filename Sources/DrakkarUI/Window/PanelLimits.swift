@@ -19,6 +19,37 @@ package enum PanelLimits {
         return max(range.lowerBound, min(width, widest))
     }
 
+    /// The width to lay the Ask panel out at.
+    ///
+    /// - Parameters:
+    ///   - wanted: Width the user dragged to, `nil` for the default.
+    ///   - totalWidth: Width of the panel and the work area left of it together.
+    ///   - workArea: Width the work area needs.
+    /// - Returns: The width within `Metrics.askPanelWidthRange`, leaving the work area at least `workArea` unless
+    ///   that would take the panel under its narrowest.
+    package static func askPanelWidth(
+        _ wanted: Double?,
+        totalWidth: CGFloat,
+        workArea: CGFloat = Metrics.workAreaMinWidth
+    ) -> CGFloat {
+        let range = Metrics.askPanelWidthRange
+        let widest = min(range.upperBound, totalWidth - workArea)
+        let width = wanted.map { CGFloat($0) } ?? Metrics.askPanelWidth
+        return max(range.lowerBound, min(width, widest))
+    }
+
+    /// Whether the sidebar goes as the Ask panel comes: the panel at its narrowest and the work area do not fit
+    /// beside it.
+    ///
+    /// - Parameters:
+    ///   - panelsWidth: Width between the rails.
+    ///   - sidebarWidth: Width the sidebar is laid out at.
+    ///   - workArea: Width the work area needs.
+    /// - Returns: True when the sidebar must go.
+    package static func askHidesSidebar(panelsWidth: CGFloat, sidebarWidth: CGFloat, workArea: CGFloat) -> Bool {
+        panelsWidth - sidebarWidth - Metrics.askPanelWidthRange.lowerBound < workArea
+    }
+
     /// The width to lay the Session screen's PROMPTS column out at.
     ///
     /// - Parameters:

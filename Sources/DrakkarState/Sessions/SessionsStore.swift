@@ -328,20 +328,42 @@ package final class SessionsStore {
     /// Every session with where it ran and whether it runs, without the time column, each on its own machine.
     func untimedRows() -> [SessionRow] {
         var places: [HostID: SessionPlaces] = [:]
+        let asked = askConversations()
         return summaries.map { summary in
             let store = store(ofSession: summary.id)
             let key = store.place.hostId
             var resolver = places[key] ?? SessionPlaces(project: store)
             let place = resolver.place(of: summary.cwd)
             places[key] = resolver
-            return SessionRow(
-                summary: summary,
-                place: place,
-                liveness: store.liveness(of: summary.id, live: liveByPlace[key] ?? []),
-                when: "",
-                isFavourite: favourites.contains(summary.id)
+            return Self.marked(
+                SessionRow(
+                    summary: summary,
+                    place: place,
+                    liveness: store.liveness(of: summary.id, live: liveByPlace[key] ?? []),
+                    when: "",
+                    isFavourite: favourites.contains(summary.id)
+                ),
+                asked: asked[summary.id]
             )
         }
+    }
+
+    /// The conversations about code of every place of the project, finished ones too, by session.
+    private func askConversations() -> [String: AskConversation] {
+        var found: [String: AskConversation] = [:]
+        for store in project.placeGroup {
+            for conversation in store.ask.conversations { found[conversation.sessionID] = conversation }
+        }
+        return found
+    }
+
+    /// `row` as the conversation about code it is: titled by its first question unless renamed, marked `ask`.
+    private static func marked(_ row: SessionRow, asked conversation: AskConversation?) -> SessionRow {
+        guard let conversation else { return row }
+        var row = row
+        row.ask = SessionAsk(places: conversation.places)
+        if row.summary.titleSource != .custom, !conversation.title.isEmpty { row.summary.title = conversation.title }
+        return row
     }
 
     /// The selected row among `rows`, or the first one when the selection is filtered away.
@@ -505,12 +527,15 @@ package final class SessionsStore {
         let store = store(ofSession: session.id)
         let liveness = store.liveness(of: session.id, live: liveByPlace[store.place.hostId] ?? [])
         let isBusy = liveness.status?.isBusy ?? false
-        return SessionRow(
-            summary: session,
-            place: store.place(of: session),
-            liveness: liveness,
-            when: SessionDates.when(session.updatedAt, isBusy: isBusy, now: now, calendar: calendar),
-            isFavourite: favourites.contains(session.id)
+        return Self.marked(
+            SessionRow(
+                summary: session,
+                place: store.place(of: session),
+                liveness: liveness,
+                when: SessionDates.when(session.updatedAt, isBusy: isBusy, now: now, calendar: calendar),
+                isFavourite: favourites.contains(session.id)
+            ),
+            asked: askConversations()[session.id]
         )
     }
 }

@@ -15,7 +15,7 @@ package enum ClaudeHeadlessSettings {
     private static let claudeOwnNames = ["CLAUDE.md", ".claude"]
     /// Characters a sandbox path does not keep as they are: glob characters make it a pattern that may not match
     /// itself, and quotes or line breaks go into the sandbox's profile.
-    private static let unusableCharacters = ScalarSet(charactersIn: "*?[]{}\"\\").union(.controlCharacters)
+    static let unusableCharacters = ScalarSet(charactersIn: "*?[]{}\"\\").union(.controlCharacters)
 
     /// Returns the settings of `request` as JSON text.
     ///
@@ -39,6 +39,11 @@ package enum ClaudeHeadlessSettings {
         if request.tools.contains(where: \.runsCommands) {
             settings.sandbox = try sandbox(of: place, folderEntries: folderEntries)
         }
+        return try encoded(settings)
+    }
+
+    /// `settings` as JSON text for `--settings`.
+    static func encoded(_ settings: Settings) throws(AgentHeadlessRefusal) -> String {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
         guard let data = try? encoder.encode(settings), let text = String(bytes: data, encoding: .utf8) else {
@@ -82,19 +87,19 @@ package enum ClaudeHeadlessSettings {
         AgentHeadlessRefusal(cause: .unusableFolder, description: description)
     }
 
-    private struct Settings: Encodable {
+    struct Settings: Encodable {
         var permissions = Permissions()
         var sandbox: Sandbox?
         var env: [String: String]?
     }
 
     /// Reading and writing outside the run's folders, blocked for the tools of `claude` and inside the sandbox.
-    private struct Permissions: Encodable {
+    struct Permissions: Encodable {
         var blockReadsOutsideWorkingDirectories = true
         var blockWritesOutsideWorkingDirectories = true
     }
 
-    private struct Sandbox: Encodable {
+    struct Sandbox: Encodable {
         var enabled = true
         /// A run with commands and no sandbox would run them unconfined: it fails to start instead.
         var failIfUnavailable = true
@@ -105,16 +110,18 @@ package enum ClaudeHeadlessSettings {
         var filesystem: Filesystem
         /// Commands reach any address, as without the sandbox; `ssh` and what goes over it ignore the proxy and
         /// fail, so a host is reached through a connection.
-        var network = Network()
+        ///
+        /// `nil` leaves `claude`'s own default.
+        var network: Network? = Network()
     }
 
     /// Plain absolute paths, not the `//` of permission rules.
-    private struct Filesystem: Encodable {
+    struct Filesystem: Encodable {
         var denyWrite: [String]
         var allowWrite: [String]
     }
 
-    private struct Network: Encodable {
+    struct Network: Encodable {
         var allowedDomains = ["*"]
     }
 }

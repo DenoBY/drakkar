@@ -792,6 +792,14 @@ enum WorkspaceSettingsScenario {
         )
     }
 
+    /// The sheet's Ask ✻ claude button, which reads “Ask, …”: the right rail's Ask button reads “Ask” alone.
+    static func askClaude(in window: NSWindow, s: ScenarioContext) throws(ScenarioCheckFailure) -> AccessibleElement {
+        guard let ask = s.ui.accessibleButtons("Ask", in: window).first(where: { $0.name != "Ask" }) else {
+            throw ScenarioCheckFailure(expected: "an “Ask ✻ claude” button", actual: s.ui.buttonSummary(in: window))
+        }
+        return ask
+    }
+
     /// Calls Drakkar's MCP tool `tool` as the claude of `pane` does: a `tools/call` to the app's MCP server
     /// with the pane's token and id from its environment.
     ///

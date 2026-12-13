@@ -127,6 +127,33 @@
   .panehead .path { font: 400 11px/16px var(--font-mono); color: var(--text-muted); }
   .panehead .status { margin-left: auto; }
   .term { flex: 1 1 auto; padding: 12px 16px; background: var(--term-background); color: var(--term-foreground); font: 400 12px/1.55 var(--font-mono); overflow: hidden; }
+
+  /* ── Ask panel (AskPanelView): right slot 380 (300–560) on surface-sidebar, header 36, messages 12 14 14 and 14 apart,
+       the field's area 10 12 8 with 6 between chip, field 64 and hint ── */
+  .askpanel { flex: none; width: 380px; display: flex; flex-direction: column; background: var(--surface-sidebar); border-left: 1px solid var(--border-divider); }
+  .ask-head { flex: none; display: flex; align-items: center; gap: 2px; height: 36px; padding: 0 8px 0 6px; border-bottom: 1px solid var(--border-divider); }
+  .ask-title { display: flex; align-items: center; gap: 6px; min-width: 0; height: 28px; padding: 0 8px; border-radius: 6px; font: 500 13px/18px var(--font-sans); color: var(--text-primary); }
+  .ask-title.on, .ask-title:hover { background: var(--surface-selected); }
+  .ask-title .ic-10 { color: var(--text-muted); }
+  .ask-head .plus { margin-left: auto; display: flex; align-items: center; justify-content: center; flex: none; width: 24px; height: 24px; border-radius: 6px; color: var(--text-muted); }
+  .ask-msgs { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; justify-content: flex-end; gap: 14px; padding: 12px 14px 14px; overflow: hidden; }
+  .ask-q { padding: 8px 10px; border-radius: 8px; background: var(--surface-chrome); border: 1px solid var(--border-divider); color: var(--text-primary); }
+  .ask-q .codechip { margin-bottom: 6px; }
+  .ask-q code, .ask-a code { font: 400 12px/18px var(--font-mono); color: var(--text-primary); }
+  .ask-a { font-size: 13px; line-height: 20px; color: var(--text-body); }
+  .ask-a p { margin: 0 0 8px; } .ask-a > :last-child { margin-bottom: 0; }
+  .ask-a a, .ask-a a code { color: var(--code-link); text-decoration: none; white-space: nowrap; }
+  .ask-a pre { margin: 2px 0 8px; padding: 7px 10px; border-radius: 8px; border: 1px solid var(--border-divider); background: var(--surface-terminal); font: 400 12px/18px var(--font-mono); color: var(--term-foreground); }
+  .ask-input { flex: none; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 10px 12px 8px; border-top: 1px solid var(--border-divider); }
+  .ask-field { align-self: stretch; height: 64px; padding: 8px 10px; border-radius: 6px; border: 1px solid var(--border-control); background: var(--surface-terminal); font: 400 13px/18px var(--font-sans); color: var(--text-primary); }
+  .ask-field.focus { border-color: var(--accent); }
+  .ask-field .ph { color: var(--text-muted); }
+  /* Code chip: the code a question goes with. Sent — solid; live (the selection now, not sent yet) — dashed, Selection ·, × */
+  .codechip { display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 4px; border-radius: 4px; border: 1px solid var(--border-control); font: 400 11px/16px var(--font-mono); color: var(--text-body); white-space: nowrap; }
+  .codechip > svg { width: 13px; height: 13px; flex: none; }
+  .codechip .chip-lead { font: 400 11px/16px var(--font-sans); color: var(--text-muted); }
+  .codechip.live { border-style: dashed; padding-right: 0; }
+  .codechip .rm { display: flex; align-items: center; justify-content: center; width: 16px; height: 16px; margin-left: -6px; color: var(--text-muted); }
   .statusbar { flex: none; display: flex; align-items: center; gap: 18px; height: 26px; padding: 0 14px; background: var(--surface-titlebar); border-top: 1px solid var(--border-divider); font: 400 11px/16px var(--font-mono); color: var(--text-muted); white-space: nowrap; }
   .statusbar .push { margin-left: auto; }
 
@@ -430,6 +457,10 @@
   <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0z" stroke-width="2"/></symbol>
   <symbol id="i-eye-off" viewBox="0 0 24 24"><path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49M14.084 14.158a3 3 0 0 1-4.242-4.242M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143M2 2l20 20" stroke-width="2"/></symbol>
   <symbol id="i-warning" viewBox="0 0 24 24"><path d="M12 4 2.5 20h19zM12 10v4M12 17v.5"/></symbol>
+  <symbol id="i-ask" viewBox="0 0 24 24"><path d="M7.5 17H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-6.5l-5 4zM9.8 8.9a2.3 2.3 0 0 1 4.4.9c0 1.5-2.2 1.7-2.2 3.1M12 14.9v.01"/></symbol>
+  <symbol id="i-note" viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/></symbol>
+  <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.66 0l3-3a4 4 0 0 0-5.66-5.66l-1 1M14 10a4 4 0 0 0-5.66 0l-3 3a4 4 0 0 0 5.66 5.66l1-1"/></symbol>
+  <symbol id="i-code" viewBox="0 0 24 24"><path d="m8 8-4 4 4 4M16 8l4 4-4 4"/></symbol>
   <symbol id="i-claude" viewBox="0 0 125 125"><path stroke="none" d="M54.375 118.75L56.125 111L58.125 101L59.75 93L61.25 83.125L62.125 79.875L62 79.625L61.375 79.75L53.875 90L42.5 105.375L33.5 114.875L31.375 115.75L27.625 113.875L28 110.375L30.125 107.375L42.5 91.5L50 81.625L54.875 76L54.75 75.25H54.5L21.5 96.75L15.625 97.5L13 95.125L13.375 91.25L14.625 90L24.5 83.125L49.125 69.375L49.5 68.125L49.125 67.5H47.875L43.75 67.25L29.75 66.875L17.625 66.375L5.75 65.75L2.75 65.125L0 61.375L0.25 59.5L2.75 57.875L6.375 58.125L14.25 58.75L26.125 59.5L34.75 60L47.5 61.375H49.5L49.75 60.5L49.125 60L48.625 59.5L36.25 51.25L23 42.5L16 37.375L12.25 34.75L10.375 32.375L9.625 27.125L13 23.375L17.625 23.75L18.75 24L23.375 27.625L33.25 35.25L46.25 44.875L48.125 46.375L49 45.875V45.5L48.125 44.125L41.125 31.375L33.625 18.375L30.25 13L29.375 9.75C29.0417 8.625 28.875 7.375 28.875 6L32.75 0.750006L34.875 0L40.125 0.750006L42.25 2.625L45.5 10L50.625 21.625L58.75 37.375L61.125 42.125L62.375 46.375L62.875 47.75H63.75V47L64.375 38L65.625 27.125L66.875 13.125L67.25 9.125L69.25 4.375L73.125 1.87501L76.125 3.25L78.625 6.875L78.25 9.125L76.875 18.75L73.875 33.875L72 44.125H73.125L74.375 42.75L79.5 36L88.125 25.25L91.875 21L96.375 16.25L99.25 14H104.625L108.5 19.875L106.75 26L101.25 33L96.625 38.875L90 47.75L86 54.875L86.375 55.375H87.25L102.125 52.125L110.25 50.75L119.75 49.125L124.125 51.125L124.625 53.125L122.875 57.375L112.625 59.875L100.625 62.25L82.75 66.5L82.5 66.625L82.75 67L90.75 67.75L94.25 68H102.75L118.5 69.125L122.625 71.875L125 75.125L124.625 77.75L118.25 80.875L109.75 78.875L89.75 74.125L83 72.5H82V73L87.75 78.625L98.125 88L111.25 100.125L111.875 103.125L110.25 105.625L108.5 105.375L97 96.625L92.5 92.75L82.5 84.375H81.875V85.25L84.125 88.625L96.375 107L97 112.625L96.125 114.375L92.875 115.5L89.5 114.875L82.25 104.875L74.875 93.5L68.875 83.375L68.25 83.875L64.625 121.625L63 123.5L59.25 125L56.125 122.625L54.375 118.75Z"/></symbol>
   <symbol id="fti-d-python" viewBox="0 0 24 24"><path fill="#0288d1" d="M9.86 2A2.86 2.86 0 0 0 7 4.86v1.68h4.29c.39 0 .71.57.71.96H4.86A2.86 2.86 0 0 0 2 10.36v3.781a2.86 2.86 0 0 0 2.86 2.86h1.18v-2.68a2.85 2.85 0 0 1 2.85-2.86h5.25c1.58 0 2.86-1.271 2.86-2.851V4.86A2.86 2.86 0 0 0 14.14 2zm-.72 1.61c.4 0 .72.12.72.71s-.32.891-.72.891c-.39 0-.71-.3-.71-.89s.32-.711.71-.711"/><path fill="#fdd835" d="M17.959 7v2.68a2.85 2.85 0 0 1-2.85 2.859H9.86A2.85 2.85 0 0 0 7 15.389v3.75a2.86 2.86 0 0 0 2.86 2.86h4.28A2.86 2.86 0 0 0 17 19.14v-1.68h-4.291c-.39 0-.709-.57-.709-.96h7.14A2.86 2.86 0 0 0 22 13.64V9.86A2.86 2.86 0 0 0 19.14 7zM8.32 11.513l-.004.004.038-.004zm6.54 7.276c.39 0 .71.3.71.89a.71.71 0 0 1-.71.71c-.4 0-.72-.12-.72-.71s.32-.89.72-.89"/></symbol>
 </svg>
@@ -450,7 +481,7 @@
   <!-- ═══════════════════════════════════════════════════════════════ -->
   <section class="kb" id="window">
     <div class="kb-label"><h2>Window</h2><span class="id">KIT: window</span></div>
-    <ul class="kb-note"><li>Title bar 40: traffic lights, project tabs (the active one on <code>surface-chrome</code>), «+»; on the right only the branch and the bell.</li><li>Left rail 40: Workspaces, Sessions, Backlog at the top; Scratch, Inbox, Git log at the bottom, 4 apart.</li><li>Sidebar 280 — only in Workspaces and Review.</li><li>Tab strip 36; the active tab is <code>surface-terminal</code> with a 2 px <code>accent</code> line on top.</li><li>Pane header 26.</li><li>Right rail — one button, Files (Workspaces and Review).</li><li>Status bar 26, mono-small: location, <code>⎇ branch → target</code>; on the right the model and usage, the pane grid (only while resizing), the shell.</li><li>The first row of the rails, the sidebar and area headers sits on the tab strip's line (<code>padding-top: 3.5px</code>).</li></ul>
+    <ul class="kb-note"><li>Title bar 40: traffic lights, project tabs (the active one on <code>surface-chrome</code>), «+»; on the right only the branch and the bell.</li><li>Left rail 40: Workspaces, Sessions, Backlog at the top; Scratch, Inbox, Git log at the bottom, 4 apart.</li><li>Sidebar 280 — only in Workspaces and Review.</li><li>Tab strip 36; the active tab is <code>surface-terminal</code> with a 2 px <code>accent</code> line on top.</li><li>Pane header 26.</li><li>Right rail (Workspaces and Review): Files ⇧⌘E, 4 below it Ask ⇧⌘A; one panel at a time in the right slot (Files only in Workspaces). An answer that came while Ask is hidden — a <code>done</code> dot on its button. The open panel — block window-ask.</li><li>Status bar 26, mono-small: location, <code>⎇ branch → target</code>; on the right the model and usage, the pane grid (only while resizing), the shell.</li><li>The first row of the rails, the sidebar and area headers sits on the tab strip's line (<code>padding-top: 3.5px</code>).</li><li>Ask panel (window-ask): 380 (edge 300–560) on <code>surface-sidebar</code>, the area on its left narrows; with no room for the sidebar too, the sidebar goes until Ask closes. Header 36: the title — the first question, 13 medium, cut — with <code>⌄</code> opens the conversations menu (block menu); <code>+</code> New conversation; no ×. Messages 14 apart, the last at the bottom: a question — <code>surface-chrome</code> box, radius 8, its sent chips on top; an answer — markdown 13/20, <code>path:line</code> links <code>code-link</code>. At the bottom: the live chip, the field 64 (<code>accent</code> with the keyboard), <code>⌘↵ ask · Esc to code</code>; no buttons.</li><li>Code chip 22, radius 4, mono-small, a file icon 13: sent — solid <code>border-control</code>; live (the selection now, goes with the next question) — dashed, <code>Selection ·</code> caption, × 16 at its end; no selection — no chip.</li></ul>
     <div class="spec">
 <!-- KIT: window -->
 <div class="k win" style="width: 900px; height: 520px">
@@ -509,6 +540,7 @@
     </main>
     <nav class="rail right" aria-label="Panels">
       <button class="rail-btn" title="Files (⇧⌘E)"><svg class="ic"><use href="#i-folder"/></svg></button>
+      <button class="rail-btn" title="Ask (⇧⌘A)"><svg class="ic"><use href="#i-ask"/></svg></button>
     </nav>
   </div>
   <div class="statusbar">
@@ -518,6 +550,80 @@
   </div>
 </div>
 <!-- /KIT: window -->
+      <div style="height: 20px"></div>
+<div class="vh">window-ask — the Ask panel in the right slot; no room for the sidebar beside it, so it went (Workspaces quieter)</div>
+<!-- KIT: window-ask -->
+<div class="k win" style="width: 980px; height: 640px">
+  <div class="titlebar">
+    <div class="lights" aria-hidden="true"><i></i><i></i><i></i></div>
+    <div style="display: flex; align-items: stretch; flex: 1 1 auto; min-width: 0" role="tablist" aria-label="Projects">
+      <button class="ptab on" role="tab" aria-selected="true"><span class="dot needs"></span><span class="name">drakkar</span><span class="count">4 tabs</span><span class="x" title="Close project"><svg class="ic ic-12"><use href="#i-close"/></svg></span></button>
+      <button class="newproj" title="Open a project"><svg class="ic ic-14"><use href="#i-plus"/></svg></button>
+    </div>
+    <div style="display: flex; align-items: center; gap: 4px; padding: 0 8px 0 12px">
+      <button class="branchbtn" title="Branches and git actions"><svg class="ic"><use href="#i-branch"/></svg><span class="name">main</span><svg class="ic ic-10" style="stroke: var(--text-muted)"><use href="#i-chevron-down"/></svg></button>
+      <button class="bell" title="Notifications"><svg class="ic"><use href="#i-bell"/></svg></button>
+    </div>
+  </div>
+  <div class="body">
+    <nav class="rail left" aria-label="Modes">
+      <button class="rail-btn on-hidden" title="Workspaces (⌘1)"><svg class="ic"><use href="#i-workspaces"/></svg></button>
+      <button class="rail-btn" title="Sessions (⌘2)"><svg class="ic"><use href="#i-sessions"/></svg></button>
+      <button class="rail-btn" title="Backlog (⌘3)"><svg class="ic"><use href="#i-backlog"/></svg></button>
+      <span class="grow"></span>
+      <button class="rail-btn" title="Scratch (⌘J)"><svg class="ic"><use href="#i-scratch"/></svg></button>
+      <button class="rail-btn" title="Inbox (⌘8)"><svg class="ic"><use href="#i-inbox"/></svg></button>
+      <button class="rail-btn" title="Git log (⌘9)"><svg class="ic"><use href="#i-commit"/></svg></button>
+    </nav>
+    <main class="work">
+      <div class="tabstrip" role="tablist">
+        <div class="tab on"><span class="glyph"><svg class="claude"><use href="#i-claude"/></svg></span><span>fix-reattach</span><span class="dot d7 needs"></span><span class="x" title="Close tab"><svg class="ic ic-12"><use href="#i-close"/></svg></span></div>
+        <button class="newtab" title="New tab (⌘T)"><svg class="ic"><use href="#i-plus"/></svg></button>
+        <div class="strip-tools">
+          <button class="tool" title="Split right (⌘D)"><svg class="ic"><use href="#i-split-right"/></svg></button>
+          <button class="tool" title="Split down (⇧⌘D)"><svg class="ic"><use href="#i-split-down"/></svg></button>
+        </div>
+      </div>
+      <div class="panehead"><svg class="claude" style="width: 12px; height: 12px"><use href="#i-claude"/></svg><span class="who">claude</span><span class="path ell">drakkar/.worktrees/fix-reattach</span><span class="status needs"><span class="dot d6 needs"></span>needs you</span></div>
+      <div class="term">
+        <div><span style="color: var(--text-muted)">❯</span> reconnect once if the ssh master dropped</div>
+        <div><span style="color: var(--ansi-2)">⏺</span> Read <span style="color: var(--ansi-3)">daemon/conn.py</span> <span style="color: var(--text-muted)">(58 lines)</span></div>
+      </div>
+    </main>
+    <aside class="askpanel" aria-label="Ask">
+      <div class="ask-head">
+        <button class="ask-title" title="Conversations"><span class="ell">Who clears _attached when the ssh master drops?</span><svg class="ic ic-10"><use href="#i-chevron-down"/></svg></button>
+        <button class="plus" title="New conversation"><svg class="ic ic-14"><use href="#i-plus"/></svg></button>
+      </div>
+      <div class="ask-msgs">
+        <div class="ask-q"><span class="codechip"><svg><use href="#fti-d-python"/></svg>conn.py:43–44</span><div>Who clears <code>_attached</code> when the ssh master drops?</div></div>
+        <div class="ask-a">
+          <p>Nobody yet. <code>_attached</code> is filled in <code>attach()</code> (<a href="#"><code>daemon/conn.py:52–55</code></a>) and never emptied: <code>close()</code> (<a href="#"><code>daemon/conn.py:58</code></a>) does nothing.</p>
+          <p>Simplest fix — drop the cache when the connection opens again:</p>
+          <pre><span style="color: var(--syntax-keyword)">def</span> <span style="color: var(--syntax-function)">open</span>(<span style="color: var(--syntax-self)">self</span>) → <span style="color: var(--syntax-keyword)">None</span>:
+    ...
+    <span style="color: var(--syntax-self)">self</span>._attached.clear()</pre>
+        </div>
+        <div class="ask-q">Is that covered by a test?</div>
+        <div class="ask-a"><p>No. <a href="#"><code>tests/test_daemon.py:4–5</code></a> only checks the host name.</p></div>
+      </div>
+      <div class="ask-input">
+        <span class="codechip live" title="The code selected now: goes with the question"><svg><use href="#fti-d-python"/></svg><span class="chip-lead">Selection ·</span>conn.py:52–53<span class="rm" title="Not for this question"><svg class="ic ic-10"><use href="#i-close"/></svg></span></span>
+        <div class="ask-field focus">Would this check still return a session from the old daemon after open() clears the cache?</div>
+        <span class="hint">⌘↵ ask · Esc to code</span>
+      </div>
+    </aside>
+    <nav class="rail right" aria-label="Panels">
+      <button class="rail-btn" title="Files (⇧⌘E)"><svg class="ic"><use href="#i-folder"/></svg></button>
+      <button class="rail-btn on" title="Ask (⇧⌘A)"><svg class="ic"><use href="#i-ask"/></svg></button>
+    </nav>
+  </div>
+  <div class="statusbar">
+    <span>drakkar/.worktrees/fix-reattach</span>
+    <span class="push">zsh</span>
+  </div>
+</div>
+<!-- /KIT: window-ask -->
     </div>
   </section>
 
@@ -693,7 +799,7 @@
   <!-- ═══════════════════════════════════════════════════════════════ -->
   <section class="kb" id="menu">
     <div class="kb-label"><h2>Menu and popover</h2><span class="id">KIT: menu</span></div>
-    <ul class="kb-note"><li><code>surface-chrome</code> fill, <code>border-control</code> border, radius 10, shadow <code>0 8px 24px shadow-menu</code>, padding 6.</li><li>Rows 28, radius 6, the row under the pointer on <code>surface-selected</code>; a menu of actions opens with no row lit, only a choice lights the value it holds.</li><li>Columns: <code>✓</code> 16 (caption <code>text-body</code>, empty on other rows), icon 16 (14, <code>text-muted</code>), on the right a shortcut in mono-small or <code>›</code>.</li><li>Header in caps.</li><li>Unavailable — <code>text-disabled</code>, the reason on the right in mono (<code>Commit first</code>).</li><li>Delete goes last, after a separator, red text and icon.</li><li><code>…</code> only on an item that opens a dialog.</li><li>A hint line at the bottom only when keys do different things.</li></ul>
+    <ul class="kb-note"><li><code>surface-chrome</code> fill, <code>border-control</code> border, radius 10, shadow <code>0 8px 24px shadow-menu</code>, padding 6.</li><li>Rows 28, radius 6, the row under the pointer on <code>surface-selected</code>; a menu of actions opens with no row lit, only a choice lights the value it holds.</li><li>Columns: <code>✓</code> 16 (caption <code>text-body</code>, empty on other rows), icon 16 (14, <code>text-muted</code>), on the right a shortcut in mono-small or <code>›</code>.</li><li>Header in caps.</li><li>Unavailable — <code>text-disabled</code>, the reason on the right in mono (<code>Commit first</code>).</li><li>Delete goes last, after a separator, red text and icon.</li><li><code>…</code> only on an item that opens a dialog.</li><li>A hint line at the bottom only when keys do different things.</li><li>Ask: <code>Ask about lines N–M</code> <code>⇧⌘A</code> (one line — <code>Ask about line N</code>; no selection in the editor — <code>Ask about file</code>) with the Ask icon (none in the editor, whose rows have no icons), after <code>Add note…</code> in the diff and after Cut/Copy/Paste in the editor; <code>Ask about file</code> on a CHANGED FILES row and in the Files tree; the menu bar — View › Ask <code>⇧⌘A</code> after Files.</li></ul>
     <div class="spec">
 <!-- KIT: menu -->
 <div class="k" style="display: flex; flex-wrap: wrap; align-items: flex-start; gap: 32px">
@@ -728,6 +834,29 @@
     <button class="mi" role="menuitem"><span class="mic" style="color: var(--status-remote)"><svg class="ic"><use href="#i-branch"/></svg></span><span class="grow ell">worktree-fix</span><span class="key ell" style="max-width: 120px">origin/worktree-fix</span><span class="sub">›</span></button>
   </div>
   <figcaption>popover: search and a group</figcaption></figure>
+  <figure class="v">
+  <div class="menu" role="menu" aria-label="Lines" style="width: 330px">
+    <button class="mi" role="menuitem"><span class="mic"><svg class="ic"><use href="#i-copy"/></svg></span>Copy<span class="key">⌘C</span></button>
+    <button class="mi" role="menuitem"><span class="mic"><svg class="ic"><use href="#i-link"/></svg></span>Copy reference<span class="key">⇧⌘C</span></button>
+    <button class="mi" role="menuitem"><span class="mic"><svg class="ic"><use href="#i-code"/></svg></span>Copy reference with code<span class="key">⌥⇧⌘C</span></button>
+    <div class="msep"></div>
+    <button class="mi" role="menuitem"><span class="mic"><svg class="ic"><use href="#i-note"/></svg></span>Add note to lines 52–53…<span class="key">↵</span></button>
+    <button class="mi hl" role="menuitem"><span class="mic"><svg class="ic"><use href="#i-ask"/></svg></span>Ask about lines 52–53<span class="key">⇧⌘A</span></button>
+    <button class="mi" role="menuitem"><span class="mic"><svg class="ic"><use href="#i-pencil"/></svg></span>Open in editor at line 52<span class="key">i</span></button>
+  </div>
+  <figcaption>diff lines (Review)</figcaption></figure>
+  <figure class="v">
+  <div class="menu" role="menu" aria-label="Conversations" style="width: 366px">
+    <div class="menu-head">CONVERSATIONS</div>
+    <button class="mi hl" role="menuitemradio" aria-checked="true"><span class="tick">✓</span><span class="grow ell">Who clears _attached when the ssh master drops?</span></button>
+    <button class="mi" role="menuitemradio"><span class="tick"></span><span class="grow ell">Why does open() pipe a Python helper over ssh?</span></button>
+    <div class="msep"></div>
+    <button class="mi" role="menuitem"><span class="tick"></span>New conversation</button>
+    <div class="msep"></div>
+    <button class="mi" role="menuitem"><span class="tick"></span>Open in terminal</button>
+    <button class="mi" role="menuitem"><span class="tick"></span>Finish conversation</button>
+  </div>
+  <figcaption>Ask ⌄: under the title, 14 short of the panel's right edge</figcaption></figure>
 </div>
 <!-- /KIT: menu -->
     </div>

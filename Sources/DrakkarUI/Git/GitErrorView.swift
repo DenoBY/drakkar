@@ -50,13 +50,14 @@ final class GitErrorView: FlippedView, DialogBody {
     private var output: [String] = []
     private var showsAll = false
 
-    init() {
+    /// Creates the view of what `program` printed, as its Copy tells: git, or an agent's program.
+    init(program: String = "git") {
         super.init(frame: .zero)
         for button in [toggle, copy] { button.textFont = DesignTokens.Text.small.nsFont }
         footer.addSubview(toggle)
         toggle.onPress = { [weak self] in self?.toggleLines() }
         copy.onPress = { [weak self] in self?.copyOutput() }
-        copy.toolTip = "Copy all of git's output"
+        copy.toolTip = "Copy all of \(program)'s output"
         footer.addSubview(more)
         box.addSubview(lines)
         box.addSubview(footer)

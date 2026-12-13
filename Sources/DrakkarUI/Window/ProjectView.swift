@@ -3,7 +3,7 @@ import DrakkarCore
 import DrakkarState
 
 /// Everything of one project below the title bar: mode rail, side panel of the current mode, its work
-/// area with the Git log under it, in Workspaces and Review the right rail with the Files panel, status bar.
+/// area with the Git log under it, in Workspaces and Review the right rail with the Files or Ask panel, status bar.
 ///
 /// The Workspaces area stays alive in the other modes, hidden, so the project's terminals keep
 /// running and keep their size. The Git log belongs to the project, not to a mode: it stays open
@@ -22,15 +22,31 @@ package final class ProjectView: FlippedView {
     private let panelRail: PanelRail
     /// The Files panel right of the Workspaces work area, made the first time it shows.
     private var filesPanel: FilesPanelView?
-    private let filesEdge = DividerHandle(.horizontal)
-    /// Width of the Files panel when the current drag of its edge began.
-    private var dragStartFilesWidth: CGFloat = 0
+    /// The Ask panel in the same slot, in Workspaces and Review, made the first time it shows.
+    private var askPanel: AskPanelView?
+    /// The left edge of the panel in the right slot, Files or Ask.
+    private let rightEdge = DividerHandle(.horizontal)
+    /// Width of the right slot's panel when the current drag of its edge began.
+    private var dragStartRightWidth: CGFloat = 0
     /// Width the user dragged the Files panel to, `nil` for the default; the layout keeps it in limits.
     private var wantedFilesWidth: Double?
+    /// Width the user dragged the Ask panel to, `nil` for the default; the layout keeps it in limits.
+    private var wantedAskWidth: Double?
     /// The right rail is on screen: Workspaces and Review, unless the Inbox covers them.
     private var isPanelRailShown = false
     /// The Files panel is on screen.
     private var isFilesPanelShown = false
+    /// The Ask panel is on screen.
+    private var isAskPanelShown = false
+    /// The mode the Ask panel last came on screen in, `nil` while it is off: it makes room once each time.
+    private var askRoomMode: WorkMode?
+    /// The project's last request for the keyboard in the Ask panel's field that was carried out.
+    private var askFieldRequest: Int
+    /// The view the keyboard left for the Ask panel's field: Esc there gives it back.
+    private weak var codeResponder: NSView?
+    /// The conversations the Ask panel showed last, told when it no longer does.
+    private weak var shownAsk: AskStore?
+    private var askLoop: ObservationLoop?
     private let statusBar: StatusBarView
     private let sidebarEdge = DividerHandle(.horizontal)
     /// Width of the sidebar when the current drag of its edge began.
@@ -80,12 +96,13 @@ package final class ProjectView: FlippedView {
         workspaces = WorkspacesArea(project: project, pool: pool, hooks: hooks)
         statusBar = StatusBarView(project: project)
         panelRail = PanelRail(project: project)
+        askFieldRequest = project.askFieldRequests
         super.init(frame: .zero)
         addSubview(workspaces)
         addSubview(sidebar)
         addSubview(rail)
         addSubview(panelRail)
-        addSubview(filesEdge)
+        addSubview(rightEdge)
         addSubview(statusBar)
         addSubview(logEdge)
         addSubview(sidebarEdge)
@@ -105,7 +122,7 @@ package final class ProjectView: FlippedView {
             project.app?.resizeSidebar(to: wantedSidebarWidth)
         }
         sidebarEdge.onReset = { [weak project] in project?.app?.resizeSidebar(to: nil) }
-        wireFilesEdge()
+        wireRightEdge()
         logEdge.isHidden = true
         logEdge.onBegin = { [weak self] in
             guard let self else { return }
@@ -127,11 +144,13 @@ package final class ProjectView: FlippedView {
         // git change, and focus must stay in the log's filter or the editor meanwhile.
         logLoop = ObservationLoop { [weak self] in self?.updateGitLog() }
         inboxLoop = ObservationLoop { [weak self] in self?.updateInbox() }
+        askLoop = ObservationLoop { [weak self] in self?.updateAsk() }
         // Apart from `render` too: the sizes change alone, when a drag in any window ends.
         sizeLoop = ObservationLoop { [weak self] in
             guard let self else { return }
             wantedSidebarWidth = project.app?.sidebarWidth
             wantedFilesWidth = project.app?.filesPanelWidth
+            wantedAskWidth = project.app?.askPanelWidth
             wantedLogHeight = project.app?.gitLogHeight
             needsLayout = true
         }
@@ -142,24 +161,42 @@ package final class ProjectView: FlippedView {
         fatalError("init(coder:) is not supported")
     }
 
-    /// Lets the Files panel's left edge be dragged, as the side panel's right one; other windows follow at the end.
-    private func wireFilesEdge() {
-        filesEdge.onBegin = { [weak self] in
+    /// Lets the left edge of the right slot's panel be dragged, as the side panel's right one; each panel keeps its
+    /// own width, and other windows follow at the end.
+    private func wireRightEdge() {
+        rightEdge.onBegin = { [weak self] in
             guard let self else { return }
-            dragStartFilesWidth = filesPanel?.frame.width ?? 0
+            dragStartRightWidth = (isAskPanelShown ? askPanel?.frame.width : filesPanel?.frame.width) ?? 0
         }
-        filesEdge.onDrag = { [weak self] offset in
+        rightEdge.onDrag = { [weak self] offset in
             guard let self else { return }
             // The edge is the panel's left one: dragged left, the panel grows.
-            let width = PanelLimits.sidebarWidth(Double(dragStartFilesWidth - offset), totalWidth: filesRoomWidth)
-            wantedFilesWidth = Double(width)
+            let wanted = Double(dragStartRightWidth - offset)
+            if isAskPanelShown {
+                wantedAskWidth = Double(
+                    PanelLimits.askPanelWidth(wanted, totalWidth: rightRoomWidth, workArea: askWorkAreaMinWidth)
+                )
+            } else {
+                wantedFilesWidth = Double(PanelLimits.sidebarWidth(wanted, totalWidth: rightRoomWidth))
+            }
             needsLayout = true
         }
-        filesEdge.onEnd = { [weak self] in
+        rightEdge.onEnd = { [weak self] in
             guard let self else { return }
-            project.app?.resizeFilesPanel(to: wantedFilesWidth)
+            if isAskPanelShown {
+                project.app?.resizeAskPanel(to: wantedAskWidth)
+            } else {
+                project.app?.resizeFilesPanel(to: wantedFilesWidth)
+            }
         }
-        filesEdge.onReset = { [weak project] in project?.app?.resizeFilesPanel(to: nil) }
+        rightEdge.onReset = { [weak self] in
+            guard let self else { return }
+            if isAskPanelShown {
+                project.app?.resizeAskPanel(to: nil)
+            } else {
+                project.app?.resizeFilesPanel(to: nil)
+            }
+        }
     }
 
     /// The Workspaces area, for menu commands on tabs and panes.
@@ -175,9 +212,33 @@ package final class ProjectView: FlippedView {
         bounds.width - DesignTokens.Size.rail - (isPanelRailShown ? DesignTokens.Size.rail : 0)
     }
 
-    /// Width the Files panel and the work area share: right of the side panel.
-    private var filesRoomWidth: CGFloat {
+    /// Width the right slot's panel and the work area share: right of the side panel.
+    private var rightRoomWidth: CGFloat {
         panelsWidth - (isPanelShown ? PanelLimits.sidebarWidth(wantedSidebarWidth, totalWidth: panelsWidth) : 0)
+    }
+
+    /// Width the Ask panel leaves the work area: Review's header needs more than a terminal.
+    private var askWorkAreaMinWidth: CGFloat {
+        project.mode == .review ? Metrics.reviewWorkAreaMinWidth : Metrics.workAreaMinWidth
+    }
+
+    /// Hides the side panel when the Ask panel comes on screen, in a mode, and does not fit beside it with the work
+    /// area; closing Ask shows it again.
+    private func makeRoomForAsk() {
+        let mode = project.mode
+        let isOnScreen = (mode == .workspaces || mode == .review) && project.isAskPanelShown && !project.isInboxOpen
+        guard isOnScreen else {
+            askRoomMode = nil
+            return
+        }
+        guard askRoomMode != mode, bounds.width > 0 else { return }
+        askRoomMode = mode
+        guard mode.hasPanel, !project.isSidebarHidden else { return }
+        let panels = bounds.width - DesignTokens.Size.rail * 2
+        let sidebar = PanelLimits.sidebarWidth(wantedSidebarWidth, totalWidth: panels)
+        if PanelLimits.askHidesSidebar(panelsWidth: panels, sidebarWidth: sidebar, workArea: askWorkAreaMinWidth) {
+            project.hideSidebarForAsk()
+        }
     }
 
     /// Height of the work area and the Git log together: everything above the status bar.
@@ -186,6 +247,7 @@ package final class ProjectView: FlippedView {
     }
 
     private func render() {
+        makeRoomForAsk()
         let mode = project.mode
         isPanelShown = mode.hasPanel && !project.isSidebarHidden
         if mode != .workspaces, provided[mode] == nil {
@@ -203,10 +265,19 @@ package final class ProjectView: FlippedView {
         let isCovered = project.isInboxOpen
         isPanelRailShown = (mode == .workspaces || mode == .review) && !isCovered
         isFilesPanelShown = mode == .workspaces && project.isFilesPanelShown && !isCovered
+        isAskPanelShown = isPanelRailShown && project.isAskPanelShown
         if isFilesPanelShown, filesPanel == nil, let content = hooks.files?.makeSidebar(for: project) {
             let panel = FilesPanelView(content: content)
             addSubview(panel, positioned: .below, relativeTo: panelRail)
             filesPanel = panel
+        }
+        if isAskPanelShown, askPanel == nil {
+            let panel = AskPanelView(project: project)
+            panel.files = { [weak self] place in self?.hooks.filesStore?(place) }
+            panel.onOpen = { [weak self] reference, copy in self?.openAskReference(reference, in: copy) }
+            panel.onEscape = { [weak self] in self?.focusCode() }
+            addSubview(panel, positioned: .below, relativeTo: panelRail)
+            askPanel = panel
         }
         let showsFile = mode == .workspaces && project.activeTab?.isFile == true
         if showsFile, filesBar == nil, let bar = hooks.files?.makeStatusBar(for: project) {
@@ -273,6 +344,94 @@ package final class ProjectView: FlippedView {
         NSRect(x: DesignTokens.Size.rail, y: 0, width: bounds.width - DesignTokens.Size.rail, height: workHeight)
     }
 
+    /// Opens a place in code an Ask conversation links: in Review, the line in the diff of a file it lists as
+    /// changed; else the file at its line in a tab of the copy.
+    private func openAskReference(_ reference: FileReference, in copy: URL) {
+        if project.mode == .review, let review = provided[.review] as? ReviewView,
+            review.showLine(reference.line, of: reference.path, in: copy)
+        {
+            return
+        }
+        guard let open = hooks.openFileReference else { return }
+        let place = project.shownStore
+        Task { _ = await open(place, reference, [copy]) }
+    }
+
+    /// Tells the conversations of the place shown which copy the Ask panel is about, and those shown before that it
+    /// no longer shows them; gives the panel's field the keyboard when asked.
+    private func updateAsk() {
+        let isShown =
+            (project.mode == .workspaces || project.mode == .review) && project.isAskPanelShown
+            && !project.isInboxOpen
+        let ask = isShown ? project.shownStore.ask : nil
+        if let shownAsk, shownAsk !== ask { shownAsk.show(nil) }
+        shownAsk = ask
+        ask?.show(ask?.copy)
+        let request = project.askFieldRequests
+        if request != askFieldRequest {
+            askFieldRequest = request
+            // Out of this pass: the menu that asked closes first, and what the render reads is not this loop's.
+            Task { [weak self] in self?.focusAskField() }
+        }
+    }
+
+    /// ⇧⌘A: from the code, the Ask panel's field, with the code selected or else the file shown; from the field, the
+    /// panel closes and the keyboard goes back to the code.
+    package func askFromKeyboard() {
+        if isAskPanelShown, askPanel?.inputHasKeyboard == true {
+            project.isAskPanelShown = false
+            focusCode()
+            return
+        }
+        let place = project.shownStore
+        if let file = askFile(), place.ask.liveCode(in: file.copy) == nil {
+            place.askInPanel(about: file.code, in: file.copy)
+        } else {
+            place.askInPanel()
+        }
+    }
+
+    /// The file shown in front, for Ask about file: the diff's in Review, the file tab's in Workspaces.
+    private func askFile() -> (code: AskCode, copy: URL)? {
+        guard !project.isInboxOpen else { return nil }
+        switch project.mode {
+        case .review:
+            return (provided[.review] as? ReviewView)?.askFile
+        case .workspaces:
+            let place = project.shownStore
+            guard place.activeTab?.isFile == true, let document = place.files?.active else { return nil }
+            return (AskCode(path: document.path), document.copy)
+        case .sessions, .backlog:
+            return nil
+        }
+    }
+
+    /// Gives the Ask panel's field the keyboard, the panel laid out first; the code that had it is kept for Esc.
+    private func focusAskField() {
+        loop?.renderNow()
+        guard isAskPanelShown, let askPanel else { return }
+        layoutSubtreeIfNeeded()
+        if let responder = window?.firstResponder as? NSView, !responder.isDescendant(of: askPanel) {
+            codeResponder = responder
+        }
+        askPanel.focusInput()
+    }
+
+    /// Gives the keyboard back to the code: the view the Ask panel's field took it from, else the diff in Review or
+    /// the tab in front.
+    private func focusCode() {
+        if let view = codeResponder, view.window === window, !view.isHiddenOrHasHiddenAncestor,
+            window?.makeFirstResponder(view) == true
+        {
+            return
+        }
+        if project.mode == .review, let review = provided[.review] as? ReviewView {
+            review.focusDiff()
+        } else if project.mode == .workspaces {
+            workspaces.focusActiveTab()
+        }
+    }
+
     private func updateGitLog() {
         let open = project.isGitLogOpen && project.repository.hasRepositories
         if open, gitLog == nil {
@@ -302,7 +461,8 @@ package final class ProjectView: FlippedView {
         for (key, view) in provided { view.isHidden = key != mode || isCovered }
         panelRail.isHidden = !isPanelRailShown
         filesPanel?.isHidden = !isFilesPanelShown
-        filesEdge.isHidden = !isFilesPanelShown
+        askPanel?.isHidden = !isAskPanelShown
+        rightEdge.isHidden = !isFilesPanelShown && !isAskPanelShown
         gitLog?.isHidden = isCovered
         logEdge.isHidden = gitLog == nil || isCovered
     }
@@ -327,7 +487,16 @@ package final class ProjectView: FlippedView {
             let filesWidth = PanelLimits.sidebarWidth(wantedFilesWidth, totalWidth: areaRight - areaX)
             areaRight -= filesWidth
             filesPanel.frame = NSRect(x: areaRight, y: 0, width: filesWidth, height: height)
-            filesEdge.frame = NSRect(x: areaRight - (thickness - 1) / 2, y: 0, width: thickness, height: height)
+            rightEdge.frame = NSRect(x: areaRight - (thickness - 1) / 2, y: 0, width: thickness, height: height)
+        } else if isAskPanelShown, let askPanel {
+            let askWidth = PanelLimits.askPanelWidth(
+                wantedAskWidth,
+                totalWidth: areaRight - areaX,
+                workArea: askWorkAreaMinWidth
+            )
+            areaRight -= askWidth
+            askPanel.frame = NSRect(x: areaRight, y: 0, width: askWidth, height: height)
+            rightEdge.frame = NSRect(x: areaRight - (thickness - 1) / 2, y: 0, width: thickness, height: height)
         }
         let areaWidth = max(0, areaRight - areaX)
         let logHeight: CGFloat = gitLog == nil ? 0 : PanelLimits.gitLogHeight(wantedLogHeight, areaHeight: height)

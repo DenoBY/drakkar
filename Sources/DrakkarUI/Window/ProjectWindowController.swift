@@ -557,6 +557,14 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
         project?.toggleFilesPanel()
     }
 
+    /// Moves the keyboard between the code and the Ask panel's field (⇧⌘A).
+    ///
+    /// From the code, the field, with the code selected or the file shown; from the field, the panel closes. From
+    /// another mode, goes to Workspaces with the panel shown.
+    @objc package func showAsk(_ sender: Any?) {
+        projectView?.askFromKeyboard()
+    }
+
     /// Switches to the Backlog mode (⌘3); in it, shows or hides its panel.
     @objc package func showBacklog(_ sender: Any?) {
         project?.pick(.backlog)

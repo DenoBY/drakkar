@@ -4,13 +4,24 @@ import Foundation
 /// The panels of a project's tab, the same whichever of its places is in front.
 ///
 /// The tree in Files and the log in the Git log are those of the place in front. None is saved: a launch shows the
-/// side panel, Files and the Git log hidden.
+/// side panel, Files, Ask and the Git log hidden.
 struct TabPanels: Equatable {
     var isSidebarHidden = false
-    var isFilesPanelShown = false
+    /// The side panel went to make room for Ask: Ask's closing brings it back.
+    var isSidebarHiddenForAsk = false
+    /// The panel in the slot right of the work area: Files or Ask, one at a time.
+    var rightPanel: RightPanel?
     var isGitLogOpen = false
     /// `Project | Changes` of Files.
     var filesFilter: TreeFilter = .project
+}
+
+/// A panel of the slot right of the work area.
+enum RightPanel: Equatable {
+    /// The tree of the copy in front, in Workspaces only.
+    case files
+    /// The conversation about the copy's code, in Workspaces and Review.
+    case ask
 }
 
 /// The places of a project in its one tab: the store of the tab reads this Mac's checkout, a store per server's
@@ -42,13 +53,52 @@ extension ProjectStore {
     /// The side panel hidden with ⌘B; a switch of mode shows it again.
     package var isSidebarHidden: Bool {
         get { panels.isSidebarHidden }
-        set { panels.isSidebarHidden = newValue }
+        set {
+            var panels = panels
+            panels.isSidebarHidden = newValue
+            panels.isSidebarHiddenForAsk = false
+            self.panels = panels
+        }
+    }
+
+    /// Hides the side panel to make room for the Ask panel beside the work area; closing Ask shows it again, unless
+    /// the side panel was shown or hidden meanwhile.
+    package func hideSidebarForAsk() {
+        guard isAskPanelShown, mode.hasPanel, !isSidebarHidden else { return }
+        var panels = panels
+        panels.isSidebarHidden = true
+        panels.isSidebarHiddenForAsk = true
+        self.panels = panels
     }
 
     /// The Files panel right of the Workspaces work area (⇧⌘E); hidden at launch, and only ⇧⌘E and its button change it.
+    ///
+    /// Shown, it takes the slot from Ask.
     package var isFilesPanelShown: Bool {
-        get { panels.isFilesPanelShown }
-        set { panels.isFilesPanelShown = newValue }
+        get { panels.rightPanel == .files }
+        set { show(.files, newValue) }
+    }
+
+    /// The Ask panel right of the Workspaces or Review work area; hidden at launch.
+    ///
+    /// Shown, it takes the slot from Files.
+    package var isAskPanelShown: Bool {
+        get { panels.rightPanel == .ask }
+        set { show(.ask, newValue) }
+    }
+
+    private func show(_ panel: RightPanel, _ isShown: Bool) {
+        var panels = panels
+        if isShown {
+            panels.rightPanel = panel
+        } else if panels.rightPanel == panel {
+            panels.rightPanel = nil
+        }
+        if panels.rightPanel != .ask, panels.isSidebarHiddenForAsk {
+            panels.isSidebarHidden = false
+            panels.isSidebarHiddenForAsk = false
+        }
+        if panels != self.panels { self.panels = panels }
     }
 
     /// The Git log panel at the bottom of the work area (⌘9).

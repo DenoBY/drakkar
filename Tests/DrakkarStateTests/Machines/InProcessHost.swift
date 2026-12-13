@@ -28,6 +28,7 @@ extension LocalHost {
     ///   - flowCommands: Runs the commands of the flows' checks in place of `processes`.
     ///   - flowPlugins: The flow plugins the engine builds, as the app's does; `nil` builds none.
     ///   - automations: The automations whose files the engine serves, as the app's does; `nil` for none.
+    ///   - ask: What answers questions about the code of the copies; `nil` for nothing.
     ///   - connections: The copy of the Mac's connections the engine keeps, as a server's does; `nil` for none.
     ///   - claudeSetup: Makes the Claude Code the engine sets up on the machine, as a server's `claude.*` does; `nil`
     ///     for none.
@@ -49,6 +50,7 @@ extension LocalHost {
         flowCommands: (any ProcessRunner)? = nil,
         flowPlugins: TestFlowPlugins? = nil,
         automations: AutomationRunnerParts? = nil,
+        ask: AskParts? = nil,
         connections: ConnectionStore? = nil,
         claudeSetup: ((any HostPlatform) -> ClaudeSetup)? = nil,
         sleepHold: any SleepHold = FakeSleepHold()
@@ -77,6 +79,7 @@ extension LocalHost {
             claudeSetup: claudeSetup?(platform),
             connections: connections,
             automations: automations,
+            ask: ask,
             flowCommands: flowCommands,
             flowPlugins: flowPlugins?.setup,
             turnTimings: turnTimings,

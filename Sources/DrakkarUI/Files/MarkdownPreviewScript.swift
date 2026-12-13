@@ -49,7 +49,8 @@ enum MarkdownPreviewScript {
         page: MarkdownPage,
         base: URL,
         split: Bool,
-        flush background: RGBA? = nil
+        flush background: RGBA? = nil,
+        style: String = ""
     ) -> String {
         let policy = [
             "default-src 'none'", "img-src \(fileScheme): data: https:", "media-src \(fileScheme):",
@@ -67,7 +68,7 @@ enum MarkdownPreviewScript {
             <meta http-equiv="Content-Security-Policy" content="\(policy.joined(separator: "; "))">
             <base href="\(MarkdownHTML.escape(base.absoluteString))">
             <style>\(faces.joined(separator: "\n"))
-            \(MarkdownStylesheet.css)\(background.map(flushCSS) ?? "")</style></head>
+            \(MarkdownStylesheet.css)\(background.map(flushCSS) ?? "")\(style)</style></head>
             <body class="\(classes.joined(separator: " "))" data-lines="\(page.lineCount)">
             <div id="md-root">\(body)</div>
             <div id="md-empty"><span class="title">Nothing to preview</span>\

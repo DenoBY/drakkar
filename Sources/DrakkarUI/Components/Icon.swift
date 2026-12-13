@@ -17,6 +17,8 @@ package enum Icon: Sendable, CaseIterable {
     case eye, eyeOff, lock, symlink, gear, worktree, unlock, warning, info, noLineBreak, magicWand
     case backlog, label, chevronLeft, bell, scratch, inbox
     case archive, play, stop, question, list, ring
+    /// A speech bubble with a question mark: the Ask button of the right rail.
+    case ask
     /// The sort arrows of a table's header.
     case arrowUp, arrowDown
     /// Machines: a server rack and this Mac.
@@ -134,6 +136,9 @@ package enum Icon: Sendable, CaseIterable {
         case .stop: "M7 7h10v10H7z"
         case .question:
             "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM9.5 9.2a2.6 2.6 0 0 1 5 .9c0 1.7-2.5 2.2-2.5 3.9M12 17h.01"
+        case .ask:
+            "M7.5 17H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-6.5l-5 4zM9.8 8.9a2.3 2.3 0 0 1 "
+                + "4.4.9c0 1.5-2.2 1.7-2.2 3.1M12 14.9v.01"
         case .list: "M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"
         case .ring: "M12 18a6 6 0 1 0 0-12 6 6 0 0 0 0 12z"
         case .arrowUp: "M12 19V5M6 11l6-6 6 6"

@@ -447,6 +447,12 @@ package final class FilesSidebarView: FlippedView, SidebarPaddedContent {
             let review: () -> Void = { [weak self] in self?.actions.review(project, copy, file: row.path) }
             entries.append(.item(MenuItem("Open in Review", icon: .review, action: review)))
         }
+        if !row.isDeleted {
+            let ask: () -> Void = { [weak store] in
+                store?.project?.askInPanel(about: AskCode(path: row.path), in: copy)
+            }
+            entries.append(.item(MenuItem(AskPanelText.askAbout(nil), icon: .ask, action: ask)))
+        }
         return entries + rowEntries(row)
     }
 
