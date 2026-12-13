@@ -569,6 +569,11 @@ package actor AutomationRunner {
     // MARK: - Starting and stopping
 
     private func start(_ entry: AutomationEntry, _ automation: Automation, trigger: AutomationRunTrigger) async {
+        // The tick may have waited while the copy retired or began to drain: what starts is the next copy's.
+        guard !isRetired, !isDraining else {
+            parts.log.info("A run was left to the next copy: this one is on its way out")
+            return
+        }
         let now = parts.now()
         var run = AutomationRun(id: UUID(), automationID: automation.id, status: .running, startedAt: now)
         if case .resume(let session, _) = trigger { run.sessionID = session }
