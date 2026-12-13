@@ -215,6 +215,24 @@ struct ConnectionMCPClientTests {
         #expect(await eventually { kill(pid, 0) != 0 })
     }
 
+    @Test func aCancelledTestStopsTheServerAndSaysNoTimeOut() async throws {
+        let fixture = try Fixture()
+        _ = try await fixture.saveStdio(.silent)
+        let resolved = try await fixture.config.resolved(named: "srv")
+        let testing = Task { await fixture.client().test(resolved) }
+        #expect(await eventually { (try? fixture.noted("started-pid")).flatMap { Int32($0) } != nil })
+        let pid = try #require(Int32(try fixture.noted("started-pid")))
+
+        testing.cancel()
+
+        guard case .failure(let failure) = await testing.value else {
+            Issue.record("A silent server gave tools")
+            return
+        }
+        #expect(failure.cause != .noAnswer(seconds: 600))
+        #expect(await eventually { kill(pid, 0) != 0 })
+    }
+
     @Test func aMissingProgramFailsWithAReason() async throws {
         let fixture = try Fixture()
         let server = MCPStdioServer(command: "no-such-program-here")
