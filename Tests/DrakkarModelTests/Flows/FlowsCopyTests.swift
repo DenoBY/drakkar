@@ -226,6 +226,11 @@ struct FlowsCopyTests {
                 kind: .rawHook(FlowRawHook(event: "Stop", handler: #"{"type":"command"}"#))
             ),
             FlowLine(id: "plugin", title: "Plugin", enabled: false, kind: .plugin(name: "tools")),
+            FlowLine(
+                id: "once",
+                title: "Once",
+                kind: .toolCheck(FlowToolCheck(timing: .before, tools: "Edit", action: .command("x"), blocking: .once))
+            ),
         ]
         var work = Self.work
         work.lines += kinds
@@ -243,5 +248,16 @@ struct FlowsCopyTests {
             )
         )
         #expect(try JSONValue(encoding: limited).decode(FlowsCopy.self) == limited)
+    }
+
+    @Test("A check that always blocks goes without `blocking`, and one written before it reads as always blocking")
+    func blockingOnTheWire() throws {
+        let check = FlowFinishCheck(action: .command("swift test"))
+        let json = try #require(String(bytes: JSONEncoder().encode(check), encoding: .utf8))
+        #expect(!json.contains("blocking"))
+        let older = Data(#"{"condition":"always","action":{"command":{"_0":"swift test"}},"timeLimit":120}"#.utf8)
+        #expect(try JSONDecoder().decode(FlowFinishCheck.self, from: older) == check)
+        let tool = Data(#"{"timing":"before","tools":"Edit","action":{"reminder":{"_0":"x"}},"timeLimit":120}"#.utf8)
+        #expect(try JSONDecoder().decode(FlowToolCheck.self, from: tool).blocking == .always)
     }
 }

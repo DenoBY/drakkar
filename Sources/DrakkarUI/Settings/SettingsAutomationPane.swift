@@ -108,7 +108,7 @@ private struct AutomationNameLine: View {
         FlowInlineField(
             value: entry.displayName,
             placeholder: "Name",
-            font: fonts.title,
+            font: fonts.nsFont(DesignTokens.Text.title),
             color: Theme.Color.textPrimary,
             focusRequest: state.focusesName,
             keyHints: FlowsSettingsMetrics.renameHints,

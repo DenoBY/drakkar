@@ -43,14 +43,16 @@ package struct SystemProcessRunner: ProcessRunner {
         let environment = base.merging(request.environment) { _, new in new }.filter {
             !request.removedEnvironment.contains($0.key)
         }
-        guard let executable = Self.resolve(request.executable, searchPath: environment["PATH"]) else {
+        let runsScript = request.scriptIsProgram && request.script != nil
+        let resolved = runsScript ? nil : Self.resolve(request.executable, searchPath: environment["PATH"])
+        guard runsScript || resolved != nil else {
             request.streamedInput?.end()
             continuation.finish(throwing: ProcessError.executableNotFound(request.executable))
             return
         }
         let script: URL?
         do {
-            script = try request.script.map(ScriptFile.write)
+            script = try request.script.map { try ScriptFile.write($0, runs: runsScript) }
         } catch {
             request.streamedInput?.end()
             continuation.finish(
@@ -60,8 +62,7 @@ package struct SystemProcessRunner: ProcessRunner {
         }
         let stdio = Stdio(of: request)
         let process = Process()
-        process.executableURL = executable
-        process.arguments = request.arguments + (script.map { [$0.path(percentEncoded: false)] } ?? [])
+        (process.executableURL, process.arguments) = Self.program(of: request, resolved: resolved, script: script)
         process.environment = environment
         if let directory = request.currentDirectory {
             process.currentDirectoryURL = directory
@@ -152,6 +153,15 @@ package struct SystemProcessRunner: ProcessRunner {
         }
     }
 
+    /// The program to start and its arguments: the executable with the script's file after the request's arguments, or
+    /// the script's file itself when it is the program.
+    private static func program(of request: ProcessRequest, resolved: URL?, script: URL?) -> (URL?, [String]) {
+        guard let script, request.scriptIsProgram else {
+            return (resolved, request.arguments + (script.map { [$0.path(percentEncoded: false)] } ?? []))
+        }
+        return (script, request.arguments)
+    }
+
     static func resolve(_ executable: String, searchPath: String?) -> URL? {
         let fileManager = FileManager.default
         if executable.contains("/") {
@@ -204,11 +214,12 @@ private struct Stdio {
 
 /// The private file of a request's ``ProcessRequest/script``.
 private enum ScriptFile {
-    /// Writes `script` to a new file in the user's temporary folder that only the user can read.
-    static func write(_ script: String) throws -> URL {
+    /// Writes `script` to a new file in the user's temporary folder that only the user can read, and run when `runs`.
+    static func write(_ script: String, runs: Bool) throws -> URL {
         let url = FileManager.default.temporaryDirectory.appending(path: "drakkar-script-\(UUID().uuidString)")
         // O_EXCL: never write into a file someone else placed under that name.
-        let descriptor = open(url.path(percentEncoded: false), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0o600)
+        let mode: mode_t = runs ? 0o700 : 0o600
+        let descriptor = open(url.path(percentEncoded: false), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, mode)
         guard descriptor >= 0 else {
             throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
         }

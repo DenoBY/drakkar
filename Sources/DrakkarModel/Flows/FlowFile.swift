@@ -56,8 +56,9 @@
 /// in `flow.json`; the line then works only while that set is on, and a line naming a set
 /// `flow.json` does not have does nothing. A `role-done` line is in its role's set and works only
 /// while its role does. Every kind takes `about`, one line on what the line does, shown under its
-/// name (default: empty). `time-limit` is whole seconds, 1 to 3600, default 120. Whether a
-/// command may run is not in these files: Drakkar keeps approvals on this Mac (see
+/// name (default: empty). `time-limit` is whole seconds, 1 to 3600, default 120. A command is a
+/// script of `/bin/sh`; one that starts with `#!` is a program the system runs by that line, such
+/// as `#!/usr/bin/python3 -I`. Whether a command may run is not in these files: Drakkar keeps approvals on this Mac (see
 /// ``FlowLine/approvalText(inFlow:loading:)``), so editing a file cannot approve it. Kinds, their keys and
 /// what the text below the header is:
 ///
@@ -72,12 +73,17 @@
 /// - `message-command` — `time-limit`; the command.
 /// - `tool-check` — `timing` (`before`, `after`, `after-failure`), `tools` (such as `Edit, Write`
 ///   or `Bash: git commit*`, empty for all), `action` (`command`, `reminder`), all required;
-///   `time-limit`; the command or the reminder.
+///   `time-limit`; `block`; the command or the reminder.
 /// - `finish-check` — `condition` (`always`, `files-changed`; default `always`), `action`
 ///   (`command`, `reminder`, `hand-to`; required), `role` (only with `hand-to`, required there),
-///   `time-limit`; the command, the reminder, or what to ask the role.
+///   `time-limit`; `block`; the command, the reminder, or what to ask the role.
+
 /// - `raw-hook` — `event` (required), `matcher` (default empty); the hook handler as a JSON object.
 /// - `plugin` — `plugin` (the imported plugin's folder name, required); no text.
+///
+/// `block` (`always`, `once`; default `always`) says how often a failing command stops the agent:
+/// `once` lets a failure through when this line showed the agent every line of its output before,
+/// in the same session (``FlowBlocking``). A reminder or a hand-to keeps it and does not use it.
 package enum FlowFile {
     /// The name of a flow's manifest file.
     package static let manifestName = "flow.json"
@@ -395,7 +401,13 @@ package enum FlowFile {
             case .command: .command(body)
             case .reminder: .reminder(body)
             }
-        return FlowToolCheck(timing: timing, tools: tools, action: action, timeLimit: try header.timeLimit())
+        return FlowToolCheck(
+            timing: timing,
+            tools: tools,
+            action: action,
+            timeLimit: try header.timeLimit(),
+            blocking: try header.choice("block", default: FlowBlocking.always)
+        )
     }
 
     private static func parseFinishCheck(header: inout Header, body: String) throws(FlowFileError) -> FlowFinishCheck {
@@ -410,7 +422,12 @@ package enum FlowFile {
         if actionName != .handTo, header.optional("role") != nil {
             throw FlowFileError(file: header.file, problem: .roleWithoutHandTo)
         }
-        return FlowFinishCheck(condition: condition, action: action, timeLimit: try header.timeLimit())
+        return FlowFinishCheck(
+            condition: condition,
+            action: action,
+            timeLimit: try header.timeLimit(),
+            blocking: try header.choice("block", default: FlowBlocking.always)
+        )
     }
 
     /// The kind's header fields in file order, and its text below the header.
@@ -452,7 +469,7 @@ package enum FlowFile {
             ("timing", check.timing.rawValue), ("tools", check.tools), ("action", action.rawValue),
             timeLimitField(check.timeLimit),
         ]
-        return (fields, text)
+        return (fields + blockingFields(check.blocking), text)
     }
 
     private static func fieldsAndBody(of check: FlowFinishCheck) -> ([(String, String)], String) {
@@ -470,11 +487,16 @@ package enum FlowFile {
             text = message
         }
         fields.append(timeLimitField(check.timeLimit))
-        return (fields, text)
+        return (fields + blockingFields(check.blocking), text)
     }
 
     private static func timeLimitField(_ limit: Duration) -> (String, String) {
         ("time-limit", String(limit.components.seconds))
+    }
+
+    /// `block` only when it is not the default: a file without it stays as an older Drakkar wrote it, and reads there.
+    private static func blockingFields(_ blocking: FlowBlocking) -> [(String, String)] {
+        blocking == .always ? [] : [("block", blocking.rawValue)]
     }
 
     // MARK: - Header syntax

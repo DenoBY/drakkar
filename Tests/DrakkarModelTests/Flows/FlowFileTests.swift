@@ -223,6 +223,58 @@ private let fixtures: [LineFixture] = [
         )
     ),
     LineFixture(
+        "no-comments",
+        """
+        ---
+        kind: tool-check
+        title: No comments
+        enabled: true
+        timing: before
+        tools: Edit, Write
+        action: command
+        time-limit: 30
+        block: once
+        ---
+
+        #!/usr/bin/python3 -I
+        print("A new comment")
+        """,
+        FlowLine(
+            id: "no-comments",
+            title: "No comments",
+            kind: .toolCheck(
+                FlowToolCheck(
+                    timing: .before,
+                    tools: "Edit, Write",
+                    action: .command("#!/usr/bin/python3 -I\nprint(\"A new comment\")"),
+                    timeLimit: .seconds(30),
+                    blocking: .once
+                )
+            )
+        )
+    ),
+    LineFixture(
+        "lint-once",
+        """
+        ---
+        kind: finish-check
+        title: Lint once
+        enabled: true
+        condition: always
+        action: reminder
+        time-limit: 120
+        block: once
+        ---
+
+        Run the linter.
+        """,
+        FlowLine(
+            id: "lint-once",
+            title: "Lint once",
+            kind: .finishCheck(FlowFinishCheck(action: .reminder("Run the linter."), blocking: .once))
+        )
+    ),
+    LineFixture(
         "review-first",
         """
         ---
@@ -352,6 +404,14 @@ struct FlowFileTests {
                 #"reviewer.md: unknown action "hand-to""#
             ),
             ("---\nkind: finish-check\naction: hand-to\n---\n", #"reviewer.md: missing "role""#),
+            (
+                "---\nkind: tool-check\ntiming: before\ntools: Edit\naction: command\nblock: twice\n---\nls\n",
+                #"reviewer.md: unknown block "twice""#
+            ),
+            (
+                "---\nkind: message-command\nblock: once\n---\nls\n",
+                #"reviewer.md: unknown key "block" for kind message-command"#
+            ),
             (
                 "---\nkind: finish-check\naction: command\nrole: reviewer\n---\nls\n",
                 #"reviewer.md: "role" is only for action hand-to"#

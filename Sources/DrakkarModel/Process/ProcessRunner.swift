@@ -16,6 +16,9 @@ package struct ProcessRequest: Sendable, Hashable {
     /// passes those decomposed (`й` becomes `и` and a combining breve), so a script given as
     /// `sh -c <script>` no longer matches composed text it reads.
     package var script: String?
+    /// True to run ``script`` itself as the program, by its `#!` line, with ``arguments`` after its file: the file is
+    /// then 0700, and ``executable`` only names the run in errors.
+    package var scriptIsProgram = false
     /// Working directory, `nil` for the app's own.
     package var currentDirectory: URL?
     /// Variables set on top of the inherited environment.

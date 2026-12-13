@@ -145,6 +145,39 @@ struct ProcessRunnerTests {
         #expect(await gone(path))
     }
 
+    @Test("A script that is the program runs by its #! line from a 0700 file, with the arguments after it")
+    func scriptAsProgram() async throws {
+        let script = "#!/bin/cat\nplain text, no shell"
+        var request = ProcessRequest(executable: "/bin/cat")
+        request.script = script
+        request.scriptIsProgram = true
+        #expect(try await runner.run(request).stdoutText == script)
+
+        request.script = #"#!/bin/sh -e"# + "\n" + #"printf '%s\n' "$0" "$1"; stat -f %Lp "$0"; false; echo after"#
+        request.arguments = ["one"]
+        let result = try await runner.run(request)
+        let lines = result.stdoutText.split(separator: "\n").map(String.init)
+        #expect(result.status == 1)
+        try #require(lines.count == 3)
+        #expect(lines[1] == "one")
+        #expect(lines[2] == "700")
+        #expect(!FileManager.default.fileExists(atPath: lines[0]))
+    }
+
+    @Test("The file of a script that is the program is gone after a timeout")
+    func scriptAsProgramAfterTimeout() async throws {
+        var request = ProcessRequest(executable: "/bin/sh", timeout: .seconds(5))
+        request.script = "#!/bin/sh\necho \"$0\"; sleep 60"
+        request.scriptIsProgram = true
+        var path = ""
+        await #expect(throws: ProcessError.timedOut(executable: "/bin/sh")) {
+            for try await case .stdout(let data) in runner.stream(request) {
+                path += data.lossyUTF8
+            }
+        }
+        #expect(await gone(path.trimmingCharacters(in: .whitespacesAndNewlines)))
+    }
+
     /// True once nothing is at `path`, a non-empty path.
     private func gone(_ path: String) async -> Bool {
         guard !path.isEmpty else { return false }

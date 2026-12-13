@@ -23,10 +23,15 @@ struct FlowCheckTarget: Sendable, Equatable {
 /// its hook was written (`FlowLine.checkFingerprint`); again after the command, so a line turned off or changed
 /// meanwhile says nothing. An around-tools check runs only for a tool its line names.
 ///
-/// A command runs as a script of `/bin/sh` from a private temporary file, byte for byte as the user wrote it and
-/// never spliced into another command line, in the pane's folder, with the call's body on stdin and without
-/// `DRAKKAR_TOKEN`; an after-tool check gets the edited file in `$FILE`. It is stopped at the line's time limit. The
-/// ``FlowCheckDialect`` of the agent that posted the call reads it and writes the reply.
+/// A check that blocks once (``FlowBlocking/once``) lets a failing command through when this line showed the agent of
+/// the session every line of its output before; what it showed it keeps in memory only, by session and line, and
+/// forgets when the line's check changes.
+///
+/// A command runs from a private temporary file, byte for byte as the user wrote it and never spliced into another
+/// command line: as a script of `/bin/sh`, or, when it starts with `#!`, as a program the system starts by that line.
+/// It runs in the pane's folder, with the call's body on stdin and without `DRAKKAR_TOKEN`; an after-tool check gets
+/// the edited file in `$FILE`. It is stopped at the line's time limit. The ``FlowCheckDialect`` of the agent that
+/// posted the call reads it and writes the reply.
 actor FlowChecks {
     /// Reads the tree of a working copy as git would commit it (`GitClient.worktreeTree(in:)`).
     typealias TreeReader = @Sendable (URL) async throws -> String
@@ -40,9 +45,20 @@ actor FlowChecks {
     private var snapshotOrder: [String] = []
     /// How long reading the trees of all folders may take.
     private let snapshotLimit: Duration
+    /// The output lines each line that blocks once showed the agent, by session id, then line id.
+    private var shown: [String: [String: ShownObjections]] = [:]
+    /// Session ids of ``shown``, oldest first.
+    private var shownOrder: [String] = []
 
-    /// How many sessions keep a snapshot; the oldest goes first.
-    static let maxSnapshots = 64
+    /// How many sessions keep a snapshot, and how many keep what their checks showed; the oldest goes first.
+    static let maxSessions = 64
+
+    /// The output lines a line that blocks once showed the agent of a session, as the line's check read then.
+    private struct ShownObjections {
+        /// The line's `FlowLine.checkFingerprint` when it showed them.
+        var check: String
+        var lines: Set<String>
+    }
 
     /// - Parameters:
     ///   - tree: Reads the tree of a working copy, for a check on the files a reply changed.
@@ -70,30 +86,51 @@ actor FlowChecks {
         target: @Sendable () async -> FlowCheckTarget?
     ) async -> Data? {
         guard let first = await target(), let input = dialect.checkInput(from: body) else { return nil }
-        let verdict = await decide(first, input: input, body: body, dialect: dialect)
+        let decision = await decide(first, input: input, body: body, dialect: dialect)
         // Re-check after await: the line may have been turned off or changed while its command ran.
         guard let current = await target(), current.line == first.line else { return nil }
-        return dialect.reply(verdict, to: input)
+        if let shown = decision.shown { remember(shown) }
+        return dialect.reply(decision.verdict, to: input)
     }
 
     // MARK: - Deciding
+
+    /// What a check says, and what a line that blocks once shows the agent with it: remembered only when the reply goes
+    /// out, as the agent does not see a reply the re-check drops.
+    private struct Decision {
+        var verdict: FlowVerdict
+        var shown: Shown?
+
+        init(_ verdict: FlowVerdict, shown: Shown? = nil) {
+            self.verdict = verdict
+            self.shown = shown
+        }
+    }
+
+    /// The objections a line that blocks once shows the agent of a session, as its check reads now.
+    private struct Shown {
+        let session: String
+        let line: String
+        let check: String
+        let objections: Set<String>
+    }
 
     private func decide(
         _ target: FlowCheckTarget,
         input: FlowCheckInput,
         body: Data,
         dialect: any FlowCheckDialect
-    ) async -> FlowVerdict {
+    ) async -> Decision {
         let line = target.line
         switch (line.kind, input.moment) {
         case (.messageCommand(let command), .prompt):
             let result = await run(command.command, line: line, in: target.folder, input: body)
-            return .messageOutput(title: line.title, result: result)
+            return Decision(.messageOutput(title: line.title, result: result))
         case (.finishCheck(let check), .prompt):
             if check.condition == .filesChanged {
                 await snapshot(session: input.sessionID, folders: target.folders)
             }
-            return .proceed
+            return Decision(.proceed)
         case (.finishCheck(let check), .beforeFinish):
             return await finish(check, target, input: input, body: body, dialect: dialect)
         case (.toolCheck(let check), let moment)
@@ -102,18 +139,18 @@ actor FlowChecks {
             case .command(let command):
                 let file = check.timing == .before ? nil : input.file
                 let result = await run(command, line: line, in: target.folder, input: body, file: file)
-                return .check(title: line.title, result: result)
+                return decision(on: result, of: line, blocking: check.blocking, session: input.sessionID)
             case .reminder(let text):
-                return .context(text)
+                return Decision(.context(text))
             }
         case (.roleDone(let done), .roleDone):
             guard !input.alreadyHeld, input.subagentRole == done.role else {
-                return .proceed
+                return Decision(.proceed)
             }
             let result = await run(done.command, line: line, in: target.folder, input: body)
-            return .check(title: line.title, result: result)
+            return Decision(.check(title: line.title, result: result))
         default:
-            return .proceed
+            return Decision(.proceed)
         }
     }
 
@@ -124,20 +161,60 @@ actor FlowChecks {
         input: FlowCheckInput,
         body: Data,
         dialect: any FlowCheckDialect
-    ) async -> FlowVerdict {
-        guard !input.alreadyHeld else { return .proceed }
+    ) async -> Decision {
+        guard !input.alreadyHeld else { return Decision(.proceed) }
         if check.condition == .filesChanged, await !changed(session: input.sessionID, folders: target.folders) {
-            return .proceed
+            return Decision(.proceed)
         }
         switch check.action {
         case .command(let command):
             let result = await run(command, line: target.line, in: target.folder, input: body)
-            return .check(title: target.line.title, result: result)
+            return decision(on: result, of: target.line, blocking: check.blocking, session: input.sessionID)
         case .handTo(let role, let message):
-            return dialect.handTo(role: role, message: message)
+            return Decision(dialect.handTo(role: role, message: message))
         case .reminder(let text):
-            return .context(text)
+            return Decision(.context(text))
         }
+    }
+
+    // MARK: - Blocking once
+
+    /// What a check's command says; when the line blocks once, a failure whose every output line it showed the agent
+    /// of `session` before lets it through, and one with a new line blocks and shows them.
+    private func decision(
+        on result: FlowCommandResult,
+        of line: FlowLine,
+        blocking: FlowBlocking,
+        session: String
+    ) -> Decision {
+        let verdict = FlowVerdict.check(title: line.title, result: result)
+        guard blocking == .once, case .block = verdict, case .finished(_, let output) = result, !session.isEmpty,
+            let check = line.checkFingerprint
+        else { return Decision(verdict) }
+        let objections = Self.objections(in: output)
+        let before = shown[session]?[line.id].flatMap { $0.check == check ? $0.lines : nil } ?? []
+        if objections.isSubset(of: before) { return Decision(.proceed) }
+        return Decision(verdict, shown: Shown(session: session, line: line.id, check: check, objections: objections))
+    }
+
+    private func remember(_ new: Shown) {
+        let before = shown[new.session]?[new.line].flatMap { $0.check == new.check ? $0.lines : nil } ?? []
+        shown[new.session, default: [:]][new.line] = ShownObjections(
+            check: new.check,
+            lines: before.union(new.objections)
+        )
+        shownOrder.removeAll { $0 == new.session }
+        shownOrder.append(new.session)
+        while shownOrder.count > Self.maxSessions {
+            shown[shownOrder.removeFirst()] = nil
+        }
+    }
+
+    /// The objections of a failing command: its output lines that are not blank, without the blanks around them; an
+    /// output with none is one empty objection, so a silent failure too blocks once.
+    private static func objections(in output: String) -> Set<String> {
+        let lines = output.split(whereSeparator: \.isNewline).map { $0.trimming(.whitespaces) }.filter { !$0.isEmpty }
+        return lines.isEmpty ? [""] : Set(lines)
     }
 
     // MARK: - Commands
@@ -145,7 +222,7 @@ actor FlowChecks {
     /// Runs `command` for `line` within the line's time limit.
     ///
     /// - Parameters:
-    ///   - command: The command as the user wrote it, run by `/bin/sh` as a script.
+    ///   - command: The command as the user wrote it, run by its `#!` line or by `/bin/sh` as a script.
     ///   - line: The line, for its time limit.
     ///   - folder: The working directory.
     ///   - input: The check call's body, written to the command's stdin.
@@ -159,8 +236,9 @@ actor FlowChecks {
         file: String? = nil
     ) async -> FlowCommandResult {
         let limit = line.timeLimit ?? FlowLine.defaultTimeLimit
+        let interpreter = Self.interpreter(of: command)
         var request = ProcessRequest(
-            executable: "/bin/sh",
+            executable: interpreter ?? "/bin/sh",
             currentDirectory: folder,
             environment: file.map { ["FILE": $0] } ?? [:],
             input: input,
@@ -169,6 +247,7 @@ actor FlowChecks {
         // Not `-c`: Foundation decomposes accented letters in arguments, and `grep 'й'` would not
         // match the composed text on stdin.
         request.script = command
+        request.scriptIsProgram = interpreter != nil
         request.removedEnvironment = [DrakkarEnvironment.token]
         request.stopsProcessGroup = true
         do {
@@ -188,6 +267,14 @@ actor FlowChecks {
         }
     }
 
+    /// The program the `#!` line of `command` names, which the system starts it with; `nil` for a command without
+    /// one, a script of `/bin/sh`.
+    private static func interpreter(of command: String) -> String? {
+        guard command.hasPrefix("#!") else { return nil }
+        let program = command.dropFirst(2).drop { $0 == " " || $0 == "\t" }.prefix { !$0.isWhitespace }
+        return program.isEmpty ? "#!" : String(program)
+    }
+
     // MARK: - Files changed in the reply
 
     /// Remembers the trees of `folders` as the reply of `session` starts.
@@ -198,7 +285,7 @@ actor FlowChecks {
         snapshots[session] = trees
         snapshotOrder.removeAll { $0 == session }
         snapshotOrder.append(session)
-        while snapshotOrder.count > Self.maxSnapshots {
+        while snapshotOrder.count > Self.maxSessions {
             snapshots[snapshotOrder.removeFirst()] = nil
         }
     }

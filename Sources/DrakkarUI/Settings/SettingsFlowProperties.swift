@@ -219,17 +219,43 @@ struct FlowLineProperties: View {
         text.split(whereSeparator: \.isNewline).joined(separator: " ").trimmingCharacters(in: .whitespaces)
     }
 
-    /// The choice and the time limit on one line, the limit under the choice when they do not fit.
+    /// The choice, the time limit and Block once on one line; the limit and Block once under the choice when they do not
+    /// fit.
     private var runsRow: some View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: FlowsSettingsMetrics.controlGap) {
                 runsChoice
                 timeLimit
+                blockOnce
             }
             VStack(alignment: .leading, spacing: FlowsSettingsMetrics.propRowGap) {
                 runsChoice
-                HStack(spacing: FlowsSettingsMetrics.controlGap) { timeLimit }
+                HStack(spacing: FlowsSettingsMetrics.controlGap) {
+                    timeLimit
+                    blockOnce
+                }
             }
+        }
+    }
+
+    /// `Block once`, a group of its own after the time limit, while the check runs a command that can stop the agent.
+    @ViewBuilder private var blockOnce: some View {
+        if let blocking = line.commandBlocking {
+            let isOn = blocking == .once
+            let toggle = { change { $0.setBlocking(isOn ? .always : .once) } }
+            HStack(spacing: DesignTokens.Space.s8) {
+                FlowCheckbox(check: isOn ? .on : .off, toggle: toggle)
+                    .accessibilityLabel("Block once")
+                Text("Block once")
+                    .font(fonts.field)
+                    .foregroundStyle(Theme.Color.textBody.color)
+                    .fixedSize()
+                    .contentShape(Rectangle())
+                    .onTapGesture(perform: toggle)
+                    .accessibilityHidden(true)
+            }
+            .padding(.leading, DesignTokens.Space.s8)
+            .help("Stops the agent once; the same objections again let it through")
         }
     }
 

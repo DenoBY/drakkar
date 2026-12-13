@@ -37,22 +37,22 @@ package struct SpawnRunner: ProcessRunner {
         _ request: ProcessRequest,
         into continuation: ProcessOutput
     ) async {
-        guard let program = executable(request.executable) else {
+        let runsScript = request.scriptIsProgram && request.script != nil
+        guard let program = runsScript ? request.executable : executable(request.executable) else {
             request.streamedInput?.end()
             continuation.finish(throwing: ProcessError.executableNotFound(request.executable))
             return
         }
-        var arguments = [program] + request.arguments
         var scriptFile: String?
         if let script = request.script {
-            guard let file = writeScript(script) else {
+            guard let file = writeScript(script, mode: runsScript ? 0o700 : 0o600) else {
                 request.streamedInput?.end()
                 continuation.finish(throwing: ProcessError.launchFailed(executable: program, reason: "no script file"))
                 return
             }
             scriptFile = file
-            arguments.append(file)
         }
+        let arguments = arguments(of: request, program: program, script: scriptFile)
         defer { if let scriptFile { unlink(scriptFile) } }
         let stdio: Stdio
         do throws(SystemError) {
@@ -186,6 +186,13 @@ package struct SpawnRunner: ProcessRunner {
         return Executables.find(name)
     }
 
+    /// The program's arguments, its path first: the executable with the script's file after the request's arguments,
+    /// or the script's file itself when it is the program.
+    private static func arguments(of request: ProcessRequest, program: String, script: String?) -> [String] {
+        guard let script else { return [program] + request.arguments }
+        return request.scriptIsProgram ? [script] + request.arguments : [program] + request.arguments + [script]
+    }
+
     private static func environment(of request: ProcessRequest) -> [String] {
         var environment = request.inheritsEnvironment ? ProcessInfo.processInfo.environment : [:]
         for name in request.removedEnvironment {
@@ -195,10 +202,10 @@ package struct SpawnRunner: ProcessRunner {
         return environment.map { "\($0.key)=\($0.value)" }
     }
 
-    /// Writes a script to a private file of its own, 0600.
+    /// Writes a script to a private file of its own: 0600, or 0700 for one that runs as the program.
     ///
     /// - Returns: The file's path, `nil` when it cannot be written.
-    private static func writeScript(_ script: String) -> String? {
+    private static func writeScript(_ script: String, mode: mode_t) -> String? {
         let folder = ProcessInfo.processInfo.environment["TMPDIR"].flatMap { $0.hasPrefix("/") ? $0 : nil } ?? "/tmp"
         var template = Array((folder + "/drakkar-script-XXXXXX").utf8CString)
         let descriptor = template.withUnsafeMutableBufferPointer { buffer in
@@ -210,7 +217,7 @@ package struct SpawnRunner: ProcessRunner {
             POSIX.closeDescriptor(descriptor)
             return nil
         }
-        let written = POSIX.writeAll(descriptor, Array(script.utf8))
+        let written = fchmod(descriptor, mode) == 0 && POSIX.writeAll(descriptor, Array(script.utf8))
         POSIX.closeDescriptor(descriptor)
         guard written else {
             unlink(path)

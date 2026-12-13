@@ -124,7 +124,7 @@ struct FlowPaneHead: View {
                     FlowInlineField(
                         value: name,
                         placeholder: namePlaceholder,
-                        font: fonts.title,
+                        font: fonts.nsFont(DesignTokens.Text.title),
                         color: Theme.Color.textPrimary,
                         focusRequest: focusesName,
                         keyHints: FlowsSettingsMetrics.renameHints,
@@ -150,7 +150,7 @@ struct FlowPaneHead: View {
             FlowInlineField(
                 value: about,
                 placeholder: aboutPlaceholder,
-                font: fonts.field,
+                font: fonts.nsFont(DesignTokens.Text.body, size: SettingsMetrics.fieldFont),
                 color: Theme.Color.textMuted,
                 lines: 2
             ) { describe($0.trimmingCharacters(in: .whitespacesAndNewlines)) }

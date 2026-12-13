@@ -32,7 +32,7 @@ package enum FlowMCPTools {
     /// takes them.
     package static let lineFieldKeys = [
         "when", "name", "call-it-for", "model", "access", "role", "timing", "tools", "action", "condition",
-        "event", "matcher", "time-limit", "set", "about",
+        "event", "matcher", "time-limit", "block", "set", "about",
     ]
 
     private static let onlyWhenAsked =
@@ -122,9 +122,9 @@ package enum FlowMCPTools {
                     + "or change the files next to it), role (subagent: call-it-for, model, access; text = instructions), "
                     + "role-done (role; text = command run when that role finishes), message-command (text = "
                     + "command run on each user message), tool-check (timing before|after|after-failure, tools "
-                    + "such as `Edit, Write` or `Bash: git commit*`, action command|reminder; text), finish-check "
-                    + "(condition always|files-changed, action command|reminder|hand-to, role for hand-to; "
-                    + "text), raw-hook (event, matcher; text = hook handler JSON). `set`: the id of a set of the "
+                    + "such as `Edit, Write` or `Bash: git commit*`, action command|reminder, block; text), "
+                    + "finish-check (condition always|files-changed, action command|reminder|hand-to, role for "
+                    + "hand-to, block; text), raw-hook (event, matcher; text = hook handler JSON). `set`: the id of a set of the "
                     + "flow to put the line in, \"\" to take it out; role-done has no set of its own, it is in its "
                     + "role's set. `about`: one line on what the line does, shown under its name; required "
                     + "when the line runs a command or a check (role-done, message-command, tool-check, "
@@ -225,6 +225,14 @@ package enum FlowMCPTools {
             "action": ["type": "string", "enum": ["command", "reminder", "hand-to"]],
             "condition": ["type": "string", "enum": ["always", "files-changed"]],
             "time-limit": ["type": "integer", "minimum": 1, "maximum": 3600, "description": "Seconds."],
+            "block": [
+                "type": "string",
+                "enum": ["always", "once"],
+                "description": .string(
+                    "How often a failing command of a tool-check or finish-check stops you, the agent: `once` "
+                        + "lets the same objections through when you try again. Default always."
+                ),
+            ],
         ]
         for key in ["when", "name", "call-it-for", "role", "tools", "event", "matcher"] {
             properties[key] = ["type": "string"]

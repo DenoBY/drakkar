@@ -108,7 +108,7 @@ enum FlowsHarnessFixture {
                         "Plan check before approval",
                         [
                             "about: Stops a long plan without its tasks and critic", "timing: before",
-                            "tools: ExitPlanMode", "action: command", "time-limit: 10",
+                            "tools: ExitPlanMode", "action: command", "time-limit: 10", "block: once",
                         ],
                         #"jq -r '.tool_input.plan' | grep -q '## Critic' || { echo 'The plan has no critic.'; exit 2; }"#
                     )
