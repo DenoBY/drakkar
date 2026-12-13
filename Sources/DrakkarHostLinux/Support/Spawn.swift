@@ -1,4 +1,5 @@
 import CDrakkarPTY
+import Synchronization
 
 #if canImport(FoundationEssentials)
     import FoundationEssentials
@@ -98,24 +99,23 @@ package enum Spawn {
 
     /// Runs a program to its end, its output on `/dev/null`.
     ///
-    /// One that runs past `timeout`, or whose caller is cancelled, gets SIGTERM, and SIGKILL a little later.
+    /// One that runs past `timeout`, or whose caller is cancelled, gets SIGTERM, and SIGKILL after `grace`.
     ///
     /// - Returns: Its exit status.
     /// - Throws: `SystemError` when it cannot be started.
-    package static func run(_ arguments: [String], timeout: Duration = .seconds(30)) async throws(SystemError) -> Int32
-    {
+    package static func run(
+        _ arguments: [String],
+        timeout: Duration = .seconds(30),
+        grace: Duration = .seconds(2)
+    ) async throws(SystemError) -> Int32 {
         let pid = try start(arguments)
-        let timer = Task {
-            try await Task.sleep(for: timeout)
-            kill(pid, SIGTERM)
-            try await Task.sleep(for: .seconds(2))
-            kill(pid, SIGKILL)
-        }
-        defer { timer.cancel() }
+        let stop = DelayedStop(of: pid, grace: grace)
+        stop.after(timeout)
+        defer { stop.cancel() }
         return await withTaskCancellationHandler {
             await exit(of: pid)
         } onCancel: {
-            kill(pid, SIGTERM)
+            stop.after(.zero)
         }
     }
 
@@ -140,5 +140,37 @@ package enum Spawn {
     /// program started from elsewhere.
     package static var ownProgram: String? {
         POSIX.readLink("/proc/self/exe")
+    }
+}
+
+/// The stop of a program ``Spawn/run(_:timeout:grace:)`` runs: SIGTERM after a delay, then SIGKILL after the grace.
+private final class DelayedStop: Sendable {
+    private let pid: pid_t
+    private let grace: Duration
+    private let pending = Mutex<Task<Void, any Error>?>(nil)
+
+    init(of pid: pid_t, grace: Duration) {
+        self.pid = pid
+        self.grace = grace
+    }
+
+    /// Stops the program after `delay`, in place of a stop set before.
+    func after(_ delay: Duration) {
+        let pid = pid
+        let grace = grace
+        pending.withLock { pending in
+            pending?.cancel()
+            pending = Task {
+                try await Task.sleep(for: delay)
+                kill(pid, SIGTERM)
+                try await Task.sleep(for: grace)
+                kill(pid, SIGKILL)
+            }
+        }
+    }
+
+    /// Sends no more signals: a pid waited for may be another program's by now.
+    func cancel() {
+        pending.withLock { $0?.cancel() }
     }
 }
