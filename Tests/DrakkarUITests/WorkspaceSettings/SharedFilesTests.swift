@@ -353,10 +353,10 @@ struct SharedFilesTests {
         try fixture.write("same\n", to: "todo.md", on: fixture.mac)
         try fixture.write("same\n", to: "todo.md", on: fixture.box)
         card.form.addCopy([fixture.mac.project.root.appending(path: "todo.md")])
-        let same = try #require(card.form.ownRows.first { $0.title == "todo.md" })
+        let same = try #require(card.form.ownRows.first { $0.title == "/todo.md" })
         #expect(await card.readShareQuestion(of: same) == nil)
         card.askToShare(same)
-        #expect(await eventually { card.form.sharedRows.contains { $0.title == "todo.md" } })
+        #expect(await eventually { card.form.sharedRows.contains { $0.title == "/todo.md" } })
         #expect(card.pendingQuestion == nil)
     }
 
