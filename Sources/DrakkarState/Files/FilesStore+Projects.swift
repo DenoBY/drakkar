@@ -111,7 +111,7 @@ extension FilesStore {
         var all = FileListing(files: [], ignored: [])
         for (prefix, listing) in listings.sorted(by: { $0.prefix < $1.prefix }) {
             // The root's own git sees the projects in it as folders it does not track, or ignores.
-            let outside = { (path: String) in prefix.isEmpty ? !RootRepository.isInside(path, nested) : true }
+            let outside = { (path: String) in prefix.isEmpty ? !nested.contains { PathKey.isWithin(path, $0) } : true }
             all.files += listing.files.filter(outside).map { prefix + $0 }
             all.ignored += listing.ignored.filter(outside).map { prefix + $0 }
         }
@@ -139,7 +139,7 @@ extension FilesStore {
                 }
                 for try await (prefix, snapshot, deletions) in group {
                     for (path, mark) in Self.marks(snapshot)
-                    where !prefix.isEmpty || !RootRepository.isInside(path, nested) {
+                    where !prefix.isEmpty || !nested.contains(where: { PathKey.isWithin(path, $0) }) {
                         status.marks[prefix + path] = mark
                         if let lines = deletions[path] { status.deletions[prefix + path] = lines }
                     }
@@ -255,7 +255,7 @@ extension FilesStore {
 
     /// The search of the root's own files: the projects left out; `nil` when the request's folder is in one.
     nonisolated static func rootRequest(_ request: TextSearchRequest, nested: [String]) -> TextSearchRequest? {
-        if let folder = request.folder, RootRepository.isInside(folder + "/", nested) { return nil }
+        if let folder = request.folder, nested.contains(where: { PathKey.isWithin(folder, $0) }) { return nil }
         var own = request
         own.leftOut += nested.map { String($0.dropLast()) }
         return own

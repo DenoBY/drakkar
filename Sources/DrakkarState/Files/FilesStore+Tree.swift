@@ -1,3 +1,4 @@
+import DrakkarModel
 import DrakkarServices
 import Foundation
 
@@ -12,7 +13,7 @@ extension FilesStore {
     /// Asks before moving a file or folder to the Trash.
     package func requestDelete(_ row: FileTreeRow) {
         let copy = copyPath
-        let closes = tabs.contains { $0.copy == copy && ($0.path == row.path || $0.path.hasPrefix(row.path + "/")) }
+        let closes = tabs.contains { $0.copy == copy && PathKey.isWithin($0.path, row.path) }
         let inside = row.isFolder ? files(in: row.path).count : 0
         deleteRequest = DeleteRequest(
             copy: copy,
@@ -67,7 +68,7 @@ extension FilesStore {
         // Re-check after await: tabs may have changed while the file moved.
         for document in tabs
         where document.copy == request.copy
-            && (document.path == request.path || document.path.hasPrefix(request.path + "/"))
+            && PathKey.isWithin(document.path, request.path)
         {
             // The user moved the file to the Trash: its tab goes with it, unsaved edits included.
             removeTab(document)

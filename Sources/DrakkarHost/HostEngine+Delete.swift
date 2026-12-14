@@ -110,7 +110,7 @@ extension HostEngine {
         let refused = { (reason: String) in DeleteDone(outcome: .kept(DeleteRefusal(reason: reason))) }
         // Deleting its own folder now would end the call: that Delete waits for the end of its turn.
         if let own = places.workspace(of: request.caller).map({ PathKey.normalized(URL(filePath: $0.folder)) }),
-            own == key || own.hasPrefix(key + "/")
+            PathKey.isWithin(own, key)
         {
             return refused("\(name) is the asking agent's own workspace: it goes once the agent's turn ends.")
         }
@@ -194,7 +194,7 @@ extension HostEngine {
         }
         // Deleting its own folder now would end the call: that Delete waits for the end of its turn.
         if let own = places.workspace(of: request.caller).map({ PathKey.normalized(URL(filePath: $0.folder)) }),
-            own == key || own.hasPrefix(key + "/")
+            PathKey.isWithin(own, key)
         {
             return refused("\(request.told.name) is the asking agent's own workspace: it goes once its turn ends.")
         }
@@ -444,7 +444,7 @@ extension HostEngine {
     /// Claims the workspace at the normalized path `key` for a Delete; false while one runs for it, a folder inside it
     /// or the folder it is in: their folders overlap.
     func claimRemoval(of key: String) -> Bool {
-        let overlaps = deletes.removing.contains { $0 == key || $0.hasPrefix(key + "/") || key.hasPrefix($0 + "/") }
+        let overlaps = deletes.removing.contains { PathKey.isWithin($0, key) || PathKey.isWithin(key, $0) }
         guard !overlaps else { return false }
         deletes.removing.insert(key)
         return true

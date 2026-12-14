@@ -187,11 +187,6 @@ package struct DiskFiles: ProjectFiles, FileReader {
         return (parent.hasSuffix("/") ? parent : parent + "/") + url.lastPathComponent
     }
 
-    /// Returns whether `path` is `folder` or inside it.
-    static func isInside(_ path: String, _ folder: String) -> Bool {
-        path == folder || path.hasPrefix(folder.hasSuffix("/") ? folder : folder + "/")
-    }
-
     /// `nil` when `path` does not exist.
     static func existingRealPath(_ path: String) -> String? {
         guard let resolved = realpath(path, nil) else { return nil }

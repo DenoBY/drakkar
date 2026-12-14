@@ -65,7 +65,7 @@ extension DiskWorkspaceMaker {
         let paths = (roots + RootCopyNotes.unchanged(in: workspace, sha256: sha256)).filter(CLIGitClient.isInside).map {
             workspace.appending(path: $0)
         }.filter {
-            DiskFiles.isInside(DiskFiles.realPath($0.deletingLastPathComponent().path(percentEncoded: false)), home)
+            PathKey.isWithin(DiskFiles.realPath($0.deletingLastPathComponent().path(percentEncoded: false)), home)
         }
         var failure: (any Error)?
         for path in paths + [notes] {

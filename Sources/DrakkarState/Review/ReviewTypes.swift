@@ -425,7 +425,7 @@ package nonisolated enum ReviewTree {
         collapsed: inout Set<String>
     ) {
         for row in folderRows(untracked) {
-            if case .folder(let folder, _, _, _, _) = row, path.hasPrefix(folder + "/") {
+            if case .folder(let folder, _, _, _, _) = row, PathKey.isStrictlyInside(path, folder) {
                 collapsed.remove(keyPrefix + folder)
             }
         }

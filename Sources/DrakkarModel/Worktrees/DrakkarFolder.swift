@@ -16,7 +16,7 @@ package enum DrakkarFolder {
     /// Returns true for the folder or a path inside it, relative to the repository root as git prints it, or for
     /// `.drakkar` itself: a link there is what replaces the folder when it goes.
     package static func contains(_ path: String) -> Bool {
-        path == name || path == workspacePath || path.hasPrefix(workspacePath + "/")
+        path == name || PathKey.isWithin(path, workspacePath)
     }
 
     /// Returns true for a folder a teardown moved aside, `.drakkar.kept` or `.drakkar.kept-<n>`, or a path inside

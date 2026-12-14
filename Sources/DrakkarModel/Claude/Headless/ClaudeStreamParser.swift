@@ -286,10 +286,8 @@ package struct ClaudeStreamParser: Sendable {
 
     /// The path of `file` from the root of ``readFolder``, `nil` outside it or without it.
     private func readPath(_ file: String) -> String? {
-        guard let readFolder else { return nil }
-        let prefix = readFolder.hasSuffix("/") ? readFolder : readFolder + "/"
-        guard file.hasPrefix(prefix), file.count > prefix.count else { return nil }
-        return String(file.dropFirst(prefix.count))
+        guard let readFolder, let path = PathKey.relative(file, to: readFolder), !path.isEmpty else { return nil }
+        return path
     }
 
     private mutating func readResult(_ object: JSONValue) {

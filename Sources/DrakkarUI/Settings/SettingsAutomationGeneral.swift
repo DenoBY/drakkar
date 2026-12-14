@@ -259,7 +259,7 @@ struct AutomationGeneralFields: View {
         guard var home = model.app.machines.reached[machine.name]?.home.path(percentEncoded: false) else { return path }
         if home.hasSuffix("/") { home.removeLast() }
         if path == home { return "~" }
-        return path.hasPrefix(home + "/") ? "~" + path.dropFirst(home.count) : path
+        return PathKey.tilde(path, home: home)
     }
 
     private var projectRow: some View {

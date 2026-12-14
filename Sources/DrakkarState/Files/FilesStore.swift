@@ -241,7 +241,7 @@ package final class FilesStore {
         let rootKey = Self.watchKey(project.project.root)
         var wanted: [String: URL] = [:]
         // The project folder's stream already sees the copies inside it.
-        for root in roots where !Self.watchKey(root).hasPrefix(rootKey + "/") {
+        for root in roots where !PathKey.isStrictlyInside(Self.watchKey(root), rootKey) {
             wanted[Self.watchKey(root)] = root
         }
         for (key, task) in watchTasks where wanted[key] == nil {
@@ -338,8 +338,7 @@ package final class FilesStore {
                 if item.path == root {
                     folders.insert("")
                     names.insert(copy)
-                } else if item.path.hasPrefix(root + "/") {
-                    let relative = String(item.path.dropFirst(root.count + 1))
+                } else if let relative = PathKey.relative(item.path, to: root), !relative.isEmpty {
                     let namesChange = changesNames(relative, flags: item.flags)
                     let isDirectory = item.flags.contains(.isDirectory)
                     folders.formUnion(changedFolders(at: relative, isDirectory: isDirectory, namesChange: namesChange))
@@ -655,13 +654,13 @@ package final class FilesStore {
     @discardableResult
     package func open(url: URL, at place: TextReveal.Place? = nil) -> Bool {
         let path = normalized(url.path(percentEncoded: false))
-        let containing = copies.map(\.path).sorted { $0.path.count > $1.path.count }.first { copy in
-            path.hasPrefix(normalized(copy.path(percentEncoded: false)) + "/")
+        for copy in copies.map(\.path).sorted(by: { $0.path.count > $1.path.count }) {
+            let root = normalized(copy.path(percentEncoded: false))
+            guard let relative = PathKey.relative(path, to: root), !relative.isEmpty else { continue }
+            open(relative, in: copy, at: place)
+            return true
         }
-        guard let copy = containing else { return false }
-        let relative = String(path.dropFirst(normalized(copy.path(percentEncoded: false)).count + 1))
-        open(relative, in: copy, at: place)
-        return true
+        return false
     }
 
     /// Brings a file's tab in front, in the Workspaces mode; the tree follows its copy.

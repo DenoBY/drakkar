@@ -1396,7 +1396,7 @@ package actor FileFlowStore: FlowStore {
         let lower = path.lowercased()
         let clash = change.skill.files.contains { file in
             let name = file.path.lowercased()
-            return file.path != old && (name == lower || name.hasPrefix(lower + "/") || lower.hasPrefix(name + "/"))
+            return file.path != old && (PathKey.isWithin(name, lower) || PathKey.isWithin(lower, name))
         }
         var url = change.item.url
         var onDisk = false

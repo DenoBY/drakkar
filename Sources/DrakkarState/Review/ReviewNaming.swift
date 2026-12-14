@@ -5,6 +5,7 @@ import Foundation
 package nonisolated enum ReviewNaming {
     /// The branch name on the remote from an upstream such as `origin/fix-reattach`.
     package static func remoteBranch(fromUpstream upstream: String, remote: String = "origin") -> String {
+        // swiftlint:disable:next path_prefix
         upstream.hasPrefix(remote + "/") ? String(upstream.dropFirst(remote.count + 1)) : upstream
     }
 

@@ -175,7 +175,7 @@ package struct AutomationFileRow: Sendable, Hashable, Codable {
 
     /// True for a file of `data/`, which runs write to and Allow does not cover.
     package var isData: Bool {
-        path.hasPrefix("\(AutomationHashParts.dataFolder)/")
+        PathKey.isStrictlyInside(path, AutomationHashParts.dataFolder)
     }
 }
 

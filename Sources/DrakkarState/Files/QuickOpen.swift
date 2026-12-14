@@ -206,9 +206,11 @@ package nonisolated enum QuickOpen {
             let text = root.path(percentEncoded: false)
             return (url: root, path: text.hasSuffix("/") ? String(text.dropLast()) : text)
         }
-        let inside = roots.filter { path.hasPrefix($0.path + "/") }.max { $0.path.count < $1.path.count }
-        guard let inside else { return ending(path, in: candidates, limit: limit) }
-        return rank(String(path.dropFirst(inside.path.count + 1)), in: candidates, copy: inside.url, limit: limit)
+        let inside = roots.filter { PathKey.isStrictlyInside(path, $0.path) }.max { $0.path.count < $1.path.count }
+        guard let inside, let relative = PathKey.relative(path, to: inside.path) else {
+            return ending(path, in: candidates, limit: limit)
+        }
+        return rank(relative, in: candidates, copy: inside.url, limit: limit)
     }
 
     /// Changed files first, then the rest, ignored ones last.

@@ -833,7 +833,7 @@ extension ProjectStore {
 
     /// The folders ``updateFolderWatches()`` watches, by normalized path; only those that exist.
     func watchedFolders() async -> [String: URL] {
-        let rootKey = PathKey.normalized(project.root) + "/"
+        let rootKey = PathKey.normalized(project.root)
         var folders: [URL] = []
         if let layout = worktreeLayout, layout.root != nil {
             folders.append(layout.workspacesFolder(project: project.root))
@@ -845,7 +845,7 @@ extension ProjectStore {
         for folder in folders {
             let key = PathKey.normalized(folder)
             // The root's own stream already sees what is inside it.
-            guard !(key + "/").hasPrefix(rootKey) else { continue }
+            guard !PathKey.isWithin(key, rootKey) else { continue }
             switch await services.files.isFolder(folder) {
             case true?: wanted[key] = folder
             // One its machine could not tell of keeps the watch it has.

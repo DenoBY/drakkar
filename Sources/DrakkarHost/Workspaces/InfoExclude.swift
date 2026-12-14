@@ -158,7 +158,7 @@ enum InfoExclude {
             let file = commonDir.appending(path: "info/exclude", directoryHint: .notDirectory)
             let resolved = DiskFiles.realPathOfExistingPart(file)
             let home = DiskFiles.realPath(commonDir.path(percentEncoded: false))
-            guard resolved.hasPrefix(home.hasSuffix("/") ? home : home + "/") else {
+            guard PathKey.isStrictlyInside(resolved, home) else {
                 throw .writeFailed(
                     path: file.path(percentEncoded: false),
                     reason: "info/exclude leads out of the git folder"

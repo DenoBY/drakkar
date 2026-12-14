@@ -33,10 +33,10 @@ package struct ClaudeHeadlessPlace: Sendable, Hashable {
         self.project = project
         guard isFolder(folder) else { throw Self.refusal("The automation's folder is gone.") }
         // A link in place of the folder fails here too: it resolves to somewhere else.
-        guard data.hasPrefix(folder + "/") else {
+        guard PathKey.isStrictlyInside(data, folder) else {
             throw Self.refusal("The folder the agent writes to must be a real folder inside the automation's folder.")
         }
-        guard files != folder, !files.hasPrefix(folder + "/") else {
+        guard !PathKey.isWithin(files, folder) else {
             throw Self.refusal("The files of a run must stay outside the automation's folder.")
         }
         // A rule reads the path as a pattern: a `*` would let the agent write in other folders.

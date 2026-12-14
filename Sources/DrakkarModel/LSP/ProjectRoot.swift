@@ -29,17 +29,14 @@ package enum ProjectRoot {
         hasMarker: (String) -> Bool
     ) -> String {
         let stop = repositoryRoot
-        let prefix = stop.hasSuffix("/") ? stop : stop + "/"
         // A jump to a definition can lead outside the repository (stdlib, a global package cache);
         // climbing from there would find a marker in a foreign tree and start a needless server.
-        guard directory == stop || directory.hasPrefix(prefix) else { return repositoryRoot }
+        guard let inner = PathKey.relative(directory, to: stop) else { return repositoryRoot }
         var current = directory
-        if directory != stop {
-            let components = directory.dropFirst(prefix.count).split(separator: "/")
-            if let outermost = components.firstIndex(where: { dependencyFolders.contains(String($0)) }) {
-                let owner = components[..<outermost].joined(separator: "/")
-                current = owner.isEmpty ? stop : prefix + owner
-            }
+        let components = inner.split(separator: "/")
+        if let outermost = components.firstIndex(where: { dependencyFolders.contains(String($0)) }) {
+            let owner = components[..<outermost].joined(separator: "/")
+            current = owner.isEmpty ? stop : (stop.hasSuffix("/") ? stop : stop + "/") + owner
         }
         while true {
             if hasMarker(current) { return current }

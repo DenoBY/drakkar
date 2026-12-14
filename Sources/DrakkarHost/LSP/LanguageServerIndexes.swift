@@ -102,7 +102,7 @@ package struct LanguageServerIndexes: Sendable {
     /// Whether `path`, as given or with its links resolved, is one of `folders` or inside one.
     static func isPath(_ path: String, inside folders: Set<String>) -> Bool {
         let paths = [trimmed(path), resolvedPath(of: path)]
-        return paths.contains { path in folders.contains { path == $0 || path.hasPrefix($0 + "/") } }
+        return paths.contains { path in folders.contains { PathKey.isWithin(path, $0) } }
     }
 
     /// `path` with the links of the part that exists resolved, without a trailing `/`.

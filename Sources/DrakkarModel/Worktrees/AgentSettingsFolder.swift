@@ -53,9 +53,7 @@ package struct AgentSettingsFolder: Sendable, Hashable {
     /// a line elsewhere, deeper, or of what each machine keeps its own.
     package func name(of line: String) -> String? {
         let path = WorkspaceCopyList.normalizedPath(line)
-        let prefix = self.path + "/"
-        guard path.hasPrefix(prefix) else { return nil }
-        let name = String(path.dropFirst(prefix.count))
+        guard let name = PathKey.relative(path, to: self.path), !name.isEmpty else { return nil }
         return offers(name) ? name : nil
     }
 

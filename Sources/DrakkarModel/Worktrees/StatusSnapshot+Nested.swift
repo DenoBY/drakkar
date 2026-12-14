@@ -19,7 +19,7 @@ extension StatusSnapshot {
         }
         func isNested(_ path: String) -> Bool {
             let path = Self.trimmedSlashes(path)
-            return folders.contains { path == $0 || path.hasPrefix($0 + "/") }
+            return folders.contains { PathKey.isWithin(path, $0) }
         }
         var snapshot = self
         snapshot.changes.removeAll { $0.kind == .untracked && isNested($0.path) }

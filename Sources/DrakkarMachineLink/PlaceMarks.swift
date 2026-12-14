@@ -1,3 +1,4 @@
+import DrakkarModel
 import DrakkarState
 import DrakkarUI
 import Foundation
@@ -125,7 +126,7 @@ package final class PlaceMarks {
         guard var home, !home.isEmpty else { return path }
         if home.hasSuffix("/") { home.removeLast() }
         if path == home { return "~" }
-        return path.hasPrefix(home + "/") ? "~" + path.dropFirst(home.count) : path
+        return PathKey.tilde(path, home: home)
     }
 
     /// The machine of everything the places list, by name.

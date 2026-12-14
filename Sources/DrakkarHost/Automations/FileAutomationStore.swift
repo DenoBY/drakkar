@@ -300,7 +300,7 @@ actor FileAutomationStore: AutomationStore {
     }
 
     func writeData(_ data: Data?, path: String, in slug: String) throws(AutomationStoreError) {
-        guard path.hasPrefix("\(AutomationHashParts.dataFolder)/") else {
+        guard PathKey.isStrictlyInside(path, AutomationHashParts.dataFolder) else {
             throw .refused(reason: "\(path) isn't in \(AutomationHashParts.dataFolder)/.")
         }
         _ = try existing(slug)

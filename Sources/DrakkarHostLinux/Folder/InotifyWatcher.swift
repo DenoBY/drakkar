@@ -533,7 +533,7 @@ struct Watches {
     /// Lets go of the watches of the stream `id` on `path` and the folders under it.
     private mutating func unwatch(under path: String, of id: Int) {
         guard let stream = streams[id] else { return }
-        for (watch, folder) in stream.folders where folder == path || folder.hasPrefix(path + "/") {
+        for (watch, folder) in stream.folders where PathKey.isWithin(folder, path) {
             release(watch, of: id)
         }
     }

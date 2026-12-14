@@ -277,12 +277,6 @@ package struct RootRepository {
     package var prefix: String {
         project.isRoot ? "" : project.name + "/"
     }
-
-    /// Whether `path`, from the folder of several, is one of the projects' folders `prefixes` (`web/`) or
-    /// inside one.
-    nonisolated static func isInside(_ path: String, _ prefixes: [String]) -> Bool {
-        prefixes.contains { path.hasPrefix($0) || path == String($0.dropLast()) }
-    }
 }
 
 /// An entry of the project list of Workspace settings in the window of a folder of several repositories.

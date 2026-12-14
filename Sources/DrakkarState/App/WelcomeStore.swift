@@ -318,7 +318,7 @@ package final class WelcomeStore {
         guard var home = app.serverHome(of: host) else { return trimmed }
         if home.count > 1, home.hasSuffix("/") { home.removeLast() }
         if trimmed == home { return "~" }
-        return trimmed.hasPrefix(home + "/") ? "~" + trimmed.dropFirst(home.count) : trimmed
+        return PathKey.tilde(trimmed, home: home)
     }
 
     /// `~/Projects/drakkar` for a folder in the home folder.
@@ -329,7 +329,7 @@ package final class WelcomeStore {
     /// `~/Projects/drakkar` for a path in the home folder.
     package func displayPath(_ path: String) -> String {
         if path == home { return "~" }
-        return path.hasPrefix(home + "/") ? "~" + path.dropFirst(home.count) : path
+        return PathKey.tilde(path, home: home)
     }
 
     private static func liveTabs(_ project: ProjectStore) -> [WelcomeTab] {

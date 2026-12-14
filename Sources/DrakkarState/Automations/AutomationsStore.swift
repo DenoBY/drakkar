@@ -853,9 +853,9 @@ package final class AutomationsStore {
         var checked: [AutomationFolderEdit] = []
         for edit in edits {
             switch edit {
-            case .write(let path, let data, _) where path.hasPrefix("\(AutomationHashParts.dataFolder)/"):
+            case .write(let path, let data, _) where PathKey.isStrictlyInside(path, AutomationHashParts.dataFolder):
                 try await writeData(data, path: path, in: slug)
-            case .delete(let path) where path.hasPrefix("\(AutomationHashParts.dataFolder)/"):
+            case .delete(let path) where PathKey.isStrictlyInside(path, AutomationHashParts.dataFolder):
                 try await writeData(nil, path: path, in: slug)
             default:
                 checked.append(edit)

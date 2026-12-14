@@ -729,7 +729,7 @@ package actor FlowPluginImporter: FlowPluginImports {
             chain: [String]
         ) throws(FlowPluginError) {
             guard depth <= FlowPluginImporter.linkDepth, let real = FlowPluginImporter.realPath(URL(filePath: path)),
-                !chain.contains(where: { $0 == real || $0.hasPrefix(real + "/") })
+                !chain.contains(where: { PathKey.isWithin($0, real) })
             else { throw .linksOut(shown) }
             let manager = FileManager.default
             do {
@@ -785,8 +785,7 @@ package actor FlowPluginImporter: FlowPluginImports {
         guard let written = try? FileManager.default.destinationOfSymbolicLink(atPath: path),
             !written.hasPrefix("/"), let target = realPath(URL(filePath: path))
         else { return nil }
-        if target == base { return "" }
-        return target.hasPrefix(base + "/") ? String(target.dropFirst(base.count + 1)) : nil
+        return PathKey.relative(target, to: base)
     }
 
     /// Whether the link text `written` of a link at `link` (a path in the plugin) stays in the

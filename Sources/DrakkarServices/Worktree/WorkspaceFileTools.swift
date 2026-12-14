@@ -113,7 +113,7 @@ package struct LocalWorkspaceFileTools: WorkspaceFileTools {
         guard !paths.isEmpty else { return [] }
         do {
             let tracked = try await trackedFiles(in: paths.sorted(), of: project)
-            return paths.filter { path in tracked.contains { $0 == path || $0.hasPrefix(path + "/") } }
+            return paths.filter { path in tracked.contains { PathKey.isWithin($0, path) } }
         } catch {
             Self.log.error("Cannot tell what git tracks", error: error)
             return nil

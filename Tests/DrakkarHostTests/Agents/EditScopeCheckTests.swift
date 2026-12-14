@@ -61,6 +61,7 @@ struct EditScopeCheckTests {
         _ = try layout.temp.folder("worktrees/ws-30")
         #expect(layout.refusal(path: layout.path(layout.workspace, "../ws-30/a.swift")) != nil)
         #expect(layout.refusal(path: layout.temp.url.appending(path: "worktrees/ws-30/a.swift").path) != nil)
+        #expect(layout.refusal(path: layout.path(layout.workspace, "../../repo/a.swift")) != nil)
     }
 
     @Test("A link inside the workspace that points at the main checkout does not open it")

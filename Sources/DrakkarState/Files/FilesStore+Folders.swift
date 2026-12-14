@@ -33,7 +33,7 @@ extension FilesStore {
 
     /// Reads shown folders of `copy` that are inside `top` (or are `top`), as a folder opens.
     func readShown(under top: String, in copy: URL) {
-        let folders = shownFolders(in: copy).filter { $0 == top || top.isEmpty || $0.hasPrefix(top + "/") }
+        let folders = shownFolders(in: copy).filter { top.isEmpty || PathKey.isWithin($0, top) }
         guard !folders.isEmpty else { return }
         Task { await readFolders(folders, in: copy) }
     }

@@ -249,15 +249,10 @@ package struct SSHLocalFolders: Sendable, Hashable {
         }
         let whole = Self.normalized(given.hasPrefix("/") ? given : "\(own)/\(given)")
         let resolved = Self.resolvingLinks(of: whole, canonical: canonical)
-        guard resolved != "/", Self.isInside(resolved, roots(canonical: canonical)) else {
+        guard resolved != "/", roots(canonical: canonical).contains(where: { PathKey.isWithin(resolved, $0) }) else {
             return .failure(SSHExecFailure("\(given) is outside the folders you may copy files in: \(allowedWords)"))
         }
         return .success(resolved)
-    }
-
-    /// Returns whether `path` is one of `roots` or inside one.
-    package static func isInside(_ path: String, _ roots: [String]) -> Bool {
-        roots.contains { path == $0 || path.hasPrefix($0 == "/" ? $0 : "\($0)/") }
     }
 
     /// Where the agent may copy files, in words.

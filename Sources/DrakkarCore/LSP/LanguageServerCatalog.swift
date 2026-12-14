@@ -1,3 +1,4 @@
+import DrakkarModel
 import Foundation
 
 /// One server entry with the built-in and user levels merged, disabled ones included.
@@ -109,8 +110,7 @@ package struct LanguageServerListing: Sendable, Hashable, Identifiable {
     package var detail: String {
         switch status {
         case .installed(let path):
-            let home = homeDirectory.hasSuffix("/") ? String(homeDirectory.dropLast()) : homeDirectory
-            return !home.isEmpty && path.hasPrefix(home + "/") ? "~" + path.dropFirst(home.count) : path
+            return PathKey.tilde(path, home: homeDirectory)
         case .notInstalled:
             return install?.instruction ?? "\(command.first ?? language) is not on PATH"
         case .off(let replacement):

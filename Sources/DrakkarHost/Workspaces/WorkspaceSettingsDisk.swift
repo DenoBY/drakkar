@@ -171,7 +171,7 @@ package struct WorkspaceSettingsDisk: WorkspaceSettingsStore {
     ///
     /// - Throws: `WorkspaceFilesError.writeFailed` when it leads out of the project.
     private static func inside(_ home: String, _ path: String, _ file: URL) throws(WorkspaceFilesError) -> URL {
-        guard path != home, DiskFiles.isInside(path, home) else {
+        guard PathKey.isStrictlyInside(path, home) else {
             throw .writeFailed(path: file.path(percentEncoded: false), reason: "it leads out of the project")
         }
         return URL(filePath: path, directoryHint: .notDirectory)

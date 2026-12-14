@@ -48,7 +48,7 @@ extension WorkspaceSettingsDisk {
             let candidates = present.subtracting(ignored).sorted()
             guard !candidates.isEmpty else { return [] }
             let tracked = try await git.trackedFiles(under: candidates, in: project)
-            return Set(candidates.filter { path in !tracked.contains { $0 == path || $0.hasPrefix(path + "/") } })
+            return Set(candidates.filter { path in !tracked.contains { PathKey.isWithin($0, path) } })
         } catch {
             log.error("Cannot tell what git sees", detail: String(describing: error))
             return []

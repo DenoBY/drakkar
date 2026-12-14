@@ -125,6 +125,14 @@ custom_rules:
       - string
     message: "PROC-4: data files go through AtomicFile (or StoredFile, JSONFile): it syncs the file and its folder around the rename"
     severity: error
+  path_prefix:
+    included: "Sources/.*\\.swift"
+    regex: "\\.hasPrefix\\(([^\\n]*\\+ *\"/\"|\"\\\\\\([^\\n]*\\)/\") *\\)"
+    excluded_match_kinds:
+      - comment
+      - doccomment
+    message: "SEC-8: a path inside a folder is PathKey.isWithin, isStrictlyInside or relative(_:to:): whole components, `/` and a trailing slash, no way out by `..`"
+    severity: error
   ui_imports:
     included: "Sources/DrakkarUI/.*\\.swift"
     regex: "^\\s*import\\s+(DrakkarServices|GhosttyKit|DrakkarHost[A-Za-z]*)\\b"

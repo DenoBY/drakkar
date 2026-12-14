@@ -296,9 +296,8 @@ private final class TrashBody: FlippedView, DialogBody {
         let path = folder.path(percentEncoded: false)
         let root = facts.root.path(percentEncoded: false)
         let trimmed = path.hasSuffix("/") ? String(path.dropLast()) : path
-        let rootTrimmed = root.hasSuffix("/") ? String(root.dropLast()) : root
-        if trimmed.hasPrefix(rootTrimmed + "/") {
-            return facts.root.lastPathComponent + trimmed.dropFirst(rootTrimmed.count)
+        if let inner = PathKey.relative(trimmed, to: root), !inner.isEmpty {
+            return facts.root.lastPathComponent + "/" + inner
         }
         return (trimmed as NSString).abbreviatingWithTildeInPath
     }

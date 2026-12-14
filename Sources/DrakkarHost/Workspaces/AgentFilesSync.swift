@@ -126,7 +126,7 @@ package struct AgentFilesSync: AgentFilesSyncing {
             // A file one side cannot read would look deleted on it, and its change in the other would
             // look like one to carry.
             let readable = { (scan: AgentFileTree.Scan) in
-                scan.found.filter { !AgentFilePaths.isUnder($0.key, anyOf: unreadable) }
+                scan.found.filter { found in !unreadable.contains { PathKey.isWithin(found.key, $0) } }
             }
             var named: [AgentFileUnreadable] = []
             for (side, scan) in zip(folders, scans) {
@@ -997,8 +997,8 @@ private struct Pass {
     private static func within(_ paths: [String], of sides: Sides) -> Set<String> {
         let held = [sides.snapshot, sides.source].flatMap { Array($0.found.keys) + Array($0.unreadable.keys) }
         var within = Set(paths)
-        for path in paths where !AgentFilePaths.isUnder(path, anyOf: sides.unreadable) {
-            within.formUnion(held.filter { AgentFilePaths.isUnder($0, anyOf: [path]) })
+        for path in paths where !sides.unreadable.contains(where: { PathKey.isWithin(path, $0) }) {
+            within.formUnion(held.filter { PathKey.isWithin($0, path) })
         }
         return within
     }
@@ -1019,7 +1019,7 @@ private struct Pass {
     private mutating func carry(_ paths: [String], of sides: Sides, git: any GitClient) async {
         var aside: [String] = []
         for path in paths {
-            guard !AgentFilePaths.isUnder(path, anyOf: sides.unreadable) else {
+            guard !sides.unreadable.contains(where: { PathKey.isWithin(path, $0) }) else {
                 aside.append(path)
                 continue
             }

@@ -168,7 +168,7 @@ struct AutomationFolderContents: Sendable, Hashable {
 
     /// Takes out a file or a folder with all it holds, as the next pass would see it.
     mutating func remove(_ path: String) {
-        let isGone = { (other: String) in other == path || other.hasPrefix("\(path)/") }
+        let isGone = { (other: String) in PathKey.isWithin(other, path) }
         listing.removeAll { isGone($0.path) }
         skillTexts = skillTexts.filter { !isGone($0.key) }
         unreadSkillFiles = unreadSkillFiles.filter { !isGone($0) }

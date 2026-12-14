@@ -100,7 +100,7 @@ extension ProjectStore {
         guard let files else { return [] }
         return files.unsavedTabs.compactMap { document in
             let copy = PathKey.normalized(document.copy)
-            let inside = keys.contains(copy) || nested && keys.contains { copy.hasPrefix($0 + "/") }
+            let inside = keys.contains(copy) || nested && keys.contains { PathKey.isStrictlyInside(copy, $0) }
             return inside ? UnsavedFile(id: document.id, copy: document.copy, path: document.path) : nil
         }
     }
@@ -145,7 +145,7 @@ extension ProjectStore {
     /// True when `folder` is one of the folders `keys` or inside one.
     private static func isInside(_ folder: URL, anyOf keys: Set<String>) -> Bool {
         let path = PathKey.normalized(folder)
-        return keys.contains { path == $0 || path.hasPrefix($0 + "/") }
+        return keys.contains { PathKey.isWithin(path, $0) }
     }
 }
 

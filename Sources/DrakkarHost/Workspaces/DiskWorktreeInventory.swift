@@ -153,7 +153,7 @@ package struct DiskWorktreeInventory: WorktreeInventory {
             candidates
             .filter { candidate in
                 let folder = WorktreePaths.realPath(entries[candidate].worktree.path)
-                return directory == folder || directory.hasPrefix(folder + "/")
+                return PathKey.isWithin(directory, folder)
             }
             .max {
                 Self.directoryPath(entries[$0].worktree.path).count

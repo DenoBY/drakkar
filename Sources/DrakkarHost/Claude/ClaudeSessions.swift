@@ -326,8 +326,8 @@ package actor ClaudeSessions: SessionStore {
                 }
             case .byPrefix:
                 return summaries.filter { summary in
-                    let cwd = ClaudeFolders.plainPath(of: summary.cwd) + "/"
-                    return workspacesFolders.contains { cwd.hasPrefix($0 + "/") }
+                    let cwd = ClaudeFolders.plainPath(of: summary.cwd)
+                    return workspacesFolders.contains { PathKey.isWithin(cwd, $0) }
                 }
             }
         }

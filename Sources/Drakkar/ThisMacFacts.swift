@@ -54,6 +54,6 @@ enum ThisMacFacts {
         var home = FileManager.default.homeDirectoryForCurrentUser.path(percentEncoded: false)
         if home.hasSuffix("/") { home.removeLast() }
         if path == home { return "~" }
-        return path.hasPrefix(home + "/") ? "~" + path.dropFirst(home.count) : path
+        return PathKey.tilde(path, home: home)
     }
 }

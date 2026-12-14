@@ -81,7 +81,7 @@ package struct AutomationHashParts: Sendable, Hashable {
     }
 
     private static func isUnchecked(_ path: String) -> Bool {
-        path.hasPrefix("\(dataFolder)/") || path == ".DS_Store" || path.hasSuffix("/.DS_Store")
+        PathKey.isStrictlyInside(path, dataFolder) || path == ".DS_Store" || path.hasSuffix("/.DS_Store")
     }
 
     /// The exact text the user allows; its SHA-256 is the folder's hash.

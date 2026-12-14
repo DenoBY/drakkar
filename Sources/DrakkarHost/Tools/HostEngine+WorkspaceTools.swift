@@ -77,9 +77,9 @@ struct ToolProject: Sendable {
     /// holds. A folder outside all of them is a place of its own, which is no workspace and acts on none.
     func workspace(holding folder: URL) -> ToolWorkspace {
         let key = PathKey.normalized(folder)
-        let holding = (workspaces + others).filter { $0.key == key || key.hasPrefix($0.key + "/") }
+        let holding = (workspaces + others).filter { PathKey.isWithin(key, $0.key) }
         if let deepest = holding.max(by: { $0.key.count < $1.key.count }) { return deepest }
-        if key == main.key || key.hasPrefix(main.key + "/") { return main }
+        if PathKey.isWithin(key, main.key) { return main }
         return ToolWorkspace(name: folder.lastPathComponent, path: folder, isMain: false)
     }
 

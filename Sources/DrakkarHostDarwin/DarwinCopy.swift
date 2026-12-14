@@ -1,5 +1,6 @@
 import Darwin
 import DrakkarHost
+import DrakkarModel
 import Foundation
 
 extension DarwinPlatform {
@@ -55,8 +56,9 @@ private final class CloneCopy {
         }
         let status = copyfile(source, destination, state, flags)
         let failure = errno
-        for skipped in skippedFolders where skipped.hasPrefix(source + "/") {
-            rmdir(destination + skipped.dropFirst(source.count))
+        for skipped in skippedFolders {
+            guard let inner = PathKey.relative(skipped, to: source), !inner.isEmpty else { continue }
+            rmdir(destination + "/" + inner)
         }
         if stopped { return ECANCELED }
         guard status == 0 else { return failure }

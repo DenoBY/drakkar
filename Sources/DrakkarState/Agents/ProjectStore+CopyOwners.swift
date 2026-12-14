@@ -65,10 +65,8 @@ extension ProjectStore {
     /// True for a path in `<root>/<repository key>/agents/`, where only `worktree-create` puts copies.
     private func isInAgentsFolder(_ path: URL) -> Bool {
         guard let root = worktreeLayout?.root else { return false }
-        let prefix = PathKey.normalized(root) + "/"
-        let key = PathKey.normalized(path)
-        guard key.hasPrefix(prefix) else { return false }
-        let components = key.dropFirst(prefix.count).split(separator: "/")
+        guard let inner = PathKey.relative(PathKey.normalized(path), to: PathKey.normalized(root)) else { return false }
+        let components = inner.split(separator: "/")
         return components.count > 2 && components[1] == WorktreeLocation.agentsFolder
     }
 

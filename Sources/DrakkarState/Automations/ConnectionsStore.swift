@@ -1705,7 +1705,7 @@ package final class ConnectionsStore {
     package var importPlace: String? {
         guard let path = importFile?.path(percentEncoded: false) else { return nil }
         let home = FilePaths.plainPath(of: services?.home ?? URL(filePath: "/"))
-        return path.hasPrefix("\(home)/") ? "~\(path.dropFirst(home.count))" : path
+        return PathKey.tilde(path, home: home)
     }
 
     /// Reads what can be imported from the agent's own settings; the file is never written.

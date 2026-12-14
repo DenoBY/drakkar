@@ -76,7 +76,7 @@ struct AgentFileTreeTests {
             let scan = try Self.read(folder)
             #expect(!scan.unreadable.isEmpty)
             for path in inside {
-                #expect(AgentFilePaths.isUnder(path, anyOf: scan.unreadable.keys))
+                #expect(scan.unreadable.keys.contains { PathKey.isWithin(path, $0) })
             }
             #expect(Array(scan.found.keys) == [".claude/agents/open.md"])
             #expect(throws: AgentFileTree.Failure.self) { try Self.scan(folder) }

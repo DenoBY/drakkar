@@ -39,7 +39,8 @@ package struct FileSendItem: Hashable, Sendable {
     /// A file's path as a list under the item shows it: from inside the folder, the whole path for a file sent
     /// alone.
     package func shown(_ file: String) -> String {
-        isFolder && file.hasPrefix(path + "/") ? String(file.dropFirst(path.count + 1)) : file
+        guard isFolder, let inner = PathKey.relative(file, to: path), !inner.isEmpty else { return file }
+        return inner
     }
 }
 

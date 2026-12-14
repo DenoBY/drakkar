@@ -109,7 +109,7 @@ extension AppStore {
         return projects.filter { PathKey.normalized($0.project.root) == root }.contains { store in
             store.tabs.contains { tab in
                 let path = PathKey.normalized(tab.workspacePath)
-                return path == key || path.hasPrefix(key + "/")
+                return PathKey.isWithin(path, key)
             }
         }
     }

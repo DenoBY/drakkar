@@ -170,14 +170,16 @@ struct SessionPlaces {
     }
 
     private func resolve(_ cwd: String) -> SessionPlace {
-        for (path, workspace) in workspaces where cwd == path || cwd.hasPrefix(path + "/") {
+        for (path, workspace) in workspaces where PathKey.isWithin(cwd, path) {
             return .workspace(name: workspace.name, path: workspace.path)
         }
-        for folder in workspacesFolders where cwd.hasPrefix(folder + "/") {
-            let name = cwd.dropFirst(folder.count + 1).split(separator: "/").first.map(String.init) ?? ""
-            return .removedWorkspace(name: name)
+        for folder in workspacesFolders {
+            guard let inner = PathKey.relative(cwd, to: folder), let name = inner.split(separator: "/").first else {
+                continue
+            }
+            return .removedWorkspace(name: String(name))
         }
-        if cwd == root || cwd.hasPrefix(root + "/") { return .main }
+        if PathKey.isWithin(cwd, root) { return .main }
         return .elsewhere
     }
 }

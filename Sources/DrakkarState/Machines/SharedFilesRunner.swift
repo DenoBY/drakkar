@@ -312,7 +312,9 @@ package final class SharedFilesRunner {
             chosen[key]?[line.key] = nil
         case .conflict(let ids):
             // A folder is named with its `/`, as the list shows it.
-            let isFolder = current.values.contains { read in read.files.contains { $0.path.hasPrefix(line.key + "/") } }
+            let isFolder = current.values.contains { read in
+                read.files.contains { PathKey.isStrictlyInside($0.path, line.key) }
+            }
             if isFolder, !line.title.hasSuffix("/") { shown = line.key + "/" }
             state = .conflict(Self.sides(ids, of: machines, current: current))
         case .send(let source, let targets):

@@ -41,8 +41,8 @@ package struct MovedTab: Hashable, Sendable {
     func directory(of pane: PaneState, at path: URL) -> URL {
         let old = PathKey.normalized(workspace)
         let folder = PathKey.normalized(pane.directory)
-        guard folder.hasPrefix(old + "/") else { return path }
-        return path.appending(path: String(folder.dropFirst(old.count + 1)), directoryHint: .isDirectory)
+        guard let inner = PathKey.relative(folder, to: old), !inner.isEmpty else { return path }
+        return path.appending(path: inner, directoryHint: .isDirectory)
     }
 }
 

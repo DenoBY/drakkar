@@ -112,10 +112,4 @@ package enum FileSendPath {
     package static func isLeftOut(_ name: some StringProtocol) -> Bool {
         name == ".git"
     }
-
-    /// True when `path` lies inside `root` or is `root` itself, both as `realpath(3)` gives them.
-    package static func contains(_ root: String, _ path: String) -> Bool {
-        let base = root.hasSuffix("/") ? String(root.dropLast()) : root
-        return path == base || path.hasPrefix(base + "/") || base.isEmpty
-    }
 }
