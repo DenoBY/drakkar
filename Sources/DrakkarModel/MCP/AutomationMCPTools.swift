@@ -24,10 +24,15 @@ package enum AutomationMCPTools {
     package static let connectionCall = "connection_call"
 
     /// Every automation and connection tool name.
-    package static let names: Set<String> = [
+    package static let names = automationNames.union(connectionNames)
+
+    /// The automation tools: each machine's engine answers its own automations.
+    package static let automationNames: Set<String> = [
         automationSave, automationList, automationRun, automationResult, automationRuns, automationGuide,
-        connectionSave, connectionList, connectionDelete, connectionCall,
     ]
+
+    /// The connection tools: the Mac's window answers its agents' about the Mac's connections.
+    package static let connectionNames: Set<String> = [connectionSave, connectionList, connectionDelete, connectionCall]
 
     /// How many runs `automation_runs` lists without `limit`.
     package static let runsListed = 20

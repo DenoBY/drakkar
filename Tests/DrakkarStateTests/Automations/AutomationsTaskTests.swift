@@ -101,8 +101,9 @@ struct AutomationsTaskTests {
 
         var raised = try #require(entry.automation)
         raised.tasksAtOnce = 10
-        let author = AgentChangeAuthor(agent: .claude, place: "billing", savedAt: Date())
-        let saved = try await fixture.automations.propose([.settings(raised)], in: entry.slug, by: author)
+        // As an agent's save writes it: no form showed it, so it waits for Allow.
+        let store = try #require(fixture.automations.services?.store)
+        let saved = try await store.edit(entry.slug, shown: nil, edits: [.settings(raised)])
         #expect(saved.allowRequest != nil)
         #expect(saved.automation?.tasksAtOnce == 10)
         await fixture.automations.refresh()

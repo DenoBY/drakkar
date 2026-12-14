@@ -37,7 +37,7 @@ extension AutomationsStore {
     /// The key of a server's row in ``entries``: its folder's name and its machine, so folders of one name on two
     /// machines stay two rows.
     package static func rowKey(_ slug: String, on host: HostID) -> String {
-        "\(slug)@\(host.rawValue)"
+        AutomationToolAnswers.rowKey(slug, onMachine: host.rawValue)
     }
 
     /// The server of the row `key`, `nil` for this Mac's.
@@ -246,8 +246,7 @@ extension AutomationsStore {
     func mergeMachines() {
         var merged = ownEntries
         var machines: [String: HostID] = [:]
-        let servers = serverAutomations.sorted { ($0.value.name, $0.key.rawValue) < ($1.value.name, $1.key.rawValue) }
-        for (host, source) in servers {
+        for (host, source) in serversInOrder {
             for var entry in source.entries {
                 entry.slug = Self.rowKey(entry.slug, on: host)
                 machines[entry.slug] = host
@@ -256,6 +255,12 @@ extension AutomationsStore {
         }
         if machines != rowMachines { rowMachines = machines }
         if merged != entries { entries = merged }
+    }
+
+    /// The servers whose automations the list shows, in its order after this Mac's.
+    var serversInOrder: [(host: HostID, source: ServerAutomations)] {
+        serverAutomations.sorted { ($0.value.name, $0.key.rawValue) < ($1.value.name, $1.key.rawValue) }
+            .map { ($0.key, $0.value) }
     }
 
     /// Brings the runs under way of every machine into one list, newest first.

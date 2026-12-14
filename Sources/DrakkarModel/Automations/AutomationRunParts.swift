@@ -47,6 +47,11 @@ package protocol AutomationConnectionSource: Sendable {
     /// Settings › Automations says why, so its firings skip without a record each.
     func stands(_ automation: Automation) async -> Bool
 
+    /// The first connection `tools` take, a tool of it or itself as a secret, that is there but not bound to the
+    /// project `projectPath`, which an agent's save of an automation is refused for; `nil` for none, and where the run
+    /// alone checks it, as on a server.
+    func unboundConnection(of tools: [String], projectPath: String?) async -> String?
+
     /// Refuses a run that takes a connection not bound to its project: nothing of it starts.
     ///
     /// - Throws: ``AutomationConnectionRefusal`` for the first such connection.

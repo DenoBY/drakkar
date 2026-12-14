@@ -321,12 +321,20 @@ struct AutomationsFixture {
         services.store = HoldingAutomationStore(store: services.store, heldCheck: heldCheck, host: host)
         self.base = base
         self.support = support
+        // This Mac's host answers the agents' automation tools on the same folder, as the app's one host does.
+        var hostAutomations = AutomationRunnerParts.serving(support) { _ in throw CocoaError(.featureUnsupported) }
+        hostAutomations.connections = MacAutomationConnections(
+            folder: support,
+            connections: services.connections,
+            program: "/Applications/Drakkar.app/Contents/MacOS/Drakkar"
+        )
         harness = Harness(
             repository: repository,
             root: project,
             automations: services,
             turns: turns,
-            connectionsSource: syncsConnections ? KeychainConnectionsSource(config: services.connections) : nil
+            connectionsSource: syncsConnections ? KeychainConnectionsSource(config: services.connections) : nil,
+            hostAutomations: hostAutomations
         )
     }
 

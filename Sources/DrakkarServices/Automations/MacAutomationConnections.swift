@@ -31,6 +31,10 @@ package struct MacAutomationConnections: AutomationConnectionSource {
         }
     }
 
+    package func unboundConnection(of tools: [String], projectPath: String?) async -> String? {
+        await connections.snapshot().unreachable(tools: tools, projectPath: projectPath)?.connection
+    }
+
     package func checkReach(of automation: Automation) async throws(AutomationConnectionRefusal) {
         do throws(ConnectionRefusal) {
             try await AutomationAgentServers.checkReach(of: automation, connections: connections)

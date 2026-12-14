@@ -13,6 +13,9 @@ package struct AgentChangeAuthor: Sendable, Hashable, Codable {
     package var place: String
     package var savedAt: Date
 
+    /// How the yellow block names Scratch, the place of its agent.
+    package static let scratch = "Scratch"
+
     private enum CodingKeys: String, CodingKey {
         case agent, place
         case savedAt = "saved_at"

@@ -8,13 +8,42 @@ import DrakkarProtocol
     import Foundation
 #endif
 
-// The automation and connection tools for the agents of a server, through `/mcp`: the Mac's window answers its own
-// agents' (`AutomationToolBroker`). An agent reaches only the automations of the project it works in, and what it saves
-// waits for the user's Allow. Connections change only on the user's Mac, which sends them to its servers: a server's
-// agent lists and calls them through the server's gateway (`HostEngine+ConnectionTools`).
+// The automation tools, the one answer of every machine to the agents of its projects: through `/mcp` on a server, and
+// through `agent.tool` for this Mac's window, which tells what only it knows (`AutomationToolFacts`). The window's
+// Scratch asks each machine for its own automations and puts the answers together. An agent of a project reaches the
+// automations of its project, and what it saves waits for the user's Allow. Connections change only on the user's
+// Mac, whose window answers its agents' connection tools; a server's agent lists and calls them through the server's
+// gateway (`HostEngine+ConnectionTools`).
 extension HostEngine {
     /// The automation and connection tools the engine answers.
     static let automationToolNames = AutomationMCPTools.names
+
+    /// Who calls an automation tool.
+    private enum AutomationCaller: Equatable {
+        /// An agent of a project, where the engine placed its pane.
+        case project(AgentWorkspace)
+        /// The agent of the Scratch of the window that asks: no project, every automation of the machine.
+        case scratch
+
+        /// The main checkout of its project, `nil` in Scratch.
+        var project: String? {
+            guard case .project(let place) = self else { return nil }
+            return place.project
+        }
+    }
+
+    /// The automations a caller reaches, as the asking window names them.
+    private struct AutomationRows {
+        /// The rows by folder, and on a machine that is not the window's own Mac by folder and machine.
+        let shown: [AutomationEntry]
+        /// What the window adds to a folder's name.
+        let suffix: String
+
+        /// The folder of the row `entry` on this machine.
+        func slug(of entry: AutomationEntry) -> String {
+            String(entry.slug.dropLast(suffix.count))
+        }
+    }
 
     /// The automation tools the agent gets: none on a machine without automations.
     func automationToolDefinitions() -> [MCPTool] {
@@ -26,6 +55,15 @@ extension HostEngine {
         if [AutomationMCPTools.connectionList, AutomationMCPTools.connectionCall].contains(params.tool) {
             return await answerConnectionTool(params, as: .project(place.project), folder: place.folder)
         }
+        return await answerAutomationTool(params, as: .project(place))
+    }
+
+    /// Runs one of the automation tools for the agent of the Scratch of the window that asks.
+    func answerScratchAutomationTool(_ params: AgentToolParams) async -> AgentToolAnswer {
+        await answerAutomationTool(params, as: .scratch)
+    }
+
+    private func answerAutomationTool(_ params: AgentToolParams, as caller: AutomationCaller) async -> AgentToolAnswer {
         guard let parts = automationParts else {
             return AgentToolAnswer(text: "Drakkar has no tool \(params.tool).", isError: true)
         }
@@ -34,37 +72,52 @@ extension HostEngine {
                 let text = "`\(unknown)` is not an argument: \(AutomationMCPTools.automationGuide) takes none."
                 return AgentToolAnswer(text: text, isError: true)
             }
-            return AgentToolAnswer(text: AutomationGuide.guide(inScratch: false, on: .server), isError: false)
+            let machine = params.automation?.savedOn ?? .server
+            return AgentToolAnswer(text: AutomationGuide.guide(inScratch: caller == .scratch, on: machine))
         }
         do throws(AutomationToolRefusal) {
-            let answer = try await automationAnswer(params, at: place, parts: parts)
+            let answer = try await automationAnswer(params, as: caller, parts: parts)
             return AgentToolAnswer(text: BacklogToolAnswers.text(of: answer), isError: false)
         } catch {
             return AgentToolAnswer(text: error.message, isError: true)
         }
     }
 
-    private func automationAnswer(_ params: AgentToolParams, at place: AgentWorkspace, parts: AutomationRunnerParts)
+    private func automationAnswer(_ params: AgentToolParams, as caller: AutomationCaller, parts: AutomationRunnerParts)
         async throws(AutomationToolRefusal) -> JSONValue
     {
         let arguments = params.arguments
         let store = parts.store()
         let entries = await store.list()
         // The pane may have retired meanwhile: it changes nothing then.
-        guard toolPlace(of: params.agentID) == place else {
+        if case .project(let place) = caller, toolPlace(of: params.agentID) != place {
             throw AutomationToolRefusal(Self.unknownPane(params.agentID))
         }
-        let visible = entries.filter { Self.belongs($0, to: place) }
+        let suffix = params.automation?.machine.map { AutomationToolAnswers.rowKey("", onMachine: $0.id) } ?? ""
+        let rows = AutomationRows(
+            shown: entries.filter { Self.reaches($0, caller) }.map { entry in
+                var row = entry
+                row.slug += suffix
+                return row
+            },
+            suffix: suffix
+        )
         switch params.tool {
         case AutomationMCPTools.automationList:
-            let name = place.projectName ?? URL(filePath: place.project).lastPathComponent
-            return ["automations": .array(visible.map { AutomationToolAnswers.json(of: $0) { _ in name } })]
+            let projects = params.automation?.projects
+            return [
+                "automations": .array(
+                    rows.shown.map { entry in
+                        AutomationToolAnswers.json(of: entry) { Self.projectName(of: $0, among: projects, for: caller) }
+                    }
+                )
+            ]
         case AutomationMCPTools.automationSave:
-            return try await saveAutomation(arguments, visible: visible, all: entries, at: place, store: store)
+            return try await saveAutomation(params, rows: rows, all: entries, as: caller, store: store)
         case AutomationMCPTools.automationRun:
-            return try runAutomation(arguments, visible: visible, parts: parts)
+            return try await runAutomation(arguments, rows: rows, store: store, parts: parts)
         case AutomationMCPTools.automationResult, AutomationMCPTools.automationRuns:
-            return try await automationRuns(params.tool, arguments, visible: visible, parts: parts)
+            return try await automationRuns(params.tool, arguments, rows: rows, parts: parts)
         case AutomationMCPTools.connectionSave, AutomationMCPTools.connectionDelete:
             throw AutomationToolRefusal(
                 "Not changed: you run on a server, and Drakkar changes connections only on the user's Mac, which sends "
@@ -75,26 +128,42 @@ extension HostEngine {
         }
     }
 
-    /// Whether the automation of `entry` belongs to the project the agent works in.
-    private static func belongs(_ entry: AutomationEntry, to place: AgentWorkspace) -> Bool {
+    /// Whether `caller` reaches the automation of `entry`: one of its project, any for Scratch.
+    private static func reaches(_ entry: AutomationEntry, _ caller: AutomationCaller) -> Bool {
+        guard let project = caller.project else { return true }
         guard let path = entry.automation?.projectPath else { return false }
-        return pathKey(path) == pathKey(place.project)
+        return pathKey(path) == pathKey(project)
     }
 
     private static func pathKey(_ path: String) -> String {
         PathKey.normalized(URL(filePath: path, directoryHint: .isDirectory))
     }
 
+    /// The name the tools give the project at `path`: by the window's list, else by the caller's place.
+    private static func projectName(of path: String, among projects: [ListedProject]?, for caller: AutomationCaller)
+        -> String
+    {
+        if let projects { return ListedProjects.name(of: path, among: projects) }
+        guard case .project(let place) = caller, let name = place.projectName else {
+            return URL(filePath: path).lastPathComponent
+        }
+        return name
+    }
+
+    // MARK: - Saving
+
     private func saveAutomation(
-        _ arguments: [String: JSONValue],
-        visible: [AutomationEntry],
+        _ params: AgentToolParams,
+        rows: AutomationRows,
         all: [AutomationEntry],
-        at place: AgentWorkspace,
+        as caller: AutomationCaller,
         store: FileAutomationStore
     ) async throws(AutomationToolRefusal) -> JSONValue {
-        try AutomationToolAnswers.refuseUnknownKeys(of: arguments, inProject: true)
+        let arguments = params.arguments
+        let facts = params.automation
+        try AutomationToolAnswers.refuseUnknownKeys(of: arguments, inProject: caller != .scratch)
         let shown = try arguments["automation"].map { value throws(AutomationToolRefusal) in
-            try AutomationToolAnswers.entry(value.stringValue ?? "", among: visible)
+            try AutomationToolAnswers.entry(value.stringValue ?? "", among: rows.shown)
         }
         if let shown, shown.automation == nil {
             throw AutomationToolRefusal(
@@ -104,17 +173,23 @@ extension HostEngine {
         let automation = try AutomationToolAnswers.settings(
             from: arguments,
             replacing: shown?.automation,
-            projectPath: AutomationToolAnswers.projectPath(
-                of: URL(filePath: place.project, directoryHint: .isDirectory)
-            ),
-            project: nil
+            projectPath: caller.project.map {
+                AutomationToolAnswers.projectPath(of: URL(filePath: $0, directoryHint: .isDirectory))
+            },
+            project: try arguments[AutomationMCPTools.projectKey].map { value throws(AutomationToolRefusal) in
+                try Self.projectValue(value, among: facts?.projects ?? [])
+            }
         )
-        let wanted = automation.name.trimming(.whitespacesAndNewlines)
-        guard !wanted.isEmpty else { throw AutomationToolRefusal("Couldn’t save: the name is empty") }
-        if all.contains(where: { $0.slug != shown?.slug && $0.displayName.equalsIgnoringCase(wanted) }) {
-            throw AutomationToolRefusal("Couldn’t save: there is already an automation named \(wanted)")
+        try await checkReach(of: automation, given: arguments)
+        let renamed = shown.map(rows.slug(of:))
+        let taken = all.filter { $0.slug != renamed }.map(\.displayName) + (facts?.takenNames ?? [])
+        if let problem = AutomationToolAnswers.nameProblem(automation.name, takenBy: taken) {
+            throw AutomationToolRefusal(problem)
         }
         let files = try AutomationToolAnswers.fileEdits(from: arguments)
+        if let machine = facts?.machine {
+            throw AutomationToolAnswers.runsElsewhere(shown?.automation?.name ?? automation.name, on: machine.name)
+        }
         let saved: AutomationEntry
         do throws(AutomationStoreError) {
             if let shown {
@@ -131,8 +206,57 @@ extension HostEngine {
         } catch {
             throw AutomationToolRefusal(error.description)
         }
-        await noteAuthor(of: saved, before: shown?.hash, all: all, at: place)
-        return AutomationToolAnswers.saved(saved, created: shown == nil, on: AutomationToolMachine.server.name)
+        await noteAuthor(of: saved, before: shown?.hash, all: all, by: author(of: params.agentID, as: caller))
+        return AutomationToolAnswers.saved(saved, created: shown == nil, on: (facts?.savedOn ?? .server).name)
+    }
+
+    /// Refuses the tools and secrets the call turns on that are not bound to the automation's project.
+    ///
+    /// Only these, as with the tools `AutomationToolAnswers.settings` checks, unless the call moves it to another
+    /// project: then all it takes. One saved earlier stands with its reason in Settings.
+    private func checkReach(of automation: Automation, given arguments: [String: JSONValue]) async
+        throws(AutomationToolRefusal)
+    {
+        guard let connections = automationParts?.connections else { return }
+        let isMoved = arguments[AutomationMCPTools.projectKey] != nil
+        // An old `secret_from` comes in among the tools.
+        let keepsTools = arguments["tools"] == nil && arguments["secret_from"] == nil
+        let tools = keepsTools && !isMoved ? [] : automation.tools
+        guard let refused = await connections.unboundConnection(of: tools, projectPath: automation.projectPath) else {
+            return
+        }
+        throw AutomationToolRefusal(
+            "\(refused) can't be used by this automation: it isn't bound to the automation's project. Leave it out, "
+                + "or ask the user to bind it to the project in Settings › Connections."
+        )
+    }
+
+    /// What `automation.json` holds for the project Scratch's agent names by the window's list; null or nothing is no
+    /// project.
+    private static func projectValue(_ value: JSONValue, among projects: [ListedProject]) throws(AutomationToolRefusal)
+        -> JSONValue
+    {
+        guard let reference = value.stringValue, !reference.isEmpty else { return .null }
+        switch ListedProjects.find(reference, among: projects) {
+        case .success(let index):
+            let root = URL(filePath: projects[index].root, directoryHint: .isDirectory)
+            return .string(AutomationToolAnswers.projectPath(of: root))
+        case .failure(let refusal):
+            throw AutomationToolRefusal(refusal.message)
+        }
+    }
+
+    /// The agent that saves, as the window's yellow block names it.
+    private func author(of agentID: String, as caller: AutomationCaller) -> AgentChangeAuthor {
+        let place: String
+        switch caller {
+        case .project(let workspace):
+            place = workspace.projectName ?? URL(filePath: workspace.project).lastPathComponent
+        case .scratch:
+            place = AgentChangeAuthor.scratch
+        }
+        let now = automationParts?.now() ?? Date()
+        return AgentChangeAuthor(agent: turns[agentID]?.kind ?? .defaultAgent, place: place, savedAt: now)
     }
 
     /// Notes which agent saved the version `saved` waits for Allow with, so the window names it on its yellow block;
@@ -141,17 +265,11 @@ extension HostEngine {
         of saved: AutomationEntry,
         before: String?,
         all: [AutomationEntry],
-        at place: AgentWorkspace
+        by author: AgentChangeAuthor
     ) async {
         guard let parts = automationParts, let id = saved.automation?.id, let hash = saved.allowRequest?.hash,
             saved.hash != before
         else { return }
-        // A server's host starts Claude Code alone.
-        let author = AgentChangeAuthor(
-            agent: .defaultAgent,
-            place: place.projectName ?? URL(filePath: place.project).lastPathComponent,
-            savedAt: parts.now()
-        )
         let known = Set(all.compactMap(\.automation?.id)).union([id])
         do throws(AutomationStoreError) {
             let changes = parts.places.agentChanges
@@ -167,25 +285,33 @@ extension HostEngine {
         }
     }
 
-    /// Asks the machine's scheduler for a run, as `Run now` does.
+    // MARK: - Runs
+
+    /// Asks the machine's scheduler for a run, as `Run now` does: not of one running, nor of a version not allowed.
     private func runAutomation(
         _ arguments: [String: JSONValue],
-        visible: [AutomationEntry],
+        rows: AutomationRows,
+        store: FileAutomationStore,
         parts: AutomationRunnerParts
-    ) throws(AutomationToolRefusal) -> JSONValue {
-        let entry = try AutomationToolAnswers.entry(arguments["automation"]?.stringValue, among: visible)
+    ) async throws(AutomationToolRefusal) -> JSONValue {
+        let entry = try AutomationToolAnswers.entry(arguments["automation"]?.stringValue, among: rows.shown)
         let id = try AutomationToolAnswers.automationID(of: entry)
-        guard case .runnable = entry.status else { throw AutomationToolAnswers.waitsForAllow(entry.displayName) }
         let places = parts.places
         guard !AutomationRunStore(places: places, log: parts.log).running().contains(where: { $0.automationID == id })
         else { throw AutomationToolAnswers.runningAlready(entry) }
+        // The folder is read again: Allow is about what is on disk now.
+        switch await store.check(id, inFolder: rows.slug(of: entry)) {
+        case .ready: break
+        case .waitsForAllow: throw AutomationToolAnswers.waitsForAllow(entry.displayName)
+        case .refused(let reason): throw AutomationToolRefusal(reason)
+        }
         do throws(AutomationStoreError) {
             try AutomationRequestFolder(places: places, log: parts.log).submit(
                 .runNow(automationID: id),
                 now: parts.now()
             )
         } catch {
-            throw AutomationToolRefusal(error.description)
+            throw AutomationToolRefusal("Couldn't ask for the run: \(error.description)")
         }
         return AutomationToolAnswers.started(entry)
     }
@@ -193,10 +319,10 @@ extension HostEngine {
     private func automationRuns(
         _ tool: String,
         _ arguments: [String: JSONValue],
-        visible: [AutomationEntry],
+        rows: AutomationRows,
         parts: AutomationRunnerParts
     ) async throws(AutomationToolRefusal) -> JSONValue {
-        let entry = try AutomationToolAnswers.entry(arguments["automation"]?.stringValue, among: visible)
+        let entry = try AutomationToolAnswers.entry(arguments["automation"]?.stringValue, among: rows.shown)
         let limit =
             tool == AutomationMCPTools.automationRuns ? try AutomationToolAnswers.runsLimit(arguments["limit"]) : 0
         let id = try AutomationToolAnswers.automationID(of: entry)
@@ -217,5 +343,4 @@ extension HostEngine {
         }
         return AutomationToolAnswers.result(of: entry, count: runs.count, details: details)
     }
-
 }

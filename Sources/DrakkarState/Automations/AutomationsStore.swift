@@ -484,6 +484,11 @@ package final class AutomationsStore {
         if home.server == nil { await services.background.wakeProgram() }
     }
 
+    /// Wakes this Mac's background program for the run an agent asked this Mac's host for, as `Run now` does.
+    func wakeForAgentRun() async {
+        await services?.background.wakeProgram()
+    }
+
     /// Stops one run; its schedule and tick stay.
     ///
     /// - Throws: `AutomationActionError.refused` when the request could not be written.
@@ -553,12 +558,7 @@ package final class AutomationsStore {
     ///   - slug: The row being renamed, whose own name doesn't count as taken.
     /// - Returns: The reason, in the words of the place that shows it.
     package func nameProblem(_ name: String, renaming slug: String? = nil) -> String? {
-        let wanted = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !wanted.isEmpty else { return "Couldn’t save: the name is empty" }
-        let isTaken = entries.contains {
-            $0.slug != slug && $0.displayName.caseInsensitiveCompare(wanted) == .orderedSame
-        }
-        return isTaken ? "Couldn’t save: there is already an automation named \(wanted)" : nil
+        AutomationToolAnswers.nameProblem(name, takenBy: entries.filter { $0.slug != slug }.map(\.displayName))
     }
 
     /// Creates an automation from the form: allowed at once, without its tick.
@@ -633,82 +633,6 @@ package final class AutomationsStore {
         } catch {
             throw .refused(reason: error.description)
         }
-    }
-
-    /// Creates an automation an agent asked for, without its tick: it waits for the user's Allow.
-    ///
-    /// - Parameters:
-    ///   - automation: Its settings.
-    ///   - prompt: The text of `PROMPT.md`.
-    ///   - edits: Its other files, checked already: a folder must not be left half made.
-    ///   - author: The agent, which the yellow block names.
-    /// - Returns: The new row.
-    /// - Throws: `AutomationActionError`.
-    func propose(
-        _ automation: Automation,
-        prompt: String,
-        edits: [AutomationFolderEdit],
-        by author: AgentChangeAuthor
-    ) async throws(AutomationActionError) -> AutomationEntry {
-        guard let services else { throw .noSuchAutomation }
-        do throws(AutomationStoreError) {
-            var entry = try await services.store.propose(automation, prompt: prompt)
-            if !edits.isEmpty { entry = try await services.store.edit(entry.slug, shown: nil, edits: edits) }
-            return await told(entry, savedBy: author, services: services)
-        } catch {
-            throw .refused(reason: error.description)
-        }
-    }
-
-    /// Saves an agent's change to an automation of this Mac: as nothing shown to the user covers it, it waits for Allow.
-    ///
-    /// - Parameters:
-    ///   - edits: The changes, in order.
-    ///   - slug: The automation's folder.
-    ///   - author: The agent, which the yellow block names.
-    /// - Returns: The row after the change.
-    /// - Throws: `AutomationActionError`; `.refused` for a server's row, whose machine would not know the agent.
-    func propose(
-        _ edits: [AutomationFolderEdit],
-        in slug: String,
-        by author: AgentChangeAuthor
-    ) async throws(AutomationActionError) -> AutomationEntry {
-        guard let services else { throw .noSuchAutomation }
-        if let server = rowMachines[slug] {
-            let name = entry(slug: slug)?.automation?.name ?? folderName(ofRow: slug)
-            let machine = serverAutomations[server]?.name ?? "a server"
-            throw .refused(
-                reason: "\(name) runs on \(machine): you, the agent, can change only this Mac's automations. "
-                    + "Ask the user to change it in Automations, or ask an agent on \(machine)."
-            )
-        }
-        let before = entry(slug: slug)?.hash
-        do throws(AutomationStoreError) {
-            let entry = try await services.store.edit(slug, shown: nil, edits: edits)
-            // The same bytes again: whatever waits was not this agent's doing.
-            return entry.hash == before ? entry : await told(entry, savedBy: author, services: services)
-        } catch {
-            throw .refused(reason: error.description)
-        }
-    }
-
-    /// Notes who saved what `entry` waits with, then reads the folders, which tells the user of it.
-    private func told(
-        _ entry: AutomationEntry,
-        savedBy author: AgentChangeAuthor,
-        services: AutomationServices
-    ) async -> AutomationEntry {
-        if let id = entry.automation?.id, let hash = entry.allowRequest?.hash {
-            let known = Set(entries.compactMap(\.automation?.id)).union([id])
-            let log = AgentChangeLog(folder: services.folder)
-            do throws(PersistenceError) {
-                try await log.noteSave(ofAutomation: id, hash: hash, by: author, known: known)
-            } catch {
-                Self.log.error("Who saved a change was not noted", error: error)
-            }
-        }
-        await refresh()
-        return self.entry(slug: entry.slug) ?? entry
     }
 
     /// Renames an automation; its folder stays where it is, so nothing under way loses it.

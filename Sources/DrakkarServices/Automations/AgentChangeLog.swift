@@ -15,24 +15,6 @@ package struct AgentChangeLog: Sendable {
         file = AutomationStateFile(url: folder.file("agent-changes.json"), empty: AgentChanges())
     }
 
-    /// Notes that an agent saved version `hash` of the automation `id`.
-    ///
-    /// - Parameters:
-    ///   - id: The automation.
-    ///   - hash: The folder's hash after the save.
-    ///   - author: The agent.
-    ///   - known: The automations there are, so a gone one's note goes.
-    /// - Throws: `PersistenceError.writeFailed`.
-    @concurrent
-    package func noteSave(
-        ofAutomation id: UUID,
-        hash: String,
-        by author: AgentChangeAuthor,
-        known: Set<UUID>
-    ) async throws(PersistenceError) {
-        try await change { $0.noteSave(ofAutomation: id, hash: hash, by: author, known: known) }
-    }
-
     /// Notes that an agent saved `connection` as it is.
     ///
     /// - Parameters:
