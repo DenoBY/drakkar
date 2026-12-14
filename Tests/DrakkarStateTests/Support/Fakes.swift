@@ -1025,17 +1025,34 @@ final class FakeAppState: AppStateStore, Sendable {
 /// The projects' preferences as a host keeps them: each change laid over its entry.
 final class FakePreferences: ProjectPreferencesStorage {
     let entries = Mutex<[ProjectPreferences]>([])
+    /// True while changes wait for ``flush()``, as the host's storage sends them a moment later.
+    let holdsUntilFlush = Mutex(false)
+    private let held = Mutex<[(entry: ProjectPreferences, previous: ProjectPreferences)]>([])
 
     func load() async -> [ProjectPreferences]? { entries.withLock { $0 } }
 
     func keep(_ entry: ProjectPreferences, previous: ProjectPreferences) {
+        if holdsUntilFlush.withLock({ $0 }) {
+            held.withLock { $0.append((entry, previous)) }
+        } else {
+            apply(entry, previous: previous)
+        }
+    }
+
+    func flush() async {
+        let waiting = held.withLock { held in
+            defer { held = [] }
+            return held
+        }
+        for change in waiting { apply(change.entry, previous: change.previous) }
+    }
+
+    private func apply(_ entry: ProjectPreferences, previous: ProjectPreferences) {
         guard let change = try? ProjectPreferencesChange(from: previous, to: entry) else { return }
         entries.withLock { entries in
             if let changed = try? change.applied(to: entries) { entries = changed }
         }
     }
-
-    func flush() async {}
 
     /// The first entry kept.
     var first: ProjectPreferences? { entries.withLock { $0.first } }

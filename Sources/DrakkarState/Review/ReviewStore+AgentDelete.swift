@@ -412,6 +412,8 @@ extension ReviewStore {
         }
         // The dialog counts unsent notes, the ones kept from the last launch too.
         await notesReady()
+        // The host names a deleted workspace to its creator by the names it keeps: a rename a moment ago goes first.
+        await app.flushPreferences(of: project)
         let into = mergeTarget(of: workspace)
         let context = RemovalContext(project: project, base: into.branch)
         let told = DeleteTold(
