@@ -184,8 +184,8 @@ enum BackgroundCommands {
         sounds: BannerSounds
     ) -> any AutomationBanners {
         guard UserNotifier.canPost, environment["DRAKKAR_HARNESS"] == nil else { return SilentAutomationBanners() }
-        // The notifier calls from its own executor; NSSound is the main thread's. A sound starts before the program's
-        // last post returns, so `played()` after it waits for it.
+        // The notifier calls from its own executor; NSSound is the main thread's. The main actor runs its jobs in the
+        // order they came: a sound queued before the program's last post returns starts before `played()` looks.
         let notifier = UserNotifier(playSound: { sound in Task { @MainActor in sounds.play(sound) } })
         Task {
             for await activation in notifier.activations {
