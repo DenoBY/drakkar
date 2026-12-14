@@ -6,8 +6,8 @@ import Synchronization
 
 /// The folder a scenario owns: everything the run writes stays in it.
 ///
-/// `support/` is the data folder, `home/` the home folder and `~/.claude`, `bin/` the stand-in `claude`, `repos/` the
-/// repositories the scenario makes, `shots/` the screenshot requests and pictures, `report.json` the report.
+/// `support/` is the data folder, `home/` the home folder and `~/.claude`, `repos/` the repositories
+/// the scenario makes, `shots/` the screenshot requests and pictures, `report.json` the report.
 nonisolated struct ScenarioRoot: Sendable {
     /// The file that marks a folder a harness may empty.
     static let marker = ".drakkar-harness"
@@ -16,8 +16,6 @@ nonisolated struct ScenarioRoot: Sendable {
 
     let url: URL
 
-    /// The folder of the stand-in `claude` that the launch's `PATH` finds first.
-    var programs: URL { LaunchEnvironment.scenarioPrograms(root: url) }
     /// The scenario's home folder, ``LaunchEnvironment/scenario(root:fakeClaude:)`` sets it.
     var home: URL { url.appending(path: "home", directoryHint: .isDirectory) }
     var repos: URL { url.appending(path: "repos", directoryHint: .isDirectory) }
@@ -75,18 +73,6 @@ nonisolated struct ScenarioRoot: Sendable {
             throw error
         } catch {
             throw .rootNotPrepared(String(describing: error))
-        }
-    }
-
-    /// Puts `claude` in ``programs``, standing for `fakeClaude`.
-    func linkClaude(to fakeClaude: URL) throws(ScenarioSetupError) {
-        let link = programs.appending(path: "claude", directoryHint: .notDirectory)
-        do {
-            try FileManager.default.createDirectory(at: programs, withIntermediateDirectories: true)
-            try? FileManager.default.removeItem(at: link)
-            try FileManager.default.createSymbolicLink(at: link, withDestinationURL: fakeClaude)
-        } catch {
-            throw .rootNotPrepared("no stand-in claude in \(programs.path(percentEncoded: false)): \(error)")
         }
     }
 

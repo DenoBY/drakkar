@@ -431,7 +431,7 @@ enum Scenarios {
         return 0
     }
 
-    /// Prints the private ssh folder of the launches on the scenario root `root`.
+    /// Clears the demo folders site-shots and promo left in `~/Projects` (``DemoFolders``).
     private static func clearDemo() -> Int32 {
         do {
             _ = try DemoFolders.clear()
@@ -442,6 +442,7 @@ enum Scenarios {
         }
     }
 
+    /// Prints the private ssh folder of the launches on the scenario root `root`.
     private static func printSSHFolder(root path: String?) -> Int32 {
         guard let path, let root = URL(absolutePath: path, isDirectory: true) else {
             FileHandle.standardError.write(Data("DRAKKAR_SCENARIO_ROOT is not an absolute path\n".utf8))
