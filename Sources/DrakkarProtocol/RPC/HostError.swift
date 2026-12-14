@@ -115,7 +115,8 @@ extension HostError: Codable {
     private enum CodingKeys: String, CodingKey {
         case kind, reason, git, files, rollback, sessions, workspaceFiles, worktree, agentFiles, move
         case agentSetup, agent
-        /// The failure of the kind `claude`: Claude Code's `agentSetup`.
+        /// The failure of the kind `claude`, Claude Code's `agentSetup` by its old name: the protocol changes only
+        /// additively, so the old kind stays decoded.
         case claude
         case automation
         case place

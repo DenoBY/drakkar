@@ -46,7 +46,8 @@ package enum AgentSetupCall: Codable, Hashable, Sendable {
 
     /// The group of the calls.
     package static let group = "agentSetup"
-    /// Another name of the group, `claude.<name>`, which a host answers as `agentSetup.<name>`.
+    /// Another name of the group, `claude.<name>`, which a host answers as `agentSetup.<name>`: the protocol changes
+    /// only additively, so the old name stays answered.
     package static let claudeGroup = "claude"
 
     /// The method's name.
