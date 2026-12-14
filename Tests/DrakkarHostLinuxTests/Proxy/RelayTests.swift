@@ -97,8 +97,10 @@ struct RelayTests {
             shutdown(daemon, Int32(SHUT_WR))
             return sent
         }
-        // The pipe is full with nobody reading it: the relay's next write finds no room.
-        #expect(await eventually { Self.unread(output.read) == Int(capacity) })
+        // The pipe is full with nobody reading it: the relay's next write finds no room. Full counts the pipe's
+        // pages, not its bytes: the relay writes what each read of the socket gives, and pages it filled in part
+        // leave the full pipe holding less than its capacity.
+        #expect(await eventually { !Self.hasRoom(output.write) })
         let received = Task { try await Descriptors.readToEnd(output.read) }
         #expect(await daemonSide.value)
         await relay.value
@@ -138,11 +140,9 @@ struct RelayTests {
         return try #require(bytes)
     }
 
-    /// The bytes waiting in the pipe `descriptor` reads.
-    private static func unread(_ descriptor: Int32) -> Int {
-        var count: Int32 = 0
-        let asked = withUnsafeMutablePointer(to: &count) { ioctl(descriptor, UInt(FIONREAD), $0) }
-        guard asked == 0 else { return -1 }
-        return Int(count)
+    /// Whether the pipe `descriptor` writes takes a write without waiting.
+    private static func hasRoom(_ descriptor: Int32) -> Bool {
+        var entry = pollfd(fd: descriptor, events: Int16(POLLOUT), revents: 0)
+        return poll(&entry, 1, 0) != 0
     }
 }
