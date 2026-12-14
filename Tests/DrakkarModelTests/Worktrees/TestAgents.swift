@@ -35,7 +35,6 @@ enum TestAgents {
             kind: .claude,
             files: files,
             worktrees: worktrees,
-            capabilities: ClaudeAgent.capabilities,
             defaultCopy: [".claude/settings.local.json"],
             copyListFile: ".worktreeinclude",
             readLock: lock(reason:)

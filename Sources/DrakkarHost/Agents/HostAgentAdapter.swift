@@ -9,14 +9,14 @@ import DrakkarModel
 /// How a host runs one agent: reads its hooks and sessions, asks its flows' checks, finds the process behind its
 /// copies, keeps its own folders writable and writes the files its sessions start with.
 ///
-/// The composition root makes one per agent and hands them to the engine through ``HostAgentAdapters``; a new agent
-/// is a new adapter beside Claude Code's.
+/// The composition root makes one per agent and hands them to the engine through ``HostAgentAdapters``. What the agent
+/// can do shows in its optional members: one that runs no flows has no ``flowDialect``, one the host does not install
+/// no ``setup``.
 package protocol HostAgentAdapter: Sendable {
     /// The agent it runs.
     var kind: AgentKind { get }
     /// What general code knows of the agent's files, copies and locks.
     var profile: AgentProfile { get }
-    var capabilities: AgentCapabilities { get }
     /// Reads the agent's hooks and status line.
     var hookReader: any AgentHookReader.Type { get }
     /// How the agent asks a flow line's check, `nil` for an agent that runs no flows.

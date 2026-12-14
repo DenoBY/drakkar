@@ -50,7 +50,6 @@ package struct ClaudeHostAdapter: HostAgentAdapter {
 
     package var kind: AgentKind { .claude }
     package var profile: AgentProfile { ClaudeAgent.profile }
-    package var capabilities: AgentCapabilities { ClaudeAgent.capabilities }
     package var hookReader: any AgentHookReader.Type { ClaudeHookReader.self }
     package var flowDialect: (any FlowDialect)? { ClaudeFlowDialect() }
     package var timings: AgentTimings { .claude }

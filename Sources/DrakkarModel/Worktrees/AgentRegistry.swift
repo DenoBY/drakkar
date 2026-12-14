@@ -11,7 +11,6 @@ package struct AgentProfile: Sendable {
     package var files: AgentFileSet
     /// Where the agent puts its copies and what it leaves in their gitdir.
     package var worktrees: AgentWorktreeConvention
-    package var capabilities: AgentCapabilities
     /// Copy-list lines a project copies when it names none, such as the agent's settings a workspace keeps
     /// its own.
     package var defaultCopy: [String]
@@ -31,7 +30,6 @@ package struct AgentProfile: Sendable {
         kind: AgentKind,
         files: AgentFileSet,
         worktrees: AgentWorktreeConvention,
-        capabilities: AgentCapabilities,
         defaultCopy: [String] = [],
         settingsFolder: AgentSettingsFolder? = nil,
         copyListFile: String? = nil,
@@ -41,7 +39,6 @@ package struct AgentProfile: Sendable {
         self.kind = kind
         self.files = files
         self.worktrees = worktrees
-        self.capabilities = capabilities
         self.defaultCopy = defaultCopy
         self.settingsFolder = settingsFolder
         self.copyListFile = copyListFile

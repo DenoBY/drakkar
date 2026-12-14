@@ -71,15 +71,11 @@ package enum ClaudeAgent {
         reader: files.reader
     )
 
-    /// What Claude Code can do: it posts its events over HTTP.
-    package static let capabilities = AgentCapabilities(hookTransport: .http)
-
     /// The profile general code reads.
     package static let profile = AgentProfile(
         kind: .claude,
         files: files,
         worktrees: worktrees,
-        capabilities: capabilities,
         defaultCopy: defaultCopy,
         settingsFolder: settingsFolder,
         copyListFile: copyListFile,
