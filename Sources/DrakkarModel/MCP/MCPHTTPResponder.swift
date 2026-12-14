@@ -37,6 +37,7 @@ package struct MCPHTTPResponder: Sendable {
     ///   - agentID: The pane from `X-Drakkar-Agent`; empty counts as none.
     ///   - agent: The agent that sends it, named in the error of a call without a pane.
     ///   - handler: Who answers the tools; `nil` while it is not ready.
+    /// - Returns: What to send back over HTTP.
     package func answer(
         to body: Data,
         agentID: String?,

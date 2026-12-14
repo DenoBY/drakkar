@@ -25,6 +25,7 @@ struct AgentRunTests {
         let program: URL
 
         /// - Parameter otherKind: Whether the host also holds Claude Code's adapter as an agent of another kind.
+        /// - Throws: When the folder or the fake program can't be made.
         init(otherKind: Bool = false) throws {
             root = try LocalDisk().makeFolder(named: "drakkar-agent-run")
             let platform = RecordingPlatform()

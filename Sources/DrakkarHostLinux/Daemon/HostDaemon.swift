@@ -268,8 +268,10 @@ package actor HostDaemon: HostDaemonControl {
         endProcess(0)
     }
 
-    /// What writes the files `agent`'s sessions start with for the hook endpoint now, the proxy the client gave in
-    /// their settings: the port is this machine's, so they are in its own folder, `machines/<key>/support/`.
+    /// Makes the writer of the files the sessions of `agent` start with, for the hook endpoint now.
+    ///
+    /// The files carry the proxy the client gave in their settings; the port is this machine's, so they are in its own
+    /// folder, `machines/<key>/support/`.
     ///
     /// - Returns: The writer; `nil` when the hooks do not listen or there is no support folder, which is logged.
     private func agentSupportWriter(for agent: any HostAgentAdapter) -> AgentFilesWriter? {

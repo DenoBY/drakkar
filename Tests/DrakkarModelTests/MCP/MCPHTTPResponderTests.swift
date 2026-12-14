@@ -78,7 +78,8 @@ struct MCPHTTPResponderTests {
 
     @Test("tools/call goes to the handler; without a pane it names the agent, without a handler it says to wait")
     func callTool() async {
-        let body = #"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"workspace_info","arguments":{"a":1}}}"#
+        let body =
+            #"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"workspace_info","arguments":{"a":1}}}"#
         let expected = { (result: MCPToolResult) in
             MCPHTTPResponder.Answer.ok(MCPProtocol.callResponse(id: .number(3), result: result))
         }
