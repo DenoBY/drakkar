@@ -142,6 +142,10 @@ package final class InfoPopoverTrigger {
 
     package init() {}
 
+    /// True while an open or a close waits for the pointer to rest or stay away: once none does, only the pointer, a
+    /// click or a key changes the help.
+    package var isWaiting: Bool { waitTask != nil }
+
     /// The view the help opens under, in its window.
     package func attach(_ anchor: NSView) {
         self.anchor = anchor

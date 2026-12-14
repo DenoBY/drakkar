@@ -1,6 +1,7 @@
 #if DEBUG
 import AppKit
 import DrakkarCore
+import DrakkarHost
 import DrakkarModel
 import DrakkarServices
 import DrakkarState
@@ -146,9 +147,10 @@ enum AgentStatusScenario {
             send(.userPromptSubmit, prompt: wakeUp("a2"), from: agent, s: s)
             send(.stop, running: [], tasks: ["b2": .shell], commands: ["b2": "swift test"], from: agent, s: s)
         }
-        await waitForServerCheck()
         try await s.step("Look at the tab row while a2 waits for its tests") {
+            await hostTookEvents(s)
         } expect: {
+            try await requireNoServerCheck(ofAgent: agent.agentID, s: s)
             try tabRow(says: "1 agent", in: window, s: s)
             try ScenarioCheckFailure.requireEqual(agent.status, AgentStatus.waiting(agents: 1), "the agent's status")
             let finished = s.ui.labels("claude finished", in: window)
@@ -824,9 +826,23 @@ enum AgentStatusScenario {
         s.app.store.handle(event)
     }
 
-    /// Waits past the check for servers a Stop with a background shell starts at once.
-    private static func waitForServerCheck() async {
-        try? await Task.sleep(for: .seconds(1))
+    /// Waits until this Mac's host took every hook event sent to it.
+    private static func hostTookEvents(_ s: ScenarioContext) async {
+        await s.app.launched.thisMac.engine.waitForQueued()
+    }
+
+    /// Fails unless the host holds the agent's subagent shell b2 and checks none of its shells for servers: a2's shell
+    /// is waited for whatever it does.
+    private static func requireNoServerCheck(ofAgent agentID: String, s: ScenarioContext) async throws {
+        let engine = s.app.launched.thisMac.engine
+        let turn = await engine.turn(ofAgent: agentID)
+        try ScenarioCheckFailure.requireEqual(
+            turn?.background.tasks["b2"],
+            BackgroundTaskKind.shell,
+            "the host's tasks of tab 1"
+        )
+        let checks = await engine.checksShells(ofAgent: agentID)
+        try s.check(!checks, "no check for servers", got: "the host checks tab 1's shells")
     }
 
     /// The prompt Claude Code wakes the agent with when its background agent or shell `id` finished.

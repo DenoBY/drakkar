@@ -1409,9 +1409,12 @@ enum InboxScenario {
         } expect: {
             try ScenarioCheckFailure.requireEqual(pane.displayStatus, .idle, "the agent's status")
         }
-        try await s.step("Look at the tasks a moment later: nothing took the first task's place") {
-            // The Inbox follows its agents' statuses a moment after they change.
-            try await Task.sleep(for: .seconds(1))
+        // The Inbox follows its agents' statuses on a later turn, which shows nothing when it changes nothing: following
+        // at once makes the look below read what that turn decides.
+        try await s.prepare("The Inbox follows the idle agent") {
+            s.app.store.inbox.followStartedTasks()
+        }
+        try await s.step("Look at the tasks: nothing took the first task's place") {
         } expect: {
             try ScenarioCheckFailure.requireEqual(task(limitedTitle)?.status, .working, "the limited task's status")
             try ScenarioCheckFailure.requireEqual(task(queued)?.status, .queued, "the last task's status")

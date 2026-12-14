@@ -125,6 +125,16 @@ struct UserInput {
         NSApp.postEvent(event, atStart: false)
     }
 
+    /// Posts a key press as ``postKey(_:_:in:)`` does and returns what tells once the app took it: a press that
+    /// changes nothing shows nothing, and a check of that could run before the press arrived.
+    func postKeyWatched(_ key: String, _ modifiers: NSEvent.ModifierFlags, in window: NSWindow) -> PostedKey {
+        let posted = PostedKey()
+        guard let event = keyEvent(.keyDown, characters: key, modifiers: modifiers, in: window) else { return posted }
+        posted.watch(event)
+        NSApp.postEvent(event, atStart: false)
+        return posted
+    }
+
     private func keyEvent(
         _ type: NSEvent.EventType,
         characters: String,
@@ -554,6 +564,25 @@ private enum KeyCodes {
     static func isShifted(_ characters: String) -> Bool {
         guard let first = characters.first else { return false }
         return shifted[first] != nil || (first.isLetter && first.isUppercase)
+    }
+}
+
+/// A key press posted to the app's event queue: taken once the app's event loop handed it on.
+@MainActor
+final class PostedKey {
+    private(set) var isTaken = false
+    private var monitor: Any?
+
+    fileprivate func watch(_ posted: NSEvent) {
+        let (time, code, window) = (posted.timestamp, posted.keyCode, posted.windowNumber)
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            if event.timestamp == time, event.keyCode == code, event.windowNumber == window { self?.isTaken = true }
+            return event
+        }
+    }
+
+    isolated deinit {
+        if let monitor { NSEvent.removeMonitor(monitor) }
     }
 }
 #endif
