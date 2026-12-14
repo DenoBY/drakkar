@@ -38,16 +38,6 @@ package protocol AgentAdapter: Sendable {
     /// How the hook server reads the agent's hooks and answers them.
     var hookDialect: any AgentHookDialect { get }
 
-    /// Runs the agent once without a terminal, with nothing but what `request` names.
-    ///
-    /// Ending the iteration stops the run. Files the run needs go into the request's `filesFolder` and go away
-    /// with it, however it ends.
-    ///
-    /// - Parameter request: What the agent gets.
-    /// - Returns: What it does as it runs, up to `.finished`. It fails with ``AgentHeadlessRefusal`` before the
-    ///   agent starts, or with `ProcessError`, `.timedOut` included.
-    func runHeadless(_ request: AgentHeadlessRequest) -> AsyncThrowingStream<AgentHeadlessEvent, any Error>
-
     /// Returns what a whole line of a run's output says for a person; scripts print into the same output.
     ///
     /// - Parameters:
@@ -62,14 +52,6 @@ package protocol AgentAdapter: Sendable {
     /// - Parameter code: The code.
     /// - Returns: The explanation, `nil` for a code the adapter doesn't know.
     func headlessFailureExplanation(of code: String) -> RunFailureExplanation?
-
-    /// Removes what the agent keeps of one session of a run without a terminal, when its record goes.
-    ///
-    /// - Parameters:
-    ///   - sessionID: The session, as ``AgentHeadlessResult/sessionID`` named it.
-    ///   - folder: The folder the run started in.
-    ///   - environment: The environment the run had, which can say where the agent keeps its files.
-    func removeHeadlessSession(_ sessionID: String, ranIn folder: URL, environment: [String: String]) async
 
     /// Writes what a session in a terminal needs to go on from a run without a terminal.
     ///
@@ -98,9 +80,6 @@ extension AgentAdapter {
 
     /// An agent with no codes of its own explains none.
     package func headlessFailureExplanation(of code: String) -> RunFailureExplanation? { nil }
-
-    /// An agent that keeps nothing per session has nothing to remove.
-    package func removeHeadlessSession(_ sessionID: String, ranIn folder: URL, environment: [String: String]) async {}
 
     /// An agent with no runs without a terminal has none to go on from.
     package func writeSessionFiles(_ session: AgentSessionRequest) async throws(AgentHeadlessRefusal)

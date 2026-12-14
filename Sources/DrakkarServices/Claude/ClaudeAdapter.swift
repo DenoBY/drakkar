@@ -19,8 +19,6 @@ package struct ClaudeAdapter: AgentAdapter {
     package let hookDialect: any AgentHookDialect = ClaudeHookDialect()
     private let writeHookFiles: @Sendable (HookEndpoint, _ env: [String: String]) throws -> HookFiles
     private let userSettings: @Sendable (_ environment: [String: String]) -> [String: String]
-    private let runner: any ProcessRunner
-    private let versionTimeout: Duration
 
     /// Creates the adapter.
     ///
@@ -31,20 +29,14 @@ package struct ClaudeAdapter: AgentAdapter {
     ///     only when the hook file was not written.
     ///   - userSettings: The proxy variables of `env` in the user's own `settings.json`, as `claude` started in an
     ///     environment finds it (``ClaudeSettingsEnvironment/variables(environment:)``); none by default.
-    ///   - runner: Runs `claude` without a terminal.
-    ///   - versionTimeout: How long `claude --version` may take before a run without a terminal is refused.
     package init(
         locator: any AgentLocator,
         writeHookFiles: @escaping @Sendable (HookEndpoint, _ env: [String: String]) throws -> HookFiles,
-        userSettings: @escaping @Sendable (_ environment: [String: String]) -> [String: String] = { _ in [:] },
-        runner: any ProcessRunner = SystemProcessRunner(),
-        versionTimeout: Duration = .seconds(5)
+        userSettings: @escaping @Sendable (_ environment: [String: String]) -> [String: String] = { _ in [:] }
     ) {
         self.locator = locator
         self.writeHookFiles = writeHookFiles
         self.userSettings = userSettings
-        self.runner = runner
-        self.versionTimeout = versionTimeout
     }
 
     /// Writes the hook files, the proxy in them, and returns the launcher of sessions with them.
@@ -70,10 +62,6 @@ package struct ClaudeAdapter: AgentAdapter {
             cleanSettingsFile: files.cleanSettings,
             environment: environment
         )
-    }
-
-    package func runHeadless(_ request: AgentHeadlessRequest) -> AsyncThrowingStream<AgentHeadlessEvent, any Error> {
-        ClaudeHeadlessRun(locator: locator, runner: runner, versionTimeout: versionTimeout).stream(request)
     }
 
     package func writeSessionFiles(_ session: AgentSessionRequest) async throws(AgentHeadlessRefusal)
@@ -105,16 +93,5 @@ package struct ClaudeAdapter: AgentAdapter {
 
     package func connectionsFile(environment: [String: String], home: URL) -> URL? {
         ClaudeHome.userSettingsFile(environment: environment, home: home)
-    }
-
-    package func removeHeadlessSession(_ sessionID: String, ranIn folder: URL, environment: [String: String]) async {
-        // The id comes from a record a tool with a shell could change: only a real id may name files here.
-        guard UUID(uuidString: sessionID) != nil else { return }
-        for projectFolder in ClaudeHome(environment: environment).projectFolders(for: folder) {
-            let session = projectFolder.appending(path: sessionID, directoryHint: .isDirectory)
-            let transcript = projectFolder.appending(path: "\(sessionID).jsonl", directoryHint: .notDirectory)
-            try? FileManager.default.removeItem(at: transcript)
-            try? FileManager.default.removeItem(at: session)
-        }
     }
 }
