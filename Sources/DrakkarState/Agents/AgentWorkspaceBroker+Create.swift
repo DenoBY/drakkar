@@ -227,9 +227,12 @@ extension AgentWorkspaceBroker {
             let key = PathKey.normalized(added.path)
             // Its creation may have ended since: the row is there, the call has not heard yet.
             let made = added.project.workspaces.first { PathKey.normalized($0.path) == key }
+            let foreseen = added.waitsForApproval ? "waiting_for_setup_approval" : "setting_up"
+            // A row of several repositories is listed before its settings files are read again and "Run this setup?"
+            // is asked: while it sets up, what the call foresaw stands.
             let status =
                 made.map { Self.status(of: $0, stage: added.project.agentStage(of: $0), in: added.project) }
-                ?? (added.waitsForApproval ? "waiting_for_setup_approval" : "setting_up")
+                .map { $0 == "setting_up" ? foreseen : $0 } ?? foreseen
             var object: [String: JSONValue] = [
                 "workspace": .string(added.name),
                 "branch": .string(added.branch),
@@ -277,7 +280,7 @@ extension AgentWorkspaceBroker {
         case .setupFailed: return "setup_failed"
         case .setupStopped: return "setup_stopped"
         case .agentStarted:
-            if store.groupSetup(at: workspace.path)?.phase == .running { return "setting_up" }
+            if store.runningSetup(at: workspace.path) != nil { return "setting_up" }
             switch store.setupStatus(at: workspace.path) {
             case .skipped(let setup) where setup.isRunning: return "setting_up"
             case .failed(let failure) where failure.isRunning: return "setting_up"
