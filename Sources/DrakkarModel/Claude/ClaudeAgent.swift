@@ -71,11 +71,22 @@ package enum ClaudeAgent {
         reader: files.reader
     )
 
+    /// What Claude Code can do: it posts its events over HTTP, and runs everything Drakkar asks of an agent.
+    package static let capabilities = AgentCapabilities(
+        hookTransport: .http,
+        statusLine: true,
+        flowPlugins: true,
+        headless: true,
+        ask: true,
+        installsOnServer: true
+    )
+
     /// The profile general code reads.
     package static let profile = AgentProfile(
         kind: .claude,
         files: files,
         worktrees: worktrees,
+        capabilities: capabilities,
         defaultCopy: defaultCopy,
         settingsFolder: settingsFolder,
         copyListFile: copyListFile,

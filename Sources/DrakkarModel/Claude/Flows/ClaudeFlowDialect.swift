@@ -1,8 +1,11 @@
-import DrakkarModel
-import Foundation
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
 
-/// How Claude Code runs flows: its check calls (``ClaudeFlowChecks``, which a host's runner of checks reads), the
-/// commands its skills run as they load, and its words for Settings › Flows.
+/// How Claude Code runs flows: its check calls (``ClaudeFlowChecks``), the commands its skills run as they load, and its
+/// words for Settings › Flows.
 package struct ClaudeFlowDialect: FlowDialect {
     package init() {}
 
@@ -29,7 +32,7 @@ package struct ClaudeFlowDialect: FlowDialect {
     package var reservedNames: [String] { Self.reservedNames }
 
     /// The prefixes Claude Code refuses in the names of plugins' skills and agents.
-    static let reservedNames = ClaudeFlowPlugin.reservedNames
+    package static let reservedNames = ClaudeFlowPlugin.reservedNames
 
     /// Each ` ```! ` block and `` !`command` `` Claude Code runs as it loads a skill.
     package func loadCommands(in text: String) -> [String] {

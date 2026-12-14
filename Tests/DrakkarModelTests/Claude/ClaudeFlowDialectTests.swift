@@ -2,8 +2,6 @@ import DrakkarModel
 import Foundation
 import Testing
 
-@testable import DrakkarServices
-
 @Suite("Claude flow dialect")
 struct ClaudeFlowDialectTests {
     private let dialect = ClaudeFlowDialect()

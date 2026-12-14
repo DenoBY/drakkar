@@ -10,7 +10,8 @@ enum TestAgents {
                 id: "claude",
                 displayName: "Claude",
                 pathRules: [.insideWorktree(".claude/worktrees")]
-            )
+            ),
+            capabilities: ClaudeAgent.capabilities
         )
     ])
 }
