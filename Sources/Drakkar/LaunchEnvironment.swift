@@ -62,6 +62,22 @@ struct LaunchEnvironment {
             AppSupportFolder(url: root.appending(path: "support", directoryHint: .isDirectory))
         }
 
+        /// The folder whose `claude` is a scenario's stand-in: `<root>/bin`.
+        nonisolated static func scenarioPrograms(root: URL) -> URL {
+            root.appending(path: "bin", directoryHint: .isDirectory)
+        }
+
+        /// `PATH` of a scenario's launch: its stand-in claude first, and no folder that holds a real one.
+        ///
+        /// A headless run (Ask, an automation) looks claude up in `PATH` before anything else.
+        private static func scenarioPath(root: URL) -> String {
+            let inherited = ProcessInfo.processInfo.environment["PATH"] ?? "/usr/bin:/bin"
+            let withoutClaude = inherited.split(separator: ":").map(String.init).filter { folder in
+                !FileManager.default.isExecutableFile(atPath: folder + "/claude")
+            }
+            return ([scenarioPrograms(root: root).path(percentEncoded: false)] + withoutClaude).joined(separator: ":")
+        }
+
         /// A scenario's launch: the data folder is `<root>/support`, the home folder `<root>/home`.
         static func scenario(root: URL, fakeClaude: URL) -> LaunchEnvironment {
             let home = root.appending(path: "home", directoryHint: .isDirectory)
@@ -83,6 +99,7 @@ struct LaunchEnvironment {
                 // would run on the user's own.
                 processVariables: [
                     "SHELL": "/bin/zsh",
+                    "PATH": scenarioPath(root: root),
                     "HOME": homePath,
                     "ZDOTDIR": homePath,
                     DrakkarEnvironment.supportFolder: scenarioFolder(root: root).url.path(percentEncoded: false),

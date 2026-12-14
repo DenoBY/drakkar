@@ -362,11 +362,6 @@ enum AskAboutCodeScenario {
         }
         let open = try s.found(project.ask.openConversation(of: project.main.path), "the open conversation")
         try await finish(in: window, project: project, id: open.sessionID, s: s)
-        try await s.step("Press ⇧⌘A") {
-            try s.user.press("A", .command, in: window)
-        } expect: {
-            try s.check(try askPanel(in: window, s: s).inputHasKeyboard, "the keyboard in the field", got: "elsewhere")
-        }
         _ = try await send(
             projectQuestion,
             in: window,

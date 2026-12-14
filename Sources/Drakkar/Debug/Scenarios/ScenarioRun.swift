@@ -103,6 +103,7 @@ final class ScenarioRun {
             }
             // Last: a run that cannot start leaves the root as it was.
             let root = try ScenarioRoot.prepare(environment["DRAKKAR_SCENARIO_ROOT"], emptying: launch == 1)
+            try root.linkClaude(to: fakeClaude)
             let recorder = ScenarioRecorder(scenario: name, file: root.report)
             return ScenarioRun(
                 scenario: scenario,
