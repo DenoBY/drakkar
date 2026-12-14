@@ -8,34 +8,34 @@ private enum RowMetrics {
     /// Left edge of the dot's column, 14 from the row's highlight: room for the unseen ring.
     static let dotX = Scale.length(14)
     /// The dot's column (`grid-template-columns: 10px …`).
-    static let dotColumn = Scale.length(10)
+    static let dotColumn: CGFloat = DesignTokens.Space.s10
     /// Gap between the dot column and the text: with the label's own inset, 10 between the ring and the text.
-    static let dotGap = Scale.length(6)
+    static let dotGap: CGFloat = DesignTokens.Space.s6
     /// The highlight keeps this off the row's top and bottom: two highlighted rows stand 2 apart.
     static let selectionInset = Scale.length(1)
     /// The `+a −d` chip.
-    static let chipHeight = Scale.length(24)
-    static let noteHeight = Scale.length(16)
+    static let chipHeight: CGFloat = DesignTokens.Space.s24
+    static let noteHeight: CGFloat = DesignTokens.Space.s16
     /// The rename row: padding `6px 10px 8px`, the field pulled left onto the text column.
-    static let renameTop = Scale.length(6)
-    static let renameBottom = Scale.length(8)
+    static let renameTop: CGFloat = DesignTokens.Space.s6
+    static let renameBottom: CGFloat = DesignTokens.Space.s8
     static let renameFieldPull = Scale.length(7)
     /// A child workspace sits one step in: its ring at 30, in the column of its parent's tab glyphs.
     static let childIndent = dotColumn + dotGap
     /// A row with links on a third line (a missing workspace): `padding: 4px 0`, the name on an 18-point
     /// line, 2 between the note and the links.
-    static let blockPadding = Scale.length(4)
+    static let blockPadding: CGFloat = DesignTokens.Space.s4
     static let nameLine = Scale.length(18)
-    static let linksGap = Scale.length(2)
+    static let linksGap: CGFloat = DesignTokens.Space.s2
     /// The × that stops a running setup, in place of the chip: 22 square, a 12-point icon.
     static let stopButton: CGFloat = 22
     static let stopIcon: CGFloat = 12
     /// A project's label after the note of a workspace of several repositories: `height: 16px; padding: 0 5px`,
     /// 4 apart, 8 after the note.
-    static let projectLabelHeight = Scale.length(16)
+    static let projectLabelHeight: CGFloat = DesignTokens.Space.s16
     static let projectLabelPadding = Scale.length(5)
-    static let projectLabelGap = Scale.length(4)
-    static let projectLabelsGap = Scale.length(8)
+    static let projectLabelGap: CGFloat = DesignTokens.Space.s4
+    static let projectLabelsGap: CGFloat = DesignTokens.Space.s8
 }
 
 /// The grid of the rows under a workspace or main: tabs, `⑂ N agent worktrees` and copies.
@@ -54,14 +54,14 @@ package enum SidebarGridMetrics {
     static let chevronGap = Scale.length(5)
     static let iconColumn = Scale.length(14)
     /// Between the icon column and the name.
-    static let nameGap = Scale.length(3)
+    static let nameGap: CGFloat = DesignTokens.Space.s3
     /// The status column's least width, 10 from the row's right edge: the dot alone.
     package static let statusColumn: CGFloat = Metrics.dotMedium
-    package static let rightPadding = Scale.length(10)
+    package static let rightPadding: CGFloat = DesignTokens.Space.s10
     /// Between the dot and the word.
-    static let dotGap = Scale.length(6)
+    static let dotGap: CGFloat = DesignTokens.Space.s6
     /// Between `+N −M` and the dot.
-    static let countsGap = Scale.length(8)
+    static let countsGap: CGFloat = DesignTokens.Space.s8
 
     /// Left edge of the chevron slot of a row at `level`, 1 for a tab: 15, 32, 49.
     static func chevronX(level: Int) -> CGFloat {

@@ -8,7 +8,7 @@ private enum ProjectChoiceMetrics {
     static let listMaxHeight = Metrics.menuRowHeight * visibleRows
     /// Divider: `height: 1px; margin: 5px 4px`.
     static let dividerMargin = Scale.length(5)
-    static let dividerInset = Scale.length(4)
+    static let dividerInset: CGFloat = DesignTokens.Space.s4
     /// Between the control that opens the menu and the menu.
     static let anchorGap = DesignTokens.Space.s4
 }

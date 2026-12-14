@@ -13,17 +13,22 @@ import SwiftUI
 package enum ConnectionsMetrics {
     static let listWidth = Scale.length(300)
     static let listInsets = EdgeInsets(
-        top: Scale.length(6),
-        leading: Scale.length(8),
-        bottom: Scale.length(6),
-        trailing: Scale.length(8)
+        top: DesignTokens.Space.s6,
+        leading: DesignTokens.Space.s8,
+        bottom: DesignTokens.Space.s6,
+        trailing: DesignTokens.Space.s8
     )
     /// A row on one line.
     package static let rowHeight = DesignTokens.Size.control
     /// A row with a second line under its name, as tall as a two-line row of Settings › Flows.
     package static let lineRowHeight = FlowsSettingsMetrics.lineRowHeight
-    static let rowInsets = EdgeInsets(top: 0, leading: Scale.length(8), bottom: 0, trailing: Scale.length(8))
-    static let rowGap = Scale.length(8)
+    static let rowInsets = EdgeInsets(
+        top: 0,
+        leading: DesignTokens.Space.s8,
+        bottom: 0,
+        trailing: DesignTokens.Space.s8
+    )
+    static let rowGap: CGFloat = DesignTokens.Space.s8
     /// The kind icon of a row and of the card's head.
     static let kindIcon: CGFloat = 14
     /// Where a row's second line starts: under its name, past the kind icon.
@@ -39,67 +44,67 @@ package enum ConnectionsMetrics {
     static let rowLineGap = Scale.length(1)
     static let headDescriptionWidth = Scale.length(560)
     /// The page's description on 18-point lines.
-    static let headLineSpacing = Scale.length(3)
+    static let headLineSpacing: CGFloat = DesignTokens.Space.s3
     static let paneHeadInsets = EdgeInsets(
-        top: Scale.length(12),
-        leading: Scale.length(20),
-        bottom: Scale.length(10),
-        trailing: Scale.length(20)
+        top: DesignTokens.Space.s12,
+        leading: DesignTokens.Space.s20,
+        bottom: DesignTokens.Space.s10,
+        trailing: DesignTokens.Space.s20
     )
-    static let paneHeadGap = Scale.length(8)
+    static let paneHeadGap: CGFloat = DesignTokens.Space.s8
     static let sectionInsets = EdgeInsets(
-        top: Scale.length(6),
-        leading: Scale.length(20),
-        bottom: Scale.length(4),
-        trailing: Scale.length(20)
+        top: DesignTokens.Space.s6,
+        leading: DesignTokens.Space.s20,
+        bottom: DesignTokens.Space.s4,
+        trailing: DesignTokens.Space.s20
     )
     static let secretRowHeight = Scale.length(34)
     static let secretValueWidth = Scale.length(64)
-    static let sideInset = Scale.length(20)
+    static let sideInset: CGFloat = DesignTokens.Space.s20
     static let toolRowHeight = Scale.length(26)
     static let toolNameWidth = Scale.length(170)
-    static let toolsBottom = Scale.length(8)
+    static let toolsBottom: CGFloat = DesignTokens.Space.s8
     static let configMaxHeight = Scale.length(240)
     static let configMinLines = 3
     static let propsLabelWidth = Scale.length(96)
-    static let propsRowGap = Scale.length(6)
-    static let propsColumnGap = Scale.length(12)
-    static let propsBottom = Scale.length(12)
+    static let propsRowGap: CGFloat = DesignTokens.Space.s6
+    static let propsColumnGap: CGFloat = DesignTokens.Space.s12
+    static let propsBottom: CGFloat = DesignTokens.Space.s12
     static let portWidth = Scale.length(72)
-    static let pairGap = Scale.length(8)
+    static let pairGap: CGFloat = DesignTokens.Space.s8
     static let keyCut = 26
     static let reasonInsets = EdgeInsets(
-        top: Scale.length(10),
-        leading: Scale.length(12),
-        bottom: Scale.length(10),
-        trailing: Scale.length(12)
+        top: DesignTokens.Space.s10,
+        leading: DesignTokens.Space.s12,
+        bottom: DesignTokens.Space.s10,
+        trailing: DesignTokens.Space.s12
     )
-    static let reasonGap = Scale.length(8)
+    static let reasonGap: CGFloat = DesignTokens.Space.s8
     /// After a machine's name in SIGN-IN, past the row's own 8: its words line up with the values of Bound to and
     /// Environment, 12 past their label column.
-    static let signInNameGap = Scale.length(4)
+    static let signInNameGap: CGFloat = DesignTokens.Space.s4
     /// Under the box of a machine's failed sign-in.
-    static let signInBoxBottom = Scale.length(10)
-    static let reasonBottom = Scale.length(12)
+    static let signInBoxBottom: CGFloat = DesignTokens.Space.s10
+    static let reasonBottom: CGFloat = DesignTokens.Space.s12
     static let errorInsets = EdgeInsets(
-        top: Scale.length(8),
-        leading: Scale.length(20),
-        bottom: Scale.length(8),
-        trailing: Scale.length(20)
+        top: DesignTokens.Space.s8,
+        leading: DesignTokens.Space.s20,
+        bottom: DesignTokens.Space.s8,
+        trailing: DesignTokens.Space.s20
     )
     static let hintInsets = EdgeInsets(
-        top: Scale.length(8),
-        leading: Scale.length(20),
-        bottom: Scale.length(12),
-        trailing: Scale.length(20)
+        top: DesignTokens.Space.s8,
+        leading: DesignTokens.Space.s20,
+        bottom: DesignTokens.Space.s12,
+        trailing: DesignTokens.Space.s20
     )
-    static let hintSize = Scale.font(11.5)
+    static let hintSize = DesignTokens.Text.hint.size
     static let rowMenuWidth = Scale.length(220)
     static let emptyTextWidth = Scale.length(400)
-    static let emptyGap = Scale.length(6)
-    static let emptyButtonsTop = Scale.length(10)
-    static let nameTop = Scale.length(4)
-    static let actionButtonPadding = Scale.length(10)
+    static let emptyGap: CGFloat = DesignTokens.Space.s6
+    static let emptyButtonsTop: CGFloat = DesignTokens.Space.s10
+    static let nameTop: CGFloat = DesignTokens.Space.s4
+    static let actionButtonPadding: CGFloat = DesignTokens.Space.s10
 }
 
 enum ConnectionMenu {

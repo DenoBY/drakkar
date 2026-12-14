@@ -16,24 +16,24 @@ import SwiftUI
 /// the Allow box `margin: 0 20px 12px`.
 enum FlowsSettingsMetrics {
     static let headInsets = EdgeInsets(
-        top: Scale.length(16),
-        leading: Scale.length(28),
+        top: DesignTokens.Space.s16,
+        leading: DesignTokens.Space.s28,
         bottom: Scale.length(14),
-        trailing: Scale.length(28)
+        trailing: DesignTokens.Space.s28
     )
     static let flowSelectWidth = Scale.length(250)
     static let treeInsets = EdgeInsets(
-        top: Scale.length(6),
-        leading: Scale.length(8),
-        bottom: Scale.length(6),
-        trailing: Scale.length(8)
+        top: DesignTokens.Space.s6,
+        leading: DesignTokens.Space.s8,
+        bottom: DesignTokens.Space.s6,
+        trailing: DesignTokens.Space.s8
     )
     static let rowHeight = Scale.length(26)
     static let lineRowHeight = Scale.length(38)
-    static let rowLeading = Scale.length(6)
-    static let rowTrailing = Scale.length(8)
+    static let rowLeading: CGFloat = DesignTokens.Space.s6
+    static let rowTrailing: CGFloat = DesignTokens.Space.s8
     static let chevron: CGFloat = 10
-    static let chevronGap = Scale.length(6)
+    static let chevronGap: CGFloat = DesignTokens.Space.s6
     /// A level further in: a child's chevron under its parent's checkbox.
     static let levelStep: CGFloat = chevron + chevronGap
     static let checkbox: CGFloat = 14
@@ -42,7 +42,7 @@ enum FlowsSettingsMetrics {
     static let icon: CGFloat = 14
     /// The + of `+ Add ▾`, the icon of a menu button.
     static let smallIcon: CGFloat = 12
-    static let iconGap = Scale.length(8)
+    static let iconGap: CGFloat = DesignTokens.Space.s8
     /// A role's finish line: its checkbox under the role's icon.
     static let roleChildIndent: CGFloat = levelStep + checkbox + iconGap
     /// An entry of a plugin: its icon under the plugin's name.
@@ -54,37 +54,37 @@ enum FlowsSettingsMetrics {
     static let tagInsets = EdgeInsets(top: 0, leading: Scale.length(5), bottom: 0, trailing: Scale.length(5))
     static let grip: CGFloat = 7
     static let footerHeight = Scale.length(42)
-    static let footerPadding = Scale.length(16)
-    static let buttonPadding = Scale.length(10)
-    static let deletePadding = Scale.length(8)
+    static let footerPadding: CGFloat = DesignTokens.Space.s16
+    static let buttonPadding: CGFloat = DesignTokens.Space.s10
+    static let deletePadding: CGFloat = DesignTokens.Space.s8
     static let paneHeadInsets = EdgeInsets(
         top: Scale.length(14),
-        leading: Scale.length(20),
-        bottom: Scale.length(10),
-        trailing: Scale.length(20)
+        leading: DesignTokens.Space.s20,
+        bottom: DesignTokens.Space.s10,
+        trailing: DesignTokens.Space.s20
     )
     static let kindIcon: CGFloat = 16
-    static let aboutTop = Scale.length(3)
+    static let aboutTop: CGFloat = DesignTokens.Space.s3
     /// The text of a field edited in place stands this far into its hover and focus box.
-    static let inlineInset = Scale.length(4)
+    static let inlineInset: CGFloat = DesignTokens.Space.s4
     /// The key hint under a name typed in: 2 under the field.
-    static let renameHintGap = Scale.length(2)
+    static let renameHintGap: CGFloat = DesignTokens.Space.s2
     /// `↵ rename · Esc cancel` under a name typed in place.
     static let renameHints = [KeyHint("↵", "rename"), KeyHint("Esc", "cancel")]
     static let createHints = [KeyHint("↵", "create"), KeyHint("Esc", "cancel")]
     /// A row of fields stays over the border above the text, and the text under it.
     static let fieldsLimits = FlowFieldsLimits(fields: Scale.length(36), part: Scale.length(124))
     static let labelWidth = Scale.length(74)
-    static let propRowGap = Scale.length(8)
-    static let propColumnGap = Scale.length(12)
+    static let propRowGap: CGFloat = DesignTokens.Space.s8
+    static let propColumnGap: CGFloat = DesignTokens.Space.s12
     static let propsInsets = EdgeInsets(
-        top: Scale.length(2),
-        leading: Scale.length(20),
+        top: DesignTokens.Space.s2,
+        leading: DesignTokens.Space.s20,
         bottom: Scale.length(14),
-        trailing: Scale.length(20)
+        trailing: DesignTokens.Space.s20
     )
-    static let captionSize = Scale.font(11.5)
-    static let controlGap = Scale.length(8)
+    static let captionSize = DesignTokens.Text.hint.size
+    static let controlGap: CGFloat = DesignTokens.Space.s8
     static let whenWidth = Scale.length(150)
     static let timingWidth = Scale.length(136)
     static let selectWidth = Scale.length(170)
@@ -93,9 +93,9 @@ enum FlowsSettingsMetrics {
     static let toolsMinWidth = Scale.length(120)
     static let limitWidth = Scale.length(56)
     static let boxInsets = EdgeInsets(
-        top: Scale.length(4),
+        top: DesignTokens.Space.s4,
         leading: Scale.length(9),
-        bottom: Scale.length(4),
+        bottom: DesignTokens.Space.s4,
         trailing: Scale.length(9)
     )
     static let fileIcon: CGFloat = 16
@@ -104,9 +104,9 @@ enum FlowsSettingsMetrics {
     static let treeNameIndent: CGFloat = levelStep + fileIcon + FileIcon.nameGap
     static let allowMargins = EdgeInsets(
         top: 0,
-        leading: Scale.length(20),
-        bottom: Scale.length(12),
-        trailing: Scale.length(20)
+        leading: DesignTokens.Space.s20,
+        bottom: DesignTokens.Space.s12,
+        trailing: DesignTokens.Space.s20
     )
     static let flowMenuWidth = Scale.length(300)
     static let importMenuWidth = Scale.length(330)
@@ -117,7 +117,7 @@ enum FlowsSettingsMetrics {
     static let fileMenuWidth = Scale.length(260)
     static let historyWidth = Scale.length(300)
     /// A menu at the pointer keeps this far from the page's edges.
-    nonisolated static let menuEdge = Scale.length(8)
+    nonisolated static let menuEdge: CGFloat = DesignTokens.Space.s8
 }
 
 /// The menus of Settings › Flows by their ``SettingsModel/openMenu`` id.

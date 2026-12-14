@@ -9,14 +9,14 @@ import SwiftUI
 /// 12 under the last row is the end of the list; a gap lights within 26 of the pointer, and two within 8 of each
 /// other are told apart by the pointer's side of the header's name.
 enum ConnectionDragMetrics {
-    static let headerEdge = Scale.length(6)
-    static let endReach = Scale.length(12)
+    static let headerEdge: CGFloat = DesignTokens.Space.s6
+    static let endReach: CGFloat = DesignTokens.Space.s12
     static let gapReach = Scale.length(26)
-    static let tieReach = Scale.length(8)
+    static let tieReach: CGFloat = DesignTokens.Space.s8
     /// How far above the list the pointer still counts as over it.
-    static let topSlack = Scale.length(8)
+    static let topSlack: CGFloat = DesignTokens.Space.s8
     /// The gap of an empty open folder, under its header.
-    static let emptyFolderGap = Scale.length(2)
+    static let emptyFolderGap: CGFloat = DesignTokens.Space.s2
     /// The marker's bar: 2 tall, thinner than the tab strip's, in the same ring.
     static let markerWidth: CGFloat = 2
 }

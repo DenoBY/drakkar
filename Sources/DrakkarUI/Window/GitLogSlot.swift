@@ -14,11 +14,11 @@ enum GitLogMetrics {
     static let workAreaReserve: CGFloat = 160
     static let headerHeight = Scale.length(34)
     static let titleWidth = Scale.length(60)
-    static let hideWidth = Scale.length(28)
+    static let hideWidth: CGFloat = DesignTokens.Space.s28
     static let hideHeight = Scale.length(26)
     static let hideIcon: CGFloat = 14
-    static let hideRight = Scale.length(8)
-    static let hideTop = Scale.length(4)
+    static let hideRight: CGFloat = DesignTokens.Space.s8
+    static let hideTop: CGFloat = DesignTokens.Space.s4
 }
 
 /// The frame of the Git log panel (⌘9) at the bottom of the work area in every mode: title row with

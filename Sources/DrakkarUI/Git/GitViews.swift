@@ -12,7 +12,7 @@ enum GitMetrics {
     /// The copy menu of the Commit window, as wide as the Files one.
     static let copyMenuWidth = Scale.length(256)
     /// Rows of file lists: 28 points.
-    static let fileRow = Scale.length(28)
+    static let fileRow: CGFloat = DesignTokens.Space.s28
     /// The tick box of file lists, drawn like the form checkbox.
     static let tickBox: CGFloat = 14
     /// Tick inside the box, as fractions of the box (the form checkbox's tick).

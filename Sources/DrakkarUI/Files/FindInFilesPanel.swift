@@ -1068,7 +1068,8 @@ package final class SearchEmptyState: FlippedView {
         super.layout()
         let width = min(FilesMetrics.findEmptyTextWidth, bounds.width - DesignTokens.Space.s24 * 2)
         let noteHeight = note.isHidden ? 0 : note.fittingHeight(width: width)
-        let titleHeight = max(DesignTokens.Text.body.lineHeight + Scale.length(2), title.fittingHeight(width: width))
+        let titleLine = DesignTokens.Text.body.lineHeight + DesignTokens.Space.s2
+        let titleHeight = max(titleLine, title.fittingHeight(width: width))
         let linkHeight: CGFloat = widen.isHidden ? 0 : DesignTokens.Text.small.lineHeight + DesignTokens.Space.s4
         let iconHeight = icon.isHidden ? 0 : Metrics.emptyStateIcon + Metrics.emptyStateIconGap
         let total =

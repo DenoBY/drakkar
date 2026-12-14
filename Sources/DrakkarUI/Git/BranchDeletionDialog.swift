@@ -7,9 +7,9 @@ import DrakkarState
 private enum BranchDeletionMetrics {
     static let width = Scale.length(480)
     /// The branches' names: mono 12, as the copies' names of Clean up.
-    static let listFont = Scale.font(12)
+    static let listFont = DesignTokens.Text.small.size
     /// `gap: 2px` between the lines of a group.
-    static let lineGap = Scale.length(2)
+    static let lineGap: CGFloat = DesignTokens.Space.s2
 }
 
 /// What the question before deleting branches says: `Delete 6 branches?`, what Undo brings back, the

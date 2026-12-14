@@ -9,8 +9,8 @@ import UniformTypeIdentifiers
 /// project rows 32 tall in a `140px 1fr auto` grid up to 760 wide.
 enum WorkspacesSettingsMetrics {
     static let chipHeight = Scale.length(26)
-    static let chipLeading = Scale.length(10)
-    static let chipTrailing = Scale.length(6)
+    static let chipLeading: CGFloat = DesignTokens.Space.s10
+    static let chipTrailing: CGFloat = DesignTokens.Space.s6
     static let chipsWidth = Scale.length(560)
     static let chipClose: CGFloat = 11
     static let addWidth = Scale.length(120)

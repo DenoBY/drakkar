@@ -16,28 +16,28 @@ private enum ControlMetrics {
     static let compactHeight = Scale.length(26)
     static let compactRadius: CGFloat = 5
     static let compactPadding = Scale.length(7)
-    static let compactFont = Scale.font(11.5)
+    static let compactFont = DesignTokens.Text.hint.size
     /// Segments sit inside the track's border.
     static let border: CGFloat = 1
     /// Labels in segments sit a little left of the padding.
-    static let segmentPull = Scale.length(2)
-    static let segmentTrim = Scale.length(4)
+    static let segmentPull: CGFloat = DesignTokens.Space.s2
+    static let segmentTrim: CGFloat = DesignTokens.Space.s4
     /// Filter chip: `padding: 0 6px`, 18 points tall, × 16 points.
-    static let chipPadding = Scale.length(6)
+    static let chipPadding: CGFloat = DesignTokens.Space.s6
     static let chipHeight = Scale.length(18)
     static let chipRemove: CGFloat = 16
     static let chipRemoveIcon: CGFloat = 10
-    static let chipRemoveRight = Scale.length(2)
+    static let chipRemoveRight: CGFloat = DesignTokens.Space.s2
     /// The `+a −d` chip: `padding: 0 6px` around the text, 24 points tall.
-    static let diffChipPadding = Scale.length(4)
-    static let diffChipHeight = Scale.length(24)
+    static let diffChipPadding: CGFloat = DesignTokens.Space.s4
+    static let diffChipHeight: CGFloat = DesignTokens.Space.s24
 }
 
 /// The eye of a secure ``FieldBox``: a 16-point icon in a 20-point button, 6 from the right border, the text
 /// stopping 8 before it.
 private enum FieldBoxMetrics {
     static let revealIcon: CGFloat = 16
-    static let revealSide = Scale.length(20)
+    static let revealSide: CGFloat = DesignTokens.Space.s20
     static let revealInset = DesignTokens.Space.s6
     static let revealGap = DesignTokens.Space.s8
 }

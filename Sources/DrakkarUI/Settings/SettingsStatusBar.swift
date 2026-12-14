@@ -9,13 +9,13 @@ private enum StatusBarMetrics {
     static let boxRadius = DesignTokens.Radius.xs
     /// `column-gap: 18px; row-gap: 4px` between the checkboxes.
     static let columnGap = Scale.length(18)
-    static let rowGap = Scale.length(4)
+    static let rowGap: CGFloat = DesignTokens.Space.s4
     /// The sample: `padding: 6px 10px`, mono 11 at `line-height: 1.55`.
     static let samplePadding = EdgeInsets(
-        top: Scale.length(6),
-        leading: Scale.length(10),
-        bottom: Scale.length(6),
-        trailing: Scale.length(10)
+        top: DesignTokens.Space.s6,
+        leading: DesignTokens.Space.s10,
+        bottom: DesignTokens.Space.s6,
+        trailing: DesignTokens.Space.s10
     )
     static let sampleLineHeight: CGFloat = 1.55
 }

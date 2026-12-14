@@ -13,7 +13,7 @@ package final class QuickOpenPanel: Surface, NSTextFieldDelegate, OverlayMenu {
     private weak var actions: (any FilesActions)?
     private let searchIcon = IconView(.search, size: FilesMetrics.panelIcon, color: Theme.Color.textMuted)
     private let field = PlainField(
-        font: DesignTokens.Text.body.resized(to: Scale.font(14)),
+        font: DesignTokens.Text.body.resized(to: DesignTokens.Text.heading.size),
         placeholder: "File name or path"
     )
     private let includeExcluded: Checkbox

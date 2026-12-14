@@ -7,6 +7,8 @@ extension DesignTokens {
     package enum Color {
         /// Desktop behind the window in mockups.
         package static let backdrop = RGBA(hex: 0x1B1C1D)
+        /// Darkens a filled button while it is on: the ⌄ of a primary split whose menu is open (inset 0 0 0 32px).
+        package static let onAccentShade = RGBA(hex: 0x1B1C1D, alpha: 0.18)
         /// Text, ticks and icons on accent- or status-filled controls: primary and danger buttons, checked boxes, project tiles. 5.1:1 on accent.
         package static let onAccent = RGBA(hex: 0x1B1C1D)
         /// Terminal panes, review diff, main list area. The darkest working surface.
@@ -99,6 +101,10 @@ extension DesignTokens {
         package static let promptFill = RGBA(hex: 0xBE9117, alpha: 0.07)
         /// Fill of the Save failed banner.
         package static let statusErrorFill = RGBA(hex: 0xE5776F, alpha: 0.08)
+        /// Fill of the yellow banner over Delete's plan while a worktree of it is in use: status-waiting at 0x14.
+        package static let busyBannerFill = RGBA(hex: 0xFFC66D, alpha: 0.078431)
+        /// Border of that banner: status-waiting at 0x55.
+        package static let busyBannerBorder = RGBA(hex: 0xFFC66D, alpha: 0.333333)
         /// Added line background.
         package static let diffAddFill = RGBA(hex: 0x629755, alpha: 0.16)
         /// Changed words inside an added line.
@@ -141,6 +147,8 @@ extension DesignTokens {
         package static let diffAddCursor = RGBA(hex: 0x629755, alpha: 0.28)
         /// Cursor line of a focused diff on a removed row, a stronger diff-del-fill.
         package static let diffDelCursor = RGBA(hex: 0xC75450, alpha: 0.28)
+        /// Behind ↶ (roll back a change) under the pointer: text-primary at 8 %.
+        package static let diffRollbackHover = RGBA(hex: 0xE6EAEE, alpha: 0.08)
         /// Selected diff rows over the sign and code, and selected text in a row; the numbers keep their colour and turn text-body.
         package static let diffSelection = RGBA(hex: 0x214283)
         /// Dims the whole window, title bar included, under a centred dialog (Commit, confirmations).
@@ -163,6 +171,8 @@ extension DesignTokens {
         package static let transcriptFaint = RGBA(hex: 0x8A9096)
         /// Copy of a pane header while it is dragged, and the Swap chip. Lighter than any surface token so it reads above the panes.
         package static let dragGhostFill = RGBA(hex: 0x3A3D40)
+        /// Fill of a lit drop zone while a pane is dragged, in an accent border: accent at 16 %.
+        package static let paneDropZone = RGBA(hex: 0xCC7832, alpha: 0.16)
         /// Border of that copy and the rule inside it.
         package static let dragGhostBorder = RGBA(hex: 0x5C6166)
         /// Thin scroller knob: while the user scrolls and at rest with Show scroll bars: Always; always on a wide block in the Markdown preview. No track.
@@ -291,10 +301,18 @@ extension DesignTokens {
         package static var body: TextStyle { Base.body.scaled(by: InterfaceScale.factor) }
         /// Workspace and file names in rows.
         package static var bodyStrong: TextStyle { Base.bodyStrong.scaled(by: InterfaceScale.factor) }
+        /// Tab rows, field text and pane text in chrome.
+        package static var row: TextStyle { Base.row.scaled(by: InterfaceScale.factor) }
+        /// Primary buttons; bold folder rows in Review.
+        package static var button: TextStyle { Base.button.scaled(by: InterfaceScale.factor) }
         /// Form labels, hints, secondary buttons.
         package static var small: TextStyle { Base.small.scaled(by: InterfaceScale.factor) }
+        /// Hints and details under rows and fields, compact controls, menu details.
+        package static var hint: TextStyle { Base.hint.scaled(by: InterfaceScale.factor) }
         /// Counts, badges.
         package static var caption: TextStyle { Base.caption.scaled(by: InterfaceScale.factor) }
+        /// The large agent glyph above an empty state.
+        package static var glyphLarge: TextStyle { Base.glyphLarge.scaled(by: InterfaceScale.factor) }
         /// Uppercase group labels in panels.
         package static var labelCaps: TextStyle { Base.labelCaps.scaled(by: InterfaceScale.factor) }
         /// Level 1 headings in the Markdown preview.
@@ -307,6 +325,10 @@ extension DesignTokens {
         package static let terminal = Base.terminal
         /// Diff and code in review; 22px rows.
         package static let code = Base.code
+        /// Task numbers, paths and names in mono beside small text.
+        package static var monoLabel: TextStyle { Base.monoLabel.scaled(by: InterfaceScale.factor) }
+        /// Branch names, counts and mono details beside hint text.
+        package static var monoHint: TextStyle { Base.monoHint.scaled(by: InterfaceScale.factor) }
         /// Paths, diff stats, branch names, shortcuts in chrome.
         package static var monoSmall: TextStyle { Base.monoSmall.scaled(by: InterfaceScale.factor) }
         /// Swatch labels; nowhere in the app.
@@ -319,14 +341,20 @@ extension DesignTokens {
             package static let heading = TextStyle(family: Font.sans, size: 14, lineHeight: 20, weight: 600, tracking: 0)
             package static let body = TextStyle(family: Font.sans, size: 13, lineHeight: 18, weight: 400, tracking: 0)
             package static let bodyStrong = TextStyle(family: Font.sans, size: 13, lineHeight: 18, weight: 500, tracking: 0)
+            package static let row = TextStyle(family: Font.sans, size: 12.5, lineHeight: 18, weight: 400, tracking: 0)
+            package static let button = TextStyle(family: Font.sans, size: 12.5, lineHeight: 18, weight: 600, tracking: 0)
             package static let small = TextStyle(family: Font.sans, size: 12, lineHeight: 18, weight: 400, tracking: 0)
+            package static let hint = TextStyle(family: Font.sans, size: 11.5, lineHeight: 16, weight: 400, tracking: 0)
             package static let caption = TextStyle(family: Font.sans, size: 11, lineHeight: 16, weight: 400, tracking: 0)
+            package static let glyphLarge = TextStyle(family: Font.sans, size: 26, lineHeight: 32, weight: 400, tracking: 0)
             package static let labelCaps = TextStyle(family: Font.sans, size: 11, lineHeight: 16, weight: 600, tracking: 0.1)
             package static let mdH1 = TextStyle(family: Font.sans, size: 24, lineHeight: 32, weight: 600, tracking: 0)
             package static let mdH2 = TextStyle(family: Font.sans, size: 18, lineHeight: 26, weight: 600, tracking: 0)
             package static let mdBody = TextStyle(family: Font.sans, size: 13, lineHeight: 22, weight: 400, tracking: 0)
             package static let terminal = TextStyle(family: Font.mono, size: 13, lineHeight: 20.15, weight: 400, tracking: 0)
             package static let code = TextStyle(family: Font.mono, size: 12.5, lineHeight: 22, weight: 400, tracking: 0)
+            package static let monoLabel = TextStyle(family: Font.mono, size: 12, lineHeight: 16, weight: 400, tracking: 0)
+            package static let monoHint = TextStyle(family: Font.mono, size: 11.5, lineHeight: 16, weight: 400, tracking: 0)
             package static let monoSmall = TextStyle(family: Font.mono, size: 11, lineHeight: 16, weight: 400, tracking: 0)
             package static let monoTiny = TextStyle(family: Font.mono, size: 10.5, lineHeight: 14, weight: 400, tracking: 0)
         }
@@ -443,6 +471,17 @@ extension DesignTokens {
         package static let menu = ShadowStyle(
             offsetX: 0, offsetY: 8, blur: 24, spread: 0, color: RGBA(hex: 0x000000, alpha: 0.4), inset: false
         )
+    }
+
+    package enum Opacity {
+        /// A pane while it is dragged.
+        package static let lifted: Double = 0.45
+        /// Tabs and rows that take nothing while something is dragged.
+        package static let faded: Double = 0.4
+        /// The copy of a header or row under the pointer while it is dragged.
+        package static let ghost: Double = 0.96
+        /// Low point of a pulsing dot, once a second.
+        package static let pulse: Double = 0.35
     }
 
     package enum Terminal {

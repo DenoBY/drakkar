@@ -7,34 +7,34 @@ import DrakkarState
 /// `padding: 12px 14px 14px` 14 apart, the field's area `padding: 10px 12px 8px` with 6 between its rows, a chip 22
 /// tall with a 13-point file icon.
 enum AskMetrics {
-    static let headerLeft = Scale.length(6)
-    static let headerRight = Scale.length(8)
-    static let headerGap = Scale.length(2)
-    static let titleHeight = Scale.length(28)
-    static let titlePadding = Scale.length(8)
-    static let titleGap = Scale.length(6)
+    static let headerLeft: CGFloat = DesignTokens.Space.s6
+    static let headerRight: CGFloat = DesignTokens.Space.s8
+    static let headerGap: CGFloat = DesignTokens.Space.s2
+    static let titleHeight: CGFloat = DesignTokens.Space.s28
+    static let titlePadding: CGFloat = DesignTokens.Space.s8
+    static let titleGap: CGFloat = DesignTokens.Space.s6
     static let chevron: CGFloat = 10
-    static let plusButton = Scale.length(24)
+    static let plusButton: CGFloat = DesignTokens.Space.s24
     static let plusIcon: CGFloat = 14
     static let messagesSide = Scale.length(14)
     static let messagesBottom = Scale.length(14)
     static let messageGap = Scale.length(14)
-    static let liveGap = Scale.length(8)
+    static let liveGap: CGFloat = DesignTokens.Space.s8
     static let liveHeight = CGFloat(DesignTokens.Text.small.lineHeight)
     static let liveDot: CGFloat = 6
     static let inputPadding = NSEdgeInsets(
-        top: Scale.length(10),
-        left: Scale.length(12),
-        bottom: Scale.length(8),
-        right: Scale.length(12)
+        top: DesignTokens.Space.s10,
+        left: DesignTokens.Space.s12,
+        bottom: DesignTokens.Space.s8,
+        right: DesignTokens.Space.s12
     )
-    static let inputGap = Scale.length(6)
+    static let inputGap: CGFloat = DesignTokens.Space.s6
     static let fieldHeight = Scale.length(64)
     static let fieldLine = CGFloat(DesignTokens.Text.body.lineHeight)
     static let hintHeight = CGFloat(DesignTokens.Text.monoSmall.lineHeight)
     static let chipHeight = Scale.length(22)
-    static let chipPadding = Scale.length(4)
-    static let chipGap = Scale.length(6)
+    static let chipPadding: CGFloat = DesignTokens.Space.s4
+    static let chipGap: CGFloat = DesignTokens.Space.s6
     static let chipIcon: CGFloat = 13
     static let chipRemove: CGFloat = 16
     static let chipRemoveIcon: CGFloat = 10

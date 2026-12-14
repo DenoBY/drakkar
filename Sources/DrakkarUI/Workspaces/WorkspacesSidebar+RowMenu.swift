@@ -7,9 +7,9 @@ private enum RowMenuMetrics {
     /// `width: 300px`.
     static let width = Scale.length(300)
     /// `left: 24px` from the row's left edge.
-    static let inset = Scale.length(24)
+    static let inset: CGFloat = Theme.Space.s24
     /// `top: 46px` under a 44-point row.
-    static let gap = Scale.length(2)
+    static let gap: CGFloat = Theme.Space.s2
 }
 
 extension WorkspacesSidebar {

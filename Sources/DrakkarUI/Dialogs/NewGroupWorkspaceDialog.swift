@@ -7,19 +7,19 @@ import DrakkarState
 private enum GroupFormMetrics {
     /// A project row: `height: 38px; padding: 0 10px; gap: 10px`.
     static let row = Scale.length(38)
-    static let rowPadding = Scale.length(10)
-    static let rowGap = Scale.length(10)
+    static let rowPadding: CGFloat = DesignTokens.Space.s10
+    static let rowGap: CGFloat = DesignTokens.Space.s10
     /// The checkbox of a row: 14 square, a tick of 11.
     static let box: CGFloat = 14
     static let tick: CGFloat = 11
     static let folderIcon: CGFloat = 14
     /// Between the name and `on main`.
-    static let branchGap = Scale.length(8)
+    static let branchGap: CGFloat = DesignTokens.Space.s8
     /// The base select of a checked row: `height: 26px; min-width: 120px`.
     static let baseHeight = Scale.length(26)
     static let baseMinWidth = Scale.length(120)
     /// Between `Folder` and the workspace's path.
-    static let folderGap = Scale.length(12)
+    static let folderGap: CGFloat = DesignTokens.Space.s12
 }
 
 /// The New workspace form of a folder of several repositories (⌘N, ⇧⌘N): agent, one branch for every

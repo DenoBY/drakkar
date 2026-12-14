@@ -4,13 +4,13 @@ import DrakkarCore
 /// Sizes of the notice: `padding: 10px 8px 10px 14px`, an 8-point mark column, × 22, 18-point lines under the
 /// title; a history row is `padding: 8px` with no frame, a pinned one `padding: 6px 8px 7px`.
 private enum NoticeMetrics {
-    static let paddingTop = Scale.length(10)
+    static let paddingTop: CGFloat = DesignTokens.Space.s10
     static let paddingLeft = Scale.length(14)
-    static let paddingRight = Scale.length(8)
-    static let paddingBottom = Scale.length(10)
-    static let rowPaddingVertical = Scale.length(8)
-    static let rowPaddingSide = Scale.length(8)
-    static let pinnedPaddingTop = Scale.length(6)
+    static let paddingRight: CGFloat = DesignTokens.Space.s8
+    static let paddingBottom: CGFloat = DesignTokens.Space.s10
+    static let rowPaddingVertical: CGFloat = DesignTokens.Space.s8
+    static let rowPaddingSide: CGFloat = DesignTokens.Space.s8
+    static let pinnedPaddingTop: CGFloat = DesignTokens.Space.s6
     static let pinnedPaddingBottom = Scale.length(7)
     static let close: CGFloat = 22
     static let closeIcon: CGFloat = 12
@@ -19,17 +19,17 @@ private enum NoticeMetrics {
     /// The title line of a history row.
     static let rowTitleHeight = Scale.length(18)
     /// Under the title line: 4 in the stack, 2 on a history row.
-    static let bodyGap = Scale.length(4)
-    static let rowBodyGap = Scale.length(2)
+    static let bodyGap: CGFloat = DesignTokens.Space.s4
+    static let rowBodyGap: CGFloat = DesignTokens.Space.s2
     /// Text starts after the mark's column: `padding-left: 16px` under the title.
-    static let textX = Scale.length(16)
+    static let textX: CGFloat = DesignTokens.Space.s16
     /// Between the title, its ×N and the time of a history row.
-    static let titleGap = Scale.length(8)
+    static let titleGap: CGFloat = DesignTokens.Space.s8
     static let lineHeight = Scale.length(18)
     /// Between the links of a row.
-    static let linkGap = Scale.length(12)
+    static let linkGap: CGFloat = DesignTokens.Space.s12
     /// Between Undo and the time it has left.
-    static let timeLeftGap = Scale.length(4)
+    static let timeLeftGap: CGFloat = DesignTokens.Space.s4
     /// `>_`, as wide as a dot with its ring.
     static let terminalIcon: CGFloat = 14
     /// A text field draws its text this far in, so a link on its own line starts here to line up.

@@ -8,16 +8,13 @@ private enum ButtonMetrics {
     static let icon: CGFloat = 15
     static let primaryPadding = Scale.length(14)
     /// Toolbar icon buttons are a little wider than tall.
-    static let toolbarExtraWidth = Scale.length(4)
+    static let toolbarExtraWidth: CGFloat = DesignTokens.Space.s4
     static let splitChevron: CGFloat = 11
     static let trailingIcon: CGFloat = 10
     /// The icon of an ``ChromeButton/Style/icon`` button.
     static let iconButtonIcon: CGFloat = 16
     /// Icons are drawn on a 24-point grid.
     static let iconGrid: CGFloat = 24
-    /// How much of `on-accent` darkens a filled button while ``ChromeButton/isOn``: the ⌄ of a primary split whose
-    /// menu is open (Git board, Review footer: `inset 0 0 0 32px rgba(27,28,29,.18)`).
-    static let filledOnShade = 0.18
 }
 
 /// A button drawn in the Drakkar style.
@@ -304,7 +301,7 @@ package class ChromeButton: NSControl {
             fill.nsColor.setFill()
             shape.fill()
             if isOn, isEnabled, isFilled {
-                Theme.Color.onAccent.opacity(ButtonMetrics.filledOnShade).nsColor.setFill()
+                Theme.Color.onAccentShade.nsColor.setFill()
                 shape.fill()
             }
         }
