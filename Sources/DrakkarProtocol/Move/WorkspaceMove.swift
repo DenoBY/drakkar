@@ -359,8 +359,8 @@ package struct WorkspaceMove: Sendable {
                 try await waitFor(sourceClient)
             case .targetAway:
                 try await waitFor(targetClient)
-            case .refused(let error):
-                throw .target(error)
+            case .refused(let failure):
+                throw failure
             }
         }
     }
@@ -373,7 +373,7 @@ package struct WorkspaceMove: Sendable {
         case startOver
         case sourceAway
         case targetAway
-        case refused(HostError)
+        case refused(MoveFailure)
     }
 
     /// Pipes the part's bytes from `offset` once: until the source's stream ends or a machine drops.
@@ -382,7 +382,7 @@ package struct WorkspaceMove: Sendable {
         do {
             streams = try await target.import(leg.id, part: leg.part, package: leg.package, from: offset)
         } catch {
-            return Self.isAway(error) ? .targetAway : .refused(error)
+            return Self.isAway(error) ? .targetAway : .refused(.target(error))
         }
         let answered = Mutex(false)
         let lines = Task {
@@ -395,17 +395,19 @@ package struct WorkspaceMove: Sendable {
         switch (pumped, line) {
         case (_, .done?): return .done
         case (_, .failed(.move(.outOfOrder))?): return .startOver
-        case (_, .failed(let error)?): return Self.isAway(error) ? .targetAway : .refused(error)
+        case (_, .failed(let error)?): return Self.isAway(error) ? .targetAway : .refused(.target(error))
+        case (.sourceRefused(let error), _): return .refused(.source(error))
         case (.sourceAway, _): return .sourceAway
         case (.targetAway, _), (_, nil): return .targetAway
         case (.sent, .received?): return .again
         }
     }
 
-    private enum Pumped {
+    private enum Pumped: Equatable {
         case sent
         case sourceAway
         case targetAway
+        case sourceRefused(HostError)
     }
 
     /// Copies the source's stream of the part into the target's upload, then ends the upload; `stop` tells that the
@@ -440,7 +442,7 @@ package struct WorkspaceMove: Sendable {
                 outcome = .sourceAway
             }
         } catch {
-            outcome = Self.isAway(error) ? .sourceAway : .sent
+            outcome = Self.isAway(error) ? .sourceAway : .sourceRefused(error)
         }
         // Ends the upload where it got to: the target keeps it and answers how much it has.
         if outcome != .targetAway, await !Self.put([], at: at - offset, flags: .end, on: upload) {

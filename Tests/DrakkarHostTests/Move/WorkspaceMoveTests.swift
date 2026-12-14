@@ -420,6 +420,26 @@ struct WorkspaceMoveTests {
     }
 
     @Test
+    func sourceThatRefusesItsBytesStopsTheMoveWithItsRefusal() async throws {
+        try await withTwoHosts { mac, server in
+            let moving = try await MoveWorkspace.make(on: mac)
+            let before = try await MovedState.read(moving.workspace, on: mac)
+            let place = try await moving.place(on: server)
+            mac.cut.refuse("move.export", asIfCalled: "move.exporX")
+            let failure = await #expect(throws: MoveFailure.self) {
+                try await WorkspaceMove(source: mac.client, target: server.client, sourceClaude: nil, targetClaude: nil)
+                    .run(Self.plan(moving, to: place)) { _ in }
+            }
+            guard case .source = failure else {
+                Issue.record("expected the source's refusal, got \(String(describing: failure))")
+                return
+            }
+            #expect(failure != .source(.move(.outOfOrder)))
+            #expect(try await MovedState.read(moving.workspace, on: mac) == before)
+        }
+    }
+
+    @Test
     func nameTakenOnTheTargetMovesNothing() async throws {
         try await withTwoHosts { mac, server in
             let moving = try await MoveWorkspace.make(on: mac)
