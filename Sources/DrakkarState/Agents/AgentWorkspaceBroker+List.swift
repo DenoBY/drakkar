@@ -81,7 +81,7 @@ extension AgentWorkspaceBroker {
             "workspace": .string(ProjectStore.toolName(of: pending)),
             "status": "setting_up",
             "created_by": .string(pending.createdBy.rawValue),
-            "agent": "not running",
+            "agent": .string(WorkspaceToolFacts.agentState(nil)),
             "setup": "running",
             "merged": false,
         ]
@@ -128,7 +128,7 @@ extension AgentWorkspaceBroker {
         return object
     }
 
-    /// `working`, `waiting` (for the user), `done`, `limit` (the usage limit), `idle`, `error` or `not running`,
+    /// `working`, `needs you`, `done`, `limit` (the usage limit), `idle`, `error` or `not running`,
     /// from the agent panes of the workspace's tabs.
     private static func agentState(of workspace: WorkspaceModel, in project: ProjectStore) -> String {
         let panes = project.tabs(for: workspace).flatMap(\.orderedPanes).filter { $0.kind.isAgent }

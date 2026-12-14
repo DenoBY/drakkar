@@ -70,8 +70,8 @@ struct UsageLimitStatusTests {
         #expect(limit.isLimit)
         #expect(!AgentStatus.done.isLimit)
         #expect(limit.holding(workspaces: 2) == limit)
-        #expect(limit.rollupRank > AgentStatus.done.rollupRank)
-        #expect(limit.rollupRank < AgentStatus.waiting(agents: 1).rollupRank)
+        #expect(limit.category > AgentStatus.done.category)
+        #expect(limit.category < AgentStatus.waiting(agents: 1).category)
     }
 
     @Test("An agent at the usage limit takes the time its status line shows used up, with no failure to report")

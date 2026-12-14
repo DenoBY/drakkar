@@ -702,12 +702,10 @@ private final class PickerRowView: Surface, PickerHighlightable {
         if entry.project.needsYou > 0 { parts.append("\(entry.project.needsYou) needs you") }
         if entry.project.working > 0 { parts.append("\(entry.project.working) working") }
         if !parts.isEmpty { return parts.joined(separator: ", ") }
-        switch entry.status {
-        case .waiting: return "waiting"
-        case .done: return "done"
+        switch entry.status.category {
+        case .waiting, .done, .failure: return entry.status.category.word
         case .limit: return entry.status.word
-        case .error, .exited, .notFound: return "error"
-        default: return "idle"
+        case .idle, .working, .needsYou: return AgentStatus.Category.idle.word
         }
     }
 

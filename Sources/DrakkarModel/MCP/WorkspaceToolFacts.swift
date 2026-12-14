@@ -7,20 +7,19 @@
 /// The facts of a workspace that `list_workspaces`, `workspace_status` and `workspace_info` give, in the words the
 /// Mac's window and the engine of a server share.
 package enum WorkspaceToolFacts {
-    /// `working`, `waiting` (for the user), `done`, `limit` (the usage limit), `idle`, `error` or `not running`: the
-    /// state of the agents of a workspace whose statuses roll up to `status`, `nil` when none of them runs.
+    /// `working`, `needs you`, `done`, `limit` (the usage limit), `idle`, `error` or `not running`: the state of the
+    /// agents of a workspace whose statuses roll up to `status`, `nil` when none of them runs.
     package static func agentState(_ status: AgentStatus?) -> String {
-        switch status {
+        guard let status else { return notRunning }
+        switch status.category {
         // Its turn is over, but its background subagents or the workspaces it created still work.
-        case .working?, .waiting?: "working"
-        case .needsYou?: "waiting"
-        case .done?: "done"
-        case .limit?: "limit"
-        case .idle?, .stopped?: "idle"
-        case .error?: "error"
-        case .exited?, .notFound?, nil: "not running"
+        case .working, .waiting: return AgentStatus.Category.working.word
+        case .failure: return status == .error ? status.category.word : notRunning
+        case .idle, .done, .limit, .needsYou: return status.category.word
         }
     }
+
+    private static let notRunning = "not running"
 
     /// `result`: the outcome of a workspace's last report, its text and when its usage limit starts over.
     package static func result(_ report: WorkspaceReport) -> JSONValue {

@@ -223,22 +223,46 @@ package enum AgentStatus: Sendable, Hashable, Codable {
     case notFound
     case stopped
 
-    /// Rank used to roll several statuses into one dot: error > needs you > working > waiting > limit > done.
-    package var rollupRank: Int {
+    /// What a status counts as where several statuses are summed up into one dot or word, from the least important
+    /// to the most: error, exited and not found are one failure; stopped is idle.
+    package enum Category: Sendable, Hashable, Comparable {
+        case idle
+        case done
+        case limit
+        case waiting
+        case working
+        case needsYou
+        case failure
+
+        /// `idle`, `done`, `limit`, `waiting`, `working`, `needs you` or `error`.
+        package var word: String {
+            switch self {
+            case .idle: "idle"
+            case .done: "done"
+            case .limit: "limit"
+            case .waiting: "waiting"
+            case .working: "working"
+            case .needsYou: "needs you"
+            case .failure: "error"
+            }
+        }
+    }
+
+    package var category: Category {
         switch self {
-        case .error, .exited, .notFound: 6
-        case .needsYou: 5
-        case .working: 4
-        case .waiting: 3
-        case .limit: 2
-        case .done: 1
-        case .idle, .stopped: 0
+        case .idle, .stopped: .idle
+        case .working: .working
+        case .needsYou: .needsYou
+        case .waiting: .waiting
+        case .done: .done
+        case .limit: .limit
+        case .error, .exited, .notFound: .failure
         }
     }
 
     /// True for the red states: error, exited, not found.
     package var isFailure: Bool {
-        rollupRank == AgentStatus.error.rollupRank
+        category == .failure
     }
 
     /// True at the usage limit, whenever it starts over.
@@ -253,8 +277,8 @@ package enum AgentStatus: Sendable, Hashable, Codable {
         return nil
     }
 
-    /// The most important status among `statuses`, `idle` for none.
+    /// The status of the most important category among `statuses`, `idle` for none.
     package static func rollup(_ statuses: some Sequence<AgentStatus>) -> AgentStatus {
-        statuses.max { $0.rollupRank < $1.rollupRank } ?? .idle
+        statuses.max { $0.category < $1.category } ?? .idle
     }
 }
