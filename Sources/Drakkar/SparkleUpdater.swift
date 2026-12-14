@@ -298,15 +298,8 @@ extension SparkleUpdater: SPUUpdaterDelegate {
     func updater(_ updater: SPUUpdater, didAbortWithError error: any Error) {
         let code = (error as NSError).code
         guard code != SUError.noUpdateError.rawValue, code != SUError.installationCanceledError.rawValue else { return }
-        // An installation Sparkle gave up on takes its block with it: Restart now checks afresh instead.
-        if installNow != nil {
-            installNow = nil
-            background = nil
-            Self.log.error("Held update installation failed", error: error)
-            return
-        }
         // The driver told the failures of what it showed; a background check fails quietly, and tries again tomorrow.
-        guard let offer = background, !showing else {
+        guard let offer = background, installNow == nil, !showing else {
             Self.log.notice("Background update check failed", detail: "\(code)")
             return
         }
