@@ -362,7 +362,7 @@ enum MultiRepoGitScenario {
         try await s.step("Press ⇧⌘K (Push…)") {
             try s.user.press("k", [.command, .shift], in: window)
         } expect: {
-            _ = try s.ui.requireDialog("Push in api", in: window)
+            try requirePushReady(in: "api", window: window, s: s)
         }
         for (index, repo) in ahead.enumerated() {
             let name = repo.lastPathComponent
@@ -376,12 +376,19 @@ enum MultiRepoGitScenario {
                 try ScenarioCheckFailure.requireEqual(upstream, head, "\(name)'s upstream after the push")
                 // The push lets go of the project's Git actions before the next project's window asks to open.
                 if let next {
-                    _ = try s.ui.requireDialog("Push in \(next)", in: window)
+                    try requirePushReady(in: next, window: window, s: s)
                 } else {
                     try s.check(s.ui.dialog("Push in \(name)", in: window) == nil, "Push closed", got: "still open")
                 }
             }
         }
+    }
+
+    private static func requirePushReady(in name: String, window: NSWindow, s: ScenarioContext) throws {
+        let dialog = try s.ui.requireDialog("Push in \(name)", in: window)
+        let push = try s.ui.button("Push 1 commit", in: window, inside: dialog)
+        // A load that outlasts the dialog's grace opens it still reading the remote's tip, with Push disabled.
+        try s.check(push.isEnabled, "Push 1 commit in \(name) enabled", got: "disabled")
     }
 }
 #endif

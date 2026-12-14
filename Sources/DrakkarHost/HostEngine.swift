@@ -390,7 +390,7 @@ package actor HostEngine {
             ),
             BacklogService(files: backlogFiles),
             PreferencesService(store: preferences) { [deleteSource] in
-                await (try? deleteSource.engine())?.scheduleCount()
+                await (try? deleteSource.engine())?.countWorkNow()
             },
             SessionsService(
                 sessions: sessions,

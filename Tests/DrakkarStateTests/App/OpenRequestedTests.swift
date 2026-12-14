@@ -1,3 +1,4 @@
+import DrakkarTestSupport
 import Foundation
 import Testing
 
@@ -22,6 +23,28 @@ struct OpenRequestedTests {
         #expect(window.selectedProject?.project.root == other)
         await harness.store.openRequested([harness.root])
         #expect(window.projects.count == 2)
+        #expect(window.selectedProject?.project.root == harness.root)
+    }
+
+    @Test("A project still loading does not take the window back from the open one asked for after it")
+    func laterRequestKeepsTheWindow() async throws {
+        let harness = Harness(repository: FakeRepository(isGit: false))
+        await harness.store.start(launchDirectory: nil)
+        let other = URL(filePath: "/projects/other/", directoryHint: .isDirectory)
+        harness.files.add(other, .folder)
+        await harness.store.openRequested([harness.root])
+        let window = try #require(harness.store.windows.first)
+
+        harness.files.slowNested.holdNext()
+        let loading = Task { await harness.store.openRequested([other]) }
+        #expect(await eventually { harness.files.slowNested.isHolding })
+        #expect(window.selectedProject?.project.root == other)
+        await harness.store.openRequested([harness.root])
+        #expect(window.selectedProject?.project.root == harness.root)
+
+        harness.files.slowNested.release()
+        await loading.value
+        #expect(window.projects.map(\.project.root) == [harness.root, other])
         #expect(window.selectedProject?.project.root == harness.root)
     }
 }

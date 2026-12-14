@@ -127,6 +127,37 @@ extension HostSuites.HostConformanceTests {
         await family.client.disconnect()
     }
 
+    @Test func renameIsAnsweredOnceTheWorkCountsTheWorkspaceUnderIt() async throws {
+        let family = try await family()
+        let workspace = try await family.child()
+        await family.host.engine.waitForQueued()
+        let renamed = "blocks-constructor"
+        let name = { await family.host.engine.work.busy.values.map(\.name) }
+        #expect(await name().count == 1)
+        #expect(await name() != [renamed])
+
+        let held = Latch()
+        _ = family.host.engine.hookOrder.enqueue { await held.wait() }
+        let storage = HostProjectPreferences(client: family.client, delay: .zero)
+        let before = ProjectPreferences(root: family.fixture.repository)
+        var after = before
+        after.workspaceNames[PathKey.normalized(workspace)] = renamed
+        let nameAtAnswer = Task {
+            storage.keep(after, previous: before)
+            await storage.flush()
+            return await name()
+        }
+        let reader = HostProjectPreferences(client: family.client, delay: .zero)
+        #expect(
+            await eventually {
+                await reader.load()?.contains { $0.workspaceNames.values.contains(renamed) } == true
+            }
+        )
+        held.open()
+        #expect(await nameAtAnswer.value == [renamed])
+        await family.client.disconnect()
+    }
+
     @Test func agentTypedInAShellPaneIsAnAgentOfItsWorkspaceUntilItLeaves() async throws {
         let family = try await family()
         let workspace = try await family.child().path(percentEncoded: false)

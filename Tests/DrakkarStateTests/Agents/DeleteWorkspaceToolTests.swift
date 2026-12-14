@@ -122,6 +122,18 @@ struct DeleteWorkspaceToolTests {
 
     // MARK: - Deleted
 
+    @Test("A Delete sends a rename the host has not had yet first: the host names the workspace to its creator by it")
+    func renameGoesFirst() async throws {
+        let fixture = try await fixture()
+        let root = fixture.project.project.root
+        let key = PathKey.normalized(fixture.workspace.path)
+        fixture.disk.preferences.holdsUntilFlush.withLock { $0 = true }
+        fixture.project.rename(fixture.workspace, to: "blocks-constructor")
+        #expect(fixture.disk.preferences.entry(of: root)?.workspaceNames[key] == nil)
+        _ = try await fixture.review.deleteRequest(of: fixture.workspace, caller: "")
+        #expect(fixture.disk.preferences.entry(of: root)?.workspaceNames[key] == "blocks-constructor")
+    }
+
     @Test("A workspace merged into main goes with its branch as Review's Delete does; its tabs close, its agent's too")
     func deletesMerged() async throws {
         let fixture = try await fixture(commit: true, merged: true)

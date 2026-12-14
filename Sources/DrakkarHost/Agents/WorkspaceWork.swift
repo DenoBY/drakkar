@@ -267,9 +267,11 @@ struct WorkspaceWork {
             let child = state.child
             let agents = child.agents.map { turns[$0] ?? AgentTurn() }
             present.insert(child.key)
-            // Its marker follows its agent's session, as `/clear` or a relaunch moves it: so does its report.
+            // Its marker follows its agent's session, as `/clear` or a relaunch moves it, and the user may rename it: so
+            // does its report.
             reports[child.key]?.pane = child.pane
             reports[child.key]?.session = child.session
+            reports[child.key]?.report.workspace = child.name
             if state.isBusy {
                 var busy = busy[child.key] ?? BusyChild(folder: child.folder, since: now)
                 (busy.name, busy.pane, busy.session) = (child.name, child.pane, child.session)
