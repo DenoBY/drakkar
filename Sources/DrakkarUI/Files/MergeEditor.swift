@@ -168,8 +168,8 @@ package enum MergeEditor {
         onCancel: @escaping () -> Void
     ) -> DialogView {
         let body = MergeEditorBody(input)
-        let acceptLeft = ChromeButton("Accept Left", style: .secondary)
-        let acceptRight = ChromeButton("Accept Right", style: .secondary)
+        let acceptLeft = ChromeButton("Accept left", style: .secondary)
+        let acceptRight = ChromeButton("Accept right", style: .secondary)
         let cancel = ChromeButton("Cancel", style: .plain)
         let apply = ChromeButton("Apply", style: .primary)
         let name = (input.path as NSString).lastPathComponent

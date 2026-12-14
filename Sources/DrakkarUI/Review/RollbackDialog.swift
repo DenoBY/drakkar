@@ -64,7 +64,7 @@ final class RollbackDialog {
         ])
         let close = ChromeButton("Close", style: .plain) { store.closeDialog() }
         view = DialogView(
-            title: "Rollback Changes",
+            title: "Rollback changes",
             accessory: accessory,
             width: ReviewMetrics.dialogWidth,
             body: StackBody(items),

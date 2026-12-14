@@ -437,7 +437,7 @@ enum FilesEditorScenario {
         try await s.step("Click Rollback…") {
             try s.user.press(try s.ui.menuItem("Rollback…", in: window))
         } expect: {
-            let dialog = try s.ui.requireDialog("Rollback Changes", in: window)
+            let dialog = try s.ui.requireDialog("Rollback changes", in: window)
             try s.ui.requireDialogFits(dialog, in: window)
             // Every uncommitted file of the copy is listed; only this one is checked.
             _ = try s.ui.label("1 modified", in: window, inside: dialog)
@@ -450,10 +450,10 @@ enum FilesEditorScenario {
         await s.shot("tree-rollback-dialog", of: window)
 
         try await s.step("Click Rollback") {
-            let dialog = try s.ui.requireDialog("Rollback Changes", in: window)
+            let dialog = try s.ui.requireDialog("Rollback changes", in: window)
             try s.user.press(try s.ui.button("Rollback", in: window, inside: dialog))
         } expect: {
-            try s.check(s.ui.dialog("Rollback Changes", in: window) == nil, "the dialog closed", got: "still open")
+            try s.check(s.ui.dialog("Rollback changes", in: window) == nil, "the dialog closed", got: "still open")
             try ScenarioCheckFailure.requireEqual(try s.disk.read(dotenv, in: repo), original, "\(dotenv) on disk")
             let notesNow = try s.disk.read(notes, in: repo)
             try s.check(notesNow != notesText, "\(notes), unchecked, still edited", got: "rolled back too")
