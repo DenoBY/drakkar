@@ -24,6 +24,14 @@ struct AutomationSkillFileTests {
         #expect(file.text == Self.written)
     }
 
+    @Test("A file with CRLF line ends and a byte order mark reads its header as one with LF")
+    func windowsLineEnds() {
+        let file = AutomationSkillFile(text: "\u{FEFF}" + Self.written.replacing("\n", with: "\r\n"))
+        #expect(file["description"] == "Reading logs")
+        #expect(file.body == "Errors today.")
+        #expect(file.text == Self.written)
+    }
+
     @Test("Setting a key leaves every other line as written, and an empty value takes the key out")
     func setsKeys() {
         var file = AutomationSkillFile(text: Self.written)
