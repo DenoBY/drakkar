@@ -6,8 +6,8 @@ import DrakkarModel
     import Foundation
 #endif
 
-/// How a host runs one agent: reads its hooks, asks its flows' checks, finds the process behind its copies and
-/// keeps its own folders writable.
+/// How a host runs one agent: reads its hooks and sessions, asks its flows' checks, finds the process behind its
+/// copies, keeps its own folders writable and writes the files its sessions start with.
 ///
 /// The composition root makes one per agent and hands them to the engine through ``HostAgentAdapters``; a new agent
 /// is a new adapter beside Claude Code's.
@@ -25,15 +25,68 @@ package protocol HostAgentAdapter: Sendable {
     var timings: AgentTimings { get }
     /// The folders the agent writes in its normal work, writable from any workspace.
     var alwaysWritable: [URL] { get }
+    /// The agent as a server's host installs and signs it in for its agents; `nil` where they run the user's own, as
+    /// on a Mac.
+    var setup: (any HostAgentSetup)? { get }
+    /// The variables the agent's sessions set, which a run drops from what it inherits.
+    var sessionVariables: SessionVariables { get }
+    /// What the agent runs by itself as it loads a skill's text, which approvals ask Allow for.
+    var flowLoadCommands: any FlowLoadCommands { get }
 
     /// Returns what tells the process behind a lock the agent wrote and the copies it made on `platform`.
     func copyProbe(on platform: any HostPlatform) -> any AgentCopyProbe
+
+    /// Returns the agent's sessions on `machine`.
+    func sessions(on machine: AgentSessionsMachine) -> AgentSessions
+
+    /// Returns the root of the agent's flow plugins in the data folder `folder`.
+    func flowPluginRoot(in folder: URL) -> URL
+
+    /// Writes the files a session of an automation goes on with in a terminal: the servers of its run and the skills
+    /// of the automation, as its run had them.
+    ///
+    /// - Parameters:
+    ///   - servers: The servers the run had.
+    ///   - automation: The automation's folder.
+    ///   - model: The automation's model, checked here; `nil` for the agent's default.
+    ///   - folder: The folder of the session's files, owner-only.
+    /// - Returns: The files, and the automation's folder at its real path, where the session ran.
+    /// - Throws: ``AgentHeadlessRefusal``.
+    func writeAutomationSessionFiles(
+        servers: [AgentMCPServer],
+        automation: URL,
+        model: String?,
+        into folder: URL
+    ) throws(AgentHeadlessRefusal) -> (folder: String, files: AgentSessionFiles)
+
+    /// Writes the files the agents a server's host launches start with, for its hook endpoint, into `support`,
+    /// replacing those of an earlier start.
+    ///
+    /// - Parameters:
+    ///   - hookURL: Where the hooks post, `http://127.0.0.1:<port>/hook`.
+    ///   - token: The token every hook and tool call carries.
+    ///   - support: The host's `support/` folder.
+    ///   - home: The user's home on the server, where the user's own agent is found as it finds itself.
+    ///   - environment: The host's environment, which may name the user's own agent's folder.
+    ///   - env: The variables the settings put over the project's and the user's
+    ///     (``HostAgentSetup/agentSettingsEnvironment()``).
+    /// - Returns: The files, and what was left out, which the caller logs: the agents start without it.
+    /// - Throws: ``AgentFileFailure`` when the settings file cannot be written.
+    func writeServerFiles(
+        hookURL: String,
+        token: String,
+        in support: URL,
+        home: String,
+        environment: [String: String],
+        env: [String: String]
+    ) throws(AgentFileFailure) -> (files: AgentLaunchFiles, leftOut: [AgentFileFailure])
 }
 
 /// The agent adapters of a host, by kind.
 package struct HostAgentAdapters: Sendable {
     private let adapters: [AgentKind: any HostAgentAdapter]
-    /// The adapter of ``AgentKind/defaultAgent``, which reads the hooks of an agent of a kind none runs.
+    /// The adapter of ``AgentKind/defaultAgent``: it reads the hooks of an agent of a kind none runs, and its sessions
+    /// and setup are what `sessions.*` and `claude.*` serve.
     package let defaultAgent: any HostAgentAdapter
     /// What general code knows of the agents' files, copies and locks.
     package let registry: AgentRegistry
@@ -73,11 +126,6 @@ package struct HostAgentAdapters: Sendable {
     /// How soon the agent of `kind` follows up its own events; the default agent's pace for a kind none runs.
     func timings(of kind: AgentKind) -> AgentTimings {
         reading(kind).timings
-    }
-
-    /// The adapter of an agent a server's host installs and launches itself (`agent.run`), `nil` for any other kind.
-    func launched(_ kind: AgentKind) -> (any HostAgentAdapter)? {
-        adapters[kind].flatMap { $0.capabilities.installsOnServer ? $0 : nil }
     }
 
     /// The words every agent the host runs flows for keeps for its own skills and agents, which no name of a line or

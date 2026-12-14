@@ -169,19 +169,20 @@ enum DrakkarHostCommand {
         storage: HostStorage,
         daemon: any HostDaemonControl
     ) -> HostEngine {
-        let setup = claudeSetup(platform: platform)
+        let agent = serverAgent(platform: platform)
+        let setup = agent.setup
         let home = (try? HostFolder.ofCurrentUser())?.home ?? ProcessInfo.processInfo.environment["HOME"] ?? "/"
-        // Claude Code's own updater is off for the agents: the host keeps its versions current itself.
-        // `DRAKKAR_HOST_NO_CLAUDE_UPDATES` keeps the tests' fake Claude Code, with no download.
+        // The agent's own updater is off: the host keeps its versions current itself.
+        // `DRAKKAR_HOST_NO_CLAUDE_UPDATES` keeps the tests' fake agent, with no download.
         if ProcessInfo.processInfo.environment["DRAKKAR_HOST_NO_CLAUDE_UPDATES"] == nil {
-            Task { await setup.installer.keepCurrent(every: claudeUpdateInterval) }
+            Task { await setup.keepCurrent(every: agentUpdateInterval) }
         }
         let connections = ConnectionStore(
             folder: storage.folder?.appending(path: ConnectionStore.folderName, directoryHint: .isDirectory),
             log: platform.log
         )
         let automations = automationFolder(log: platform.log).map { folder in
-            var parts = automationParts(folder: folder, platform: platform, connections: connections, setup: setup)
+            var parts = automationParts(folder: folder, platform: platform, connections: connections, agent: agent)
             parts.runProcesses = AutomationRunLauncher(program: parts.program, dataFolder: folder, log: platform.log)
             return parts
         }
@@ -190,16 +191,16 @@ enum DrakkarHostCommand {
             identity: HostEngine.Identity(hostId: hostId, build: hostBuild),
             platform: platform,
             storage: storage,
-            adapters: HostAgentAdapters([ClaudeHostAdapter(folders: setup.folders.claudeFolders)]),
+            adapters: HostAgentAdapters([agent.adapter]),
             home: URL(filePath: home, directoryHint: .isDirectory),
-            claudeSetup: setup,
+            startsAgents: true,
             gitAccess: gitAccess(home: home, platform: platform, proxy: { setup.proxy() }),
             languageServers: languageServers(),
             connections: connections,
             automations: automations,
-            ask: askParts(platform: platform, setup: setup),
+            ask: askParts(platform: platform, agent: agent),
             daemon: SchedulingDaemon(daemon: daemon, scheduler: scheduler),
-            flowPlugins: flowPlugins(log: platform.log),
+            flowPlugins: flowPlugins(agent: agent.adapter, log: platform.log),
             configuration: connectionConfiguration(),
             retireWait: retireWait()
         )
@@ -239,28 +240,21 @@ enum DrakkarHostCommand {
     }
 
     /// What the server's automations work with, in this machine's folder of them `folder`: the daemon's scheduler,
-    /// a run's own process and a run's MCP server alike; the agents are Claude Code as the host keeps it.
+    /// a run's own process and a run's MCP server alike; the agent is `agent` as the host keeps it.
     private static func automationParts(
         folder: URL,
         platform: LinuxPlatform,
         connections: ConnectionStore,
-        setup: ClaudeSetup
+        agent: ServerAgent
     ) -> AutomationRunnerParts {
         let program = Spawn.ownProgram ?? CommandLine.arguments[0]
         let processes = platform.processes
         let table = platform.processTable
+        let setup = agent.setup
         var parts = AutomationRunnerParts(
             folder: folder,
-            agents: [
-                .claude: ClaudeHeadlessRunner(
-                    runner: processes,
-                    proxy: { setup.proxyKeeper.kept() },
-                    locate: { _ in
-                        setup.installer.current().map(AgentLocation.found) ?? .notFound(configuredPath: nil)
-                    }
-                )
-            ],
-            sessions: [ClaudeAgent.sessionVariables],
+            agents: [agent.adapter.kind: setup.headlessRunner(processes: processes)],
+            sessions: [agent.adapter.sessionVariables],
             connections: ServerAutomationConnections(
                 store: connections,
                 program: program,
@@ -269,7 +263,7 @@ enum DrakkarHostCommand {
                 calls: ServerConnectionCalls(inMachineFolder: folder, log: platform.log.in(.automations))
             ),
             processes: processes,
-            loading: ClaudeLoadCommands(),
+            loading: agent.adapter.flowLoadCommands,
             hashing: platform.sha256,
             watcher: platform.watcher,
             trash: { try platform.moveToTrash($0) },
@@ -290,20 +284,12 @@ enum DrakkarHostCommand {
         return parts
     }
 
-    /// What the server answers questions about its copies' code with: Claude Code as the host keeps it, started as an
+    /// What the server answers questions about its copies' code with: `agent` as the host keeps it, started as an
     /// automation's agent is.
-    private static func askParts(platform: LinuxPlatform, setup: ClaudeSetup) -> AskParts {
-        AskParts(
-            agents: [
-                .claude: ClaudeHeadlessRunner(
-                    runner: platform.processes,
-                    proxy: { setup.proxyKeeper.kept() },
-                    sessionFolders: setup.folders.claudeFolders,
-                    locate: { _ in
-                        setup.installer.current().map(AgentLocation.found) ?? .notFound(configuredPath: nil)
-                    }
-                )
-            ],
+    private static func askParts(platform: LinuxPlatform, agent: ServerAgent) -> AskParts {
+        let setup = agent.setup
+        return AskParts(
+            agents: [agent.adapter.kind: setup.headlessRunner(processes: platform.processes)],
             environment: {
                 ProcessInfo.processInfo.environment.merging(setup.agentEnvironment()) { _, agents in agents }
             }
@@ -343,7 +329,7 @@ enum DrakkarHostCommand {
             folder: setup.data,
             platform: setup.platform,
             connections: setup.connections,
-            setup: claudeSetup(platform: setup.platform)
+            agent: serverAgent(platform: setup.platform)
         )
         return await AutomationRunCommand.run(run, parts: parts)
     }
@@ -358,7 +344,7 @@ enum DrakkarHostCommand {
             folder: setup.data,
             platform: setup.platform,
             connections: setup.connections,
-            setup: claudeSetup(platform: setup.platform)
+            agent: serverAgent(platform: setup.platform)
         )
         let machine = AutomationRunServer.Machine(
             // A server lists no projects by name: an automation there has its project.
@@ -447,10 +433,10 @@ enum DrakkarHostCommand {
     /// Where the agents' flow plugins are built: this machine's `support/`, as their hooks name its port.
     ///
     /// - Returns: `nil` when the folder cannot be made, which is logged: the agents then start without plugins.
-    private static func flowPlugins(log: DrakkarLog) -> FlowPluginSetup? {
+    private static func flowPlugins(agent: any HostAgentAdapter, log: DrakkarLog) -> FlowPluginSetup? {
         do {
             let support = try HostFolder.ofCurrentUser().machineSupportFolder()
-            return FlowPluginSetup(root: ClaudeFlowPlugin.root(in: URL(filePath: support, directoryHint: .isDirectory)))
+            return FlowPluginSetup(root: agent.flowPluginRoot(in: URL(filePath: support, directoryHint: .isDirectory)))
         } catch {
             log.error("The flows' plugins are off: no support folder", error: error)
             return nil
@@ -515,23 +501,23 @@ enum DrakkarHostCommand {
         )
     }
 
-    /// How often the host looks for a newer Claude Code.
-    private static let claudeUpdateInterval: Duration = .seconds(6 * 60 * 60)
+    /// How often the host looks for a newer version of its agent.
+    private static let agentUpdateInterval: Duration = .seconds(6 * 60 * 60)
 
-    /// The Claude Code the host installs and signs in for its agents, in `~/.drakkar-host/claude`: the agents'
-    /// `CLAUDE_CONFIG_DIR` is its `config/`, apart from the user's own `~/.claude`.
-    private static func claudeSetup(platform: LinuxPlatform) -> ClaudeSetup {
+    /// The agent the host installs and signs in for its agents in `~/.drakkar-host`, apart from the user's own.
+    private static func serverAgent(platform: LinuxPlatform) -> ServerAgent {
         let environment = ProcessInfo.processInfo.environment
         let folder = try? HostFolder.ofCurrentUser()
         let home = folder?.home ?? environment["HOME"] ?? "/"
         let root = folder?.path ?? home + "/.drakkar-host"
-        let folders = ClaudeSetupFolders(
-            root: URL(filePath: root + "/claude", directoryHint: .isDirectory),
+        return ClaudeHostAdapter.onServer(
+            root: URL(filePath: root, directoryHint: .isDirectory),
             secrets: URL(filePath: root + "/secrets", directoryHint: .isDirectory),
             home: home,
-            machine: folder?.machineKey ?? "unknown"
+            machine: folder?.machineKey ?? "unknown",
+            platform: platform,
+            hostEnvironment: environment
         )
-        return ClaudeSetup(folders: folders, platform: platform, hostEnvironment: environment)
     }
 
     /// The options of `daemon`, `nil` for an unknown one.

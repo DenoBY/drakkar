@@ -62,7 +62,7 @@ extension HostEngine {
 
     /// Answers `connection_list` or `connection_call` for the agent of Scratch.
     func answerScratchTool(_ params: AgentToolParams) async -> AgentToolAnswer {
-        let folder = claudeSetup?.folders.scratch.path(percentEncoded: false)
+        let folder = adapters.defaultAgent.setup?.scratch.path(percentEncoded: false)
         return await answerConnectionTool(params, as: .scratch, folder: folder)
     }
 

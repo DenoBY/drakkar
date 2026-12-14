@@ -11,7 +11,7 @@ import DrakkarProtocol
 struct MoveService: CallService {
     let mover: WorkspaceMover
     /// The sessions that move with a workspace, which an estimate counts.
-    let sessions: SessionMover
+    let sessions: any AgentSessionMoving
 
     var group: String { "move" }
 

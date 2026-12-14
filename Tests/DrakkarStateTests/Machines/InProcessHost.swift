@@ -68,18 +68,20 @@ extension LocalHost {
                     watcher: watchesFolders ? darwin.watcher : nil
                 )
             }
+        let setup = claudeSetup?(platform)
+        let agent =
+            setup.map(ClaudeHostAdapter.init(setup:))
+            ?? ClaudeHostAdapter(
+                folders: ClaudeFolders(
+                    root: FileManager.default.temporaryDirectory.appending(path: "no-claude-\(UUID().uuidString)")
+                )
+            )
         let engine = HostEngine(
             identity: identity,
             platform: platform,
             storage: storage,
-            adapters: HostAgentAdapters([
-                ClaudeHostAdapter(
-                    folders: ClaudeFolders(
-                        root: FileManager.default.temporaryDirectory.appending(path: "no-claude-\(UUID().uuidString)")
-                    )
-                )
-            ]),
-            claudeSetup: claudeSetup?(platform),
+            adapters: HostAgentAdapters([agent]),
+            startsAgents: setup != nil,
             connections: connections,
             automations: automations,
             ask: ask,

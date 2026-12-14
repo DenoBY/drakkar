@@ -44,8 +44,8 @@ struct AgentRunTests {
                 identity: HostEngine.Identity(hostId: HostID(rawValue: UUID().uuidString), build: "test-build"),
                 platform: platform,
                 storage: .inMemory,
-                adapters: HostAgentAdapters([ClaudeHostAdapter(folders: setup.folders.claudeFolders)]),
-                claudeSetup: setup
+                adapters: HostAgentAdapters([ClaudeHostAdapter(setup: setup)]),
+                startsAgents: true
             )
         }
 

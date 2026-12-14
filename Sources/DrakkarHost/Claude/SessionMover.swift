@@ -22,7 +22,7 @@ import DrakkarProtocol
 /// them outside Claude Code's folder until the move is done, and removed once the other machine took them. On the
 /// machine it moves to they go into the folder Claude Code reads for the workspace, so `--resume <transcript>` and
 /// the user's own `claude --resume` find them.
-struct SessionMover: Sendable {
+struct SessionMover: AgentSessionMoving {
     let home: ClaudeFolders
     let folders: MoveFolders
     let gates: MoveGates

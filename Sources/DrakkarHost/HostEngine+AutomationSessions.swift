@@ -76,8 +76,8 @@ extension HostEngine {
         case .refused(let reason):
             throw Self.sessionRefusal(reason)
         }
-        // A server's host launches only the agents it installs (`agent.run`).
-        guard adapters.launched(automation.agent) != nil else {
+        // Only an agent the host has an adapter of writes the files its session goes on with.
+        guard let adapter = adapters[automation.agent] else {
             throw Self.sessionRefusal("\(automation.agent.name) can't go on in a terminal on this machine.")
         }
         let servers: [AgentMCPServer]
@@ -88,9 +88,9 @@ extension HostEngine {
         } catch {
             throw Self.sessionRefusal(error.description)
         }
-        let written: ClaudeSessionFiles
+        let written: (folder: String, files: AgentSessionFiles)
         do throws(AgentHeadlessRefusal) {
-            written = try ClaudeSessionFiles(
+            written = try adapter.writeAutomationSessionFiles(
                 servers: servers,
                 automation: folder,
                 model: automation.model,

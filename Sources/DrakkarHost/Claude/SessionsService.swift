@@ -8,18 +8,19 @@ import Synchronization
     import Foundation
 #endif
 
-/// The `sessions.*` group: Claude Code's sessions on the host's own disk, through ``ClaudeSessions``.
+/// The `sessions.*` group: the agent's sessions on the host's own disk, through its adapter's ``AgentSessions``.
 ///
 /// A live stream sends only the latest state: what changes while the client has a window unconfirmed gives way
 /// to what comes after it.
 struct SessionsService: CallService {
-    let sessions: ClaudeSessions
-    let projects: ClaudeProjects
+    let sessions: any SessionStore
+    /// The folders the agent worked in, newest first.
+    let projects: @Sendable (_ worktreesRoot: URL?) async -> [AgentProject]
     let watches: Watches
     /// What the live streams follow the disk with; `nil` on a machine that cannot, which refuses them.
     let watcher: (any FolderWatcher)?
     /// Moves the sessions of a workspace that moves to another machine.
-    let mover: SessionMover
+    let mover: any AgentSessionMoving
 
     var group: String { "sessions" }
 
@@ -88,7 +89,7 @@ struct SessionsService: CallService {
         case .title(let sessionID, let directory):
             .value(await sessions.title(ofSession: sessionID, in: directory))
         case .projects(let worktreesRoot):
-            .streamed(await projects.projects(worktreesRoot: worktreesRoot))
+            .streamed(await projects(worktreesRoot))
         default:
             await saveIndex()
         }

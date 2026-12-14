@@ -178,3 +178,40 @@ package struct ClaudeSetup: Sendable {
         )
     }
 }
+
+extension ClaudeSetup: HostAgentSetup {
+    package var scratch: URL { folders.scratch }
+
+    package func program() -> URL? {
+        installer.current()
+    }
+
+    package func keepCurrent(every interval: Duration) async {
+        await installer.keepCurrent(every: interval)
+    }
+
+    package func headlessRunner(processes: any ProcessRunner) -> any AgentHeadlessRunning & AgentAskRunning {
+        let installer = installer
+        let keeper = proxyKeeper
+        return ClaudeHeadlessRunner(
+            runner: processes,
+            proxy: { keeper.kept() },
+            sessionFolders: folders.claudeFolders,
+            locate: { _ in installer.current().map(AgentLocation.found) ?? .notFound(configuredPath: nil) }
+        )
+    }
+
+    package func liesByWorkspaceID(session: String, workspace id: UUID) -> Bool {
+        let byID = folders.claudeFolders.projects.appending(
+            path: ProjectFolderName.workspace(id),
+            directoryHint: .isDirectory
+        )
+        return FileManager.default.fileExists(
+            atPath: byID.appending(path: session + ".jsonl").path(percentEncoded: false)
+        )
+    }
+
+    package func service() -> AgentSetupService {
+        AgentSetupService(calls: ClaudeService(setup: self, watches: Watches()))
+    }
+}

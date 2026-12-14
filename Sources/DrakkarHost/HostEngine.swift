@@ -46,7 +46,7 @@ package actor HostEngine {
     /// The journal of events clients subscribe to with `events.subscribe`.
     private var journal: EventJournal
     /// The agents the host runs, by kind.
-    nonisolated let adapters: HostAgentAdapters
+    package nonisolated let adapters: HostAgentAdapters
     /// The agents of the machine as their hooks tell, for the `agents` topic.
     private var agents: HostAgents
     /// The workspace of each agent pane, as the clients placed it.
@@ -108,8 +108,6 @@ package actor HostEngine {
     let turnTimings: AgentTurnTimings
     /// How long a Delete waits for the clients to retire the tabs of its folders (``HostEngine/retireWait``).
     let retireWait: Duration
-    /// The Claude Code a server's host installs for its agents, which `agent.run` launches; `nil` on this Mac.
-    let claudeSetup: ClaudeSetup?
     /// Whether the host launches agents of its own (`agent.run`), as a server's does: it keeps the workspaces they
     /// start in, and names their sessions by workspace.
     let startsAgents: Bool
@@ -147,10 +145,10 @@ package actor HostEngine {
     ///   - storage: Where it keeps the backlogs, Review's notes and the projects' preferences, the index of the
     ///     sessions and the workspace run log.
     ///   - adapters: The agents it runs: whose hooks it reads, whose sessions it reads, whose files its workspaces
-    ///     sync and whose copy folders git leaves out.
+    ///     sync and whose copy folders git leaves out; the default agent's setup, where the host installs and signs it
+    ///     in for its agents, is what `claude.*` serves and `agent.run` launches.
     ///   - home: The user's home folder, for the agents' rules of where their copies live.
-    ///   - claudeSetup: The Claude Code the host installs and signs in for its agents, which `claude.*` serves; `nil`
-    ///     where the agents run the user's own, as on a Mac.
+    ///   - startsAgents: Whether the host launches agents of its own (`agent.run`), as a server's does.
     ///   - gitAccess: The server's own way to its projects' remotes, which `gitAccess.*` serves; `nil` where git is
     ///     the user's own, as on a Mac.
     ///   - languageServers: Where the editors' language servers, which `lsp.*` runs, find their programs; `nil` for a
@@ -176,7 +174,7 @@ package actor HostEngine {
     ///   - turnTimings: How long it waits, and how often it checks, for the turns of its agents.
     ///   - retireWait: How long a Delete waits for the clients to retire the tabs of its folders.
     ///   - liveSessions: What the agents' session registry tells of their processes, each time it changes; `nil` for
-    ///     the registry in the folders of Claude Code's adapter.
+    ///     the registry the default agent's adapter reads.
     ///   - listInventory: Reads the projects' lists of workspaces in place of the disk, such as a client's fake
     ///     repository in a test, whose projects ``layOut(_:as:)`` gives; `nil` reads the disk.
     ///   - deleteParts: What the engine's own Deletes remove with and check processes with, in place of its own, such
@@ -187,7 +185,7 @@ package actor HostEngine {
         storage: HostStorage,
         adapters: HostAgentAdapters,
         home: URL = FileManager.default.homeDirectoryForCurrentUser,
-        claudeSetup: ClaudeSetup? = nil,
+        startsAgents: Bool = false,
         gitAccess: GitAccess? = nil,
         languageServers: LanguageServerSetup? = nil,
         connections: ConnectionStore? = nil,
@@ -222,11 +220,9 @@ package actor HostEngine {
         self.retireWait = retireWait
         automationParts = automations
         connectionStore = connections
-        self.claudeSetup = claudeSetup
-        startsAgents = claudeSetup != nil
+        self.startsAgents = startsAgents
         self.adapters = adapters
         agents = HostAgents(adapters: adapters)
-        let claude = adapters.claudeFolders
         let agents = adapters.registry
         serverProbe = platform.serverProbe
         let git = CLIGitClient(
@@ -315,24 +311,17 @@ package actor HostEngine {
             folders: moves,
             home: homePath.count > 1 && homePath.hasSuffix("/") ? String(homePath.dropLast()) : homePath
         )
-        let sessions = ClaudeSessions(
-            home: claude,
-            watcher: platform.watcher ?? NoFolderWatcher(),
-            follower: platform.follower,
-            log: platform.log,
-            index: storage.folder.map { SessionIndexFile.inside($0, build: identity.build) },
-            byWorkspaceID: startsAgents,
-            isRunning: { ClaudeSessions.isRunning($0, processStart: platform.processStart(of:)) }
+        let sessions = adapters.defaultAgent.sessions(
+            on: AgentSessionsMachine(
+                platform: platform,
+                index: storage.folder.map { SessionIndexFile.inside($0, build: identity.build) },
+                byWorkspaceID: startsAgents,
+                moves: moves,
+                gates: mover.gates
+            )
         )
-        liveSessionUpdates = liveSessions ?? { sessions.liveSessionUpdates() }
-        let sessionMover = SessionMover(
-            home: claude,
-            folders: moves,
-            gates: mover.gates,
-            platform: platform,
-            byWorkspaceID: startsAgents,
-            running: { await sessions.liveSessions() }
-        )
+        let sessionStore = sessions.store
+        liveSessionUpdates = liveSessions ?? { sessionStore.liveSessionUpdates() }
         let (toldTurns, turnTold) = AsyncStream.makeStream(of: ToldTurnFact.self)
         let (toldWork, workTold) = AsyncStream.makeStream(of: ToldWork.self)
         let workSource = WorkspaceWorkSource()
@@ -399,11 +388,11 @@ package actor HostEngine {
                 await (try? deleteSource.engine())?.countWorkNow()
             },
             SessionsService(
-                sessions: sessions,
-                projects: ClaudeProjects(home: claude),
+                sessions: sessions.store,
+                projects: sessions.projects,
                 watches: Watches(),
                 watcher: platform.watcher,
-                mover: sessionMover
+                mover: sessions.mover
             ),
             WorkspaceService(
                 settings: workspaceSettings,
@@ -418,11 +407,11 @@ package actor HostEngine {
                 work: workSource,
                 deletes: deleteSource
             ),
-            MoveService(mover: mover, sessions: sessionMover),
+            MoveService(mover: mover, sessions: sessions.mover),
             HostCheckService(platform: platform, started: Date()),
             PlaceService(keeper: placeKeeper),
         ]
-        if let claudeSetup { services.append(ClaudeService(setup: claudeSetup, watches: Watches())) }
+        if let setup = adapters.defaultAgent.setup { services.append(setup.service().calls) }
         if let gitAccess { services.append(GitAccessService(access: gitAccess)) }
         if let connections { services.append(ConnectionService(store: connections, processes: platform.processes)) }
         if let automations {
@@ -1175,7 +1164,7 @@ package actor HostEngine {
             runId: runId,
             home: homeFolder,
             shell: platform.shell,
-            scratch: claudeSetup?.folders.scratch.path(percentEncoded: false)
+            scratch: adapters.defaultAgent.setup?.scratch.path(percentEncoded: false)
         )
     }
 
