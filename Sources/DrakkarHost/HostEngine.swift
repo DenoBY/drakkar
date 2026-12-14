@@ -111,7 +111,7 @@ package actor HostEngine {
     /// Whether the host launches agents of its own (`agent.run`), as a server's does: it keeps the workspaces they
     /// start in, and names their sessions by workspace.
     let startsAgents: Bool
-    /// The files the agents `agent.run` launches start with, from the daemon once its hooks listen.
+    /// The files the default agent starts with when `agent.run` launches it, from the daemon once its hooks listen.
     var agentFiles: AgentLaunchFiles?
     /// Writes ``agentFiles`` again when the variables their settings carry change; `nil` for files given as they are.
     var agentFilesWriter: AgentFilesWriter?
