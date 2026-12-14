@@ -411,10 +411,10 @@ private struct FlowTreeNameRow: View {
             isNew: naming.path == nil,
             problem: naming.problem,
             leading: row.leading,
-            give: { ui.applyFileName(naming.id, in: flow.slug) },
+            give: { ui.actions.applyFileName(naming.id, in: flow.slug) },
             cancel: { state.cancelFileNaming() }
         )
-        .onDisappear { ui.applyFileName(naming.id, in: flow.slug) }
+        .onDisappear { ui.actions.applyFileName(naming.id, in: flow.slug) }
         // Opened again, the field takes the focus again.
         .id(naming.id)
     }
@@ -623,9 +623,9 @@ private struct FlowTreeRow: View {
         switch node.item {
         case .set(let set):
             guard flow.set(set.id) != nil else { return }
-            ui.changeSet(set.id, in: flow.slug) { $0.enabled.toggle() }
+            ui.actions.changeSet(set.id, in: flow.slug) { $0.enabled.toggle() }
         case .line(let line), .plugin(let line, _):
-            ui.change(line.id, in: flow.slug) { $0.enabled.toggle() }
+            ui.actions.change(line.id, in: flow.slug) { $0.enabled.toggle() }
         case .pluginItem, .file, .folder:
             break
         }

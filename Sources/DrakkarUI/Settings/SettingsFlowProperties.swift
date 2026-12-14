@@ -29,7 +29,7 @@ struct FlowLineProperties: View {
     }
 
     private func change(_ edit: @escaping (inout FlowLine) -> Void) {
-        ui.change(line.id, in: flow.slug, edit)
+        ui.actions.change(line.id, in: flow.slug, edit)
     }
 
     private static let labels: [FlowPaneRow: String] = [
