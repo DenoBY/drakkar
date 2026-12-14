@@ -124,7 +124,7 @@ struct AutomationService: CallService {
         case .take(let id):
             let requests = AutomationRequestFolder(places: places, log: parts.log)
             // Only the window's: the scheduler takes its own.
-            guard let request = requests.pending().first(where: { $0.id == id && !$0.action.isForBackgroundProgram })
+            guard let request = requests.pending(where: { $0.id == id && !$0.action.isForBackgroundProgram }).first
             else { return .value(false) }
             // Only one of two takes at once removes the file: the other is told it was gone.
             return .value(requests.remove(request))

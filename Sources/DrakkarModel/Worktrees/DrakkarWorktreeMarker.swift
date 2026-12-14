@@ -84,6 +84,8 @@ package struct DrakkarWorktreeMarker: Sendable, Hashable, Codable {
     package var cameBackFromTrash = false
 
     /// The marker format this version of Drakkar writes.
+    ///
+    /// A marker of a higher version is never changed: written again, it would lose what this version does not know.
     package static let currentVersion = 1
     /// Name of the marker file inside the gitdir.
     package static let fileName = "drakkar.json"

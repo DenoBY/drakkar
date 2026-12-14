@@ -109,6 +109,22 @@ struct SpawnTests {
         #expect(output == "/proc\nSigBlk:\t0000000000000000\nSigIgn:\t0000000000000000\n", "\(output)")
     }
 
+    @Test("A run whose caller gives up ends its program with SIGKILL when SIGTERM does not")
+    func cancelledRunKillsAfterTheGrace() async throws {
+        let folder = try TempFolder()
+        let ready = folder.url.appending(path: "ready").path(percentEncoded: false)
+        let run = Task {
+            try await Spawn.run(
+                ["/bin/sh", "-c", #"trap '' TERM; : > "$0"; while :; do sleep 0.1; done"#, ready],
+                timeout: .seconds(600),
+                grace: .milliseconds(200)
+            )
+        }
+        #expect(await eventually { FileManager.default.fileExists(atPath: ready) })
+        run.cancel()
+        #expect(try await run.value == 128 + SIGKILL)
+    }
+
     @Test("A program that is not on PATH does not start")
     func missingProgram() {
         let error = #expect(throws: SystemError.self) { try Spawn.start(["drakkar-no-such-program"]) }

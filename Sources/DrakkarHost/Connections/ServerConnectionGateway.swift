@@ -322,7 +322,7 @@ package actor ServerConnectionGateway: ConnectionGateway {
             }
         } catch {
             await stop(connection)
-            throw ConnectionCallRefusal(error.description)
+            throw Self.hiding(error, session.values, sendsKey: session.sendsKey)
         }
         session.tools = tools
         sessions[connection] = session
@@ -380,14 +380,15 @@ package actor ServerConnectionGateway: ConnectionGateway {
         }
     }
 
-    /// `refusal` with `values` hidden in the words its failure keeps; a 401 of a server whose config sends a key says
+    /// `refusal` with `values` hidden in its words and its failure's; a 401 of a server whose config sends a key says
     /// the key was refused, whatever the sign-in.
     private static func hiding(
         _ refusal: ConnectionCallRefusal,
         _ values: [String],
         sendsKey: Bool
     ) -> ConnectionCallRefusal {
-        guard var failure = refusal.failure?.hiding(values) else { return refusal }
+        let description = AutomationScriptSecrets(hidden: values).hiding(in: refusal.description)
+        guard var failure = refusal.failure?.hiding(values) else { return ConnectionCallRefusal(description) }
         if failure.cause == .needsSignIn, sendsKey {
             failure = ConnectionFailure(
                 .keyNotAccepted,
@@ -399,7 +400,7 @@ package actor ServerConnectionGateway: ConnectionGateway {
                 failure: failure
             )
         }
-        return ConnectionCallRefusal(refusal.description, failure: failure)
+        return ConnectionCallRefusal(description, failure: failure)
     }
 
     /// The host's own sign-in the server of `connection` is sent, `nil` when its config sends a key of its own or a

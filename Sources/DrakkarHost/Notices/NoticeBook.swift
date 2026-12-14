@@ -11,9 +11,9 @@ import Synchronization
 /// The journal of a host's notices, kept on its disk: what a client that was away finds once it connects.
 ///
 /// Each change takes the next place in the journal, which only grows, across restarts too: a client lists what changed
-/// after the last place it knows, a page of ``pageLimit`` notices at a time, so a list always fits a frame. A dismissal
-/// is kept as long as ``dismissalLimit`` allows; a client whose place is older, or of a journal lost since, gets all
-/// the notices standing instead.
+/// after the last place it knows, a page of ``pageLimit`` notices and ``pageByteLimit`` bytes at a time, so a list
+/// always fits a frame. A dismissal is kept as long as ``dismissalLimit`` allows; a client whose place is older, or of
+/// a journal lost since, gets all the notices standing instead.
 final class NoticeBook: Sendable {
     /// The name of the file in the host's data folder.
     static let fileName = "notices.json"
@@ -23,18 +23,26 @@ final class NoticeBook: Sendable {
     static let dismissalLimit = 1024
     /// The most notices of a page.
     static let pageLimit = 64
+    /// The most bytes of a page's notices: half a frame leaves room for the dismissals beside them.
+    static let pageByteLimit = Frame.maximumRPCBytes / 2
 
-    private let file: URL?
-    private let log: DrakkarLog
+    private let files: StateFiles
     private let journal: Mutex<NoticeJournalFile>
 
     /// Reads the journal from `folder`, `nil` to keep it only while the host runs.
     ///
-    /// A file that does not read is set aside, and the journal starts empty.
+    /// A file that does not read is set aside, and the journal starts empty; one from a newer Drakkar is neither read
+    /// nor written over, and the journal is kept in memory.
     init(folder: URL?, log: DrakkarLog) {
-        file = folder?.appending(path: Self.fileName)
-        self.log = log
-        journal = Mutex(Self.read(file, log: log))
+        var files = StateFiles(folder: folder, version: NoticeJournalFile.currentVersion, log: log)
+        var read = files.read(NoticeJournalFile.self, from: Self.fileName) ?? NoticeJournalFile()
+        read.version = NoticeJournalFile.currentVersion
+        // An earlier build kept an ask whole.
+        for index in read.notices.indices {
+            read.notices[index].ask = read.notices[index].ask.map(HostNotice.limited)
+        }
+        self.files = files
+        journal = Mutex(read)
     }
 
     /// Posts a notice: it takes the next place and replaces the one standing of its subject.
@@ -84,7 +92,7 @@ final class NoticeBook: Sendable {
                 position.map { $0.journal == journal.id && $0.seq >= journal.floor && $0.seq <= journal.head } ?? false
             let after = known ? position?.seq ?? 0 : 0
             let newer = journal.notices.filter { $0.seq > after }
-            let page = Array(newer.prefix(Self.pageLimit))
+            let page = Self.firstPage(of: newer)
             let more = newer.count > page.count
             // The page ends at its last notice while more follow: what changed after it comes with the next.
             let end = more ? page.last?.seq ?? journal.head : journal.head
@@ -99,6 +107,19 @@ final class NoticeBook: Sendable {
         }
     }
 
+    /// The first notices of `notices` within ``pageLimit`` and ``pageByteLimit``; one at least.
+    private static func firstPage(of notices: [HostNotice]) -> [HostNotice] {
+        let encoder = JSONEncoder()
+        var page: [HostNotice] = []
+        var bytes = 0
+        for notice in notices.prefix(pageLimit) {
+            bytes += (try? encoder.encode(notice).count) ?? 0
+            guard page.isEmpty || bytes <= pageByteLimit else { break }
+            page.append(notice)
+        }
+        return page
+    }
+
     /// Applies a change and writes the journal when it changed anything.
     private func change(_ body: (inout NoticeJournalFile) -> [NoticeChange]) -> [NoticeChange] {
         journal.withLock { journal in
@@ -109,33 +130,8 @@ final class NoticeBook: Sendable {
                 journal.floor = dropped.last?.seq ?? journal.floor
                 journal.dismissed.removeFirst(dropped.count)
             }
-            write(journal)
+            files.write(journal, to: Self.fileName)
             return changes
-        }
-    }
-
-    private func write(_ journal: NoticeJournalFile) {
-        guard let file else { return }
-        do {
-            try StoredFile.write(try StoredFile.encode(journal), to: file)
-        } catch {
-            log.error("The notices were not written", detail: String(describing: error))
-        }
-    }
-
-    private static func read(_ file: URL?, log: DrakkarLog) -> NoticeJournalFile {
-        guard let file else { return NoticeJournalFile() }
-        do {
-            guard let data = try StoredFile.read(file) else { return NoticeJournalFile() }
-            return try JSONDecoder().decode(NoticeJournalFile.self, from: data)
-        } catch {
-            // Kept for a look, not lost: the next write would replace it.
-            log.error(
-                StoredFile.setAside(file)
-                    ? "The notices did not read and were set aside" : "The notices did not read",
-                detail: String(describing: error)
-            )
-            return NoticeJournalFile()
         }
     }
 }
@@ -148,7 +144,9 @@ struct NoticeJournalFile: Codable, Sendable {
         var seq: UInt64
     }
 
-    var version = 1
+    static let currentVersion = 1
+
+    var version = Self.currentVersion
     /// The journal, made with its file.
     var id = UUID()
     /// The last place taken.

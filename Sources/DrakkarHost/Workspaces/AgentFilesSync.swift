@@ -565,7 +565,8 @@ package struct AgentFilesSync: AgentFilesSyncing {
                 copyFile: copyFile,
                 tree: tree
             )
-            let carry = try await settle(paths, in: pass, record: &record)
+            let set = Self.fileSet(of: record, agents: agents)
+            let carry = try await settle(paths.filter(set.carries), in: pass, record: &record)
             try Self.writeRecord(record, in: store)
             return carry
         }

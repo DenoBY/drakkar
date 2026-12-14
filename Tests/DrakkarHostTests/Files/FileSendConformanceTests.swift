@@ -126,6 +126,15 @@ extension HostSuites.HostConformanceTests {
                 try await files.receive(Data(), at: outside, in: root, executable: false, ifHolding: .missing)
             }
         }
+        try await disk.makeLink(at: root.appending(path: "sub"), to: elsewhere)
+        #expect(try await disk.run(["ln", "-s", "sub/escape.txt", "leak.txt"], in: root).status == 0)
+        await #expect(throws: ProjectFilesError.self) {
+            try await files.receive(Data(), at: "leak.txt", in: root, executable: false, ifHolding: .missing)
+        }
+        #expect(try await disk.run(["ln", "-s", "missing/escape.txt", "dangling.txt"], in: root).status == 0)
+        await #expect(throws: ProjectFilesError.self) {
+            try await files.receive(Data(), at: "dangling.txt", in: root, executable: false, ifHolding: .missing)
+        }
         #expect(try await !disk.exists(elsewhere.appending(path: "escape.txt")))
         // A folder in the way of a file, or a file in the way of a folder.
         await #expect(throws: ProjectFilesError.self) {

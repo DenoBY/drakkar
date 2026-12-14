@@ -47,6 +47,73 @@ struct WorkspaceGroupToolTests {
         await server.finish()
     }
 
+    @Test("The user's Delete after a merge keeps the workspace while an agent adds a project to it; the merge goes")
+    func deleteAfterMergeWaitsForAnAdd() async throws {
+        let server = try await ToolServer(projects: ["api": nil, "web": nil])
+        let api = server.repository.appending(path: "api", directoryHint: .isDirectory)
+        let web = server.repository.appending(path: "web", directoryHint: .isDirectory)
+        try await server.tell(also: [ProjectPreferences(root: api), ProjectPreferences(root: web)])
+        let answer = await server.create(Self.task)
+        #expect(!answer.isError, "\(answer.text)")
+        let group = try #require(await server.engine.groups.load().first)
+        let worktree = group.members[0].worktree
+        try Data("work\n".utf8).write(to: worktree.appending(path: "work.txt"))
+        for line in [["add", "work.txt"], ["commit", "-qm", "Work"]] {
+            let git = ["/usr/bin/env", "git", "-C", worktree.path(percentEncoded: false)]
+            let ran = try await runToEnd(git + ["-c", "user.name=t", "-c", "user.email=t@t"] + line)
+            #expect(ran.status == 0, "\(ran.errors)")
+        }
+        let held = server.root.appending(path: "held").path(percentEncoded: false)
+        let go = server.root.appending(path: "go").path(percentEncoded: false)
+        try ProcessStarts.writeProgram(
+            "#!/bin/sh\ntouch '\(held)'\nwhile [ ! -e '\(go)' ]; do sleep 0.05; done\n",
+            to: web.appending(path: ".git/hooks/post-checkout")
+        )
+        let adding = Task {
+            await server.call(DrakkarMCPTools.addWorkspaceProject, #"{"project":"web","workspace":"endpoint"}"#)
+        }
+        defer { _ = FileManager.default.createFile(atPath: go, contents: nil) }
+        #expect(await eventually { FileManager.default.fileExists(atPath: held) })
+        let maker = HostWorkspaceMaker(client: server.client)
+        let workspaces = server.root.appending(path: "workspaces", directoryHint: .isDirectory)
+        let layout = try await maker.layout(for: api, root: workspaces, legacyFolder: ".worktrees", isRepository: true)
+        let told = GroupDeleteTold(
+            name: group.name,
+            branchChoice: .ifMerged,
+            rootIsRepository: false,
+            rootProjects: [api, web],
+            rootPreferences: ProjectPreferences(root: server.repository),
+            members: [GroupDeleteTold.Member(project: api, layout: layout, preferences: ProjectPreferences(root: api))]
+        )
+        let request = GroupMergeRequest(delete: GroupDeleteRequest(group: group.id, caller: "", told: told))
+        let deletes = HostWorkspaceDeletes(client: server.client)
+        guard case .facts(let shown) = try await deletes.groupMergeFacts(request) else {
+            Issue.record("expected the dialog's facts")
+            return
+        }
+        let params = GroupMergeParams(
+            request: request,
+            way: .mergeCommit,
+            deleteAfter: true,
+            delete: UUID(),
+            confirmed: shown
+        )
+
+        let done = try await deletes.groupMerge(params, undo: .seconds(60))
+
+        #expect(done.isMerged, "\(String(describing: done.refusal)) \(done.projects)")
+        guard case .kept(let refusal)? = done.deleted?.outcome else {
+            Issue.record("expected the Delete to keep the workspace, got \(String(describing: done.deleted))")
+            return
+        }
+        #expect(refusal.reason == "A project is being added to it right now. Try again when that is done.")
+        #expect(FileManager.default.createFile(atPath: go, contents: nil))
+        let added = await adding.value
+        #expect(!added.isError, "\(added.text)")
+        #expect(FileManager.default.fileExists(atPath: group.folder.path(percentEncoded: false)))
+        await server.finish()
+    }
+
     @Test("A project's setup the user has not approved holds the agent; the answer runs it and starts the agent")
     func groupSetupWaits() async throws {
         let setup = #"{"setup":"echo ready > setup-ran.txt"}"#

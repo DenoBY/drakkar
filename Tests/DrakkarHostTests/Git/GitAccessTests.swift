@@ -2,6 +2,7 @@ import DrakkarModel
 import DrakkarProtocol
 import DrakkarTestSupport
 import Foundation
+import Synchronization
 import Testing
 
 @testable import DrakkarHost
@@ -63,6 +64,25 @@ struct GitAccessTests {
         try FileManager.default.removeItem(atPath: file + ".pub")
         let derived = try await access.status().key?.publicKey.split(separator: " ").prefix(2)
         #expect(derived == key.publicKey.split(separator: " ").prefix(2))
+    }
+
+    @Test func keyAskedForByCallersAtOnceIsMadeOnceForAll() async throws {
+        let runner = KeyMakings()
+        let root = home.path(percentEncoded: false)
+        let gitAccess = GitAccess(
+            home: root,
+            keyComment: "drakkar-host@test",
+            runner: runner,
+            variables: { ["HOME": root] },
+            hostEnvironment: [:],
+            log: InProcessHost.systemPlatform.log
+        )
+        let keys = try await withThrowingTaskGroup(of: GitAccessKey.self) { group in
+            for _ in 0..<4 { group.addTask { try await gitAccess.createKey() } }
+            return try await group.reduce(into: Set<GitAccessKey>()) { $0.insert($1) }
+        }
+        #expect(keys.count == 1)
+        #expect(runner.made.withLock { $0 } == 1)
     }
 
     @Test func keyThatTakesAPassphraseStaysTheUsersAndIsNoKeyOfTheHosts() async throws {
@@ -192,5 +212,16 @@ struct GitAccessTests {
     @Test func onlyTheHostingsThatGreetAreAskedBySSH() async throws {
         await #expect(throws: HostError.refused(.invalidRemote)) { try await access.checkHosting("git.example.com") }
         await #expect(throws: HostError.refused(.invalidRemote)) { try await access.checkHosting("-oProxyCommand=x") }
+    }
+}
+
+/// This machine's programs, counting the runs of ssh-keygen that make a key.
+private final class KeyMakings: ProcessRunner {
+    let made = Mutex(0)
+    private let programs = TestProcesses()
+
+    func stream(_ request: ProcessRequest) -> AsyncThrowingStream<ProcessEvent, any Error> {
+        if request.executable == "ssh-keygen", request.arguments.contains("-t") { made.withLock { $0 += 1 } }
+        return programs.stream(request)
     }
 }

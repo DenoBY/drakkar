@@ -55,6 +55,31 @@ struct MarkerSampleTests {
         }
     }
 
+    @Test("A marker a newer Drakkar wrote is left as it is, by every change")
+    func newerMarkerStays() async throws {
+        let markers = WorktreeMarkers(log: DrakkarLog.silent)
+        let newer = """
+            {
+              "base" : "main",
+              "branch" : "feature/login",
+              "id" : "8C9E0D4A-1B2C-4D5E-8F90-123456789ABC",
+              "name" : "ws-1",
+              "projectRoot" : "/Users/me/shop",
+              "later" : { "kept" : true },
+              "version" : \(DrakkarWorktreeMarker.currentVersion + 1)
+            }
+            """
+        for (change, steps) in Self.changes {
+            let file = try file(holding: newer)
+            defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+            for step in steps {
+                #expect(try await markers.update(at: file) { step.apply(to: &$0) } == nil, "\(change)")
+            }
+            #expect(try await markers.update(at: file) { $0.ports = PortBlock(base: 41100, count: 10) } == nil)
+            #expect(String(bytes: try Data(contentsOf: file), encoding: .utf8) == newer, "\(change)")
+        }
+    }
+
     @Test("A new marker is written as the app wrote it")
     func written() async throws {
         var marker = DrakkarWorktreeMarker(

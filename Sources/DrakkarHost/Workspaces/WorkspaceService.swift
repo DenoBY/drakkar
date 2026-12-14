@@ -54,7 +54,7 @@ struct WorkspaceService: CallService {
             .groupMergeFacts, .groupMerge, .mergedChildren:
             return try await delete(request, call: call)
         case .provideRootFiles, .linkRootFiles, .refusedRootCopies, .unlinkRootFiles, .rootLinks, .groupFolderEntries,
-            .unchangedRootCopies, .removeOwnRootCopies, .removeGroupFolderIfEmpty, .groupCopyProjects,
+            .unchangedRootCopies, .removeGroupFolderIfEmpty, .groupCopyProjects,
             .removeGroupCopyFolderIfOnlyLinks:
             return try await rootFiles(request)
         case .agentFilesRecord, .agentFilesCheck, .agentFilesSummary, .agentFilesCopyChanges, .agentFilesVersions,
@@ -310,9 +310,6 @@ struct WorkspaceService: CallService {
             return .value(try await made { try await maker.groupFolderEntries(folder, root: root) })
         case .unchangedRootCopies(let folder):
             return .value(await maker.unchangedRootCopies(in: folder))
-        case .removeOwnRootCopies(let folder, let roots):
-            try await made { try await maker.removeOwnRootCopies(in: folder, roots: roots) }
-            return .value(Empty())
         case .removeGroupFolderIfEmpty(let folder):
             return .value(try await made { try await maker.removeGroupFolderIfEmpty(folder) })
         case .groupCopyProjects(let folder):
@@ -444,7 +441,7 @@ struct WorkspaceService: CallService {
             .restore, .purge,
             .trashed, .keepTrashed, .sweepTrash, .unlinkRootFiles,
             .rootLinks, .provideRootFiles, .linkRootFiles, .refusedRootCopies, .groupFolderEntries,
-            .unchangedRootCopies, .removeOwnRootCopies, .removeGroupFolderIfEmpty,
+            .unchangedRootCopies, .removeGroupFolderIfEmpty,
             .groupCopyProjects, .removeGroupCopyFolderIfOnlyLinks, .agentFilesRecord, .agentFilesCheck,
             .agentFilesCarry,
             .agentFilesResolve, .agentFilesJoin, .agentFilesSummary, .agentFilesCopyChanges, .agentFilesVersions,

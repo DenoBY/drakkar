@@ -291,16 +291,19 @@ struct WorkspaceSettingsDiskTests {
         #expect(try Data(contentsOf: file) == bytes)
     }
 
-    @Test("A linked workspace.json is written at its target, which keeps its permissions; removing takes the link")
+    @Test("A workspace.json linked inside the project is written at its target, in its mode; removing takes the link")
     func linkedConfig() async throws {
         let project = try folder()
-        let elsewhere = try folder().appending(path: "workspace.json")
+        let shared = project.appending(path: "shared", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: shared, withIntermediateDirectories: true)
+        let target = shared.appending(path: "workspace.json")
         let bytes = Data(#"{"setup": "make up"}"#.utf8)
-        try bytes.write(to: elsewhere)
-        try FileManager.default.setAttributes([.posixPermissions: 0o640], ofItemAtPath: elsewhere.path)
+        try bytes.write(to: target)
+        try FileManager.default.setAttributes([.posixPermissions: 0o640], ofItemAtPath: target.path)
         let link = project.appending(path: WorkspaceConfig.relativePath)
         try FileManager.default.createDirectory(at: link.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: elsewhere)
+        let destination = "../../shared/workspace.json"
+        try FileManager.default.createSymbolicLink(atPath: link.path, withDestinationPath: destination)
 
         let written = try await replace(
             setup: .set("npm ci"),
@@ -309,13 +312,57 @@ struct WorkspaceSettingsDiskTests {
             in: project,
             expecting: bytes
         )
-        #expect(try Data(contentsOf: elsewhere) == written)
-        #expect(try FileManager.default.destinationOfSymbolicLink(atPath: link.path) == elsewhere.path)
-        let permissions = try FileManager.default.attributesOfItem(atPath: elsewhere.path)[.posixPermissions]
+        #expect(try Data(contentsOf: target) == written)
+        #expect(try FileManager.default.destinationOfSymbolicLink(atPath: link.path) == destination)
+        let permissions = try FileManager.default.attributesOfItem(atPath: target.path)[.posixPermissions]
         #expect((permissions as? NSNumber)?.intValue == 0o640)
 
         try await disk.write(.remove(expecting: written), in: project)
         #expect((try? FileManager.default.destinationOfSymbolicLink(atPath: link.path)) == nil)
-        #expect(FileManager.default.fileExists(atPath: elsewhere.path))
+        #expect(FileManager.default.fileExists(atPath: target.path))
+    }
+
+    @Test("A link that leads workspace.json out of the project is never written through; removing takes the link")
+    func linkOutOfProject() async throws {
+        let project = try folder()
+        let elsewhere = try folder()
+        let outside = elsewhere.appending(path: "workspace.json")
+        let bytes = Data(#"{"setup": "make up"}"#.utf8)
+        try bytes.write(to: outside)
+        let link = project.appending(path: WorkspaceConfig.relativePath)
+        try FileManager.default.createDirectory(at: link.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: outside)
+        let refused = WorkspaceFilesError.writeFailed(
+            path: link.path(percentEncoded: false),
+            reason: "it leads out of the project"
+        )
+
+        await #expect(throws: refused) {
+            try await replace(setup: .set("x"), teardown: .unchanged, copy: .unchanged, in: project, expecting: bytes)
+        }
+        await #expect(throws: refused) {
+            try await disk.write(.restore(Data("{}".utf8), expecting: bytes), in: project)
+        }
+        #expect(try Data(contentsOf: outside) == bytes)
+        // A missing file at a link's end is not made there either.
+        try FileManager.default.removeItem(at: outside)
+        await #expect(throws: refused) {
+            try await replace(setup: .set("x"), teardown: .unchanged, copy: .unchanged, in: project, expecting: nil)
+        }
+        #expect(!FileManager.default.fileExists(atPath: outside.path))
+        try bytes.write(to: outside)
+
+        try await disk.write(.remove(expecting: bytes), in: project)
+        #expect((try? FileManager.default.destinationOfSymbolicLink(atPath: link.path)) == nil)
+        #expect(try Data(contentsOf: outside) == bytes)
+
+        // A linked .drakkar/ leads the new file out as well.
+        let drakkar = project.appending(path: ".drakkar")
+        try FileManager.default.removeItem(at: drakkar)
+        try FileManager.default.createSymbolicLink(at: drakkar, withDestinationURL: elsewhere)
+        await #expect(throws: refused) {
+            try await disk.write(.create(WorkspaceConfig(setup: "make up")), in: project)
+        }
+        #expect(!FileManager.default.fileExists(atPath: elsewhere.appending(path: "workspace").path))
     }
 }

@@ -415,16 +415,6 @@ package protocol WorktreeManager: Sendable {
     /// took as copies and still holds as they were copied; an edited one is someone's work.
     func unchangedRootCopies(in folder: URL) async -> [String]
 
-    /// Removes from the folder of a workspace whose root is no repository what Drakkar put there, before the
-    /// folder goes: the synced files at `roots`, the root's entries it copied and the `.drakkar/workspace/` it copied,
-    /// each when unchanged, then its notes.
-    ///
-    /// - Parameters:
-    ///   - folder: The workspace's folder.
-    ///   - roots: The synced roots its record took; empty when they hold edits not carried, which stay.
-    /// - Throws: The first error of removing one; the others go all the same.
-    func removeOwnRootCopies(in folder: URL, roots: [String]) async throws
-
     /// Removes the folder of a workspace whose root is no repository when nothing but Finder's file is left in
     /// it.
     ///
@@ -542,9 +532,6 @@ extension WorktreeManager {
 
     /// Has no copies: for managers that make no workspace of several repositories.
     package func unchangedRootCopies(in folder: URL) async -> [String] { [] }
-
-    /// Has no copies to remove: for managers that make no workspace of several repositories.
-    package func removeOwnRootCopies(in folder: URL, roots: [String]) async throws {}
 
     /// Keeps the folder: for managers that make no workspace of several repositories.
     package func removeGroupFolderIfEmpty(_ folder: URL) async throws -> Bool { false }

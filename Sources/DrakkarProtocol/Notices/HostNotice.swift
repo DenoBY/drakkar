@@ -91,14 +91,33 @@ package struct HostNotice: Codable, Hashable, Sendable {
         self.sessionID = sessionID
         self.folder = folder
         self.title = title
-        self.body = body.map { $0.count > Self.bodyLimit ? String($0.prefix(Self.bodyLimit - 1)) + "…" : $0 }
-        self.ask = ask
+        self.body = body.map { Self.cut($0, to: Self.bodyLimit) }
+        self.ask = ask.map(Self.limited)
         self.trouble = trouble
         self.inboxItem = inboxItem
     }
 
     /// The most characters of a ``body``: enough for a banner; the whole message is in the agent's transcript.
     package static let bodyLimit = 1000
+    /// The most characters of the subject of an ``ask``.
+    ///
+    /// Enough for the line shown, which a command's first lines give; a heredoc's command could outgrow a frame.
+    package static let askLimit = 1000
+
+    /// `ask` with its subject cut to ``askLimit``.
+    package static func limited(_ ask: AgentAsk.Draft) -> AgentAsk.Draft {
+        var limited = ask
+        switch ask.subject {
+        case .text(let text): limited.subject = .text(cut(text, to: askLimit))
+        case .path(let path): limited.subject = .path(cut(path, to: askLimit))
+        case .command(let command): limited.subject = .command(cut(command, to: askLimit))
+        }
+        return limited
+    }
+
+    private static func cut(_ text: String, to limit: Int) -> String {
+        text.count > limit ? String(text.prefix(limit - 1)) + "…" : text
+    }
 
     /// The subject of an agent's notices: its pane, or its session outside one.
     package static func subject(ofAgent key: String) -> String { "agent:\(key)" }

@@ -467,7 +467,7 @@ extension HostEngine {
         guard let agentID = request.agentID else { return .empty }
         let answer = await Self.reports(
             of: { await self.waitForReports(ofAgent: agentID) },
-            before: { try? await Task.sleep(for: .seconds(HookAddress.reportWaitSeconds)) }
+            within: .seconds(HookAddress.reportWaitSeconds)
         )
         guard let answer else { return .empty }
         var reply = HookAnswer(status: 200, body: Array(answer.text.utf8))
@@ -475,23 +475,32 @@ extension HostEngine {
         return reply
     }
 
-    /// The answer of `wait` unless `deadline` passes first; one that comes in as the deadline passes is settled as
-    /// never sent, so its reports stay pending.
+    /// The answer of `wait` unless `limit` passes first; one that comes in as the time runs out or after is settled
+    /// as never sent, so its reports stay pending.
     static func reports(
         of wait: @escaping @Sendable () async -> WorkspaceReportsAnswer?,
-        before deadline: @escaping @Sendable () async -> Void
+        within limit: Duration
     ) async -> WorkspaceReportsAnswer? {
-        await withTaskGroup(of: WorkspaceReportsAnswer?.self) { group in
-            group.addTask { await wait() }
-            group.addTask {
-                await deadline()
-                return nil
+        let given = Mutex<(answer: WorkspaceReportsAnswer?, isOver: Bool)>((nil, false))
+        let finished = await TimeLimit.run(within: limit) { () -> Bool in
+            let answer = await wait()
+            let isKept = given.withLock { given in
+                guard !given.isOver else { return false }
+                given.answer = answer
+                return true
             }
-            let first = await group.next() ?? nil
-            group.cancelAll()
-            for await late in group { late?.settle(false) }
-            return first
+            if !isKept { answer?.settle(false) }
+            return true
         }
+        let answer = given.withLock { given in
+            given.isOver = true
+            return given.answer
+        }
+        guard finished != nil else {
+            answer?.settle(false)
+            return nil
+        }
+        return answer
     }
 
     /// Opens the wait `id` of the agent `agentID` for reports, which `delivery` answers.

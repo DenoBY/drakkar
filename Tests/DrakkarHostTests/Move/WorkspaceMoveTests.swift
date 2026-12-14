@@ -294,6 +294,90 @@ struct WorkspaceMoveTests {
     }
 
     @Test
+    func repositoryThatCameIntoTheWorkspaceAfterThePackKeepsItThere() async throws {
+        try await withTwoHosts { mac, server in
+            let moving = try await MoveWorkspace.make(on: mac)
+            let place = try await moving.place(on: server)
+            let made = moving.root.appending(path: "nested", directoryHint: .isDirectory)
+            try await mac.disk.write("inner\n", to: made.appending(path: "inner.txt"))
+            try await mac.shell("git init -q && git add -A && git commit -q -m Inner", in: made)
+            let nested = moving.workspace.appending(path: "nested", directoryHint: .isDirectory)
+            do throws(MoveFailure) {
+                _ = try await WorkspaceMove(
+                    source: mac.client,
+                    target: server.client,
+                    sourceClaude: nil,
+                    targetClaude: nil
+                )
+                .run(Self.plan(moving, to: place)) { progress in
+                    if progress == .cleaningUp { try? FileManager.default.moveItem(at: made, to: nested) }
+                }
+                Issue.record("The workspace went with a repository the move did not see")
+            } catch {
+                guard case .notReleased(_, .move(.changed(["nested/"]))) = error else {
+                    Issue.record("Not released for another reason: \(error)")
+                    return
+                }
+            }
+            #expect(try await mac.disk.exists(nested.appending(path: "inner.txt")))
+            #expect(try await mac.disk.exists(moving.workspace.appending(path: "big.bin")))
+        }
+    }
+
+    @Test
+    func commitCutShortAfterTheDraftMovedIsTakenBack() async throws {
+        try await withTwoHosts { mac, server in
+            let moving = try await MoveWorkspace.make(on: mac)
+            let before = try await MovedState.read(moving.workspace, on: mac)
+            let place = try await moving.place(on: server)
+            // A folder where the commit writes the marker: the commit fails once the draft is in its place.
+            let marker = place.project.appending(
+                path: ".git/worktrees/ws-1/\(DrakkarWorktreeMarker.fileName)",
+                directoryHint: .isDirectory
+            )
+            await #expect(throws: MoveFailure.self) {
+                try await WorkspaceMove(source: mac.client, target: server.client, sourceClaude: nil, targetClaude: nil)
+                    .run(Self.plan(moving, to: place)) { progress in
+                        guard progress == .switching else { return }
+                        try? FileManager.default.createDirectory(at: marker, withIntermediateDirectories: false)
+                        try? Data().write(to: marker.appending(path: "held"))
+                    }
+            }
+            let target = place.layout.workspacesFolder(project: place.project)
+            #expect(try await !server.disk.exists(target.appending(path: "ws-1")))
+            #expect(
+                try await server.disk.run(
+                    ["git", "rev-parse", "--verify", "--quiet", "refs/heads/ws-1"],
+                    in: place.project
+                ).status != 0
+            )
+            #expect(
+                try await server.git(["worktree", "list", "--porcelain"], in: place.project).components(
+                    separatedBy: "worktree "
+                ).count == 2
+            )
+            #expect(try await HostWorkspaceMove(client: server.client).list().isEmpty)
+            #expect(try await MovedState.read(moving.workspace, on: mac) == before)
+        }
+    }
+
+    @Test
+    func exportFromBeyondAnyFileEndsAtOnce() async throws {
+        try await withTwoHosts { mac, _ in
+            let moving = try await MoveWorkspace.make(on: mac, bigBytes: 1000)
+            let moves = HostWorkspaceMove(client: mac.client)
+            let id = UUID()
+            _ = try await moves.prepare(id, workspace: moving.workspace, copy: MoveWorkspace.copy)
+            _ = try await moves.pack(id, known: [])
+            var bytes = 0
+            let stream = try await moves.export(id, part: .workspace, from: .max)
+            for try await chunk in stream { bytes += chunk.bytes.count }
+            #expect(bytes == 0)
+            try await moves.abort(id)
+        }
+    }
+
+    @Test
     func workspaceInTheMiddleOfAMergeDoesNotMove() async throws {
         try await withTwoHosts { mac, server in
             let moving = try await MoveWorkspace.make(on: mac)
