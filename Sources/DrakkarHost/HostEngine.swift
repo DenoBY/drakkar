@@ -440,7 +440,9 @@ package actor HostEngine {
             )
         }
         self.services = Dictionary(uniqueKeysWithValues: services.map { ($0.group, $0) })
-        if let automations, let watcher = platform.watcher { followAutomationFiles(automations, watcher: watcher) }
+        if let automations, let watcher = automations.watcher ?? platform.watcher {
+            followAutomationFiles(automations, watcher: watcher)
+        }
         followConnectionCalls(watcher: platform.watcher)
         followSignIns(watcher: platform.watcher)
         Task { [weak self] in

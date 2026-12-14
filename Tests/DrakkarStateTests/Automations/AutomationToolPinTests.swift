@@ -238,19 +238,21 @@ struct AutomationToolPinTests {
             error: true
         )
 
-        let (newest, middle, oldest) = try await threeRuns(of: entry, in: fixture)
+        let runsMade = try await threeRuns(of: entry, in: fixture)
+        let (newest, middle, oldest) = (runsMade[0], runsMade[1], runsMade[2])
         let time = AutomationToolAnswers.time
         func id(_ run: AutomationRun) -> String { run.id.uuidString.lowercased() }
+        func ended(_ run: AutomationRun) -> String { run.finishedAt.map(time) ?? "" }
         pin(
             await setup.call(runs, ["automation": "Morning logs", "limit": 2], agent: agent),
-            #"{"automation":"\#(slug)","runs":[{"finished_at":"\#(time(newest.finishedAt!))","id":"\#(id(newest))","#
+            #"{"automation":"\#(slug)","runs":[{"finished_at":"\#(ended(newest))","id":"\#(id(newest))","#
                 + #""started_at":"\#(time(newest.startedAt))","status":"done","task_count":0},{"finished_at":"#
-                + #""\#(time(middle.finishedAt!))","id":"\#(id(middle))","started_at":"\#(time(middle.startedAt))","#
+                + #""\#(ended(middle))","id":"\#(id(middle))","started_at":"\#(time(middle.startedAt))","#
                 + #""status":"nothing_to_do","task_count":0}]}"#,
             error: false
         )
         let oldestFields =
-            #""finished_at":"\#(time(oldest.finishedAt!))","reason":"It fell over.","started_at":"#
+            #""finished_at":"\#(ended(oldest))","reason":"It fell over.","started_at":"#
             + #""\#(time(oldest.startedAt))","status":"failed","summary":"report in Inbox","tasks":[{"group":"Prod","#
             + #""severity":"urgent","title":"MySQL is open"},{"group":"Prod","severity":"normal","title":"Disk is full"}],"#
             + #""tools_refused":["logs.search"]"#
@@ -261,7 +263,7 @@ struct AutomationToolPinTests {
         )
         pin(
             await setup.call(result, ["automation": "Morning logs"], agent: agent),
-            #"{"automation":"\#(slug)","last_run":{"finished_at":"\#(time(newest.finishedAt!))","started_at":"#
+            #"{"automation":"\#(slug)","last_run":{"finished_at":"\#(ended(newest))","started_at":"#
                 + #""\#(time(newest.startedAt))","status":"done"},"runs":3}"#,
             error: false
         )
@@ -405,10 +407,8 @@ struct AutomationToolPinTests {
         await client.disconnect()
     }
 
-    /// Three runs of the automation of `entry` an hour apart; the oldest failed and reported two tasks.
-    private func threeRuns(of entry: AutomationEntry, in fixture: AutomationsFixture) async throws
-        -> (newest: AutomationRun, middle: AutomationRun, oldest: AutomationRun)
-    {
+    /// Three runs of the automation of `entry` an hour apart, newest first; the oldest failed and reported two tasks.
+    private func threeRuns(of entry: AutomationEntry, in fixture: AutomationsFixture) async throws -> [AutomationRun] {
         let id = try #require(entry.automation?.id)
         let now = Date(timeIntervalSince1970: (Date().timeIntervalSince1970).rounded(.down))
         let oldest = AutomationRun(
@@ -447,6 +447,6 @@ struct AutomationToolPinTests {
                 )
             )
         )
-        return (newest, middle, oldest)
+        return [newest, middle, oldest]
     }
 }

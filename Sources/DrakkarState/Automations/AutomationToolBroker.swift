@@ -156,6 +156,7 @@ final class AutomationToolBroker {
     ///   - inScratch: Whether the caller is the agent of Scratch.
     ///   - machine: The host's machine as the window knows it, `nil` for this Mac.
     ///   - host: The server the host is, `nil` for this Mac's.
+    /// - Returns: The facts for the call.
     private func facts(
         inScratch: Bool,
         machine: AutomationToolFacts.Machine?,
@@ -173,7 +174,8 @@ final class AutomationToolBroker {
 
     /// The tool that shows whether `tool` went through when its host did not say.
     private static func check(of tool: String) -> String {
-        tool == AutomationMCPTools.automationRun ? AutomationMCPTools.automationResult : AutomationMCPTools.automationList
+        tool == AutomationMCPTools.automationRun
+            ? AutomationMCPTools.automationResult : AutomationMCPTools.automationList
     }
 
     private static let gone = "Drakkar is closing."
