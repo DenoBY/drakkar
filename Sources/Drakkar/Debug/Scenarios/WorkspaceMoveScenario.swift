@@ -21,7 +21,7 @@ enum WorkspaceMoveScenario {
         covers: ScenarioPaths(
             "Sources/DrakkarMachineLink/PlaceSheets+Move.swift",
             "Sources/DrakkarMachineLink/WorkspaceMoveRunner.swift",
-            "Sources/DrakkarState/Machines/LocalClaude.swift",
+            "Sources/DrakkarState/Claude/LocalClaude.swift",
             "Sources/DrakkarState/Machines/MoveCleanupRunner.swift",
             "Sources/DrakkarState/Machines/ProjectStore+WorkspaceMove.swift",
             "Sources/DrakkarState/Sessions/SessionsStore.swift",
