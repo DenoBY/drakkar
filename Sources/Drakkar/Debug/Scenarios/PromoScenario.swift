@@ -148,7 +148,13 @@ enum PromoScenario {
     private static func prepare(s: ScenarioContext) async throws -> Site {
         s.ui.exposeSwiftUIAccessibility()
         let repo = try await s.prepare("Make bookmarks and api, two small projects of Sam's") {
-            try clearDemo(s: s)
+            try SiteShotsScenario.clearDemo(
+                making: [
+                    SiteShotsScenario.projectFolder, SiteShotsScenario.worktreesFolder, SiteShotsScenario.scratchFolder,
+                    apiFolder,
+                ],
+                s: s
+            )
             try await makeApi(s: s)
             return try await makeBookmarks(s: s)
         }
@@ -204,23 +210,6 @@ enum PromoScenario {
         try await SiteShotsScenario.waitForQuiet(window, s: s)
         try await holdNotices(in: window, s: s)
         return site
-    }
-
-    /// Removes what an earlier run left in `~/Projects`; a folder without the run's marker is the user's own.
-    private static func clearDemo(s: ScenarioContext) throws {
-        let folders = [
-            SiteShotsScenario.projectFolder, SiteShotsScenario.worktreesFolder, SiteShotsScenario.scratchFolder,
-            apiFolder,
-        ]
-        for folder in folders where FileManager.default.fileExists(atPath: folder.path(percentEncoded: false)) {
-            let marker = SiteShotsScenario.marker(of: folder).path(percentEncoded: false)
-            try s.check(
-                FileManager.default.fileExists(atPath: marker),
-                "\(folder.path(percentEncoded: false)) free or left by an earlier run",
-                got: "a folder of the user's own there"
-            )
-            try FileManager.default.removeItem(at: folder)
-        }
     }
 
     /// A repository at `folder` with Sam's name on its commits, marked as the run's.

@@ -15,8 +15,7 @@
 #   --take  no shoot: edits that take again
 #
 # Shoot outside the sandbox, with Screen Recording for the terminal. The demo projects live in ~/Projects (bookmarks,
-# api, .worktrees, scratch) for paths that read as on any Mac; they are removed at the end, only when they carry the
-# run's marker.
+# api, .worktrees, scratch) for paths that read as on any Mac; they are removed after the shoot, however it ends.
 set -u
 cd "$(dirname "$0")/.."
 
@@ -34,9 +33,20 @@ out=${1:-}
 [ -n "$out" ] || usage
 mkdir -p "$out" || exit 2
 
+# The demo projects, their workspaces and the empty folders of the docs live in ~/Projects for paths that read as on any
+# Mac: the scenarios' app removes them however the run ends, only what carries the run's marker, and of
+# ~/Projects/.worktrees only the run's own workspaces.
+clear_demo() {
+    binary=build/DrakkarScenarios.app/Contents/MacOS/Drakkar
+    [ ! -x "$binary" ] || DRAKKAR_HARNESS=scenario DRAKKAR_SCENARIO=--clear-demo "$binary"
+}
+
 if [ -z "$take" ]; then
     take=$out/take
     mkdir -p "$take" || exit 2
+    trap clear_demo EXIT
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
     # The run's root in /tmp: nothing in the film names the user's own folders.
     WINDOW_RECORDING_FPS=24 WINDOW_RECORDING_BITRATE=24000000 TMPDIR=/tmp Scripts/scenarios.sh --shots promo
     status=$?
@@ -45,11 +55,8 @@ if [ -z "$take" ]; then
         name=${file##*/}
         cp "$file" "$take/${name#*-}"
     done
-    marker=.drakkar-site-shots
-    [ -e "$HOME/Projects/bookmarks/.git/$marker" ] && rm -rf "$HOME/Projects/bookmarks"
-    [ -e "$HOME/Projects/api/.git/$marker" ] && rm -rf "$HOME/Projects/api"
-    [ -e "$HOME/Projects/.worktrees/$marker" ] && rm -rf "$HOME/Projects/.worktrees"
-    [ -e "$HOME/Projects/scratch/$marker" ] && rm -rf "$HOME/Projects/scratch"
+    clear_demo
+    trap - EXIT
     [ "$status" = 0 ] || exit "$status"
 fi
 if [ ! -e "$take/promo.mp4" ] || [ ! -e "$take/promo.timeline.json" ]; then
