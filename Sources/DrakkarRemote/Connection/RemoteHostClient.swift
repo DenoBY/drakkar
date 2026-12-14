@@ -96,6 +96,8 @@ package actor RemoteHostClient {
         package var backoff = Backoff()
         /// How long after a drop the machine counts as offline rather than reconnecting.
         package var offlineAfter: Duration = .seconds(30)
+        /// How long a connection that looks online has to answer a PING after the Mac woke or the network changed.
+        package var probeLimit: Duration = .seconds(3)
 
         package init() {}
     }
@@ -152,9 +154,13 @@ package actor RemoteHostClient {
     private var attemptsStarted = 0
     /// The callers of ``attemptNow()``, by the number of the attempt each waits to end.
     private var attemptWaiters: [(attempt: Int, continuation: CheckedContinuation<Bool, Never>)] = []
+    /// The install under way: the user's Reconnect stops it and tries again at once.
+    private var installing: Task<Result<Void, HostInstallFailure>, Never>?
 
     /// Whether a kick waits for the next pause.
     var hasMissedKick: Bool { missedKick != nil }
+    /// Whether a connection that looks online is being checked after a wake or a change of network.
+    private var probing = false
     private var stopped = false
 
     /// Creates the client of a machine; nothing connects until `start()`.
@@ -369,7 +375,7 @@ package actor RemoteHostClient {
             await needsUser(state.installed ? .install(.notTakenUp) : .ssh(.commandNotFound), &state)
             return true
         }
-        do {
+        do throws(HostInstallFailure) {
             // Megabytes of the binary would go for nothing to an install the user has not taken.
             if !confirmed, let expectedHost,
                 let another = Self.another(try await installer.installedHost(), than: expectedHost)
@@ -379,19 +385,50 @@ package actor RemoteHostClient {
                 return true
             }
             guard !Task.isCancelled else { return false }
-            publish(.updating)
-            try await installer.install()
-            state.installed = true
-            (state.attempts, state.lost) = (0, nil)
         } catch {
             guard !Task.isCancelled else { return false }
-            if error.retriesOnItsOwn {
-                await retry(&state)
-            } else {
-                await needsUser(.install(error), &state)
-            }
+            await installFailed(error, &state)
+            return true
+        }
+        publish(.updating)
+        let installing = Task { await Self.result(of: installer) }
+        self.installing = installing
+        let result = await withTaskCancellationHandler {
+            await installing.value
+        } onCancel: {
+            installing.cancel()
+        }
+        self.installing = nil
+        guard !Task.isCancelled else { return false }
+        switch result {
+        case .success:
+            state.installed = true
+            (state.attempts, state.lost) = (0, nil)
+        case .failure where installing.isCancelled:
+            // The user's Reconnect: their attempt starts now, and installs anew if the host is still missing.
+            missedKick = nil
+            (state.attempts, state.lost, state.interactive) = (0, nil, true)
+        case .failure(let error):
+            await installFailed(error, &state)
         }
         return true
+    }
+
+    private static func result(of installer: any HostInstalling) async -> Result<Void, HostInstallFailure> {
+        do throws(HostInstallFailure) {
+            try await installer.install()
+            return .success(())
+        } catch {
+            return .failure(error)
+        }
+    }
+
+    private func installFailed(_ error: HostInstallFailure, _ state: inout LoopState) async {
+        if error.retriesOnItsOwn {
+            await retry(&state)
+        } else {
+            await needsUser(.install(error), &state)
+        }
     }
 
     /// The host a machine's folder belongs to when it is not `expected`; `nil` when it is, or when the folder does not
@@ -555,24 +592,36 @@ package actor RemoteHostClient {
 
     private func kick(_ kick: Kick) {
         if kick == .user, tries.attempt == .automatic { changeTries { $0.attempt = .user } }
+        if kick == .user, let installing {
+            installing.cancel()
+            return
+        }
         if let waiting {
             if kick == .user || waiting.takesSystem { waiting.continuation.yield(kick) }
             return
         }
         if case .online = status {
-            guard kick == .system else { return }
-            // A connection that looks online may have died while the Mac slept: check it now rather
-            // than after the heartbeat's misses.
-            Task { if await !link.isHealthy() { await dropUnhealthy() } }
+            guard kick == .system, !probing else { return }
+            probing = true
+            let attempt = attemptsStarted
+            Task { await probe(attempt) }
             return
         }
         // Mid-attempt: remembered, so the next pause does not swallow it.
         if missedKick != .user { missedKick = kick }
     }
 
-    private func dropUnhealthy() async {
-        // Re-check after await: the connection may have changed meanwhile.
-        guard case .online = status else { return }
+    /// Checks a connection that looks online after the Mac woke or the network changed, and drops it when the host
+    /// does not answer: a channel over a dead network can still look open to ssh until its keepalives run out, and
+    /// the heartbeat would notice only after its misses.
+    ///
+    /// - Parameter attempt: The attempt that connected it.
+    private func probe(_ attempt: Int) async {
+        defer { probing = false }
+        var answers = await link.isHealthy()
+        if answers { answers = await client.answers(within: configuration.probeLimit) }
+        // Re-check after await: the connection may have dropped, and another come up, meanwhile.
+        guard !answers, attemptsStarted == attempt, case .online = status else { return }
         missedKick = .system
         await client.disconnect()
     }

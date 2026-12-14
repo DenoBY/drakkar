@@ -19,6 +19,11 @@ package struct SSHServer: Sendable, Hashable {
     /// Mac's key never leaves it, and each path goes only to its server.
     package var machineKeys: [String: String]
 
+    /// The secret a pasted key is kept under.
+    package static let keySecretName = "SSH_PRIVATE_KEY"
+    /// The secret a passphrase the user typed for the key is kept under.
+    package static let passphraseSecretName = "SSH_KEY_PASSPHRASE"
+
     package init(host: String, port: Int = 22, user: String, key: Key, machineKeys: [String: String] = [:]) {
         self.host = host
         self.port = port
@@ -85,6 +90,22 @@ package struct Connection: Sendable, Hashable {
         }
         var seen = Set<String>()
         return names.filter { seen.insert($0).inserted }
+    }
+
+    /// The secrets Drakkar keeps under a connection's name for itself, with what they are: values are kept by
+    /// connection and secret name, and these go only to the channel and to `ssh`, never into a server's settings.
+    package static let ownSecrets: [String: String] = [
+        MCPSignIn.secretName: "its sign-in",
+        SSHServer.keySecretName: "an SSH key",
+        SSHServer.passphraseSecretName: "an SSH key's passphrase",
+    ]
+
+    /// The first secret of ``ownSecrets`` its server's settings name, `nil` for none.
+    package var namedOwnSecret: String? {
+        switch kind {
+        case .mcpStdio, .mcpHTTP: secretNames.first { Self.ownSecrets[$0] != nil }
+        case .ssh, .secret: nil
+        }
     }
 
     /// Whether it is an MCP server whose config sends a key of its own (``MCPHTTPServer/sendsKey``).

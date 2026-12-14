@@ -46,6 +46,8 @@ package struct ServerKit {
     package var placedOrigins: (HostID) async -> [String] = { _ in [] }
     /// This Mac's time zone, which servers' schedules read their times of day in.
     package var timeZone: () -> TimeZone = { .autoupdatingCurrent }
+    /// The waits before what a server that came online did not tell is read again.
+    package var rereads = Backoff(first: .seconds(2), longest: .seconds(30))
 
     package init(
         build: String,
@@ -107,6 +109,8 @@ package final class ServerMachines {
     /// The agents at work on each server that answers, as its host tells each change, by name.
     private var working: [String: Int] = [:]
     private var powerWatches: [String: Task<Void, Never>] = [:]
+    /// The reads again of what each server that came online did not tell, by name.
+    private var rereading: [String: Task<Void, Never>] = [:]
     /// The build each server's host ran before the update under way, by name.
     private var updatingFrom: [String: String] = [:]
     /// The activity of each server's host update under way, by name.
@@ -314,9 +318,7 @@ package final class ServerMachines {
         let session: any ServerSession
         let route = PromptRoute(name: saved.name)
         do throws(SSHTargetError) {
-            session = try kit.makeSession(target, saved.keyFile) { [weak self] prompt in
-                await self?.answer(prompt, of: route) ?? .cancel
-            }
+            session = try kit.makeSession(target, saved.keyFile, prompts(of: route))
         } catch {
             Self.log.error("A saved server makes no ssh target", error: error)
             return UnreachableServer(name: saved.name)
@@ -427,6 +429,18 @@ package final class ServerMachines {
 
     // MARK: - Signing in
 
+    /// Sends the questions of the ssh Connect a server signed in to, of the server saved as `name`, to its sign-ins
+    /// from now on, as a saved server's go: with the card gone, nothing else answers them.
+    func takePrompts(of server: ConnectedServer, savedAs name: String) {
+        let route = PromptRoute(name: name)
+        promptRoutes[name] = route
+        server.prompts?.next = prompts(of: route)
+    }
+
+    private func prompts(of route: PromptRoute) -> AskpassHandler {
+        { [weak self] prompt in await self?.answer(prompt, of: route) ?? .cancel }
+    }
+
     /// A question of the ssh of the server of `route`: the sign-in under way shows it; none asks nothing.
     private func answer(_ prompt: AskpassPrompt, of route: PromptRoute) async -> AskpassAnswer {
         await signingIn[route.name]?.ask(prompt) ?? .cancel
@@ -491,6 +505,7 @@ package final class ServerMachines {
         troubleNotices[name] = nil
         awaySince[name] = nil
         powerWatches.removeValue(forKey: name)?.cancel()
+        rereading.removeValue(forKey: name)?.cancel()
         checks[name] = nil
         connectedAt[name] = nil
         working[name] = nil
@@ -558,6 +573,7 @@ package final class ServerMachines {
         move(&facts)
         move(&checks)
         move(&connectedAt)
+        move(&rereading)
         move(&working)
         move(&powerWatches)
         move(&updatingFrom)
@@ -634,6 +650,7 @@ package final class ServerMachines {
             connectedAt[name] = nil
             working[name] = nil
             powerWatches.removeValue(forKey: name)?.cancel()
+            rereading.removeValue(forKey: name)?.cancel()
             if case .updating = status, updatingFrom[name] == nil {
                 updatingFrom[name] = facts[name]?.hostVersion.map(Self.version(ofBuild:))
             }
@@ -711,24 +728,111 @@ package final class ServerMachines {
         updatingFrom[name] = nil
         tellClock(to: name, remote: remote)
         followWork(of: name, remote: remote)
-        let claude = try? await HostClaudeSetup(client: remote.client).authStatus()
-        let check = try? await remote.client.call(.hostCheck, Empty())
-        // The notices last: what the feed tells after this read comes after it, with no wait between.
-        let standing = try? await HostNoticeList(client: remote.client).standing(after: nil)
+        rereading.removeValue(forKey: name)?.cancel()
+        let missing = await read(Set(HostRead.allCases), of: remote)
         // Re-check after await: the server may have been removed, renamed or gone again.
         guard let name = currentName(of: remote), store.server(named: name) != nil else { return }
-        concerns[name] = MachineConcerns(claude: claude, sandbox: check?.sandbox)
-        checks[name] = check
+        if !missing.isEmpty { readAgain(missing, of: remote, named: name) }
+        lookAtGit(name)
+        lookAtClaudeVersion(name)
+        checkPlacedOrigins(name, host: result.hostId)
+    }
+
+    /// What a server that came online tells of itself, each read on its own: one that fails keeps what was known.
+    private enum HostRead: CaseIterable {
+        case claude, check, notices
+    }
+
+    /// Reads `reads` of the server of `remote` and keeps what each told.
+    ///
+    /// - Returns: The reads that failed; none once the server is gone.
+    private func read(_ reads: Set<HostRead>, of remote: RemoteHostClient) async -> Set<HostRead> {
+        var told = HostTold()
+        if reads.contains(.claude) {
+            told.claude = await Self.answer { () async throws(HostError) in
+                try await HostClaudeSetup(client: remote.client).authStatus()
+            }
+        }
+        if reads.contains(.check) {
+            told.check = await Self.answer { () async throws(HostError) in
+                try await remote.client.call(.hostCheck, Empty())
+            }
+        }
+        // The notices last: what the feed tells after this read comes after it, with no wait between.
+        if reads.contains(.notices) {
+            told.standing = await Self.answer { () async throws(HostError) in
+                try await HostNoticeList(client: remote.client).standing(after: nil)
+            }
+        }
+        // Re-check after await: the server may have been removed, renamed or gone again.
+        guard let name = currentName(of: remote), store.server(named: name) != nil else { return [] }
+        take(told, of: name)
+        let failed = reads.filter { !told.has($0) }
+        if !failed.isEmpty {
+            Self.log.error(
+                "A server that came online did not tell all of itself",
+                detail: "\(name): \(failed.map { "\($0)" }.sorted().joined(separator: ", "))"
+            )
+        }
+        return failed
+    }
+
+    /// What the reads of a server that came online found, `nil` for each that failed.
+    private struct HostTold {
+        var claude: ClaudeAuthStatus?
+        var check: HostCheck?
+        var standing: HostNoticeList.Listing?
+
+        func has(_ read: HostRead) -> Bool {
+            switch read {
+            case .claude: claude != nil
+            case .check: check != nil
+            case .notices: standing != nil
+            }
+        }
+    }
+
+    /// The answer of `read`, `nil` when it failed.
+    private static func answer<Value>(_ read: () async throws(HostError) -> Value) async -> Value? {
+        do {
+            return try await read()
+        } catch {
+            return nil
+        }
+    }
+
+    /// Keeps what the server named `name` told; what it did not tell stays as it was.
+    private func take(_ told: HostTold, of name: String) {
+        if let claude = told.claude { updateClaude(name, claude) }
+        if let check = told.check { updateCheck(name, check) }
+        guard let standing = told.standing else { return }
         // Every notice standing: the feed tells only of what comes after the place this Mac read up to.
         var known: [UUID: MachineTrouble] = [:]
-        for notice in standing?.notices ?? [] where notice.kind == .machine {
+        for notice in standing.notices where notice.kind == .machine {
             if let trouble = notice.trouble { known[notice.id] = trouble }
             if notice.trouble == .claudeLogin { signedOutAt[name] = notice.at.date }
         }
         keepTroubles(known, of: name)
-        lookAtGit(name)
-        lookAtClaudeVersion(name)
-        checkPlacedOrigins(name, host: result.hostId)
+    }
+
+    /// How many times a read of a server that came online is tried in all.
+    static let hostReadAttempts = 5
+
+    /// Reads again what the server of `remote` did not tell, the waits growing, while it stays online.
+    private func readAgain(_ reads: Set<HostRead>, of remote: RemoteHostClient, named name: String) {
+        rereading[name]?.cancel()
+        rereading[name] = Task { [weak self, rereads = kit.rereads] in
+            var missing = reads
+            for attempt in 1..<Self.hostReadAttempts {
+                guard (try? await Task.sleep(for: rereads.delay(after: attempt))) != nil else { return }
+                // Re-check after await: the server may have gone again, been removed or renamed.
+                guard let self, let name = currentName(of: remote), statuses[name].map(Self.isOnline) == true
+                else { return }
+                missing = await read(missing, of: remote)
+                if missing.isEmpty { return }
+            }
+            Self.log.error("A server that came online did not tell all of itself; giving up until it comes again")
+        }
     }
 
     /// Follows how many agents work on the server named `name` while it answers.

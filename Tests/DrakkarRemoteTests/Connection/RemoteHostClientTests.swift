@@ -2,6 +2,7 @@ import DrakkarModel
 import DrakkarProtocol
 import DrakkarTestSupport
 import Foundation
+import Synchronization
 import Testing
 
 @testable import DrakkarRemote
@@ -96,6 +97,8 @@ actor FakeLink: RemoteLink {
     var healthy = true
     /// Opens wait here until `release()`.
     private var gate: [CheckedContinuation<Void, Never>]?
+    /// The transports opened so far, for `cut()`.
+    private var opened: [CuttableTransport] = []
 
     func setAsks(_ asks: Bool) {
         self.asks = asks
@@ -121,6 +124,12 @@ actor FakeLink: RemoteLink {
 
     var waitingOpens: Int { gate?.count ?? 0 }
 
+    /// Makes what the transports opened so far send vanish, as over a network gone while the Mac slept; the link
+    /// itself still looks up.
+    func cut() {
+        for transport in opened { transport.cut() }
+    }
+
     init(host: MemoryHost) {
         self.host = host
     }
@@ -141,7 +150,9 @@ actor FakeLink: RemoteLink {
         if asks, !interactive { throw .signInNeeded }
         let (client, hostEnd) = InMemoryTransport.pair()
         await host.accept(hostEnd)
-        return client
+        let transport = CuttableTransport(client)
+        opened.append(transport)
+        return transport
     }
 
     func ended(_ transport: any HostTransport) async -> SSHFailure? {
@@ -155,6 +166,31 @@ actor FakeLink: RemoteLink {
 
     func close() async {
         closed = true
+    }
+}
+
+/// A transport in memory whose sends vanish once cut.
+final class CuttableTransport: HostTransport {
+    private let inner: InMemoryTransport
+    private let isCut = Mutex(false)
+
+    init(_ inner: InMemoryTransport) {
+        self.inner = inner
+    }
+
+    var incoming: AsyncStream<[UInt8]> { inner.incoming }
+
+    func cut() {
+        isCut.withLock { $0 = true }
+    }
+
+    func send(_ bytes: [UInt8]) async throws(TransportClosed) {
+        guard !isCut.withLock({ $0 }) else { return }
+        try inner.send(bytes)
+    }
+
+    func close() async {
+        inner.close()
     }
 }
 
@@ -189,17 +225,23 @@ struct RemoteHostClientTests {
     func remote(
         backoff: Backoff = Backoff(first: .milliseconds(10)),
         offlineAfter: Duration = .seconds(600),
+        probeLimit: Duration = .seconds(3),
+        heartbeat: Bool = true,
         expectedHost: HostID? = nil
     ) -> RemoteHostClient {
         var configuration = RemoteHostClient.Configuration()
         configuration.backoff = backoff
         configuration.offlineAfter = offlineAfter
+        configuration.probeLimit = probeLimit
+        var clientConfiguration = HostClient.Configuration()
+        if !heartbeat { clientConfiguration.connection = .inMemory }
         let client = HostClient(
             identity: HostClient.Identity(
                 build: "100",
                 client: ClientInfo(kind: .mac, id: "mac", name: "Mac"),
                 requiresExactBuild: true
-            )
+            ),
+            configuration: clientConfiguration
         )
         return RemoteHostClient(
             client: client,
@@ -417,6 +459,22 @@ struct RemoteHostClientTests {
         await link.setHealthy(false)
         events.send(.networkChanged)
         // The dead link is dropped and the reconnect does not wait out the backoff.
+        #expect(await eventually { await link.opens == 2 })
+        #expect(await eventually { await isOnline(remote) })
+        await remote.stop()
+    }
+
+    @Test func wakeDropsAConnectionWhoseHostNoLongerAnswersThoughTheLinkLooksUp() async throws {
+        // No heartbeat: only the check after the wake can tell.
+        let remote = remote(
+            backoff: Backoff(first: .seconds(3600), longest: .seconds(3600)),
+            probeLimit: .seconds(1),
+            heartbeat: false
+        )
+        await remote.start()
+        #expect(await eventually { await isOnline(remote) })
+        await link.cut()
+        events.send(.didWake)
         #expect(await eventually { await link.opens == 2 })
         #expect(await eventually { await isOnline(remote) })
         await remote.stop()

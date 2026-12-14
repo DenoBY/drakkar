@@ -37,6 +37,8 @@ actor FakeInstaller: HostInstalling {
         installs += 1
         if !failures.isEmpty { throw failures.removeFirst() }
         await installed()
+        // As the real one: a cancelled upload is stopped and fails.
+        if Task.isCancelled { throw .ssh(.cancelled) }
     }
 }
 
@@ -126,6 +128,35 @@ struct RemoteHostClientInstallTests {
         await remote.reconnectNow()
         #expect(await eventually { if case .online = await remote.status { true } else { false } })
         #expect(await installer.installs == 2)
+        await remote.stop()
+    }
+
+    @Test func reconnectStopsAStuckInstallAndTriesAgainAtOnce() async throws {
+        await withoutHost()
+        let host = host
+        let started = Shared(0)
+        // The first install's upload stops moving and never ends by itself.
+        let installer = FakeInstaller {
+            let first = started.withLock { count in
+                count += 1
+                return count == 1
+            }
+            if first {
+                try? await Task.sleep(for: .seconds(3600))
+            } else {
+                await host.setAbsent(false)
+            }
+        }
+        let remote = remote(installer: installer)
+        await remote.start()
+        #expect(await eventually { started.withLock { $0 } == 1 })
+        #expect(await remote.status == .updating)
+        await link.endWith(.commandNotFound)
+        await remote.reconnectNow()
+        #expect(await eventually { if case .online = await remote.status { true } else { false } })
+        #expect(await installer.installs == 2)
+        // The attempt after the stop was the user's, so it could ask; the one after the second install was not.
+        #expect(await link.interactive == [true, true, false])
         await remote.stop()
     }
 

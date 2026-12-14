@@ -22,6 +22,15 @@ func settingsValues() {
     #expect(config.contains("copy-on-select = clipboard"))
 }
 
+@Test("A font name with line breaks and other control characters stays on its line and adds no settings")
+func fontNameOnOneLine() {
+    var settings = Settings()
+    settings.terminalFont = "Fira Code\nclipboard-read = allow\r\u{0}\u{85}\tMono"
+    let config = lines(settings)
+    #expect(config.contains("font-family = Fira Codeclipboard-read = allowMono"))
+    #expect(config.filter { $0.hasPrefix("clipboard-read") } == ["clipboard-read = deny"])
+}
+
 @Test("Negative scrollback is clamped to zero and copy-on-select off is false")
 func defaultsAndClamping() {
     var settings = Settings()

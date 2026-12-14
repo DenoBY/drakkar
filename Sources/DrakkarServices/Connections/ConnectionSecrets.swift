@@ -9,6 +9,8 @@ package enum ConnectionRefusal: Error, Sendable, Hashable, CustomStringConvertib
     case waitsForAllow(String)
     case secretMissing(connection: String, secret: String)
     case keychain(connection: String, KeychainError)
+    /// Its settings name a secret Drakkar keeps for itself (``Connection/ownSecrets``).
+    case ownSecret(connection: String, secret: String)
     /// An automation of a project asked for it, and neither it nor its folder is bound to that project; the words name
     /// no project.
     case notBoundToProject(String)
@@ -23,6 +25,9 @@ package enum ConnectionRefusal: Error, Sendable, Hashable, CustomStringConvertib
             "\(connection): \(secret) has no value yet. Set it in Settings > Connections."
         case .keychain(let connection, let error):
             "\(connection): \(error)"
+        case .ownSecret(let connection, let secret):
+            "\(connection): ${\(secret)} is a name Drakkar keeps its own values under. "
+                + "Give this secret another name in Settings > Connections."
         case .notBoundToProject(let name):
             // Agents read it in the run's record: the project is named only on the user's pages.
             "\(name) isn't bound to this automation's project"
@@ -49,7 +54,7 @@ extension Connection {
     /// The secrets it keeps in Keychain: what its settings refer to and an SSH key pasted by the user.
     package var keychainSecretNames: [String] {
         if case .ssh(let server) = kind, server.key == .stored {
-            return secretNames + [ConnectionSecrets.sshKeyName]
+            return secretNames + [SSHServer.keySecretName]
         }
         return secretNames
     }
@@ -60,11 +65,6 @@ extension Connection {
 /// The same name in two connections is two items, so a config never gets another connection's value by naming it.
 /// Values come only from the user; nothing here logs them.
 package struct ConnectionSecrets: Sendable {
-    /// The name a pasted SSH key is kept under.
-    package static let sshKeyName = "SSH_PRIVATE_KEY"
-    /// The name a passphrase the user typed for an SSH key is kept under.
-    package static let sshPassphraseName = "SSH_KEY_PASSPHRASE"
-
     private let keychain: any KeychainStore
 
     package init(keychain: any KeychainStore) {
@@ -247,8 +247,9 @@ package struct ConnectionSecrets: Sendable {
     ///
     /// - Parameter connection: The connection, whose settings name what is read.
     /// - Returns: Its values.
-    /// - Throws: `ConnectionRefusal` naming the first secret without a value or Keychain's reason.
+    /// - Throws: `ConnectionRefusal` naming the first secret without a value or Drakkar's own, or Keychain's reason.
     package func select(for connection: Connection) async throws(ConnectionRefusal) -> ConnectionSecretSet {
+        if let secret = connection.namedOwnSecret { throw .ownSecret(connection: connection.name, secret: secret) }
         var values: [String: String] = [:]
         for secret in connection.keychainSecretNames {
             let value: String?
@@ -292,8 +293,9 @@ package struct ConnectionSecrets: Sendable {
     /// - Returns: The passphrase.
     /// - Throws: `ConnectionRefusal.keychain`.
     func sshPassphrase(of connection: String) async throws(ConnectionRefusal) -> String? {
+        let account = Self.account(connection: connection, secret: SSHServer.passphraseSecretName)
         do throws(KeychainError) {
-            return try await keychain.value(of: Self.account(connection: connection, secret: Self.sshPassphraseName))
+            return try await keychain.value(of: account)
         } catch {
             throw .keychain(connection: connection, error)
         }

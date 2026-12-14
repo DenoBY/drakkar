@@ -407,7 +407,7 @@ struct ConnectionsSignInTests {
         setup.signIns.setRecord(FakeSignIns.record(resource: Self.url).expiring(), of: Self.name)
         let needsSignIn = ConnectionFailure(.needsSignIn, detail: "The server asks you to sign in.", fix: "Sign in.")
 
-        journal.note(Self.name, failure: needsSignIn, caller: "Morning digest")
+        await journal.note(Self.name, failure: needsSignIn, caller: "Morning digest")
         await connections.refreshCalls()
         #expect(setup.expiries == [Self.mac])
         #expect(setup.failedCalls.isEmpty)
@@ -416,7 +416,7 @@ struct ConnectionsSignInTests {
         #expect(setup.row(.thisMac)?.action == .signIn)
         #expect(setup.store.needsSignIn(Self.name))
 
-        journal.note(Self.name, failure: needsSignIn, caller: "claude in shop")
+        await journal.note(Self.name, failure: needsSignIn, caller: "claude in shop")
         await connections.refreshCalls()
         #expect(setup.expiries == [Self.mac])
 

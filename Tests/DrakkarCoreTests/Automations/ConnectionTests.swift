@@ -93,6 +93,8 @@ struct ConnectionTests {
             (#"{"mcpServers": {"a": {"url": "https://x", "type": "sse"}}}"#, "type"),
             (#"{"mcpServers": {"a": {"url": "https://x", "headers": {"A": "${DRAKKAR_SIGN_IN}"}}}}"#, "sign-in"),
             (#"{"mcpServers": {"a": {"command": "x", "env": {"A": "${DRAKKAR_SIGN_IN}"}}}}"#, "sign-in"),
+            (#"{"mcpServers": {"a": {"command": "x", "args": ["${SSH_PRIVATE_KEY}"]}}}"#, "SSH key under"),
+            (#"{"mcpServers": {"a": {"url": "https://x", "headers": {"A": "${SSH_KEY_PASSPHRASE}"}}}}"#, "passphrase"),
         ]
     )
     func invalid(text: String, word: String) throws {
@@ -332,6 +334,13 @@ struct ConnectionTests {
         ]
         let data = try JSONEncoder().encode(connections)
         #expect(try JSONDecoder().decode([Connection].self, from: data) == connections)
+    }
+
+    @Test("A file's server naming an SSH secret reads, and names it as Drakkar's own")
+    func fileNamingSSHSecret() throws {
+        let json = #"[{"name": "a", "kind": "mcp", "server": {"command": "x", "args": ["${SSH_KEY_PASSPHRASE}"]}}]"#
+        let connections = try JSONDecoder().decode([Connection].self, from: Data(json.utf8))
+        #expect(connections.map(\.namedOwnSecret) == [SSHServer.passphraseSecretName])
     }
 
     @Test("A wrong entry of the file is a decoding error, not a crash")

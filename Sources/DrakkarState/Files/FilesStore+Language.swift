@@ -103,7 +103,7 @@ extension FilesStore {
                 firstLine: firstLine
             )
             let capabilities = await session.capabilities()
-            let findsProjectReferences = await filesServices.projectIndex(session.key)
+            let findsProjectReferences = await session.findsProjectReferences()
             // Re-check after await: the tab may have closed while the server started; a tab
             // without a server has nothing to close later.
             guard isOpen(document, at: path) else { return await startAgainIfRenamed(document) }

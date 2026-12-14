@@ -484,7 +484,7 @@ package struct SSHConnectionRunner: Sendable {
         var pasted: String?
         if case .stored = server.key {
             guard let key = resolved.sshPrivateKey else {
-                throw .refused(.secretMissing(connection: connection, secret: ConnectionSecrets.sshKeyName))
+                throw .refused(.secretMissing(connection: connection, secret: SSHServer.keySecretName))
             }
             pasted = key
         }

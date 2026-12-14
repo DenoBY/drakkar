@@ -414,6 +414,27 @@ struct MCPOAuthTests {
         #expect(try await fixture.record() == nil)
     }
 
+    @Test func aSignInWhoseConnectionWasRenamedMeanwhileWritesNothing() async throws {
+        let fixture = try await SignInFixture()
+        let renamed = Latch()
+        let signIn = Task {
+            await signInError {
+                try await fixture.config.signIns.signIn("srv", server: fixture.server, for: .thisMac) { page in
+                    await renamed.wait()
+                    return await browser(page)
+                }
+            }
+        }
+        #expect(await eventually { fixture.oauth.requests.contains { $0.path.hasPrefix("/register") } })
+
+        try await fixture.config.rename("srv", to: "renamed")
+        renamed.open()
+
+        #expect(await signIn.value == .cancelled)
+        #expect(try await fixture.record() == nil)
+        #expect(try await fixture.config.signIns.record(of: "renamed") == nil)
+    }
+
     @Test func theListenerAnswersOnlyItsCallbackWithItsState() async throws {
         let listener = try await MCPOAuthCallbackListener.start(port: nil, state: "the-state")
         defer { listener.close() }

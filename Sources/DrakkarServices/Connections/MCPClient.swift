@@ -1,7 +1,6 @@
 import DrakkarCore
 import DrakkarModel
 import Foundation
-import Synchronization
 
 /// Why a step of the conversation with a server ended it.
 enum MCPClientError: Error, Sendable, Hashable {
@@ -188,8 +187,6 @@ package struct MCPClient: Sendable {
     }
 
     private func converse(with server: ResolvedConnection) async -> Result<[MCPTool], MCPClientError> {
-        let timeout = timeout
-        let timedOut = Mutex(false)
         let conversation = Task { () -> Result<[MCPTool], MCPClientError> in
             do throws(MCPClientError) {
                 let channel = try makeChannel(for: server)
@@ -205,20 +202,12 @@ package struct MCPClient: Sendable {
                 return .failure(error)
             }
         }
-        let timer = Task {
-            try await Task.sleep(for: timeout)
-            timedOut.withLock { $0 = true }
-            conversation.cancel()
-        }
-        let result = await withTaskCancellationHandler {
-            await conversation.value
-        } onCancel: {
-            conversation.cancel()
-        }
-        timer.cancel()
-        // The timer cancels the conversation, whose own failure then only says the stream ended.
-        if timedOut.withLock({ $0 }) { return .failure(.timedOut(seconds: Self.seconds(timeout))) }
-        return result
+        if let result = await TimeLimit.run(within: timeout, { await conversation.value }) { return result }
+        let isCancelled = Task.isCancelled
+        conversation.cancel()
+        // Awaited: the server is stopped before this returns.
+        let stopped = await conversation.value
+        return isCancelled ? stopped : .failure(.timedOut(seconds: Self.seconds(timeout)))
     }
 
     /// Starts a conversation with the server of `resolved`, a stdio server as its own process; nothing is sent yet.

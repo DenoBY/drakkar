@@ -13,12 +13,19 @@ import Observation
 @MainActor
 final class WorkspaceMoveRunner: WorkspaceMoving {
     /// The two machines of a move and what the window knows of them.
+    ///
+    /// It holds the project's stores weakly: a move that waits for Retry outlives a project closed meanwhile, and ends
+    /// at its next step, its journals left to the machines' cleanup.
     struct Route {
         /// The store of the project's tab, whose places the move goes between.
-        var tab: ProjectStore
+        weak var tab: ProjectStore?
         /// The store that lists the workspace now.
-        var source: ProjectStore
+        weak var source: ProjectStore?
         var workspace: WorkspaceModel
+        /// The project, named while its stores may be gone.
+        var project: Project
+        /// The host of the machine the workspace leaves.
+        var sourceClient: HostClient
         /// The machines as the user names them.
         var from: String
         var to: String
@@ -46,6 +53,8 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
     private var hasArrived = false
     /// A machine stayed away: both journals keep the move for Retry, with the same id.
     private var waitsForMachine = false
+    /// The move reached Switch: from then on the target may hold the workspace, and Cancel takes nothing back.
+    private var switching = false
     /// The look at the target's sign-in under way.
     private var signInCheck: Task<Void, Never>?
     /// Told once the move ended, however it did.
@@ -59,14 +68,16 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
     /// How long the project's new place takes to show in the window after the clone.
     private static let placeWait: Duration = .seconds(30)
 
-    init(route: Route, places: PlaceSheets) {
+    init(route: Route, places: PlaceSheets?) {
         self.route = route
         self.places = places
     }
 
-    /// True from Move until the move ended or was taken back, and while it waits for a machine for Retry: the
-    /// sheet may close meanwhile, and the workspace's row opens it again.
-    var holdsMove: Bool { run != nil || waitsForMachine }
+    /// True from Move until the move ended or was taken back, and while it waits for a machine for Retry.
+    ///
+    /// The sheet may close meanwhile, and the workspace's row opens it again. A move whose project closed while it
+    /// waited is the machines' cleanup's.
+    var holdsMove: Bool { run != nil || (waitsForMachine && route.tab != nil) }
 
     // MARK: - WorkspaceMoving
 
@@ -76,29 +87,44 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
     }
 
     func retry() {
-        start(stopAgent: route.source.agentWorks(in: route.workspace))
+        start(stopAgent: route.source?.agentWorks(in: route.workspace) ?? false)
     }
 
     func cancel() {
-        guard let run else { return }
+        guard let run, !switching else { return }
         cancelled = true
         run.cancel()
         let move = makeMove()
         let id = id
-        let target = HostWorkspaceMove(client: route.targetClient)
+        let target = route.targetClient
         Task { [weak self] in
             await run.value
             // Re-check after await: the move may have reached the target before Cancel did.
             guard let self, !hasArrived else { return }
-            if let status = try? await target.status(id), status.step >= .committed {
+            let took: Bool?
+            if relay == nil {
+                // The move never ran: the target has nothing of it.
+                took = false
+            } else {
+                took = await Self.targetTook(id, on: target)
+            }
+            // Re-check after await: a Retry may have started the move again.
+            guard self.run == nil, !hasArrived else { return }
+            switch took {
+            case true?:
                 // The target took the workspace: the move goes on to its end instead.
                 cancelled = false
                 start(stopAgent: false)
-                return
+            case nil:
+                // Taking the move back now could leave the workspace on both machines: it waits for Retry.
+                if Self.givesBackTabs(targetTook: nil, switching: switching) { giveBackTabs() }
+                relay?.failed(.interrupted)
+                waitForMachine()
+            case false?:
+                await move.abort(id)
+                giveBackTabs()
+                finish()
             }
-            await move.abort(id)
-            giveBackTabs()
-            finish()
         }
     }
 
@@ -117,7 +143,7 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
 
     func addOtherWays() {
         model?.onClose()
-        places?.addTo(projectAt: route.tab.project.root, on: route.to)
+        places?.addTo(projectAt: route.project.root, on: route.to)
     }
 
     // MARK: - Before the move
@@ -174,13 +200,11 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
     /// that would stay behind, and no room as the blocker; while it lacks room, it reads the target's again until
     /// the sheet goes or the move starts.
     func checkRoom() async {
-        let source = HostWorkspaceMove(client: route.source.placeClient ?? route.targetClient)
+        guard let copy = route.source?.workspaceSettings().copy else { return }
+        let source = HostWorkspaceMove(client: route.sourceClient)
         let estimate: MoveEstimate
         do {
-            estimate = try await source.estimate(
-                workspace: route.workspace.path,
-                copy: route.source.workspaceSettings().copy
-            )
+            estimate = try await source.estimate(workspace: route.workspace.path, copy: copy)
         } catch {
             // The move checks the room itself once it packed; the sheet goes without the line.
             Self.log.error("A move's estimate failed", detail: MachineWords.of(error))
@@ -211,15 +235,15 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
     /// The bytes free where the workspace would go on the target, `nil` when it does not tell.
     private func freeRoomOnTarget() async -> Int64? {
         let folder =
-            route.tab.placeStore(on: route.target)?.project.root.path(percentEncoded: false)
-            ?? "~/projects/\(route.tab.project.root.lastPathComponent)"
+            route.tab?.placeStore(on: route.target)?.project.root.path(percentEncoded: false)
+            ?? "~/projects/\(route.project.root.lastPathComponent)"
         return try? await HostPlaces(client: route.targetClient).info(folder).freeBytes
     }
 
     /// Open terminal on <machine> of no room: the sheet goes, and a shell opens on the target, in the project's main
     /// checkout there when it has one (``PlaceSheets/openShell(on:project:)``); the sheet stays when nothing opened.
     private func openTerminalOnTarget() {
-        guard places?.openShell(on: route.to, project: route.tab.project.root) == true else {
+        guard places?.openShell(on: route.to, project: route.project.root) == true else {
             Self.log.notice("Open terminal on the target of a move: nothing opened")
             return
         }
@@ -236,6 +260,7 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
         guard run == nil else { return }
         cancelled = false
         waitsForMachine = false
+        switching = false
         let activity = beginActivity()
         self.activity = activity
         run = Task { [weak self] in
@@ -258,7 +283,7 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
         return places?.app?.activities.begin(
             "Moving \(workspace) to \(to)",
             on: route.targetIsServer ? .server(to) : .thisMac,
-            place: route.tab.project.name,
+            place: route.project.name,
             by: .user,
             afterQuit: .resumesOnRetry,
             cancel: ActivityCancel(
@@ -287,28 +312,15 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
     }
 
     private func perform(stopAgent: Bool) async {
-        if closed == nil {
-            if stopAgent { model?.started(.stopAgent) }
-            closed = route.source.closeTabsForMove(of: route.workspace)
-            if stopAgent { model?.finished(.stopAgent) }
+        guard closeTabs(stopAgent: stopAgent) else {
+            projectClosed()
+            return
         }
         guard let target = await targetPlace(), !cancelled, let model else { return }
         // An update of the target's Claude Code shows the version it starts from.
         let version = try? await targetClaude?.version()
         relay = MoveSheetRelay(model: model, from: route.from, to: route.to, targetVersion: version?.description)
-        guard let layout = target.workspaceLayout else {
-            fail(.send, reason: "\(route.to) has not read \(route.tab.project.name) yet: Retry once it shows there.")
-            return
-        }
-        let plan = MovePlan(
-            id: id,
-            workspace: route.workspace.path,
-            copy: route.source.workspaceSettings().copy,
-            project: target.project.root,
-            layout: layout,
-            from: route.from,
-            to: route.to
-        )
+        guard let plan = plan(to: target) else { return }
         let outcome = await moveWaitingForAgent(plan)
         // The workspace on the target is the move's outcome even when Cancel came meanwhile: it is not taken back.
         switch outcome {
@@ -323,25 +335,93 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
             relay?.failed(.notReleased(result, error))
             show(setup)
             finish()
+        case .failure(.interrupted):
+            await interrupted()
         case .failure(let failure):
             guard !cancelled else { return }
             giveBackTabs()
             relay?.failed(failure)
-            if case .interrupted = failure {
-                // Both journals keep the move: Retry goes on from where it stopped, its row says it waits.
-                waitsForMachine = true
-                places?.machines?.marks.moves[route.workspace.path.path] = MoveMark(target: route.to, isWaiting: true)
-                return
-            }
             finish()
         }
     }
 
-    /// The store of the project's place on the target, cloned there first when it has none.
+    /// Closes the workspace's tabs for the move, the first time it runs.
+    ///
+    /// - Returns: False when its project closed.
+    private func closeTabs(stopAgent: Bool) -> Bool {
+        guard closed == nil else { return true }
+        guard let source = route.source else { return false }
+        if stopAgent { model?.started(.stopAgent) }
+        closed = source.closeTabsForMove(of: route.workspace)
+        if stopAgent { model?.finished(.stopAgent) }
+        return true
+    }
+
+    /// What moves to the place of `target`; `nil` when the move ended: its project closed, or the place is not read.
+    private func plan(to target: ProjectStore) -> MovePlan? {
+        guard let copy = route.source?.workspaceSettings().copy else {
+            projectClosed()
+            return nil
+        }
+        guard let layout = target.workspaceLayout else {
+            fail(.send, reason: "\(route.to) has not read \(route.project.name) yet: Retry once it shows there.")
+            return nil
+        }
+        return MovePlan(
+            id: id,
+            workspace: route.workspace.path,
+            copy: copy,
+            project: target.project.root,
+            layout: layout,
+            from: route.from,
+            to: route.to
+        )
+    }
+
+    /// A machine stayed away past the move's wait: both journals keep the move for Retry.
+    private func interrupted() async {
+        guard !cancelled else { return }
+        let took = await Self.targetTook(id, on: route.targetClient)
+        // Re-check after await: a Cancel that came meanwhile decides for itself.
+        guard !cancelled else { return }
+        // A move cut off from Switch on may have left the workspace on the target: its tabs open there on Retry.
+        if Self.givesBackTabs(targetTook: took, switching: switching) { giveBackTabs() }
+        relay?.failed(.interrupted)
+        waitForMachine()
+    }
+
+    /// Whether the target took the workspace of the move `id`, as its journal says; `nil` when it did not tell.
+    static func targetTook(_ id: UUID, on target: HostClient) async -> Bool? {
+        do {
+            guard let status = try await HostWorkspaceMove(client: target).status(id) else { return false }
+            return status.step >= .committed
+        } catch {
+            Self.log.error("A move's target did not tell where the move is", detail: MachineWords.of(error))
+            return nil
+        }
+    }
+
+    /// Whether the tabs a move closed open again where the workspace stayed, once it stopped short: not when the target
+    /// took it, nor when the target did not tell and the move had reached Switch.
+    static func givesBackTabs(targetTook: Bool?, switching: Bool) -> Bool {
+        !(targetTook ?? switching)
+    }
+
+    /// Leaves the move in both journals: Retry goes on from where it stopped, its row says it waits.
+    private func waitForMachine() {
+        waitsForMachine = true
+        places?.machines?.marks.moves[route.workspace.path.path] = MoveMark(target: route.to, isWaiting: true)
+    }
+
+    /// The store of the project's place on the target, cloned there first when it has none; `nil` when the move ended.
     private func targetPlace() async -> ProjectStore? {
-        if let store = route.tab.placeStore(on: route.target) { return store }
+        guard let tab = route.tab else {
+            projectClosed()
+            return nil
+        }
+        if let store = tab.placeStore(on: route.target) { return store }
         model?.started(.clone)
-        let project = route.tab.project
+        let project = route.project
         guard let app = places?.app, let origin = await app.origin(ofProjectAt: project.root) else {
             fail(.clone, reason: "\(project.name) has no origin to clone from.")
             return nil
@@ -361,7 +441,7 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
         let clock = ContinuousClock()
         let deadline = clock.now + Self.placeWait
         while clock.now < deadline, !cancelled {
-            if let store = route.tab.placeStore(on: route.target), store.workspaceLayout != nil {
+            if let store = route.tab?.placeStore(on: route.target), store.workspaceLayout != nil {
                 model?.finished(.clone)
                 return store
             }
@@ -393,9 +473,8 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
     }
 
     private func makeMove() -> WorkspaceMove {
-        let source = route.source.placeClient ?? route.targetClient
-        return WorkspaceMove(
-            source: source,
+        WorkspaceMove(
+            source: route.sourceClient,
             target: route.targetClient,
             sourceClaude: sourceClaude,
             targetClaude: targetClaude
@@ -405,7 +484,7 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
     /// The Claude Code of the machine the workspace leaves: a server's host's, or this Mac's agents'.
     private var sourceClaude: (any MoveClaude)? {
         guard route.sourceIsServer else { return places?.app?.thisMacMoveClaude }
-        return route.source.placeClient.map(HostClaudeSetup.init(client:))
+        return HostClaudeSetup(client: route.sourceClient)
     }
 
     /// The Claude Code of the machine it goes to, which the move brings up to the source's version.
@@ -414,6 +493,7 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
     }
 
     private func report(_ progress: MoveProgress) {
+        if case .switching = progress { switching = true }
         guard !cancelled else { return }
         relay?.report(progress)
         var share: Double?
@@ -441,10 +521,10 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
             // Its tabs still open there: the folder is the target's, and the list catches up with it.
             Self.log.error("A moved workspace did not show on its machine in time")
         }
-        if route.tab.shownStore === route.source { route.tab.showPlace(target) }
+        if let tab = route.tab, tab.shownStore === route.source { tab.showPlace(target) }
         target.reopenMovedTabs(moved, at: path)
         // Its Backlog tasks follow it; the agent that asked for it hears from it by its id, which the move kept.
-        route.tab.noteWorkspaceMoved(
+        route.tab?.noteWorkspaceMoved(
             from: route.workspace.path,
             to: path,
             branch: route.workspace.branch,
@@ -542,7 +622,15 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
     private func giveBackTabs() {
         guard let moved = closed else { return }
         closed = nil
-        route.source.reopenMovedTabs(moved, at: route.workspace.path)
+        route.source?.reopenMovedTabs(moved, at: route.workspace.path)
+    }
+
+    /// Ends the move whose project closed: what it closed went with the project, and the machines' cleanup takes its
+    /// journals over by what they say.
+    private func projectClosed() {
+        Self.log.notice("A move ended with its project closed")
+        closed = nil
+        finish()
     }
 
     private func fail(_ step: MoveStep, reason: String, output: String? = nil) {

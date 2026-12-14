@@ -50,6 +50,8 @@ private final class SteppedSession: LanguageServerSession, Sendable {
         if let step = during.withLock({ $0.take() }) { await step() }
         return ServerCapabilities()
     }
+
+    func findsProjectReferences() async -> Bool { true }
     func state() async -> LanguageServerState { .ready }
     func isAlive() async -> Bool { true }
     func synchronize(path: String, text: String) async throws { opened.withLock { $0.append(path) } }

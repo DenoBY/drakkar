@@ -39,6 +39,28 @@ struct FileWatcherTests {
         #expect(rest.first == .truncated || rest.contains(.appended(Data("r\n".utf8), offset: 0)))
     }
 
+    @Test("The followed file is not handed to the programs this process starts")
+    func closedOnExec() async throws {
+        let folder = try temporaryFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appending(path: "session.jsonl")
+        try Data("line\n".utf8).write(to: file)
+        let resolved = try #require(realpath(file.path(percentEncoded: false), nil))
+        defer { free(resolved) }
+        let path = String(cString: resolved)
+
+        var iterator = watcher.appends(to: file, from: 0).makeAsyncIterator()
+        #expect(try await iterator.next() == .appended(Data("line\n".utf8), offset: 0))
+
+        let descriptors = (0..<getdtablesize()).filter { descriptor in
+            var buffer = [CChar](repeating: 0, count: Int(MAXPATHLEN))
+            guard fcntl(descriptor, F_GETPATH, &buffer) == 0 else { return false }
+            return String(bytes: buffer.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, encoding: .utf8) == path
+        }
+        #expect(!descriptors.isEmpty)
+        #expect(descriptors.allSatisfy { fcntl($0, F_GETFD) & FD_CLOEXEC != 0 })
+    }
+
     @Test("A missing file is a typed error")
     func missingFile() async {
         let stream = watcher.appends(to: URL(filePath: "/nonexistent/drakkar.jsonl"), from: 0)

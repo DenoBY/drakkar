@@ -111,9 +111,11 @@ package struct SystemProcessRunner: ProcessRunner {
             Self.pump(input, to: stdin.fileHandleForWriting)
         }
         if let timeout = request.timeout {
-            // Weak: a finished run must not stay in memory until a long timeout fires.
+            // Weak, and not the request: a finished run, its input and its stop must not stay in memory until a long
+            // timeout fires.
+            let grace = request.terminationGrace
             DispatchQueue.processDeadlines.asyncAfter(deadline: .now() + timeout.timeInterval) { [weak run] in
-                run?.timeOut(grace: request.terminationGrace)
+                run?.timeOut(grace: grace)
             }
         }
     }

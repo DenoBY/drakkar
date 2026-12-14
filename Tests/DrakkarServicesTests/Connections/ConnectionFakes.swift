@@ -18,6 +18,8 @@ final class FakeKeychain: KeychainStore, Sendable {
         var failingStores: [String: KeychainError] = [:]
         /// Accounts whose removals fail, each with its error.
         var failingRemovals: [String: KeychainError] = [:]
+        /// Accounts whose saves wait for their gate once the value is in.
+        var heldStores: [String: Latch] = [:]
     }
 
     private let state = Mutex(State())
@@ -49,6 +51,11 @@ final class FakeKeychain: KeychainStore, Sendable {
         state.withLock { $0.failingRemovals[account] = error }
     }
 
+    /// Makes saves of `account` wait for `gate` once the value is in, as a save behind a Keychain dialog does.
+    func holdStores(of account: String, until gate: Latch) {
+        state.withLock { $0.heldStores[account] = gate }
+    }
+
     /// Makes reads of `accounts` fail, the rest reading as usual.
     func failReads(of accounts: Set<String>) {
         state.withLock { $0.failingAccounts = accounts }
@@ -69,12 +76,13 @@ final class FakeKeychain: KeychainStore, Sendable {
     }
 
     func store(_ value: String, for account: String) async throws(KeychainError) {
-        let failure = state.withLock { state -> KeychainError? in
-            if let failure = state.failingStores[account] { return failure }
+        let (failure, gate) = state.withLock { state -> (KeychainError?, Latch?) in
+            if let failure = state.failingStores[account] { return (failure, nil) }
             state.items[account] = value
-            return nil
+            return (nil, state.heldStores[account])
         }
         if let failure { throw failure }
+        await gate?.wait()
     }
 
     func remove(_ account: String) async throws(KeychainError) {
@@ -108,6 +116,10 @@ enum FakeStdioServer {
         case refusesInitialize(message: String)
         /// Lists `echo` and answers each `tools/call` with its `API_KEY` and its pid; notes each start in `starts`.
         case calls
+        /// Writes lines that are no messages, without end, and reads nothing.
+        case floods
+        /// Writes many lines to stderr, notes `chattered`, then answers as ``answers`` does.
+        case chatters
     }
 
     /// Writes the script; it notes the start and its `API_KEY` next to itself.
@@ -173,6 +185,25 @@ enum FakeStdioServer {
         case .silent:
             return start + """
                 while IFS= read -r line; do :; done
+
+                """
+        case .chatters:
+            return start + reply + """
+                i=0
+                while [ $i -lt 40 ]; do echo "log line $i" >&2; sleep 0.01; i=$((i + 1)); done
+                : > "$here/chattered"
+                while IFS= read -r line; do
+                \(readID)
+                  case "$line" in
+                    *initialized*) ;;
+                    *initialize*) \(handshake) ;;
+                  esac
+                done
+
+                """
+        case .floods:
+            return start + """
+                while :; do echo "not a message"; done
 
                 """
         case .refusesInitialize(let message):

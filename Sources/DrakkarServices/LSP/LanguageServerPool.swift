@@ -116,23 +116,20 @@ package actor LanguageServerPool: LanguageServerProvider {
         -> any LanguageServerSession
     {
         let (key, spec) = try await resolve(path, in: copy, firstLine: firstLine)
-        if let server = live[key] {
-            if await server.isAlive() {
+        while let server = live[key] {
+            let alive = await server.isAlive()
+            // Re-check after await: a stop may have taken the server away, or another caller replaced it.
+            guard live[key] === server else { continue }
+            if alive {
                 markUsed(key)
                 return server
             }
-            // Re-check after await: another caller may already have replaced the dead server.
-            if live[key] === server {
-                live[key] = nil
-                usage.removeAll { $0 == key }
-                await server.stop()
-            }
+            live[key] = nil
+            usage.removeAll { $0 == key }
+            await server.stop()
         }
         if let pending = starting[key] {
             return try await pending.value
-        }
-        if let server = live[key] {
-            return server
         }
         // No await from the checks above to here: a second request for the key waits for this start.
         serials += 1
@@ -176,7 +173,8 @@ package actor LanguageServerPool: LanguageServerProvider {
         guard let (key, _) = try? await resolve(path, in: copy, firstLine: firstLine), let server = live[key] else {
             return nil
         }
-        return await server.isAlive() ? server : nil
+        let alive = await server.isAlive()
+        return alive && live[key] === server ? server : nil
     }
 
     package func stopAll() async {

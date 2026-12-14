@@ -416,6 +416,28 @@ struct FrameConnectionTests {
         #expect(await client.window.inFlight == 0)
     }
 
+    @Test func pingIsAnsweredOverTheWholeWay() async {
+        let (host, client) = await connectionPair(host: .inMemory, client: .inMemory)
+        #expect(await client.ping())
+        #expect(await host.ping())
+    }
+
+    @Test func pingThatGetsNoAnswerEndsFalseWithTheConnectionOrItsCancel() async {
+        let ended = FrameConnection(transport: StuckTransport(), role: .client, configuration: .inMemory)
+        await ended.start()
+        let waiting = Task { await ended.ping() }
+        await ended.close()
+        #expect(await waiting.value == false)
+        #expect(await ended.ping() == false)
+
+        let cancelled = FrameConnection(transport: StuckTransport(), role: .client, configuration: .inMemory)
+        await cancelled.start()
+        let given = Task { await cancelled.ping() }
+        given.cancel()
+        #expect(await given.value == false)
+        await cancelled.close()
+    }
+
     @Test func connectionInMemoryDoesNotPing() async throws {
         let (host, client) = await connectionPair(host: .inMemory, client: .inMemory)
         try await Task.sleep(for: .milliseconds(100))

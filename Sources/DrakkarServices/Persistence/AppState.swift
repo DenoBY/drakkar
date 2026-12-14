@@ -7,8 +7,7 @@ package struct AppState: Sendable, Hashable, Codable {
     /// Version of the file layout: 4 gave each project its `id` and its `places` on servers, and a Scratch session
     /// its `machine`.
     ///
-    /// A file of another version is not read (``FileAppStateStore``); a one-time script outside the app converts an
-    /// older one.
+    /// A file of another version is not read and stays as it is (``FileAppStateStore``): no release wrote an older one.
     package static let currentVersion = 4
 
     package var version = Self.currentVersion

@@ -53,8 +53,8 @@ enum ConnectionKeysSample: String, CaseIterable, Sendable {
         case .http: ["\(name)/TRACKER_KEY": "tracker key", "\(name)/\(MCPSignIn.secretName)": "{}"]
         case .ssh:
             [
-                "\(name)/\(ConnectionSecrets.sshKeyName)": "pasted key",
-                "\(name)/\(ConnectionSecrets.sshPassphraseName)": "passphrase",
+                "\(name)/\(SSHServer.keySecretName)": "pasted key",
+                "\(name)/\(SSHServer.passphraseSecretName)": "passphrase",
             ]
         case .secret: ["\(name)/\(ConnectionName.short(of: name))": "token"]
         }

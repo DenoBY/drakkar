@@ -4,7 +4,8 @@ import Testing
 
 @Suite("What of the Mac's settings.json a server takes")
 struct ClaudeSettingsTransferTests {
-    /// The shape of a real user's file: a proxy, permissions, plain keys, and keys bound to the Mac.
+    /// The shape of a real user's file: a proxy, permissions, settings of how the agent works, of the interface, and
+    /// keys bound to the Mac.
     private let mac: [String: JSONValue] = [
         "env": [
             "HTTPS_PROXY": "http://proxy.example:3128", "no_proxy": "corp", "ALL_PROXY": "socks5://s:1",
@@ -25,10 +26,10 @@ struct ClaudeSettingsTransferTests {
         "outputStyle": "Explanatory",
         "awsCredentialExport": "aws-export",
         "attribution": ["commit": "Co-Authored-By", "sessionUrl": false],
-        "editor": "/Applications/Zed.app/Contents/MacOS/cli",
+        "claudeMdExcludes": ["/Users/me/other/CLAUDE.md"],
     ]
 
-    @Test("Permissions and plain keys go; the Mac's programs, paths and sign-in stay, each listed; the proxy stays")
+    @Test("Permissions and settings of the agent go; the Mac's programs, paths, sign-in and interface stay, listed")
     func carried() {
         let carried = ClaudeSettingsTransfer.carried(from: mac)
         #expect(carried.settings["env"] == ["DEBUG": "1"])
@@ -42,16 +43,102 @@ struct ClaudeSettingsTransferTests {
         let skipped = carried.skipped.map { "\($0.key) \($0.reason.rawValue)" }
         #expect(
             skipped == [
-                "apiKeyHelper macProgram", "awsCredentialExport macProgram", "editor macPath",
+                "apiKeyHelper macProgram", "awsCredentialExport macProgram", "claudeMdExcludes macPath",
                 "enabledPlugins macProgram",
                 "env.ANTHROPIC_API_KEY signIn", "env.TOOL macPath", "extraKnownMarketplaces macProgram",
                 "hooks macProgram", "permissions.additionalDirectories macPath", "permissions.allow macPath",
-                "statusLine macProgram",
+                "statusLine macProgram", "theme macOnly",
             ]
         )
-        for key in ["hooks", "statusLine", "apiKeyHelper", "enabledPlugins", "editor"] {
-            #expect(carried.settings[key] == nil)
+        #expect(Set(carried.settings.keys) == ["env", "permissions", "model", "outputStyle", "attribution"])
+    }
+
+    @Test("Each setting of how the agent works goes; the interface, notifications and updates stay as the Mac's own")
+    func allowlist() {
+        let agent: [String: JSONValue] = [
+            "autoMode": ["classifyAllShell": true], "disableAutoMode": "disable", "useAutoModeDuringPlan": false,
+            "skipDangerousModePermissionPrompt": true, "skipAutoPermissionPrompt": true,
+            "modelSettings": [:], "effortLevel": "high", "maxEffortLevel": "xhigh", "alwaysThinkingEnabled": true,
+            "fallbackModel": ["sonnet"], "advisorModel": "opus", "availableModels": ["opus"],
+            "enforceAvailableModels": true, "fastMode": true, "fastModePerSessionOptIn": true,
+            "switchModelsOnFlag": true, "ultracode": true, "promptCacheTtl": "1h", "subagentPromptCacheTtl": "5m",
+            "language": "russian",
+            "autoCompactEnabled": false, "autoCompactWindow": 100_000, "autoMemoryEnabled": false,
+            "idleCompaction": true, "precomputeCompactionEnabled": true, "cleanupPeriodDays": 60,
+            "bashOutputMaxChars": 40_000, "fileCheckpointingEnabled": false, "claudeMdExcludes": ["**/vendor/**"],
+            "skillListingBudgetFraction": 0.02, "skillListingMaxDescChars": 300, "plansDirectory": "./plans",
+            "includeCoAuthoredBy": false, "includeGitInstructions": false, "prUrlTemplate": "https://r/{number}",
+            "agent": "reviewer", "sandbox": ["enabled": true], "worktree": ["sparsePaths": ["src"]],
+            "crossSessionInbound": "hold", "isolatePeerMachines": true, "disableBundledSkills": true,
+            "disableSkillShellExecution": true, "skillOverrides": [:], "enableWorkflows": true,
+            "disableWorkflows": false, "workflowKeywordTriggerEnabled": false, "workflowSizeGuideline": "small",
+            "enableArtifact": false, "disableArtifact": true, "enabledMcpjsonServers": ["db"],
+            "disabledMcpjsonServers": ["web"], "enableAllProjectMcpServers": false,
+            "allowedMcpServers": [["serverName": "db"]], "deniedMcpServers": [["serverName": "web"]],
+        ]
+        let interface: [String: JSONValue] = [
+            "theme": "dark", "tui": "fullscreen", "voice": ["enabled": true], "voiceEnabled": true,
+            "preferredNotifChannel": "terminal_bell", "inputNeededNotifEnabled": true, "spinnerTipsEnabled": false,
+            "autoUpdatesChannel": "stable", "editorMode": "vim", "remoteControlAtStartup": true,
+            "sshConfigs": [], "companyAnnouncements": ["hi"], "disableAllHooks": true,
+            "httpHookAllowedEnvVars": ["X"], "forceLoginMethod": "claudeai", "modelOverrides": [:],
+        ]
+        let carried = ClaudeSettingsTransfer.carried(from: agent.merging(interface) { mine, _ in mine })
+        #expect(carried.settings == agent)
+        #expect(carried.skipped == interface.keys.sorted().map { ClaudeSettingsSkip(key: $0, reason: .macOnly) })
+    }
+
+    @Test("Of env the agent's own switches go; sign-in, provider, AWS, secrets and Mac paths stay, a proxy unlisted")
+    func environment() {
+        let env: [String: JSONValue] = [
+            "MAX_THINKING_TOKENS": "16000", "BASH_DEFAULT_TIMEOUT_MS": "60000", "CLAUDE_CODE_MAX_OUTPUT_TOKENS": "8000",
+            "BASH_MAX_OUTPUT_LENGTH": "30000",
+            "CLAUDE_CODE_OAUTH_TOKEN": "t", "ANTHROPIC_BASE_URL": "https://gw", "ANTHROPIC_MODEL": "us.anthropic.x",
+            "CLAUDE_CODE_USE_BEDROCK": "1", "CLAUDE_CODE_SKIP_VERTEX_AUTH": "1", "CLAUDE_CONFIG_DIR": "~/.c",
+            "AWS_PROFILE": "work", "AWS_REGION": "us-east-1", "GOOGLE_APPLICATION_CREDENTIALS": "/srv/key.json",
+            "GITHUB_TOKEN": "ghp", "NPM_TOKEN": "n", "MCP_CLIENT_SECRET": "s", "DB_PASSWORD": "p",
+            "SENTRY_KEY": "k", "ANTHROPIC_CUSTOM_HEADERS": "X-Key: v",
+            "SCRIPTS": "/Volumes/work/scripts", "HTTP_PROXY": "http://p:1", "NO_PROXY": "corp",
+        ]
+        let carried = ClaudeSettingsTransfer.carried(from: ["env": .object(env)])
+        #expect(
+            carried.settings["env"]
+                == [
+                    "MAX_THINKING_TOKENS": "16000", "BASH_DEFAULT_TIMEOUT_MS": "60000",
+                    "CLAUDE_CODE_MAX_OUTPUT_TOKENS": "8000", "BASH_MAX_OUTPUT_LENGTH": "30000",
+                ]
+        )
+        let skipped = Dictionary(uniqueKeysWithValues: carried.skipped.map { ($0.key, $0.reason) })
+        for name in [
+            "CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_BASE_URL", "ANTHROPIC_MODEL", "CLAUDE_CODE_USE_BEDROCK",
+            "CLAUDE_CODE_SKIP_VERTEX_AUTH", "CLAUDE_CONFIG_DIR", "AWS_PROFILE", "AWS_REGION",
+            "GOOGLE_APPLICATION_CREDENTIALS", "ANTHROPIC_CUSTOM_HEADERS",
+        ] {
+            #expect(skipped["env.\(name)"] == .signIn, "\(name)")
         }
+        for name in ["GITHUB_TOKEN", "NPM_TOKEN", "MCP_CLIENT_SECRET", "DB_PASSWORD", "SENTRY_KEY"] {
+            #expect(skipped["env.\(name)"] == .secret, "\(name)")
+        }
+        #expect(skipped["env.SCRIPTS"] == .macPath)
+        #expect(skipped.count == 16)
+    }
+
+    @Test("A setting of the agent that names a Mac path stays, as a whole or by item of a permission list")
+    func macPaths() {
+        let carried = ClaudeSettingsTransfer.carried(from: [
+            "sandbox": ["filesystem": ["allowWrite": ["/Users/me/cache"]]],
+            "worktree": ["symlinkDirectories": ["node_modules"]],
+            "permissions": ["deny": ["Read(/Library/Keychains/**)", "Read(./.env)"]],
+        ])
+        #expect(carried.settings["sandbox"] == nil)
+        #expect(carried.settings["worktree"] == ["symlinkDirectories": ["node_modules"]])
+        #expect(carried.settings["permissions"] == ["deny": ["Read(./.env)"]])
+        #expect(
+            carried.skipped == [
+                ClaudeSettingsSkip(key: "permissions.deny", reason: .macPath),
+                ClaudeSettingsSkip(key: "sandbox", reason: .macPath),
+            ]
+        )
     }
 
     @Test(

@@ -7,8 +7,8 @@ import Testing
 
 extension HostSuites {
     /// What every host's `lsp.*` does: it finds a server's program in its `PATH`, roots a file's project on its
-    /// disk, and runs the server with its stdio both ways on the connection, under the connection's credits; the
-    /// server's end, `lsp.close` and a missing program or folder each say so.
+    /// disk and tells whether a build indexed it, and runs the server with its stdio both ways on the connection,
+    /// under the connection's credits; the server's end, `lsp.close` and a missing program or folder each say so.
     @Suite(HangGuard.linuxHost)
     struct LanguageServerConformanceTests {
         /// A language server in POSIX sh: it frames messages as one does, answers `initialize` with its folder and
@@ -139,6 +139,11 @@ extension HostSuites {
                 markers: ["fake.project"]
             )
             #expect(unmarked == project.path)
+
+            #expect(try await servers.hasProjectIndex(language: "fake", root: project.path))
+            #expect(try await !servers.hasProjectIndex(language: "swift", root: project.path))
+            try await host.disk.write([(project.root.appending(path: ".build/debug/index/store/v5"), Data())])
+            #expect(try await servers.hasProjectIndex(language: "swift", root: project.path))
         }
 
         @Test(arguments: HostKind.allCases)

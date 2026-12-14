@@ -36,8 +36,8 @@ struct ConnectionRenameValuesTests {
             ),
             Sample(
                 connection: Connection(name: "box", kind: .ssh(SSHServer(host: "h", user: "u", key: .stored))),
-                values: [ConnectionSecrets.sshPassphraseName: "phrase", ConnectionSecrets.sshKeyName: "key"],
-                last: ConnectionSecrets.sshKeyName
+                values: [SSHServer.passphraseSecretName: "phrase", SSHServer.keySecretName: "key"],
+                last: SSHServer.keySecretName
             ),
         ]
 
@@ -111,12 +111,32 @@ struct ConnectionRenameValuesTests {
         #expect(!isMoving)
     }
 
+    @Test("A copy of the allowed that can't be saved keeps the file, the Allow and the values under the old name")
+    func allowedCopyFails() async throws {
+        let sample = Sample.all[0]
+        try await add(sample)
+        let live = temp.url.appending(path: ConnectionsConfig.fileName)
+        let allowed = temp.url.appending(path: ConnectionsConfig.allowedFileName)
+        let liveBefore = try Data(contentsOf: live)
+        try FileManager.default.setAttributes([.immutable: true], ofItemAtPath: allowed.path)
+        defer { try? FileManager.default.setAttributes([.immutable: false], ofItemAtPath: allowed.path) }
+
+        await #expect(throws: ConnectionsConfigError.self) {
+            try await config.rename(sample.connection.name, to: "edge")
+        }
+
+        #expect(try Data(contentsOf: live) == liveBefore)
+        #expect(await config.snapshot().entry(named: sample.connection.name)?.change == nil)
+        #expect(keychain.items == sample.items(under: sample.connection.name))
+        #expect(!isMoving)
+    }
+
     @Test("A move into a folder Keychain stops halfway keeps the values of every connection under the old names")
     func folderMoveFails() async throws {
         let samples = Sample.all
         for sample in samples { try await add(sample) }
         try await config.addFolder("prod")
-        keychain.failRemovals(of: "box/\(ConnectionSecrets.sshKeyName)", with: .refusedByUser)
+        keychain.failRemovals(of: "box/\(SSHServer.keySecretName)", with: .refusedByUser)
 
         await #expect(throws: ConnectionsConfigError.self) { try await config.file("box", in: "prod") }
 

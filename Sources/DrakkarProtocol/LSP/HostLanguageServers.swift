@@ -28,6 +28,10 @@ package struct HostLanguageServers: LanguageServerMachine {
         ).root
     }
 
+    package func hasProjectIndex(language: String, root: String) async throws -> Bool {
+        try await call(.projectIndex(language: language, root: root), as: LanguageServerProjectIndex.self).ready
+    }
+
     /// Starts a server on the host; its stdio goes both ways on the connection the call went out on.
     ///
     /// - Throws: ``LanguageServerStartFailure``, or `CancellationError` when the task is cancelled.

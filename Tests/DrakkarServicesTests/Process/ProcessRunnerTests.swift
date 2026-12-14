@@ -250,6 +250,19 @@ struct ProcessRunnerTests {
         }
     }
 
+    @Test("A finished run with a long timeout lets its stop go at once")
+    func finishedRunLetsGo() async throws {
+        weak var released: ProcessStop?
+        do {
+            let stop = ProcessStop()
+            released = stop
+            var request = shell("exit 0", timeout: .seconds(3600))
+            request.stop = stop
+            #expect(try await runner.run(request).succeeded)
+        }
+        #expect(await eventually { released == nil })
+    }
+
     // The shells never end by themselves, so an exit is the runner's doing.
     @Test("Cancelling the task terminates the process")
     func cancellation() async throws {

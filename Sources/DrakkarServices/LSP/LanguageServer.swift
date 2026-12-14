@@ -13,6 +13,9 @@ package protocol LanguageServerSession: Sendable {
     var serial: Int { get }
     /// What the server can do; valid after start.
     func capabilities() async -> ServerCapabilities
+    /// Whether its answers about references are worth believing, as its machine told at start: sourcekit-lsp without
+    /// the index of a build answers none for everything.
+    func findsProjectReferences() async -> Bool
     /// Where the server is in its life.
     func state() async -> LanguageServerState
     /// Whether the process is still running.
@@ -100,6 +103,7 @@ package actor LanguageServer: LanguageServerSession {
     private var channel: (any LanguageServerChannel)?
     private var connection: RPCConnection?
     private var serverCapabilities = ServerCapabilities()
+    private var projectIndexed = false
     private var currentState = LanguageServerState.starting
     private var documents: [DocumentURI: (version: Int, text: String)] = [:]
     /// The server's work under way, by its `$/progress` token.
@@ -189,6 +193,8 @@ package actor LanguageServer: LanguageServerSession {
             await shutDownProcess()
             throw LSPError.serverExited(reason)
         }
+        // A machine that cannot tell leaves the server's zero references unbelieved.
+        projectIndexed = (try? await machine.hasProjectIndex(language: key.language, root: key.root)) ?? false
         // Re-check after await: stop() may have run while the handshake was in flight, and
         // progress notifications may already have moved the state on.
         guard !stopped else { throw LSPError.notRunning }
@@ -240,6 +246,8 @@ package actor LanguageServer: LanguageServerSession {
     // MARK: - LanguageServerSession
 
     package func capabilities() -> ServerCapabilities { serverCapabilities }
+
+    package func findsProjectReferences() -> Bool { projectIndexed }
 
     package func state() -> LanguageServerState { currentState }
 
@@ -424,15 +432,9 @@ package actor LanguageServer: LanguageServerSession {
                     params: JSONValue(encoding: TextDocumentParams(uri: uri))
                 )
             }
-            let deadline = spec.shutdownWait
-            await withTaskGroup(of: Void.self) { group in
-                group.addTask {
-                    _ = try? await connection.request("shutdown", params: nil, timeout: nil)
-                    try? connection.notify("exit", params: nil)
-                }
-                group.addTask { try? await Task.sleep(for: deadline) }
-                await group.next()
-                group.cancelAll()
+            _ = await TimeLimit.run(within: spec.shutdownWait) {
+                _ = try? await connection.request("shutdown", params: nil, timeout: nil)
+                try? connection.notify("exit", params: nil)
             }
         }
         documents.removeAll()
