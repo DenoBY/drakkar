@@ -244,7 +244,7 @@ struct FlowCheckbox: View {
 
     private var tick: RGBA? {
         switch check {
-        case .on: Theme.Color.backdrop
+        case .on: Theme.Color.onAccent
         case .held: Theme.Color.textMuted
         case .off, .waiting: nil
         }

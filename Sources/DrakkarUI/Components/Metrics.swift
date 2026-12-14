@@ -55,7 +55,7 @@ package enum Metrics {
     // MARK: - Rows
 
     /// Workspace rows and the YOUR BRANCH row.
-    package static let workspaceRowHeight = Scale.length(44)
+    package static let workspaceRowHeight = CGFloat(DesignTokens.Size.row)
     /// Tab rows under YOUR BRANCH.
     package static let subRowHeight = Scale.length(26)
     /// Rows of the Workspaces panel such as `+ New workspace`, and the bottom panel buttons.
@@ -86,7 +86,7 @@ package enum Metrics {
     /// Height of a dialog's title row.
     package static let dialogTitleHeight = Scale.length(44)
     /// Height of buttons in dialog footers.
-    package static let dialogButtonHeight = Scale.length(30)
+    package static let dialogButtonHeight = CGFloat(DesignTokens.Size.buttonLg)
     /// Width of every in-app notice, so the stack at the bottom right keeps one edge.
     package static let noticeWidth = Scale.length(400)
     /// Distance of a notice from the window's right edge and from the status bar above which it sits.

@@ -15,7 +15,7 @@ private enum ButtonMetrics {
     static let iconButtonIcon: CGFloat = 16
     /// Icons are drawn on a 24-point grid.
     static let iconGrid: CGFloat = 24
-    /// How much of `backdrop` darkens a filled button while ``ChromeButton/isOn``: the ⌄ of a primary split whose
+    /// How much of `on-accent` darkens a filled button while ``ChromeButton/isOn``: the ⌄ of a primary split whose
     /// menu is open (Git board, Review footer: `inset 0 0 0 32px rgba(27,28,29,.18)`).
     static let filledOnShade = 0.18
 }
@@ -221,7 +221,7 @@ package class ChromeButton: NSControl {
         if hovering, let hoverTextColor { return hoverTextColor }
         if let textColor { return textColor }
         switch style {
-        case .primary: return Theme.Color.backdrop
+        case .primary: return Theme.Color.onAccent
         case .secondary, .plain: return Theme.Color.textBody
         case .destructive: return Theme.Color.statusError
         case .link, .row: return hovering ? Theme.Color.accentTextHover : Theme.Color.accentText
@@ -304,7 +304,7 @@ package class ChromeButton: NSControl {
             fill.nsColor.setFill()
             shape.fill()
             if isOn, isEnabled, isFilled {
-                Theme.Color.backdrop.opacity(ButtonMetrics.filledOnShade).nsColor.setFill()
+                Theme.Color.onAccent.opacity(ButtonMetrics.filledOnShade).nsColor.setFill()
                 shape.fill()
             }
         }

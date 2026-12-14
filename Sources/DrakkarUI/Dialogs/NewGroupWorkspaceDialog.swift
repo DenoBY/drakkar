@@ -544,7 +544,7 @@ final class GroupProjectRow: Surface {
     private let isRoot: Bool
     private var isChecked = false
     private let box = Surface(cornerRadius: DesignTokens.Radius.xs)
-    private let tick = IconView(.check, size: GroupFormMetrics.tick, color: Theme.Color.backdrop)
+    private let tick = IconView(.check, size: GroupFormMetrics.tick, color: Theme.Color.onAccent)
     private let icon = IconView(.folder, size: GroupFormMetrics.folderIcon, color: Theme.Color.textMuted)
     private let title: TextLabel
     private let branch: TextLabel
@@ -588,7 +588,7 @@ final class GroupProjectRow: Surface {
             isChecked ? (isRoot ? Theme.Color.fillDisabled : Theme.Color.accent) : Theme.Color.surfaceTerminal
         box.border = isChecked ? nil : Theme.Color.borderControl
         tick.isHidden = !isChecked
-        tick.color = isRoot ? Theme.Color.textMuted : Theme.Color.backdrop
+        tick.color = isRoot ? Theme.Color.textMuted : Theme.Color.onAccent
         title.color = isChecked ? Theme.Color.textPrimary : Theme.Color.textBody
         baseSelect.show(name: base)
         baseMeasure.stringValue = base

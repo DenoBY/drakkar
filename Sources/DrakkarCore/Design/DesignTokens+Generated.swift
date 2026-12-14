@@ -5,8 +5,10 @@
 
 extension DesignTokens {
     package enum Color {
-        /// Desktop behind the window in mockups; text on accent-filled buttons.
+        /// Desktop behind the window in mockups.
         package static let backdrop = RGBA(hex: 0x1B1C1D)
+        /// Text, ticks and icons on accent- or status-filled controls: primary and danger buttons, checked boxes, project tiles. 5.1:1 on accent.
+        package static let onAccent = RGBA(hex: 0x1B1C1D)
         /// Terminal panes, review diff, main list area. The darkest working surface.
         package static let surfaceTerminal = RGBA(hex: 0x2B2B2B)
         /// Window body: inner tab bars, pane headers, cards on surface-terminal, the Git log list.
@@ -39,7 +41,7 @@ extension DesignTokens {
         package static let textFaint = RGBA(hex: 0x6E7379)
         /// Anything that cannot be used now: title, icon and shortcut of a disabled menu row, label of a disabled secondary button, disabled icon buttons. Also the border of the `+N −M` chip under the pointer. Readable but quiet; disabled controls are never dimmed with alpha.
         package static let textDisabled = RGBA(hex: 0x6E7379)
-        /// The one brand hue: active tab underline, primary button fill (text on it: backdrop, 5.1:1), checked controls, selected-radio border. As text it is 4.3:1 on surface-terminal: use accent-text for words.
+        /// The one brand hue: active tab underline, primary button fill (text on it: on-accent, 5.1:1), checked controls, selected-radio border. As text it is 4.3:1 on surface-terminal: use accent-text for words.
         package static let accent = RGBA(hex: 0xCC7832)
         /// Links and text actions. 5.2:1 on surface-terminal.
         package static let accentText = RGBA(hex: 0xDA8A4C)
@@ -169,7 +171,7 @@ extension DesignTokens {
         package static let scrollerKnobHover = RGBA(hex: 0xFFFFFF, alpha: 0.45)
         /// Scroller track, shown only under the pointer or while dragged.
         package static let scrollerSlot = RGBA(hex: 0xFFFFFF, alpha: 0.05)
-        /// Keywords, None, def.
+        /// Keywords, None, def. Its own role: follows accent today, can part from it without touching buttons.
         package static let syntaxKeyword = RGBA(hex: 0xCC7832)
         /// Function names at definition; calls in PHP and JavaScript, italic when static.
         package static let syntaxFunction = RGBA(hex: 0xFFC66D)
@@ -379,8 +381,6 @@ extension DesignTokens {
         package static let md: Double = 8
         /// Menus, dialogs, notices and popovers (Quick open, Find in files, Review target list).
         package static let lg: Double = 10
-        /// Window outline in mockups; not used in the app.
-        package static let xl: Double = 12
         /// Status dots.
         package static func full(side: Double) -> Double { side * 0.5 }
     }
@@ -392,7 +392,7 @@ extension DesignTokens {
         package static var control: Double { InterfaceScale.length(Base.control) }
         /// Inputs, selects, radio buttons in forms.
         package static var field: Double { InterfaceScale.length(Base.field) }
-        /// Not used in the app: dialog buttons are 30px (Metrics.dialogButtonHeight).
+        /// Buttons in dialog footers.
         package static var buttonLg: Double { InterfaceScale.length(Base.buttonLg) }
         /// Title bar with workspace tabs.
         package static var titlebar: Double { InterfaceScale.length(Base.titlebar) }
@@ -402,8 +402,10 @@ extension DesignTokens {
         package static var railButton: Double { InterfaceScale.length(Base.railButton) }
         /// Height of the row heading a side panel's content, which names no mode: Review's target, Files' Project | Changes with the tree buttons.
         package static var panelHeader: Double { InterfaceScale.length(Base.panelHeader) }
-        /// Shortest a split pane can be dragged to: its header and a few terminal rows. Workspace rows are 44px (Metrics.workspaceRowHeight).
+        /// Workspace rows and the YOUR BRANCH row in the sidebar.
         package static var row: Double { InterfaceScale.length(Base.row) }
+        /// Shortest a split pane can be dragged to: its header and a few terminal rows.
+        package static var paneMin: Double { InterfaceScale.length(Base.paneMin) }
         /// Width of the thin scroller knob; its corners are fully round.
         package static let scrollerKnob: Double = 6
         /// Width of a scroller knob under the pointer or while dragged.
@@ -418,23 +420,24 @@ extension DesignTokens {
             package static let controlSm: Double = 26
             package static let control: Double = 28
             package static let field: Double = 34
-            package static let buttonLg: Double = 38
+            package static let buttonLg: Double = 30
             package static let titlebar: Double = 40
             package static let rail: Double = 40
             package static let railButton: Double = 28
             package static let panelHeader: Double = 28
-            package static let row: Double = 52
+            package static let row: Double = 44
+            package static let paneMin: Double = 52
         }
     }
 
     package enum Shadow {
         /// Underline of the active tab (accent). Inset from the top (0 2px) for tabs docked at the bottom.
         package static let tabActive = ShadowStyle(
-            offsetX: 0, offsetY: -2, blur: 0, spread: 0, color: RGBA(hex: 0xCC7832), inset: true
+            offsetX: 0, offsetY: -2, blur: 0, spread: 0, color: Color.accent, inset: true
         )
         /// Halo on a live working dot.
         package static let workingHalo = ShadowStyle(
-            offsetX: 0, offsetY: 0, blur: 0, spread: 3, color: RGBA(hex: 0x77A6CB, alpha: 0.22), inset: false
+            offsetX: 0, offsetY: 0, blur: 0, spread: 3, color: Color.statusWorkingHalo, inset: false
         )
         /// Shadow of a menu or dropdown list over the page. Without it a list over a surface of its own colour looks see-through.
         package static let menu = ShadowStyle(

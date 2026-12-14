@@ -230,7 +230,7 @@ struct MachineButton: View {
 
     private var foreground: RGBA {
         guard isEnabled else { return filled ? Theme.Color.textMuted : Theme.Color.textDisabled }
-        return filled ? Theme.Color.backdrop : Theme.Color.textBody
+        return filled ? Theme.Color.onAccent : Theme.Color.textBody
     }
 
     private var fill: Color {
@@ -362,7 +362,7 @@ struct MachineCheckbox: View {
                     .strokeBorder((isOn ? Theme.Color.accent : Theme.Color.borderControl).color)
                 if isOn {
                     SettingsIcon(data: Icon.check.pathData)
-                        .icon(size: FlowsSettingsMetrics.checkTick, color: Theme.Color.backdrop.color, lineWidth: 2.4)
+                        .icon(size: FlowsSettingsMetrics.checkTick, color: Theme.Color.onAccent.color, lineWidth: 2.4)
                 }
             }
             .frame(width: MachineMetrics.check, height: MachineMetrics.check)

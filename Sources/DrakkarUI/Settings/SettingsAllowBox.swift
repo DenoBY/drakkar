@@ -78,7 +78,7 @@ struct AllowButton: View {
             Text(title)
                 .font(fonts.field)
                 .fontWeight(isPrimary ? .semibold : .regular)
-                .foregroundStyle((isPrimary ? Theme.Color.backdrop : Theme.Color.textPrimary).color)
+                .foregroundStyle((isPrimary ? Theme.Color.onAccent : Theme.Color.textPrimary).color)
                 .lineLimit(1)
                 .fixedSize()
                 .padding(.horizontal, padding)

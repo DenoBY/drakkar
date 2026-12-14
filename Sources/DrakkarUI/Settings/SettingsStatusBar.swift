@@ -77,7 +77,7 @@ private struct StatusBarCheckbox: View {
                     if isOn {
                         Text("✓")
                             .font(fonts.font(DesignTokens.Text.caption).bold())
-                            .foregroundStyle(Theme.Color.backdrop.color)
+                            .foregroundStyle(Theme.Color.onAccent.color)
                             // The value says on or off; the tick is not part of the name.
                             .accessibilityHidden(true)
                     }

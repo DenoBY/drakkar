@@ -1383,7 +1383,7 @@ struct WorkspaceSettingsView: View {
             Text(form.isFromRepository ? "Close" : "Done")
                 .font(fonts.font(DesignTokens.Text.bodyStrong, size: SettingsMetrics.fieldFont))
                 .fontWeight(.semibold)
-                .foregroundStyle(Theme.Color.backdrop.color)
+                .foregroundStyle(Theme.Color.onAccent.color)
                 .padding(.horizontal, WorkspaceSettingsMetrics.buttonPadding)
                 .frame(height: WorkspaceSettingsMetrics.buttonHeight)
                 .background(RoundedRectangle(cornerRadius: DesignTokens.Radius.sm).fill(Theme.Color.accent.color))

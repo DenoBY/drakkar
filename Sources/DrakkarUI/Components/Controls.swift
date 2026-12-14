@@ -323,7 +323,7 @@ package final class Checkbox: FlippedView {
                 tick.lineWidth = Dims.tickWidth
                 tick.lineCapStyle = .round
                 tick.lineJoinStyle = .round
-                (enabled ? Theme.Color.backdrop : Theme.Color.textMuted).nsColor.setStroke()
+                (enabled ? Theme.Color.onAccent : Theme.Color.textMuted).nsColor.setStroke()
                 tick.stroke()
             } else {
                 Theme.Color.borderControl.nsColor.setStroke()

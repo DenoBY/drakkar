@@ -388,7 +388,7 @@ final class GitTickBox: NSView {
         mark.lineWidth = GitMetrics.tickWidth
         mark.lineCapStyle = .round
         mark.lineJoinStyle = .round
-        Theme.Color.backdrop.nsColor.setStroke()
+        Theme.Color.onAccent.nsColor.setStroke()
         mark.stroke()
     }
 }

@@ -12,7 +12,7 @@ final class ProjectTile: Surface {
     ///   - tint: Palette index, from ``WelcomeStore/tint(of:)``.
     ///   - font: Font of the letters, which differs with the size of the tile.
     init(initials: String, tint: Int, font: NSFont) {
-        self.initials = TextLabel(initials, font: font, color: Theme.Color.backdrop)
+        self.initials = TextLabel(initials, font: font, color: Theme.Color.onAccent)
         self.initials.alignment = .center
         super.init(background: WelcomeTiles.color(tint), cornerRadius: DesignTokens.Radius.sm)
         addSubview(self.initials)
