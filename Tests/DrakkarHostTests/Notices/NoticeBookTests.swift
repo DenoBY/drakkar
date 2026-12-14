@@ -72,7 +72,7 @@ struct NoticeBookTests {
         defer { try? FileManager.default.removeItem(at: folder) }
         let book = NoticeBook(folder: folder, log: DrakkarLog.silent)
         _ = book.post(notice(.done, "agent:a"))
-        _ = book.post(notice(.machine, HostNotice.subject(of: .claudeLogin)))
+        _ = book.post(notice(.machine, HostNotice.subject(of: .agentLogin)))
         let attributes = try FileManager.default.attributesOfItem(
             atPath: folder.appending(path: NoticeBook.fileName).path(percentEncoded: false)
         )
@@ -244,11 +244,11 @@ struct TurnNoticesTests {
             .turnFailed(error: "authentication_failed", details: nil, lastMessage: nil, work: nil, signedOut: true)
         )
         #expect(failed.posted.map(\.kind) == [.machine])
-        #expect(failed.posted.first?.trouble == .claudeLogin)
+        #expect(failed.posted.first?.trouble == .agentLogin)
         // The error's words are the adapter's to read: the notices go by what it told.
         let unread = outcome(.turnFailed(error: "authentication_failed", details: nil, lastMessage: nil, work: nil))
         #expect(unread.posted.isEmpty)
-        #expect(outcome(.turnEnded(lastMessage: nil, work: nil)).dismissed == [HostNotice.subject(of: .claudeLogin)])
+        #expect(outcome(.turnEnded(lastMessage: nil, work: nil)).dismissed == [HostNotice.subject(of: .agentLogin)])
         #expect(outcome(.turnEnded(lastMessage: nil, work: BackgroundWork(agents: ["a"]))) == AgentNotices.Outcome())
         #expect(outcome(.turnEnded(lastMessage: nil, work: nil), subagent: "a") == AgentNotices.Outcome())
     }

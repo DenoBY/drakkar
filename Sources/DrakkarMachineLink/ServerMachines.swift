@@ -412,7 +412,7 @@ package final class ServerMachines {
         for notice in dismissed { known[notice.id] = nil }
         for notice in posted where notice.kind == .machine {
             if let trouble = notice.trouble { known[notice.id] = trouble }
-            if notice.trouble == .claudeLogin { signedOutAt[name] = notice.at.date }
+            if notice.trouble == .agentLogin { signedOutAt[name] = notice.at.date }
         }
         keepTroubles(known, of: name)
     }
@@ -810,7 +810,7 @@ package final class ServerMachines {
         var known: [UUID: MachineTrouble] = [:]
         for notice in standing.notices where notice.kind == .machine {
             if let trouble = notice.trouble { known[notice.id] = trouble }
-            if notice.trouble == .claudeLogin { signedOutAt[name] = notice.at.date }
+            if notice.trouble == .agentLogin { signedOutAt[name] = notice.at.date }
         }
         keepTroubles(known, of: name)
     }

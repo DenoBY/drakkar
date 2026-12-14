@@ -77,7 +77,7 @@ package final class AgentProxyStore {
     /// The password of This Mac's Custom.
     package private(set) var macPassword = ""
     /// The HTTP or HTTPS proxy of This Mac's Claude Code settings, `nil` without one.
-    package private(set) var claudeSettingsProxy: AgentProxy?
+    package private(set) var agentSettingsProxy: AgentProxy?
     /// The last check of each machine, as it stands.
     package private(set) var checks: [ProxyMachine: AgentProxyCheckState] = [:]
     /// The servers whose host refused the last proxy sent, by name.
@@ -121,7 +121,7 @@ package final class AgentProxyStore {
     /// What This Mac's agents started with when the app was last told.
     @ObservationIgnored private var appliedMac: AppliedMac?
     /// `NO_PROXY` and `no_proxy` of This Mac's Claude Code settings, which its agents' files keep on None.
-    @ObservationIgnored private var claudeSettingsNoProxy: [String: String] = [:]
+    @ObservationIgnored private var agentSettingsNoProxy: [String: String] = [:]
     /// The last change of Keychain: they go one at a time, in the order they were made.
     @ObservationIgnored private var keeping: Task<Void, Never>?
 
@@ -223,7 +223,7 @@ package final class AgentProxyStore {
     /// The setting on the first start: Custom with the proxy of This Mac's Claude Code settings, marked imported, else
     /// None; once for the life of Drakkar's settings.
     private func importClaudeSettingsProxy() async {
-        guard let found = claudeSettingsProxy else {
+        guard let found = agentSettingsProxy else {
             mac = MacProxySetting()
             save(mac)
             return
@@ -284,7 +284,7 @@ package final class AgentProxyStore {
     /// environment they start in; what This Mac's check goes through.
     package var macAgentsProxy: AgentProxy? {
         guard mac.mode == .none else { return macProxy }
-        return claudeSettingsProxy ?? ClaudeSettingsProxy.proxy(fromEnvironment: services.environment)
+        return agentSettingsProxy ?? ClaudeSettingsProxy.proxy(fromEnvironment: services.environment)
     }
 
     /// The server's setting; Same as This Mac when it has none.
@@ -309,7 +309,7 @@ package final class AgentProxyStore {
             custom: custom(ofServer: name),
             macMode: mac.mode,
             macCustom: macCustom,
-            agentSettings: claudeSettingsProxy
+            agentSettings: agentSettingsProxy
         )
     }
 
@@ -433,7 +433,7 @@ package final class AgentProxyStore {
     /// exceptions of its Claude Code settings, which their files keep, too.
     private func applyMac(notify: Bool) {
         let proxy = macProxy
-        let applied = AppliedMac(proxy: proxy, noProxy: proxy == nil ? claudeSettingsNoProxy : [:])
+        let applied = AppliedMac(proxy: proxy, noProxy: proxy == nil ? agentSettingsNoProxy : [:])
         guard applied != appliedMac else { return }
         appliedMac = applied
         if notify { onMacProxyChange?() }
@@ -692,9 +692,9 @@ package final class AgentProxyStore {
         let proxy = data.flatMap(ClaudeSettingsProxy.proxy(fromSettings:))
         let noProxy = (data.map(ClaudeSettingsEnvironment.variables(fromSettings:)) ?? [:])
             .filter { NoProxy.names.contains($0.key) }
-        guard proxy != claudeSettingsProxy || noProxy != claudeSettingsNoProxy else { return false }
-        claudeSettingsProxy = proxy
-        claudeSettingsNoProxy = noProxy
+        guard proxy != agentSettingsProxy || noProxy != agentSettingsNoProxy else { return false }
+        agentSettingsProxy = proxy
+        agentSettingsNoProxy = noProxy
         return true
     }
 

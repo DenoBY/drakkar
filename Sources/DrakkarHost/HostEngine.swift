@@ -417,8 +417,7 @@ package actor HostEngine {
             }
         )
         if !setups.isEmpty {
-            services.append(AgentSetupGroup(group: AgentSetupCall.group, setups: setups))
-            services.append(AgentSetupGroup(group: AgentSetupCall.claudeGroup, setups: setups))
+            services += AgentSetupCall.groups.map { AgentSetupGroup(group: $0, setups: setups) }
         }
         if let gitAccess { services.append(GitAccessService(access: gitAccess)) }
         if let connections { services.append(ConnectionService(store: connections, processes: platform.processes)) }

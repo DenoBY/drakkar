@@ -79,7 +79,7 @@ package enum MachineState {
     /// The health of a server that answers, by what its host tells.
     static func health(of concerns: MachineConcerns, now: Date) -> MachineHealth {
         guard concerns.setupFinished else { return .attention(.setupUnfinished) }
-        if concerns.troubles.contains(.claudeLogin) || concerns.claude.map({ !$0.signedIn }) == true {
+        if concerns.troubles.contains(.agentLogin) || concerns.claude.map({ !$0.signedIn }) == true {
             return .failed(.signInExpired)
         }
         if let claude = concerns.claude, let method = method(of: claude.method),

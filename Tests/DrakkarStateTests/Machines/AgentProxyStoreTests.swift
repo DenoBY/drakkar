@@ -242,7 +242,7 @@ struct AgentProxyStoreTests {
         #expect(again.saved.isEmpty)
         #expect(again.store.macPassword == "kept")
         #expect(again.variables["HTTPS_PROXY"] == "http://me:kept@proxy.example:3128")
-        #expect(again.store.claudeSettingsProxy == AgentProxy(address: "http://other:1"))
+        #expect(again.store.agentSettingsProxy == AgentProxy(address: "http://other:1"))
     }
 
     @Test("Without an HTTP proxy in Claude Code's settings the first start saves None and Drakkar sets none")
@@ -512,7 +512,7 @@ struct AgentProxyStoreTests {
 
         try bench.writeSettings(#"{"env":{"HTTPS_PROXY":"http://b:2"}}"#)
         watcher.changed(bench.settingsFile)
-        #expect(await eventually { bench.store.claudeSettingsProxy == AgentProxy(address: "http://b:2") })
+        #expect(await eventually { bench.store.agentSettingsProxy == AgentProxy(address: "http://b:2") })
         #expect(bench.store.checks[.thisMac] == nil)
         // On None the agents' files keep the exceptions of those settings: a change of them writes the files again.
         #expect(bench.macChanges == 0)

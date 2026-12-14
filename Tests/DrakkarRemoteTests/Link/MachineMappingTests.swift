@@ -87,7 +87,7 @@ struct MachineMappingTests {
         #expect(link(.offline(since: Self.now - 600)) == .detached(since: "07:50"))
         #expect(link(.updating) == .updating)
         #expect(link(Self.online) == nil)
-        #expect(link(Self.online, MachineConcerns(troubles: [.claudeLogin])) == .signInExpired)
+        #expect(link(Self.online, MachineConcerns(troubles: [.agentLogin])) == .signInExpired)
     }
 
     @Test func whatTheHostTellsTurnsAnOnlineMachineYellowOrRed() {
