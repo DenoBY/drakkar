@@ -12,7 +12,7 @@ package enum SSHFailure: Error, Sendable, Hashable {
     case unreachable(String)
     /// The server has no such command: `drakkar-host` is not installed in this build's folder.
     case commandNotFound
-    /// The channel stopped answering and was closed.
+    /// The channel stopped answering and was closed, or ssh did not answer in time while signing in.
     case timedOut
     /// An automatic reconnect would have to ask for a password, a code or a host key: the user signs
     /// in with Reconnect.

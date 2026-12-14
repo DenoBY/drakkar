@@ -13,6 +13,9 @@ package enum LanguageServerCall: Codable, Hashable, Sendable {
     case find(programs: [String])
     /// The root of the project `file` belongs to (``ProjectRoot``), found on the host's disk: ``LanguageServerRoot``.
     case projectRoot(file: String, repositoryRoot: String, markers: [String])
+    /// Whether the server of `language` for the project at `root` can find references across it, by what the host's
+    /// disk holds: ``LanguageServerProjectIndex``.
+    case projectIndex(language: String, root: String)
     /// Starts a server: its stdout comes on the live stream the answer names, and the client's stream `input`, which
     /// opened the call, goes to its stdin, both under the connection's credits. The stream ends with the server's
     /// stdout; the client's `end` closes its stdin. The server is the connection's: it stops when the connection
@@ -29,6 +32,7 @@ package enum LanguageServerCall: Codable, Hashable, Sendable {
         switch self {
         case .find: "lsp.find"
         case .projectRoot: "lsp.projectRoot"
+        case .projectIndex: "lsp.projectIndex"
         case .open: "lsp.open"
         case .close: "lsp.close"
         case .stderr: "lsp.stderr"
@@ -42,6 +46,15 @@ package struct LanguageServerRoot: Codable, Hashable, Sendable {
 
     package init(root: String) {
         self.root = root
+    }
+}
+
+/// What `lsp.projectIndex` found.
+package struct LanguageServerProjectIndex: Codable, Hashable, Sendable {
+    package var ready: Bool
+
+    package init(ready: Bool) {
+        self.ready = ready
     }
 }
 

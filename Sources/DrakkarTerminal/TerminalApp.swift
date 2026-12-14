@@ -142,7 +142,7 @@ package final class TerminalApp {
     private static func logDiagnostics(_ config: ghostty_config_t) {
         for index in 0..<ghostty_config_diagnostics_count(config) {
             let diagnostic = ghostty_config_get_diagnostic(config, index)
-            log.error("Terminal config: \(String(cString: diagnostic.message))")
+            log.error("Terminal config has a problem", detail: String(cString: diagnostic.message))
         }
     }
 

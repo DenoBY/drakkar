@@ -88,13 +88,18 @@ struct ClaudeConfigSyncTests {
             "env": ["HTTPS_PROXY": "http://p:1", "no_proxy": "a", "ALL_PROXY": "socks5://s:1", "DEBUG": "1"],
             "theme": "dark", "hooks": [:], "permissions": ["defaultMode": "plan"],
         ])
-        #expect(result.skipped == [ClaudeSettingsSkip(key: "hooks", reason: .macProgram)])
+        #expect(
+            result.skipped == [
+                ClaudeSettingsSkip(key: "hooks", reason: .macProgram),
+                ClaudeSettingsSkip(key: "theme", reason: .macOnly),
+            ]
+        )
         var written = try sync.settings()
-        #expect(written["theme"] == "dark" && written["skipDangerousModePermissionPrompt"] == true)
-        #expect(written["env"] == ["DEBUG": "1"])
+        #expect(written["theme"] == "light" && written["skipDangerousModePermissionPrompt"] == true)
+        #expect(written["env"] == ["DEBUG": "1"] && written["permissions"] == ["defaultMode": "plan"])
         _ = try await sync.syncSettings(["env": ["DEBUG": "1"]])
         written = try sync.settings()
-        #expect(written["theme"] == nil && written["permissions"] == nil)
+        #expect(written["theme"] == "light" && written["permissions"] == nil)
         #expect(written["skipDangerousModePermissionPrompt"] == true)
     }
 

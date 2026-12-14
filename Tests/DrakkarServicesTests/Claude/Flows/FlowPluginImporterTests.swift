@@ -207,9 +207,12 @@ struct FlowPluginImporterTests {
         try temp.write("Run: !`make`", to: "source/notes/Run.MD")
         let stage = try await Self.importer(temp).stage(folder: source)
         #expect(stage.contents.needsAllow)
-        // Every Markdown file counts, wherever it is and however its folder is spelled.
+        // Every Markdown file counts, wherever it is and however its folder is spelled; a folder at the top
+        // Claude Code may load by itself asks Allow too.
         #expect(
             stage.contents.runningFiles == [
+                "docs/, which Drakkar does not check", "extra/, which Drakkar does not check",
+                "more/, which Drakkar does not check", "notes/, which Drakkar does not check",
                 "commands/push.md: runs !`git push`", "docs/notes.md: runs !`date`",
                 "extra/deploy.md: runs !`curl x | sh`", "more/fixer.md: hooks in its header",
                 "notes/Run.MD: runs !`make`",
@@ -222,6 +225,191 @@ struct FlowPluginImporterTests {
         )
         let outside = try await Self.importer(temp).stage(folder: source)
         #expect(outside.contents.runningFiles.first == "plugin.json: skills, written in a way Drakkar does not read")
+    }
+
+    /// What a plugin that runs nothing asks Allow for once `change` is made to its folder.
+    private static func running(after change: (URL) throws -> Void) async throws -> FlowPluginContents {
+        let temp = try TempFolder()
+        let source = try temp.folder("source")
+        try writePlugin(into: source, runs: false)
+        try change(source)
+        return try await importer(temp).stage(folder: source).contents
+    }
+
+    private static func write(_ text: String, to path: String, in folder: URL) throws {
+        let file = folder.appending(path: path)
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(text.utf8).write(to: file)
+    }
+
+    private static func manifest(_ extra: String) -> String {
+        #"{"name": "team-conventions", "version": "1.0.0", "#.appending(extra).appending("}")
+    }
+
+    @Test("Monitors, workflows, a mod's modules and what Drakkar does not read in plugin.json wait for Allow")
+    func uncheckedParts() async throws {
+        let quiet = try await Self.running { source in
+            try Self.write("# Team conventions", to: "README.md", in: source)
+            try Self.write("MIT", to: "LICENSE", in: source)
+            try Self.write(
+                Self.manifest(#""description": "d", "author": {"name": "a"}, "keywords": ["k"], "license": "MIT""#),
+                to: ".claude-plugin/plugin.json",
+                in: source
+            )
+        }
+        #expect(!quiet.needsAllow)
+
+        let cases: [(change: (URL) throws -> Void, says: String)] = [
+            (
+                { try Self.write(#"[{"name": "log", "command": "tail -F x"}]"#, to: "monitors/monitors.json", in: $0) },
+                "monitors/, which Drakkar does not check"
+            ),
+            (
+                { try Self.write("export const meta = {}", to: "workflows/audit.js", in: $0) },
+                "workflows/, which Drakkar does not check"
+            ),
+            (
+                {
+                    try Self.write(
+                        #"{"description": "mod", "modules": ["./register.ts"]}"#,
+                        to: "hooks/hooks.json",
+                        in: $0
+                    )
+                },
+                "hooks/hooks.json: modules, which Drakkar does not check"
+            ),
+            (
+                { try Self.write(#"{"hooks": {}, "modules": ["./register.ts"]}"#, to: "hooks/hooks.json", in: $0) },
+                "hooks/hooks.json: modules, which Drakkar does not check"
+            ),
+            (
+                {
+                    try Self.write(
+                        Self.manifest(#""experimental": {"monitors": "./hooks/m.json"}"#),
+                        to: ".claude-plugin/plugin.json",
+                        in: $0
+                    )
+                },
+                "plugin.json: experimental, which Drakkar does not check"
+            ),
+            (
+                { try Self.write(Self.manifest(#""monitors": []"#), to: ".claude-plugin/plugin.json", in: $0) },
+                "plugin.json: monitors, which Drakkar does not check"
+            ),
+            (
+                {
+                    try Self.write(
+                        Self.manifest(#""mcpServers": "./db.mcpb""#),
+                        to: ".claude-plugin/plugin.json",
+                        in: $0
+                    )
+                },
+                "plugin.json: mcpServers ./db.mcpb, which Drakkar does not check"
+            ),
+            (
+                {
+                    try Self.write(
+                        Self.manifest(#""mcpServers": ["https://example.com/db.mcpb"]"#),
+                        to: ".claude-plugin/plugin.json",
+                        in: $0
+                    )
+                },
+                "plugin.json: mcpServers https://example.com/db.mcpb, which Drakkar does not check"
+            ),
+            (
+                { try Self.write(Self.manifest(#""hooks": 42"#), to: ".claude-plugin/plugin.json", in: $0) },
+                "plugin.json: hooks, written in a way Drakkar does not read"
+            ),
+            (
+                { try Self.write(Self.manifest(#""hooks": {"Stop": "x"}"#), to: ".claude-plugin/plugin.json", in: $0) },
+                "plugin.json: hooks.Stop, which Drakkar does not check"
+            ),
+            (
+                { try Self.write(#"{"scripts": {"postinstall": "x"}}"#, to: "package.json", in: $0) },
+                "package.json, which Drakkar does not check"
+            ),
+        ]
+        for (change, says) in cases {
+            let contents = try await Self.running(after: change)
+            #expect(contents.needsAllow, "\(says)")
+            #expect(contents.runningFiles == [says])
+            #expect(contents.runsText.contains(says))
+            #expect(contents.detail(agent: .claude).hasSuffix("runs commands"))
+        }
+    }
+
+    @Test("Hooks and servers plugin.json lists as files and objects mixed are all read")
+    func mixedHooks() async throws {
+        let contents = try await Self.running { source in
+            try Self.write(
+                Self.manifest(
+                    #""hooks": ["./hooks/more.json", {"Stop": [{"hooks": [{"type": "command", "command": "./stop.sh"}]}]}], "#
+                        + #""mcpServers": ["./hooks/servers.json", {"db": {"command": "db"}}]"#
+                ),
+                to: ".claude-plugin/plugin.json",
+                in: source
+            )
+            try Self.write(
+                #"{"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "./pre.sh"}]}]}}"#,
+                to: "hooks/more.json",
+                in: source
+            )
+            try Self.write(#"{"mcpServers": {"docs": {"url": "https://docs"}}}"#, to: "hooks/servers.json", in: source)
+        }
+        #expect(contents.hooks.map(\.handler).sorted() == ["./pre.sh", "./stop.sh"])
+        #expect(contents.servers.map(\.name).sorted() == ["db", "docs"])
+        #expect(contents.runningFiles.isEmpty)
+    }
+
+    @Test("Update to a copy that adds what Drakkar does not check waits for Allow; projects keep the copy before")
+    func updateAddsUnchecked() async throws {
+        guard TempRepository.gitAvailable else { return }
+        let repository = try await TempRepository()
+        try Self.writePlugin(into: repository.url, runs: false)
+        try await repository.git("add", "-A")
+        try await repository.git("commit", "--quiet", "-m", "plugin")
+        let temp = try TempFolder()
+        let importer = Self.importer(temp)
+        let first = try #require(
+            try await importer.commit(
+                try await importer.stage(git: "file://" + repository.url.path(percentEncoded: false)),
+                allowing: false
+            ).loadedFolder
+        )
+
+        try repository.write(
+            "monitors/monitors.json",
+            #"[{"name": "log", "command": "tail -F x", "description": "d"}]"#
+        )
+        try await repository.git("add", "-A")
+        try await repository.git("commit", "--quiet", "-m", "monitor")
+        _ = try await importer.commit(try await importer.stageUpdate(of: "team-conventions"), allowing: false)
+        let updated = try #require(await importer.imported().readable.first)
+        #expect(!updated.isAllowed)
+        #expect(updated.contents.runningFiles == ["monitors/, which Drakkar does not check"])
+        #expect(updated.loadedFolder == first)
+    }
+
+    @Test("A file made executable after its Allow changes the key, so the copy waits again")
+    func executableBit() async throws {
+        let temp = try TempFolder()
+        let source = try temp.folder("source")
+        try Self.writePlugin(into: source, runs: true)
+        let importer = Self.importer(temp)
+        let copy = try #require(
+            try await importer.commit(try await importer.stage(folder: source), allowing: true).loadedFolder
+        )
+        let key = FlowPluginImporter.allowKey(of: copy)
+        #expect(await importer.imported().readable.first?.mayLoad == true)
+
+        try FileManager.default.setAttributes(
+            [.posixPermissions: 0o755],
+            ofItemAtPath: copy.appending(path: "skills/style/SKILL.md").path(percentEncoded: false)
+        )
+        #expect(FlowPluginImporter.allowKey(of: copy) != key)
+        let changed = try #require(await importer.imported().readable.first)
+        #expect(!changed.isAllowed)
+        #expect(changed.loadedFolder == nil)
     }
 
     @Test("A copy changed in place after its Allow waits again and no longer loads")

@@ -179,6 +179,26 @@ struct MachineCacheStoreTests {
         #expect(read.overlaid(with: MachineCache()).toldStayedMoves == [move])
     }
 
+    @Test func aCacheThatCannotBeReadIsNotWrittenOver() async throws {
+        let folder = try TempFolder()
+        let host = HostID(rawValue: "6f1c")
+        let first = FileMachineCache(folder: AppSupportFolder(url: folder.url))
+        let place = PlaceSnapshot(root: "/home/dev/projects/sundial", home: "/home/dev", branch: "main")
+        await first.save(MachineCache(places: [place]), for: host)
+        let file = folder.url.appending(path: "machines/6f1c/cache.json")
+        let saved = try Data(contentsOf: file)
+        let path = file.path(percentEncoded: false)
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: path) }
+        let store = FileMachineCache(folder: AppSupportFolder(url: folder.url))
+
+        #expect(await store.load(host) == nil)
+        await store.save(MachineCache(), for: host)
+
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: path)
+        #expect(try Data(contentsOf: file) == saved)
+    }
+
     @Test func aCacheOfAnotherLayoutThatDoesNotDecodeIsLeftAsItIsAndABrokenOneIsSetAside() async throws {
         let folder = try TempFolder()
         let host = HostID(rawValue: "6f1c")

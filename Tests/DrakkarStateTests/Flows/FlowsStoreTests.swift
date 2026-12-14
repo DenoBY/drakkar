@@ -754,6 +754,40 @@ struct FlowsStoreTests {
         #expect(unread.removed.withLock { $0 }.isEmpty)
     }
 
+    @Test("A copy changed in place since its Allow is unlinked before an agent starts and before each sync")
+    func copyChangedInPlace() async throws {
+        func plugin(allowed: Bool) -> ImportedFlowPlugin {
+            ImportedFlowPlugin(
+                slug: "team",
+                source: .git("https://example.com/team.git"),
+                contents: FlowPluginContents(
+                    name: "team",
+                    hooks: [FlowPluginHook(event: "Stop", matcher: "", handler: "x")]
+                ),
+                allowKey: allowed ? "allowed" : "changed",
+                isAllowed: allowed,
+                loadedFolder: allowed ? URL(filePath: "/imported/team@abc") : nil
+            )
+        }
+        let line = FlowLine(id: "team", title: "team", kind: .plugin(name: "team"))
+        let flow = Flow(slug: "default", name: "Default", lines: [Self.rule, line])
+        let imports = FakeFlowImports([plugin(allowed: true)])
+        let flows = FlowsStore(store: FakeFlowStore([flow]), plugins: nil, imports: imports, dialect: flowDialect)
+        await flows.start()
+        #expect(flows.pluginLinks(of: flow).map(\.name) == ["team"])
+
+        // The importer reads the copy as changed from now on, as it does once an agent edits its files.
+        imports.plugins.withLock { $0 = [plugin(allowed: false)] }
+        _ = await flows.preparePluginFolder(forProject: URL(filePath: "/projects/app"))
+        #expect(flows.pluginLinks(of: flow).isEmpty)
+
+        imports.plugins.withLock { $0 = [plugin(allowed: true)] }
+        await flows.syncing?.value
+        flows.scheduleSync()
+        await flows.syncing?.value
+        #expect(flows.pluginLinks(of: flow).map(\.name) == ["team"])
+    }
+
     @Test(
         "A removed plugin keeps its record and copy until its Undo is gone; Undo brings it back, Update from git and all"
     )

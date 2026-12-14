@@ -27,6 +27,16 @@ package protocol LanguageServerMachine: Sendable {
     /// - Throws: When the machine cannot be asked.
     func projectRoot(of file: String, repositoryRoot: String, markers: [String]) async throws -> String
 
+    /// Whether the server of `language` for the project at `root` can find references across its project, by what
+    /// the machine's disk holds: sourcekit-lsp finds them only in the index a build writes.
+    ///
+    /// - Parameters:
+    ///   - language: The registry language of the server.
+    ///   - root: The absolute root of its project.
+    /// - Returns: Whether the server's answers about references are worth believing.
+    /// - Throws: When the machine cannot be asked.
+    func hasProjectIndex(language: String, root: String) async throws -> Bool
+
     /// Starts a server, whose stdio the client then talks over.
     ///
     /// - Throws: When it cannot start, with the reason.

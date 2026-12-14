@@ -164,7 +164,7 @@ struct AutomationRunnerConnectionTests {
 
     private func sshFixture(probe: SSHProbe) async throws -> (Fixture, SSHConnectionRunner) {
         let fixture = try Fixture()
-        try await fixture.keychain.store("PRIVATE KEY TEXT", for: "prod/\(ConnectionSecrets.sshKeyName)")
+        try await fixture.keychain.store("PRIVATE KEY TEXT", for: "prod/\(SSHServer.keySecretName)")
         _ = try await fixture.config.saveFromForm(Connection(name: "prod", kind: .ssh(stored)), replacing: nil)
         let hosts = SSHKnownHosts(folder: fixture.support, processes: FakeProcessRunner())
         try hosts.confirm([SSHHostKey(line: "[prod.example]:2222 ssh-ed25519 AAAA", fingerprint: "SHA256:x")])
@@ -263,8 +263,8 @@ struct AutomationRunnerConnectionTests {
     func sshPassphrase() async throws {
         let fixture = try Fixture()
         let fake = try Self.fakeSSH(in: try fixture.temp.folder("bin"))
-        try await fixture.keychain.store("PRIVATE KEY TEXT", for: "prod/\(ConnectionSecrets.sshKeyName)")
-        try await fixture.keychain.store(Self.phrase, for: "prod/\(ConnectionSecrets.sshPassphraseName)")
+        try await fixture.keychain.store("PRIVATE KEY TEXT", for: "prod/\(SSHServer.keySecretName)")
+        try await fixture.keychain.store(Self.phrase, for: "prod/\(SSHServer.passphraseSecretName)")
         _ = try await fixture.config.saveFromForm(Connection(name: "prod", kind: .ssh(stored)), replacing: nil)
         let hosts = SSHKnownHosts(folder: fixture.support, processes: FakeProcessRunner())
         try hosts.confirm([SSHHostKey(line: "[prod.example]:2222 ssh-ed25519 AAAA", fingerprint: "SHA256:x")])
@@ -300,7 +300,7 @@ struct AutomationRunnerConnectionTests {
         let fixture = try Fixture()
         let keyFile = try fixture.temp.folder("user").appending(path: "id_ed25519", directoryHint: .notDirectory)
         try Data("KEY".utf8).write(to: keyFile)
-        try await fixture.keychain.store(Self.phrase, for: "prod/\(ConnectionSecrets.sshPassphraseName)")
+        try await fixture.keychain.store(Self.phrase, for: "prod/\(SSHServer.passphraseSecretName)")
         let server = SSHServer(
             host: "prod.example",
             port: 22,
@@ -341,11 +341,11 @@ struct AutomationRunnerConnectionTests {
     @Test("The passphrase is not among the values a script can get")
     func sshPassphraseStaysFromScripts() async throws {
         let fixture = try Fixture()
-        try await fixture.keychain.store("KEY", for: "prod/\(ConnectionSecrets.sshKeyName)")
-        try await fixture.keychain.store(Self.phrase, for: "prod/\(ConnectionSecrets.sshPassphraseName)")
+        try await fixture.keychain.store("KEY", for: "prod/\(SSHServer.keySecretName)")
+        try await fixture.keychain.store(Self.phrase, for: "prod/\(SSHServer.passphraseSecretName)")
         let connection = Connection(name: "prod", kind: .ssh(stored))
         let values = try await fixture.config.secrets.select(for: connection).values
-        #expect(values[ConnectionSecrets.sshPassphraseName] == nil)
+        #expect(values[SSHServer.passphraseSecretName] == nil)
         #expect(!values.values.contains(Self.phrase))
     }
 
@@ -384,7 +384,7 @@ struct AutomationRunnerConnectionTests {
     @Test("A host whose fingerprint nobody confirmed gets no connection and the reason says where to confirm")
     func sshUnconfirmed() async throws {
         let fixture = try Fixture()
-        try await fixture.keychain.store("KEY", for: "prod/\(ConnectionSecrets.sshKeyName)")
+        try await fixture.keychain.store("KEY", for: "prod/\(SSHServer.keySecretName)")
         _ = try await fixture.config.saveFromForm(Connection(name: "prod", kind: .ssh(stored)), replacing: nil)
         let processes = FakeProcessRunner()
         let runner = SSHConnectionRunner(folder: fixture.support, connections: fixture.config, processes: processes)
@@ -456,7 +456,7 @@ struct AutomationRunnerConnectionTests {
     @Test("A command over its time tells the agent the time it was given")
     func sshTimeoutMessage() async throws {
         let fixture = try Fixture()
-        try await fixture.keychain.store("KEY", for: "prod/\(ConnectionSecrets.sshKeyName)")
+        try await fixture.keychain.store("KEY", for: "prod/\(SSHServer.keySecretName)")
         _ = try await fixture.config.saveFromForm(Connection(name: "prod", kind: .ssh(stored)), replacing: nil)
         let hosts = SSHKnownHosts(folder: fixture.support, processes: FakeProcessRunner())
         try hosts.confirm([SSHHostKey(line: "[prod.example]:2222 ssh-ed25519 AAAA", fingerprint: "SHA256:x")])
@@ -473,7 +473,7 @@ struct AutomationRunnerConnectionTests {
     @Test("A connection lost under a command is an error that says so; a command's own 255 is its answer")
     func sshLostConnection() async throws {
         let fixture = try Fixture()
-        try await fixture.keychain.store("KEY", for: "prod/\(ConnectionSecrets.sshKeyName)")
+        try await fixture.keychain.store("KEY", for: "prod/\(SSHServer.keySecretName)")
         _ = try await fixture.config.saveFromForm(Connection(name: "prod", kind: .ssh(stored)), replacing: nil)
         let hosts = SSHKnownHosts(folder: fixture.support, processes: FakeProcessRunner())
         try hosts.confirm([SSHHostKey(line: "[prod.example]:2222 ssh-ed25519 AAAA", fingerprint: "SHA256:x")])

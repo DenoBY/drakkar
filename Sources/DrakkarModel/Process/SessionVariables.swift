@@ -44,7 +44,14 @@ package enum SecretVariableName {
     /// Returns whether the name of a variable marks it as holding a secret.
     package static func matches(_ name: String) -> Bool {
         let upper = name.uppercased()
+        guard !isTokenLimit(upper) else { return false }
         return upper.hasSuffix("_KEY") || secretWords.contains { upper.contains($0) }
+    }
+
+    /// A limit counted in tokens, such as `MAX_THINKING_TOKENS` or `CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS`.
+    private static func isTokenLimit(_ upper: String) -> Bool {
+        let words = upper.split(separator: "_")
+        return words.last == "TOKENS" && (words.contains("MAX") || words.contains("MIN"))
     }
 }
 

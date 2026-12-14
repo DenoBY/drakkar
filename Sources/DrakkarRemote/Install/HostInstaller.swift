@@ -90,6 +90,7 @@ package actor HostInstaller: HostInstalling {
             if let free = check.diskFreeBytes, free < needed { throw .notEnoughSpace(free: free, needed: needed) }
             let run: RemoteRun
             do {
+                // As long as a slow link needs, while bytes move.
                 run = try await shell.run(
                     Self.installCommand(build: binaries.build, digest: payload.sha256),
                     input: payload.compressed,

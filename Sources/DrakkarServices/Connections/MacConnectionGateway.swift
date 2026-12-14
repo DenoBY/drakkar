@@ -110,7 +110,7 @@ package actor MacConnectionGateway: ConnectionGateway {
             let variable = ConnectionEnv.variable(of: connection)
             return .error("\(connection) is a plain secret, not a server: it is in your environment as $\(variable).")
         }
-        note(answer.outcome, of: connection, by: caller)
+        await note(answer.outcome, of: connection, by: caller)
         return answer.result
     }
 
@@ -128,14 +128,14 @@ package actor MacConnectionGateway: ConnectionGateway {
     }
 
     /// Keeps how a call went for Settings › Connections, and writes a failure in the log.
-    private func note(_ outcome: CallOutcome, of connection: String, by caller: ConnectionCaller) {
+    private func note(_ outcome: CallOutcome, of connection: String, by caller: ConnectionCaller) async {
         let label = caller.label(agent: AgentKind.defaultAgent.name)
         switch outcome {
         case .reached:
-            journal?.note(connection, failure: nil, caller: label)
+            await journal?.note(connection, failure: nil, caller: label)
         case .failed(let failure):
             Self.log.error("A connection call failed", error: failure, context: connection)
-            journal?.note(connection, failure: failure, caller: label)
+            await journal?.note(connection, failure: failure, caller: label)
         case .notTried:
             break
         }

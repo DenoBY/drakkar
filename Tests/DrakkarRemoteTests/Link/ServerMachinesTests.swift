@@ -59,7 +59,8 @@ struct ServerMachinesTests {
         signIns: [FakeSession.SignIn] = [],
         connectAsks: [AskpassPrompt] = [],
         gate: Gate? = nil,
-        installs: HeldInstalls? = nil
+        installs: HeldInstalls? = nil,
+        rereads: Backoff = Backoff(first: .milliseconds(10))
     ) -> (ServerMachines, MachineStore) {
         let (host, thisMac, seen) = (host, thisMac, seen)
         let store = MachineStore(
@@ -97,6 +98,7 @@ struct ServerMachinesTests {
         kit.tell = { seen.told.append($0) }
         kit.awayGathering = .milliseconds(20)
         kit.connection.backoff = Backoff(first: .milliseconds(10))
+        kit.rereads = rereads
         let machines = ServerMachines(
             store: store,
             thisMac: MachineSummary(name: "This Mac", address: "Mac", kind: .thisMac),
@@ -314,6 +316,35 @@ struct ServerMachinesTests {
             Issue.record("dev-1 is \(String(describing: machines.model.servers.first?.health))")
             return
         }
+        await store.stop()
+    }
+
+    @Test func aServerAddedByConnectAsksItsLaterQuestionsInItsOwnSignIn() async throws {
+        try await host.answer("notices.list", with: Self.page(events: 0, waiting: 0, complete: true))
+        let password = AskpassPrompt(kind: .password, text: "deploy@dev-4's password: ")
+        let (machines, store) = machines(
+            MemoryList(MachineList(client: "mac-1")),
+            signIns: [.init(), .init(asks: [password])]
+        )
+        store.start()
+        await store.serversLoaded()
+        machines.perform(.connectServer)
+        #expect(await eventually { machines.connecting != nil })
+        let connect = try #require(machines.connecting?.card)
+        connect.pick(connect.hosts[0])
+        #expect(await eventually { machines.setup != nil })
+        machines.closeSetup(startingLink: false)
+
+        // Connect's card is gone; its ssh, now the server's, asks again.
+        let signing = Task { await machines.signIn("dev-4") }
+        #expect(await eventually { machines.signingIn["dev-4"]?.model != nil })
+        let card = try #require(machines.signingIn["dev-4"]?.model)
+        #expect(await eventually { card.stage == .question("deploy@dev-4's password: ") })
+        card.secret = "pw"
+        card.confirm()
+        #expect(await signing.value)
+        #expect(await seen.sessions.first?.answers == [.text("pw")])
+        #expect(seen.sessions.count == 1)
         await store.stop()
     }
 
@@ -535,7 +566,9 @@ struct ServerMachinesTests {
         #expect(machines.model.details["dev-1"]?.restarting == true)
         let session = try #require(seen.sessions.first)
         #expect(
-            await eventually { await session.runs.contains { $0.command.line.contains("daemon --replace --detach") } }
+            await eventually {
+                await session.runs.contains { $0.command.line.contains("'daemon' '--replace' '--detach'") }
+            }
         )
         #expect(await eventually { machines.model.details["dev-1"]?.restarting == false })
         await store.stop()

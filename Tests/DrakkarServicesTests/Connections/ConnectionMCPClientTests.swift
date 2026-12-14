@@ -178,6 +178,44 @@ struct ConnectionMCPClientTests {
         #expect(!logged.contains { ($0.message + ($0.detail ?? "")).contains(secretValue) })
     }
 
+    @Test func aServerLoggingToStderrWhileNotAskedKeepsRunning() async throws {
+        let fixture = try Fixture()
+        let script = try FakeStdioServer.write(.chatters, in: fixture.temp.url)
+        let channel = try MCPStdioChannel(
+            server: MCPStdioServer(command: script.path(percentEncoded: false)),
+            environment: ["PATH": "/usr/bin:/bin"],
+            directory: fixture.temp.url,
+            secrets: ConnectionSecretSet(values: [:]),
+            relayLimit: 4
+        )
+        #expect(await eventually { (try? fixture.noted("chattered")) != nil })
+
+        let answer = try await channel.request(id: 1, method: "initialize", params: nil)
+        #expect(answer.objectValue?["serverInfo"] != nil)
+        await channel.close()
+    }
+
+    @Test func aServerWritingMoreThanIsReadIsStoppedAndSaysSo() async throws {
+        let fixture = try Fixture()
+        let script = try FakeStdioServer.write(.floods, in: fixture.temp.url)
+        let channel = try MCPStdioChannel(
+            server: MCPStdioServer(command: script.path(percentEncoded: false)),
+            environment: ["PATH": "/usr/bin:/bin"],
+            directory: fixture.temp.url,
+            secrets: ConnectionSecretSet(values: [:]),
+            relayLimit: 4
+        )
+        #expect(await eventually { (try? fixture.noted("started-pid")).flatMap { Int32($0) } != nil })
+        let pid = try #require(Int32(try fixture.noted("started-pid")))
+
+        #expect(await eventually { kill(pid, 0) != 0 })
+
+        await #expect(throws: MCPClientError.failed("The server wrote more than Drakkar asked for, and was stopped.")) {
+            try await channel.request(id: 1, method: "initialize", params: nil)
+        }
+        await channel.close()
+    }
+
     @Test func aMissingProgramIsNamedWithTheSecretHidden() async throws {
         do {
             _ = try MCPStdioChannel(
@@ -212,6 +250,24 @@ struct ConnectionMCPClientTests {
         #expect(failure.contains("within 1 seconds"))
         // Under load a second can pass before the script's first line: then it was stopped before it noted anything.
         guard let noted = try? fixture.noted("started-pid"), let pid = Int32(noted) else { return }
+        #expect(await eventually { kill(pid, 0) != 0 })
+    }
+
+    @Test func aCancelledTestStopsTheServerAndSaysNoTimeOut() async throws {
+        let fixture = try Fixture()
+        _ = try await fixture.saveStdio(.silent)
+        let resolved = try await fixture.config.resolved(named: "srv")
+        let testing = Task { await fixture.client().test(resolved) }
+        #expect(await eventually { (try? fixture.noted("started-pid")).flatMap { Int32($0) } != nil })
+        let pid = try #require(Int32(try fixture.noted("started-pid")))
+
+        testing.cancel()
+
+        guard case .failure(let failure) = await testing.value else {
+            Issue.record("A silent server gave tools")
+            return
+        }
+        #expect(failure.cause != .noAnswer(seconds: 600))
         #expect(await eventually { kill(pid, 0) != 0 })
     }
 

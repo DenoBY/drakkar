@@ -17,7 +17,7 @@ package struct SystemFileWatcher: FileWatcher {
     package func appends(to file: URL, from offset: UInt64) -> AsyncThrowingStream<FileAppend, any Error> {
         AsyncThrowingStream { continuation in
             let path = file.path(percentEncoded: false)
-            let descriptor = open(path, O_RDONLY)
+            let descriptor = open(path, O_RDONLY | O_CLOEXEC)
             guard descriptor >= 0 else {
                 continuation.finish(throwing: FileWatchError.cannotOpen(path: path, errno: errno))
                 return

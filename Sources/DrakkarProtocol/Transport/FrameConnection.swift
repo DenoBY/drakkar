@@ -75,6 +75,9 @@ package actor FrameConnection {
     private var batchInFlight = false
     private var tasks: [Task<Void, Never>] = []
     private var endWaiters: [CheckedContinuation<End, Never>] = []
+    /// The callers of ``ping()`` waiting for the next PONG, by id.
+    private var pongWaiters: [UInt64: CheckedContinuation<Bool, Never>] = [:]
+    private var nextPongWaiter: UInt64 = 0
     private let wakeups: AsyncStream<Void>
     private let wake: AsyncStream<Void>.Continuation
     private let rpcContinuation: AsyncStream<[UInt8]>.Continuation
@@ -301,6 +304,30 @@ package actor FrameConnection {
         return core.isIdle && !batchInFlight
     }
 
+    /// Sends a PING now, as an early heartbeat, and waits for the peer's PONG: the whole way to the peer answers.
+    ///
+    /// - Returns: Whether a PONG came; `false` once the connection ended or the task was cancelled.
+    package func ping() async -> Bool {
+        guard !Task.isCancelled, heartbeat() else { return false }
+        let id = nextPongWaiter
+        nextPongWaiter += 1
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { pongWaiters[id] = $0 }
+        } onCancel: {
+            Task { await self.stopWaitingForPong(id) }
+        }
+    }
+
+    private func stopWaitingForPong(_ id: UInt64) {
+        pongWaiters.removeValue(forKey: id)?.resume(returning: false)
+    }
+
+    private func resumePongWaiters(_ answered: Bool) {
+        let waiters = pongWaiters.values
+        pongWaiters = [:]
+        for waiter in waiters { waiter.resume(returning: answered) }
+    }
+
     /// Waits until the connection ends.
     ///
     /// - Returns: Why it ended.
@@ -323,7 +350,9 @@ package actor FrameConnection {
                         return false
                     }
                 case .chunk(let chunk, let lease): deliver(chunk, to: lease)
-                case .roundTrip(let roundTrip): roundTripContinuation.yield(roundTrip)
+                case .roundTrip(let roundTrip):
+                    roundTripContinuation.yield(roundTrip)
+                    resumePongWaiters(true)
                 case nil: break
                 }
             }
@@ -505,6 +534,7 @@ package actor FrameConnection {
             waiter.resume(returning: reason)
         }
         endWaiters = []
+        resumePongWaiters(false)
         let transport = transport
         Task { await transport.close() }
     }

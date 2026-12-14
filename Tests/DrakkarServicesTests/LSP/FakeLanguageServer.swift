@@ -116,6 +116,9 @@ enum FakeLanguageServer {
                     capabilities['workspace'] = {'fileOperations': {'willRename': filters, 'didRename': filters}}
                 send({'id': ident, 'result': {'capabilities': capabilities}})
             elif method == 'initialized':
+                if os.environ.get('FAKE_LATE_SHUTDOWN'):
+                    with open(os.environ['FAKE_LATE_SHUTDOWN'], 'w') as pid:
+                        pid.write(str(os.getpid()))
                 if os.environ.get('FAKE_STOP_READING'):
                     # A wedged server: alive, but never reads stdin again, so the pipe fills up.
                     time.sleep(600)
@@ -200,6 +203,9 @@ enum FakeLanguageServer {
                 file = params['files'][0]
                 say(file['newUri'], 'renamed from ' + file['oldUri'])
             elif method == 'shutdown':
+                if os.environ.get('FAKE_LATE_SHUTDOWN'):
+                    # Answers only after the client stopped waiting.
+                    time.sleep(1)
                 send({'id': ident, 'result': None})
             elif method == 'exit':
                 break

@@ -104,9 +104,9 @@ struct AttachTests {
         try await client.connect(over: await outdated.connectInMemory())
         let updateNeeded = if case .connected(_, .hostUpdateNeeded) = await client.state { true } else { false }
         try #require(updateNeeded)
-        // Two looks: at least one of them saw the host of another build.
-        let looks = await broker.looksAtAwayMachine
-        #expect(await eventually { await broker.looksAtAwayMachine >= looks + 2 })
+        // The pane waits through it rather than attaching or ending.
+        #expect(await eventually { await broker.waitsForUpdatedHost >= 1 })
+        #expect(terminals.attaches.count == 1)
         await client.disconnect()
         try await client.connect(over: await engine.connectInMemory())
         #expect(await eventually { terminals.attaches.count == 2 })

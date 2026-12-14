@@ -53,6 +53,28 @@ package enum LeftBehindControls {
         return parent == 1 || kill(parent, 0) != 0 && errno == ESRCH
     }
 
+    /// When process `pid` started, in microseconds; `nil` when it is gone.
+    ///
+    /// With the pid, it names one process: one the system gave the same pid since started later.
+    static func start(of pid: pid_t) -> UInt64? {
+        var info = proc_bsdinfo()
+        let size = Int32(MemoryLayout<proc_bsdinfo>.size)
+        guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size else { return nil }
+        return info.pbi_start_tvsec * 1_000_000 + info.pbi_start_tvusec
+    }
+
+    /// Stops a master left behind that did not exit when asked: SIGTERM, then SIGKILL once `grace` passed if it is
+    /// still there, each only while `pid` is still the process that started at `start`.
+    static func stop(_ pid: pid_t, start: UInt64, grace: Duration = .seconds(2)) {
+        guard Self.start(of: pid) == start, isLeftBehind(pid) else { return }
+        kill(pid, SIGTERM)
+        Task {
+            guard (try? await Task.sleep(for: grace)) != nil, Self.start(of: pid) == start else { return }
+            log.notice("ssh control connection \(pid) left behind ignored SIGTERM, killing it")
+            kill(pid, SIGKILL)
+        }
+    }
+
     /// The parent of process `pid`; `nil` when it is gone.
     static func parent(of pid: pid_t) -> pid_t? {
         var info = proc_bsdshortinfo()

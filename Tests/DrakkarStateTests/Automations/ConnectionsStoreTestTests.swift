@@ -340,21 +340,21 @@ struct ConnectionsStoreTestTests {
         )
         await store.refreshCalls()
 
-        journal.note("prod-logs", failure: timedOut, caller: "claude in shop")
+        await journal.note("prod-logs", failure: timedOut, caller: "claude in shop")
         await store.refreshCalls()
         #expect(store.failedCalls["prod-logs"]?.failure == timedOut)
         #expect(store.failedCalls["prod-logs"]?.caller == "claude in shop")
         #expect(toldCalls(fixture) == ["prod-logs"])
 
-        journal.note("prod-logs", failure: timedOut, caller: "an automation")
+        await journal.note("prod-logs", failure: timedOut, caller: "an automation")
         await store.refreshCalls()
         #expect(toldCalls(fixture) == ["prod-logs"])
 
-        journal.note("prod-logs", failure: nil, caller: "claude in shop")
+        await journal.note("prod-logs", failure: nil, caller: "claude in shop")
         await store.refreshCalls()
         #expect(store.failedCalls["prod-logs"] == nil)
 
-        journal.note("prod-logs", failure: timedOut, caller: "claude in shop")
+        await journal.note("prod-logs", failure: timedOut, caller: "claude in shop")
         await store.refreshCalls()
         #expect(toldCalls(fixture) == ["prod-logs", "prod-logs"])
         store.stop()
@@ -385,7 +385,7 @@ struct ConnectionsStoreTestTests {
         #expect(store.failedCalls["prod-logs"]?.failingSince == start + 1)
 
         // A call that gets through on this Mac ends it, and older news of the server does not bring it back.
-        journal.note("prod-logs", failure: nil, caller: "claude in shop", at: start + 3)
+        await journal.note("prod-logs", failure: nil, caller: "claude in shop", at: start + 3)
         await store.refreshCalls()
         await store.noteServerCalls(call(.keyChanged, after: 2), on: "HardBox")
         #expect(store.failedCalls["prod-logs"] == nil)
@@ -420,7 +420,7 @@ struct ConnectionsStoreTestTests {
         let fixture = try fixture()
         let store = fixture.connections
         try await seed([Self.host], in: fixture)
-        ConnectionCallJournal(folder: fixture.support).note("prod-logs", failure: .keyChanged, caller: nil)
+        await ConnectionCallJournal(folder: fixture.support).note("prod-logs", failure: .keyChanged, caller: nil)
 
         await store.refreshCalls()
 
@@ -437,7 +437,7 @@ struct ConnectionsStoreTestTests {
         try store.confirmHost([Self.key])
         let journal = ConnectionCallJournal(folder: fixture.support)
         await store.refreshCalls()
-        journal.note("prod-logs", failure: .keyChanged, caller: nil)
+        await journal.note("prod-logs", failure: .keyChanged, caller: nil)
         await store.refreshCalls()
         #expect(toldCalls(fixture).count == 1)
 
@@ -445,7 +445,7 @@ struct ConnectionsStoreTestTests {
 
         #expect(await eventually { store.failedCalls["prod-logs"] == nil })
         #expect(journal.records()["prod-logs"]?.failure == nil)
-        journal.note("prod-logs", failure: .keyChanged, caller: nil)
+        await journal.note("prod-logs", failure: .keyChanged, caller: nil)
         await store.refreshCalls()
         #expect(toldCalls(fixture).count == 2)
         store.stop()
@@ -457,7 +457,7 @@ struct ConnectionsStoreTestTests {
         let store = fixture.connections
         try await seed([Self.host], in: fixture)
         let journal = ConnectionCallJournal(folder: fixture.support)
-        journal.note("prod-logs", failure: .keyChanged, caller: nil)
+        await journal.note("prod-logs", failure: .keyChanged, caller: nil)
         await store.refreshCalls()
 
         _ = try await store.delete("prod-logs")

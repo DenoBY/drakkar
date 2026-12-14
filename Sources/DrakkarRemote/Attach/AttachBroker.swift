@@ -34,8 +34,6 @@ package actor AttachBroker {
 
     /// The socket the helpers dial.
     package nonisolated let socketPath: String
-    /// How long a reattach waits between looks at a machine that is not connected.
-    static let reconnectLook: Duration = .milliseconds(250)
     /// How long a helper may take to name its pane once it dialed; the helper names it at once.
     private let openTimeout: Duration
     /// Connections that have not named their pane yet; one more is closed as it comes, so a process that dials and
@@ -50,8 +48,8 @@ package actor AttachBroker {
     /// The panes whose session was gone when the machine answered again with a host started anew, with when the
     /// connection dropped.
     private var endedWithMachine: [String: Date] = [:]
-    /// How many times a relay found its machine not ready to attach to and waited.
-    private(set) var looksAtAwayMachine = 0
+    /// How many times a relay found its machine's host about to be updated and waited for the update.
+    private(set) var waitsForUpdatedHost = 0
     private var listener: DispatchSourceRead?
     private static let log = DrakkarLog(.terminal)
 
@@ -244,15 +242,15 @@ package actor AttachBroker {
         var dropped: (date: Date, run: UUID)?
         // The run of the host the pane attaches to now.
         var run: UUID?
-        while !Task.isCancelled, let registered = panes[pane] {
+        // The state an attach was refused in for a reason that passes with it: the next attach waits for a change.
+        var passing: HostClient.State?
+        while !Task.isCancelled, let waiting = panes[pane] {
+            guard let (host, compatibility) = await attachable(waiting.pane.client, other: passing) else { return }
+            // Re-check after await: the pane may have gone, or been given another machine, meanwhile.
+            guard let registered = panes[pane], registered.pane.client === waiting.pane.client else { continue }
             let client = registered.pane.client
-            guard case .connected(let host, let compatibility) = await client.state,
-                !compatibility.hostBeingUpdated
-            else {
-                looksAtAwayMachine += 1
-                try? await Task.sleep(for: Self.reconnectLook)
-                continue
-            }
+            let seen = HostClient.State.connected(host, compatibility)
+            passing = nil
             run = host.runId
             let params = TerminalAttachParams(
                 sessionId: registered.pane.session,
@@ -267,12 +265,8 @@ package actor AttachBroker {
             switch attached {
             case .success(let value):
                 opened = value
-            case .failure(.offline):
-                // The connection dropped between the look and the call: attach again once it is back.
-                continue
-            case .failure(.versionMismatch) where compatibility.hostUpdatedByDrakkar:
-                // A host of another build answered between the look and the call: attach again once it is updated.
-                try? await Task.sleep(for: Self.reconnectLook)
+            case .failure(let error) where Self.passes(error, under: compatibility):
+                passing = seen
                 continue
             case .failure(let error):
                 // The session ended while the machine was away, or the host refuses it: the pane's stream ends.
@@ -303,6 +297,42 @@ package actor AttachBroker {
             }
             if let run { dropped = (Date(), run) }
         }
+    }
+
+    /// Whether an attach refused with `error` is tried again once the client's state changed, rather than ending the
+    /// pane's stream.
+    private static func passes(_ error: HostError, under compatibility: Compatibility) -> Bool {
+        switch error {
+        // The connection dropped between the look and the call: attach again once it is back.
+        case .offline: true
+        // A host of another build answered between the look and the call: attach again once it is updated.
+        case .versionMismatch: compatibility.hostUpdatedByDrakkar
+        default: false
+        }
+    }
+
+    /// Waits until `client` is connected to a host a pane may attach to: not one Drakkar is about to update, whose
+    /// daemon would soon hand over.
+    ///
+    /// - Parameters:
+    ///   - client: The machine's client.
+    ///   - passing: A state the client is in now that the attach should not take, until another came.
+    /// - Returns: The host's answer and how the client may use it; `nil` when the relay was cancelled meanwhile.
+    private func attachable(_ client: HostClient, other passing: HostClient.State?) async
+        -> (InitializeResult, Compatibility)?
+    {
+        var passing = passing
+        for await state in await client.states() {
+            if state == passing { continue }
+            passing = nil
+            guard case .connected(let host, let compatibility) = state else { continue }
+            guard !compatibility.hostBeingUpdated else {
+                waitsForUpdatedHost += 1
+                continue
+            }
+            return (host, compatibility)
+        }
+        return nil
     }
 
     /// Sends the session the pane's size when the helper changed it while the attach was on its way: the resize may

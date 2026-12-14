@@ -127,6 +127,28 @@ struct HookServerTests {
         await server.stop()
     }
 
+    @Test("/env gives the secrets of the pane X-Drakkar-Agent names; no pane, no token or a wrong one gets none")
+    func environmentOfCaller() async throws {
+        let server = LocalHookServer(receiver: RecordingHookReceiver(), token: "t0k")
+        let endpoint = try await server.start()
+        let asked = Mutex<[String]>([])
+        await server.provideAgentEnvironment { agentID in
+            asked.withLock { $0.append(agentID) }
+            return ["pane-a": ["A_KEY": "a"], "pane-b": ["B_KEY": "b"]][agentID] ?? [:]
+        }
+        let none = Data()
+        let own = try await post(none, to: endpoint, token: "t0k", agent: "pane-a", route: .env)
+        #expect(own.0 == 200 && String(bytes: own.1, encoding: .utf8) == "export A_KEY=a\n")
+        let unknown = try await post(none, to: endpoint, token: "t0k", agent: "pane-x", route: .env)
+        #expect(unknown.0 == 200 && unknown.1.isEmpty)
+        #expect(try await post(none, to: endpoint, token: "t0k", agent: nil, route: .env).0 == 400)
+        #expect(try await post(none, to: endpoint, token: "t0k", agent: "", route: .env).0 == 400)
+        #expect(try await post(none, to: endpoint, token: nil, agent: "pane-b", route: .env).0 == 401)
+        #expect(try await post(none, to: endpoint, token: "wrong", agent: "pane-b", route: .env).0 == 401)
+        #expect(asked.withLock { $0 } == ["pane-a", "pane-x"])
+        await server.stop()
+    }
+
     @Test("forget hands the session to the receiver")
     func forgetGoesToTheReceiver() async {
         let receiver = RecordingHookReceiver()

@@ -403,6 +403,8 @@ package final class FlowsStore {
     ///
     /// - Returns: `nil` without flows, or when the folder could not be written.
     func preparePluginFolder(forProject root: URL) async -> URL? {
+        // Nothing watches the copies: one changed in place since its Allow is unlinked before the session loads it.
+        await reloadImports()
         // The session's start reads its Always rules from this Mac's host's copy of the flows.
         await sentToThisMac()
         guard let plugins else { return nil }
@@ -503,6 +505,8 @@ package final class FlowsStore {
     private func runSyncs() async {
         while needsSync {
             needsSync = false
+            // Only copies as they are on disk now are linked.
+            _ = await rereadImports()
             // The hosts read which flow each project follows from the projects' preferences they keep.
             await app?.services.preferences?.flush()
             await sendToHosts()

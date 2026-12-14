@@ -400,7 +400,7 @@ struct ConnectionsConfigTests {
 
     @Test func aPlainSecretAndAPastedKeySelectTheirOwnValue() async throws {
         let fixture = try Fixture(items: [
-            "API_KEY/API_KEY": "plain", "prod/\(ConnectionSecrets.sshKeyName)": "the key",
+            "API_KEY/API_KEY": "plain", "prod/\(SSHServer.keySecretName)": "the key",
         ])
         let secret = try Connection.secret(name: "API_KEY")
         let ssh = try Connection.ssh(name: "prod", host: "h", user: "u", key: .stored)
@@ -409,6 +409,21 @@ struct ConnectionsConfigTests {
 
         #expect(try await fixture.config.resolved(named: "API_KEY").secrets.values == ["API_KEY": "plain"])
         #expect(try await fixture.config.resolved(named: "prod").sshPrivateKey == "the key")
+    }
+
+    @Test func anSSHConnectionTurnedIntoAServerNeverGivesItsKey() async throws {
+        let fixture = try Fixture(items: ["prod/\(SSHServer.keySecretName)": "the key"])
+        let ssh = try Connection.ssh(name: "prod", host: "h", user: "u", key: .stored)
+        _ = try await fixture.config.saveFromForm(ssh, replacing: nil)
+        let server = stdio("prod", env: ["K": "${\(SSHServer.keySecretName)}"])
+        try fixture.writeFromOutside([server])
+        try await fixture.config.allow("prod", shown: server)
+
+        let refusal = ConnectionRefusal.ownSecret(connection: "prod", secret: SSHServer.keySecretName)
+        await #expect(throws: refusal) {
+            _ = try await fixture.config.resolved(named: "prod")
+        }
+        #expect(fixture.keychain.reads.isEmpty)
     }
 
     @Test func aKeychainFailureRefusesWithItsReason() async throws {

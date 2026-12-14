@@ -74,6 +74,23 @@ struct HostClientTests {
         for await _ in states {}
     }
 
+    @Test func everyFollowerOfTheStatesGetsTheOneNowAndEachChange() async throws {
+        let host = TestHost()
+        let client = HostClient(identity: Self.identity)
+        var first = await client.states().makeAsyncIterator()
+        var second = await client.states().makeAsyncIterator()
+        #expect(await first.next() == .disconnected)
+        #expect(await second.next() == .disconnected)
+        try await reconnect(client, to: host)
+        let isConnected: (HostClient.State?) -> Bool = { if case .connected = $0 { true } else { false } }
+        #expect(isConnected(await first.next()))
+        #expect(isConnected(await second.next()))
+        #expect(await client.answers(within: .seconds(30)))
+        await host.drop()
+        #expect(await first.next() == .disconnected)
+        #expect(await !client.answers(within: .seconds(30)))
+    }
+
     @Test func callWhileDisconnectedFailsAtOnce() async throws {
         let client = HostClient(identity: Self.identity)
         await #expect(throws: HostError.offline) { try await client.call(.echo, Echo(text: "")) }

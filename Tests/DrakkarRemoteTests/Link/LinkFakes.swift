@@ -25,6 +25,11 @@ actor ScriptedHost {
         answers[method] = try results.map { try JSONValue(encoding: $0) }
     }
 
+    /// Takes back the answers of `method`: its calls fail from now on.
+    func forget(_ method: String) {
+        answers[method] = nil
+    }
+
     /// The params of each call of `method`, in order.
     func params(of method: String) -> [JSONValue?] {
         calls.filter { $0.method == method }.map(\.params)
@@ -103,20 +108,26 @@ actor FakeSession: ServerSession {
     var commandStatus: Int32 = 0
     /// What ssh asks on each connect of the link, as a server with a password would.
     let connectAsks: [AskpassPrompt]
+    /// How ssh reaches the server.
+    let sshRoute: SSHRoute
 
     init(
         prompts: @escaping AskpassHandler,
         check: ServerCheck,
         signIns: [SignIn] = [],
         connectAsks: [AskpassPrompt] = [],
-        host: ScriptedHost? = nil
+        host: ScriptedHost? = nil,
+        route: SSHRoute = .direct
     ) {
         self.prompts = prompts
         self.check = check
         self.signIns = signIns
         self.connectAsks = connectAsks
         self.host = host
+        sshRoute = route
     }
+
+    func route() async throws(SSHFailure) -> SSHRoute { sshRoute }
 
     func setCommandStatus(_ status: Int32) {
         commandStatus = status
