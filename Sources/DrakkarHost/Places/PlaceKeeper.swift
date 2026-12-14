@@ -115,37 +115,30 @@ package actor PlaceKeeper {
     }
 
     private func repository(at path: URL) async -> PlaceRepository {
-        let origin = try? await git.git(["config", "--get", "remote.origin.url"], in: path, accepting: [0, 1])
-        let roots = try? await git.git(["rev-list", "--max-parents=0", "HEAD"], in: path, accepting: [0, 128])
-        let branch = try? await git.git(["symbolic-ref", "--quiet", "--short", "HEAD"], in: path, accepting: [0, 1])
-        let head = try? await git.git(["rev-parse", "--verify", "--quiet", "HEAD"], in: path, accepting: [0, 1])
-        let status = try? await git.git(["status", "--porcelain", "--untracked-files=all"], in: path)
-        let worktrees = try? await git.git(["worktree", "list", "--porcelain"], in: path)
-        let objects = try? await git.git(["count-objects", "-v"], in: path)
+        let origin = try? await git.remoteURL(name: "origin", in: path)
+        let status = try? await git.status(in: path)
+        // Before the first commit HEAD has no history to read roots from.
+        let roots = status?.head == nil ? nil : try? await git.rootCommits(in: path)
+        let worktrees = try? await git.worktrees(in: path)
         return PlaceRepository(
-            origin: origin.map(Self.text).flatMap { $0.isEmpty ? nil : $0 },
-            roots: roots.map { Self.lines($0.stdoutText) } ?? [],
-            branch: branch.map(Self.text).flatMap { $0.isEmpty ? nil : $0 },
-            head: head.map(Self.text).flatMap { $0.isEmpty ? nil : $0 },
-            uncommitted: status.map { Self.lines($0.stdoutText).count } ?? 0,
+            origin: origin ?? nil,
+            roots: roots ?? [],
+            branch: status?.branch,
+            head: status?.head,
+            uncommitted: status?.changes.count ?? 0,
             branchesOnlyHere: await branchesOnlyHere(in: path),
-            // `worktree <path>` starts each entry; the first is the checkout itself.
-            worktrees: max(0, (worktrees.map { PlaceGitOutput.worktreeCount(ofPorcelain: $0.stdoutText) } ?? 1) - 1),
-            objectBytes: objects.map { PlaceGitOutput.objectBytes(ofCounts: $0.stdoutText) } ?? 0
+            // The first worktree is the checkout itself.
+            worktrees: max(0, (worktrees?.count ?? 1) - 1),
+            objectBytes: (try? await git.objectBytes(in: path)) ?? 0
         )
     }
 
     /// The local branches with commits that no remote-tracking branch has.
     private func branchesOnlyHere(in path: URL) async -> [String] {
-        guard let refs = try? await git.git(["for-each-ref", "--format=%(refname:short)", "refs/heads/"], in: path)
-        else { return [] }
+        guard let branches = try? await git.localBranchNames(in: path) else { return [] }
         var only: [String] = []
-        for branch in Self.lines(refs.stdoutText).prefix(Self.branchesChecked) {
-            let count = try? await git.git(
-                ["rev-list", "--count", "refs/heads/\(branch)", "--not", "--remotes"],
-                in: path
-            )
-            if let count, (Int(Self.text(count)) ?? 0) > 0 { only.append(branch) }
+        for branch in branches.prefix(Self.branchesChecked) {
+            if let count = try? await git.commitsOnNoRemote(branch: branch, in: path), count > 0 { only.append(branch) }
         }
         return only
     }
@@ -291,7 +284,7 @@ package actor PlaceKeeper {
         let partial = bundle.appendingPathExtension("partial")
         try? FileManager.default.removeItem(at: partial)
         do {
-            try await git.git(["bundle", "create", partial.path(percentEncoded: false), "--all"], in: path)
+            try await git.bundleAllRefs(into: partial, in: path)
             try FileManager.default.moveItem(at: partial, to: bundle)
             return try Self.describe(bundle, sha256: platform.sha256)
         } catch {
@@ -356,11 +349,7 @@ package actor PlaceKeeper {
         ]
         do {
             try await runShowingProgress(arguments, in: parent, environment: ["LC_ALL": "C"], stream: stream)
-            if let origin {
-                try await git.git(["remote", "set-url", "origin", origin], in: draft)
-            } else {
-                try await git.git(["remote", "remove", "origin"], in: draft)
-            }
+            try await git.setOrigin(origin, in: draft)
         } catch {
             if let error = error as? GitError { throw PlaceRefusal.failed(error.sentence) }
             throw error
@@ -711,14 +700,6 @@ package actor PlaceKeeper {
     static func key(_ path: URL) -> String {
         let text = folder(path).path(percentEncoded: false)
         return text.count > 1 && text.hasSuffix("/") ? String(text.dropLast()) : text
-    }
-
-    private static func text(_ result: ProcessResult) -> String {
-        result.stdoutText.trimming(.whitespacesAndNewlines)
-    }
-
-    private static func lines(_ text: String) -> [String] {
-        text.split(whereSeparator: \.isNewline).map(String.init).filter { !$0.isEmpty }
     }
 }
 

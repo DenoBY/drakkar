@@ -5,23 +5,6 @@ import Testing
 /// What git prints about a project's place, read from its own output.
 struct PlaceGitOutputTests {
     @Test
-    func worktreesAreCountedByTheirEntries() {
-        let list = """
-            worktree /home/dev/projects/sundial
-            HEAD 0a1b2c3d4e5f60718293a4b5c6d7e8f901234567
-            branch refs/heads/main
-
-            worktree /home/dev/.drakkar/worktrees/sundial-1a2b/ws-1
-            HEAD 0a1b2c3d4e5f60718293a4b5c6d7e8f901234567
-            branch refs/heads/ws-1
-            locked
-
-            """
-        #expect(PlaceGitOutput.worktreeCount(ofPorcelain: list) == 2)
-        #expect(PlaceGitOutput.worktreeCount(ofPorcelain: "") == 0)
-    }
-
-    @Test
     func objectsCountLooseAndPackedKiB() {
         let counts = """
             count: 12

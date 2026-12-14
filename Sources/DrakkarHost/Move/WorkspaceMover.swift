@@ -57,10 +57,7 @@ struct WorkspaceMover: Sendable {
         try await gates.run(id) {
             if let journal = folders.journal(of: id), journal.step >= .released { throw MoveRefusal.committed }
             let marker = try await self.marker(of: workspace)
-            let gitDir = URL(
-                filePath: CLIGitClient.trimmed(try await git.git(["rev-parse", "--absolute-git-dir"], in: workspace)),
-                directoryHint: .isDirectory
-            )
+            let gitDir = try await git.gitDirectory(in: workspace)
             for (file, name) in Self.operations where Self.exists(gitDir.appending(path: file)) {
                 throw MoveRefusal.operationInProgress(name)
             }
@@ -70,11 +67,11 @@ struct WorkspaceMover: Sendable {
                 git: git,
                 sha256: platform.sha256
             )
-            let roots = try await git.git(["rev-list", "--max-parents=0", "HEAD"], in: workspace).stdoutText
+            let roots = try await git.rootCommits(in: workspace)
             let source = MoveSource(
                 workspace: workspace,
                 marker: marker,
-                roots: roots.split(separator: "\n").map(String.init),
+                roots: roots,
                 home: home,
                 fingerprint: snapshot.fingerprint,
                 left: snapshot.left
@@ -112,7 +109,7 @@ struct WorkspaceMover: Sendable {
                 try writer.add(.bundle, file: bundle)
             }
             let index = scratch.appending(path: "index.patch")
-            try await git.git(Self.indexDiff + ["--output=\(index.path(percentEncoded: false))"], in: workspace)
+            try await git.writeIndexDiff(to: index, in: workspace)
             if (try? MovePackage.of(index, sha256: platform.sha256))?.size ?? 0 > 0 {
                 try writer.add(.index, file: index)
             }
@@ -130,12 +127,6 @@ struct WorkspaceMover: Sendable {
             return package
         }
     }
-
-    /// The diff of the index against the commit, the same whatever the machine's settings of `diff`.
-    static let indexDiff = [
-        "diff", "--cached", "--binary", "--full-index", "--no-renames", "--no-ext-diff", "--no-textconv", "--no-color",
-        "--src-prefix=a/", "--dst-prefix=b/",
-    ]
 
     /// True for a status entry of a path the working copy removed.
     static func isRemovedFromWorkingCopy(_ entry: String) -> Bool {
@@ -161,39 +152,10 @@ struct WorkspaceMover: Sendable {
     private func bundle(of branch: String, in workspace: URL, without known: [String], into scratch: URL) async throws
         -> URL?
     {
-        let present = try await present(known, in: workspace)
-        let exclusions = Data(present.map { "^\($0)\n" }.joined().utf8)
-        let count = CLIGitClient.trimmed(
-            try await git.git(
-                ["rev-list", "--count", "--stdin", "refs/heads/\(branch)"],
-                in: workspace,
-                input: exclusions
-            )
-        )
-        guard count != "0" else { return nil }
+        let present = try await git.commitsAndTags(among: known, in: workspace)
         let bundle = scratch.appending(path: "branch.bundle")
-        try await git.git(
-            ["bundle", "create", "--quiet", bundle.path(percentEncoded: false), "--stdin"],
-            in: workspace,
-            input: Data("refs/heads/\(branch)\n".utf8) + exclusions,
-            timeout: .seconds(600)
-        )
+        guard try await git.bundle(branch: branch, excluding: present, into: bundle, in: workspace) else { return nil }
         return bundle
-    }
-
-    /// The commits and tags of `objects` the repository has.
-    private func present(_ objects: [String], in repository: URL) async throws -> [String] {
-        guard !objects.isEmpty else { return [] }
-        let output = try await git.git(
-            ["cat-file", "--batch-check=%(objectname) %(objecttype)"],
-            in: repository,
-            input: Data(objects.map { $0 + "\n" }.joined().utf8)
-        )
-        return output.stdoutText.split(separator: "\n").compactMap { line in
-            let fields = line.split(separator: " ")
-            guard fields.count == 2, fields[1] == "commit" || fields[1] == "tag" else { return nil }
-            return String(fields[0])
-        }
     }
 
     /// The bytes of a part from `offset`, written to `stream` as they are read.
@@ -267,10 +229,7 @@ struct WorkspaceMover: Sendable {
             let fingerprint = journal.source.fingerprint
             do {
                 // Only while it is where it was packed: a commit made on it since stays.
-                try await git.git(
-                    ["update-ref", "-d", "refs/heads/\(fingerprint.branch)", fingerprint.head],
-                    in: project
-                )
+                try await git.deleteBranch(fingerprint.branch, at: fingerprint.head, in: project)
             } catch {
                 // The branch is the other machine's now; one left here holds nothing that is not there.
                 platform.log.error("Removing a moved workspace's branch failed", detail: String(describing: error))
@@ -297,8 +256,7 @@ struct WorkspaceMover: Sendable {
             guard left.isEmpty, platform.removesWhatTrashRefuses else {
                 throw MoveRefusal.notRemoved(ErrorText.of(error))
             }
-            let path = workspace.path(percentEncoded: false)
-            try await git.git(["worktree", "remove", "--force", "--force", path], in: project)
+            try await git.removeWorktree(at: workspace, force: .locked, in: project)
             return
         }
         // The folder went to the trash: its entry in git goes as `git worktree prune` would take it, and only it.
@@ -316,11 +274,7 @@ struct WorkspaceMover: Sendable {
 
     /// The worktree's own folder in git and the repository's common one.
     private func gitEntry(of workspace: URL) async throws -> (gitDir: URL, common: URL) {
-        let gitDir = URL(
-            filePath: CLIGitClient.trimmed(try await git.git(["rev-parse", "--absolute-git-dir"], in: workspace)),
-            directoryHint: .isDirectory
-        )
-        return (gitDir, try await git.commonDir(in: workspace).standardizedFileURL)
+        (try await git.gitDirectory(in: workspace), try await git.commonDir(in: workspace).standardizedFileURL)
     }
 
     // MARK: - Both

@@ -114,6 +114,16 @@ custom_rules:
       - string
     message: "ARCH-16: DrakkarState reaches the projects' files, git and processes only through its machine's HostClient, never the disk or a process directly"
     severity: error
+  git_outside_client:
+    included: "Sources/.*\\.swift"
+    excluded: "Sources/DrakkarHost/Git/"
+    regex: "\\bgit\\.(git|remoteGit|gitWritingIndex|gitRequest)\\("
+    excluded_match_kinds:
+      - comment
+      - doccomment
+      - string
+    message: "GIT-5: git runs only inside CLIGitClient (DrakkarHost/Git); call its typed method, or add one there"
+    severity: error
   data_atomic_write:
     included: "Sources/(DrakkarLocalFiles|DrakkarHost|DrakkarHostLinux|DrakkarServices)/.*\\.swift"
     # The editor's save of a project file keeps that file's own mode and link target.

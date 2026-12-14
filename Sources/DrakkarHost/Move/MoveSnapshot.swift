@@ -20,10 +20,6 @@ struct MoveSnapshot: Sendable {
     /// Folders git does not track that are repositories of their own.
     var left: [String]
 
-    /// The arguments of the status a fingerprint keeps: the index's object names and modes of every path, without
-    /// the renames, which differ with the machine's settings.
-    static let statusArguments = ["status", "--porcelain=v2", "-z", "--untracked-files=all", "--no-renames"]
-
     /// Reads the workspace at `workspace` as it is now on the machine it leaves: every file git does not track but
     /// ignores, and the files of `copyLines` git ignores.
     ///
@@ -131,18 +127,14 @@ struct MoveSnapshot: Sendable {
     ///
     /// - Throws: `MoveRefusal.detachedHead` without a branch.
     static func commit(of workspace: URL, git: CLIGitClient) async throws -> (head: String, branch: String) {
-        let head = CLIGitClient.trimmed(try await git.git(["rev-parse", "--verify", "HEAD"], in: workspace))
-        let branch = CLIGitClient.trimmed(
-            try await git.git(["symbolic-ref", "--quiet", "--short", "HEAD"], in: workspace, accepting: [0, 1])
-        )
-        guard !branch.isEmpty else { throw MoveRefusal.detachedHead }
+        let head = try await git.headCommit(in: workspace)
+        guard let branch = try await git.currentBranch(in: workspace) else { throw MoveRefusal.detachedHead }
         return (head, branch)
     }
 
     /// The entries of the status a fingerprint keeps, ignored paths left out.
     static func statusEntries(of workspace: URL, git: CLIGitClient) async throws -> [String] {
-        let output = try await git.git(statusArguments, in: workspace).stdout
-        return try output.split(separator: 0).map { entry in
+        try await git.statusRecords(in: workspace).map { entry in
             // A name git cannot tell in UTF-8 would not come along, and its file would be lost with the workspace.
             guard let text = String(bytes: entry, encoding: .utf8) else { throw MoveRefusal.unreadableName }
             return text
