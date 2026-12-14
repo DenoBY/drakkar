@@ -602,7 +602,7 @@ private final class PictureCanvas: FlippedView {
 private nonisolated final class PaperPage: PDFPage {
     override func draw(with box: PDFDisplayBox, to context: CGContext) {
         let paper = DesignTokens.Color.pdfPage
-        context.setFillColor(CGColor(srgbRed: paper.red, green: paper.green, blue: paper.blue, alpha: paper.alpha))
+        context.setFillColor(paper.nsColor.cgColor)
         context.fill(bounds(for: box))
         super.draw(with: box, to: context)
     }

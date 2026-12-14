@@ -7,13 +7,13 @@ package enum ScratchWindowMetrics {
     package static let lightsInset: CGFloat = 8
     /// The agent's mark, from the window's edge: past the three buttons and the gap after them.
     static let headerLeft = lightsInset + AppChromeMetrics.trafficLight + Metrics.trafficLightSpacing * 2 + 14
-    package static let headerHeight = Scale.length(28)
-    static let headerRight = Scale.length(6)
+    package static let headerHeight: CGFloat = DesignTokens.Space.s28
+    static let headerRight: CGFloat = DesignTokens.Space.s6
     /// More room before the status than the header's usual gap.
-    static let statusExtraGap = Scale.length(4)
-    static let headerButtonHeight = Scale.length(24)
-    static let headerButtonPadding = Scale.length(8)
-    static let headerButtonGap = Scale.length(4)
+    static let statusExtraGap: CGFloat = DesignTokens.Space.s4
+    static let headerButtonHeight: CGFloat = DesignTokens.Space.s24
+    static let headerButtonPadding: CGFloat = DesignTokens.Space.s8
+    static let headerButtonGap: CGFloat = DesignTokens.Space.s4
     static let historyTitleWidth = Scale.length(200)
     static let historyMinWidth = Scale.length(60)
     static let historyChevron: CGFloat = 10

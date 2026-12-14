@@ -4,12 +4,12 @@ import DrakkarState
 
 /// Sizes of the release notes block: `padding: 10px 12px; gap: 6px`, a list indented 16 of 18-point lines 2 apart.
 private enum ReleaseNotesMetrics {
-    static let paddingVertical = Scale.length(10)
-    static let paddingSide = Scale.length(12)
+    static let paddingVertical: CGFloat = DesignTokens.Space.s10
+    static let paddingSide: CGFloat = DesignTokens.Space.s12
     static let groupGap = DesignTokens.Space.s6
     static let headerHeight = CGFloat(DesignTokens.Text.labelCaps.lineHeight)
     static let indent = DesignTokens.Space.s16
-    static let lineGap = Scale.length(4)
+    static let lineGap: CGFloat = DesignTokens.Space.s4
 }
 
 /// Where the user reads about every release.

@@ -5,11 +5,11 @@ import DrakkarState
 
 /// Sizes of Rename… and New file…; the card is as wide as Delete….
 private enum FileNameDialogMetrics {
-    static let top = Scale.length(16)
+    static let top: CGFloat = DesignTokens.Space.s16
     /// The footer keeps 14 over its buttons, which makes 16 under the last row.
-    static let bottom = Scale.length(2)
-    static let rowGap = Scale.length(6)
-    static let checkboxRow = Scale.length(28)
+    static let bottom: CGFloat = DesignTokens.Space.s2
+    static let rowGap: CGFloat = DesignTokens.Space.s6
+    static let checkboxRow: CGFloat = DesignTokens.Space.s28
     /// The explanation's text lines up with the box's label.
     static let explanationIndent = Metrics.checkboxSize + DesignTokens.Space.s8
     /// How far the folder of New file reaches into the title row.
@@ -17,9 +17,10 @@ private enum FileNameDialogMetrics {
     static let spinnerDiameter = Scale.length(11)
     static let spinnerLine = Scale.length(1.5)
     static var titleName: NSFont {
-        NSFontManager.shared.convert(DesignTokens.Text.code.resized(to: Scale.font(13)), toHaveTrait: .boldFontMask)
+        let font = DesignTokens.Text.code.resized(to: DesignTokens.Text.body.size)
+        return NSFontManager.shared.convert(font, toHaveTrait: .boldFontMask)
     }
-    static var problemName: NSFont { DesignTokens.Text.code.resized(to: Scale.font(11.5)) }
+    static var problemName: NSFont { DesignTokens.Text.monoHint.nsFont }
 }
 
 /// Rename… and New file… of the Files tree: the name with what is wrong with it and, for a rename, Update references.

@@ -189,7 +189,7 @@ package final class SplitView: NSView {
 /// One node of the split tree: two panes or nested splits with a thin divider.
 private final class PaneSplit: NSSplitView, NSSplitViewDelegate {
     /// Keeps a pane header and a few terminal rows visible when dragging a divider.
-    private let minimumPaneLength = CGFloat(Theme.Size.row)
+    private let minimumPaneLength = CGFloat(Theme.Size.paneMin)
     var onDividerDragged: (() -> Void)?
 
     init(direction: SplitDirection) {

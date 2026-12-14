@@ -6,41 +6,41 @@ import DrakkarState
 /// popovers 270 wide (Paths 280), at most 262 tall, `padding: 6px`, 30 below the chip.
 private enum FilterMetrics {
     static let chipHeight = Scale.length(26)
-    static let chipPadding = Scale.length(8)
-    static let chipClearPadding = Scale.length(4)
+    static let chipPadding: CGFloat = DesignTokens.Space.s8
+    static let chipClearPadding: CGFloat = DesignTokens.Space.s4
     static let clear: CGFloat = 20
     static let clearIcon: CGFloat = 10
-    static let clearRight = Scale.length(3)
+    static let clearRight: CGFloat = DesignTokens.Space.s3
     static let chevron: CGFloat = 10
     static let valueMaxWidth = Scale.length(150)
     static let popoverWidth = Scale.length(270)
     static let pathsWidth = Scale.length(280)
     static let popoverMaxHeight = Scale.length(262)
-    static let popoverPadding = Scale.length(6)
+    static let popoverPadding: CGFloat = DesignTokens.Space.s6
     static let popoverOffset = Scale.length(30)
     static let searchRow = Scale.length(30)
     static let labelRow = Scale.length(22)
-    static let optionRow = Scale.length(28)
+    static let optionRow: CGFloat = DesignTokens.Space.s28
     static let checkRow = Scale.length(26)
-    static let dividerMargin = Scale.length(4)
+    static let dividerMargin: CGFloat = DesignTokens.Space.s4
     static let icon: CGFloat = 13
     static let checkMark: CGFloat = 14
     /// The date range: two fields 26 tall sharing the row, From/To labels above, Apply beside, `padding: 4px 8px 6px`,
     /// the fields under the rows' icons.
     static let rangeFieldHeight = Scale.length(26)
-    static let rangeFont = Scale.font(11.5)
-    static let rangeLabel = Scale.length(16)
+    static let rangeFont = DesignTokens.Text.hint.size
+    static let rangeLabel: CGFloat = DesignTokens.Space.s16
     static let rangeInsets = NSEdgeInsets(
-        top: Scale.length(4),
+        top: DesignTokens.Space.s4,
         left: 0,
-        bottom: Scale.length(6),
-        right: Scale.length(8)
+        bottom: DesignTokens.Space.s6,
+        right: DesignTokens.Space.s8
     )
     static let hintPadding = NSEdgeInsets(
-        top: Scale.length(6),
-        left: Scale.length(8),
-        bottom: Scale.length(2),
-        right: Scale.length(8)
+        top: DesignTokens.Space.s6,
+        left: DesignTokens.Space.s8,
+        bottom: DesignTokens.Space.s2,
+        right: DesignTokens.Space.s8
     )
 }
 

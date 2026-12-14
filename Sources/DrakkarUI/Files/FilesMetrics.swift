@@ -7,17 +7,17 @@ enum FilesMetrics {
 
     /// The header row, `Project | Changes` and the tree buttons, is `size-panel-header` high; the tree starts 4 under
     /// it or under the copy's row.
-    static let treeHeaderGap = Scale.length(4)
+    static let treeHeaderGap: CGFloat = DesignTokens.Space.s4
     /// The row of the copy the tree shows, under the header, only with workspaces: 28 high, 2 under the header.
-    static let pickerRowHeight = Scale.length(28)
-    static let pickerRowGap = Scale.length(2)
+    static let pickerRowHeight: CGFloat = DesignTokens.Space.s28
+    static let pickerRowGap: CGFloat = DesignTokens.Space.s2
     /// Tree rows: 26 high, 28 apart, `padding-left: 6px` plus 16 per level.
     static let treeRowHeight = Scale.length(26)
     /// Room a tree row leaves after its name: `padding-right: 8px`.
-    static let treeRowRightPadding = Scale.length(8)
-    static let treeRowSpacing = Scale.length(2)
-    static let treeIndent = Scale.length(16)
-    static let treeLeftPadding = Scale.length(6)
+    static let treeRowRightPadding: CGFloat = DesignTokens.Space.s8
+    static let treeRowSpacing: CGFloat = DesignTokens.Space.s2
+    static let treeIndent: CGFloat = DesignTokens.Space.s16
+    static let treeLeftPadding: CGFloat = DesignTokens.Space.s6
     static let treeChevron: CGFloat = 10
     /// Line icons (folders, files of no known type) fill the whole 16-point slot (`FileIcon.slot`), as type
     /// icons do and as the Git log's branch tree draws its folders.
@@ -26,9 +26,9 @@ enum FilesMetrics {
     ///
     /// `treeIndent + treeChevron / 2 == treeChevron + treeChevronGap + treeIcon / 2`. A file keeps the chevron's
     /// room empty, so the icons of one level stand in one column.
-    static let treeChevronGap = Scale.length(3)
+    static let treeChevronGap: CGFloat = DesignTokens.Space.s3
     /// Between a note's lock and its text, and between a link's name and its target.
-    static let treeGap = Scale.length(6)
+    static let treeGap: CGFloat = DesignTokens.Space.s6
     /// A link's arrow badge: 9 points over the folder icon's corner, 3 points out.
     static let treeLinkBadge: CGFloat = 9
     static let treeLinkBadgeOffset: CGFloat = 3
@@ -38,7 +38,7 @@ enum FilesMetrics {
     static let ignoredChipPadding = Scale.length(5)
     static let ignoredChipHeight = Scale.length(17)
     static let ignoredChipRadius: CGFloat = 4
-    static let ignoredChipFont = CGFloat(Scale.font(10.5))
+    static let ignoredChipFont = CGFloat(DesignTokens.Text.monoTiny.size)
     /// The branch icon of the copy above the tree.
     static let pickerIcon: CGFloat = 13
 
@@ -50,8 +50,8 @@ enum FilesMetrics {
     /// The find strip's (Find ⌘F) first row: `height: 38px`.
     static let findRowHeight = Scale.length(38)
     /// Bars under the tabs: `padding: 0 16px; gap: 10px`.
-    static let barPadding = Scale.length(16)
-    static let barGap = Scale.length(10)
+    static let barPadding: CGFloat = DesignTokens.Space.s16
+    static let barGap: CGFloat = DesignTokens.Space.s10
     /// Banner while the agent's version waits or a save failed: `min-height: 40px`.
     static let bannerHeight = Scale.length(40)
     static let bannerButtonHeight = Scale.length(26)
@@ -67,7 +67,7 @@ enum FilesMetrics {
     /// (`width: max-content`).
     static let gitMenuWidths = Scale.length(160)...Scale.length(360)
     /// The "can't be read" label in the middle of the work area.
-    static let emptyTitleHeight = Scale.length(20)
+    static let emptyTitleHeight: CGFloat = DesignTokens.Space.s20
 
     // MARK: - Code
 
@@ -122,7 +122,7 @@ enum FilesMetrics {
     static let panelTop = Scale.length(84)
     static let panelHeader = Scale.length(44)
     static let panelFooter = Scale.length(32)
-    static let panelRow = Scale.length(28)
+    static let panelRow: CGFloat = DesignTokens.Space.s28
     static let quickVisibleRows = 12
     /// Find in files: 780 wide; scope row 38, matches 293 high, preview header 30, empty state 508.
     static let findWidth = Scale.length(780)
@@ -131,17 +131,17 @@ enum FilesMetrics {
     static let findPreviewHeader = Scale.length(30)
     static let findPreviewLines = 8
     static let findEmpty = Scale.length(508)
-    static let findOption = Scale.length(28)
+    static let findOption: CGFloat = DesignTokens.Space.s28
     static let findOptionHeight = Scale.length(26)
     /// The mask button and folder field: 24 high; the mask menu 200 wide.
-    static let maskHeight = Scale.length(24)
+    static let maskHeight: CGFloat = DesignTokens.Space.s24
     static let maskMenuWidth = Scale.length(200)
     /// The folder field of Directory: wide enough for a few levels.
     static let findFolderWidth = Scale.length(180)
     /// The note under "No matches": `max-width: 560px`.
     static let findEmptyTextWidth = Scale.length(560)
     /// Searching in the middle of the empty results: a spinner 12 across with a 1.5 line, 8 before its words.
-    static let findLoadingSpinner = Scale.length(12)
+    static let findLoadingSpinner: CGFloat = DesignTokens.Space.s12
     static let findLoadingGap = DesignTokens.Space.s8
     /// Searching in a panel's footer: a spinner 11 across with a 1.5 line, 6 before its words.
     static let footerSpinner = Scale.length(11)
@@ -154,14 +154,14 @@ enum FilesMetrics {
     static let previewNumberPadding: CGFloat = 16
     /// Find bar: field 320 × 28, options 24 × 22, the match label at least 64 wide.
     static let findFieldWidth = Scale.length(320)
-    static let findBarOption = Scale.length(24)
+    static let findBarOption: CGFloat = DesignTokens.Space.s24
     static let findBarOptionHeight = Scale.length(22)
     static let findReplaceIndent = Scale.length(40)
     /// The Replace row: `min-height: 36px`.
     static let findReplaceRow = Scale.length(36)
     /// Option toggles: 11.5 pt in the find bar, 12 pt in Find in files.
-    static let findBarOptionFont = CGFloat(Scale.font(11.5))
-    static let findPanelOptionFont = CGFloat(Scale.font(12))
+    static let findBarOptionFont = CGFloat(DesignTokens.Text.hint.size)
+    static let findPanelOptionFont = CGFloat(DesignTokens.Text.small.size)
     /// The chevron before the field: 22 wide.
     static let findChevronWidth: CGFloat = 22
     /// Room the find bar keeps right of the field for its buttons when the window is narrow.
@@ -236,7 +236,6 @@ enum FilesMetrics {
     static let sheetTabGap: CGFloat = 2
     static let sheetTabPadding: CGFloat = 10
     static let sheetTabMaxWidth: CGFloat = 200
-    static let sheetTabFont: Double = 12.5
 
     // MARK: - Picture viewer
 
@@ -251,11 +250,10 @@ enum FilesMetrics {
     static let zoomTextPadding: CGFloat = 7
     static let zoomDividerHeight: CGFloat = 14
     static let zoomDividerMargin: CGFloat = 2
-    static let zoomTextFont: Double = 11.5
     static let zoomSwitchGap: CGFloat = 8
     /// The line under a picture's words, such as where an SVG breaks: 16 high, 4 below them.
-    static let viewerDetailHeight = Scale.length(16)
-    static let viewerDetailGap = Scale.length(4)
+    static let viewerDetailHeight: CGFloat = DesignTokens.Space.s16
+    static let viewerDetailGap: CGFloat = DesignTokens.Space.s4
     /// Pause in typing after which Split says an SVG is broken; until then the last picture stays.
     static let svgErrorDelay = Duration.milliseconds(500)
 }
@@ -277,7 +275,7 @@ enum FilesFonts {
     /// Mono 12 in the code: the Merge… editor's small glyphs.
     static var codeCaption: NSFont { DesignTokens.Text.code.resized(to: 12) }
     /// Mono 12 for paths in the chrome: Find in files' folder field and preview header.
-    static var pathCaption: NSFont { DesignTokens.Text.code.resized(to: Scale.font(12)) }
+    static var pathCaption: NSFont { DesignTokens.Text.monoLabel.nsFont }
     /// A table's header: the code font at 13 pt, medium.
     static var csvHeader: NSFont {
         let code = DesignTokens.Text.code
@@ -291,5 +289,5 @@ enum FilesFonts {
         .nsFont
     }
     /// Matched letters in Open file: semibold 13.
-    static var matchedLetters: NSFont { DesignTokens.Text.title.resized(to: Scale.font(13)) }
+    static var matchedLetters: NSFont { DesignTokens.Text.title.resized(to: DesignTokens.Text.body.size) }
 }

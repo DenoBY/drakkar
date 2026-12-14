@@ -10,12 +10,12 @@ enum PaneMetrics {
     /// The terminal icon of a shell's header: 12 points.
     static let shellIconSize: CGFloat = 12
     static let exitStripHeight = Scale.length(44)
-    static let buttonHeight = Scale.length(28)
+    static let buttonHeight: CGFloat = DesignTokens.Space.s28
     /// Labels carry a little slack on the right; the gaps take it back.
     static let headerSlack: CGFloat = 4
     static let stripSlack: CGFloat = 2
     /// A dragged pane fades to 45 %.
-    static let liftedAlpha: CGFloat = 0.45
+    static let liftedAlpha = CGFloat(DesignTokens.Opacity.lifted)
 }
 
 /// What a pane's header shows: the agent's mark or the terminal icon, program name and folder.

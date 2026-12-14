@@ -6,9 +6,9 @@ enum DialogMetrics {
     static let footerPadding = Scale.length(14)
     static let bodyInsets = NSEdgeInsets(
         top: Scale.length(14),
-        left: Scale.length(16),
+        left: DesignTokens.Space.s16,
         bottom: 0,
-        right: Scale.length(16)
+        right: DesignTokens.Space.s16
     )
     /// The card keeps half of this to the window on each side, across and up and down.
     static let windowMargin: CGFloat = 64
@@ -18,9 +18,9 @@ enum DialogMetrics {
     static let border: CGFloat = 1
     /// A footer with buttons on the left puts its key hint on a row of its own under them
     /// (buttons `padding: 14px 16px 6px`, hint `padding: 0 16px 12px`, mono 11).
-    static let hintRowGap = Scale.length(6)
+    static let hintRowGap: CGFloat = DesignTokens.Space.s6
     static let hintRowHeight = CGFloat(DesignTokens.Text.monoSmall.lineHeight)
-    static let hintRowBottom = Scale.length(12)
+    static let hintRowBottom: CGFloat = DesignTokens.Space.s12
     /// The resize zone along an edge of a resizable card: 6 outside it and 2 over its border, so that a
     /// scroller at the edge inside stays within reach.
     static let resizeEdge: CGFloat = 8

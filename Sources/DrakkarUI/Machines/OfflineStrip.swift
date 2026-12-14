@@ -5,8 +5,8 @@ import DrakkarCore
 private enum OfflineStripMetrics {
     static let minimumHeight = Scale.length(30)
     static let vertical = Scale.length(5)
-    static let horizontal = Scale.length(12)
-    static let gap = Scale.length(8)
+    static let horizontal: CGFloat = DesignTokens.Space.s12
+    static let gap: CGFloat = DesignTokens.Space.s8
 }
 
 /// The strip over the work of a place whose server does not answer: a grey dot, what the screen shows meanwhile and

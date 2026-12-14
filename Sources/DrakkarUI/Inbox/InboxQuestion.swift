@@ -169,5 +169,5 @@ enum InboxQuestionMetrics {
     static let rowTop = DesignTokens.Space.s6
     static let rowSide = DesignTokens.Space.s10
     static let tick: CGFloat = 14
-    static let resultLine = Scale.length(16)
+    static let resultLine: CGFloat = DesignTokens.Space.s16
 }

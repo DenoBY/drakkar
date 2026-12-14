@@ -7,26 +7,26 @@ import DrakkarState
 /// date 108 on the right, 10 between columns, `padding: 0 12px 0 4px`, rows 26.
 enum LogTableMetrics {
     static let row = Scale.length(26)
-    static let leftPadding = Scale.length(4)
-    static let rightPadding = Scale.length(12)
-    static let columnGap = Scale.length(10)
+    static let leftPadding: CGFloat = DesignTokens.Space.s4
+    static let rightPadding: CGFloat = DesignTokens.Space.s12
+    static let columnGap: CGFloat = DesignTokens.Space.s10
     static let projectWidth = Scale.length(64)
     static let authorWidth = Scale.length(84)
     static let dateWidth = Scale.length(108)
     /// The table scrolls sideways below this width.
     static let minimumWidth = Scale.length(620)
     /// The graph: lane 0 at x 8, lanes 14 apart, nodes of radius 4, 2-point lines.
-    static let laneStart = Scale.length(8)
+    static let laneStart: CGFloat = DesignTokens.Space.s8
     static let laneGap = Scale.length(14)
-    static let nodeRadius = Scale.length(4)
+    static let nodeRadius: CGFloat = DesignTokens.Space.s4
     static let lineWidth: CGFloat = 2
     /// The widest graph before lanes are clipped.
     static let graphMaximum = Scale.length(160)
     /// Ref chips: a 12-point tag icon, 4 before the name, chips 8 apart; a remote twin's icon 6 to the right.
     static let chipIcon: CGFloat = 12
-    static let chipIconGap = Scale.length(4)
+    static let chipIconGap: CGFloat = DesignTokens.Space.s4
     static let chipTwinOffset: CGFloat = 6
-    static let chipGap = Scale.length(8)
+    static let chipGap: CGFloat = DesignTokens.Space.s8
     /// The tag icon on its 24-point grid: the outline that parts a twin's icons and the hole.
     static let tagGrid: CGFloat = 24
     static let tagOutline: CGFloat = 2

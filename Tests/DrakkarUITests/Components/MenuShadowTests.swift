@@ -19,7 +19,7 @@ struct MenuShadowTests {
     @Test("The token is the design system's 0 8px 24px rgba(0,0,0,.4), a Core Animation radius of half the blur")
     func token() {
         let shadow = DesignTokens.Shadow.menu
-        #expect(shadow.color == RGBA(hex: 0x000000, alpha: 0.4) && shadow.y == 8 && shadow.blur == 24)
+        #expect(shadow.color == RGBA(hex: 0x000000, alpha: 0.4) && shadow.offsetY == 8 && shadow.blur == 24)
         #expect(shadow.radius == 12)
     }
 

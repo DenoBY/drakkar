@@ -13,7 +13,7 @@ private enum HistoryMetrics {
     static let lineInset = DesignTokens.Space.s8
     /// The APP header over the machines' rows: `margin-top: 4px; padding: 6px 8px 4px`, caps 11.
     static let headerTop = DesignTokens.Space.s4
-    static let headerHeight = Scale.length(24)
+    static let headerHeight: CGFloat = DesignTokens.Space.s24
     static let emptyTop = DesignTokens.Space.s28
     static let emptySide = DesignTokens.Space.s16
     static let emptyGap = DesignTokens.Space.s4

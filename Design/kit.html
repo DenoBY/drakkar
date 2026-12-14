@@ -159,10 +159,10 @@
 
   /* ── Buttons: 30 tall, radius 6. Primary pads 14, the rest 12 ── */
   .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 30px; padding: 0 12px; border-radius: 6px; font-size: 12.5px; white-space: nowrap; color: var(--text-body); }
-  .btn.primary { padding: 0 14px; background: var(--accent); color: var(--backdrop); font-weight: 600; }
+  .btn.primary { padding: 0 14px; background: var(--accent); color: var(--on-accent); font-weight: 600; }
   .btn.secondary { border: 1px solid var(--border-control); }
   .btn.destructive { border: 1px solid var(--border-control); color: var(--status-error); }
-  .btn.danger { padding: 0 12px; background: var(--status-error); color: var(--backdrop); font-weight: 600; }
+  .btn.danger { padding: 0 12px; background: var(--status-error); color: var(--on-accent); font-weight: 600; }
   .btn.plain { }
   .btn.link { padding: 0; color: var(--accent-text); }
   .btn.link:hover { color: var(--accent-text-hover); }
@@ -176,10 +176,10 @@
   .split > .btn:first-child { height: 32px; border-radius: 6px 0 0 6px; color: var(--text-primary); }
   .split > .more { display: flex; align-items: center; justify-content: center; width: 28px; height: 32px; border: 1px solid var(--border-control); border-left: 0; border-radius: 0 6px 6px 0; color: var(--text-muted); }
   .split > .more:hover, .split > .more.on { background: var(--surface-selected); background-clip: padding-box; }
-  .split.primary > .btn:first-child { height: 30px; border: 0; color: var(--backdrop); }
+  .split.primary > .btn:first-child { height: 30px; border: 0; color: var(--on-accent); }
   .split.primary > .more { height: 30px; }
-  .split.primary > .more, .split.primary > .more:hover { border: 0; margin-left: 1px; background: var(--accent); color: var(--backdrop); }
-  .split.primary > .more.on { box-shadow: inset 0 0 0 32px rgba(27,28,29,.18); }
+  .split.primary > .more, .split.primary > .more:hover { border: 0; margin-left: 1px; background: var(--accent); color: var(--on-accent); }
+  .split.primary > .more.on { box-shadow: inset 0 0 0 32px var(--on-accent-shade); }
 
   /* ── Fields ── */
   .field { display: flex; align-items: center; gap: 8px; height: var(--size-field); padding: 0 10px; border-radius: 6px; border: 1px solid var(--border-control); background: var(--surface-terminal); color: var(--text-primary); font-size: 13px; }
@@ -198,7 +198,7 @@
   .fnote.err { color: var(--status-error); }
   .check { display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--text-body); }
   .check i { width: 14px; height: 14px; border-radius: 4px; border: 1px solid var(--border-control); background: none; display: flex; align-items: center; justify-content: center; }
-  .check.on i { background: var(--accent); border-color: var(--accent); color: var(--backdrop); }
+  .check.on i { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
   .seg { display: inline-flex; gap: 2px; height: var(--size-field); padding: 2px; border-radius: 8px; border: 1px solid var(--border-control); background: var(--surface-terminal); }
   .seg button { padding: 0 12px; border-radius: 6px; font-size: 12.5px; color: var(--text-body); }
   .seg button.on { background: var(--surface-pressed); color: var(--text-primary); }
@@ -237,7 +237,7 @@
   .findbar .frepl.acts .btn { height: 26px; font-size: 12px; color: var(--text-primary); }
 
   /* ── Menu / popover: padding 6, rows 28 r6, ✓ column 16, icon column 16, header 26 caps ── */
-  .menu { display: flex; flex-direction: column; width: 260px; padding: 6px; border-radius: 10px; background: var(--surface-chrome); border: 1px solid var(--border-control); box-shadow: 0 8px 24px var(--shadow-menu); }
+  .menu { display: flex; flex-direction: column; width: 260px; padding: 6px; border-radius: 10px; background: var(--surface-chrome); border: 1px solid var(--border-control); box-shadow: var(--shadow-menu); }
   .menu-head { display: flex; align-items: center; height: 26px; padding: 0 8px; font: 600 11px/16px var(--font-sans); letter-spacing: .1em; color: var(--text-muted); }
   .mi { display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 8px; border-radius: 6px; font-size: 13px; color: var(--text-primary); }
   .mi.hl { background: var(--surface-selected); }
@@ -672,7 +672,7 @@
   <!-- ═══════════════════════════════════════════════════════════════ -->
   <section class="kb" id="buttons">
     <div class="kb-label"><h2>Buttons</h2><span class="id">KIT: buttons</span></div>
-    <ul class="kb-note"><li>Height 30, radius 6.</li><li><b>primary</b> — the one main action: <code>accent</code> fill, <code>backdrop</code> text, 600.</li><li><b>secondary</b> — <code>border-control</code> border.</li><li><b>plain</b> — Cancel.</li><li><b>destructive</b> — border and red text (Delete, Stop).</li><li><b>danger</b> — red fill: deleting a workspace or a connection, Rollback; every other delete is destructive.</li><li>Disabled — never by transparency: <code>fill-disabled</code> fill or <code>text-disabled</code> text.</li><li>Shortcuts go in the tooltip and the key hint line, never in the button.</li><li>Split: <code>⌄</code> opens its menu from itself, right edges aligned; <code>⌄</code> stays lit while its menu is open: on the primary split it darkens, on the bordered one (Review footer, 32) it gets the <code>surface-selected</code> fill inside the border.</li></ul>
+    <ul class="kb-note"><li>Height 30, radius 6.</li><li><b>primary</b> — the one main action: <code>accent</code> fill, <code>on-accent</code> text, 600.</li><li><b>secondary</b> — <code>border-control</code> border.</li><li><b>plain</b> — Cancel.</li><li><b>destructive</b> — border and red text (Delete, Stop).</li><li><b>danger</b> — red fill: deleting a workspace or a connection, Rollback; every other delete is destructive.</li><li>Disabled — never by transparency: <code>fill-disabled</code> fill or <code>text-disabled</code> text.</li><li>Shortcuts go in the tooltip and the key hint line, never in the button.</li><li>Split: <code>⌄</code> opens its menu from itself, right edges aligned; <code>⌄</code> stays lit while its menu is open: on the primary split it darkens, on the bordered one (Review footer, 32) it gets the <code>surface-selected</code> fill inside the border.</li></ul>
     <div class="spec">
 <!-- KIT: buttons -->
 <div class="k" style="display: flex; flex-direction: column; gap: 18px">
@@ -799,7 +799,7 @@
   <!-- ═══════════════════════════════════════════════════════════════ -->
   <section class="kb" id="menu">
     <div class="kb-label"><h2>Menu and popover</h2><span class="id">KIT: menu</span></div>
-    <ul class="kb-note"><li><code>surface-chrome</code> fill, <code>border-control</code> border, radius 10, shadow <code>0 8px 24px shadow-menu</code>, padding 6.</li><li>Rows 28, radius 6, the row under the pointer on <code>surface-selected</code>; a menu of actions opens with no row lit, only a choice lights the value it holds.</li><li>Columns: <code>✓</code> 16 (caption <code>text-body</code>, empty on other rows), icon 16 (14, <code>text-muted</code>), on the right a shortcut in mono-small or <code>›</code>.</li><li>Header in caps.</li><li>Unavailable — <code>text-disabled</code>, the reason on the right in mono (<code>Commit first</code>).</li><li>Delete goes last, after a separator, red text and icon.</li><li><code>…</code> only on an item that opens a dialog.</li><li>A hint line at the bottom only when keys do different things.</li><li>Ask: <code>Ask about lines N–M</code> <code>⇧⌘A</code> (one line — <code>Ask about line N</code>; no selection in the editor — <code>Ask about file</code>) with the Ask icon (none in the editor, whose rows have no icons), after <code>Add note…</code> in the diff and after Cut/Copy/Paste in the editor; <code>Ask about file</code> on a CHANGED FILES row and in the Files tree; the menu bar — View › Ask <code>⇧⌘A</code> after Files.</li></ul>
+    <ul class="kb-note"><li><code>surface-chrome</code> fill, <code>border-control</code> border, radius 10, shadow <code>shadow-menu</code>, padding 6.</li><li>Rows 28, radius 6, the row under the pointer on <code>surface-selected</code>; a menu of actions opens with no row lit, only a choice lights the value it holds.</li><li>Columns: <code>✓</code> 16 (caption <code>text-body</code>, empty on other rows), icon 16 (14, <code>text-muted</code>), on the right a shortcut in mono-small or <code>›</code>.</li><li>Header in caps.</li><li>Unavailable — <code>text-disabled</code>, the reason on the right in mono (<code>Commit first</code>).</li><li>Delete goes last, after a separator, red text and icon.</li><li><code>…</code> only on an item that opens a dialog.</li><li>A hint line at the bottom only when keys do different things.</li><li>Ask: <code>Ask about lines N–M</code> <code>⇧⌘A</code> (one line — <code>Ask about line N</code>; no selection in the editor — <code>Ask about file</code>) with the Ask icon (none in the editor, whose rows have no icons), after <code>Add note…</code> in the diff and after Cut/Copy/Paste in the editor; <code>Ask about file</code> on a CHANGED FILES row and in the Files tree; the menu bar — View › Ask <code>⇧⌘A</code> after Files.</li></ul>
     <div class="spec">
 <!-- KIT: menu -->
 <div class="k" style="display: flex; flex-wrap: wrap; align-items: flex-start; gap: 32px">

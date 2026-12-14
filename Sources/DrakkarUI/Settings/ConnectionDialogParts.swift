@@ -8,46 +8,46 @@ enum ConnectionDialogMetrics {
     static let addWidth = Scale.length(560)
     static let formWidth = Scale.length(520)
     static let listWidth = Scale.length(480)
-    static let inset = Scale.length(16)
+    static let inset: CGFloat = DesignTokens.Space.s16
     /// Room for the longest label, `Environment`.
     static let labelWidth = Scale.length(84)
-    static let columnGap = Scale.length(12)
-    static let rowGap = Scale.length(10)
-    static let segmentsTop = Scale.length(12)
-    static let textTop = Scale.length(12)
+    static let columnGap: CGFloat = DesignTokens.Space.s12
+    static let rowGap: CGFloat = DesignTokens.Space.s10
+    static let segmentsTop: CGFloat = DesignTokens.Space.s12
+    static let textTop: CGFloat = DesignTokens.Space.s12
     static let formTop = Scale.length(14)
-    static let areaTop = Scale.length(10)
-    static let foundTop = Scale.length(10)
-    static let foundGap = Scale.length(2)
+    static let areaTop: CGFloat = DesignTokens.Space.s10
+    static let foundTop: CGFloat = DesignTokens.Space.s10
+    static let foundGap: CGFloat = DesignTokens.Space.s2
     static let foundRowHeight = Scale.length(18)
-    static let secretTop = Scale.length(8)
+    static let secretTop: CGFloat = DesignTokens.Space.s8
     static let secretNameWidth = Scale.length(170)
-    static let secretGap = Scale.length(8)
-    static let problemTop = Scale.length(12)
-    static let testTop = Scale.length(8)
-    static let hintGap = Scale.length(4)
-    static let hintHeight = Scale.length(16)
-    static let hintSize = Scale.font(11.5)
-    static let lineHeight = Scale.length(20)
-    static let areaPadding = NSSize(width: Scale.length(10), height: Scale.length(8))
+    static let secretGap: CGFloat = DesignTokens.Space.s8
+    static let problemTop: CGFloat = DesignTokens.Space.s12
+    static let testTop: CGFloat = DesignTokens.Space.s8
+    static let hintGap: CGFloat = DesignTokens.Space.s4
+    static let hintHeight: CGFloat = DesignTokens.Space.s16
+    static let hintSize = DesignTokens.Text.hint.size
+    static let lineHeight: CGFloat = DesignTokens.Space.s20
+    static let areaPadding = NSSize(width: DesignTokens.Space.s10, height: DesignTokens.Space.s8)
     static let configLines = 8
     static let keyLines = 4
-    static let keyGap = Scale.length(4)
+    static let keyGap: CGFloat = DesignTokens.Space.s4
     static let portWidth = Scale.length(72)
-    static let pairGap = Scale.length(8)
+    static let pairGap: CGFloat = DesignTokens.Space.s8
     static let formKeyCut = 22
     static let wideKeyCut = 52
     static let keyMenuWidth = Scale.length(340)
     static let problemInsets = NSEdgeInsets(
-        top: Scale.length(8),
-        left: Scale.length(10),
-        bottom: Scale.length(8),
-        right: Scale.length(10)
+        top: DesignTokens.Space.s8,
+        left: DesignTokens.Space.s10,
+        bottom: DesignTokens.Space.s8,
+        right: DesignTokens.Space.s10
     )
-    static let listTop = Scale.length(10)
+    static let listTop: CGFloat = DesignTokens.Space.s10
     static let listRowHeight = Scale.length(30)
-    static let fingerprintTop = Scale.length(10)
-    static let bottom = Scale.length(4)
+    static let fingerprintTop: CGFloat = DesignTokens.Space.s10
+    static let bottom: CGFloat = DesignTokens.Space.s4
 }
 
 extension FieldBox {

@@ -53,7 +53,7 @@ final class WelcomeOpenButton: NSControl {
         let radius = CGFloat(DesignTokens.Radius.sm)
         (pressing ? Theme.Color.accentText : Theme.Color.accent).nsColor.setFill()
         NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius).fill()
-        let ink = Theme.Color.backdrop.nsColor
+        let ink = Theme.Color.onAccent.nsColor
         var x = WelcomeMetrics.primaryPadding
         let icon = WelcomeMetrics.primaryIcon
         if let context = NSGraphicsContext.current?.cgContext {

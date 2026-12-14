@@ -8,8 +8,8 @@ private enum LanguagesMetrics {
     static let rowHeight = Scale.length(44)
     static let rowPadding = Scale.length(5)
     static let nameWidth = Scale.length(180)
-    static let installHeight = Scale.length(24)
-    static let badgeFont = Scale.font(11)
+    static let installHeight: CGFloat = DesignTokens.Space.s24
+    static let badgeFont = DesignTokens.Text.caption.size
     static let badgePadding = Scale.length(5)
     /// The note under a row starts under the command: row padding, name column, gap.
     static let noteIndent = Scale.length(206)

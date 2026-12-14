@@ -5,56 +5,56 @@ import DrakkarCore
 enum NewWorkspaceMetrics {
     static let dialogWidth = Scale.length(600)
     /// Padding of the form inside the dialog.
-    static let inset = Scale.length(16)
+    static let inset: CGFloat = DesignTokens.Space.s16
     /// Gap between the Agent and Based on columns.
-    static let columnGap = Scale.length(12)
+    static let columnGap: CGFloat = DesignTokens.Space.s12
     /// Height of a label or hint line.
-    static let line = Scale.length(16)
+    static let line: CGFloat = DesignTokens.Space.s16
     /// Gap between a label and its field.
-    static let labelGap = Scale.length(6)
+    static let labelGap: CGFloat = DesignTokens.Space.s6
     /// Gap between the groups of the form.
-    static let groupGap = Scale.length(16)
+    static let groupGap: CGFloat = DesignTokens.Space.s16
     static let baseLabelWidth = Scale.length(200)
     static let branchLabelWidth = Scale.length(100)
     static let optionalWidth = Scale.length(120)
     /// The branch row: `[feature ▾] / [name]`.
     static let typeWidth = Scale.length(112)
-    static let slashGap = Scale.length(6)
+    static let slashGap: CGFloat = DesignTokens.Space.s6
     /// Error dot of a branch that cannot be used, and the text after it.
     static let errorDot: CGFloat = 7
     static let errorDotTop = Scale.length(5)
     static let errorTextOffset = Scale.length(13)
-    static let errorLinkGap = Scale.length(12)
+    static let errorLinkGap: CGFloat = DesignTokens.Space.s12
     /// The preview `⎇ feature/x  ▭ ~/.drakkar/worktrees/…`: gap between the two, and between wrapped lines.
-    static let previewGap = Scale.length(16)
-    static let previewLineGap = Scale.length(4)
+    static let previewGap: CGFloat = DesignTokens.Space.s16
+    static let previewLineGap: CGFloat = DesignTokens.Space.s4
     /// The Setup, teardown, copy line.
     static let settingsLine = Scale.length(18)
     /// The shared database warning under it: gap above, gap between its links.
-    static let warningGap = Scale.length(10)
+    static let warningGap: CGFloat = DesignTokens.Space.s10
     static let warningLinkGap = Scale.length(14)
     /// The Machine row: its label column, and the box of a base branch only on another machine.
     static let machineLabelWidth = Scale.length(64)
-    static let elsewherePadding = Scale.length(12)
-    static let elsewhereGap = Scale.length(6)
+    static let elsewherePadding: CGFloat = DesignTokens.Space.s12
+    static let elsewhereGap: CGFloat = DesignTokens.Space.s6
     static let elsewhereLinkGap = Scale.length(14)
     static let settingsIcon: CGFloat = 13
-    static let settingsGap = Scale.length(8)
+    static let settingsGap: CGFloat = DesignTokens.Space.s8
     /// The space between "project" and its link.
-    static let wordGap = Scale.length(3)
-    static let bottom = Scale.length(4)
+    static let wordGap: CGFloat = DesignTokens.Space.s3
+    static let bottom: CGFloat = DesignTokens.Space.s4
     static let menuMinWidth = Scale.length(300)
     static let typeMenuWidth = Scale.length(200)
     /// A select: padding, icon, text, chevron.
-    static let selectPadding = Scale.length(10)
+    static let selectPadding: CGFloat = DesignTokens.Space.s10
     static let selectIcon: CGFloat = 13
     static let selectNameX = selectPadding + selectIcon + selectGap
-    static let selectGap = Scale.length(8)
+    static let selectGap: CGFloat = DesignTokens.Space.s8
     static let selectChevron: CGFloat = 10
     static let selectReserve = Scale.length(60)
     /// `⎇ feature/login-redirect` under the name.
     static let captionIcon: CGFloat = 12
-    static let captionTextX = captionIcon + Scale.length(6)
+    static let captionTextX = captionIcon + DesignTokens.Space.s6
 }
 
 /// A select of the form: `⎇ main  a41c9e2  ▾`, or `feature ▾` without an icon.

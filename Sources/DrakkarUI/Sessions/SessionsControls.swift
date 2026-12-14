@@ -115,7 +115,7 @@ final class SessionButton: NSControl {
 
     private var textColor: RGBA {
         if !isEnabled { return look == .accent ? Theme.Color.textMuted : Theme.Color.textDisabled }
-        return look == .accent ? Theme.Color.backdrop : Theme.Color.textPrimary
+        return look == .accent ? Theme.Color.onAccent : Theme.Color.textPrimary
     }
 
     private var titleSize: NSSize {

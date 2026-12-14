@@ -8,9 +8,9 @@ private enum CleanCopiesMetrics {
     /// Copies that stay listed by name; more are counted.
     static let listed = 8
     /// The copies' names and counts: mono 12, as the rows of `⑂ N agent worktrees`.
-    static let listFont = Scale.font(12)
+    static let listFont = DesignTokens.Text.small.size
     /// `gap: 2px` between the lines of the list.
-    static let lineGap = Scale.length(2)
+    static let lineGap: CGFloat = DesignTokens.Space.s2
 }
 
 /// `Delete 28 clean agent worktrees?`: what Clean up removes, the copies with work that stay, Cancel

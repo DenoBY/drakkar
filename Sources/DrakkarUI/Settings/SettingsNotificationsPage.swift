@@ -228,13 +228,13 @@ private enum NoticeTableMetrics {
     static let soundColumn = Scale.length(170)
     static let soundWidth = Scale.length(128)
     static let soundHeight = Scale.length(26)
-    static let playGap = Scale.length(4)
+    static let playGap: CGFloat = DesignTokens.Space.s4
     static let play = Scale.length(26)
     static let playIcon = Scale.length(11)
-    static let soundLeading = Scale.length(2)
-    static let rowPadding = Scale.length(8)
+    static let soundLeading: CGFloat = DesignTokens.Space.s2
+    static let rowPadding: CGFloat = DesignTokens.Space.s8
     static let switchTop = Scale.length(9)
-    static let soundTop = Scale.length(3)
+    static let soundTop: CGFloat = DesignTokens.Space.s3
 }
 
 /// ▶ after a row's sound: borderless 26×26, the play mark muted, grey with a fill under the pointer, faint when off.

@@ -13,14 +13,8 @@ package enum Theme {
 
 extension RGBA {
     /// The token as an `NSColor` in sRGB.
-    package var nsColor: NSColor {
+    package nonisolated var nsColor: NSColor {
         NSColor(srgbRed: red, green: green, blue: blue, alpha: alpha)
-    }
-
-    /// The colour at `alpha`, for light tints of a token colour.
-    func opacity(_ alpha: Double) -> RGBA {
-        let byte = { (value: Double) in UInt32((value * 255).rounded()) }
-        return RGBA(hex: byte(red) << 16 | byte(green) << 8 | byte(blue), alpha: alpha)
     }
 }
 

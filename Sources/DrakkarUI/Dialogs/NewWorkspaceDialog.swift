@@ -709,7 +709,7 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
             y += Dims.warningGap
             set(
                 warningIcon,
-                NSRect(x: inset, y: y + Scale.length(2), width: Dims.settingsIcon, height: Dims.settingsIcon)
+                NSRect(x: inset, y: y + DesignTokens.Space.s2, width: Dims.settingsIcon, height: Dims.settingsIcon)
             )
             set(warningText, NSRect(x: textX, y: y, width: max(0, width - inset - textX), height: lineHeight))
             y += lineHeight + Dims.previewLineGap

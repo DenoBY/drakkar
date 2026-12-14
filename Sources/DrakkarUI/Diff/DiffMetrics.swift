@@ -80,8 +80,6 @@ package struct DiffMetrics {
     /// The ↶ button of a hovered block of changes in the note column.
     static let rollbackButton: CGFloat = 16
     static let rollbackIcon: CGFloat = 12
-    /// Opacity of the primary text colour behind ↶ under the mouse.
-    static let rollbackHoverAlpha: CGFloat = 0.08
 
     /// Creates metrics for the code text style.
     ///

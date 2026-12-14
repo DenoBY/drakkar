@@ -9,29 +9,29 @@ enum RunSetupMetrics {
     static let outputWidth = Scale.length(640)
     static let bodyInsets = NSEdgeInsets(
         top: Scale.length(14),
-        left: Scale.length(16),
+        left: DesignTokens.Space.s16,
         bottom: Scale.length(0),
-        right: Scale.length(16)
+        right: DesignTokens.Space.s16
     )
-    static let gap = Scale.length(12)
-    static let labelGap = Scale.length(6)
+    static let gap: CGFloat = DesignTokens.Space.s12
+    static let labelGap: CGFloat = DesignTokens.Space.s6
     static let labelHeight = Scale.length(18)
     static let fieldInsets = NSEdgeInsets(
         top: Scale.length(7),
-        left: Scale.length(10),
+        left: DesignTokens.Space.s10,
         bottom: Scale.length(7),
-        right: Scale.length(10)
+        right: DesignTokens.Space.s10
     )
     /// Show output keeps its text this tall at most and scrolls the rest.
     static let outputMaxHeight = Scale.length(360)
     /// The box naming a batch: `padding: 8px 10px`, one line at 12.5 points.
     static let batchInsets = NSEdgeInsets(
-        top: Scale.length(8),
-        left: Scale.length(10),
-        bottom: Scale.length(8),
-        right: Scale.length(10)
+        top: DesignTokens.Space.s8,
+        left: DesignTokens.Space.s10,
+        bottom: DesignTokens.Space.s8,
+        right: DesignTokens.Space.s10
     )
-    static let batchFontSize = Scale.font(12.5)
+    static let batchFontSize = DesignTokens.Text.row.size
     static let batchRow = Scale.length(22)
 }
 

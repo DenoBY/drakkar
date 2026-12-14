@@ -4,7 +4,7 @@ import SwiftUI
 /// Sizes of Use this server: its list of projects `height: 30px` a row, `padding: 0 10px`.
 enum UseServerMetrics {
     static let rowHeight = Scale.length(30)
-    static let rowPadding = Scale.length(10)
+    static let rowPadding: CGFloat = DesignTokens.Space.s10
 }
 
 /// Use this server: the server where Drakkar was installed again is the machine's from now on.

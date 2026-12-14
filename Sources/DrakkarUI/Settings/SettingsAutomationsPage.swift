@@ -10,15 +10,15 @@ import SwiftUI
 enum AutomationsMetrics {
     static let leadWidth = Scale.length(500)
     /// The room a 12-point line needs on 18, and a 11.5-point one on 16.
-    static let leadLineGap = Scale.length(3)
-    static let hintLineGap = Scale.length(2)
+    static let leadLineGap: CGFloat = DesignTokens.Space.s3
+    static let hintLineGap: CGFloat = DesignTokens.Space.s2
     static let titleLinePadding = Scale.length(1)
     static let modeSelectWidth = Scale.length(250)
     static let fileRowLeading = Scale.length(22)
     static let skillRowLeading = Scale.length(22)
     static let skillFileRowLeading = Scale.length(38)
     static let groupHeight = Scale.length(26)
-    static let groupInset = Scale.length(6)
+    static let groupInset: CGFloat = DesignTokens.Space.s6
     static let projectWidth = Scale.length(190)
     static let whenWidth = Scale.length(170)
     static let timeWidth = Scale.length(60)
@@ -31,13 +31,13 @@ enum AutomationsMetrics {
     static let modelWidth = Scale.length(110)
     static let tasksAtOnceWidth = Scale.length(72)
     static let tasksAtOnceListWidth = Scale.length(160)
-    static let runRowHeight = Scale.length(28)
+    static let runRowHeight: CGFloat = DesignTokens.Space.s28
     static let runHeadHeight = Scale.length(26)
     static let runWhenWidth = Scale.length(108)
     static let runStatusWidth = Scale.length(124)
     static let runTimeWidth = Scale.length(64)
     static let runTokensWidth = Scale.length(80)
-    static let runCellPadding = Scale.length(10)
+    static let runCellPadding: CGFloat = DesignTokens.Space.s10
     static let liveHeight = Scale.length(196)
     static let liveHeadHeight = Scale.length(26)
     static let runDocWidth = Scale.length(620)
@@ -47,7 +47,7 @@ enum AutomationsMetrics {
     static let groupRowHeight = Scale.length(23)
     static let toolNameWidth = Scale.length(170)
     static let commandChipHeight = Scale.length(18)
-    static let commandChipLeading = Scale.length(6)
+    static let commandChipLeading: CGFloat = DesignTokens.Space.s6
     static let commandChipTrailing = Scale.length(1)
     static let commandChipGap = Scale.length(1)
     static let commandRemove = Scale.length(14)
@@ -55,41 +55,41 @@ enum AutomationsMetrics {
     static let commandRemoveRadius: CGFloat = 3
     /// Centres the first line of chips on the row's first line.
     static let commandChipsTop = (toolRowHeight - commandChipHeight) / 2
-    static let commandChipsRowGap = Scale.length(3)
+    static let commandChipsRowGap: CGFloat = DesignTokens.Space.s3
     /// The gap after `Only:`, beside the chips' own.
-    static let commandOnlyGap = Scale.length(2)
+    static let commandOnlyGap: CGFloat = DesignTokens.Space.s2
     static let emptyTextWidth = Scale.length(400)
     static let runHeadPadding = Scale.length(14)
     /// `padding: 8px 12px` of the live output, `14px 16px` of an open run, `12px 16px` of the Tools tab.
     static let liveInsets = EdgeInsets(
-        top: Scale.length(8),
-        leading: Scale.length(12),
-        bottom: Scale.length(8),
-        trailing: Scale.length(12)
+        top: DesignTokens.Space.s8,
+        leading: DesignTokens.Space.s12,
+        bottom: DesignTokens.Space.s8,
+        trailing: DesignTokens.Space.s12
     )
     static let runDocInsets = EdgeInsets(
         top: Scale.length(14),
-        leading: Scale.length(16),
+        leading: DesignTokens.Space.s16,
         bottom: Scale.length(14),
-        trailing: Scale.length(16)
+        trailing: DesignTokens.Space.s16
     )
     static let toolsInsets = EdgeInsets(
-        top: Scale.length(12),
-        leading: Scale.length(16),
-        bottom: Scale.length(12),
-        trailing: Scale.length(16)
+        top: DesignTokens.Space.s12,
+        leading: DesignTokens.Space.s16,
+        bottom: DesignTokens.Space.s12,
+        trailing: DesignTokens.Space.s16
     )
     static let startedHeadInsets = EdgeInsets(
-        top: Scale.length(6),
-        leading: Scale.length(10),
-        bottom: Scale.length(4),
-        trailing: Scale.length(10)
+        top: DesignTokens.Space.s6,
+        leading: DesignTokens.Space.s10,
+        bottom: DesignTokens.Space.s4,
+        trailing: DesignTokens.Space.s10
     )
     static let startedRowInsets = EdgeInsets(
-        top: Scale.length(6),
-        leading: Scale.length(10),
-        bottom: Scale.length(6),
-        trailing: Scale.length(10)
+        top: DesignTokens.Space.s6,
+        leading: DesignTokens.Space.s10,
+        bottom: DesignTokens.Space.s6,
+        trailing: DesignTokens.Space.s10
     )
     static let liveDot: CGFloat = 7
     static let liveHalo: CGFloat = 3

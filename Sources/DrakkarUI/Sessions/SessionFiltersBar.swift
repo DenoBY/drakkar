@@ -435,7 +435,7 @@ private final class FilterToggle: Panel {
             SessionGlyph.draw(
                 SessionGlyph.tick,
                 in: box.insetBy(dx: Dims.tickInset, dy: Dims.tickInset),
-                color: Theme.Color.backdrop.nsColor,
+                color: Theme.Color.onAccent.nsColor,
                 width: Dims.tickStroke
             )
         }

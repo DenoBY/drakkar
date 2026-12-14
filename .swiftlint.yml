@@ -175,6 +175,41 @@ custom_rules:
     match_kinds: comment
     message: "CMT-2: use // or ///"
     severity: error
+  raw_color:
+    included: "Sources/.*\\.swift"
+    excluded: "Sources/(Drakkar/Debug|DrakkarUI/Theme)/.*"
+    regex: "\\b(NS|UI|CG)?Color\\(\\s*(srgbRed|red|white|calibratedRed|calibratedWhite|deviceRed|deviceWhite|genericGray)\\s*:"
+    excluded_match_kinds: [comment, doccomment]
+    message: "A colour comes from a token (Theme.Color); a new colour goes into Design/tokens.json first"
+    severity: error
+  raw_token_colour:
+    included: "Sources/.*\\.swift"
+    excluded: "Sources/(Drakkar/Debug|DrakkarCore/Design)/.*"
+    regex: "\\bRGBA\\(\\s*hex:"
+    excluded_match_kinds: [comment, doccomment]
+    message: "RGBA values come from Design/tokens.json through Scripts/gen_theme.swift, not from hex in code"
+    severity: error
+  alpha_literal:
+    included: "Sources/.*\\.swift"
+    excluded: "Sources/Drakkar/Debug/.*"
+    regex: "(\\.opacity\\(|withAlphaComponent\\(|alphaValue\\s*=)\\s*0*\\.[0-9]"
+    excluded_match_kinds: [comment, doccomment]
+    message: "A tint is a colour token, a view alpha an opacity-* token in Design/tokens.json, not a literal"
+    severity: error
+  space_step_literal:
+    included: "Sources/.*\\.swift"
+    excluded: "Sources/(Drakkar/Debug|DrakkarUI/Theme)/.*"
+    regex: "\\bScale\\.length\\(\\s*(2|3|4|6|8|10|12|16|20|24|28)(\\.0+)?\\s*\\)"
+    excluded_match_kinds: [comment, doccomment]
+    message: "A space-* step is DesignTokens.Space.sN; Scale.length is only for lengths off the spacing scale"
+    severity: error
+  font_size_literal:
+    included: "Sources/.*\\.swift"
+    excluded: "Sources/(Drakkar/Debug|DrakkarUI/Theme)/.*"
+    regex: "\\bScale\\.font\\(\\s*[0-9.]+\\s*\\)"
+    excluded_match_kinds: [comment, doccomment]
+    message: "A font size is a text style in Design/tokens.json (DesignTokens.Text.<style>.size or .nsFont)"
+    severity: error
   no_design_refs:
     regex: "\\.dc\\.html\\b"
     match_kinds:

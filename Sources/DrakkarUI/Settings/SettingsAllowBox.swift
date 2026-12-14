@@ -6,16 +6,16 @@ import SwiftUI
 enum AllowBoxMetrics {
     static let insets = EdgeInsets(
         top: Scale.length(9),
-        leading: Scale.length(12),
+        leading: DesignTokens.Space.s12,
         bottom: Scale.length(9),
-        trailing: Scale.length(10)
+        trailing: DesignTokens.Space.s10
     )
-    static let gap = Scale.length(3)
+    static let gap: CGFloat = DesignTokens.Space.s3
     /// More above a group's name that follows a row of the group before, 5 over ``gap``.
     static let groupTop = Scale.length(5)
     static let buttonPadding = Scale.length(14)
     /// The muted lines under the head: a command's label, when it runs, whose edit it is.
-    static let captionSize = Scale.font(11.5)
+    static let captionSize = DesignTokens.Text.hint.size
 }
 
 /// The yellow box of something an agent changed that waits for Allow: the head saying what changed, all
@@ -78,7 +78,7 @@ struct AllowButton: View {
             Text(title)
                 .font(fonts.field)
                 .fontWeight(isPrimary ? .semibold : .regular)
-                .foregroundStyle((isPrimary ? Theme.Color.backdrop : Theme.Color.textPrimary).color)
+                .foregroundStyle((isPrimary ? Theme.Color.onAccent : Theme.Color.textPrimary).color)
                 .lineLimit(1)
                 .fixedSize()
                 .padding(.horizontal, padding)
