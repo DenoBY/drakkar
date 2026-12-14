@@ -20,7 +20,7 @@ enum MacAutomationParts {
     ///     at the Mac, so it never asks.
     ///   - claudeLocator: Finds the claude a run starts, over the runner it is given.
     /// - Returns: The parts, for the engine's `automations`.
-    static func make(
+    static func make(  // swiftlint:disable:this function_parameter_count - each caller picks the claude its runs start
         folder: AppSupportFolder,
         connections: ConnectionsConfig,
         trash: @escaping AutomationTrash,

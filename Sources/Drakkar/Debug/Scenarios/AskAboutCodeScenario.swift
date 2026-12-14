@@ -353,7 +353,8 @@ enum AskAboutCodeScenario {
 
     /// With no claude in Settings a question runs the claude the launch finds: in a scenario its stand-in, never the
     /// user's own.
-    private static func askWithNoClaudeSet(in window: NSWindow, project: ProjectStore, s: ScenarioContext) async throws {
+    private static func askWithNoClaudeSet(in window: NSWindow, project: ProjectStore, s: ScenarioContext) async throws
+    {
         try await s.prepare("No claude set in Settings") {
             var settings = s.app.store.settings
             settings.agentPaths[.claude] = nil
