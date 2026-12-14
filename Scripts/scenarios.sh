@@ -45,8 +45,9 @@ results=build/scenarios
 fake_claude=$here/Scripts/fake-claude.sh
 windows_tool=build/scenario-windows
 recording_tool=build/window-recording
-# The app gives up on its own after 120 s; this only catches a launch that hangs.
-time_limit=${SCENARIO_TIME_LIMIT:-180}
+# The app gives up on its own past the scenario's limit (the listing's sixth column); this only catches a launch
+# that hangs, a minute later.
+hang_margin=60
 # SCENARIO_LOCALE=<id> runs the app in that locale (-AppleLocale) instead of the Mac's: numbers and dates in the
 # pictures read the same on any Mac.
 locale=${SCENARIO_LOCALE:-}
@@ -223,6 +224,11 @@ done
 # What a scenario needs besides the app, the listing's fifth column, words apart: "server", "manual" (by name only).
 needs() {
     printf '%s\n' "$rows" | awk -F '\t' -v name="$1" '$1 == name { print $5 }'
+}
+
+# The seconds a launch of the scenario may take before it is stopped.
+time_limit() {
+    printf '%s\n' "$rows" | awk -F '\t' -v name="$1" -v margin="$hang_margin" '$1 == name { print $6 + margin }'
 }
 
 # Without a scenario that reaches a server the app goes without drakkar-host, which takes Docker minutes to
@@ -418,6 +424,7 @@ for name in "$@"; do
     status=1
     outcome=""
     ssh_config=""
+    limit=$(time_limit "$name")
     if case " $(needs "$name") " in *" server "*) true ;; *) false ;; esac; then
         # A server of its own, up before the first launch and gone after the last.
         server=$(mktemp -d "${tmp%/}/dss-XXXXXXXX") || exit 2
@@ -453,8 +460,8 @@ for name in "$@"; do
         pid=$!
         while kill -0 "$pid" 2>/dev/null; do
             [ "$shots" = 1 ] && take_shots "$out/stderr.log"
-            if [ $(($(date +%s) - launch_started)) -ge "$time_limit" ]; then
-                echo "SCENARIO $name FAIL step=launch $launch: stopped after $time_limit s" >>"$out/stdout.log"
+            if [ $(($(date +%s) - launch_started)) -ge "$limit" ]; then
+                echo "SCENARIO $name FAIL step=launch $launch: stopped after $limit s" >>"$out/stdout.log"
                 stop_app
                 break
             fi

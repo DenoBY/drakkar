@@ -25,7 +25,7 @@ mkdir -p "$out" || exit 2
 tmp=/tmp
 # English numbers for the English site (50.59 GB, not 50,59 GB) whatever the Mac's region; en_GB rather than en_US
 # keeps the 24-hour clock and the day before the month the pictures have always had.
-SITE_SHOTS_ONLY=${SITE_SHOTS_ONLY:-} TMPDIR=$tmp SCENARIO_TIME_LIMIT=1860 SCENARIO_LOCALE=en_GB \
+SITE_SHOTS_ONLY=${SITE_SHOTS_ONLY:-} TMPDIR=$tmp SCENARIO_LOCALE=en_GB \
     Scripts/scenarios.sh --shots site-shots
 status=$?
 

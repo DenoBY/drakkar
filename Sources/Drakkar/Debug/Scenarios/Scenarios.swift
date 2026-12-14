@@ -373,8 +373,8 @@ enum Scenarios {
     /// The fifth column of ``listing`` for a run of ``tools``.
     static let manual = "manual"
 
-    /// One line per scenario: its name, block, summary, covered paths and what it needs (`server`, ``manual``, both
-    /// or nothing), a tab between them and a space between the paths.
+    /// One line per scenario: its name, block, summary, covered paths, what it needs (`server`, ``manual``, both or
+    /// nothing) and the whole seconds a launch may take, a tab between them and a space between the paths.
     static var listing: String {
         let rows = catalog.names.compactMap { name in
             catalog[name].map { row(name, $0, needs: $0.needsServer ? "server" : "") }
@@ -387,8 +387,12 @@ enum Scenarios {
 
     /// One line of ``listing``.
     private static func row(_ name: String, _ scenario: Scenario, needs: String) -> String {
-        [name, scenario.block.rawValue, scenario.summary, scenario.covers.entries.joined(separator: " "), needs]
-            .joined(separator: "\t")
+        let seconds = (scenario.timeLimit ?? ScenarioRun.timeLimit).components.seconds
+        return [
+            name, scenario.block.rawValue, scenario.summary, scenario.covers.entries.joined(separator: " "), needs,
+            String(seconds),
+        ]
+        .joined(separator: "\t")
     }
 
     /// Prints ``listing``, the plan for the changed files on stdin or the run's private ssh folder when the environment

@@ -28,9 +28,10 @@ struct Scenario {
     /// Whether the pages the app opens go to ``ScenarioBrowser`` (``ScenarioApp/browser``) instead of the user's
     /// browser: a sign-in at ``ScenarioOAuthServer`` then comes back on its own.
     let usesStandInBrowser: Bool
-    /// How long the whole run may take, ``ScenarioRun/timeLimit`` when `nil`.
+    /// How long each launch may take, ``ScenarioRun/timeLimit`` when `nil`; `Scripts/scenarios.sh` reads it from the
+    /// listing and stops a launch that hangs a minute past it.
     ///
-    /// Only a tool that waits for real agents (``Scenarios/tools``) takes longer.
+    /// Only a tool that films for minutes (``Scenarios/tools``) takes longer.
     let timeLimit: Duration?
     let body: @MainActor (ScenarioContext) async throws -> Void
 
