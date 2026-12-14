@@ -113,12 +113,14 @@ package struct CLIGitClient: GitClient {
     func remoteGit(_ arguments: [String], in repository: URL, accepting: Set<Int32> = [0]) async throws
         -> ProcessResult
     {
-        try await git(
+        // Git's words in English: a failed fetch and a refused push are read from stderr.
+        let english = ["LC_ALL": "C"]
+        return try await git(
             arguments,
             in: repository,
             timeout: Self.networkTimeout,
             accepting: accepting,
-            environment: await remoteEnvironment(repository)
+            environment: english.merging(await remoteEnvironment(repository)) { _, own in own }
         )
     }
 

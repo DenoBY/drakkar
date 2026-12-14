@@ -68,8 +68,8 @@ struct ClaudeStatusLineInputTests {
         )
         #expect(start.context == nil)
         #expect(start.fiveHour == nil)
-        #expect(plain(UsageText.pieces(start, parts: StatusBarParts())) == "Sonnet 5")
-        #expect(UsageText.pieces(try parse("{}"), parts: StatusBarParts()).isEmpty)
+        #expect(plain(UsageText.pieces(start, parts: StatusBarParts(), now: Date())) == "Sonnet 5")
+        #expect(UsageText.pieces(try parse("{}"), parts: StatusBarParts(), now: Date()).isEmpty)
     }
 
     @Test("Wrong types are dropped, numbers in strings are read, a percentage alone gives the tokens")

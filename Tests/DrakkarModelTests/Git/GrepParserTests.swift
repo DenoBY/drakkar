@@ -26,6 +26,17 @@ struct GrepParserTests {
         )
     }
 
+    @Test("A path with a line feed stays one path")
+    func pathWithLineFeed() {
+        let output = "odd\nname.txt\u{0}3\u{0}1\u{0}found\nb.txt\u{0}2\u{0}1\u{0}x\n"
+        #expect(
+            GitParser.grep(output) == [
+                GrepLine(path: "odd\nname.txt", line: 3, text: "found"),
+                GrepLine(path: "b.txt", line: 2, text: "x"),
+            ]
+        )
+    }
+
     @Test("Records of another shape are skipped")
     func garbage() {
         #expect(GitParser.grep("warning: something\n\nx\u{0}nan\u{0}1\u{0}t\n").isEmpty)

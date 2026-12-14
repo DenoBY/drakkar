@@ -10,7 +10,9 @@
 /// skill is a folder instead: `<line-id>/SKILL.md` is its line file, and any other
 /// files and folders in it (scripts, templates, references) go into the plugin next to it as they
 /// are. A skill written as one `<line-id>.md` file before skills were folders is still read.
-/// People edit these files by hand, so the format is small and strict.
+/// People edit these files by hand, so the format is small and strict. A line file with a key or a
+/// value this Drakkar does not know, such as one a newer Drakkar wrote, is reported and not read:
+/// this Drakkar writes it only when the user saves that line again.
 ///
 /// Each set has its own folder, named by the set's id, with the files and skill folders of its
 /// lines; lines in no set are at the root of the flow's folder:
@@ -180,8 +182,8 @@ package enum FlowFile {
 
     /// Reads `flow.json`.
     ///
-    /// Keys other than `name`, `lines` and `sets` are ignored; a missing `lines` is an empty order, a
-    /// missing `sets` no sets.
+    /// Keys other than `name`, `lines` and `sets` are kept as they are for writing the manifest back, so a key a
+    /// newer Drakkar wrote is not lost; a missing `lines` is an empty order, a missing `sets` no sets.
     ///
     /// - Parameters:
     ///   - data: The file's bytes.
@@ -232,8 +234,12 @@ package enum FlowFile {
                 }
             }
         }
-        return FlowManifest(name: name, lines: ids, sets: sets)
+        var manifest = FlowManifest(name: name, lines: ids, sets: sets)
+        manifest.otherFields = fields.filter { !manifestKeys.contains($0.key) }
+        return manifest
     }
+
+    private static let manifestKeys: Set<String> = ["name", "lines", "sets"]
 
     /// The members of the object `flow.json` holds.
     private static func manifestFields(_ data: Data) throws(FlowFileError) -> [String: JSONValue] {
@@ -245,29 +251,27 @@ package enum FlowFile {
         }
     }
 
-    /// The contents of `flow.json` for `manifest`; `sets` only when it has any, so a flow without
-    /// sets keeps the file it had.
+    /// The contents of `flow.json` for `manifest`, with the keys it kept from the file it was read from; `sets` only
+    /// when it has any, so a flow without sets keeps the file it had.
     package static func serialize(_ manifest: FlowManifest) -> Data {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-        let sets = manifest.sets.map { SetJSON(id: $0.id, name: $0.name, about: $0.about, enabled: $0.enabled) }
-        let json = ManifestJSON(name: manifest.name, lines: manifest.lines, sets: sets.isEmpty ? nil : sets)
-        // Plain fields: encoding cannot fail.
-        let data = (try? encoder.encode(json)) ?? Data()
+        var fields = manifest.otherFields
+        fields["name"] = .string(manifest.name)
+        fields["lines"] = .array(manifest.lines.map(JSONValue.string))
+        if !manifest.sets.isEmpty {
+            fields["sets"] = .array(
+                manifest.sets.map { set in
+                    [
+                        "id": .string(set.id), "name": .string(set.name), "about": .string(set.about),
+                        "enabled": .bool(set.enabled),
+                    ]
+                }
+            )
+        }
+        // Plain values: encoding cannot fail.
+        let data = (try? encoder.encode(JSONValue.object(fields))) ?? Data()
         return data + Data("\n".utf8)
-    }
-
-    private struct ManifestJSON: Encodable {
-        var name: String
-        var lines: [String]
-        var sets: [SetJSON]?
-    }
-
-    private struct SetJSON: Encodable {
-        var id: String
-        var name: String
-        var about: String
-        var enabled: Bool
     }
 
     /// One entry of `sets`; `number` counts from 1 and names an entry without an id.

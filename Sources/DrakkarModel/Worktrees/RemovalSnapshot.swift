@@ -116,13 +116,18 @@ package struct RemovalSnapshot: Sendable, Hashable, Codable {
         }
     }
 
-    /// Returns `choice` agreeing to lose the target's own uncommitted files when the worktrees inside it lose nothing:
-    /// the Merge dialog and the first Delete dialog list those files and nothing else.
+    /// Returns `choice` agreeing to lose the target's own uncommitted files when nothing else is lost: the Merge dialog
+    /// and the first Delete dialog list those files and nothing else.
+    ///
+    /// The target's commits count as lost only when the user's `-D` takes them; a `-D` of a tip verified merged does
+    /// not lose them.
     package func confirmingOwnWork(_ choice: RemovalChoice) -> RemovalChoice {
         guard case .needsConfirmation(let summary) = outcome(choice) else { return choice }
+        let verifiedMerged = forcesVerifiedTip(choice)
         var confirmed = choice
         confirmed.confirmedLosingWork = summary.entries.allSatisfy { entry in
-            entry.isTarget || (entry.uncommittedFiles == 0 && entry.lostCommits == 0)
+            entry.lostCommits == 0 && (entry.isTarget || entry.uncommittedFiles == 0)
+                || entry.isTarget && verifiedMerged
         }
         return confirmed
     }

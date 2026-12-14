@@ -20,12 +20,26 @@ package enum FileLock {
     /// Runs `body` holding the exclusive lock of `file`, the lock file `<file>.lock` next to it.
     ///
     /// The lock is waited for without blocking a thread. One that can't be opened, or is not free within a second,
-    /// as when its holder is stopped, leaves `body` to run without it: the change matters more than the race.
+    /// as when its holder is stopped, leaves `body` to run without it: the change matters more than the race. A task
+    /// cancelled while it waits gives up instead, without running `body`.
+    ///
+    /// - Parameters:
+    ///   - file: The file the lock is of.
+    ///   - cancelled: The error to throw when the task is cancelled before it holds the lock.
+    ///   - body: The change.
+    /// - Returns: What `body` returns.
+    /// - Throws: What `body` throws, or `cancelled`.
     package static func holding<Value, Failure: Error>(
         _ file: URL,
+        cancelled: @autoclosure () -> Failure,
         _ body: () throws(Failure) -> Value
     ) async throws(Failure) -> Value {
-        guard let descriptor = await take(file) else { return try body() }
+        let descriptor = await take(file)
+        guard !Task.isCancelled else {
+            if let descriptor { close(descriptor) }
+            throw cancelled()
+        }
+        guard let descriptor else { return try body() }
         defer {
             flock(descriptor, LOCK_UN)
             close(descriptor)
@@ -39,7 +53,11 @@ package enum FileLock {
         guard descriptor >= 0 else { return nil }
         for _ in 0..<attempts {
             if flock(descriptor, LOCK_EX | LOCK_NB) == 0 { return descriptor }
-            try? await Task.sleep(for: pause)
+            do {
+                try await Task.sleep(for: pause)
+            } catch {
+                break
+            }
         }
         close(descriptor)
         return nil

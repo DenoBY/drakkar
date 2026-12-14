@@ -30,7 +30,7 @@ private final class FakeProxy: AgentProxyEditing {
             custom: setting(ofServer: name).fields.proxy(password: password(ofServer: name)),
             macMode: mac.mode,
             macCustom: mac.fields.proxy(password: macPassword),
-            claudeSettings: claudeSettingsProxy
+            agentSettings: claudeSettingsProxy
         )
     }
 

@@ -140,4 +140,28 @@ struct AutomationFileSamplesTests {
         #expect(String(bytes: try Data(contentsOf: aside), encoding: .utf8) == "not json")
         #expect(places.ticks.read().contains(Self.id))
     }
+
+    @Test("an Inbox item of a kind a newer Drakkar wrote is left out and as it is; the others read")
+    func newerInboxItem() throws {
+        let folder = try TempFolder()
+        let inbox = InboxFolder(folder: folder.url)
+        let item = InboxItem(
+            id: UUID(),
+            automationID: Self.id,
+            automationName: "Logs",
+            createdAt: Date(timeIntervalSince1970: 1_800_000_000),
+            title: "Errors today",
+            kind: .digest
+        )
+        try inbox.write(item)
+        let newer = """
+            {"id": "\(UUID().uuidString)", "automation_id": "\(Self.key)", "automation_name": "Logs",
+             "created_at": "2027-01-01T00:00:00Z", "title": "Pick one", "kind": "poll", "choices": ["a", "b"]}
+            """
+        let newerFile = inbox.url.appending(path: "\(UUID().uuidString.lowercased()).json")
+        try Data(newer.utf8).write(to: newerFile)
+
+        #expect(inbox.all() == [item])
+        #expect(try String(contentsOf: newerFile, encoding: .utf8) == newer)
+    }
 }

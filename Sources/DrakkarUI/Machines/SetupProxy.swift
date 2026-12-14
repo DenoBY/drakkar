@@ -89,7 +89,7 @@ package final class SetupProxy {
     /// it.
     package var note: String {
         guard let proxy = same.proxy else { return "" }
-        let from = same.source == .claudeSettings ? " · from Claude Code settings" : ""
+        let from = same.source == .agentSettings ? " · from Claude Code settings" : ""
         return "`\(proxy.shownAddress)`\(from) · downloading Claude Code and the sign-in go through it"
     }
 

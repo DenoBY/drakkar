@@ -159,17 +159,21 @@ package actor FileMachineList: MachineListStore {
 
     /// `list` as the file's object, over the `file` it replaces: keys this Drakkar does not know stay, in the list
     /// and in each server it reads, and so do the servers it does not read, unless the list has one of their name.
+    ///
+    /// A value of a server stays as the file has it while it is what this Drakkar read of it, so a member or a case
+    /// of a newer one inside, such as in its proxy, is not lost.
     private static func object(of list: MachineList, over file: [String: JSONValue]) throws -> [String: JSONValue] {
         let encoded = try JSONDecoder().decode([String: JSONValue].self, from: encoder().encode(list))
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
-        var readable: [String: [String: JSONValue]] = [:]
+        var readable: [String: (file: [String: JSONValue], read: [String: JSONValue])] = [:]
         var unreadable: [JSONValue] = []
         for entry in file["servers"]?.arrayValue ?? [] {
             if let object = entry.objectValue,
-                let server = try? decoder.decode(SavedServer.self, from: JSONEncoder().encode(entry))
+                let server = try? decoder.decode(SavedServer.self, from: JSONEncoder().encode(entry)),
+                let read = try? JSONDecoder().decode([String: JSONValue].self, from: encoder().encode(server))
             {
-                readable[server.name] = object
+                readable[server.name] = (object, read)
             } else {
                 unreadable.append(entry)
             }
@@ -178,7 +182,11 @@ package actor FileMachineList: MachineListStore {
         let servers = zip(list.servers, encoded["servers"]?.arrayValue ?? []).map { server, entry -> JSONValue in
             guard let before = readable[server.name], let object = entry.objectValue else { return entry }
             let known = Set(Mirror(reflecting: server).children.compactMap(\.label))
-            return .object(before.filter { !known.contains($0.key) }.merging(object) { _, new in new })
+            var merged = before.file.filter { !known.contains($0.key) }
+            for (key, value) in object {
+                merged[key] = before.read[key] == value ? before.file[key] ?? value : value
+            }
+            return .object(merged)
         }
         let kept = unreadable.filter { entry in entry["name"]?.stringValue.map { !names.contains($0) } ?? true }
         var object = file.merging(encoded) { _, new in new }

@@ -73,7 +73,10 @@ package struct AgentChangeLog: Sendable {
     }
 
     private func change(_ edit: (inout AgentChanges) -> Void) async throws(PersistenceError) {
-        try await FileLock.holding(file.url) { () throws(PersistenceError) in try file.update(edit) }
+        let cancelled = PersistenceError.writeFailed(path: file.url.path(percentEncoded: false), reason: "cancelled")
+        try await FileLock.holding(file.url, cancelled: cancelled) { () throws(PersistenceError) in
+            try file.update(edit)
+        }
     }
 
     /// Returns who saved each of the versions, for those an agent saved as they are.

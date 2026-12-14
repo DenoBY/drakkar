@@ -22,8 +22,12 @@ package struct AutomationSkillFile: Sendable, Hashable {
     /// The text under the header.
     package var body: String
 
-    /// Reads a file.
+    /// Reads a file; it is written back with `\n` line ends and without a byte order mark.
     package init(text: String) {
+        var text = text.replacing("\r\n", with: "\n")
+        if text.hasPrefix("\u{FEFF}") {
+            text.removeFirst()
+        }
         let lines = text.components(separatedBy: "\n")
         guard lines.first == Self.fence, let end = lines.dropFirst().firstIndex(of: Self.fence) else {
             header = []
