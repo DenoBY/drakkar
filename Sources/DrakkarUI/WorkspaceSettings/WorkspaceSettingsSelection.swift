@@ -229,7 +229,9 @@ final class WorkspaceSettingsSelection {
         let copy = await store.copyAwaitingAllow()
         // Re-check after await: a later read has the last word.
         guard waitReads[index] == read else { return }
-        show(ProjectWaits(commands: store.workspaceSettings().pending, sync: sync, copy: copy), of: index)
+        let settings = store.workspaceSettings()
+        let changed = settings.pending == nil ? ChangedScripts(settings) : nil
+        show(ProjectWaits(commands: settings.pending, changedScripts: changed, sync: sync, copy: copy), of: index)
     }
 
     /// Shows `waits` as what the project at `index` waits for; the folder itself waits for nothing.
@@ -256,6 +258,9 @@ final class WorkspaceSettingsSelection {
         for project in projects where choices.indices.contains(project.index) {
             let commands = project.waits.commands?.commands
             let waits = project.waits
+            if let changed = waits.changedScripts {
+                await choices[project.index].store.allowChangedScripts(shown: changed.commands)
+            }
             if let form = forms[project.index] {
                 await form.allow(commands: commands, sync: waits.sync, copy: waits.copy)
             } else {
@@ -281,18 +286,36 @@ final class WorkspaceSettingsSelection {
 struct ProjectWaits: Hashable {
     /// The commands waiting for Allow; `nil` for none.
     var commands: WorkspaceCommandsAwaitingAllow?
+    /// The commands allowed before their scripts changed, which wait for Allow again; `nil` for none, and while
+    /// ``commands`` wait: their Allow comes first.
+    var changedScripts: ChangedScripts?
     /// The synced lines an agent saved that git still sees (``ProjectStore/syncAwaitingAllow()``).
     var sync: [String] = []
     /// The copied lines an agent saved whose files git still sees, with those files
     /// (``ProjectStore/copyAwaitingAllow()``).
     var copy: [CopyLinePaths] = []
 
-    var isEmpty: Bool { commands == nil && sync.isEmpty && copy.isEmpty }
+    var isEmpty: Bool { commands == nil && changedScripts == nil && sync.isEmpty && copy.isEmpty }
 
     /// The files of ``copy`` in its order, each once: two lines may find the same file.
     var copiedPaths: [String] {
         var seen = Set<String>()
         return copy.flatMap(\.paths).filter { seen.insert($0).inserted }
+    }
+}
+
+/// Commands the user allowed whose files of `.drakkar/workspace/` changed since: they run only once allowed again.
+struct ChangedScripts: Hashable {
+    /// The commands as they run now, with the fingerprints Allow approves (``WorkspaceSettingsSnapshot/approvable``).
+    var commands: WorkspaceCommands
+    /// The files changed since the user allowed the commands.
+    var files: [String]
+
+    /// The changed scripts of `settings`, as the project's own box shows them; `nil` when none changed.
+    init?(_ settings: WorkspaceSettingsSnapshot) {
+        guard let commands = settings.approvable, !settings.changedScripts.isEmpty else { return nil }
+        self.commands = commands
+        files = settings.changedScripts
     }
 }
 

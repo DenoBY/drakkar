@@ -6,7 +6,8 @@ import SwiftUI
 /// for you`, then each project's Allow box, then the note about synced and copied files with Allow all.
 ///
 /// A box names the project as a link to its item, its commands as its own box shows them, the user's edits
-/// made there with `Your edit: Allow saves it`, then `Sync` with its synced lines git sees and `Copy` with the
+/// made there with `Your edit: Allow saves it`, or its commands whose scripts changed with `Changed since you
+/// approved`, then `Sync` with its synced lines git sees and `Copy` with the
 /// files git sees of its copied lines. With one project its Allow is the primary button and there is no
 /// Allow all.
 struct FolderWaitingList: View {
@@ -57,6 +58,14 @@ struct FolderWaitingList: View {
                         if command.isEdited { AllowBoxCaption(text: WorkspaceSettingsForm.yourEditCaption) }
                     }
                 }
+                if let changed = project.waits.changedScripts {
+                    ForEach(WorkspaceSettingsForm.allowCommands(changed.commands), id: \.command) { command in
+                        label(command.label)
+                        if let text = command.text { line(text) }
+                    }
+                    AllowBoxCaption(text: WorkspaceSettingsForm.changedScriptsNote(changed.files))
+                        .padding(.top, DesignTokens.Space.s4)
+                }
                 if !project.waits.sync.isEmpty {
                     label(WorkspaceSettingsForm.syncCaption)
                     ForEach(project.waits.sync, id: \.self) { path in line(path) }
@@ -98,7 +107,7 @@ extension WorkspaceSettingsForm {
     /// The button of a project's box on the folder's item: Allow for its commands and lines, Ignore on this
     /// Mac when only lines wait.
     static func waitingAllowTitle(_ waits: ProjectWaits) -> String {
-        waits.commands == nil ? ignoreTitle : "Allow"
+        waits.commands == nil && waits.changedScripts == nil ? ignoreTitle : "Allow"
     }
 
     /// The label over the synced lines of a project's box.

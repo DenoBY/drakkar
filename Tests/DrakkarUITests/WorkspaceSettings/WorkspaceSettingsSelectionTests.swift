@@ -232,6 +232,47 @@ struct WorkspaceSettingsSelectionTests {
         #expect(app.preferences(for: fixture.backend.project.root).setupCommand == "make up --build")
     }
 
+    @Test("A project whose allowed commands' script changed since waits, its box naming the script; Allow clears it")
+    func changedScripts() async throws {
+        let fixture = try fixture()
+        defer { fixture.remove() }
+        let app = AppStore(services: fixture.folder.services, thisMac: .inProcess())
+        for bench in fixture.benches { bench.store.app = app }
+        let scripts = fixture.benches[1].root.appending(path: ".drakkar/workspace", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: scripts, withIntermediateDirectories: true)
+        try Data("echo one\n".utf8).write(to: scripts.appending(path: "setup.sh"))
+        await fixture.backend.reloadWorkspaceSettings()
+        fixture.backend.updatePreferences {
+            $0.pendingCommands = PendingWorkspaceCommands(
+                by: .agent(.claude),
+                setup: "sh .drakkar/workspace/setup.sh",
+                teardown: nil
+            )
+        }
+        let allowed = try #require(fixture.backend.workspaceSettings().pending).commands
+        #expect(await fixture.backend.allowWorkspaceCommands(shown: allowed))
+        let selection = fixture.selection(showing: fixture.folder)
+        await selection.readWaits(of: 1)
+        #expect(selection.mark(of: 1) == "setup")
+
+        try Data("echo two\n".utf8).write(to: scripts.appending(path: "setup.sh"))
+        await fixture.backend.reloadWorkspaceSettings()
+        await selection.readWaits(of: 1)
+        #expect(selection.mark(of: 1) == "waits")
+        let waits = try #require(selection.waitingProjects.first?.waits)
+        let changed = try #require(waits.changedScripts)
+        #expect(waits.commands == nil)
+        #expect(changed.files == [".drakkar/workspace/setup.sh"])
+        #expect(changed.commands.setup == "sh .drakkar/workspace/setup.sh")
+        #expect(WorkspaceSettingsForm.waitingAllowTitle(waits) == "Allow")
+
+        await selection.allowNow(selection.waitingProjects)
+        #expect(selection.waitingProjects.isEmpty)
+        #expect(selection.mark(of: 1) == "setup")
+        let settings = fixture.backend.workspaceSettings()
+        #expect(settings.isApproved && settings.changedScripts.isEmpty)
+    }
+
     @Test("A box shows the files git sees of a project's waiting copied lines under Copy; Allow hides them")
     func waitingCopy() async throws {
         let fixture = try fixture()
