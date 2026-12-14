@@ -46,7 +46,10 @@ package struct DrakkarWorktreeMarker: Sendable, Hashable, Codable {
     package var groupID: UUID?
     /// What the workspace was made to do, as its creator wrote it.
     package var task: String?
-    /// Who asked for it; markers written before the field read as the user's.
+    /// Who asked for it.
+    ///
+    /// Markers written before the field, and a creator a newer Drakkar knows, read as the user's: Drakkar never removes
+    /// those by itself.
     package var createdBy: WorkspaceCreator
     /// The name the agent gave a subagent's copy (``SubagentCopyNames``), such as `agent-<agent_id>`.
     package var agentName: String?
@@ -86,6 +89,7 @@ package struct DrakkarWorktreeMarker: Sendable, Hashable, Codable {
     /// The marker format this version of Drakkar writes.
     ///
     /// A marker of a higher version is never changed: written again, it would lose what this version does not know.
+    /// A new field or creator an older Drakkar must not lose raises it.
     package static let currentVersion = 1
     /// Name of the marker file inside the gitdir.
     package static let fileName = "drakkar.json"
@@ -148,7 +152,8 @@ package struct DrakkarWorktreeMarker: Sendable, Hashable, Codable {
         root = try container.decodeIfPresent(String.self, forKey: .root)
         groupID = try container.decodeIfPresent(UUID.self, forKey: .groupID)
         task = try container.decodeIfPresent(String.self, forKey: .task)
-        createdBy = try container.decodeIfPresent(WorkspaceCreator.self, forKey: .createdBy) ?? .user
+        let creator = try container.decodeIfPresent(String.self, forKey: .createdBy)
+        createdBy = creator.flatMap(WorkspaceCreator.init) ?? .user
         cameBackFromTrash = try container.decodeIfPresent(Bool.self, forKey: .cameBackFromTrash) ?? false
         agentName = try container.decodeIfPresent(String.self, forKey: .agentName)
         sessionID = try container.decodeIfPresent(String.self, forKey: .sessionID)
