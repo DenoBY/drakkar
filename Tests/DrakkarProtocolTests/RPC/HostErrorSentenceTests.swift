@@ -6,7 +6,7 @@ import Testing
 struct HostErrorSentenceTests {
     @Test("The connection and the host say why in words that name no machine")
     func connection() {
-        #expect(ErrorText.of(HostError.offline) == "Not connected.")
+        #expect(ErrorText.of(HostError.offline) == "The server is not connected.")
         #expect(ErrorText.of(HostError.outcomeUnknown) == "The result is unknown — check the repository.")
         #expect(ErrorText.of(HostError.cancelled) == "Cancelled.")
         #expect(ErrorText.of(HostError.internal) == "Something went wrong.")

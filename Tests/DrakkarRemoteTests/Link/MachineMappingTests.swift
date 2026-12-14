@@ -253,7 +253,7 @@ struct MachineMappingTests {
         #expect(model.progress[.switchOver] == .done)
         relay.failed(.target(.offline))
         #expect(
-            model.stage == .failed(.cleanUp, reason: "dev-1 stopped the move.", output: "Not connected.")
+            model.stage == .failed(.cleanUp, reason: "dev-1 stopped the move.", output: "The server is not connected.")
         )
 
         let other = MoveWorkspaceModel(facts: facts, mover: IdleMover())

@@ -4,7 +4,7 @@ extension HostError: UserFacingError {
     /// What the host answered, in words that name no machine: this Mac's own host needs no name.
     package var sentence: String {
         switch self {
-        case .offline: "Not connected."
+        case .offline: "The server is not connected."
         case .outcomeUnknown: "The result is unknown — check the repository."
         case .cancelled: "Cancelled."
         case .versionMismatch: "The machine's drakkar-host is another build: it can't do this until Drakkar updates it."
