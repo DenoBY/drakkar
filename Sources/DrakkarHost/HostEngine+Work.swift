@@ -557,7 +557,7 @@ extension HostEngine {
     /// - Returns: The answer, `nil` when there are none.
     private func answerReports(for agentID: String) -> WorkspaceReportsAnswer? {
         let keys = work.pending(for: agentID, among: openTurns, waking: true)
-        guard let text = work.message(keys) else { return nil }
+        guard let text = work.message(keys, now: turnTimings.now()) else { return nil }
         let id = UUID()
         work.mark(keys, .sending(id: id))
         take(.reportsSent(id), of: agentID, origin: nil)
@@ -673,7 +673,7 @@ extension HostEngine {
         if let reason, reason.agentGoesOn {
             let keys = work.pending(for: agentID, among: openTurns, startingOn: session)
             work.mark(keys, .delivered)
-            reports = work.message(keys)
+            reports = work.message(keys, now: turnTimings.now())
         }
         let parts = [group, rules, reports].compactMap(\.self)
         return parts.isEmpty ? nil : parts.joined(separator: "\n\n")

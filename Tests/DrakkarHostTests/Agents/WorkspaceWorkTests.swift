@@ -77,8 +77,8 @@ struct WorkspaceWorkTests {
         #expect(failed.isEmpty)
         let keys = work.pending(for: "creator", among: ["creator": creator, "child": done])
         #expect(keys == ["/repo/ws-1"])
-        #expect(work.message(keys)?.contains("Workspace ws-1 finished") == true)
-        #expect(work.message(keys)?.contains("Added it.") == true)
+        #expect(work.message(keys, now: Date())?.contains("Workspace ws-1 finished") == true)
+        #expect(work.message(keys, now: Date())?.contains("Added it.") == true)
     }
 
     @Test("A child whose agent exits mid-work ends in error and tells the failure to its creator's release")
@@ -195,7 +195,7 @@ struct WorkspaceWorkTests {
         #expect(work.busy["/repo/ws-1"] != nil)
         _ = count(&work, child(), ["creator": creator, "child": done], at: 5)
         #expect(work.pending(for: "creator", among: ["creator": creator]) == ["/repo/ws-1"])
-        #expect(work.message(["/repo/ws-1"])?.contains("Done.") == true)
+        #expect(work.message(["/repo/ws-1"], now: Date())?.contains("Done.") == true)
     }
 
     @Test("A busy child a count misses and that is gone from disk is let go of with its work")
@@ -219,7 +219,8 @@ struct WorkspaceWorkTests {
         #expect(free.agents["creator"]?.workspaces == 0)
         let keys = work.pending(for: "creator", among: ["creator": creator])
         #expect(
-            work.message(keys) == WorkspaceReport.lead + "\n\nWorkspace ws-1 was deleted before its agent reported."
+            work.message(keys, now: Date())
+                == WorkspaceReport.lead + "\n\nWorkspace ws-1 was deleted before its agent reported."
         )
     }
 
@@ -233,7 +234,8 @@ struct WorkspaceWorkTests {
         #expect(work.reports["/repo/ws-1"] == nil)
         let keys = work.pending(for: "creator", among: ["creator": creator])
         #expect(keys.count == 1)
-        #expect(work.message(keys)?.hasSuffix("Workspace ws-1 was deleted before its agent reported.") == true)
+        let told = work.message(keys, now: Date())
+        #expect(told?.hasSuffix("Workspace ws-1 was deleted before its agent reported.") == true)
 
         _ = count(&work, child(), ["creator": creator, "child": working], at: 5)
         #expect(work.reports["/repo/ws-1"] == nil)

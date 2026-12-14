@@ -97,9 +97,9 @@ package struct ClaudeHookTranslator: Sendable {
     /// Takes the task `event` says was started, and who started it.
     private mutating func note(_ event: ClaudeHookEvent) {
         if let monitor = event.monitorTaskID { monitors[monitor] = event.sessionID }
-        if let task = event.startedTaskID, let limit = event.startedTaskTimeLimit {
-            // The call returned after its task started, so the limit is up before this deadline.
-            let start = event.receivedAt ?? Date()
+        // The call returned after its task started, so the limit is up before this deadline. Without the time the
+        // event was read, the deadline is not known.
+        if let task = event.startedTaskID, let limit = event.startedTaskTimeLimit, let start = event.receivedAt {
             deadlines[task] = Deadline(session: event.sessionID, at: start + (limit + Self.deadlineMargin).timeInterval)
         }
         owners.note(event)
