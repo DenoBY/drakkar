@@ -1,4 +1,5 @@
 import AppKit
+import DrakkarCore
 import DrakkarModel
 import DrakkarState
 import DrakkarTerminal
@@ -11,10 +12,12 @@ import DrakkarTerminal
 @MainActor
 final class ServerPastes {
     private let store: AppStore
+    private let files: any MacFiles
     private static let log = DrakkarLog(.terminal)
 
-    init(store: AppStore) {
+    init(store: AppStore, files: any MacFiles) {
         self.store = store
+        self.files = files
     }
 
     /// Uploads `transfer` into the session of `pane`, then pastes the paths into `view`.
@@ -37,11 +40,12 @@ final class ServerPastes {
             by: .user,
             afterQuit: .startsOver
         )
+        let files = files
         Task { [weak self, weak view, weak pane] in
             defer { activity.end() }
             let outcome: Result<[String], ServerPasteFailure>
             do throws(ServerPasteFailure) {
-                outcome = .success(try await Self.upload(transfer, to: session, subject: subject))
+                outcome = .success(try await Self.upload(transfer, to: session, subject: subject, files: files))
             } catch {
                 activity.failed(with: error)
                 outcome = .failure(error)
@@ -65,18 +69,21 @@ final class ServerPastes {
     /// Uploads the image or each file in turn, one in memory at a time.
     ///
     /// - Returns: Their paths on the server, in order.
-    private static func upload(_ transfer: TerminalTransfer, to session: ServerSession, subject: String)
-        async throws(ServerPasteFailure) -> [String]
-    {
+    private static func upload(
+        _ transfer: TerminalTransfer,
+        to session: ServerSession,
+        subject: String,
+        files: any MacFiles
+    ) async throws(ServerPasteFailure) -> [String] {
         switch transfer {
         case .image(let png):
             let file = ServerPasteFile(name: ServerPaste.imageName(at: Date()), bytes: Array(png))
             return [try await session.upload(file, subject: subject)]
         case .files(let urls):
-            try await check(urls, subject: subject)
+            try await check(urls, subject: subject, files: files)
             var paths: [String] = []
             for url in urls {
-                let file = try await read(url, subject: subject)
+                let file = try await read(url, subject: subject, files: files)
                 paths.append(try await session.upload(file, subject: subject))
             }
             return paths
@@ -85,31 +92,29 @@ final class ServerPastes {
 
     /// Fails unless every one of `urls` is a file a paste takes, before any of them goes up.
     @concurrent
-    nonisolated private static func check(_ urls: [URL], subject: String) async throws(ServerPasteFailure) {
+    nonisolated private static func check(_ urls: [URL], subject: String, files: any MacFiles)
+        async throws(ServerPasteFailure)
+    {
         for url in urls {
             let name = url.lastPathComponent
-            let values: URLResourceValues
+            let item: MacFileItem
             do {
-                values = try url.resourceValues(forKeys: [.isDirectoryKey, .fileSizeKey])
+                item = try files.item(at: url, followingLinks: false)
             } catch {
                 throw unreadable(name, subject: subject)
             }
-            let refusal = ServerPaste.refusal(
-                of: name,
-                size: values.fileSize ?? 0,
-                isFolder: values.isDirectory ?? false
-            )
+            let refusal = ServerPaste.refusal(of: name, size: item.size, isFolder: item.isFolder)
             if let refusal { throw ServerPasteFailure(title: ServerPaste.failureTitle(subject), reason: refusal) }
         }
     }
 
     @concurrent
-    nonisolated private static func read(_ url: URL, subject: String) async throws(ServerPasteFailure)
-        -> ServerPasteFile
+    nonisolated private static func read(_ url: URL, subject: String, files: any MacFiles)
+        async throws(ServerPasteFailure) -> ServerPasteFile
     {
         let name = url.lastPathComponent
         do {
-            let data = try Data(contentsOf: url, options: .mappedIfSafe)
+            let data = try files.contents(of: url)
             // The file may have grown since the check.
             if let refusal = ServerPaste.refusal(of: name, size: data.count, isFolder: false) {
                 throw ServerPasteFailure(title: ServerPaste.failureTitle(subject), reason: refusal)

@@ -94,7 +94,7 @@ final class FilesHarness {
         )
         store = AppStore(services: services, thisMac: thisMac)
         hostClient = thisMac.client
-        let pool = TerminalPool(app: terminalApp, store: store)
+        let pool = TerminalPool(app: terminalApp, store: store, files: LocalMacFiles())
         let locator = LanguageServerLocator.standard()
         let files = HostProjectFiles(client: thisMac.client)
         let machine = HostLanguageServers(client: thisMac.client)

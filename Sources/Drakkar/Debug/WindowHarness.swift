@@ -109,7 +109,7 @@ final class WindowHarness {
         store = AppStore(services: services, thisMac: thisMac)
         if let width = environment["DRAKKAR_HARNESS_SIDEBAR"].flatMap(Double.init) { store.resizeSidebar(to: width) }
         welcome = WelcomeStore(app: store, finder: DemoFinder(root: root), home: root)
-        pool = TerminalPool(app: terminalApp, store: store)
+        pool = TerminalPool(app: terminalApp, store: store, files: LocalMacFiles())
         let hooks = WindowHooks()
         backlog = BacklogMode(hooks: hooks)
         hooks.backlog = backlog

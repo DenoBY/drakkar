@@ -74,7 +74,7 @@ final class AgentWorkspacesHarness {
             leftBehind: HostWorktrees(client: thisMac.client),
         )
         store = AppStore(services: services, thisMac: thisMac)
-        let pool = TerminalPool(app: terminalApp, store: store)
+        let pool = TerminalPool(app: terminalApp, store: store, files: LocalMacFiles())
         hooks = WindowHooks()
         coordinator = WindowCoordinator(store: store, pool: pool, hooks: hooks)
         let files = HostProjectFiles(client: thisMac.client)
