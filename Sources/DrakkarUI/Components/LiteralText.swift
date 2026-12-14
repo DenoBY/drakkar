@@ -28,9 +28,17 @@ final class LiteralTextProbeView: NSView {
         focusObservation = nil
         restore()
         guard let window else { return }
-        // The field editor becomes first responder before the field makes itself its delegate: look once that is done.
         focusObservation = window.observe(\.firstResponder, options: [.initial]) { [weak self] _, _ in
-            Task { @MainActor in self?.firstResponderChanged() }
+            MainActor.assumeIsolated {
+                // The field editor becomes first responder before the field makes itself its delegate, so the probes
+                // look a hop later: in one hop every probe gives its settings back, in the next one takes them, and
+                // never takes another probe's literal ones for the editor's own. The main actor keeps that order.
+                self?.restoreUnlessEditing()
+                Task { @MainActor in
+                    self?.restoreUnlessEditing()
+                    Task { @MainActor in self?.firstResponderChanged() }
+                }
+            }
         }
     }
 
@@ -49,6 +57,12 @@ final class LiteralTextProbeView: NSView {
         restore()
         literal = LiteralEdit(editor: editor, field: field, shared: SharedEditorSettings(of: editor, field: field))
         SharedEditorSettings.literal.apply(to: editor, field: field)
+    }
+
+    private func restoreUnlessEditing() {
+        guard let literal else { return }
+        let stillEditing = window?.firstResponder === literal.editor && literal.editor.delegate === literal.field
+        if !stillEditing { restore() }
     }
 
     /// True when `field` lies over this view: SwiftUI puts the field and its background side by side.
