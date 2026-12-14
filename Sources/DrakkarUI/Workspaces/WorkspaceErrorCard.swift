@@ -5,25 +5,25 @@ import DrakkarState
 /// Sizes of the card of a workspace that could not be created.
 private enum ErrorCardMetrics {
     /// Left padding and the dot's column, as in a workspace row.
-    static let padding = Scale.length(10)
-    static let dotGap = Scale.length(10)
+    static let padding: CGFloat = DesignTokens.Space.s10
+    static let dotGap: CGFloat = DesignTokens.Space.s10
     /// Padding `8px 6px 10px 10px`, × 22 points, message box with 6/8 padding.
-    static let top = Scale.length(8)
-    static let right = Scale.length(6)
-    static let bottom = Scale.length(10)
+    static let top: CGFloat = DesignTokens.Space.s8
+    static let right: CGFloat = DesignTokens.Space.s6
+    static let bottom: CGFloat = DesignTokens.Space.s10
     static let dotTop = Scale.length(5)
     static let close: CGFloat = 22
     static let closeIcon: CGFloat = 12
     static let titleHeight = Scale.length(18)
-    static let gap = Scale.length(8)
-    static let boxInsetX = Scale.length(8)
-    static let boxInsetY = Scale.length(6)
-    static let boxRight = Scale.length(4)
+    static let gap: CGFloat = DesignTokens.Space.s8
+    static let boxInsetX: CGFloat = DesignTokens.Space.s8
+    static let boxInsetY: CGFloat = DesignTokens.Space.s6
+    static let boxRight: CGFloat = DesignTokens.Space.s4
     static let buttonHeight = Scale.length(26)
     /// Buttons that do not fit side by side go under each other.
-    static let buttonGap = Scale.length(6)
+    static let buttonGap: CGFloat = DesignTokens.Space.s6
     /// Font size of the card's primary button.
-    static let buttonFont = Scale.font(12)
+    static let buttonFont = DesignTokens.Text.small.size
 }
 
 /// What a button of the error card does.

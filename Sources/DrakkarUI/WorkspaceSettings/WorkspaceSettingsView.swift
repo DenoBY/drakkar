@@ -22,25 +22,25 @@ package enum WorkspaceSettingsMetrics {
     static let sharingHeight = Scale.length(26)
     static let fieldInsets = EdgeInsets(
         top: Scale.length(7),
-        leading: Scale.length(10),
+        leading: DesignTokens.Space.s10,
         bottom: Scale.length(7),
-        trailing: Scale.length(10)
+        trailing: DesignTokens.Space.s10
     )
     static let fieldLine = Scale.length(19)
     /// Setup, full setup and teardown start one line tall and grow with their text.
-    static let fieldMinHeight = Scale.length(28)
-    static let copyRowHeight = Scale.length(28)
+    static let fieldMinHeight: CGFloat = DesignTokens.Space.s28
+    static let copyRowHeight: CGFloat = DesignTokens.Space.s28
     static let copyRowInsets = EdgeInsets(
         top: Scale.length(0),
-        leading: Scale.length(10),
+        leading: DesignTokens.Space.s10,
         bottom: Scale.length(0),
-        trailing: Scale.length(8)
+        trailing: DesignTokens.Space.s8
     )
     static let copyClose: CGFloat = 11
     /// The warning under a synced line git sees: `padding: 0 8px 7px 10px`, a 13-point icon.
     static let visibleBottom = Scale.length(7)
     static let visibleIcon: CGFloat = 13
-    static let visibleCaptionSize = Scale.font(11.5)
+    static let visibleCaptionSize = DesignTokens.Text.hint.size
     /// `copy | sync` of a copy line: segments 18 tall, `padding: 0 7px`.
     static let modeHeight = Scale.length(18)
     static let modePadding = Scale.length(7)
@@ -67,22 +67,22 @@ package enum WorkspaceSettingsMetrics {
     /// The parts of the card: the machine's settings, `padding: 12px 16px 16px`, under `MACHINE` with the select on
     /// several machines; the copy list 10 under `ALL MACHINES` there; each head 28 tall.
     static let machinePartInsets = EdgeInsets(
-        top: Scale.length(12),
-        leading: Scale.length(16),
-        bottom: Scale.length(16),
-        trailing: Scale.length(16)
+        top: DesignTokens.Space.s12,
+        leading: DesignTokens.Space.s16,
+        bottom: DesignTokens.Space.s16,
+        trailing: DesignTokens.Space.s16
     )
-    static let sharedPartSpacing = Scale.length(10)
-    static let partHeadHeight = Scale.length(28)
+    static let sharedPartSpacing: CGFloat = DesignTokens.Space.s10
+    static let partHeadHeight: CGFloat = DesignTokens.Space.s28
     /// The copy list in its column or over the machine's settings: `padding: 12px 16px 16px`.
     static let filesPartInsets = EdgeInsets(
-        top: Scale.length(12),
-        leading: Scale.length(16),
-        bottom: Scale.length(16),
-        trailing: Scale.length(16)
+        top: DesignTokens.Space.s12,
+        leading: DesignTokens.Space.s16,
+        bottom: DesignTokens.Space.s16,
+        trailing: DesignTokens.Space.s16
     )
     /// ⓘ beside a field's name: a 16 square, its help 320 wide.
-    static let infoSide = Scale.length(16)
+    static let infoSide: CGFloat = DesignTokens.Space.s16
     static let infoWidth = Scale.length(320)
     /// The menu of Send of a line, and the chevron of Send ▾ that opens it.
     static let sendMenuWidth = Scale.length(240)
@@ -90,7 +90,7 @@ package enum WorkspaceSettingsMetrics {
     static let sendMenuMaxWidth = Scale.length(360)
     /// A press moves this far before a line follows the pointer; its copy stands this far right of the pointer.
     static let dragThreshold: CGFloat = 4
-    static let ghostOffset = Scale.length(10)
+    static let ghostOffset: CGFloat = DesignTokens.Space.s10
     /// A line inside the folder of another line stands this far in under it, as the Files tree's steps.
     package static let treeIndent = FilesMetrics.treeIndent
     static let sendChevron: CGFloat = 9
@@ -580,10 +580,10 @@ struct WorkspaceSettingsView: View {
     /// The box over commands allowed before the scripts of `.drakkar/workspace/` changed, with the files that did.
     @ViewBuilder
     private var changedScriptsBox: some View {
-        if !form.isOverridden, let commands = form.snapshot.approvable, !form.snapshot.changedScripts.isEmpty {
+        if !form.isOverridden, let changed = ChangedScripts(form.snapshot) {
             SettingsAllowBox(head: WorkspaceSettingsForm.changedScriptsHead, allow: form.allowChangedScripts) {
-                ForEach(WorkspaceSettingsForm.allowCommands(commands), id: \.command, content: allowRow)
-                AllowBoxCaption(text: WorkspaceSettingsForm.changedScriptsNote(form.snapshot.changedScripts))
+                ForEach(WorkspaceSettingsForm.allowCommands(changed.commands), id: \.command, content: allowRow)
+                AllowBoxCaption(text: WorkspaceSettingsForm.changedScriptsNote(changed.files))
                     .padding(.top, DesignTokens.Space.s4)
             }
         }
@@ -1383,7 +1383,7 @@ struct WorkspaceSettingsView: View {
             Text(form.isFromRepository ? "Close" : "Done")
                 .font(fonts.font(DesignTokens.Text.bodyStrong, size: SettingsMetrics.fieldFont))
                 .fontWeight(.semibold)
-                .foregroundStyle(Theme.Color.backdrop.color)
+                .foregroundStyle(Theme.Color.onAccent.color)
                 .padding(.horizontal, WorkspaceSettingsMetrics.buttonPadding)
                 .frame(height: WorkspaceSettingsMetrics.buttonHeight)
                 .background(RoundedRectangle(cornerRadius: DesignTokens.Radius.sm).fill(Theme.Color.accent.color))

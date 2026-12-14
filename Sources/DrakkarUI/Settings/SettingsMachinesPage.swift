@@ -8,27 +8,27 @@ enum MachinesSettingsMetrics {
     static let listWidth = Scale.length(300)
     static let rowHeight = Scale.length(44)
     static let rowInsets = EdgeInsets(
-        top: Scale.length(4),
-        leading: Scale.length(10),
-        bottom: Scale.length(4),
-        trailing: Scale.length(10)
+        top: DesignTokens.Space.s4,
+        leading: DesignTokens.Space.s10,
+        bottom: DesignTokens.Space.s4,
+        trailing: DesignTokens.Space.s10
     )
     static let paneInsets = EdgeInsets(
         top: Scale.length(18),
-        leading: Scale.length(24),
+        leading: DesignTokens.Space.s24,
         bottom: Scale.length(18),
-        trailing: Scale.length(24)
+        trailing: DesignTokens.Space.s24
     )
     static let labelWidth = Scale.length(140)
     static let factPadding = Scale.length(9)
     static let bannerInsets = EdgeInsets(
-        top: Scale.length(10),
-        leading: Scale.length(12),
-        bottom: Scale.length(10),
-        trailing: Scale.length(12)
+        top: DesignTokens.Space.s10,
+        leading: DesignTokens.Space.s12,
+        bottom: DesignTokens.Space.s10,
+        trailing: DesignTokens.Space.s12
     )
     static let progressHeight: CGFloat = 4
-    static let dotColumn = Scale.length(16)
+    static let dotColumn: CGFloat = DesignTokens.Space.s16
 }
 
 /// Settings › Machines: this Mac and the servers on the left, the one picked on the right.

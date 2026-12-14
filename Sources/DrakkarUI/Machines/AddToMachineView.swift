@@ -5,7 +5,7 @@ import SwiftUI
 /// Sizes of Add to <machine>: a 600-wide card, options with 10 inside.
 enum AddToMachineMetrics {
     static let width = Scale.length(600)
-    static let optionPadding = Scale.length(10)
+    static let optionPadding: CGFloat = DesignTokens.Space.s10
     static let labelWidth = Scale.length(56)
     /// The ring of a way: a thick accent ring when picked, a thin border otherwise.
     static let radioOn: CGFloat = 4

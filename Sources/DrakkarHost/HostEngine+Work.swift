@@ -128,6 +128,12 @@ extension HostEngine {
         _ = hookOrder.enqueue { await self.countWork() }
     }
 
+    /// Counts the work again after what was queued before, and returns once that count ran.
+    func countWorkNow() async {
+        scheduleCount()
+        await waitForQueued()
+    }
+
     /// The open agent panes of the machine with their turns: those a client launched an agent in, not retired.
     private var openTurns: [String: AgentTurn] {
         turns.entries.compactMapValues { $0.isAgentPane && !$0.turn.isRetired ? $0.turn : nil }

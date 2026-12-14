@@ -55,6 +55,15 @@ extension AppStore {
         await reloadPlacePreferences(of: id, from: storage)
     }
 
+    /// Sends what waits to go to the preferences of the machine of `store` and returns once it is there.
+    func flushPreferences(of store: ProjectStore) async {
+        if store.services.server == nil {
+            await services.preferences?.flush()
+        } else {
+            await preferencesStorage(of: store)?.flush()
+        }
+    }
+
     /// Sends what waits to go to the servers' preferences and returns once it is there, before the app quits.
     func flushServerPreferences() async {
         let kept = serverPreferences.values

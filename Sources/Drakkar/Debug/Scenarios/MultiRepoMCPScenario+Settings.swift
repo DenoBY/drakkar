@@ -12,7 +12,7 @@ import Foundation
 /// `run_workspace_setup` in api's folder of its workspace, the folder's own settings never; later it saves api's
 /// and web's settings with a synced line waiting, and api's with a copied `.env.testing` git sees waiting too: a
 /// workspace made then has no `.env.testing`; Allow all on the folder's item allows both, and the next workspace
-/// gets it.
+/// gets it. A script of web changed after that makes web wait again on the folder's item, until its Allow there.
 extension MultiRepoMCPScenario {
     /// The note beside Allow all.
     private static let waitingNote = "Synced and copied files go to .git/info/exclude on this Mac."
@@ -192,6 +192,7 @@ extension MultiRepoMCPScenario {
                 try s.disk.write("TOKEN=\(name)\n", to: ".env", in: root.appending(path: name))
             }
             try s.disk.write(copiedText, to: copied, in: root.appending(path: "api"))
+            try s.disk.write("echo one\n", to: webScript, in: root.appending(path: "web"))
         }
         try await clickFolderRow(main: main, project: project, window: window, s: s)
         // Alone first: with commands waiting too, the workspace made next would wait for the setup's approval.
@@ -363,6 +364,83 @@ extension MultiRepoMCPScenario {
                 copiedText,
                 "\(copied) in api of env-after, allowed"
             )
+        }
+    }
+
+    /// A script of web's `.drakkar/workspace/`, there when Allow all allows web's setup.
+    private static let webScript = ".drakkar/workspace/lib.sh"
+
+    /// web's script changes after Allow all allowed its setup: the folder's item lists web as waiting with its
+    /// commands and `Changed since you approved`, the project list marks it `waits`, and Allow there allows the
+    /// script as it is now.
+    static func changedScript(root: URL, project: ProjectStore, main: PaneModel, window: NSWindow, s: ScenarioContext)
+        async throws
+    {
+        let head = "1 project waits for you"
+        let changed = "Changed since you approved: \(webScript)"
+        try await s.prepare("web's \(webScript) changes after its setup was allowed") {
+            try s.disk.write("echo two\n", to: webScript, in: root.appending(path: "web"))
+        }
+        try await clickFolderRow(main: main, project: project, window: window, s: s)
+        try await WorkspaceSettingsScenario.clickMore(in: window, s: s)
+        try await s.step("Click Workspace settings…") {
+            try s.user.press(try s.ui.menuItem("Workspace settings…", in: window))
+        } expect: {
+            try WorkspaceSettingsScenario.requireSheet(head, in: window, s: s)
+            let boxes = try waitingBoxes(after: head, in: window, s: s)
+            try ScenarioCheckFailure.requireEqual(boxes.map(\.project), ["web"], "the boxes")
+            let box = try s.found(boxes.first, "the box of web")
+            try ScenarioCheckFailure.requireEqual(box.allows, 1, "the Allow buttons in the box of web")
+            for text in ["Setup", "echo web > .ready", changed] {
+                try s.check(
+                    box.texts.contains(text),
+                    "“\(text)” in the box of web",
+                    got: box.texts.joined(separator: " | ")
+                )
+            }
+        }
+        await s.shot("folder-waits-script", of: window)
+
+        try await s.step("Click the project list in the title") {
+            try s.user.press(try s.ui.accessibleButton("Project", in: window))
+        } expect: {
+            for (name, mark) in [("web", "waits"), ("api", "setup")] {
+                let rows = s.ui.accessibleButtons(name, in: window).map(\.name)
+                try s.check(
+                    rows.contains { $0.contains(mark) },
+                    "\(name) marked \(mark)",
+                    got: rows.joined(separator: " | ")
+                )
+            }
+        }
+        try await s.step("Click \(folderName)") {
+            try s.user.press(try folderEntry(in: window, s: s))
+        } expect: {
+            try s.check((try? folderEntry(in: window, s: s)) == nil, "the list closed", got: "open")
+            try WorkspaceSettingsScenario.requireSheet(head, in: window, s: s)
+        }
+        try await s.step("Click Allow") {
+            try s.user.press(try s.ui.accessibleButton("Allow", in: window))
+        } expect: {
+            let settings = try member("web", of: project, s: s).workspaceSettings()
+            try s.check(settings.isApproved, "web's setup allowed", got: "still waiting")
+            try ScenarioCheckFailure.requireEqual(settings.changedScripts, [], "web's changed scripts")
+            try s.check(!s.ui.showsText(head, in: window), "the box gone", got: "still there")
+        }
+        try await s.step("Click the project list in the title") {
+            try s.user.press(try s.ui.accessibleButton("Project", in: window))
+        } expect: {
+            try requireMarks("setup", in: window, s: s)
+        }
+        try await s.step("Click \(folderName)") {
+            try s.user.press(try folderEntry(in: window, s: s))
+        } expect: {
+            try s.check((try? folderEntry(in: window, s: s)) == nil, "the list closed", got: "open")
+        }
+        try await s.step("Click Done") {
+            try s.user.press(try s.ui.accessibleButton("Done", in: window))
+        } expect: {
+            try s.check(!s.ui.showsText("Workspace settings", in: window), "the sheet closed", got: "open")
         }
     }
 

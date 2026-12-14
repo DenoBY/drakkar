@@ -603,7 +603,7 @@ package final class AppStore {
     /// They come from `open -a`, the Dock and later launches; what is not a folder is passed over.
     package func openRequested(_ folders: [URL]) async {
         for folder in folders where await folderExists(folder) {
-            if let project = await open(folder) { select(project) }
+            await open(folder)
         }
     }
 
@@ -638,16 +638,18 @@ package final class AppStore {
         let store = ProjectStore(project: Project(root: root), services: services, app: self)
         let target = window ?? windows.first ?? makeWindow(frame: nil)
         target.projects.append(store)
-        if focus || target.selectedProjectID == nil { target.selectedProjectID = store.id }
-        if focus { target.isInboxOpen = false }
+        if !focus, target.selectedProjectID == nil { target.selectedProjectID = store.id }
         remember(store.project)
         // Taken before the load: a save while it runs, or closing the project, keeps it.
         let layout = takeSavedLayout(for: root)
         store.layoutToRestore = layout
+        // Shown before the load, not after: a project the user picks while it loads stays in front.
+        if focus { select(store) }
         store.startOpening()
         await store.load()
         if let layout, store.layoutToRestore != nil { store.restore(layout) }
         store.finishOpening()
+        if focus { visibilityChanged() }
         syncPlaces(of: store)
         scheduleSave()
         // Its tabs are known now, and a point whose agent's tab is not among them can be taken again.

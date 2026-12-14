@@ -9,22 +9,22 @@ enum SettingsMetrics {
     /// The page list: 232 wide, `padding: 12px`, items 32 tall with `gap: 2px`.
     static let navWidth = Scale.length(232)
     static let navItemHeight = Scale.length(32)
-    static let navItemPadding = Scale.length(10)
+    static let navItemPadding: CGFloat = DesignTokens.Space.s10
     static let navIcon: CGFloat = 15
     /// Search fields: 28 tall, 13-point magnifier, 12.5-point text.
-    static let searchHeight = Scale.length(28)
+    static let searchHeight: CGFloat = DesignTokens.Space.s28
     static let searchIcon: CGFloat = 13
     /// The keyboard button by the Keymap search, as tall and wide as the field, and × in the field.
     static let keySearchIcon: CGFloat = 15
     static let clearKeysIcon: CGFloat = 11
-    static let clearKeysButton = Scale.length(16)
-    static let fieldFont = Scale.font(12.5)
+    static let clearKeysButton: CGFloat = DesignTokens.Space.s16
+    static let fieldFont = DesignTokens.Text.row.size
     /// The page: `padding: 20px 28px 28px`, `gap: 24px` between groups, rows `gap: 12px`.
     static let pageInsets = EdgeInsets(
-        top: Scale.length(20),
-        leading: Scale.length(28),
-        bottom: Scale.length(28),
-        trailing: Scale.length(28)
+        top: DesignTokens.Space.s20,
+        leading: DesignTokens.Space.s28,
+        bottom: DesignTokens.Space.s28,
+        trailing: DesignTokens.Space.s28
     )
     static let leadWidth = Scale.length(640)
     /// A page of settings, its insets in: about as wide as its widest content (a 640 lead, the Notifications table),
@@ -37,9 +37,9 @@ enum SettingsMetrics {
     /// The switch: 28×16 track, 12-point knob; its sentence 10 points after; hints under it 38 in.
     static let switchSize = CGSize(width: 28, height: 16)
     static let knob: CGFloat = 12
-    static let switchHintIndent = switchSize.width + Scale.length(10)
+    static let switchHintIndent = switchSize.width + DesignTokens.Space.s10
     /// Segments 24 tall in a 1-point inset track; dropdowns 260 wide; paths up to 480.
-    static let segmentHeight = Scale.length(24)
+    static let segmentHeight: CGFloat = DesignTokens.Space.s24
     static let segmentRadius: CGFloat = 5
     /// The compact segments of a flow line: 22 tall in a 7-point-radius track.
     static let compactSegmentHeight = Scale.length(22)
@@ -56,7 +56,7 @@ enum SettingsMetrics {
     /// A dropdown choice with what it means under its label: `padding: 6px 10px`, `gap: 1px`, the
     /// meaning 11.5 points.
     static let menuDetailRowHeight = Scale.length(46)
-    static let menuDetailSize = Scale.font(11.5)
+    static let menuDetailSize = DesignTokens.Text.hint.size
     static let menuDetailGap = Scale.length(1)
     /// The note under a dropdown's options lines up with their labels.
     static let menuNoteIndent = Scale.length(30)
@@ -68,7 +68,7 @@ enum SettingsMetrics {
     static let interfaceSizes: ClosedRange<Double> = 12...15
     static let terminalSizes: ClosedRange<Double> = 10...18
     /// The size stepper: 28-point buttons around a 52-point value.
-    static let stepperButton = Scale.length(28)
+    static let stepperButton: CGFloat = DesignTokens.Space.s28
     static let stepperValue = Scale.length(52)
     /// The terminal preview: up to 520 wide, `padding: 10px 12px`, `line-height: 1.55`; at Terminal font
     /// size, so not scaled.
@@ -96,7 +96,7 @@ extension View {
             )
             // One shadow for the whole list: without the group each row's fill and text cast their own.
             .compositingGroup()
-            .shadow(color: shadow.color.color, radius: shadow.radius, y: shadow.y)
+            .shadow(color: shadow.color.color, radius: shadow.radius, x: shadow.offsetX, y: shadow.offsetY)
     }
 }
 

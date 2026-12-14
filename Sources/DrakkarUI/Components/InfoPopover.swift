@@ -189,8 +189,8 @@ package final class InfoPopover: Surface, OverlayMenu {
 /// control.
 enum InfoPopoverMetrics {
     /// Horizontal inset as `width`, vertical as `height`.
-    static let insets = NSSize(width: Scale.length(12), height: Scale.length(10))
-    static let anchorGap = Scale.length(4)
+    static let insets = NSSize(width: DesignTokens.Space.s12, height: DesignTokens.Space.s10)
+    static let anchorGap: CGFloat = DesignTokens.Space.s4
     static let escape: UInt16 = 53
     /// How long the pointer rests on the ⓘ before its help opens.
     static let openDelay = Duration.milliseconds(300)

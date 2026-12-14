@@ -8,22 +8,22 @@ private enum TitleBarMetrics {
     /// A traffic light circle; the window buttons are centred on it.
     static let trafficLight: CGFloat = 12
     /// "+" and the branch widget.
-    static let button = Scale.length(28)
+    static let button: CGFloat = DesignTokens.Space.s28
     /// The branch widget at its widest: a longer name is cut in the middle.
     static let branchMaxWidth = Scale.length(360)
     static let openIcon: CGFloat = 14
-    static let openGap = Scale.length(8)
+    static let openGap: CGFloat = DesignTokens.Space.s8
     /// Project tabs: smallest width, gap opened where a tab drops.
     static let tabMinWidth = Scale.length(160)
-    static let dropGap = Scale.length(24)
+    static let dropGap: CGFloat = DesignTokens.Space.s24
     /// After "+" of project tabs that scroll.
-    static let overflowTrailing = Scale.length(4)
+    static let overflowTrailing: CGFloat = DesignTokens.Space.s4
     /// The × of a project tab, the same as on the editor's file tabs: a 20-point button
     /// with a 12-point icon, 6 after the name, 8 from the right edge.
     static let closeButton: CGFloat = 20
     static let closeIcon: CGFloat = 12
-    static let closeGap = Scale.length(6)
-    static let closeRightPadding = Scale.length(8)
+    static let closeGap: CGFloat = DesignTokens.Space.s6
+    static let closeRightPadding: CGFloat = DesignTokens.Space.s8
     /// A window made from a dropped tab: its size when there is no window to copy, and where the
     /// tab sits under the mouse.
     static let detachedSize = NSSize(width: 1200, height: 800)
@@ -33,7 +33,7 @@ private enum TitleBarMetrics {
     static let branchIcon: CGFloat = 14
     static let chevron: CGFloat = 10
     /// Indent of nested rows in the branch menu.
-    static let menuIndent = Scale.length(16)
+    static let menuIndent: CGFloat = DesignTokens.Space.s16
     /// The branch menu of one project of a folder of several, beside the folder's menu.
     static let projectMenuWidth = Scale.length(300)
     /// Branches under Recent in the branch menu.

@@ -243,7 +243,7 @@ final class BacklogFullView: BacklogTaskView {
         )
         projects.staysOnOneLine = true
         back.iconSize = 12
-        back.textFont = DesignTokens.Text.body.resized(to: Scale.font(12.5))
+        back.textFont = DesignTokens.Text.row.nsFont
         back.onPress = { [weak self] in self?.escape() }
         editButton.toolTip = "Edit"
         editButton.textColor = Theme.Color.textPrimary
@@ -420,7 +420,7 @@ private final class BacklogPlaceBlock: NSView {
         let inProgress = task.status == .inProgress
         let status = controller.agentStatus(of: task)
         name.stringValue = controller.placeName(of: task) ?? ""
-        name.font = compact ? DesignTokens.Text.monoSmall.resized(to: Scale.font(12)) : Typography.monoRow
+        name.font = compact ? DesignTokens.Text.monoLabel.nsFont : Typography.monoRow
         name.color = compact ? Theme.Color.textBody : Theme.Color.textPrimary
         dot.style = status.dotStyle
         dot.showsHalo = status == .working
@@ -599,7 +599,7 @@ private final class BacklogMetaLine: NSView {
         let calendar = Calendar.current
         let font = textFont
         let mono =
-            sentence ? DesignTokens.Text.monoSmall.resized(to: Scale.font(11.5)) : DesignTokens.Text.monoSmall.nsFont
+            sentence ? DesignTokens.Text.monoHint.nsFont : DesignTokens.Text.monoSmall.nsFont
         hashLink.font = mono
         hashLink.toolTip = Keymap.tip("Show the commit in the Git log", command: "gitlog", in: controller.keymap)
         let isMain: Bool

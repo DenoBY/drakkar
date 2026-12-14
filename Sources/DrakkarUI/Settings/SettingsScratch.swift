@@ -6,7 +6,7 @@ import SwiftUI
 /// Sizes of Settings › Scratch: the warning sign on the first line of the hint.
 private enum ScratchSettingsMetrics {
     static let warningIcon: CGFloat = 12
-    static let warningTop = Scale.length(3)
+    static let warningTop: CGFloat = DesignTokens.Space.s3
 }
 
 extension AgentPermissionMode {

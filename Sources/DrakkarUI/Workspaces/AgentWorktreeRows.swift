@@ -10,25 +10,25 @@ enum WorktreeRowMetrics {
     /// The `⑂` icon: 13 points in the grid's 14-point column.
     static let iconSize: CGFloat = 13
     /// Gap between the state, `28 clean ·` and Clean up (`gap: 8px`), and the right padding.
-    static let gap = Scale.length(8)
-    static let rightPadding = Scale.length(10)
+    static let gap: CGFloat = DesignTokens.Space.s8
+    static let rightPadding: CGFloat = DesignTokens.Space.s10
     /// The copy's name, mono 12.
-    static let nameFont = Scale.font(12)
+    static let nameFont = DesignTokens.Text.small.size
     /// The least a copy's name keeps beside its counts, about four characters; below it the counts of the
     /// whole group go to the tooltip.
     static let minCopyName = Scale.length(33)
     /// The links under a row: 11.5 points on 18-point lines, `gap: 2px 10px`, `padding-bottom: 4px`.
-    static let actionFont = Scale.font(11.5)
+    static let actionFont = DesignTokens.Text.hint.size
     static let actionLine = Scale.length(18)
-    static let actionGapX = Scale.length(10)
-    static let actionGapY = Scale.length(2)
-    static let actionBottom = Scale.length(4)
+    static let actionGapX: CGFloat = DesignTokens.Space.s10
+    static let actionGapY: CGFloat = DesignTokens.Space.s2
+    static let actionBottom: CGFloat = DesignTokens.Space.s4
     /// Left edge of the links: under a copy's name, past its label's inset, or under a workspace's name.
     static let copyActionIndent = SidebarGridMetrics.nameX(level: 2) + ContextMeterMetrics.labelInset
     static let workspaceActionIndent = WorkspaceRowContent.textX
     /// The lock after an external worktree's name.
     static let lockSize: CGFloat = 12
-    static let lockGap = Scale.length(6)
+    static let lockGap: CGFloat = DesignTokens.Space.s6
 }
 
 /// What the right end of a copy's row shows: its state, or `missing`.

@@ -7,7 +7,7 @@ package final class FilledButton: ChromeButton {
     init(_ title: String, fill: RGBA) {
         super.init(title, style: .plain)
         textFont = Typography.button
-        textColor = Theme.Color.backdrop
+        textColor = Theme.Color.onAccent
         fillColor = fill
     }
 
@@ -58,7 +58,7 @@ final class TickBox: NSView {
         mark.lineWidth = Metrics.iconStroke
         mark.lineCapStyle = .round
         mark.lineJoinStyle = .round
-        Theme.Color.backdrop.nsColor.setStroke()
+        Theme.Color.onAccent.nsColor.setStroke()
         mark.stroke()
     }
 }

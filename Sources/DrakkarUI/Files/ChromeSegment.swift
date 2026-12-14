@@ -34,7 +34,7 @@ final class ChromeSegment: Surface {
         icon = nil
         label = TextLabel(
             title,
-            font: DesignTokens.Text.body.resized(to: Scale.font(FilesMetrics.zoomTextFont)),
+            font: DesignTokens.Text.hint.nsFont,
             color: Theme.Color.textMuted
         )
         label?.alignment = .center

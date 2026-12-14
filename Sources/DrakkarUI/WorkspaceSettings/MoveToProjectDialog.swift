@@ -7,15 +7,15 @@ import DrakkarState
 /// Committed select 120×26 beside its note.
 enum MoveToProjectMetrics {
     static let rowHeight = Scale.length(26)
-    static let rowInset = Scale.length(10)
-    static let iconGap = Scale.length(6)
+    static let rowInset: CGFloat = DesignTokens.Space.s10
+    static let iconGap: CGFloat = DesignTokens.Space.s6
     static let selectWidth = Scale.length(120)
     static let selectHeight = Scale.length(26)
-    static let selectGap = Scale.length(10)
+    static let selectGap: CGFloat = DesignTokens.Space.s10
     /// The note starts this much lower than the select, level with its text.
-    static let noteTop = Scale.length(4)
+    static let noteTop: CGFloat = DesignTokens.Space.s4
     /// The select row sits this much further from the list than the other parts.
-    static let selectTop = Scale.length(2)
+    static let selectTop: CGFloat = DesignTokens.Space.s2
     static let menuWidth = Scale.length(200)
 }
 

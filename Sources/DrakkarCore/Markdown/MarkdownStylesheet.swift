@@ -123,7 +123,7 @@ package enum MarkdownStylesheet {
             .md-box { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box;
               width: \(Metrics.box)px; height: \(Metrics.box)px; margin: \(boxMargin); vertical-align: -2px; border-radius: \(Int(DesignTokens.Radius.xs))px;
               border: 1px solid \(Color.borderControl.css); font-size: \(Metrics.boxTick)px; font-weight: 700;
-              line-height: 1; color: \(Color.backdrop.css); }
+              line-height: 1; color: \(Color.onAccent.css); }
             .md-box-on { background: \(Color.accent.css); border-color: \(Color.accent.css); }
             strong { font-weight: 600; color: \(Color.textPrimary.css); }
             a { color: \(Color.accentText.css); text-decoration: none; }

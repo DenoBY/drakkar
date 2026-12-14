@@ -6,7 +6,7 @@ package enum ScrollerMetrics {
     /// The strip a scroller lies in, over the content and taking no width from it.
     static let strip = CGFloat(DesignTokens.Space.s12)
     /// The shortest knob, however long the content.
-    static let minKnob = Scale.length(20)
+    static let minKnob: CGFloat = DesignTokens.Space.s20
     /// How long it stays after the last scroll.
     package static let fadeDelay = Duration.seconds(1)
     /// How long it takes to fade in or out.

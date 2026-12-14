@@ -3,9 +3,9 @@ import DrakkarCore
 
 /// Sizes of the inline rename field: field 24 tall, hint row in mono 11, `gap: 4px`.
 enum RenameFieldMetrics {
-    static let fieldHeight = Scale.length(24)
-    static let hintHeight = Scale.length(16)
-    static let gap = Scale.length(4)
+    static let fieldHeight: CGFloat = DesignTokens.Space.s24
+    static let hintHeight: CGFloat = DesignTokens.Space.s16
+    static let gap: CGFloat = DesignTokens.Space.s4
 }
 
 private enum EmptyStateMetrics {
@@ -14,14 +14,14 @@ private enum EmptyStateMetrics {
     static let sideRoom = Scale.length(48)
     /// Gaps under the glyph, title, message and detail: `gap: 8px`, `margin-top: 6px/10px`.
     static let glyphGap = Scale.length(14)
-    static let titleHeight = Scale.length(20)
-    static let textGap = Scale.length(8)
+    static let titleHeight: CGFloat = DesignTokens.Space.s20
+    static let textGap: CGFloat = DesignTokens.Space.s8
     static let detailGap = Scale.length(18)
     /// Gap between the actions: `gap: 8px 18px`.
     static let actionGap = Scale.length(18)
     /// The quiet line of an area still being read: icon 22, `gap: 10px`.
     static let loadingIcon: CGFloat = 22
-    static let loadingGap = Scale.length(10)
+    static let loadingGap: CGFloat = DesignTokens.Space.s10
 }
 
 /// A name turned into a field in place: ↵ saves, Esc cancels, its text selected on open.

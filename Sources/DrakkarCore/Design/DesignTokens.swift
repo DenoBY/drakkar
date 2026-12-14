@@ -60,32 +60,29 @@ package struct TextStyle: Sendable, Hashable {
     }
 }
 
-/// A drop shadow straight down, as CSS `box-shadow: 0 <y> <blur> <color>`.
+/// A shadow in the DTCG shape, as CSS `box-shadow: [inset] <offsetX> <offsetY> <blur> <spread> <color>`, in points.
 package struct ShadowStyle: Sendable, Hashable {
-    package let color: RGBA
-    /// How far down the shadow falls, in points.
-    package let y: Double
-    /// The CSS blur radius in points.
+    package let offsetX: Double
+    /// Positive falls down.
+    package let offsetY: Double
+    /// The CSS blur radius.
     package let blur: Double
+    package let spread: Double
+    package let color: RGBA
+    /// Drawn inside the box instead of around it.
+    package let inset: Bool
 
-    package init(color: RGBA, y: Double, blur: Double) {
-        self.color = color
-        self.y = y
+    package init(offsetX: Double, offsetY: Double, blur: Double, spread: Double, color: RGBA, inset: Bool) {
+        self.offsetX = offsetX
+        self.offsetY = offsetY
         self.blur = blur
+        self.spread = spread
+        self.color = color
+        self.inset = inset
     }
 
     /// The blur as a Core Animation or SwiftUI shadow radius: half the CSS blur draws the same falloff.
     package var radius: Double { blur / 2 }
-}
-
-extension DesignTokens {
-    /// Drop shadows. `tokens.json` gives the colour; the offset and blur are in its usage line.
-    package enum Shadow {
-        /// Menus and dropdown lists over the page, `0 8px 24px` in `shadow-menu`.
-        ///
-        /// Without it a list over a surface of its own colour looks see-through.
-        package static let menu = ShadowStyle(color: Color.shadowMenu, y: 8, blur: 24)
-    }
 }
 
 extension String {

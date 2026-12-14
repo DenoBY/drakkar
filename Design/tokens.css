@@ -3,6 +3,8 @@
 
 :root {
   --backdrop: #1B1C1D;
+  --on-accent-shade: rgba(27,28,29,.18);
+  --on-accent: var(--backdrop);
   --surface-terminal: #2B2B2B;
   --surface-chrome: #313335;
   --surface-sidebar: #2E3032;
@@ -48,6 +50,8 @@
   --prompt-border: #BE9117;
   --prompt-fill: rgba(190,145,23,.07);
   --status-error-fill: rgba(229,119,111,.08);
+  --busy-banner-fill: rgba(255,198,109,.078431);
+  --busy-banner-border: rgba(255,198,109,.333333);
   --diff-add-fill: rgba(98,151,85,.16);
   --diff-add-word: rgba(98,151,85,.38);
   --diff-del-fill: rgba(199,84,80,.16);
@@ -55,11 +59,11 @@
   --merge-change-word: rgba(104,151,187,.30);
   --merge-conflict-word: rgba(229,119,111,.30);
   --merge-change-fill: rgba(119,166,203,.16);
-  --merge-add-fill: rgba(98,151,85,.16);
+  --merge-add-fill: var(--diff-add-fill);
   --merge-delete-fill: rgba(154,160,166,.16);
   --merge-conflict-fill: rgba(229,119,111,.16);
   --merge-conflict-current-fill: rgba(229,119,111,.28);
-  --merge-conflict-pending-fill: rgba(229,119,111,.08);
+  --merge-conflict-pending-fill: var(--status-error-fill);
   --merge-marker-change: rgba(119,166,203,.55);
   --merge-marker-add: rgba(143,181,115,.55);
   --merge-marker-merged: rgba(176,143,194,.55);
@@ -69,9 +73,9 @@
   --diff-cursor-line: var(--surface-chrome);
   --diff-add-cursor: rgba(98,151,85,.28);
   --diff-del-cursor: rgba(199,84,80,.28);
+  --diff-rollback-hover: rgba(230,234,238,.08);
   --diff-selection: var(--term-selection);
   --scrim: rgba(15,16,17,.55);
-  --shadow-menu: rgba(0,0,0,.4);
   --search-match: rgba(255,198,109,.25);
   --code-link: #589DF6;
   --editor-indent-guide: #393B3E;
@@ -81,6 +85,7 @@
   --transcript-output: #B4BBC3;
   --transcript-faint: #8A9096;
   --drag-ghost-fill: #3A3D40;
+  --pane-drop-zone: rgba(204,120,50,.16);
   --drag-ghost-border: #5C6166;
   --scroller-knob: rgba(255,255,255,.27);
   --scroller-knob-hover: rgba(255,255,255,.45);
@@ -121,21 +126,21 @@
   --term-cursor: var(--text-body);
   --term-selection: #214283;
   --ansi-0: #1E1F20;
-  --ansi-1: #E5776F;
-  --ansi-2: #8FB573;
-  --ansi-3: #FFC66D;
+  --ansi-1: var(--status-error);
+  --ansi-2: var(--status-done);
+  --ansi-3: var(--status-waiting);
   --ansi-4: #6897BB;
-  --ansi-5: #B08FC2;
+  --ansi-5: var(--status-remote);
   --ansi-6: #4FB0AE;
-  --ansi-7: #A9B7C6;
-  --ansi-8: #7A8087;
+  --ansi-7: var(--text-terminal);
+  --ansi-8: var(--status-idle);
   --ansi-9: #F28B82;
   --ansi-10: #A8CC8C;
   --ansi-11: #FFD68A;
   --ansi-12: #8AB4D8;
   --ansi-13: #C9A9DA;
   --ansi-14: #79CBC8;
-  --ansi-15: #E6EAEE;
+  --ansi-15: var(--text-primary);
   --mac-close: #FF5F57;
   --mac-minimize: #FEBC2E;
   --mac-zoom: #28C840;
@@ -156,25 +161,31 @@
   --radius-sm: 6px;
   --radius-md: 8px;
   --radius-lg: 10px;
-  --radius-xl: 12px;
   --radius-full: 50%;
 
   --size-control-sm: 26px;
   --size-control: 28px;
   --size-field: 34px;
-  --size-button-lg: 38px;
+  --size-button-lg: 30px;
   --size-titlebar: 40px;
   --size-rail: 40px;
   --size-rail-button: 28px;
   --size-panel-header: 28px;
-  --size-row: 52px;
+  --size-row: 44px;
+  --size-pane-min: 52px;
   --size-scroller-knob: 6px;
   --size-scroller-knob-hover: 8px;
   --size-scroller-slot: 9px;
   --size-scroller-inset: 2px;
 
-  --shadow-tab-active: inset 0 -2px 0 #CC7832;
-  --shadow-working-halo: 0 0 0 3px rgba(119,166,203,.22);
+  --shadow-tab-active: inset 0 -2px 0 var(--accent);
+  --shadow-working-halo: 0 0 0 3px var(--status-working-halo);
+  --shadow-menu: 0 8px 24px rgba(0,0,0,.4);
+
+  --opacity-lifted: 0.45;
+  --opacity-faded: 0.4;
+  --opacity-ghost: 0.96;
+  --opacity-pulse: 0.35;
 
   --font-sans: system-ui, -apple-system, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
@@ -193,12 +204,24 @@
   --text-body-strong-size: 13px;
   --text-body-strong-line: 18px;
   --text-body-strong-weight: 500;
+  --text-row-size: 12.5px;
+  --text-row-line: 18px;
+  --text-row-weight: 400;
+  --text-button-size: 12.5px;
+  --text-button-line: 18px;
+  --text-button-weight: 600;
   --text-small-size: 12px;
   --text-small-line: 18px;
   --text-small-weight: 400;
+  --text-hint-size: 11.5px;
+  --text-hint-line: 16px;
+  --text-hint-weight: 400;
   --text-caption-size: 11px;
   --text-caption-line: 16px;
   --text-caption-weight: 400;
+  --text-glyph-large-size: 26px;
+  --text-glyph-large-line: 32px;
+  --text-glyph-large-weight: 400;
   --text-label-caps-size: 11px;
   --text-label-caps-line: 16px;
   --text-label-caps-weight: 600;
@@ -217,6 +240,12 @@
   --text-code-size: 12.5px;
   --text-code-line: 22px;
   --text-code-weight: 400;
+  --text-mono-label-size: 12px;
+  --text-mono-label-line: 16px;
+  --text-mono-label-weight: 400;
+  --text-mono-hint-size: 11.5px;
+  --text-mono-hint-line: 16px;
+  --text-mono-hint-weight: 400;
   --text-mono-small-size: 11px;
   --text-mono-small-line: 16px;
   --text-mono-small-weight: 400;
@@ -231,13 +260,19 @@
 .t-heading { font: 600 14px/20px var(--font-sans); }
 .t-body { font: 400 13px/18px var(--font-sans); }
 .t-body-strong { font: 500 13px/18px var(--font-sans); }
+.t-row { font: 400 12.5px/18px var(--font-sans); }
+.t-button { font: 600 12.5px/18px var(--font-sans); }
 .t-small { font: 400 12px/18px var(--font-sans); }
+.t-hint { font: 400 11.5px/16px var(--font-sans); }
 .t-caption { font: 400 11px/16px var(--font-sans); }
+.t-glyph-large { font: 400 26px/32px var(--font-sans); }
 .t-label-caps { font: 600 11px/16px var(--font-sans); letter-spacing: 0.1em; }
 .t-md-h1 { font: 600 24px/32px var(--font-sans); }
 .t-md-h2 { font: 600 18px/26px var(--font-sans); }
 .t-md-body { font: 400 13px/22px var(--font-sans); }
 .t-terminal { font: 400 13px/1.55 var(--font-mono); }
 .t-code { font: 400 12.5px/22px var(--font-mono); }
+.t-mono-label { font: 400 12px/16px var(--font-mono); }
+.t-mono-hint { font: 400 11.5px/16px var(--font-mono); }
 .t-mono-small { font: 400 11px/16px var(--font-mono); }
 .t-mono-tiny { font: 400 10.5px/14px var(--font-mono); }

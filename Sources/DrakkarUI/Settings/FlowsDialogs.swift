@@ -8,10 +8,10 @@ private enum FlowsDialogMetrics {
     static let width = Scale.length(480)
     static let allowWidth = Scale.length(560)
     static let runsInsets = NSEdgeInsets(
-        top: Scale.length(8),
-        left: Scale.length(10),
-        bottom: Scale.length(8),
-        right: Scale.length(10)
+        top: DesignTokens.Space.s8,
+        left: DesignTokens.Space.s10,
+        bottom: DesignTokens.Space.s8,
+        right: DesignTokens.Space.s10
     )
 }
 

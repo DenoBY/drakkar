@@ -7,8 +7,8 @@ import DrakkarState
 private enum TrashDialogMetrics {
     static let width = Scale.length(520)
     /// A line of WHAT GOES or WARNINGS: at least 24 tall, 3 above and below, a 14-point icon 8 from the text.
-    static let rowMinHeight = Scale.length(24)
-    static let rowPadding = Scale.length(3)
+    static let rowMinHeight: CGFloat = DesignTokens.Space.s24
+    static let rowPadding: CGFloat = DesignTokens.Space.s3
     static let icon: CGFloat = 14
     /// A caption's height, its text at the bottom.
     static let captionHeight = Scale.length(22)

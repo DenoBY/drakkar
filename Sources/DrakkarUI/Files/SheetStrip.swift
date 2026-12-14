@@ -85,7 +85,7 @@ private final class SheetTab: Surface {
         self.name = name
         label = TextLabel(
             name,
-            font: DesignTokens.Text.body.resized(to: Scale.font(FilesMetrics.sheetTabFont)),
+            font: DesignTokens.Text.row.nsFont,
             color: Theme.Color.textBody
         )
         super.init(cornerRadius: DesignTokens.Radius.sm)

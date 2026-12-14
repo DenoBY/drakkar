@@ -384,12 +384,11 @@ enum MultiRepoGitScenario {
         }
     }
 
-    /// Fails unless Push in `name` is open with its commit read: Push 1 commit enabled. Its title counts the
-    /// commit before the rest is read, and a slow read opens the dialog still reading.
     private static func requirePushReady(in name: String, window: NSWindow, s: ScenarioContext) throws {
         let dialog = try s.ui.requireDialog("Push in \(name)", in: window)
         let push = try s.ui.button("Push 1 commit", in: window, inside: dialog)
-        try s.check(push.isEnabled, "Push 1 commit enabled in \(name)", got: "disabled")
+        // A load that outlasts the dialog's grace opens it still reading the remote's tip, with Push disabled.
+        try s.check(push.isEnabled, "Push 1 commit in \(name) enabled", got: "disabled")
     }
 }
 #endif

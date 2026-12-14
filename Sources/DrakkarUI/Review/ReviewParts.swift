@@ -262,7 +262,7 @@ package final class ReviewCompareSwitch: Surface {
 
         private static func ellipsisWidth(of label: TextLabel) -> CGFloat {
             let attributes: [NSAttributedString.Key: Any] = label.font.map { [.font: $0] } ?? [:]
-            return ceil(NSAttributedString(string: "…", attributes: attributes).size().width) + Scale.length(4)
+            return ceil(NSAttributedString(string: "…", attributes: attributes).size().width) + DesignTokens.Space.s4
         }
 
         /// Narrower than it wants to be, the note goes, the branch shortens in the middle, then the base at its end.

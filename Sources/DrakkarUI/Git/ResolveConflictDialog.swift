@@ -9,14 +9,14 @@ import DrakkarState
 private enum ResolveConflictMetrics {
     static let width = Scale.length(480)
     static let questionWidth = Scale.length(460)
-    static let pathFont = Scale.font(12)
+    static let pathFont = DesignTokens.Text.small.size
     static let linkArrow: CGFloat = 10
     static let sideHead = Scale.length(30)
-    static let valueMono = Scale.font(11.5)
+    static let valueMono = DesignTokens.Text.monoHint.size
     static let valueInsets = Scale.size(width: 12, height: 11)
     static let valueMinHeight = Scale.length(40)
-    static let fileFont = Scale.font(12)
-    static let fileLine = Scale.length(20)
+    static let fileFont = DesignTokens.Text.small.size
+    static let fileLine: CGFloat = DesignTokens.Space.s20
 }
 
 /// Resolve conflict: what each side of a conflict no edit of a file resolves did to it, and the choices

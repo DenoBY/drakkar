@@ -115,7 +115,7 @@ private final class NewsRecord: Sendable {
 
 @Suite("The host's scheduler of automations", .hangGuard)
 struct HostAutomationRunnerTests {
-    private struct Fixture {
+    fileprivate struct Fixture {
         let temp: TempFolder
         let clock = HandDateClock()
         let agent = ScriptedAgent()
@@ -275,19 +275,6 @@ struct HostAutomationRunnerTests {
         #expect(answer == "Yes")
     }
 
-    /// A client of an engine that serves the fixture's automations, connected in memory.
-    private func connect(to host: InProcessHost) async throws -> HostClient {
-        let client = HostClient(
-            identity: HostClient.Identity(
-                build: host.identity.build,
-                client: ClientInfo(kind: .mac, id: "mac", name: "mac"),
-                requiresExactBuild: true
-            )
-        )
-        try await client.connect(over: await host.connect())
-        return client
-    }
-
     @Test("through automation.* and inbox.* a client makes, runs and reads an automation, and changes its Inbox")
     func calls() async throws {
         let fixture = try Fixture()
@@ -355,50 +342,6 @@ struct HostAutomationRunnerTests {
             return kept
         }
         return parts
-    }
-
-    @Test("an Inbox item and a file of many frames go up and come back whole")
-    func pastTheFrame() async throws {
-        let fixture = try Fixture()
-        let host = InProcessHost(automations: fixture.parts)
-        let client = try await connect(to: host)
-        defer { Task { await client.disconnect() } }
-        let automations = HostAutomations(client: client)
-        let inbox = HostInbox(client: client)
-        // An item under the 8 MiB an Inbox file may have, many frames; a file of a folder of a few.
-        let big = String(repeating: "0123456789abcdef", count: 7 << 16)
-        #expect(big.utf8.count > 16 * Frame.maximumRPCBytes)
-        let file = Data(big.utf8.prefix(1 << 20))
-        #expect(file.count > 2 * Frame.maximumRPCBytes)
-
-        let entry = try await automations.create(
-            Automation(id: UUID(), name: "Large", schedule: .everyHour),
-            prompt: "Look at the logs."
-        )
-        try await automations.writeData(file, path: "data/large.txt", in: entry.slug)
-        #expect(try await automations.read("data/large.txt", in: entry.slug) == file)
-        let edited = try await automations.edit(
-            entry.slug,
-            shown: entry.hash,
-            edits: [.write(path: "notes.md", data: file)]
-        )
-        #expect(edited.slug == entry.slug)
-        #expect(try await automations.read("notes.md", in: entry.slug) == file)
-
-        let item = InboxItem(
-            id: UUID(),
-            automationID: UUID(),
-            automationName: "Large",
-            createdAt: Date(timeIntervalSince1970: 1_800_000_000),
-            title: "A long digest",
-            body: big,
-            kind: .digest
-        )
-        try await inbox.write(item)
-        #expect(await inbox.item(item.id) == item)
-        // `update` reads the item and replaces it, two items up and the one written down.
-        try await inbox.update(item.id) { $0.isSeen = true }
-        #expect(await inbox.all()?.map(\.isSeen) == [true])
     }
 
     @Test("a deleted automation and Inbox item come back after the host starts again, and nothing else does")
@@ -667,6 +610,67 @@ struct HostAutomationRunnerTests {
         #expect(AutomationRunner.clock(readsMacClock: false, kept: kept, own: utc) as? TimeZone == utc)
         await client.disconnect()
     }
+}
+
+// Tens of MB of JSON go up and down in a debug build: ten seconds alone, minutes under the load of a full run.
+@Suite("Automation files and Inbox items past one frame", HangGuard(looks: 3000))
+struct HostAutomationsPastTheFrameTests {
+    @Test("an Inbox item and a file of many frames go up and come back whole")
+    func pastTheFrame() async throws {
+        let fixture = try HostAutomationRunnerTests.Fixture()
+        let host = InProcessHost(automations: fixture.parts)
+        let client = try await connect(to: host)
+        defer { Task { await client.disconnect() } }
+        let automations = HostAutomations(client: client)
+        let inbox = HostInbox(client: client)
+        // An item under the 8 MiB an Inbox file may have, many frames; a file of a folder of a few.
+        let big = String(repeating: "0123456789abcdef", count: 7 << 16)
+        #expect(big.utf8.count > 16 * Frame.maximumRPCBytes)
+        let file = Data(big.utf8.prefix(1 << 20))
+        #expect(file.count > 2 * Frame.maximumRPCBytes)
+
+        let entry = try await automations.create(
+            Automation(id: UUID(), name: "Large", schedule: .everyHour),
+            prompt: "Look at the logs."
+        )
+        try await automations.writeData(file, path: "data/large.txt", in: entry.slug)
+        #expect(try await automations.read("data/large.txt", in: entry.slug) == file)
+        let edited = try await automations.edit(
+            entry.slug,
+            shown: entry.hash,
+            edits: [.write(path: "notes.md", data: file)]
+        )
+        #expect(edited.slug == entry.slug)
+        #expect(try await automations.read("notes.md", in: entry.slug) == file)
+
+        let item = InboxItem(
+            id: UUID(),
+            automationID: UUID(),
+            automationName: "Large",
+            createdAt: Date(timeIntervalSince1970: 1_800_000_000),
+            title: "A long digest",
+            body: big,
+            kind: .digest
+        )
+        try await inbox.write(item)
+        #expect(await inbox.item(item.id) == item)
+        // `update` reads the item and replaces it, two items up and the one written down.
+        try await inbox.update(item.id) { $0.isSeen = true }
+        #expect(await inbox.all()?.map(\.isSeen) == [true])
+    }
+}
+
+/// A client of an engine that serves the fixture's automations, connected in memory.
+private func connect(to host: InProcessHost) async throws -> HostClient {
+    let client = HostClient(
+        identity: HostClient.Identity(
+            build: host.identity.build,
+            client: ClientInfo(kind: .mac, id: "mac", name: "mac"),
+            requiresExactBuild: true
+        )
+    )
+    try await client.connect(over: await host.connect())
+    return client
 }
 
 /// Runs each run as a process of its own does, in a task that outlives the scheduler that started it.

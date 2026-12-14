@@ -14,11 +14,11 @@ private enum CommitMetrics {
     static let splitMinHeight = Scale.length(120)
     static let listWidth = Scale.length(320)
     /// Space around the file tree: `padding: 6px`.
-    static let listInset = Scale.length(6)
+    static let listInset: CGFloat = DesignTokens.Space.s6
     static let diffHeader = Scale.length(30)
-    static let diffHeaderFont = Scale.font(11.5)
+    static let diffHeaderFont = DesignTokens.Text.hint.size
     /// The message box: `padding: 12px 16px 0`, text inset `8px 10px`, 100 tall (72 for a first commit).
-    static let messageTop = Scale.length(12)
+    static let messageTop: CGFloat = DesignTokens.Space.s12
     static let messageHeight = Scale.length(100)
     static let firstCommitMessageHeight = Scale.length(72)
     /// The shortest the message gets in a short window: two lines.
@@ -26,17 +26,17 @@ private enum CommitMetrics {
     /// A taller window gives the message a quarter of the extra height, up to this.
     static let messageMaxHeight = Scale.length(180)
     static let messageInset = Scale.size(width: 10, height: 8)
-    static let messageLineHeight = Scale.length(20)
+    static let messageLineHeight: CGFloat = DesignTokens.Space.s20
     /// Text sits a point higher in its 20-point line than centring puts it.
     static let baselineNudge: CGFloat = 1
-    static let gap = Scale.length(6)
+    static let gap: CGFloat = DesignTokens.Space.s6
     static let amendRow = Scale.length(26)
     /// The note under Amend: `margin: -2px 0 0 22px`, a 7-point dot 5 down, 18-point lines.
     static let noteIndent = Scale.length(22)
-    static let noteLift = Scale.length(2)
+    static let noteLift: CGFloat = DesignTokens.Space.s2
     static let noteDot: CGFloat = 7
     static let noteDotTop = Scale.length(5)
-    static let errorTop = Scale.length(6)
+    static let errorTop: CGFloat = DesignTokens.Space.s6
 }
 
 /// How the Commit window shares its room between the files, the diff and the message, at its default size
