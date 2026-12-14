@@ -140,6 +140,36 @@ struct MachineListStoreTests {
         #expect(await FileMachineList(folder: app).load() == list)
     }
 
+    @Test func aServersProxyOfANewerDrakkarStaysUntilChangedHere() async throws {
+        let folder = try TempFolder()
+        let app = AppSupportFolder(url: folder.url)
+        let file = folder.url.appending(path: "machines.json")
+        let proxy: JSONValue = ["mode": "pac", "fields": ["address": "http://p:1"], "script": "http://pac"]
+        let written: JSONValue = [
+            "version": .number(Double(MachineList.currentVersion)), "client": "mac-1",
+            "servers": [
+                [
+                    "name": "dev-1", "address": "me@dev-1", "port": 22, "syncInstructions": true,
+                    "syncConnections": false, "setupFinished": true, "proxy": proxy,
+                ]
+            ],
+        ]
+        try JSONEncoder().encode(written).write(to: file)
+        let store = FileMachineList(folder: app)
+
+        var list = await store.load()
+        list.servers[0].port = 2222
+        try await store.save(list)
+        var saved = try JSONDecoder().decode(JSONValue.self, from: Data(contentsOf: file))
+        #expect(saved["servers"]?.arrayValue?.first?["proxy"] == proxy)
+        #expect(saved["servers"]?.arrayValue?.first?["port"] == 2222)
+
+        list.servers[0].proxy = ServerProxySetting(mode: .none)
+        try await store.save(list)
+        saved = try JSONDecoder().decode(JSONValue.self, from: Data(contentsOf: file))
+        #expect(saved["servers"]?.arrayValue?.first?["proxy"]?["mode"] == "none")
+    }
+
     @Test func thisMacKeepsItsIdOnEveryLaunchAndTheStoreReadsTheSame() async throws {
         let folder = try TempFolder()
         let app = AppSupportFolder(url: folder.url)
