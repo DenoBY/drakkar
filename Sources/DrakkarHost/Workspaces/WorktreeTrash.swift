@@ -1,3 +1,4 @@
+import DrakkarLocalFiles
 import DrakkarModel
 
 #if canImport(FoundationEssentials)
@@ -83,9 +84,8 @@ package struct WorktreeTrash: Sendable {
                 at: record.trashedFolder.deletingLastPathComponent(),
                 withIntermediateDirectories: true
             )
-            try record.encoded().write(to: record.recordFile, options: .atomic)
-            try Data(record.recordFile.path(percentEncoded: false).utf8)
-                .write(to: Self.markFile(record), options: .atomic)
+            try AtomicFile.write(record.encoded(), to: record.recordFile)
+            try AtomicFile.write(Data(record.recordFile.path(percentEncoded: false).utf8), to: Self.markFile(record))
         } catch {
             Self.forget(record, log: log)
             Self.dropEmptyEntry(record)
@@ -109,7 +109,7 @@ package struct WorktreeTrash: Sendable {
             throw .folderGone(path: record.recordFile.path(percentEncoded: false))
         }
         do {
-            try record.encoded().write(to: record.recordFile, options: .atomic)
+            try AtomicFile.write(record.encoded(), to: record.recordFile)
         } catch {
             throw .fileOperationFailed(
                 path: record.recordFile.path(percentEncoded: false),

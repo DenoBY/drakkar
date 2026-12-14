@@ -1,3 +1,4 @@
+import DrakkarLocalFiles
 import DrakkarModel
 import Foundation
 
@@ -272,7 +273,7 @@ package actor FileMachineCache: MachineCacheStoring {
                 at: url.deletingLastPathComponent(),
                 withIntermediateDirectories: true
             )
-            try data.write(to: url, options: .atomic)
+            try AtomicFile.write(data, to: url)
         } catch {
             Self.log.error("A server's cache not written", error: error)
         }

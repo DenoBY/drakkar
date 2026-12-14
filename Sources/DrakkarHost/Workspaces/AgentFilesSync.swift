@@ -1,3 +1,4 @@
+import DrakkarLocalFiles
 import DrakkarModel
 import Synchronization
 
@@ -885,7 +886,7 @@ package struct AgentFilesSync: AgentFilesSyncing {
     static func writeRecord(_ record: AgentFilesRecord, in store: URL) throws(AgentFilesError) {
         let file = store.appending(path: AgentFilesRecord.fileName, directoryHint: .notDirectory)
         do {
-            try record.encoded().write(to: file, options: .atomic)
+            try AtomicFile.write(record.encoded(), to: file)
         } catch {
             throw .failed(FileFailure.text(of: error))
         }

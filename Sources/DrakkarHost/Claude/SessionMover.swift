@@ -1,3 +1,4 @@
+import DrakkarLocalFiles
 import DrakkarModel
 import DrakkarProtocol
 
@@ -68,7 +69,7 @@ struct SessionMover: Sendable {
 
     private func write(_ record: Record, of move: UUID) throws {
         try folders.make(move)
-        try JSONEncoder().encode(record).write(to: recordFile(of: move), options: .atomic)
+        try AtomicFile.write(JSONEncoder().encode(record), to: recordFile(of: move))
     }
 
     // MARK: - Export

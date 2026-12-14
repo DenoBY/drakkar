@@ -1,3 +1,4 @@
+import DrakkarLocalFiles
 import DrakkarModel
 import DrakkarProtocol
 
@@ -664,7 +665,7 @@ package actor PlaceKeeper {
                 at: file.deletingLastPathComponent(),
                 withIntermediateDirectories: true
             )
-            try encoder.encode(book).write(to: file, options: .atomic)
+            try AtomicFile.write(encoder.encode(book), to: file)
             self.book = book
         } catch {
             platform.log.error("places.json not written", detail: String(describing: error))

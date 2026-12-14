@@ -1,3 +1,4 @@
+import DrakkarLocalFiles
 import DrakkarModel
 
 #if canImport(FoundationEssentials)
@@ -145,7 +146,7 @@ enum RootCopyNotes {
         for name in names {
             record[name] = fingerprint(of: workspace.appending(path: name), sha256: sha256)
         }
-        try JSONEncoder().encode(record).write(to: file, options: .atomic)
+        try AtomicFile.write(JSONEncoder().encode(record), to: file)
     }
 
     /// Returns the names of the entries noted as copied into the folder of a workspace without git that are still as

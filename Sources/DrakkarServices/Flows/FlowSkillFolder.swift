@@ -1,3 +1,4 @@
+import DrakkarLocalFiles
 import DrakkarModel
 import Foundation
 
@@ -80,11 +81,7 @@ package enum FlowSkillFolder {
         for file in files where isSafe(file.path) && !passesSymlink(file.path, in: folder) {
             let url = folder.appending(path: file.path, directoryHint: .notDirectory)
             try manager.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try file.data.write(to: url)
-            try manager.setAttributes(
-                [.posixPermissions: file.executable ? 0o755 : 0o644],
-                ofItemAtPath: url.path(percentEncoded: false)
-            )
+            try AtomicFile.write(file.data, to: url, mode: file.executable ? 0o755 : 0o644)
         }
     }
 

@@ -1,3 +1,4 @@
+import DrakkarLocalFiles
 import DrakkarModel
 
 #if canImport(FoundationEssentials)
@@ -187,12 +188,9 @@ enum InfoExclude {
             throw .writeFailed(path: path, reason: "it changed while Drakkar was writing it")
         }
         do {
-            try Data(text.utf8).write(to: target, options: .atomic)
+            try AtomicFile.write(Data(text.utf8), to: target, mode: mode)
         } catch {
             throw .writeFailed(path: path, reason: FileFailure.text(of: error))
-        }
-        if let mode, chmod(path, mode) != 0 {
-            throw .writeFailed(path: path, reason: FileFailure.text(errno: errno))
         }
     }
 

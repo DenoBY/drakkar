@@ -1,3 +1,4 @@
+import DrakkarLocalFiles
 import DrakkarModel
 
 #if canImport(FoundationEssentials)
@@ -298,24 +299,11 @@ package struct WorkspaceSettingsDisk: WorkspaceSettingsStore {
 
     /// Replaces the file at `target` in one step, keeping its permissions; a new file gets the default ones.
     private static func writeInPlace(_ data: Data, at target: URL) throws {
-        let folder = target.deletingLastPathComponent()
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let path = target.path(percentEncoded: false)
-        var info = stat()
-        let mode: mode_t? = stat(path, &info) == 0 ? info.st_mode & 0o7777 : nil
-        let temporary = folder.appending(path: ".\(target.lastPathComponent).\(UUID().uuidString).tmp")
-            .path(percentEncoded: false)
-        let descriptor = open(temporary, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0o666)
-        guard descriptor >= 0 else { throw Descriptor.lastError }
-        do {
-            let file = Descriptor(descriptor)
-            try file.writeAll(data)
-            if let mode, fchmod(descriptor, mode) != 0 { throw Descriptor.lastError }
-            guard rename(temporary, path) == 0 else { throw Descriptor.lastError }
-        } catch {
-            unlink(temporary)
-            throw error
-        }
+        try FileManager.default.createDirectory(
+            at: target.deletingLastPathComponent(),
+            withIntermediateDirectories: true
+        )
+        try AtomicFile.write(data, to: target)
     }
 }
 

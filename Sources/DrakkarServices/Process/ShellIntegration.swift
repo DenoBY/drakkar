@@ -145,7 +145,7 @@ package struct ShellIntegration: Sendable, Hashable {
         for command in commands {
             try? FileManager.default.removeItem(at: shim(of: command))
         }
-        try Self.write(zshenv, to: zshDirectory.appending(path: ".zshenv"), permissions: 0o644)
+        try JSONFile.write(Data(zshenv.utf8), to: zshDirectory.appending(path: ".zshenv"), permissions: 0o644)
     }
 
     /// zsh startup file in `ZDOTDIR`: defines a function per command and `ssh`, then goes on as zsh would have; the
@@ -182,30 +182,6 @@ package struct ShellIntegration: Sendable, Hashable {
             fi
 
             """
-    }
-
-    /// Writes `text` through a temporary file renamed over `file`, created with `permissions` so a
-    /// script never exists with wider ones.
-    static func write(_ text: String, to file: URL, permissions: Int) throws(PersistenceError) {
-        let path = file.path(percentEncoded: false)
-        let temporary = path + ".tmp"
-        do {
-            try FileManager.default.createDirectory(
-                at: file.deletingLastPathComponent(),
-                withIntermediateDirectories: true
-            )
-            try? FileManager.default.removeItem(atPath: temporary)
-            guard
-                FileManager.default.createFile(
-                    atPath: temporary,
-                    contents: Data(text.utf8),
-                    attributes: [.posixPermissions: permissions]
-                )
-            else { throw CocoaError(.fileWriteUnknown) }
-            guard rename(temporary, path) == 0 else { throw CocoaError(.fileWriteUnknown) }
-        } catch {
-            throw .writeFailed(path: path, reason: error.localizedDescription)
-        }
     }
 }
 

@@ -99,8 +99,8 @@ let hostPackages: [Package.Dependency] = [
 let sharedTargets: [Target] = [
     .target(name: "DrakkarModel", swiftSettings: strict),
     .target(name: "DrakkarProtocol", dependencies: ["DrakkarModel"], swiftSettings: strict),
-    // The disk work the app and a host both do on their own machine, opened by descriptors inside the folders a caller
-    // may use: the local end of an SSH connection's copy.
+    // The disk work the app and a host both do on their own machine: the one writer of their data files, and the local
+    // end of an SSH connection's copy, opened by descriptors inside the folders a caller may use.
     .target(name: "DrakkarLocalFiles", dependencies: ["DrakkarModel"], swiftSettings: strict),
     .testTarget(
         name: "DrakkarLocalFilesTests",
@@ -303,7 +303,7 @@ let appTargets: [Target] = [
             .target(
                 name: "DrakkarHostLinux",
                 dependencies: [
-                    "CDrakkarPTY", "CGhosttyVT", "DrakkarHost", "DrakkarModel", "DrakkarProtocol",
+                    "CDrakkarPTY", "CGhosttyVT", "DrakkarHost", "DrakkarLocalFiles", "DrakkarModel", "DrakkarProtocol",
                     .product(name: "NIOCore", package: "swift-nio"),
                     .product(name: "NIOHTTP1", package: "swift-nio"),
                     .product(name: "NIOPosix", package: "swift-nio"),

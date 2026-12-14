@@ -1,3 +1,5 @@
+import DrakkarLocalFiles
+
 #if canImport(FoundationEssentials)
     import FoundationEssentials
 #else
@@ -26,7 +28,7 @@ package struct RunMarker: Sendable {
         let folder = file.deletingLastPathComponent()
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let stamp = now.formatted(Date.ISO8601FormatStyle(includingFractionalSeconds: true))
-        try? Data(stamp.utf8).write(to: file, options: .atomic)
+        try? AtomicFile.write(Data(stamp.utf8), to: file)
         return previous
     }
 

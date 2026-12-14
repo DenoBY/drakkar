@@ -1,3 +1,5 @@
+import DrakkarLocalFiles
+
 #if canImport(FoundationEssentials)
     import FoundationEssentials
 #else
@@ -35,35 +37,24 @@ enum StoredFile {
         }
     }
 
-    /// Replaces `file` with `data` in one step, the file 0600 (or `mode`) from its creation on, making its folder
-    /// when needed; a `nil` mode leaves the file the permissions the process's umask gives.
-    ///
-    /// The data goes to a new temporary file next to it, which `rename(2)` then puts in its place: a crash
-    /// mid-write leaves the old file whole.
+    /// Replaces `file` with `data` through ``AtomicFile``, the file 0600 (or `mode`) from its creation on, making
+    /// its folder when needed.
     ///
     /// - Parameters:
     ///   - data: The new content.
     ///   - file: The file.
-    ///   - mode: Its mode; `nil` for what the process's umask gives.
+    ///   - mode: Its mode; `nil` keeps the mode of the file it replaces, a new one gets what the umask gives.
     ///   - temporaryFolder: Where the temporary file goes instead, on the same volume, such as out of a folder
     ///     another process checks.
     /// - Throws: ``Failure``.
     static func write(_ data: Data, to file: URL, mode: mode_t? = 0o600, temporaryFolder: URL? = nil) throws(Failure) {
-        let folder = file.deletingLastPathComponent()
-        let temporary = (temporaryFolder ?? folder).appending(
-            path: ".\(file.lastPathComponent).\(UUID().uuidString).tmp"
-        )
-        let path = temporary.path(percentEncoded: false)
         do {
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            let descriptor = open(path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, mode ?? 0o666)
-            guard descriptor >= 0 else { throw Descriptor.lastError }
-            // The process's umask could take bits off the mode asked for.
-            if let mode { fchmod(descriptor, mode) }
-            try Descriptor(descriptor).writeAll(data)
-            guard rename(path, file.path(percentEncoded: false)) == 0 else { throw Descriptor.lastError }
+            try FileManager.default.createDirectory(
+                at: file.deletingLastPathComponent(),
+                withIntermediateDirectories: true
+            )
+            try AtomicFile.write(data, to: file, mode: mode, temporaryFolder: temporaryFolder)
         } catch {
-            unlink(path)
             throw Failure(reason: FileFailure.text(of: error))
         }
     }

@@ -1,3 +1,4 @@
+import DrakkarLocalFiles
 import DrakkarModel
 
 #if canImport(FoundationEssentials)
@@ -203,7 +204,7 @@ package struct DiskWorktreeInventory: WorktreeInventory {
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
         do {
             let learned = LearnedParent(parent: parent.path(percentEncoded: false), learnedAt: Date())
-            try encoder.encode(learned).write(to: file, options: .atomic)
+            try AtomicFile.write(encoder.encode(learned), to: file)
         } catch {
             // Only the memory is lost: the next scan while the agent runs learns the parent again.
             log.error("Cannot remember the parent of an agent copy", detail: FileFailure.text(of: error))

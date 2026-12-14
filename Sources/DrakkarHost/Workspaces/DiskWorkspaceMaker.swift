@@ -1,3 +1,4 @@
+import DrakkarLocalFiles
 import DrakkarModel
 
 #if canImport(FoundationEssentials)
@@ -323,7 +324,7 @@ package struct DiskWorkspaceMaker: WorkspaceMaker {
             try fileManager.createDirectory(at: root, withIntermediateDirectories: true)
             let noIndex = root.appending(path: Self.noIndexFileName)
             if !fileManager.fileExists(atPath: noIndex.path(percentEncoded: false)) {
-                try Data().write(to: noIndex)
+                try AtomicFile.write(Data(), to: noIndex)
             }
             try platform.excludeFromBackup(root)
         } catch {
