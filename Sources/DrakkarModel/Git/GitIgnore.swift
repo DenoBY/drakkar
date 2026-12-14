@@ -55,8 +55,10 @@ package enum IgnoreLine {
 
     /// The line that names exactly the file or folder at `path` of the repository's root and nothing of the same
     /// name deeper down: `/` in front, a folder's `/` at the end, and the characters git would read as a pattern
-    /// (`\`, `*`, `?`, `[`), a leading `#` or `!` and trailing spaces escaped with `\`.
-    package static func exact(_ path: String, isFolder: Bool = false) -> String {
+    /// (`\`, `*`, `?`, `[`), a leading `#` or `!` and trailing spaces escaped with `\`; `nil` for a path with a line
+    /// break, which no line of an ignore file can name.
+    package static func exact(_ path: String, isFolder: Bool = false) -> String? {
+        guard !path.unicodeScalars.contains(where: { $0 == "\n" || $0 == "\r" }) else { return nil }
         var line = ""
         for character in path.trimming(slashes) {
             if "\\*?[".contains(character) || (line.isEmpty && "#!".contains(character)) { line.append("\\") }
