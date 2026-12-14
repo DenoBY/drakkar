@@ -136,13 +136,21 @@ enum CommitDialog {
             dialog?.close()
             onDone(committed, andPush)
         }
+        var isCommitting = false
         let run: (Bool) -> Void = { andPush in
-            guard store.canCommit else { return }
+            guard store.canCommit, !isCommitting else { return }
+            isCommitting = true
             Task {
-                if await store.commit() { finish(true, andPush) }
+                let committed = await store.commit()
+                isCommitting = false
+                if committed { finish(true, andPush) }
             }
         }
-        let cancelUnlessCommitting = unlessCommitting(store) { finish(false, false) }
+        let cancelUnlessCommitting = unlessCommitting(
+            store,
+            isStarting: { isCommitting },
+            cancel: { finish(false, false) }
+        )
         cancel.onPress = cancelUnlessCommitting
         dialog.onCancel = cancelUnlessCommitting
         body.onResolve = { [weak dialog] path in
@@ -221,10 +229,14 @@ enum CommitDialog {
     }
 
     /// `cancel`, doing nothing while a commit runs: `git commit` (pre-commit hooks take seconds) finishes the window
-    /// with its own result.
-    private static func unlessCommitting(_ store: CommitStore, _ cancel: @escaping () -> Void) -> () -> Void {
+    /// with its own result. `isStarting` covers the commit asked for whose task has not run yet.
+    private static func unlessCommitting(
+        _ store: CommitStore,
+        isStarting: @escaping () -> Bool,
+        cancel: @escaping () -> Void
+    ) -> () -> Void {
         {
-            guard store.phase != .committing else { return }
+            guard !isStarting(), store.phase != .committing else { return }
             cancel()
         }
     }

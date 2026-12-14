@@ -396,9 +396,9 @@ package final class GitFeature {
                         self.report(report, for: project)
                         await self.state(of: project).log.reload()
                     } else if store.phase == .rejected {
-                        // The same window turns into Push rejected.
+                        // The same window turns into Push rejected; closed with Esc, it already ran `onEnd`.
                         shown?.close()
-                        self.showRejected(store, project: project, onEnd: onEnd)
+                        self.showRejected(store, project: project, onEnd: closed ? nil : onEnd)
                     }
                 }
             },

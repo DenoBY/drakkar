@@ -9,7 +9,8 @@ import Foundation
 ///
 /// ⌘K lists the changed files ticked, the user clears one, ticks with Tab and Space, writes the message and
 /// commits; git has the commit with that message and those files. Then a pre-commit hook prints 200 lines and fails: the error
-/// and its first lines show, Show all opens them, the dialog still fits and nothing is committed.
+/// and its first lines show, Show all opens them, the dialog still fits and nothing is committed. Last, a hook that
+/// takes its time: Esc and Cancel wait for the commit, which closes the window when it is made.
 enum CommitScenario {
     static let files = ["cart.txt", "receipt.txt", "notes.txt"]
     static let message = "Rework the cart and the receipt"
@@ -34,7 +35,8 @@ enum CommitScenario {
             "⌘K in a 860×420 window: three changed files ticked, one cleared, Tab and Space in the files, a message, "
             + "Commit: git has the "
             + "commit with that message and two files; a pre-commit hook that prints \(hookLines) lines and "
-            + "fails shows the error folded, Show all opens it, the dialog fits, nothing committed"
+            + "fails shows the error folded, Show all opens it, the dialog fits, nothing committed; with a slow hook "
+            + "Esc and Cancel wait, and the commit closes the window"
     ) { s in
         let repo = try await s.prepare("Make shop with \(files.joined(separator: ", "))") {
             let repo = try await s.disk.makeGitRepository("shop")
@@ -182,6 +184,57 @@ enum CommitScenario {
         } expect: {
             try s.check(s.ui.dialog("Commit to", in: window) == nil, "Commit closed", got: "still open")
             try ScenarioCheckFailure.requireEqual(try await s.disk.hash(in: repo), head, "HEAD")
+        }
+        try await slowHook(repo: repo, window: window, s: s)
+    }
+
+    /// A pre-commit hook that takes its time: Esc and Cancel wait for the commit, which then closes the window.
+    private static func slowHook(repo: URL, window: NSWindow, s: ScenarioContext) async throws {
+        let subject = "Note the receipt"
+        let gate = try await s.prepare("shop's pre-commit hook waits until the scenario lets it go") {
+            let hooks = try await s.disk.commonDir(of: repo).appending(path: "hooks")
+            let gate = hooks.appending(path: "gate")
+            let script = "#!/bin/sh\nwhile [ ! -f '\(gate.path(percentEncoded: false))' ]; do sleep 0.05; done\n"
+            let hook = hooks.appending(path: "pre-commit")
+            try Data(script.utf8).write(to: hook)
+            try FileManager.default.setAttributes(
+                [.posixPermissions: 0o755],
+                ofItemAtPath: hook.path(percentEncoded: false)
+            )
+            return gate
+        }
+        try await s.step("Press ⌘K (Commit…)") {
+            try s.user.press("k", .command, in: window)
+        } expect: {
+            _ = try s.ui.requireDialog("Commit to", in: window)
+        }
+        try await s.step("Select the message with ⌘A and type “\(subject)”") {
+            try s.user.press("a", .command, in: window)
+            s.user.type(subject, in: window)
+        } expect: {
+            let dialog = try s.ui.requireDialog("Commit to", in: window)
+            try s.check(try s.ui.button("Commit 1 file", in: window, inside: dialog).isEnabled, "Commit on", got: "off")
+        }
+        try await s.step("Click Commit 1 file and press Esc at once") {
+            let dialog = try s.ui.requireDialog("Commit to", in: window)
+            try s.user.press(try s.ui.button("Commit 1 file", in: window, inside: dialog))
+            s.user.pressInFocus("\u{1b}", [], in: window)
+        } expect: {
+            let dialog = try s.ui.requireDialog("Commit to", in: window)
+            let cancel = try s.ui.button("Cancel", in: window, inside: dialog)
+            try s.check(!cancel.isEnabled, "Cancel off while git commits", got: "on")
+        }
+        try await s.step("Press Esc again while the hook runs") {
+            s.user.pressInFocus("\u{1b}", [], in: window)
+        } expect: {
+            _ = try s.ui.requireDialog("Commit to", in: window)
+        }
+        try await s.step("Let the hook finish", within: .seconds(30)) {
+            try Data().write(to: gate)
+        } expect: {
+            try s.check(s.ui.dialog("Commit to", in: window) == nil, "Commit closed", got: "still open")
+            let last = try await s.disk.git(["log", "-1", "--format=%s"], in: repo)
+            try ScenarioCheckFailure.requireEqual(last, subject, "the last commit's message")
         }
     }
 
