@@ -10,16 +10,16 @@ import DrakkarProtocol
 // Drakkar's MCP tools the engine answers for the agents of its machine's projects, so a server's agents have them with
 // no Mac: through the hook listener's `/mcp` on a server, and through `agent.tool` for this Mac's window, which answers
 // the rest itself and tells the user what changed. The caller is only the pane `X-Drakkar-Agent` names, as the engine
-// placed it.
+// placed it, or the Scratch of the window that asks for an automation tool.
 extension HostEngine {
     /// The tools the engine answers.
     static let engineToolNames = BacklogMCPTools.names.union(FlowMCPTools.names).union(workspaceToolNames)
         .union(automationToolNames).union(settingsToolNames)
 
     /// The tools the engine answers only for an agent's own call to `/mcp`: the Mac's window answers its agents' flow,
-    /// workspace, automation and workspace settings tools itself.
-    static let agentOnlyToolNames = FlowMCPTools.names.union(workspaceToolNames).union(automationToolNames)
-        .union(settingsToolNames)
+    /// workspace, connection and workspace settings tools itself.
+    static let agentOnlyToolNames = FlowMCPTools.names.union(workspaceToolNames)
+        .union(AutomationMCPTools.connectionNames).union(settingsToolNames)
 
     /// Runs one of the engine's tools for the agent of the pane `params` names.
     ///
@@ -29,10 +29,17 @@ extension HostEngine {
     ///   - agent: The caller's agent as its call names it, which a flow change names when the engine has not seen the
     ///     pane's agent start or speak.
     /// - Returns: The answer; an unknown pane, one outside every project or a tool the engine does not answer gets an
-    ///   error the agent reads. A client gets no flow, workspace or automation tool: the Mac's window answers its agents' own.
+    ///   error the agent reads. A client gets no flow, workspace, connection or settings tool: the Mac's window answers
+    ///   its agents' own.
     func answerTool(_ params: AgentToolParams, origin: String? = nil, agent: AgentKind = .defaultAgent) async
         -> AgentToolAnswer
     {
+        if origin != nil, params.automation?.inScratch == true {
+            guard AutomationMCPTools.automationNames.contains(params.tool) else {
+                return AgentToolAnswer(text: "Drakkar has no tool \(params.tool).", isError: true)
+            }
+            return await answerScratchAutomationTool(params)
+        }
         guard let place = toolPlace(of: params.agentID) else {
             if scratchAgents.contains(params.agentID), Self.scratchToolNames.contains(params.tool) {
                 return await answerScratchTool(params)

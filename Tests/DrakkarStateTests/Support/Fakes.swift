@@ -1212,6 +1212,8 @@ struct Harness {
     ///   - connectionsSource: What the servers that sync connections get; none by default, so nothing syncs.
     ///   - agentProxy: What the proxy of the agents takes; none by default, so the store has no proxy.
     ///   - ask: What answers questions about the code on this Mac's host; nothing by default.
+    ///   - hostAutomations: The automations this Mac's host answers its agents' automation tools about, as the app's
+    ///     does; none by default.
     init(
         repository: FakeRepository = FakeRepository(),
         root: URL? = nil,
@@ -1238,7 +1240,8 @@ struct Harness {
         servers: ServerParts? = nil,
         connectionsSource: (any ConnectionsSourceReading)? = nil,
         agentProxy: AgentProxyServices? = nil,
-        ask: AskParts? = nil
+        ask: AskParts? = nil,
+        hostAutomations: AutomationRunnerParts? = nil
     ) {
         var turns = turns
         let clock = clock
@@ -1263,6 +1266,7 @@ struct Harness {
             listInventory: MarkedInventory(inventory),
             flowCommands: flowCommands,
             flowPlugins: flowPlugins,
+            automations: hostAutomations,
             ask: ask,
             sleepHold: sleepHold
         )

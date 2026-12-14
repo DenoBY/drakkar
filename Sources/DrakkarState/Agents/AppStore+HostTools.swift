@@ -9,15 +9,22 @@ extension AppStore {
     /// Asks this Mac's host to run `tool` for the agent of the pane `agentID`, after the host learned where every pane
     /// is now: it knows the caller only by where it placed its pane.
     ///
+    /// - Parameters:
+    ///   - tool: The tool.
+    ///   - arguments: Its arguments as the agent sent them.
+    ///   - agentID: The pane of the agent.
+    ///   - automation: What the window knows of an automation tool's call that the host does not.
     /// - Returns: The host's answer, or why there is none: `outcomeUnknown` when it may have run.
-    func runInHost(_ tool: String, arguments: [String: JSONValue], agentID: String) async
-        -> Result<AgentToolAnswer, HostError>
-    {
+    func runInHost(
+        _ tool: String,
+        arguments: [String: JSONValue],
+        agentID: String,
+        automation: AutomationToolFacts? = nil
+    ) async -> Result<AgentToolAnswer, HostError> {
         placeAgents()
+        let params = AgentToolParams(agentID: agentID, tool: tool, arguments: arguments, automation: automation)
         do {
-            return .success(
-                try await agentPlacements.tool(AgentToolParams(agentID: agentID, tool: tool, arguments: arguments))
-            )
+            return .success(try await agentPlacements.tool(params))
         } catch let error as HostError {
             return .failure(error)
         } catch {

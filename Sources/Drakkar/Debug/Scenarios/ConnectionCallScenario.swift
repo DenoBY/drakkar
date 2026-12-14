@@ -19,7 +19,9 @@ enum ConnectionCallScenario {
         covers: ScenarioPaths(
             "Sources/DrakkarServices/Connections/MacConnectionGateway.swift",
             "Sources/DrakkarModel/MCP/ConnectionCall.swift",
+            "Sources/DrakkarState/Automations/ConnectionToolBroker.swift",
             "Sources/DrakkarState/Automations/AutomationToolBroker.swift",
+            "Sources/DrakkarHost/Tools/HostEngine+AutomationTools.swift",
             "Sources/DrakkarState/Agents/AppStore+AgentStart.swift",
             "Sources/DrakkarHost/Claude/AgentFiles/ClaudeShim.swift",
             "Sources/DrakkarServices/HookServer/HookServer.swift",
@@ -28,7 +30,9 @@ enum ConnectionCallScenario {
         summary:
             "A claude of a project gets ZABBIX_TOKEN bound to its project in its env, so does one typed in a shell; it "
             + "lists tracker with its tools and calls it with connection_call, the key filled in by Drakkar; Scratch's "
-            + "claude gets ZABBIX_TOKEN and calls tracker too; unbound, tracker is refused and no longer listed"
+            + "claude gets ZABBIX_TOKEN and calls tracker too; an automation the agent saves with tracker's echo waits "
+            + "for Allow, and Scratch lists it; unbound, tracker is refused, no longer listed, and no automation of the "
+            + "project's agent takes it"
     ) { s in
         let repo = try await s.prepare("Make the repository backend on main") {
             try await s.disk.makeGitRepository("backend")
@@ -92,6 +96,7 @@ enum ConnectionCallScenario {
             try s.check(!answer.isError, "an answer", got: answer.text)
             try ScenarioCheckFailure.requireEqual(answer.text, "key tracker-key-42", "the answer as the server gave it")
         }
+        try await saveAutomation(as: pane, s: s)
         try await scratchCalls(beside: window, s: s)
 
         try await s.prepare("The user binds tracker to nobody") {
@@ -122,6 +127,50 @@ enum ConnectionCallScenario {
             // Bound to no project, it is not this project's: its agent lists only what is bound to its project.
             try s.check(!listed.contains("\"tracker\""), "no tracker", got: listed)
             try s.check(listed.contains("\"env\":\"ZABBIX_TOKEN\""), "ZABBIX_TOKEN still there", got: listed)
+        }
+        try await s.prepare("The agent saves an automation that takes tracker's echo") {
+            answer = try await call(AutomationMCPTools.automationSave, automation("Tracker again"), as: pane, s: s)
+        }
+        try await s.step("Look at the refusal") {
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(
+                answer.text,
+                "tracker can't be used by this automation: it isn't bound to the automation's project. Leave it out, "
+                    + "or ask the user to bind it to the project in Settings › Connections.",
+                "why"
+            )
+            try s.check(
+                !s.app.store.automations.entries.contains { $0.displayName == "Tracker again" },
+                "no automation saved",
+                got: "Tracker again saved"
+            )
+        }
+    }
+
+    /// The arguments of `automation_save` of a new automation `name` that takes tracker's echo.
+    private static func automation(_ name: String) -> JSONValue {
+        ["name": .string(name), "prompt": "Ask tracker.", "tools": ["tracker.echo"]]
+    }
+
+    /// Has the agent of `pane` save an automation that takes tracker's echo, bound to its project: it waits for Allow.
+    private static func saveAutomation(as pane: PaneModel, s: ScenarioContext) async throws {
+        var answer = MCPToolResult(text: "")
+        try await s.prepare("The agent saves an automation that takes tracker's echo") {
+            answer = try await call(AutomationMCPTools.automationSave, automation("Tracker check"), as: pane, s: s)
+        }
+        try await s.step("Look at the answer and at Automations") {
+        } expect: {
+            try s.check(!answer.isError, "an answer", got: answer.text)
+            try s.check(answer.text.contains("\"waits_for_allow\":true"), "it waits for Allow", got: answer.text)
+            try s.check(answer.text.contains("on this Mac, not in your branch"), "where it is", got: answer.text)
+            let entry = s.app.store.automations.entries.first { $0.displayName == "Tracker check" }
+            let saved = try s.found(entry, "Tracker check among the automations")
+            try s.check(saved.allowRequest != nil, "the row waits for Allow", got: "allowed")
+            try ScenarioCheckFailure.requireEqual(
+                s.app.store.automations.author(of: saved)?.agent,
+                .claude,
+                "the agent the yellow block names"
+            )
         }
     }
 
@@ -160,6 +209,14 @@ enum ConnectionCallScenario {
         } expect: {
             try s.check(!answer.isError, "an answer", got: answer.text)
             try ScenarioCheckFailure.requireEqual(answer.text, "key tracker-key-42", "the answer as the server gave it")
+        }
+        try await s.prepare("Scratch's agent lists the automations") {
+            answer = try await call(AutomationMCPTools.automationList, [:], as: agent, s: s)
+        }
+        try await s.step("Look at Scratch's automations") {
+        } expect: {
+            try s.check(answer.text.contains("\"name\":\"Tracker check\""), "the agent's automation", got: answer.text)
+            try s.check(answer.text.contains("\"state\":\"waits_for_allow\""), "waiting for Allow", got: answer.text)
         }
     }
 

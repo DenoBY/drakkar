@@ -6,6 +6,7 @@ package struct NoAutomationConnections: AutomationConnectionSource {
     package init() {}
 
     package func stands(_ automation: Automation) async -> Bool { false }
+    package func unboundConnection(of tools: [String], projectPath: String?) async -> String? { nil }
     package func checkReach(of automation: Automation) async throws(AutomationConnectionRefusal) {}
     package func tools(of automation: Automation) async -> [AgentHeadlessTool] { AutomationInboxTools.always }
     package func servers(of automation: Automation, run: UUID) async throws(AutomationConnectionRefusal)

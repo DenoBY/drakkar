@@ -177,6 +177,10 @@ package struct ServerAutomationConnections: AutomationConnectionSource {
         return refusal(of: automation, in: kept) != nil
     }
 
+    package func unboundConnection(of tools: [String], projectPath: String?) async -> String? {
+        nil
+    }
+
     package func checkReach(of automation: Automation) async throws(AutomationConnectionRefusal) {
         if let refusal = refusal(of: automation, in: try await kept()) { throw refusal }
     }

@@ -34,30 +34,16 @@ extension AppStore {
     /// - Parameter reference: The project's name, in any case, or its folder.
     /// - Returns: The project, or the refusal to give the agent.
     func listedProject(_ reference: String) -> Result<Project, ToolProjectRefusal> {
-        let folder = reference.hasPrefix("/") ? PathKey.normalized(URL(filePath: reference)) : nil
-        let named = knownProjects.filter { project in
-            project.name.caseInsensitiveCompare(reference) == .orderedSame
-                || PathKey.normalized(project.root) == folder
-        }
-        guard named.count == 1 else {
-            guard named.isEmpty else {
-                let folders = named.map { $0.root.path(percentEncoded: false) }.joined(separator: ", ")
-                return .failure(ToolProjectRefusal(message: "\(reference) names several projects: \(folders)."))
-            }
-            return .failure(ToolProjectRefusal(message: "Drakkar has no project \(reference). \(listedProjectsLine)"))
-        }
-        return .success(named[0])
+        ListedProjects.find(reference, among: toolProjects).map { knownProjects[$0] }
     }
 
     /// The names of the projects on Drakkar's list, as a sentence for the agent of Scratch.
     var listedProjectsLine: String {
-        let names = knownProjects.map(\.name)
-        return names.isEmpty
-            ? "Drakkar's list of projects is empty." : "The projects: \(names.joined(separator: ", "))."
+        ListedProjects.line(of: toolProjects)
     }
-}
 
-/// Why a project named to a tool can't be used.
-struct ToolProjectRefusal: Error {
-    let message: String
+    /// The projects on Drakkar's list as the tools name them, in its order.
+    var toolProjects: [ListedProject] {
+        knownProjects.map { ListedProject(name: $0.name, root: $0.root.path(percentEncoded: false)) }
+    }
 }

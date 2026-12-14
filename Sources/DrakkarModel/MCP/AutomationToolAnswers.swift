@@ -64,6 +64,11 @@ package enum AutomationToolAnswers {
         return .object(object)
     }
 
+    /// The key a window gives the row of the automation in folder `slug` on another machine than its own Mac.
+    package static func rowKey(_ slug: String, onMachine id: String) -> String {
+        "\(slug)@\(id)"
+    }
+
     /// A moment as the tools tell it.
     package static func time(_ date: Date) -> String {
         date.formatted(Date.ISO8601FormatStyle(timeZone: .current))
@@ -323,6 +328,33 @@ package enum AutomationToolAnswers {
         var object: [String: JSONValue] = ["id": .string(UUID().uuidString.lowercased()), "when": ["kind": "manual"]]
         if let projectPath { object["project"] = .string(projectPath) }
         return object
+    }
+
+    /// Why `name` can't be an automation's, `nil` when it can.
+    ///
+    /// - Parameters:
+    ///   - name: The name asked for.
+    ///   - names: The names taken: those of every automation the user sees, on any machine, but the one renamed.
+    /// - Returns: The reason, in the words of the place that shows it.
+    package static func nameProblem(_ name: String, takenBy names: [String]) -> String? {
+        let wanted = name.trimming(.whitespacesAndNewlines)
+        guard !wanted.isEmpty else { return "Couldn’t save: the name is empty" }
+        return names.contains { $0.equalsIgnoringCase(wanted) }
+            ? "Couldn’t save: there is already an automation named \(wanted)" : nil
+    }
+
+    /// The refusal of a change to an automation of another machine than the window's own Mac, which the agent's
+    /// author would not be known on.
+    ///
+    /// - Parameters:
+    ///   - name: The automation.
+    ///   - machine: The machine, as the user knows it.
+    /// - Returns: The refusal.
+    package static func runsElsewhere(_ name: String, on machine: String) -> AutomationToolRefusal {
+        AutomationToolRefusal(
+            "\(name) runs on \(machine): you, the agent, can change only this Mac's automations. Ask the user to "
+                + "change it in Automations, or ask an agent on \(machine)."
+        )
     }
 
     /// The folder of a project as an automation names it, with no `/` at its end.

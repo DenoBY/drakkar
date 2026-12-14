@@ -60,6 +60,7 @@ struct NoConnections: AutomationConnectionSource {
         await asked()
         return false
     }
+    func unboundConnection(of tools: [String], projectPath: String?) async -> String? { nil }
     func checkReach(of automation: Automation) async throws(AutomationConnectionRefusal) {}
     func tools(of automation: Automation) async -> [AgentHeadlessTool] { AutomationInboxTools.always }
     func servers(of automation: Automation, run: UUID) async throws(AutomationConnectionRefusal) -> [AgentMCPServer] {
