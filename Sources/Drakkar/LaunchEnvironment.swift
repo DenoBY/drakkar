@@ -21,7 +21,7 @@ struct LaunchEnvironment {
     var fakeClaude: URL?
     /// False keeps agent notices inside the app: nothing reaches Notification Center.
     var postsNotifications: Bool
-    /// False never asks GitHub for a newer release.
+    /// False never checks for a newer release.
     var checksForUpdates: Bool
     /// False never asks macOS to make the app active: a scenario runs behind the user's apps, their keys
     /// stay there, and switching between them never takes the key from its window and closes its menus.
