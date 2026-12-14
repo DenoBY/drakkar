@@ -30,7 +30,7 @@ extension HostSuites.HostConformanceTests {
             let folder = fixture.root.appending(path: "by-hand", directoryHint: .isDirectory)
             try await fixture.git("worktree", "add", "-b", "by-hand", folder.path(percentEncoded: false))
             let created = try await Self.next(from: &deliveries)
-            #expect(created?.kind == WorkspaceListEvent.Kind.created.rawValue)
+            #expect(created?.kind == .created)
             #expect(created?.told.workspace.lastPathComponent == "by-hand")
             #expect(created?.told.origin == nil)
             #expect(created?.told.project == fixture.repository)
@@ -40,10 +40,10 @@ extension HostSuites.HostConformanceTests {
             try await fixture.git("worktree", "remove", folder.path(percentEncoded: false))
             // Read in the middle of the removal, the worktree may first show without its folder: changed.
             var removed = try await Self.next(from: &deliveries)
-            while removed?.kind == WorkspaceListEvent.Kind.changed.rawValue {
+            while removed?.kind == .changed {
                 removed = try await Self.next(from: &deliveries)
             }
-            #expect(removed?.kind == WorkspaceListEvent.Kind.removed.rawValue)
+            #expect(removed?.kind == .removed)
             #expect(removed?.told.workspace.lastPathComponent == "by-hand")
         }
     }
@@ -91,13 +91,12 @@ extension HostSuites.HostConformanceTests {
     /// The next event of a list's change, skipping the topic's others.
     private static func next(
         from deliveries: inout AsyncThrowingStream<EventDelivery, any Error>.Iterator
-    ) async throws -> (kind: String, told: WorkspaceListEvent)? {
+    ) async throws -> (kind: WorkspaceListEvent.Kind, told: WorkspaceListEvent)? {
         while let delivery = try await deliveries.next() {
-            guard case .event(let event) = delivery, WorkspaceListEvent.Kind(rawValue: event.kind) != nil else {
+            guard case .event(let event) = delivery, case .workspaceListed(let kind, let told) = event.body else {
                 continue
             }
-            let told = try JSONDecoder().decode(WorkspaceListEvent.self, from: JSONEncoder().encode(event.payload))
-            return (event.kind, told)
+            return (kind, told)
         }
         return nil
     }

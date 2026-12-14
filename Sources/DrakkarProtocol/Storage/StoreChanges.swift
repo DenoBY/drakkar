@@ -123,11 +123,7 @@ final class StoreChanges<Call: Codable & Sendable, Answer: Codable & Sendable>: 
                     // A change made before the subscription, or in a gap of the journal, is not told.
                     continuation.yield(nil)
                 case .event(let event):
-                    let origin = try? JSONDecoder().decode(
-                        StorageEventPayload.self,
-                        from: JSONEncoder().encode(event.payload)
-                    ).origin
-                    if origin != own, let key = keyOf(event) { continuation.yield(key) }
+                    if Self.origin(of: event) != own, let key = keyOf(event) { continuation.yield(key) }
                 }
             }
             continuation.finish()
@@ -137,6 +133,15 @@ final class StoreChanges<Call: Codable & Sendable, Answer: Codable & Sendable>: 
             _ = self?.rereads.withLock { $0.removeValue(forKey: id) }
         }
         return stream
+    }
+
+    /// The connection of the client whose change `event` tells, `nil` when it names none.
+    private static func origin(of event: HostEvent) -> String? {
+        switch event.body {
+        case .changed(_, let origin): origin
+        case .workspaceListed(_, let told): told.origin
+        default: nil
+        }
     }
 
     /// Sends one change, once, to its end, as a change is never cancelled.

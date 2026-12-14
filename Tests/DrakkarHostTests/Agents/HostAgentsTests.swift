@@ -87,8 +87,8 @@ struct HostAgentsTests {
             Issue.record("No event of the hook")
             return
         }
-        #expect(event.topic == .agents && event.key == "pane-1" && event.kind == "/hook")
-        guard case .event(let told) = try event.payload.decode(AgentNotice.self) else {
+        #expect(event.topic == .agents && event.key == "pane-1" && event.body.kind == "/hook")
+        guard case .agentNotice(.event(let told), _) = event.body else {
             Issue.record("Not an agent's event")
             return
         }

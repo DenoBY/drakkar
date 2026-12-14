@@ -131,7 +131,8 @@ actor TestHost {
         payload: JSONValue = .null,
         at: Timestamp = Timestamp(rawValue: 0)
     ) -> HostEvent {
-        let event = journal.append(topic: topic, key: key, kind: "changed", payload: payload, at: at)
+        let body = HostEventBody.unknown(kind: "changed", payload: payload)
+        let event = try! journal.append(topic: topic, key: key, body: body, at: at)
         if subscribed.contains(topic) {
             send(RPCNotification(method: RPCNotificationMethod.event.name, params: event))
         }

@@ -108,10 +108,7 @@ package struct HostWorkspaceLists: Sendable {
     /// `workspace.list`; `nil` when any may have, as when the following starts.
     package func changes() -> AsyncStream<URL?> {
         let keys = sent.changes(of: .workspaces) { event in
-            guard WorkspaceListEvent.Kind(rawValue: event.kind) != nil,
-                let data = try? JSONEncoder().encode(event.payload),
-                let told = try? JSONDecoder().decode(WorkspaceListEvent.self, from: data)
-            else { return nil }
+            guard case .workspaceListed(_, let told) = event.body else { return nil }
             return told.project.path(percentEncoded: false)
         }
         return AsyncStream { continuation in

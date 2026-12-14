@@ -101,8 +101,7 @@ extension HostSuites.HostConformanceTests {
                 Issue.record("No event of the dismissal")
                 return
             }
-            let change = try event.payload.decode(NoticeChange.self)
-            #expect(change == .dismissed(ids: [done.id], seq: page.position.seq + 1))
+            #expect(event.body == .notice(.dismissed(ids: [done.id], seq: page.position.seq + 1)))
             let after = try await HostNotices(client: second).list(after: page.position)
             #expect(!after.complete)
             #expect(after.dismissed == [done.id])
@@ -123,7 +122,7 @@ extension HostSuites.HostConformanceTests {
                 Issue.record("No event of the answer")
                 return
             }
-            guard case .dismissed = try answered.payload.decode(NoticeChange.self) else {
+            guard case .notice(.dismissed) = answered.body else {
                 Issue.record("Not a dismissal: \(answered)")
                 return
             }

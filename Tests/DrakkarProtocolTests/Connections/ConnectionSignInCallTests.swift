@@ -114,21 +114,26 @@ struct ConnectionSignInCallTests {
         )
         #expect(HostConnections.signInNews(in: none) == .all([]))
 
-        let event = HostEvent(
+        let event = try HostEvent(
             hostId: hostId,
             seq: 5,
             topic: .connectionSignIns,
             key: "atlassian",
-            kind: ConnectionSignInState.kind,
-            payload: try JSONValue(encoding: state),
+            body: .connectionSignIn(state),
             at: Self.at,
             runId: UUID()
         )
         #expect(HostConnections.signInNews(in: .event(event)) == .changed(state))
         #expect(HostConnections.news(in: .event(event)).isEmpty)
-        var callEvent = event
-        callEvent.kind = ConnectionCallNews.kind
-        callEvent.payload = try JSONValue(encoding: call)
+        let callEvent = try HostEvent(
+            hostId: hostId,
+            seq: 6,
+            topic: .connectionSignIns,
+            key: "atlassian",
+            body: .unknown(kind: "connection.call", payload: try JSONValue(encoding: call)),
+            at: Self.at,
+            runId: UUID()
+        )
         #expect(HostConnections.signInNews(in: .event(callEvent)) == nil)
     }
 }

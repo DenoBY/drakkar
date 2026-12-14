@@ -10,9 +10,6 @@ import DrakkarModel
 /// `connection.signIn.list`, the event `connection.signIn` of the `connectionSignIns` topic, key the connection, and
 /// an entry of that topic's snapshot.
 package struct ConnectionSignInState: Codable, Hashable, Sendable {
-    /// The kind of the topic's event.
-    package static let kind = "connection.signIn"
-
     /// The connection's full name.
     package var connection: String
     /// Against the address of the connection the host keeps: a sign-in to another resource is `signedOut`.
@@ -87,9 +84,7 @@ extension HostConnections {
             let items = payload.arrayValue ?? []
             return .all(items.compactMap { try? $0.decode(ConnectionSignInState.self) })
         case .event(let event):
-            guard event.topic == .connectionSignIns, event.kind == ConnectionSignInState.kind,
-                let state = try? event.payload.decode(ConnectionSignInState.self)
-            else { return nil }
+            guard case .connectionSignIn(let state) = event.body else { return nil }
             return .changed(state)
         }
     }

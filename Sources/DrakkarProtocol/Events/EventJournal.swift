@@ -37,29 +37,27 @@ package struct EventJournal: Sendable {
     /// - Parameters:
     ///   - topic: The topic.
     ///   - key: What the event is about within the topic.
-    ///   - kind: What happened.
-    ///   - payload: The event's data.
+    ///   - body: What happened.
     ///   - at: When it happened.
     /// - Returns: The event as clients get it.
+    /// - Throws: `EncodingError` when the body's payload cannot be encoded; the journal stays as it was.
     @discardableResult
     package mutating func append(
         topic: EventTopic,
         key: String,
-        kind: String,
-        payload: JSONValue,
+        body: HostEventBody,
         at: Timestamp
-    ) -> HostEvent {
-        head += 1
-        let event = HostEvent(
+    ) throws -> HostEvent {
+        let event = try HostEvent(
             hostId: hostId,
-            seq: head,
+            seq: head + 1,
             topic: topic,
             key: key,
-            kind: kind,
-            payload: payload,
+            body: body,
             at: at,
             runId: runId
         )
+        head += 1
         retained.append(event)
         if retained.count - first > capacity {
             first += 1

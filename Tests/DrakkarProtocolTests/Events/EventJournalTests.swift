@@ -6,14 +6,15 @@ import Testing
 struct EventJournalTests {
     static let host = HostID(rawValue: "h1")
 
+    static let unread = HostEventBody.unknown(kind: "x", payload: .null)
+
     func journal(capacity: Int = 100, events count: Int, head: UInt64 = 0) -> EventJournal {
         var journal = EventJournal(hostId: Self.host, runId: UUID(), capacity: capacity, head: head)
         for index in 0..<count {
-            journal.append(
+            try! journal.append(
                 topic: index.isMultiple(of: 2) ? .agents : .inbox,
                 key: "k\(index)",
-                kind: "changed",
-                payload: .number(Double(index)),
+                body: .unknown(kind: "changed", payload: .number(Double(index))),
                 at: Timestamp(rawValue: Int64(index))
             )
         }
@@ -52,12 +53,12 @@ struct EventJournalTests {
         #expect(journal(events: 3).replay(since: 9, topics: [.agents]) == .snapshotNeeded)
     }
 
-    @Test func restartedJournalGoesOnAfterItsHead() {
+    @Test func restartedJournalGoesOnAfterItsHead() throws {
         var journal = journal(events: 0, head: 40)
         #expect(journal.replay(since: 40, topics: [.agents]) == .tail([]))
         #expect(journal.replay(since: 39, topics: [.agents]) == .snapshotNeeded)
         #expect(
-            journal.append(topic: .agents, key: "k", kind: "x", payload: .null, at: Timestamp(rawValue: 0)).seq == 41
+            try journal.append(topic: .agents, key: "k", body: Self.unread, at: Timestamp(rawValue: 0)).seq == 41
         )
     }
 
@@ -73,13 +74,12 @@ struct EventCursorTests {
     static let run = UUID()
 
     func event(_ seq: UInt64, host: HostID = host, run: UUID = run) -> HostEvent {
-        HostEvent(
+        try! HostEvent(
             hostId: host,
             seq: seq,
             topic: .agents,
             key: "a",
-            kind: "status",
-            payload: .null,
+            body: .unknown(kind: "status", payload: .null),
             at: Timestamp(rawValue: 0),
             runId: run
         )
@@ -197,7 +197,7 @@ struct EventCursorTests {
         #expect(live.map(\.position) == [EventPosition(hostId: Self.host, runId: run, seq: 6)])
     }
 
-    @Test func journalAndCursorReplayAGapExactly() {
+    @Test func journalAndCursorReplayAGapExactly() throws {
         var journal = EventJournal(hostId: Self.host, runId: Self.run, capacity: 100)
         var cursor = EventCursor()
         cursor.connected(to: Self.host, run: nil)
@@ -207,7 +207,12 @@ struct EventCursorTests {
         )
         var seen: [UInt64] = []
         for index in 0..<20 {
-            let event = journal.append(topic: .agents, key: "a", kind: "x", payload: .null, at: Timestamp(rawValue: 0))
+            let event = try journal.append(
+                topic: .agents,
+                key: "a",
+                body: EventJournalTests.unread,
+                at: Timestamp(rawValue: 0)
+            )
             // The connection drops between the 8th and the 15th event.
             if index < 8 || index >= 15 { seen += cursor.receive(event).compactMap(\.seq) }
             if index == 14 {

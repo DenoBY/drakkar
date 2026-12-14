@@ -126,21 +126,23 @@ struct ServerWorkspaceSettingsToolTests {
         let started = try #require(await eventuallyRead { await server.engine.childStarts.started.values.first })
         let folder = URL(filePath: started.workspace.folder, directoryHint: .isDirectory)
         let client = server.client
-        let told = AsyncStream<String>.makeStream()
+        let told = AsyncStream<Bool>.makeStream()
         let following = Task {
             for await delivery in client.follow([.agentStarts], afterLag: .fromSnapshots, retryDelay: .seconds(1)) {
-                guard case .event(let event) = delivery,
-                    [AgentStartsEventKind.setupRunning, AgentStartsEventKind.setupEnded].contains(event.kind)
-                else { continue }
-                told.continuation.yield(event.kind)
+                guard case .event(let event) = delivery else { continue }
+                switch event.body {
+                case .setupRunning: told.continuation.yield(true)
+                case .setupEnded: told.continuation.yield(false)
+                default: continue
+                }
             }
         }
         #expect(await eventually { await !server.engine.subscribers(of: .agentStarts).isEmpty })
         let again = await server.call(WorkspaceSettingsMCPTools.runWorkspaceSetup, #"{"workspace":"fix-it"}"#)
         #expect(!again.isError, "\(again.text)")
-        var kinds = told.stream.makeAsyncIterator()
-        #expect(await kinds.next() == AgentStartsEventKind.setupRunning)
-        #expect(await kinds.next() == AgentStartsEventKind.setupEnded)
+        var running = told.stream.makeAsyncIterator()
+        #expect(await running.next() == true)
+        #expect(await running.next() == false)
         // The Mac's window runs the setup there: the engine's tools and Delete see it running.
         let request = ScriptRequest(
             script: .setup,
@@ -206,9 +208,7 @@ struct ServerWorkspaceSettingsToolTests {
         let asked = AsyncStream<AgentSettingsSave>.makeStream()
         let following = Task {
             for await delivery in client.follow([.agentStarts], afterLag: .fromSnapshots, retryDelay: .seconds(1)) {
-                guard case .event(let event) = delivery, event.kind == AgentStartsEventKind.settingsSave,
-                    let save = try? event.payload.decode(AgentSettingsSave.self)
-                else { continue }
+                guard case .event(let event) = delivery, case .settingsSave(let save) = event.body else { continue }
                 asked.continuation.yield(save)
                 let answer = AgentToolAnswer(text: "Saved on this Mac.")
                 _ = try? await client.call(.agentSettingsSaved, AgentSettingsSaved(id: save.id, answer: answer))
@@ -259,8 +259,7 @@ struct ServerWorkspaceSettingsToolTests {
         Task {
             let own = client.connectionID.uuidString
             for await delivery in client.follow([.agentStarts], afterLag: .fromSnapshots, retryDelay: .seconds(1)) {
-                guard case .event(let event) = delivery, event.kind == AgentStartsEventKind.settingsSave,
-                    let save = try? event.payload.decode(AgentSettingsSave.self), save.client == own
+                guard case .event(let event) = delivery, case .settingsSave(let save) = event.body, save.client == own
                 else { continue }
                 let first = made.asked.withLock { asked in
                     asked.append(own)
@@ -279,9 +278,7 @@ struct ServerWorkspaceSettingsToolTests {
         let client = server.client
         let following = Task {
             for await delivery in client.follow([.agentStarts], afterLag: .fromSnapshots, retryDelay: .seconds(1)) {
-                guard case .event(let event) = delivery, event.kind == AgentStartsEventKind.settingsSave,
-                    let save = try? event.payload.decode(AgentSettingsSave.self)
-                else { continue }
+                guard case .event(let event) = delivery, case .settingsSave(let save) = event.body else { continue }
                 _ = try? await client.call(.agentSettingsSaved, AgentSettingsSaved(id: save.id, answer: nil))
             }
         }

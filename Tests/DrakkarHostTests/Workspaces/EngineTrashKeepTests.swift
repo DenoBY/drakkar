@@ -58,8 +58,8 @@ extension HostSuites.HostConformanceTests {
         _ deliveries: inout AsyncThrowingStream<EventDelivery, any Error>.AsyncIterator
     ) async throws -> [UUID]? {
         while let delivery = try await deliveries.next() {
-            guard case .event(let event) = delivery, event.kind == TrashPurge.kind else { continue }
-            let purged = try JSONDecoder().decode(TrashPurge.self, from: JSONEncoder().encode(event.payload)).batches
+            guard case .event(let event) = delivery, case .trashPurged(let purge) = event.body else { continue }
+            let purged = purge.batches
             guard !batches.isDisjoint(with: purged) else { continue }
             return purged
         }

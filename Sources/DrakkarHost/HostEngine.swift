@@ -730,7 +730,7 @@ package actor HostEngine {
             }
             self.deliver(outcome, to: id, from: key)
             for notice in call.notices.posted {
-                self.publish(notice.topic, key: notice.key, kind: method, payload: notice.payload)
+                self.publish(notice.topic, key: notice.key, .changed(kind: method, origin: notice.origin))
             }
         }
         // A change runs to its end: a repeat of it on another connection may be waiting for its outcome.
@@ -1062,9 +1062,7 @@ package actor HostEngine {
             case .turn:
                 break
             }
-            if let payload = try? JSONValue(encoding: notice) {
-                publish(.agents, key: Self.key(of: notice), kind: request.route.rawValue, payload: payload)
-            }
+            publish(.agents, key: Self.key(of: notice), .agentNotice(notice, source: request.route.rawValue))
             // After the event: a client's pane has taken it when its notice comes.
             if case .event(let event) = notice { notify(of: event, from: before) }
         }
@@ -1118,13 +1116,8 @@ package actor HostEngine {
             forgetWaitingSetup(at: news.event.workspace)
         }
         scheduleCount()
-        guard let payload = try? JSONValue(encoding: news.event) else { return }
-        publish(
-            .workspaces,
-            key: news.event.workspace.path(percentEncoded: false),
-            kind: news.kind.rawValue,
-            payload: payload
-        )
+        let key = news.event.workspace.path(percentEncoded: false)
+        publish(.workspaces, key: key, .workspaceListed(news.kind, news.event))
     }
 
     /// The state of a topic for a client that missed its events: `null` for a topic without state of its own, which
@@ -1148,11 +1141,11 @@ package actor HostEngine {
     }
 
     /// Adds an event to the journal and sends it to every client subscribed to its topic.
-    func publish(_ topic: EventTopic, key: String, kind: String, payload: JSONValue = .null) {
+    func publish(_ topic: EventTopic, key: String, _ body: HostEventBody) {
         // A project's preferences name the flow its plugin folder points at; their key is the project's root.
         if topic == .preferences { preferencesChanged(ofProject: key) }
-        let event = journal.append(topic: topic, key: key, kind: kind, payload: payload, at: Timestamp(Date()))
-        guard let json = try? RPCCoding.encode(RPCNotification(method: RPCNotificationMethod.event.name, params: event))
+        guard let event = try? journal.append(topic: topic, key: key, body: body, at: Timestamp(Date())),
+            let json = try? RPCCoding.encode(RPCNotification(method: RPCNotificationMethod.event.name, params: event))
         else { return }
         for client in clients.values where client.topics.contains(topic) {
             try? client.connection.sendRPC(json)

@@ -330,10 +330,8 @@ extension HostSuites.HostConformanceTests {
         _ deliveries: inout AsyncThrowingStream<EventDelivery, any Error>.AsyncIterator
     ) async throws -> DeleteNews? {
         while let delivery = try await deliveries.next() {
-            guard case .event(let event) = delivery,
-                [DeleteNews.retiringKind, DeleteNews.endedKind].contains(event.kind)
-            else { continue }
-            return try JSONDecoder().decode(DeleteNews.self, from: JSONEncoder().encode(event.payload))
+            guard case .event(let event) = delivery, case .delete(let news) = event.body else { continue }
+            return news
         }
         return nil
     }

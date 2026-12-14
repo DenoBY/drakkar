@@ -50,31 +50,37 @@ package struct HostEvent: Codable, Hashable, Sendable {
     package var topic: EventTopic
     /// What the event is about within its topic, such as a workspace id.
     package var key: String
-    /// What happened, in the terms of the topic.
-    package var kind: String
-    package var payload: JSONValue
+    private var kind: String
+    private var payload: JSONValue
     package var at: Timestamp
     /// The run of the host whose journal the event is in: `seq` counts within one run.
     package var runId: UUID
 
+    /// Creates the event that tells `body`.
+    ///
+    /// - Throws: `EncodingError` when the body's payload cannot be encoded.
     package init(
         hostId: HostID,
         seq: UInt64,
         topic: EventTopic,
         key: String,
-        kind: String,
-        payload: JSONValue,
+        body: HostEventBody,
         at: Timestamp,
         runId: UUID
-    ) {
+    ) throws {
         self.hostId = hostId
         self.seq = seq
         self.topic = topic
         self.key = key
-        self.kind = kind
-        self.payload = payload
+        kind = body.kind
+        payload = try body.payload()
         self.at = at
         self.runId = runId
+    }
+
+    /// What happened, in the terms of the topic; an event the wire carries is kept as it came.
+    package var body: HostEventBody {
+        HostEventBody(topic: topic, kind: kind, payload: payload)
     }
 }
 

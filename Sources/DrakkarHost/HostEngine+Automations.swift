@@ -46,7 +46,7 @@ extension HostEngine {
                 for await events in changes {
                     guard let self else { return }
                     guard events.contains(where: { Self.matters($0, of: topic, under: real) }) else { continue }
-                    await publish(topic, key: "", kind: "changed")
+                    await publish(topic, key: "", .folderChanged)
                 }
             }
         }

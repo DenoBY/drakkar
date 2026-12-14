@@ -72,19 +72,25 @@ struct ConnectionCallNewsTests {
         let old = EventDelivery.snapshot(position, [TopicSnapshot(topic: .connections, payload: .null)])
         #expect(HostConnections.news(in: old).isEmpty)
 
-        let event = HostEvent(
+        let event = try HostEvent(
             hostId: hostId,
             seq: 5,
             topic: .connections,
             key: "tracker",
-            kind: ConnectionCallNews.kind,
-            payload: try JSONValue(encoding: good),
+            body: .connectionCall(good),
             at: Self.at,
             runId: UUID()
         )
         #expect(HostConnections.news(in: .event(event)) == [good])
-        var other = event
-        other.kind = "connection.renamed"
+        let other = try HostEvent(
+            hostId: hostId,
+            seq: 6,
+            topic: .connections,
+            key: "tracker",
+            body: .unknown(kind: "connection.renamed", payload: try JSONValue(encoding: good)),
+            at: Self.at,
+            runId: UUID()
+        )
         #expect(HostConnections.news(in: .event(other)).isEmpty)
     }
 }
