@@ -291,6 +291,8 @@ dks-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]) ;;
 *) ssh_folder="" ;;
 esac
 pid=""
+# The background films of take_shots, each a subshell around window_recording.
+recorders=""
 # The folder of the running scenario's server (Scripts/scenario_server.sh), while it has one.
 server=""
 
@@ -328,6 +330,17 @@ stop_app() {
     end_children
 }
 
+# Ends the films still going: a recording left behind would go on filming a window number that is no longer the run's.
+# A pid is ended only while it is still this script's subshell.
+stop_recordings() {
+    for recorder in $recorders; do
+        [ "$(ps -o ppid= -p "$recorder" 2>/dev/null | tr -d ' ')" = "$$" ] || continue
+        pkill -TERM -P "$recorder" 2>/dev/null
+        kill "$recorder" 2>/dev/null
+    done
+    recorders=""
+}
+
 # Removes the running scenario's server, its container and folder.
 stop_server() {
     [ -n "$server" ] || return 0
@@ -338,6 +351,7 @@ stop_server() {
 # Ctrl-C, kill or any exit: no app left with its windows up, no server left running, no root or
 # private ssh folder left behind. Only a root that carries the harness marker is removed.
 clean_up() {
+    stop_recordings
     stop_app
     end_children
     stop_server
@@ -405,14 +419,15 @@ take_shots() {
             recorded=0
             "$recording_tool" "$window" "$seconds" "$stem.partial.mp4" "$stem.recording" "$stem.stop" "$also" "$stem.shown" 2>"$stem.error" && recorded=1
             rm -f "$stem.stop" "$stem.shown"
-            if [ "$recorded" = 1 ]; then
-                mv "$stem.partial.mp4" "$stem.mp4" && rm -f "$stem.error"
-            else
-                [ -s "$stem.error" ] || echo "window_recording failed without a message" >"$stem.error"
-                cat "$stem.error" >>"$1"
-                mv "$stem.error" "$stem.failed"
+            if [ "$recorded" = 1 ] && mv "$stem.partial.mp4" "$stem.mp4" 2>>"$stem.error"; then
+                rm -f "$stem.error"
+                exit 0
             fi
+            [ -s "$stem.error" ] || echo "window_recording failed without a message" >"$stem.error"
+            cat "$stem.error" >>"$1"
+            mv "$stem.error" "$stem.failed"
         ) &
+        recorders="$recorders $!"
     done
 }
 
