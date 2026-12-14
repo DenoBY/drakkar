@@ -77,9 +77,12 @@ struct LaunchEnvironment {
                 activatesApp: false,
                 playsSounds: false,
                 // zsh reads its startup files and history from `ZDOTDIR`, the rest of the shell from `HOME`:
-                // neither the user's rc files nor their history are touched. A subcommand the app starts must find this
-                // data folder: Foundation ignores `HOME`, and it would run on the user's own.
+                // neither the user's rc files nor their history are touched. Panes run zsh whatever the developer's
+                // login shell is: only zsh's startup file puts the scenario's `HOME` back after `login(1)` set the
+                // user's. A subcommand the app starts must find this data folder: Foundation ignores `HOME`, and it
+                // would run on the user's own.
                 processVariables: [
+                    "SHELL": "/bin/zsh",
                     "HOME": homePath,
                     "ZDOTDIR": homePath,
                     DrakkarEnvironment.supportFolder: scenarioFolder(root: root).url.path(percentEncoded: false),
