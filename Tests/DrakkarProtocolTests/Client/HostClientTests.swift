@@ -196,6 +196,27 @@ struct HostClientTests {
         #expect(next.seq == stopped.seq + 1)
     }
 
+    @Test("A follower whose caller stops taking deliveries falls behind and goes on where it stopped")
+    func followerThatFallsBehindResumes() async throws {
+        var configuration = HostClient.Configuration()
+        configuration.subscriptionBacklog = 4
+        let host = TestHost()
+        let client = try await connected(to: host, configuration: configuration)
+        var deliveries = client.follow([.agents], afterLag: .whereItStopped).makeAsyncIterator()
+        guard case .snapshot? = await deliveries.next() else {
+            Issue.record("expected the snapshot first")
+            return
+        }
+        let count = 20
+        for _ in 0..<count { await host.publish(.agents) }
+        #expect(await eventually { await host.subscribed.isEmpty })
+        var seqs: [UInt64] = []
+        while seqs.count < count, let delivery = await deliveries.next() {
+            if case .event(let event) = delivery { seqs.append(event.seq) }
+        }
+        #expect(seqs == Array(1...UInt64(count)))
+    }
+
     @Test func readInFlightIsRepeatedAfterReconnect() async throws {
         let host = TestHost()
         let client = try await connected(to: host)
