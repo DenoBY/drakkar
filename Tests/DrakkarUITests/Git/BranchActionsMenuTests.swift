@@ -43,6 +43,16 @@ struct BranchActionsMenuTests {
         func key(_ ref: BranchRef) -> BranchKey { BranchKey(project: nil, ref: ref.fullName) }
     }
 
+    /// The Review that Diff with asks for a branch.
+    private final class ReviewSpy: ReviewPerformer {
+        private(set) var against: [(ProjectStore, String)] = []
+
+        func perform(_ action: ReviewAction) {
+            guard case .reviewAgainst(let project, let branch) = action else { return }
+            against.append((project, branch))
+        }
+    }
+
     /// The items of `entries`, dividers and headers left out.
     private static func items(_ entries: [MenuEntry]) -> [MenuItem] {
         entries.compactMap { entry in
@@ -129,8 +139,8 @@ struct BranchActionsMenuTests {
         defer { fixture.bench.remove() }
         let hooks = WindowHooks()
         fixture.feature.hooks = hooks
-        var asked: [(ProjectStore, String)] = []
-        hooks.reviewAgainst = { project, branch in asked.append((project, branch)) }
+        let review = ReviewSpy()
+        hooks.review = review
         let ref = fixture.ref("feature/a")
         let log = fixture.feature.log(of: fixture.project)
 
@@ -141,8 +151,8 @@ struct BranchActionsMenuTests {
             #expect(diff.hint == nil)
             diff.action?()
         }
-        #expect(asked.map(\.1) == ["feature/a", "feature/a"])
-        #expect(asked.allSatisfy { $0.0 === fixture.project })
+        #expect(review.against.map(\.1) == ["feature/a", "feature/a"])
+        #expect(review.against.allSatisfy { $0.0 === fixture.project })
 
         let main = fixture.feature.branchEntries(
             fixture.project,

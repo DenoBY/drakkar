@@ -197,7 +197,7 @@ package final class GitFeature {
     ///
     /// `path` is in the commit's repository; a merge commit shows against `parent`, its first when `nil`.
     package func openInReview(_ project: ProjectStore, commit: Commit, path: String? = nil, parent: String? = nil) {
-        hooks?.reviewCommit?(host(of: project), commit, path, parent)
+        hooks?.perform(.reviewCommit(host(of: project), commit, file: path, parent: parent))
     }
 
     /// Opens a file of a commit of the Git log: in a tab of its own, or in Review of the commit while the window shows
@@ -297,12 +297,12 @@ package final class GitFeature {
             // The window may have switched copies since it opened.
             let copy = store.copy
             Task { await self.state(of: project).log.reload() }
-            self.hooks?.committed?(self.host(of: project), copy)
+            self.hooks?.perform(.committed(self.host(of: project), copy))
             self.showCommits(store.projectCommits, for: project)
             guard push else { return }
             switch store.pushAfterCommit {
             case .push(let force): Task { await self.showPush(project, copy: copy, force: force) }
-            case .firstPushOfWorkspace: self.hooks?.pushWorkspace?(project, copy)
+            case .firstPushOfWorkspace: self.hooks?.perform(.pushWorkspace(project, copy))
             }
         }
         guard present(made.dialog, for: project, focus: made.focus) else {
@@ -732,7 +732,7 @@ package final class GitFeature {
         let shown = title(Self.middleCut(ref.name, toFit: PopupMenu.titleRoom(inWidth: menuWidth), in: title))
         var item = MenuItem(shown, icon: .review) { [weak self, weak project] in
             guard let project else { return }
-            self?.hooks?.reviewAgainst?(project, ref.name)
+            self?.hooks?.perform(.reviewAgainst(project, branch: ref.name))
         }
         if shown != title(ref.name) { item.hint = title(ref.name) }
         return item

@@ -217,10 +217,10 @@ package final class FilesWorkAreaProvider: WorkAreaProvider, FilesActions {
     func review(_ project: ProjectStore, _ copy: URL, file: String?) {
         guard let workspace = project.workspace(at: copy) else { return }
         project.show(.workspaces)
-        if let file, let reviewFile = hooks?.reviewFile {
-            reviewFile(project, workspace, file)
+        if let file {
+            hooks?.perform(.reviewFile(project, workspace, path: file))
         } else {
-            hooks?.review?(project, workspace)
+            hooks?.perform(.review(project, workspace))
         }
     }
 
@@ -230,6 +230,6 @@ package final class FilesWorkAreaProvider: WorkAreaProvider, FilesActions {
 
     func rollback(_ project: ProjectStore, _ copy: URL, scope: ReviewScope) {
         guard let workspace = project.workspace(at: copy) else { return }
-        hooks?.rollback?(project, workspace, scope)
+        hooks?.perform(.rollback(project, workspace, scope))
     }
 }

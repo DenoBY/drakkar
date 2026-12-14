@@ -173,7 +173,7 @@ extension NoticePresenter {
             let copy = project.workspace(at: shown.copy)
         {
             let review = open("Show in Review", of: notice) { [weak hooks] in
-                hooks?.reviewFile?(project, copy, conflict.path)
+                hooks?.perform(.reviewFile(project, copy, path: conflict.path))
             }
             face.links = links([review], of: notice, inHistory)
         }

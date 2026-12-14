@@ -54,34 +54,13 @@ package struct CommitRequest {
 package final class WindowHooks {
     // MARK: - Review and workspace actions (U4)
 
-    /// The Review mode on the changes of a workspace, or of the main checkout.
-    package var review: ((ProjectStore, WorkspaceModel) -> Void)?
-    /// The Review mode on a copy's own changes, as its row's counts and the Review of its menu ask: a commit open
-    /// there gives way to them.
-    package var reviewChanges: ((ProjectStore, WorkspaceModel) -> Void)?
-    /// The Review mode on your branch compared with a branch, as picking it in the base list: Diff with of a
-    /// branch's menu; the project is the branch's repository, a project of a folder of several for its own branch.
-    package var reviewAgainst: ((ProjectStore, String) -> Void)?
-    /// The Review mode on one file of a workspace's or main checkout's changes.
-    package var reviewFile: ((ProjectStore, WorkspaceModel, String) -> Void)?
-    /// Open in Review of the Git log: a commit in the Review of the copy in front, at a file of it, a path in the
-    /// commit's repository, when given; a merge commit against the parent given, its first when `nil`.
-    package var reviewCommit: ((ProjectStore, Commit, String?, String?) -> Void)?
-    /// Rollback Changes on a copy's uncommitted changes, the files of a scope checked: Rollback… in the Files tree.
-    package var rollback: ((ProjectStore, WorkspaceModel, ReviewScope) -> Void)?
-    /// Merge into main… from a workspace row.
-    package var merge: ((ProjectStore, WorkspaceModel) -> Void)?
-    /// Push branch from a workspace row.
-    package var pushWorkspace: ((ProjectStore, WorkspaceModel) -> Void)?
-    /// Delete workspace… from a workspace row.
-    package var deleteWorkspace: ((ProjectStore, WorkspaceModel) -> Void)?
+    /// Review, which performs the ``ReviewAction``s; `nil` in a harness or test that leaves Review out.
+    package var review: (any ReviewPerformer)?
 
     // MARK: - Git (U5)
 
     /// Commit… ⌘K in the request's copy; also the first commit of a new repository.
     package var commit: ((ProjectStore, CommitRequest) -> Void)?
-    /// After a commit in a copy, so what shows that copy reads it again.
-    package var committed: ((ProjectStore, WorkspaceModel) -> Void)?
     /// Push… ⇧⌘K.
     package var push: ((ProjectStore) -> Void)?
     /// Update project ⌥⌘T.
@@ -178,6 +157,11 @@ package final class WindowHooks {
 
     /// Creates hooks that do nothing until they are set.
     package init() {}
+
+    /// Has Review perform `action`; nothing without it.
+    package func perform(_ action: ReviewAction) {
+        review?.perform(action)
+    }
 
     /// The provider of a mode another part of the app draws; `nil` for Workspaces, which the window
     /// draws itself.

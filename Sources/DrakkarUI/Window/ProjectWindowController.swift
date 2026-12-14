@@ -590,7 +590,7 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
         if project.mode == .review {
             project.pick(.review)
         } else {
-            hooks.review?(project, hooks.currentCopy(of: project))
+            hooks.perform(.review(project, hooks.currentCopy(of: project)))
         }
     }
 

@@ -39,7 +39,7 @@ extension GitFeature {
                 hint: "Merge it into \(current) in Review, which cleans up the workspace"
             ) { [weak self, weak project] in
                 guard let project else { return }
-                self?.hooks?.review?(project, workspace)
+                self?.hooks?.perform(.review(project, workspace))
             }
         } else {
             merge = Self.integrationItem(

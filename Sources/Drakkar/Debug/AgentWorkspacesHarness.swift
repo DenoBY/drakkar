@@ -154,7 +154,7 @@ final class AgentWorkspacesHarness {
             center.store(for: backend).review(child)
             backend.show(.review)
             await settle()
-            hooks.merge?(backend, child)
+            hooks.perform(.merge(backend, child))
         } else if state == "targets", let child = children.first {
             center.store(for: backend).review(child)
             backend.show(.review)
@@ -165,7 +165,7 @@ final class AgentWorkspacesHarness {
             center.store(for: backend).review(parent)
             backend.show(.review)
             await settle()
-            hooks.deleteWorkspace?(backend, parent)
+            hooks.perform(.deleteWorkspace(backend, parent))
         } else {
             backend.open(parent)
         }

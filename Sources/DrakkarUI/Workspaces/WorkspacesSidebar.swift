@@ -632,7 +632,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
             guard let self, let project = self.project, let workspace = Self.workspace(at: path, in: project) else {
                 return
             }
-            self.hooks.reviewChanges?(project, workspace)
+            self.hooks.perform(.reviewChanges(project, workspace))
         }
         row.onMenu = { [weak self] point in
             guard let self, let project = self.project, let workspace = Self.workspace(at: path, in: project) else {
@@ -714,7 +714,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
                 }
                 project.dismissWorkspaceError()
                 if owner !== project { project.app?.select(owner) }
-                hooks.deleteWorkspace?(owner, model)
+                hooks.perform(.deleteWorkspace(owner, model))
                 return true
             }
         }
@@ -821,7 +821,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
             project.show(.review)
             return
         }
-        hooks.reviewChanges?(project, project.main)
+        hooks.perform(.reviewChanges(project, project.main))
     }
 
     /// The context menu of YOUR BRANCH's row of `project`: this sidebar's, or another place's listed here.
@@ -861,7 +861,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
                 icon: .review,
                 action: inPlace(of: project) { [weak project] in
                     guard let project else { return }
-                    hooks.reviewChanges?(project, project.main)
+                    hooks.perform(.reviewChanges(project, project.main))
                 }
             )
             items.append(.item(review))
@@ -986,7 +986,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
                         icon: .review,
                         action: inPlace(of: project) { [weak project, weak workspace] in
                             guard let project, let workspace else { return }
-                            hooks.reviewChanges?(project, workspace)
+                            hooks.perform(.reviewChanges(project, workspace))
                         }
                     )
                 ),
@@ -998,7 +998,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
                             icon: .merge,
                             action: inPlace(of: project) { [weak project, weak workspace] in
                                 guard let project, let workspace else { return }
-                                hooks.merge?(project, workspace)
+                                hooks.perform(.merge(project, workspace))
                             }
                         ),
                         block: workspace.mergeBlock
@@ -1011,7 +1011,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
                             icon: .push,
                             action: inPlace(of: project) { [weak project, weak workspace] in
                                 guard let project, let workspace else { return }
-                                hooks.pushWorkspace?(project, workspace)
+                                hooks.perform(.pushWorkspace(project, workspace))
                             }
                         ),
                         block: workspace.pushBlock
@@ -1038,7 +1038,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
                             icon: .trash,
                             action: inPlace(of: project) { [weak project, weak workspace] in
                                 guard let project, let workspace else { return }
-                                hooks.deleteWorkspace?(project, workspace)
+                                hooks.perform(.deleteWorkspace(project, workspace))
                             }
                         )
                         item.isDestructive = true

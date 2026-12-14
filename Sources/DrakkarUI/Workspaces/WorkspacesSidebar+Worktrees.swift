@@ -231,7 +231,7 @@ extension WorkspacesSidebar {
         let hooks = self.hooks
         row.onOpen = { [weak self, weak store, weak copy] in
             guard let self, let store, let copy else { return }
-            self.inPlace(of: store) { hooks.review?(store, copy) }()
+            self.inPlace(of: store) { hooks.perform(.review(store, copy)) }()
         }
         row.onMenu = { [weak self, weak store, weak copy] point in
             guard let self, let store, let copy else { return }
@@ -356,12 +356,12 @@ extension WorkspacesSidebar {
         let parentName = parent.isMain ? project.mainName : parent.name
         let delete: () -> Void = { [weak project, weak copy] in
             guard let project, let copy else { return }
-            hooks.deleteWorkspace?(project, copy)
+            hooks.perform(.deleteWorkspace(project, copy))
         }
         row.show([
             RowAction(title: "Review") { [weak project, weak copy] in
                 guard let project, let copy else { return }
-                hooks.reviewChanges?(project, copy)
+                hooks.perform(.reviewChanges(project, copy))
             },
             RowAction(
                 title: "Send to \(agent)",
@@ -503,7 +503,7 @@ extension WorkspacesSidebar {
         row.truncatesNoteInMiddle()
         let review: () -> Void = { [weak self, weak copy] in
             guard let self, let project = self.project, let copy else { return }
-            self.hooks.review?(project, copy)
+            self.hooks.perform(.review(project, copy))
         }
         row.onOpen = review
         row.onReview = review
@@ -543,7 +543,7 @@ extension WorkspacesSidebar {
                 MenuItem(
                     "Review",
                     icon: .review,
-                    action: act { project, copy in hooks.reviewChanges?(project, copy) }
+                    action: act { project, copy in hooks.perform(.reviewChanges(project, copy)) }
                 )
             ),
             .item(terminal),
@@ -569,7 +569,7 @@ extension WorkspacesSidebar {
             : MenuItem(
                 "Delete…",
                 icon: .trash,
-                action: act { project, copy in hooks.deleteWorkspace?(project, copy) }
+                action: act { project, copy in hooks.perform(.deleteWorkspace(project, copy)) }
             )
         last.isDestructive = true
         entries.append(.item(last))

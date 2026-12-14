@@ -75,7 +75,7 @@ extension PlaceSheets {
             guard let store = store(on: from, of: project) else { return }
             store.showPlace(store)
             if let workspace = ([store.main] + store.workspaces).first(where: { $0.branch == branch }) {
-                hooks?.pushWorkspace?(store, workspace)
+                hooks?.perform(.pushWorkspace(store, workspace))
             } else {
                 hooks?.push?(store)
             }
