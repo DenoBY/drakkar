@@ -47,6 +47,7 @@ package final class FilesWorkAreaProvider: WorkAreaProvider, FilesActions {
     private weak var hooks: WindowHooks?
     private var stores: [URL: FilesStore] = [:]
     private var workAreas: [URL: WeakView] = [:]
+    private var isAskingAboutUnsaved = false
 
     /// Creates the provider; `videoCopies` writes the copies of servers' videos the players play, `hooks` lead to
     /// Review.
@@ -96,7 +97,12 @@ package final class FilesWorkAreaProvider: WorkAreaProvider, FilesActions {
         if !unsaved.isEmpty {
             // Nowhere to ask, such as a quit from the Dock with every window closed: keep the edits.
             guard let window = window(for: closing) else { return false }
-            switch await UnsavedDialog.ask(about: unsaved, in: window) {
+            // The question already on screen (a quit's, a window's close) gets the answer; this one waits for another try.
+            guard !isAskingAboutUnsaved else { return false }
+            isAskingAboutUnsaved = true
+            let answer = await UnsavedDialog.ask(about: unsaved, in: window)
+            isAskingAboutUnsaved = false
+            switch answer {
             case .cancel:
                 return false
             case .discard:

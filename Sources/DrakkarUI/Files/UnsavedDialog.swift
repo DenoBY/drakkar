@@ -69,6 +69,8 @@ enum UnsavedDialog {
             save.onPress = { finish(.save) }
             view.onCancel = { finish(.cancel) }
             view.onDefault = { finish(.save) }
+            // The quit or close that asked waits for an answer; a closed window keeps the edits and cancels it.
+            view.onWindowClose = { finish(.cancel) }
             view.show(in: window)
         }
     }

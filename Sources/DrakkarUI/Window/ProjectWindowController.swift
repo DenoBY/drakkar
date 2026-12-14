@@ -38,6 +38,8 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
     private var loop: ObservationLoop?
     /// Set once Workspace settings and `beforeClose` agreed, so the close it starts goes through.
     private var closeConfirmed = false
+    /// Set while a close asks Workspace settings and `beforeClose`: another click on the close button waits for it.
+    private var isAskingToClose = false
     /// Opens a folder in a project tab of this window.
     package var onOpenFolder: (() -> Void)?
     /// The machines where a project lives, for the Machine row of New workspace; `nil` keeps this Mac alone.
@@ -435,8 +437,11 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
         let settings = workspaceSettingsSheet
         let beforeClose = hooks.beforeClose
         guard !closeConfirmed, settings != nil || beforeClose != nil else { return true }
+        guard !isAskingToClose else { return false }
+        isAskingToClose = true
         let projects = model.projects
         Task { [weak self] in
+            defer { self?.isAskingToClose = false }
             // Edits in Workspace settings first: Keep editing keeps the window and the card.
             if let settings, !(await settings.mayCloseWindow()) { return }
             // One answer for the whole window: a Cancel keeps every project of it open.
