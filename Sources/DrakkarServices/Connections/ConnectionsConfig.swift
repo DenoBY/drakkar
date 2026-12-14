@@ -1222,7 +1222,10 @@ package actor ConnectionsConfig {
             throw .invalidData(path: path, reason: clash.description)
         }
         if !stored.foreign.isEmpty {
-            Self.log.info("Connections of a kind this Drakkar does not know are left out", detail: "\(stored.foreign.count)")
+            Self.log.info(
+                "Connections of a kind this Drakkar does not know are left out",
+                detail: "\(stored.foreign.count)"
+            )
         }
         return stored.connections
     }
