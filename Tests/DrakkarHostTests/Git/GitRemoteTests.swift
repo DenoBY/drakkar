@@ -38,7 +38,10 @@ struct GitRemoteTests {
             try await git.pull(.fastForward, from: UpstreamRef(remote: "origin", branch: "main"), in: repo.url)
         }
         await #expect(throws: GitError.self) { try await git.push(PushRequest(branch: "main"), in: repo.url) }
-        await #expect(throws: GitError.self) { try await git.deleteRemoteBranch("old", remote: "origin", in: repo.url) }
+        let tip = try await repo.git("rev-parse", "HEAD")
+        await #expect(throws: GitError.self) {
+            try await git.deleteRemoteBranch("old", remote: "origin", at: tip, in: repo.url)
+        }
 
         let lines = try String(contentsOfFile: calls, encoding: .utf8).split(separator: "\n")
         #expect(lines.filter { $0.contains("git-upload-pack") }.count == 3)
