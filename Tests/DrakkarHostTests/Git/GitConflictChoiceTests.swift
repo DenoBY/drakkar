@@ -406,7 +406,7 @@ private final class IndexLockedAtFirstRemove: ProcessRunner {
         }
         guard first, let folder = request.currentDirectory else { return try await TempRepository.runner.run(request) }
         let lock = folder.appending(path: ".git/index.lock")
-        FileManager.default.createFile(atPath: lock.path(percentEncoded: false), contents: nil)
+        try Data().write(to: lock)
         defer { try? FileManager.default.removeItem(at: lock) }
         return try await TempRepository.runner.run(request)
     }
