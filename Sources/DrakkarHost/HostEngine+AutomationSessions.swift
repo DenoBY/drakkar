@@ -76,8 +76,8 @@ extension HostEngine {
         case .refused(let reason):
             throw Self.sessionRefusal(reason)
         }
-        // A server's host launches Claude Code alone (`agent.run`).
-        guard automation.agent == .claude else {
+        // A server's host launches only the agents it installs (`agent.run`).
+        guard adapters.launched(automation.agent) != nil else {
             throw Self.sessionRefusal("\(automation.agent.name) can't go on in a terminal on this machine.")
         }
         let servers: [AgentMCPServer]

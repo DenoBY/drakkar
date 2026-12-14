@@ -27,8 +27,13 @@ struct WorktreesOverHostTests {
             identity: HostEngine.Identity(hostId: HostID(rawValue: "mac"), build: "test"),
             platform: DarwinPlatform(processes: TempRepository.appRunner),
             storage: .inMemory,
-            claude: ClaudeFolders(root: FileManager.default.temporaryDirectory.appending(path: "no-claude-\(UUID())")),
-            agents: AgentAdapters.registry,
+            adapters: HostAgentAdapters([
+                ClaudeHostAdapter(
+                    folders: ClaudeFolders(
+                        root: FileManager.default.temporaryDirectory.appending(path: "no-claude-\(UUID())")
+                    )
+                )
+            ]),
             home: home
         )
         let client = client()

@@ -24,8 +24,10 @@ final class ThisMacLanguageServers: Sendable {
             identity: HostEngine.Identity(hostId: HostID(rawValue: UUID().uuidString), build: "test"),
             platform: platform,
             storage: .inMemory,
-            claude: ClaudeFolders(root: URL(filePath: home).appending(path: "no-claude")),
-            agents: AgentRegistry([]),
+            adapters: HostAgentAdapters(
+                [ClaudeHostAdapter(folders: ClaudeFolders(root: URL(filePath: home).appending(path: "no-claude")))],
+                registry: AgentRegistry([])
+            ),
             languageServers: LanguageServerSetup(
                 home: home,
                 cacheFolder: cacheFolder,

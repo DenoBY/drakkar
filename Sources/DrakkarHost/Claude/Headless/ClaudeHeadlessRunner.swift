@@ -146,8 +146,8 @@ package struct ClaudeHeadlessRunner: AgentHeadlessRunning, AgentAskRunning {
                 settings: settings
             )
         }
-        let copy = ClaudeFolders.realPath(of: request.copy)
-        let files = ClaudeFolders.realPath(of: request.filesFolder)
+        let copy = FolderPaths.realPath(of: request.copy)
+        let files = FolderPaths.realPath(of: request.filesFolder)
         guard Self.isFolder(copy) else { throw Self.unusable("The copy's folder is gone: \(copy)") }
         let sessions = sessionFolder(of: request.copy, environment: request.environment)
         for folder in [copy, sessions].compactMap(\.self) where PathKey.isWithin(files, folder) {
@@ -196,7 +196,7 @@ package struct ClaudeHeadlessRunner: AgentHeadlessRunning, AgentAskRunning {
             sessionFolders
             ?? ClaudeFolders(root: Self.claudeRoot(environment: environment, home: Self.home(of: environment)))
         for folder in claude.projectFolders(for: copy) {
-            let path = ClaudeFolders.realPath(of: folder)
+            let path = FolderPaths.realPath(of: folder)
             if Self.isFolder(path) { return path }
         }
         return nil
@@ -323,10 +323,10 @@ package struct ClaudeHeadlessRunner: AgentHeadlessRunning, AgentAskRunning {
     /// The folders of `request` at their real paths, checked.
     private static func place(of request: AgentHeadlessRequest) throws(AgentHeadlessRefusal) -> ClaudeHeadlessPlace {
         try ClaudeHeadlessPlace(
-            folder: ClaudeFolders.realPath(of: request.folder),
-            data: ClaudeFolders.realPath(of: request.dataFolder),
-            files: ClaudeFolders.realPath(of: request.filesFolder),
-            project: request.project.map(ClaudeFolders.realPath(of:)),
+            folder: FolderPaths.realPath(of: request.folder),
+            data: FolderPaths.realPath(of: request.dataFolder),
+            files: FolderPaths.realPath(of: request.filesFolder),
+            project: request.project.map(FolderPaths.realPath(of:)),
             isFolder: isFolder
         )
     }

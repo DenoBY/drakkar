@@ -14,8 +14,10 @@ struct DiskSpaceNoticeTests {
             identity: HostEngine.Identity(hostId: HostID(rawValue: UUID().uuidString), build: "test-build"),
             platform: InProcessHost.systemPlatform,
             storage: .inMemory,
-            claude: InProcessHost.noClaude,
-            agents: AgentRegistry([])
+            adapters: HostAgentAdapters(
+                [ClaudeHostAdapter(folders: InProcessHost.noClaude)],
+                registry: AgentRegistry([])
+            )
         )
     }
 

@@ -299,8 +299,10 @@ struct TurnNoticesTests {
             identity: HostEngine.Identity(hostId: HostID(rawValue: UUID().uuidString), build: "test-build"),
             platform: InProcessHost.systemPlatform,
             storage: .inFolder(folder, log: DrakkarLog.silent),
-            claude: InProcessHost.noClaude,
-            agents: AgentRegistry([]),
+            adapters: HostAgentAdapters(
+                [ClaudeHostAdapter(folders: InProcessHost.noClaude)],
+                registry: AgentRegistry([])
+            ),
             keepsNotices: keepsNotices
         )
     }

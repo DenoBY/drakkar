@@ -66,7 +66,7 @@ enum EditScopeCheck {
     }
 
     private static func resolved(_ folders: [URL]) -> [String] {
-        folders.map { lexical(ClaudeFolders.realPath(of: $0)) }
+        folders.map { lexical(FolderPaths.realPath(of: $0)) }
     }
 
     /// The file's path with `..` removed before links are followed, and after.
@@ -75,7 +75,7 @@ enum EditScopeCheck {
         let absolute = expanded.hasPrefix("/") ? expanded : cwd + "/" + expanded
         let plain = URL(filePath: lexical(absolute), directoryHint: .notDirectory)
         let raw = URL(filePath: absolute, directoryHint: .notDirectory)
-        return [ClaudeFolders.realPath(of: plain), ClaudeFolders.realPath(of: raw)].map(lexical)
+        return [FolderPaths.realPath(of: plain), FolderPaths.realPath(of: raw)].map(lexical)
     }
 
     /// `path` with a leading `~` taken as the user's home folder, as a shell takes it.

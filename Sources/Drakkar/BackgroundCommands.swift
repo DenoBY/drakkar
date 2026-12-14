@@ -89,8 +89,9 @@ enum BackgroundCommands {
             identity: HostEngine.Identity(hostId: HostID(rawValue: UUID().uuidString), build: HostBuildName.app()),
             platform: platform,
             storage: .inMemory,
-            claude: ClaudeFolders(environment: environment, home: NSHomeDirectory()),
-            agents: AgentAdapters.registry,
+            adapters: HostAgentAdapters([
+                ClaudeHostAdapter(folders: ClaudeFolders(environment: environment, home: NSHomeDirectory()))
+            ]),
             // The app shows what the runs left as it reads the Inbox: a journal on disk would be read by no one.
             keepsNotices: false,
             keepsFlows: false,

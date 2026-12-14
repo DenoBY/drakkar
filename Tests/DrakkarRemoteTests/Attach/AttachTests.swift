@@ -27,8 +27,10 @@ struct AttachTests {
             platform: PlayedPlatform(terminals: terminals),
             storage: .inMemory,
             // Not there: the user's own is never read by a test.
-            claude: ClaudeFolders(root: URL(filePath: folder.directory.path + "/no-claude")),
-            agents: AgentRegistry([])
+            adapters: HostAgentAdapters(
+                [ClaudeHostAdapter(folders: ClaudeFolders(root: URL(filePath: folder.directory.path + "/no-claude")))],
+                registry: AgentRegistry([])
+            )
         )
         client = HostClient(
             identity: HostClient.Identity(
@@ -98,8 +100,10 @@ struct AttachTests {
             identity: HostEngine.Identity(hostId: HostID(rawValue: "attach"), build: "older"),
             platform: PlayedPlatform(terminals: PlayedTerminals()),
             storage: .inMemory,
-            claude: ClaudeFolders(root: URL(filePath: folder.directory.path + "/no-claude")),
-            agents: AgentRegistry([])
+            adapters: HostAgentAdapters(
+                [ClaudeHostAdapter(folders: ClaudeFolders(root: URL(filePath: folder.directory.path + "/no-claude")))],
+                registry: AgentRegistry([])
+            )
         )
         try await client.connect(over: await outdated.connectInMemory())
         let updateNeeded = if case .connected(_, .hostUpdateNeeded) = await client.state { true } else { false }
@@ -152,8 +156,10 @@ struct AttachTests {
             identity: HostEngine.Identity(hostId: HostID(rawValue: "attach"), build: "attach"),
             platform: PlayedPlatform(terminals: PlayedTerminals(gone: true)),
             storage: .inMemory,
-            claude: ClaudeFolders(root: URL(filePath: folder.directory.path + "/no-claude")),
-            agents: AgentRegistry([])
+            adapters: HostAgentAdapters(
+                [ClaudeHostAdapter(folders: ClaudeFolders(root: URL(filePath: folder.directory.path + "/no-claude")))],
+                registry: AgentRegistry([])
+            )
         )
         try await client.connect(over: await restarted.connectInMemory())
         #expect(await helper.status() == 0)
@@ -209,8 +215,10 @@ struct AttachTests {
             identity: HostEngine.Identity(hostId: HostID(rawValue: "attach"), build: "attach"),
             platform: PlayedPlatform(terminals: terminals),
             storage: .inMemory,
-            claude: ClaudeFolders(root: URL(filePath: folder.directory.path + "/no-claude")),
-            agents: AgentRegistry([])
+            adapters: HostAgentAdapters(
+                [ClaudeHostAdapter(folders: ClaudeFolders(root: URL(filePath: folder.directory.path + "/no-claude")))],
+                registry: AgentRegistry([])
+            )
         )
         try await client.connect(over: await engine.connectInMemory())
         try await broker.start()

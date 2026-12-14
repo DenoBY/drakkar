@@ -72,10 +72,13 @@ extension LocalHost {
             identity: identity,
             platform: platform,
             storage: storage,
-            claude: ClaudeFolders(
-                root: FileManager.default.temporaryDirectory.appending(path: "no-claude-\(UUID().uuidString)")
-            ),
-            agents: AgentAdapters.registry,
+            adapters: HostAgentAdapters([
+                ClaudeHostAdapter(
+                    folders: ClaudeFolders(
+                        root: FileManager.default.temporaryDirectory.appending(path: "no-claude-\(UUID().uuidString)")
+                    )
+                )
+            ]),
             claudeSetup: claudeSetup?(platform),
             connections: connections,
             automations: automations,

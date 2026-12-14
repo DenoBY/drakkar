@@ -45,8 +45,10 @@ package actor HostEngine {
     private let changes = ChangeMemory()
     /// The journal of events clients subscribe to with `events.subscribe`.
     private var journal: EventJournal
+    /// The agents the host runs, by kind.
+    nonisolated let adapters: HostAgentAdapters
     /// The agents of the machine as their hooks tell, for the `agents` topic.
-    private var agents = HostAgents()
+    private var agents: HostAgents
     /// The workspace of each agent pane, as the clients placed it.
     nonisolated let places: AgentPlaces
     /// The projects' preferences: which flow each follows among them.
@@ -67,7 +69,7 @@ package actor HostEngine {
     nonisolated let editScopes: EditScopes
     /// The workspaces of several repositories the machine keeps.
     nonisolated let groups: WorkspaceGroupStore
-    /// The folders an agent writes in its normal work, writable from any workspace: Claude Code's and the temporary.
+    /// The folders an agent writes in its normal work, writable from any workspace: the agents' own and the temporary.
     private nonisolated let alwaysWritable: [URL]
     /// The notes of moves that the agents of moved sessions read with their next prompt here.
     private nonisolated let moveNotes: MoveNotes
@@ -108,6 +110,9 @@ package actor HostEngine {
     let retireWait: Duration
     /// The Claude Code a server's host installs for its agents, which `agent.run` launches; `nil` on this Mac.
     let claudeSetup: ClaudeSetup?
+    /// Whether the host launches agents of its own (`agent.run`), as a server's does: it keeps the workspaces they
+    /// start in, and names their sessions by workspace.
+    let startsAgents: Bool
     /// The files the agents `agent.run` launches start with, from the daemon once its hooks listen.
     var agentFiles: AgentLaunchFiles?
     /// Writes ``agentFiles`` again when the variables their settings carry change; `nil` for files given as they are.
@@ -141,8 +146,8 @@ package actor HostEngine {
     ///   - platform: The machine it runs on.
     ///   - storage: Where it keeps the backlogs, Review's notes and the projects' preferences, the index of the
     ///     sessions and the workspace run log.
-    ///   - claude: The folder of Claude Code whose sessions it reads.
-    ///   - agents: The agents whose files its workspaces sync and whose copy folders git leaves out.
+    ///   - adapters: The agents it runs: whose hooks it reads, whose sessions it reads, whose files its workspaces
+    ///     sync and whose copy folders git leaves out.
     ///   - home: The user's home folder, for the agents' rules of where their copies live.
     ///   - claudeSetup: The Claude Code the host installs and signs in for its agents, which `claude.*` serves; `nil`
     ///     where the agents run the user's own, as on a Mac.
@@ -171,7 +176,7 @@ package actor HostEngine {
     ///   - turnTimings: How long it waits, and how often it checks, for the turns of its agents.
     ///   - retireWait: How long a Delete waits for the clients to retire the tabs of its folders.
     ///   - liveSessions: What the agents' session registry tells of their processes, each time it changes; `nil` for
-    ///     the registry in `claude`.
+    ///     the registry in the folders of Claude Code's adapter.
     ///   - listInventory: Reads the projects' lists of workspaces in place of the disk, such as a client's fake
     ///     repository in a test, whose projects ``layOut(_:as:)`` gives; `nil` reads the disk.
     ///   - deleteParts: What the engine's own Deletes remove with and check processes with, in place of its own, such
@@ -180,8 +185,7 @@ package actor HostEngine {
         identity: Identity,
         platform: any HostPlatform,
         storage: HostStorage,
-        claude: ClaudeFolders,
-        agents: AgentRegistry,
+        adapters: HostAgentAdapters,
         home: URL = FileManager.default.homeDirectoryForCurrentUser,
         claudeSetup: ClaudeSetup? = nil,
         gitAccess: GitAccess? = nil,
@@ -219,6 +223,11 @@ package actor HostEngine {
         automationParts = automations
         connectionStore = connections
         self.claudeSetup = claudeSetup
+        startsAgents = claudeSetup != nil
+        self.adapters = adapters
+        agents = HostAgents(adapters: adapters)
+        let claude = adapters.claudeFolders
+        let agents = adapters.registry
         serverProbe = platform.serverProbe
         let git = CLIGitClient(
             runner: platform.processes,
@@ -227,9 +236,7 @@ package actor HostEngine {
             remoteEnvironment: { await gitAccess?.remoteEnvironment(in: $0) ?? [:] }
         )
         let files = DiskFiles(runner: platform.processes, trash: { try platform.trash($0) })
-        let probes: [AgentKind: any AgentCopyProbe] = [
-            .claude: ClaudeCopyProbe(home: claude, processStart: { platform.processStart(of: $0) })
-        ]
+        let probes = Dictionary(adapters.all.map { ($0.kind, $0.copyProbe(on: platform)) }) { _, later in later }
         let preferences = PreferencesStore(
             backing: storage.preferences,
             replicas: ProjectFileStore(
@@ -251,8 +258,7 @@ package actor HostEngine {
         )
         let places = AgentPlaces()
         self.places = places
-        // Only a server's engine starts agents itself.
-        childStarts = .kept(in: claudeSetup == nil ? nil : storage.folder, placing: places, log: platform.log)
+        childStarts = .kept(in: startsAgents ? storage.folder : nil, placing: places, log: platform.log)
         agentCopies = AgentCopyFiller(git: git, platform: platform, agents: agents, preferences: preferences)
         let inventory = DiskWorktreeInventory(
             git: git,
@@ -277,7 +283,7 @@ package actor HostEngine {
         let (creationNews, toldCreation) = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
         let scopes = EditScopes(lists: lists, groups: groups, preferences: preferences) { toldCreation.yield() }
         editScopes = scopes
-        alwaysWritable = EditGuard.writable(in: claude)
+        alwaysWritable = adapters.all.flatMap(\.alwaysWritable) + EditScopeCheck.temporaryFolders
         let serverRuns = LanguageServerRuns()
         let indexes = languageServers.map { setup in
             LanguageServerIndexes(
@@ -315,7 +321,7 @@ package actor HostEngine {
             follower: platform.follower,
             log: platform.log,
             index: storage.folder.map { SessionIndexFile.inside($0, build: identity.build) },
-            byWorkspaceID: claudeSetup != nil,
+            byWorkspaceID: startsAgents,
             isRunning: { ClaudeSessions.isRunning($0, processStart: platform.processStart(of:)) }
         )
         liveSessionUpdates = liveSessions ?? { sessions.liveSessionUpdates() }
@@ -324,7 +330,7 @@ package actor HostEngine {
             folders: moves,
             gates: mover.gates,
             platform: platform,
-            byWorkspaceID: claudeSetup != nil,
+            byWorkspaceID: startsAgents,
             running: { await sessions.liveSessions() }
         )
         let (toldTurns, turnTold) = AsyncStream.makeStream(of: ToldTurnFact.self)
@@ -992,12 +998,12 @@ package actor HostEngine {
     /// Reads a hook or a status line as ``readHook(_:)`` does, without its answer to an edit, as of `receivedAt`, when
     /// it came.
     private nonisolated func readInOrder(_ request: HookRequest, receivedAt: Date) async -> HookReceipt {
-        guard let input = HostAgents.parse(request) else { return HookReceipt(answer: .badRequest) }
+        guard let input = HostAgents.parse(request, in: adapters) else { return HookReceipt(answer: .badRequest) }
         var receipt = await read(input, of: request, receivedAt: receivedAt)
         receipt.edit = input.edit
         if let context = await startContext(of: receipt, request) { receipt.answer = .json(context) }
         if let note = moveNote(of: receipt) {
-            receipt.answer = .json(HostAgents.contextOutput(note, at: .prompt, of: request.agent))
+            receipt.answer = .json(HostAgents.contextOutput(note, at: .prompt, of: request.agent, in: adapters))
             receipt.reply = .context
         }
         return receipt
@@ -1024,7 +1030,7 @@ package actor HostEngine {
                 reason: reason
             )
         else { return nil }
-        return HostAgents.contextOutput(context, at: .sessionStart, of: request.agent)
+        return HostAgents.contextOutput(context, at: .sessionStart, of: request.agent, in: adapters)
     }
 
     /// The receipt of a read hook with its answer: the agent's refusal of a file edit outside the scope of the pane's
@@ -1040,7 +1046,7 @@ package actor HostEngine {
             )
         else { return receipt }
         var answered = receipt
-        answered.answer = .json(HostAgents.editRefusal(reason, of: request.agent))
+        answered.answer = .json(HostAgents.editRefusal(reason, of: request.agent, in: adapters))
         return answered
     }
 

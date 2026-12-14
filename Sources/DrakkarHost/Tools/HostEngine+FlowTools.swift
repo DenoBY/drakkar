@@ -32,7 +32,12 @@ extension HostEngine {
             return AgentToolAnswer(text: Self.unknownPane(params.agentID), isError: true)
         }
         guard let copy = flows.copy else { return AgentToolAnswer(text: FlowToolAnswers.noCopyYet, isError: true) }
-        return runFlowTool(params, by: Self.flowToolAnswers(copy, assigned: assigned), at: place, agent: agent)
+        return runFlowTool(
+            params,
+            by: Self.flowToolAnswers(copy, assigned: assigned, reserved: adapters.reservedFlowNames),
+            at: place,
+            agent: agent
+        )
     }
 
     /// Runs flow tool `params.tool` by `answers` for the agent `agent` placed in `place`.
@@ -72,15 +77,15 @@ extension HostEngine {
     }
 
     /// What the flow tools answer and check by: the engine's copy of the Mac's flows, the project's own flow being the
-    /// one it names, `assigned`, unless that is the default.
-    private static func flowToolAnswers(_ copy: FlowsCopy, assigned: String?) -> FlowToolAnswers {
+    /// one it names, `assigned`, unless that is the default; no name of a line or set starts with a word of `reserved`.
+    private static func flowToolAnswers(_ copy: FlowsCopy, assigned: String?, reserved: [String]) -> FlowToolAnswers {
         FlowToolAnswers(
             flows: copy.flows,
             defaultFlow: copy.flow(assigned: nil),
             projectFlow: copy.ownFlow(assigned: assigned),
             inScratch: false,
             awaiting: Set(copy.awaiting),
-            reserved: FlowChecks.reservedNames,
+            reserved: reserved,
             // Only the agent of Scratch hears which projects chose a flow, and a server's has no flow tools.
             chosenBy: nil,
             shared: Set(copy.shared ?? []),

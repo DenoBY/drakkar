@@ -48,8 +48,7 @@ struct SessionsOverHostTests {
                 identity: HostEngine.Identity(hostId: HostID(rawValue: "mac"), build: "test"),
                 platform: platform,
                 storage: .inMemory,
-                claude: home,
-                agents: AgentRegistry([])
+                adapters: HostAgentAdapters([ClaudeHostAdapter(folders: home)], registry: AgentRegistry([]))
             )
             direct = ClaudeSessions(home: home, watcher: directWatcher, follower: directWatcher)
             client = HostClient(

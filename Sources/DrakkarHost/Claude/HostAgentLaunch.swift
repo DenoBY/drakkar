@@ -200,7 +200,7 @@ extension HostEngine {
     ///   start without its settings, which would bring the agent the regular ones, a Scratch folder the disk did
     ///   not make, and settings that could not be written for a new proxy.
     func agentTerminal(for params: AgentRunParams) async throws(HostError) -> TerminalOpenParams {
-        guard let claudeSetup, let given = agentFiles, params.agent == .claude else {
+        guard let claudeSetup, let given = agentFiles, adapters.launched(params.agent) != nil else {
             throw .refused(.notOnThisMachine)
         }
         guard let program = claudeSetup.installer.current() else { throw .claude(.notInstalled) }

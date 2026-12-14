@@ -108,8 +108,7 @@ struct ClaudeProjectsTests {
             identity: HostEngine.Identity(hostId: HostID(rawValue: "mac"), build: "test"),
             platform: ProjectsPlatform(),
             storage: .inMemory,
-            claude: home,
-            agents: AgentRegistry([])
+            adapters: HostAgentAdapters([ClaudeHostAdapter(folders: home)], registry: AgentRegistry([]))
         )
         let client = HostClient(
             identity: HostClient.Identity(

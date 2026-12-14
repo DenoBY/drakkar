@@ -326,7 +326,7 @@ package actor ClaudeSessions: SessionStore {
                 }
             case .byPrefix:
                 return summaries.filter { summary in
-                    let cwd = ClaudeFolders.plainPath(of: summary.cwd)
+                    let cwd = FolderPaths.plainPath(of: summary.cwd)
                     return workspacesFolders.contains { PathKey.isWithin(cwd, $0) }
                 }
             }
@@ -797,7 +797,7 @@ package actor ClaudeSessions: SessionStore {
         guard !folder.isEmpty, folder != ".", folder != ".." else { return nil }
         let above = parts.dropLast(2).joined(separator: "/")
         let aboveURL = URL(filePath: above, directoryHint: .isDirectory)
-        guard ClaudeFolders.realPath(of: aboveURL) == ClaudeFolders.realPath(of: projects) else { return nil }
+        guard FolderPaths.realPath(of: aboveURL) == FolderPaths.realPath(of: projects) else { return nil }
         var info = stat()
         guard lstat(above + "/" + folder, &info) == 0, info.st_mode & S_IFMT == S_IFDIR else { return nil }
         return path

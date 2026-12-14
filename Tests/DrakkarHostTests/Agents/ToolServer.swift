@@ -179,8 +179,7 @@ struct ToolServer {
             identity: HostEngine.Identity(hostId: HostID(rawValue: UUID().uuidString), build: "test-build"),
             platform: platform,
             storage: dataFolder.map { HostStorage.inFolder($0, log: platform.log) } ?? .inMemory,
-            claude: setup.folders.claudeFolders,
-            agents: AgentRegistry([ClaudeAgent.profile]),
+            adapters: HostAgentAdapters([ClaudeHostAdapter(folders: setup.folders.claudeFolders)]),
             claudeSetup: setup,
             connections: connections
         )

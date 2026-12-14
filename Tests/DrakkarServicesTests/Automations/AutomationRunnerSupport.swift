@@ -300,8 +300,14 @@ final class AutomationRunnerFixture: Sendable {
             identity: HostEngine.Identity(hostId: HostID(rawValue: UUID().uuidString), build: "test-build"),
             platform: DarwinPlatform(processes: SystemProcessRunner(), sleepHold: hold),
             storage: .inMemory,
-            claude: ClaudeFolders(root: temp.url.appending(path: "claude", directoryHint: .isDirectory)),
-            agents: AgentRegistry([]),
+            adapters: HostAgentAdapters(
+                [
+                    ClaudeHostAdapter(
+                        folders: ClaudeFolders(root: temp.url.appending(path: "claude", directoryHint: .isDirectory))
+                    )
+                ],
+                registry: AgentRegistry([])
+            ),
             keepsNotices: false,
             keepsFlows: false,
             keepAwake: settingsValue.withLock { $0.keepAwakeWhileWorking },

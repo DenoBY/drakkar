@@ -31,8 +31,10 @@ struct GitAccessTests {
             identity: HostEngine.Identity(hostId: HostID(rawValue: UUID().uuidString), build: "test-build"),
             platform: InProcessHost.systemPlatform,
             storage: .inMemory,
-            claude: InProcessHost.noClaude,
-            agents: AgentRegistry([]),
+            adapters: HostAgentAdapters(
+                [ClaudeHostAdapter(folders: InProcessHost.noClaude)],
+                registry: AgentRegistry([])
+            ),
             gitAccess: gitAccess
         )
         let client = HostClient(
