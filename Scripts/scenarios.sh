@@ -341,6 +341,16 @@ stop_recordings() {
     recorders=""
 }
 
+# Ends the background programs (schedule:run) the app started apart from itself, and their children: a launch that
+# crashed or was stopped could not end its own, which would go on over the removed root. Only this checkout's
+# binary, and one scenario run goes on this Mac at a time.
+end_background_programs() {
+    for program in $(pgrep -fx "$binary schedule:run"); do
+        pkill -KILL -P "$program" 2>/dev/null
+        kill -9 "$program" 2>/dev/null
+    done
+}
+
 # Removes the running scenario's server, its container and folder.
 stop_server() {
     [ -n "$server" ] || return 0
@@ -354,6 +364,7 @@ clean_up() {
     stop_recordings
     stop_app
     end_children
+    end_background_programs
     stop_server
     if [ -n "$ssh_folder" ] && [ -d "$ssh_folder" ]; then rm -rf "$ssh_folder"; fi
     if [ -e "$root/.drakkar-harness" ]; then rm -rf "$root"; fi

@@ -1,6 +1,7 @@
 #if DEBUG
 import DrakkarCore
 import DrakkarHostDarwin
+import DrakkarModel
 import DrakkarServices
 import Foundation
 import Synchronization
@@ -121,6 +122,32 @@ nonisolated final class ScenarioChildren: Sendable {
             return Child(pid: pid, program: String(parts[1]))
         }
         for child in children.reversed() where runs(child) { kill(child.pid, SIGKILL) }
+        endBackgroundPrograms(under: root)
+    }
+
+    /// Ends the background programs (`schedule:run`) on the data folder of the run under `root`, and all they started.
+    ///
+    /// The app starts one apart from itself, so that its runs outlive a quit; a scenario's must end with the scenario,
+    /// or it would go on over an emptied root and start its runs' agents again.
+    static func endBackgroundPrograms(under root: URL) {
+        let table = DarwinProcessTable()
+        let folder = LaunchEnvironment.scenarioFolder(root: root).url.path(percentEncoded: false)
+        let command = [BackgroundCommands.program] + AutomationCommand.scheduleRun.arguments
+        let parents = table.snapshot().parents
+        let programs = parents.keys.filter { pid in
+            table.arguments(of: pid) == command
+                && table.environmentValue(DrakkarEnvironment.supportFolder, of: pid) == .value(folder)
+        }
+        for program in programs {
+            let descendants = Self.descendants(of: program, parents: parents)
+            kill(program, SIGKILL)
+            for pid in descendants { kill(pid, SIGKILL) }
+        }
+    }
+
+    private static func descendants(of pid: pid_t, parents: [pid_t: pid_t]) -> [pid_t] {
+        let children = parents.filter { $0.value == pid }.map(\.key)
+        return children + children.flatMap { descendants(of: $0, parents: parents) }
     }
 
     private static func runs(_ child: Child) -> Bool {

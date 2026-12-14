@@ -215,7 +215,7 @@ enum BackgroundCommands {
         Bundle.main.bundleURL.pathExtension == "app"
     }
 
-    static var program: String {
+    nonisolated static var program: String {
         Bundle.main.executableURL?.path(percentEncoded: false) ?? CommandLine.arguments[0]
     }
 

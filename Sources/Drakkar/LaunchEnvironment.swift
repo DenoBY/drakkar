@@ -58,7 +58,7 @@ struct LaunchEnvironment {
 
     #if DEBUG
         /// The data folder of a scenario's launch: `<root>/support`.
-        static func scenarioFolder(root: URL) -> AppSupportFolder {
+        nonisolated static func scenarioFolder(root: URL) -> AppSupportFolder {
             AppSupportFolder(url: root.appending(path: "support", directoryHint: .isDirectory))
         }
 
