@@ -20,6 +20,12 @@ final class AutomationsPageUI {
     var automations: AutomationsStore { model.app.automations }
     var state: AutomationsPageState { model.automationsPage }
 
+    /// What the page writes in the automations' folders, from the files it read last.
+    private var edits: AutomationFolderEdits {
+        let state = state
+        return AutomationFolderEdits(automations: automations) { state.files[$0] ?? [] }
+    }
+
     /// The row selected.
     var selected: AutomationEntry? {
         state.selection.flatMap { automations.entry(slug: $0.slug) }
@@ -109,13 +115,7 @@ final class AutomationsPageUI {
     func add() {
         let machine = state.selection.flatMap { automations.machine(ofRow: $0.slug) }
         perform { [self] in
-            let automation = Automation(
-                id: UUID(),
-                name: automations.newAutomationName,
-                schedule: .manual,
-                model: Self.newModel
-            )
-            let entry = try await automations.create(automation, prompt: Self.newPrompt, on: machine)
+            let entry = try await edits.create(on: machine)
             await reload()
             state.select(slug: entry.slug)
             state.expanded.insert(entry.slug)
@@ -123,10 +123,6 @@ final class AutomationsPageUI {
             state.focusesName = true
         }
     }
-
-    private static let newPrompt = "What should the agent do on each run?"
-    /// The model a new automation starts with.
-    private static let newModel = FlowRole.Model.sonnet.rawValue
 
     /// Renames the automation; a name that can't be taken never gets here.
     func rename(_ slug: String, to name: String) {
@@ -202,10 +198,6 @@ final class AutomationsPageUI {
 
     // MARK: - Files
 
-    private static func prefix(ofSkill skill: String?) -> String {
-        skill.map { "\(AutomationsPage.skillsPrefix)\($0)/" } ?? ""
-    }
-
     /// Saves the text typed in a file's editor, unless the file on disk is no longer the version the editor grew from:
     /// then nothing is written, and the bar over the editor asks which version to keep.
     ///
@@ -223,12 +215,12 @@ final class AutomationsPageUI {
             defer { state.endSaving(at: key) }
             // Re-check after await: a save before this one may have found the disk changed.
             guard state.conflicts[key] == nil else { return }
-            let disk = await diskVersion(of: file)
+            let disk = await edits.diskVersion(of: file)
             guard disk.kind == .changed(base) else {
                 state.found(disk.kind, snapshot: disk.snapshot, at: key, agent: changer(of: file.slug))
                 return
             }
-            try await write(text, of: file)
+            try await edits.write(text, of: file) { state.keep(text: $0, at: key) }
         }
     }
 
@@ -242,14 +234,14 @@ final class AutomationsPageUI {
             defer { state.endSaving(at: key) }
             // Re-check after await: the bar may have been answered meanwhile.
             guard state.conflicts[key] == shown else { return }
-            let disk = await diskVersion(of: file)
+            let disk = await edits.diskVersion(of: file)
             // Take the disk version clicked during the read wins: nothing is written over it.
             guard state.conflicts[key] == shown else { return }
             guard disk.kind == shown.kind else {
                 state.found(disk.kind, snapshot: disk.snapshot, at: key, agent: changer(of: file.slug))
                 return
             }
-            try await write(text, of: file, over: shown.kind)
+            try await edits.write(text, of: file, over: shown.kind) { state.keep(text: $0, at: key) }
             state.resolve(key)
         }
     }
@@ -269,62 +261,15 @@ final class AutomationsPageUI {
         Task { await loadText(file.path, in: file.slug) }
     }
 
-    /// What is on disk of `file` now, as its editor would show it.
-    private func diskVersion(of file: AutomationEditedFile) async -> (kind: ExternalChange.Kind, snapshot: DiskSnapshot)
-    {
-        if let rows = try? await automations.files(of: file.slug), !rows.contains(where: { $0.path == file.path }) {
-            return (.deleted, .missing)
-        }
-        let data: Data
-        do throws(AutomationActionError) {
-            data = try await automations.read(file.path, in: file.slug)
-        } catch {
-            return (.unreadable(error.description), .missing)
-        }
-        if let why = FlowsPage.unreadable(data) {
-            return (.unreadable(why.sentence(name: file.name, use: "edit")), .bytes(data))
-        }
-        let text = String(bytes: data, encoding: .utf8) ?? ""
-        return (.changed(file.skill != nil ? AutomationSkillFile(text: text).body : text), .bytes(data))
-    }
-
     /// The bytes of the file whose editor shows `text`: a `SKILL.md` keeps the header the page last read.
     private func shownData(_ text: String, of file: AutomationEditedFile) -> Data {
-        guard file.skill != nil else { return Data(text.utf8) }
-        var whole = AutomationSkillFile(
-            text: state.texts[file.key].flatMap { String(bytes: $0, encoding: .utf8) } ?? ""
-        )
-        whole.body = text
-        return Data(whole.text.utf8)
-    }
-
-    /// Writes the editor's `text` to `file`: a `SKILL.md` keeps its header as it is on disk, or a new one when the file
-    /// went.
-    private func write(_ text: String, of file: AutomationEditedFile, over disk: ExternalChange.Kind? = nil)
-        async throws
-    {
-        guard file.skill != nil else {
-            try await automations.apply([.write(path: file.path, data: Data(text.utf8))], in: file.slug)
-            return
-        }
-        let read = disk == .deleted ? Data() : try await automations.read(file.path, in: file.slug)
-        var whole = AutomationSkillFile(text: String(bytes: read, encoding: .utf8) ?? "")
-        whole.body = text
-        let written = Data(whole.text.utf8)
-        state.keep(text: written, at: file.key)
-        try await automations.apply([.write(path: file.path, data: written)], in: file.slug)
+        AutomationFolderEdits.shownData(text, of: file, lastRead: state.texts[file.key])
     }
 
     /// Saves what a `SKILL.md` says: its header's keys or its text under them, the rest as it is on disk.
     func changeSkillFile(_ skill: String, in slug: String, _ edit: @escaping (inout AutomationSkillFile) -> Void) {
-        let path = "\(Self.prefix(ofSkill: skill))\(AutomationSkillFile.fileName)"
         perform { [self] in
-            let data = try await automations.read(path, in: slug)
-            var file = AutomationSkillFile(text: String(bytes: data, encoding: .utf8) ?? "")
-            edit(&file)
-            let written = Data(file.text.utf8)
-            state.keep(text: written, at: AutomationsPageState.textKey(slug, path))
-            try await automations.apply([.write(path: path, data: written)], in: slug)
+            try await edits.changeSkillFile(skill, in: slug, edit) { state.keep(text: $0, at: $1) }
         }
     }
 
@@ -353,13 +298,13 @@ final class AutomationsPageUI {
             return
         }
         state.naming = nil
-        let prefix = Self.prefix(ofSkill: naming.skill)
+        let prefix = AutomationFolderEdits.prefix(ofSkill: naming.skill)
         let target = prefix + path
         let shown = state.shown
         let closesByItself = naming.path.map { state.litFile(in: slug) == prefix + $0 } ?? false
         perform { [self] in
             if let old = naming.path {
-                try await move(prefix + old, to: target, in: slug)
+                try await edits.move(prefix + old, to: target, in: slug)
             } else {
                 try await automations.apply([.write(path: target, data: Data())], in: slug)
             }
@@ -376,45 +321,10 @@ final class AutomationsPageUI {
         }
     }
 
-    private func move(_ path: String, to target: String, in slug: String) async throws {
-        let data = try await automations.read(path, in: slug)
-        let isExecutable = state.files[slug]?.first { $0.path == path }?.isExecutable ?? false
-        var edits: [AutomationFolderEdit] = [
-            .write(path: target, data: data, executable: isExecutable), .delete(path: path),
-        ]
-        if var automation = automations.entry(slug: slug)?.automation {
-            let before = automation
-            if automation.runFirst == path { automation.runFirst = target }
-            if automation.runAfter == path { automation.runAfter = target }
-            if automation != before { edits.append(.settings(automation)) }
-        }
-        try await automations.apply(edits, in: slug)
-    }
-
     /// Delete of a file, with Undo.
     func deleteFile(_ path: String, in slug: String) {
         perform { [self] in
-            let name = path.split(separator: "/").last.map(String.init) ?? path
-            let data = try await automations.read(path, in: slug)
-            let isExecutable = state.files[slug]?.first { $0.path == path }?.isExecutable
-            var edits: [AutomationFolderEdit] = [.delete(path: path)]
-            var restoring: [AutomationFolderEdit] = [.write(path: path, data: data, executable: isExecutable)]
-            if let before = automations.entry(slug: slug)?.automation,
-                before.runFirst == path || before.runAfter == path
-            {
-                var automation = before
-                if automation.runFirst == path { automation.runFirst = nil }
-                if automation.runAfter == path { automation.runAfter = nil }
-                edits.append(.settings(automation))
-                restoring.append(.settings(before))
-            }
-            let deletion = AutomationFilesDeletion(
-                slug: slug,
-                name: name,
-                detail: "It went to the Trash.",
-                restoring: restoring
-            )
-            try await automations.delete(deletion, edits: edits)
+            try await edits.deleteFile(path, in: slug)
             await refreshFiles(of: slug)
         }
     }
@@ -422,30 +332,7 @@ final class AutomationsPageUI {
     /// Delete of a skill with its folder, with Undo.
     func deleteSkill(_ name: String, in slug: String) {
         perform { [self] in
-            let prefix = Self.prefix(ofSkill: name)
-            let rows = (state.files[slug] ?? []).filter { $0.path.hasPrefix(prefix) }
-            var restoring: [AutomationFolderEdit] = []
-            for row in rows {
-                let data = try await automations.read(row.path, in: slug)
-                restoring.append(.write(path: row.path, data: data, executable: row.isExecutable))
-            }
-            var edits: [AutomationFolderEdit] = [.delete(path: String(prefix.dropLast()))]
-            if let before = automations.entry(slug: slug)?.automation {
-                var automation = before
-                if automation.runFirst?.hasPrefix(prefix) == true { automation.runFirst = nil }
-                if automation.runAfter?.hasPrefix(prefix) == true { automation.runAfter = nil }
-                if automation != before {
-                    edits.append(.settings(automation))
-                    restoring.append(.settings(before))
-                }
-            }
-            let deletion = AutomationFilesDeletion(
-                slug: slug,
-                name: name,
-                detail: "Its folder went to the Trash.",
-                restoring: restoring
-            )
-            try await automations.delete(deletion, edits: edits)
+            try await edits.deleteSkill(name, in: slug)
             state.select(slug: slug)
             await refreshFiles(of: slug)
         }
@@ -463,9 +350,7 @@ final class AutomationsPageUI {
     func newSkill(in slug: String) {
         perform { [self] in
             let name = freeSkillName("new-skill", in: slug)
-            let file = AutomationSkillFile(name: name)
-            let path = "\(Self.prefix(ofSkill: name))\(AutomationSkillFile.fileName)"
-            try await automations.apply([.write(path: path, data: Data(file.text.utf8))], in: slug)
+            try await edits.newSkill(name, in: slug)
             await refreshFiles(of: slug)
             state.showRows(downTo: "", skill: name, in: slug)
             state.select(skill: name, in: slug)
@@ -473,30 +358,11 @@ final class AutomationsPageUI {
         }
     }
 
-    /// Copies a skill's files under a new name, its own `SKILL.md` naming it.
-    private func copies(ofSkill name: String, to target: String, in slug: String) async throws -> [AutomationFolderEdit]
-    {
-        let prefix = Self.prefix(ofSkill: name)
-        let targetPrefix = Self.prefix(ofSkill: target)
-        var edits: [AutomationFolderEdit] = []
-        for row in (state.files[slug] ?? []) where row.path.hasPrefix(prefix) {
-            var data = try await automations.read(row.path, in: slug)
-            if row.path == "\(prefix)\(AutomationSkillFile.fileName)" {
-                var file = AutomationSkillFile(text: String(bytes: data, encoding: .utf8) ?? "")
-                file["name"] = target
-                data = Data(file.text.utf8)
-            }
-            let path = targetPrefix + row.path.dropFirst(prefix.count)
-            edits.append(.write(path: path, data: data, executable: row.isExecutable))
-        }
-        return edits
-    }
-
     /// `Duplicate` of a skill: the copy's files show under its row, its name ready to be typed.
     func duplicateSkill(_ name: String, in slug: String) {
         perform { [self] in
             let target = freeSkillName("\(name)-copy", in: slug)
-            try await automations.apply(try await copies(ofSkill: name, to: target, in: slug), in: slug)
+            try await edits.duplicateSkill(name, as: target, in: slug)
             await refreshFiles(of: slug)
             state.showRows(downTo: "", skill: target, in: slug)
             state.select(skill: target, in: slug)
@@ -518,20 +384,7 @@ final class AutomationsPageUI {
         guard !target.isEmpty, target != name else { return }
         let shown = state.shown
         perform { [self] in
-            let prefix = Self.prefix(ofSkill: name)
-            var edits = try await copies(ofSkill: name, to: target, in: slug)
-            edits.append(.delete(path: String(prefix.dropLast())))
-            if let before = automations.entry(slug: slug)?.automation {
-                var automation = before
-                let moved = { (path: String?) -> String? in
-                    guard let path, path.hasPrefix(prefix) else { return path }
-                    return Self.prefix(ofSkill: target) + path.dropFirst(prefix.count)
-                }
-                automation.runFirst = moved(before.runFirst)
-                automation.runAfter = moved(before.runAfter)
-                if automation != before { edits.append(.settings(automation)) }
-            }
-            try await automations.apply(edits, in: slug)
+            try await edits.renameSkill(name, to: target, in: slug)
             await refreshFiles(of: slug)
             let oldKey = AutomationsPageState.skillKey(slug, name)
             let newKey = AutomationsPageState.skillKey(slug, target)
