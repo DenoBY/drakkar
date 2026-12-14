@@ -56,6 +56,31 @@ struct LanguageServerRegistryTests {
         #expect(registry.language(forPath: "main.go") == nil)
     }
 
+    @Test("A huge wait is clamped and a negative or non-finite one falls back to the default")
+    func outOfRangeWaits() throws {
+        let file = try LanguageServerConfigFile(
+            data: Data(
+                #"""
+                {"servers": {
+                  "python": {"timeout": 1e300, "shutdownWait": -1},
+                  "php": {"timeout": -1, "shutdownWait": 1e300}
+                }}
+                """#.utf8
+            )
+        )
+        let registry = LanguageServerRegistry(levels: [BuiltInLanguageServers.file, file])
+        let python = try #require(registry.spec(for: "python", placeholders: placeholders))
+        #expect(python.timeout == .seconds(600))
+        #expect(python.shutdownWait == .seconds(LanguageServerSpec.defaultShutdownWait))
+        let php = try #require(registry.spec(for: "php", placeholders: placeholders))
+        #expect(php.timeout == .seconds(LanguageServerSpec.defaultTimeout))
+        #expect(php.shutdownWait == .seconds(600))
+        let infinite = LanguageServerConfigFile(servers: ["python": .init(timeout: .infinity)])
+        let nonFinite = LanguageServerRegistry(levels: [BuiltInLanguageServers.file, infinite])
+        let spec = try #require(nonFinite.spec(for: "python", placeholders: placeholders))
+        #expect(spec.timeout == .seconds(LanguageServerSpec.defaultTimeout))
+    }
+
     @Test("Placeholders expand and an unset env variable drops its key")
     func placeholderExpansion() throws {
         let folders = WorktreeExcludes.folders(agents: TestAgents.registry)
