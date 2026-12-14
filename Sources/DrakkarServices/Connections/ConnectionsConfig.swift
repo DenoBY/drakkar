@@ -1221,6 +1221,12 @@ package actor ConnectionsConfig {
         if let clash = ConnectionName.clash(in: stored.connections) {
             throw .invalidData(path: path, reason: clash.description)
         }
+        if !stored.foreign.isEmpty {
+            Self.log.info(
+                "Connections of a kind this Drakkar does not know are left out",
+                detail: "\(stored.foreign.count)"
+            )
+        }
         return stored.connections
     }
 
@@ -1245,18 +1251,29 @@ package actor ConnectionsConfig {
         // The copy keeps the bindings the user set unless this change sets them.
         let bound = file == allowedFile ? bindings ?? allowedBindings() : nil
         do throws(PersistenceError) {
-            let stored = StoredConnections(
+            var stored = StoredConnections(
                 version: pending?.version ?? Self.formatVersion,
                 connections: connections,
                 folders: pending?.folders ?? kept?.folders ?? [],
                 order: pending.map(\.order) ?? kept?.order,
                 bindings: bound
             )
+            stored.foreign = foreignConnections(in: file, besides: connections)
             // Owner only: a value pasted as it is instead of `${NAME}` would otherwise be readable by anyone.
             try JSONFile.write(JSONFile.encode(stored, for: file), to: file, permissions: 0o600)
         } catch {
             throw .notSaved(error)
         }
+    }
+
+    /// The connections of a kind this Drakkar does not know that `file` holds, but those `connections` take the name
+    /// of.
+    private func foreignConnections(in file: URL, besides connections: [Connection]) -> [JSONValue] {
+        guard let data = (try? JSONFile.read(file)) ?? nil,
+            let stored = try? JSONDecoder().decode(StoredConnections.self, from: data)
+        else { return [] }
+        let names = Set(connections.map(\.name))
+        return stored.foreign.filter { entry in entry["name"]?.stringValue.map { !names.contains($0) } ?? true }
     }
 
     private static func problem(with error: PersistenceError) -> ConnectionConfigError {
@@ -1286,9 +1303,14 @@ package actor ConnectionsConfig {
 }
 
 /// Both files' format; only `connections.json` has `order` and `folders`, and only the copy has `bound_to`.
+///
+/// A connection of a kind this Drakkar does not know, such as one a newer Drakkar added, is not read and is written back
+/// as it was.
 private struct StoredConnections: Codable {
     var version: Int
     var connections: [Connection]
+    /// The connections of a kind this Drakkar does not know, as the file has them.
+    var foreign: [JSONValue] = []
     var folders: [ConnectionFolder]
     /// The top level of the list, `nil` in the copy and in a file from before the order was kept.
     var order: [ConnectionListItem]?
@@ -1321,7 +1343,9 @@ private struct StoredConnections: Codable {
     init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         version = try container.decode(Int.self, forKey: .version)
-        connections = try container.decode([Connection].self, forKey: .connections)
+        let entries = try container.decode([StoredConnection].self, forKey: .connections)
+        connections = entries.compactMap(\.connection)
+        foreign = entries.compactMap(\.foreign)
         // Folders and order only sort the page: a broken block is dropped rather than stop the connections working.
         folders = (try? container.decodeIfPresent([ConnectionFolder].self, forKey: .folders)) ?? []
         order = try? container.decodeIfPresent([ConnectionListItem].self, forKey: .order)
@@ -1335,7 +1359,7 @@ private struct StoredConnections: Codable {
     func encode(to encoder: any Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(version, forKey: .version)
-        try container.encode(connections, forKey: .connections)
+        try container.encode(try connections.map { try JSONValue(encoding: $0) } + foreign, forKey: .connections)
         if !folders.isEmpty { try container.encode(folders, forKey: .folders) }
         try container.encodeIfPresent(order, forKey: .order)
         try container.encodeIfPresent(bindings, forKey: .bindings)
@@ -1363,6 +1387,33 @@ extension [Connection] {
             self[index] = connection
         } else {
             append(connection)
+        }
+    }
+}
+
+/// One entry of a file's `connections`: a connection, or one of a kind this Drakkar does not know, as written.
+private enum StoredConnection: Decodable {
+    case known(Connection)
+    case unknownKind(JSONValue)
+
+    private enum KindKey: String, CodingKey {
+        case kind
+    }
+
+    var connection: Connection? {
+        if case .known(let connection) = self { connection } else { nil }
+    }
+
+    var foreign: JSONValue? {
+        if case .unknownKind(let entry) = self { entry } else { nil }
+    }
+
+    init(from decoder: any Decoder) throws {
+        let kind = try? decoder.container(keyedBy: KindKey.self).decodeIfPresent(String.self, forKey: .kind)
+        if let kind, !Connection.fileKinds.contains(kind) {
+            self = .unknownKind(try JSONValue(from: decoder))
+        } else {
+            self = .known(try Connection(from: decoder))
         }
     }
 }

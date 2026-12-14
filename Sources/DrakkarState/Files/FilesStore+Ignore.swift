@@ -63,9 +63,9 @@ extension FilesStore {
     }
 
     /// The line Add to .gitignore and Add to .git/info/exclude write for `path` of the shown copy: by path from its
-    /// repository's root, `/scratch.py`, `/notes/`; `nil` outside git.
+    /// repository's root, `/scratch.py`, `/notes/`; `nil` outside git and for a name with a line break.
     package func ignoreLine(of path: String, isFolder: Bool) -> String? {
-        place(of: path, in: copyPath).map { IgnoreLine.exact($0.path, isFolder: isFolder) }
+        place(of: path, in: copyPath).flatMap { IgnoreLine.exact($0.path, isFolder: isFolder) }
     }
 
     /// The rule git ignores `path` of the shown copy by, which the greyed Adds name; `nil` when none does, or git

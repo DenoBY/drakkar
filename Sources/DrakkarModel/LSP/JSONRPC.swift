@@ -152,6 +152,8 @@ package struct RPCFrameDecoder: Sendable {
     private var buffer = Data()
     /// Headers longer than this mean the stream is not LSP (a server printing logs to stdout).
     private static let maximumHeaderLength = 8 * 1024
+    /// A longer body is no message a server sends: buffering it would hold the memory a broken length names.
+    private static let maximumBodyLength = 64 * 1024 * 1024
     private static let separator = Data("\r\n\r\n".utf8)
 
     package init() {}
@@ -179,7 +181,9 @@ package struct RPCFrameDecoder: Sendable {
             guard parts.count == 2, parts[0].trimming(.whitespaces).lowercased() == "content-length"
             else { continue }
             let value = parts[1].trimming(.whitespaces)
-            guard let parsed = Int(value), parsed >= 0 else { throw .badContentLength(value) }
+            guard let parsed = Int(value), (0...Self.maximumBodyLength).contains(parsed) else {
+                throw .badContentLength(value)
+            }
             length = parsed
         }
         guard let length else { throw .missingContentLength }

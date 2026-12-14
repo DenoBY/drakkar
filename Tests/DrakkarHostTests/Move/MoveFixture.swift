@@ -77,6 +77,20 @@ struct MoveSide: Sendable {
 /// Where a ``CuttableTransport`` cuts its connection: after so many more bytes sent, once a test arms it.
 final class TransportCut: Sendable {
     private let left = Mutex<Int?>(nil)
+    private let renamed = Mutex<(from: [UInt8], to: [UInt8])?>(nil)
+
+    /// Sends calls of `method` as calls of `unknown`, a name of the same length the host does not know, so the host
+    /// refuses them.
+    func refuse(_ method: String, asIfCalled unknown: String) {
+        precondition(method.utf8.count == unknown.utf8.count, "a frame keeps its length")
+        renamed.withLock { $0 = (Array("\"\(method)\"".utf8), Array("\"\(unknown)\"".utf8)) }
+    }
+
+    /// `bytes` with the refused method renamed.
+    func rewritten(_ bytes: [UInt8]) -> [UInt8] {
+        guard let (from, to) = renamed.withLock({ $0 }) else { return bytes }
+        return Array(bytes.replacing(from, with: to))
+    }
 
     /// Cuts the connection once it has sent `bytes` more: the bytes before go through whole, as on a link that drops.
     func arm(after bytes: Int) {
@@ -115,7 +129,7 @@ final class CuttableTransport: HostTransport {
             await inner.close()
             throw TransportClosed()
         }
-        try await inner.send(bytes)
+        try await inner.send(cut.rewritten(bytes))
     }
 
     func close() async {

@@ -4,7 +4,7 @@ import Foundation
 /// A settings file of any version: the settings this version reads in it and what it keeps of the file unread, so
 /// that writing the settings back does not erase those of a newer version.
 package struct SettingsFile: Sendable {
-    /// A value of a known key this version could not read, such as a case a newer version added.
+    /// A value of a known key this version could not read whole, such as a case or a member a newer version added.
     private struct UnreadValue: Sendable {
         /// The value in the file.
         let value: JSONValue
@@ -12,7 +12,7 @@ package struct SettingsFile: Sendable {
         let writtenInstead: JSONValue?
     }
 
-    /// What ``Settings`` reads of a file, with the keys it could not read.
+    /// What ``Settings`` reads of a file, with the keys it could not read whole.
     private struct Readout: Decodable {
         let settings: Settings
         let unreadKeys: Set<String>

@@ -260,4 +260,10 @@ struct FlowsCopyTests {
         let tool = Data(#"{"timing":"before","tools":"Edit","action":{"reminder":{"_0":"x"}},"timeLimit":120}"#.utf8)
         #expect(try JSONDecoder().decode(FlowToolCheck.self, from: tool).blocking == .always)
     }
+
+    @Test("A time limit too large for a duration fails the decode instead of trapping")
+    func hugeTimeLimit() {
+        let huge = Data(#"{"condition":"always","action":{"command":{"_0":"swift test"}},"timeLimit":1e300}"#.utf8)
+        #expect(throws: DecodingError.self) { try JSONDecoder().decode(FlowFinishCheck.self, from: huge) }
+    }
 }

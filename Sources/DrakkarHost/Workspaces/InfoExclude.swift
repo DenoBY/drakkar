@@ -48,23 +48,21 @@ enum InfoExclude {
         case .removeDrakkarLine:
             try await change(file, line: drakkarLine, present: false) { $0 == drakkarLine }
         case .folder(let folder):
-            let line = IgnoreLine.exact(folder, isFolder: true)
+            guard let line = IgnoreLine.exact(folder, isFolder: true) else { throw lineBreak(in: file) }
             let entry = IgnoreLine.entry(of: line)
             try await change(file, line: line, present: true) { IgnoreLine.entry(of: $0) == entry }
         case .path(let path):
-            guard !path.contains(where: \.isNewline) else {
-                throw .writeFailed(
-                    path: file.path(percentEncoded: false),
-                    reason: "a name with a line break cannot be written there"
-                )
-            }
             // A folder git lists ends with `/`, as the lines of the Files tree's Add to .git/info/exclude do.
-            let line = IgnoreLine.exact(path, isFolder: path.hasSuffix("/"))
+            guard let line = IgnoreLine.exact(path, isFolder: path.hasSuffix("/")) else { throw lineBreak(in: file) }
             let entry = IgnoreLine.entry(of: line)
             try await change(file, line: line, present: true) { IgnoreLine.entry(of: $0) == entry }
         case .setAsideScripts:
             try await change(file, line: setAsideLine, present: true) { withoutSpaces($0) == setAsideLine }
         }
+    }
+
+    private static func lineBreak(in file: URL) -> WorkspaceFilesError {
+        .writeFailed(path: file.path(percentEncoded: false), reason: "a name with a line break cannot be written there")
     }
 
     /// `line` without its trailing spaces, escaped ones too.

@@ -410,8 +410,16 @@ package struct LanguageServerRegistry: Sendable {
             env: (config.env ?? [:]).mapValues(placeholders.expand),
             busyNotification: config.busyNotification,
             readyNotification: config.readyNotification,
-            timeout: .seconds(config.timeout ?? LanguageServerSpec.defaultTimeout),
-            shutdownWait: .seconds(config.shutdownWait ?? LanguageServerSpec.defaultShutdownWait)
+            timeout: Self.wait(config.timeout, default: LanguageServerSpec.defaultTimeout),
+            shutdownWait: Self.wait(config.shutdownWait, default: LanguageServerSpec.defaultShutdownWait)
         )
+    }
+
+    // `lsp.json` can come with a cloned repository: a wait out of range must not trap `Duration`.
+    private static let sensibleWait = 0.05...600.0
+
+    private static func wait(_ seconds: Double?, default fallback: Double) -> Duration {
+        guard let seconds, seconds.isFinite, seconds > 0 else { return .seconds(fallback) }
+        return .seconds(min(max(seconds, sensibleWait.lowerBound), sensibleWait.upperBound))
     }
 }

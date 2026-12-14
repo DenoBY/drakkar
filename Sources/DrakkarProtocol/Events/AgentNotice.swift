@@ -95,8 +95,8 @@ extension HostClient {
     /// Follows what the host tells of its agents, from the start of its journal.
     ///
     /// What the host told before `since` comes as ``AgentNoticeDelivery/earlier(_:)``; both times are the host's
-    /// clock. A subscriber that fell behind goes on
-    /// where it stopped; a journal that no longer holds that place gives the last of each agent instead. A
+    /// clock. The subscription is read only as fast as the caller takes its deliveries: a caller that fell behind goes
+    /// on where it stopped; a journal that no longer holds that place gives the last of each agent instead. A
     /// subscription the host fails is asked again from the same place, after `retryDelay` and twice as long each time
     /// it fails again, at most ``agentNoticesMaxRetryDelay``; only a host without the topic ends the following.
     /// Troubles are told when the following starts failing and when it works again, not at every attempt.
@@ -112,45 +112,8 @@ extension HostClient {
         since: AgentNoticesSince = AgentNoticesSince(),
         retryDelay: Duration = .seconds(1)
     ) -> AsyncStream<AgentNoticeDelivery> {
-        let (stream, continuation) = AsyncStream.makeStream(of: AgentNoticeDelivery.self)
-        let task = Task { [weak self] in
-            var position = EventPosition(hostId: host, seq: 0)
-            var delay = retryDelay
-            var failing = false
-            while !Task.isCancelled {
-                guard let self else { break }
-                do {
-                    for try await subscribed in await eventsWithHandshake([.agents], after: position) {
-                        if failing {
-                            failing = false
-                            delay = retryDelay
-                            continuation.yield(.trouble("Following the agents works again."))
-                        }
-                        let connectedAt = since.take(subscribed.handshake)
-                        if let told = Self.agentDelivery(subscribed.delivery, connectedAt: connectedAt) {
-                            continuation.yield(told)
-                        }
-                        position = subscribed.delivery.position
-                    }
-                    break
-                } catch let lagged as SubscriptionLagged {
-                    position = lagged.position ?? position
-                } catch HostError.versionMismatch {
-                    // The host keeps no such topic: nothing to ask again.
-                    break
-                } catch {
-                    if !failing {
-                        failing = true
-                        continuation.yield(.trouble("Following the agents failed, asking again: \(error)"))
-                    }
-                    try? await Task.sleep(for: delay)
-                    delay = min(delay * 2, Self.agentNoticesMaxRetryDelay)
-                }
-            }
-            continuation.finish()
-        }
-        continuation.onTermination = { _ in task.cancel() }
-        return stream
+        let follower = AgentNoticeFollower(client: self, host: host, since: since, retryDelay: retryDelay)
+        return AsyncStream { await follower.next() }
     }
 
     /// The longest wait before asking again for the agents' notices.
@@ -158,7 +121,7 @@ extension HostClient {
 
     /// What one delivery of the `agents` topic tells, `nil` for a snapshot of another topic; an event from before
     /// `connectedAt` is an earlier notice.
-    private static func agentDelivery(_ delivery: EventDelivery, connectedAt: Timestamp) -> AgentNoticeDelivery? {
+    fileprivate static func agentDelivery(_ delivery: EventDelivery, connectedAt: Timestamp) -> AgentNoticeDelivery? {
         switch delivery {
         case .event(let event):
             do {
@@ -176,5 +139,74 @@ extension HostClient {
                 return .trouble("The agents' snapshot does not read: \(error)")
             }
         }
+    }
+}
+
+/// The state of one ``HostClient/agentNotices(of:since:retryDelay:)``, read a delivery at a time.
+private actor AgentNoticeFollower {
+    private weak var client: HostClient?
+    private let since: AgentNoticesSince
+    private let retryDelay: Duration
+    private var subscription: AsyncThrowingStream<SubscribedDelivery, any Error>.AsyncIterator?
+    private var position: EventPosition
+    private var delay: Duration
+    private var failing = false
+    private var waitBeforeAsking = false
+    private var told: [AgentNoticeDelivery] = []
+
+    init(client: HostClient, host: HostID, since: AgentNoticesSince, retryDelay: Duration) {
+        self.client = client
+        self.since = since
+        self.retryDelay = retryDelay
+        position = EventPosition(hostId: host, seq: 0)
+        delay = retryDelay
+    }
+
+    func next() async -> AgentNoticeDelivery? {
+        while !Task.isCancelled {
+            if !told.isEmpty { return told.removeFirst() }
+            guard let client else { return nil }
+            if waitBeforeAsking {
+                waitBeforeAsking = false
+                try? await Task.sleep(for: delay)
+                delay = min(delay * 2, HostClient.agentNoticesMaxRetryDelay)
+            }
+            var deliveries =
+                if let subscription { subscription } else {
+                    await client.eventsWithHandshake([.agents], after: position).makeAsyncIterator()
+                }
+            do {
+                guard let subscribed = try await deliveries.next(isolation: self) else { return nil }
+                subscription = deliveries
+                take(subscribed)
+            } catch let lagged as SubscriptionLagged {
+                subscription = nil
+                position = lagged.position ?? position
+            } catch HostError.versionMismatch {
+                // The host keeps no such topic: nothing to ask again.
+                return nil
+            } catch {
+                subscription = nil
+                waitBeforeAsking = true
+                if !failing {
+                    failing = true
+                    told.append(.trouble("Following the agents failed, asking again: \(error)"))
+                }
+            }
+        }
+        return nil
+    }
+
+    private func take(_ subscribed: SubscribedDelivery) {
+        if failing {
+            failing = false
+            delay = retryDelay
+            told.append(.trouble("Following the agents works again."))
+        }
+        let connectedAt = since.take(subscribed.handshake)
+        if let delivery = HostClient.agentDelivery(subscribed.delivery, connectedAt: connectedAt) {
+            told.append(delivery)
+        }
+        position = subscribed.delivery.position
     }
 }

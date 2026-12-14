@@ -63,6 +63,13 @@ struct LSPJSONRPCTests {
         #expect(throws: RPCFrameError.missingContentLength) { try decoder.nextBody() }
     }
 
+    @Test("A Content-Length past 64 MiB is a broken stream, not a body to wait for")
+    func hugeLength() {
+        var decoder = RPCFrameDecoder()
+        decoder.append(Data("Content-Length: 99999999999\r\n\r\n{}".utf8))
+        #expect(throws: RPCFrameError.badContentLength("99999999999")) { try decoder.nextBody() }
+    }
+
     @Test("A malformed body is reported and the next frame still decodes")
     func malformedBody() throws {
         var decoder = RPCFrameDecoder()

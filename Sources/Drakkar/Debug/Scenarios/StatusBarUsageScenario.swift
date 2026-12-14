@@ -63,7 +63,7 @@ enum StatusBarUsageScenario {
             s.app.store.playUsage(usage, ofAgent: pane.agentID)
         }
         func whole() -> String {
-            UsageText.pieces(usage, parts: StatusBarParts()).map(\.text).joined()
+            UsageText.pieces(usage, parts: StatusBarParts(), now: Date()).map(\.text).joined()
         }
         let shell = PaneView.shellName(s.app.store.settings.shell)
         try await s.step("Look at the status bar") {

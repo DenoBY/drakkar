@@ -12,9 +12,11 @@ extension HostClient {
 
     /// Follows `topics` until the caller stops.
     ///
-    /// A subscription that fell behind is asked again at once, as `afterLag` says. One the host failed, such as with
-    /// an answer that did not fit, is asked again from where it stopped after `retryDelay`, twice as long each time
-    /// it fails again, at most ``followMaxRetryDelay``; only a host without `events.subscribe` ends the following.
+    /// The subscription is read only as fast as the caller takes its deliveries, so a caller that falls behind gets
+    /// ``SubscriptionLagged`` from it rather than a backlog that grows without limit; it is asked again at once, as
+    /// `afterLag` says. One the host failed, such as with an answer that did not fit, is asked again from where it
+    /// stopped after `retryDelay`, twice as long each time it fails again, at most ``followMaxRetryDelay``; only a host
+    /// without `events.subscribe` ends the following.
     ///
     /// - Parameters:
     ///   - topics: The topics.
@@ -26,32 +28,54 @@ extension HostClient {
         afterLag: LagResume,
         retryDelay: Duration = .seconds(1)
     ) -> AsyncStream<EventDelivery> {
-        let (stream, continuation) = AsyncStream.makeStream(of: EventDelivery.self)
-        let task = Task { [weak self] in
-            var position: EventPosition?
-            var delay = retryDelay
-            while !Task.isCancelled {
-                guard let self else { break }
-                do {
-                    for try await delivery in await events(topics, after: position) {
-                        delay = retryDelay
-                        position = delivery.position
-                        continuation.yield(delivery)
-                    }
-                    break
-                } catch let lagged as SubscriptionLagged {
-                    position = afterLag == .whereItStopped ? lagged.position : nil
-                } catch HostError.versionMismatch {
-                    // A host without events: nothing to ask again.
-                    break
-                } catch {
-                    try? await Task.sleep(for: delay)
-                    delay = min(delay * 2, Self.followMaxRetryDelay)
+        let follower = TopicFollower(client: self, topics: topics, afterLag: afterLag, retryDelay: retryDelay)
+        return AsyncStream { await follower.next() }
+    }
+}
+
+/// The state of one ``HostClient/follow(_:afterLag:retryDelay:)``, read a delivery at a time.
+private actor TopicFollower {
+    private weak var client: HostClient?
+    private let topics: Set<EventTopic>
+    private let afterLag: HostClient.LagResume
+    private let retryDelay: Duration
+    private var subscription: AsyncThrowingStream<EventDelivery, any Error>.AsyncIterator?
+    private var position: EventPosition?
+    private var delay: Duration
+
+    init(client: HostClient, topics: Set<EventTopic>, afterLag: HostClient.LagResume, retryDelay: Duration) {
+        self.client = client
+        self.topics = topics
+        self.afterLag = afterLag
+        self.retryDelay = retryDelay
+        delay = retryDelay
+    }
+
+    func next() async -> EventDelivery? {
+        while !Task.isCancelled {
+            guard let client else { return nil }
+            var deliveries =
+                if let subscription { subscription } else {
+                    await client.events(topics, after: position).makeAsyncIterator()
                 }
+            do {
+                guard let delivery = try await deliveries.next(isolation: self) else { return nil }
+                subscription = deliveries
+                delay = retryDelay
+                position = delivery.position
+                return delivery
+            } catch let lagged as SubscriptionLagged {
+                subscription = nil
+                position = afterLag == .whereItStopped ? lagged.position : nil
+            } catch HostError.versionMismatch {
+                // A host without events: nothing to ask again.
+                return nil
+            } catch {
+                subscription = nil
+                try? await Task.sleep(for: delay)
+                delay = min(delay * 2, HostClient.followMaxRetryDelay)
             }
-            continuation.finish()
         }
-        continuation.onTermination = { _ in task.cancel() }
-        return stream
+        return nil
     }
 }

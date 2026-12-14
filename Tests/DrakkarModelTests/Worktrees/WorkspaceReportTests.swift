@@ -11,17 +11,19 @@ struct WorkspaceReportTests {
         let failed = WorkspaceReport(workspace: "login-form", outcome: .error, text: "Error: rate_limit")
         let setup = WorkspaceReport(workspace: "search", outcome: .setupFailed, text: "npm ERR! missing")
         let silent = WorkspaceReport(workspace: "docs", outcome: .done, text: "\n")
-        #expect(done.message == "Workspace cart finished:\nCart added.")
-        #expect(failed.message == "Workspace login-form ended in error:\nError: rate_limit")
-        #expect(setup.message == "Workspace search's setup failed; its agent did not run:\nnpm ERR! missing")
+        #expect(done.message(now: Date()) == "Workspace cart finished:\nCart added.")
+        #expect(failed.message(now: Date()) == "Workspace login-form ended in error:\nError: rate_limit")
+        #expect(
+            setup.message(now: Date()) == "Workspace search's setup failed; its agent did not run:\nnpm ERR! missing"
+        )
         #expect(silent.text == nil)
-        #expect(silent.message == "Workspace docs finished, with no final message.")
-        let text = try #require(WorkspaceReport.message([done, failed]))
+        #expect(silent.message(now: Date()) == "Workspace docs finished, with no final message.")
+        let text = try #require(WorkspaceReport.message([done, failed], now: Date()))
         #expect(
             text == WorkspaceReport.lead + "\n\nWorkspace cart finished:\nCart added.\n\n"
                 + "Workspace login-form ended in error:\nError: rate_limit"
         )
-        #expect(WorkspaceReport.message([]) == nil)
+        #expect(WorkspaceReport.message([], now: Date()) == nil)
     }
 
     @Test("A child at the usage limit says so and when it resets, if known, then its last message")
@@ -33,7 +35,7 @@ struct WorkspaceReportTests {
         #expect(phrase.hasPrefix("resets at "))
         #expect(timed.message(now: now) == "Workspace cart hit the usage limit; it \(phrase):\nHalf done.")
         let untimed = WorkspaceReport(workspace: "cart", outcome: .limit, text: nil)
-        #expect(untimed.message == "Workspace cart hit the usage limit, with no final message.")
+        #expect(untimed.message(now: Date()) == "Workspace cart hit the usage limit, with no final message.")
         #expect(WorkspaceReport.Outcome.limit.rawValue == "limit")
     }
 

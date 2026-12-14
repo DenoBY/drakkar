@@ -723,8 +723,9 @@ package struct DeleteFacts {
         snapshot.outcome(choice)
     }
 
-    /// Returns `choice` agreeing to lose the workspace's own uncommitted files when the worktrees inside
-    /// it lose nothing: the Merge dialog and the first Delete dialog list those files and nothing else.
+    /// Returns `choice` agreeing to lose the workspace's own uncommitted files when nothing else is lost
+    /// (``RemovalSnapshot/confirmingOwnWork(_:)``): the Merge dialog and the first Delete dialog list those files
+    /// and nothing else.
     func confirmingOwnWork(_ choice: RemovalChoice) -> RemovalChoice {
         snapshot.confirmingOwnWork(choice)
     }

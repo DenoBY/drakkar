@@ -278,6 +278,19 @@ struct ClaudeHookTranslatorTests {
         #expect(try translator.translate(Self.stop([Self.shell("m1")]))?.work?.tasks["m1"]?.deadline == nil)
     }
 
+    @Test("A task with a time limit started by an event without the time it was read has no deadline")
+    func taskDeadlineWithoutReadTime() throws {
+        let translator = Translator()
+        let monitor = try Self.hook(
+            "PostToolUse",
+            #""agent_id":"a1","tool_name":"Monitor","tool_input":{"timeout_ms":1800000},"#
+                + #""tool_response":{"taskId":"m1","timeoutMs":1800000,"persistent":false}"#
+        )
+        _ = translator.translate(monitor)
+        let work = try #require(translator.translate(Self.stop([Self.shell("m1")]))?.work)
+        #expect(work.tasks["m1"]?.deadline == nil)
+    }
+
     @Test("A task the agent started in its turn and missing from its Stop's list wakes it; a failed turn wakes nobody")
     func wakeExpected() throws {
         let translator = Translator()

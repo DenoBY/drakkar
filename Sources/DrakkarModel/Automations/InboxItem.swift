@@ -438,6 +438,9 @@ package struct InboxReasonRow: Sendable, Hashable {
 }
 
 /// A result of a run in the Inbox: what `inbox/<item>.json` holds.
+///
+/// An item of a kind or with a value this Drakkar does not know, such as one a newer Drakkar wrote, does not read: the
+/// Inbox leaves it out and never writes it, and the other items read on.
 package struct InboxItem: Sendable, Hashable, Codable {
     /// What the item is, with what only that kind has.
     package enum Kind: Sendable, Hashable {

@@ -156,8 +156,8 @@ private struct TranscriptBuilder: Sendable {
     private var pending: [String: Int] = [:]
     /// Every call seen, kept after its result: background task reports refer to calls by id.
     private var calls: [String: ToolCall] = [:]
-    /// Content of `Write` calls awaiting their result, by call id.
-    private var writtenContent: [String: String] = [:]
+    /// The diffs of what `Write` calls awaiting their result wrote, by call id.
+    private var createdFiles: [String: EditPatch] = [:]
     /// Background agents: agent id → id of the call that launched it.
     private var agentCalls: [String: String] = [:]
     /// Reports shown before their task notification: call id → index in `items`.
@@ -328,7 +328,7 @@ private struct TranscriptBuilder: Sendable {
         if let id = block.id {
             pending[id] = items.count
             calls[id] = call
-            writtenContent[id] = block.writtenContent
+            createdFiles[id] = block.createdFile
         }
         items.append(.toolCall(call))
     }
@@ -369,10 +369,9 @@ private struct TranscriptBuilder: Sendable {
         call.summary = ToolNames.resultSummary(name: call.name, result: result)
         calls[id] = call
 
-        let written = writtenContent.removeValue(forKey: id)
+        let created = createdFiles.removeValue(forKey: id)
         // Claude Code records a new file with an empty patch; its lines are the content the call wrote.
-        if call.state == .succeeded, call.name == "Write", result?.resultType == "create", let written {
-            let patch = EditPatch(created: written)
+        if call.state == .succeeded, call.name == "Write", result?.resultType == "create", let patch = created {
             items[index] = .edit(
                 FileEdit(
                     id: id,
@@ -402,8 +401,8 @@ private struct TranscriptBuilder: Sendable {
             )
             return
         }
-        if call.state == .succeeded, call.name == "Write", let written {
-            call.summary = "Wrote \(TranscriptPhrase.plural(EditPatch.lines(of: written).count, "line"))"
+        if call.state == .succeeded, call.name == "Write", let created {
+            call.summary = "Wrote \(TranscriptPhrase.plural(created.additions, "line"))"
         }
         items[index] = .toolCall(call)
     }
