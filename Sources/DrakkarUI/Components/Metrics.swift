@@ -105,7 +105,7 @@ package enum Metrics {
     /// Stroke of the ring around an idle dot.
     package static let idleRingWidth: CGFloat = 1.5
     /// Width of the halo around a live working dot.
-    package static let haloWidth: CGFloat = 3
+    package static let haloWidth = CGFloat(DesignTokens.Shadow.workingHalo.spread)
     /// A pulsing dot fades to this opacity and back once a second (`@keyframes pulse { 50% { opacity: .35 } }`).
     package static let pulseOpacity: Float = 0.35
     package static let pulseHalfPeriod: CFTimeInterval = 0.5
@@ -119,7 +119,7 @@ package enum Metrics {
     /// Stroke width of interface icons, in units of their 24-point grid.
     package static let iconStroke: CGFloat = 1.8
     /// Thickness of the accent line on top of the active inner tab.
-    package static let activeTabLine: CGFloat = 2
+    package static let activeTabLine = CGFloat(-DesignTokens.Shadow.tabActive.offsetY)
     /// Size of the checkbox square.
     package static let checkboxSize: CGFloat = 14
     /// The grey icon over an empty state's title, as on the empty Inbox, and the gap under it.

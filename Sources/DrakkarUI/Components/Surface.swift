@@ -488,7 +488,7 @@ extension CALayer {
         shadowRadius = shadow.radius
         // The offset is in the layer's own space; AppKit flips the layers of flipped views, so the sign
         // that points down depends on how many layers above flip.
-        shadowOffset = CGSize(width: 0, height: contentsAreFlipped() ? shadow.y : -shadow.y)
+        shadowOffset = CGSize(width: shadow.offsetX, height: contentsAreFlipped() ? shadow.offsetY : -shadow.offsetY)
         let radius = min(cornerRadius, bounds.width / 2, bounds.height / 2)
         shadowPath = CGPath(roundedRect: bounds, cornerWidth: radius, cornerHeight: radius, transform: nil)
     }

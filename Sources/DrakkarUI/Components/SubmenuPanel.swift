@@ -52,7 +52,7 @@ final class MenuShadowPanel: NSPanel {
     static let room = NSEdgeInsets(
         top: DesignTokens.Shadow.menu.blur,
         left: DesignTokens.Shadow.menu.blur,
-        bottom: DesignTokens.Shadow.menu.blur + DesignTokens.Shadow.menu.y,
+        bottom: DesignTokens.Shadow.menu.blur + DesignTokens.Shadow.menu.offsetY,
         right: DesignTokens.Shadow.menu.blur
     )
 

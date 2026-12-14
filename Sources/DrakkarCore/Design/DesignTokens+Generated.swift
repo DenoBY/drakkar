@@ -143,8 +143,6 @@ extension DesignTokens {
         package static let diffSelection = RGBA(hex: 0x214283)
         /// Dims the whole window, title bar included, under a centred dialog (Commit, confirmations).
         package static let scrim = RGBA(hex: 0x0F1011, alpha: 0.55)
-        /// Shadow of a menu or dropdown list over the page (0 8px 24px). Without it a list over a surface of its own colour looks see-through.
-        package static let shadowMenu = RGBA(hex: 0x000000, alpha: 0.4)
         /// Pill of a search hit in text; the text on it keeps its own colour (syntax in code, body in prose).
         package static let searchMatch = RGBA(hex: 0xFFC66D, alpha: 0.25)
         /// ⌘-hover go-to-definition link in the editor: the identifier text and its underline. Darcula hyperlink blue.
@@ -383,6 +381,8 @@ extension DesignTokens {
         package static let lg: Double = 10
         /// Window outline in mockups; not used in the app.
         package static let xl: Double = 12
+        /// Status dots.
+        package static func full(side: Double) -> Double { side * 0.5 }
     }
 
     package enum Size {
@@ -425,6 +425,21 @@ extension DesignTokens {
             package static let panelHeader: Double = 28
             package static let row: Double = 52
         }
+    }
+
+    package enum Shadow {
+        /// Underline of the active tab (accent). Inset from the top (0 2px) for tabs docked at the bottom.
+        package static let tabActive = ShadowStyle(
+            offsetX: 0, offsetY: -2, blur: 0, spread: 0, color: RGBA(hex: 0xCC7832), inset: true
+        )
+        /// Halo on a live working dot.
+        package static let workingHalo = ShadowStyle(
+            offsetX: 0, offsetY: 0, blur: 0, spread: 3, color: RGBA(hex: 0x77A6CB, alpha: 0.22), inset: false
+        )
+        /// Shadow of a menu or dropdown list over the page. Without it a list over a surface of its own colour looks see-through.
+        package static let menu = ShadowStyle(
+            offsetX: 0, offsetY: 8, blur: 24, spread: 0, color: RGBA(hex: 0x000000, alpha: 0.4), inset: false
+        )
     }
 
     package enum Terminal {

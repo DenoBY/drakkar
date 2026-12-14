@@ -96,7 +96,7 @@ extension View {
             )
             // One shadow for the whole list: without the group each row's fill and text cast their own.
             .compositingGroup()
-            .shadow(color: shadow.color.color, radius: shadow.radius, y: shadow.y)
+            .shadow(color: shadow.color.color, radius: shadow.radius, x: shadow.offsetX, y: shadow.offsetY)
     }
 }
 

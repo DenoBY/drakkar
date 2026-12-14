@@ -71,7 +71,6 @@
   --diff-del-cursor: rgba(199,84,80,.28);
   --diff-selection: var(--term-selection);
   --scrim: rgba(15,16,17,.55);
-  --shadow-menu: rgba(0,0,0,.4);
   --search-match: rgba(255,198,109,.25);
   --code-link: #589DF6;
   --editor-indent-guide: #393B3E;
@@ -175,6 +174,7 @@
 
   --shadow-tab-active: inset 0 -2px 0 #CC7832;
   --shadow-working-halo: 0 0 0 3px rgba(119,166,203,.22);
+  --shadow-menu: 0 8px 24px rgba(0,0,0,.4);
 
   --font-sans: system-ui, -apple-system, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
