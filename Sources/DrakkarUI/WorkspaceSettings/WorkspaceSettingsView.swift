@@ -580,10 +580,10 @@ struct WorkspaceSettingsView: View {
     /// The box over commands allowed before the scripts of `.drakkar/workspace/` changed, with the files that did.
     @ViewBuilder
     private var changedScriptsBox: some View {
-        if !form.isOverridden, let commands = form.snapshot.approvable, !form.snapshot.changedScripts.isEmpty {
+        if !form.isOverridden, let changed = ChangedScripts(form.snapshot) {
             SettingsAllowBox(head: WorkspaceSettingsForm.changedScriptsHead, allow: form.allowChangedScripts) {
-                ForEach(WorkspaceSettingsForm.allowCommands(commands), id: \.command, content: allowRow)
-                AllowBoxCaption(text: WorkspaceSettingsForm.changedScriptsNote(form.snapshot.changedScripts))
+                ForEach(WorkspaceSettingsForm.allowCommands(changed.commands), id: \.command, content: allowRow)
+                AllowBoxCaption(text: WorkspaceSettingsForm.changedScriptsNote(changed.files))
                     .padding(.top, DesignTokens.Space.s4)
             }
         }

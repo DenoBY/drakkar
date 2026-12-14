@@ -16,7 +16,8 @@ import Foundation
 /// tries it with `try_workspace_setup`, and the workspace's claude runs it with `run_workspace_setup`; after
 /// the merge it saves a setup and a synced `.env` git sees for api and web, and a copied `.env.testing` git sees
 /// for api, which a workspace made before Allow lacks; Allow all on the folder's item of Workspace settings allows
-/// both, and the next workspace of api gets `.env.testing`.
+/// both, and the next workspace of api gets `.env.testing`; a script of web changed then makes web wait there
+/// again, marked `waits` in the list, until its Allow.
 ///
 /// The stand-in claude makes each call itself (`mcp <tool> <arguments>` in `Scripts/fake-claude.sh`) with
 /// its pane's address, token and agent id, so the whole path runs: HookServer, the broker, the folder's store.
@@ -231,6 +232,7 @@ enum MultiRepoMCPScenario {
         try await settingsTools(project: project, workspace: workspace, main: main, window: window, s: s)
         try await merge(root: root, project: project, workspace: workspace, window: window, s: s)
         try await allowAll(root: root, project: project, main: main, window: window, s: s)
+        try await changedScript(root: root, project: project, main: main, window: window, s: s)
 
         let group = try s.found(project.workspaceGroup(of: workspace), "the record of \(name)")
         let call = "mcp \(DrakkarMCPTools.deleteWorkspace) {\"workspace\":\"\(name)\"}\n"
