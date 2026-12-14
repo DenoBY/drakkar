@@ -182,8 +182,7 @@ package final class WelcomeStore {
             tell(Self.words(of: refusal, folder))
             return
         }
-        guard let project = await app.open(folder) else { return }
-        app.select(project)
+        await app.open(folder)
     }
 
     /// The project at `folder` for its Workspace settings: the open one, else opened in a window.

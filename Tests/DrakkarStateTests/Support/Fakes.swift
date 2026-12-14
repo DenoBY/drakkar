@@ -1115,9 +1115,14 @@ final class FakeFiles: FileProbe, Sendable {
         return known.withLock { $0[url.standardizedFileURL.path(percentEncoded: false)] }
     }
 
+    /// A slow look for nested repositories: holds an answer already read.
+    let slowNested = FakeHold()
+
     /// Reads the disk, which the made-up folders leave alone: they hold nothing.
     func nestedRepositories(in folder: URL) async -> [URL] {
-        HostFileProbe.byName(NestedRepositories.firstLevel(in: folder))
+        let nested = HostFileProbe.byName(NestedRepositories.firstLevel(in: folder))
+        await slowNested.pass()
+        return nested
     }
 }
 
