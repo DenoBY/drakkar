@@ -12,7 +12,8 @@ import Foundation
 /// Show difference opens Merge… tagged `changed on disk` with the places only one side changed already taken; » ×
 /// takes yours in the first conflict, « × the agent's in the second, and Apply anyway writes the Result, the third
 /// conflict's lines from before the agent changed them. A second write of the agent while Merge… is open is not
-/// overwritten by Apply: the Result stays in the tab under the banner, and Cancel leaves both as they are.
+/// overwritten by Apply: the Result stays in the tab under the banner, and Cancel leaves both as they are. Close
+/// Window twice asks Save changes? once, and Esc keeps the window.
 enum FilesCompareScenario {
     static let file = "notes.txt"
     static let typed = "hello "
@@ -62,11 +63,14 @@ enum FilesCompareScenario {
             "Sources/DrakkarUI/Files/MergeControls.swift",
             "Sources/DrakkarUI/Files/FilesBars.swift",
             "Sources/DrakkarUI/Files/FilesControls.swift",
-            "Sources/DrakkarState/Files/FilesStore+Documents.swift"
+            "Sources/DrakkarState/Files/FilesStore+Documents.swift",
+            "Sources/DrakkarUI/Files/UnsavedDialog.swift",
+            "Sources/DrakkarUI/Files/FilesWorkAreaProvider.swift"
         ),
         summary:
             "Files: the agent rewrites lines you edited; Show difference opens Merge… changed on disk with the "
-            + "one-side changes taken, Apply anyway writes the picks, a write meanwhile is not overwritten, Cancel keeps"
+            + "one-side changes taken, Apply anyway writes the picks, a write meanwhile is not overwritten, Cancel "
+            + "keeps; ⇧⌘W twice asks Save changes? once, Esc keeps the window"
     ) { s in
         let repo = try await s.prepare("Make shop with \(file)") {
             let repo = try await s.disk.makeGitRepository("shop")
@@ -86,6 +90,30 @@ enum FilesCompareScenario {
         try await pickSides(window: window, s: s)
         try await applyAnyway(repo: repo, mode: mode, window: window, s: s)
         try await writeWhileOpen(repo: repo, mode: mode, window: window, s: s)
+        try await closeTwice(window: window, s: s)
+    }
+
+    /// Closes the window twice with the tab's edits not on disk: the question is asked once, and Esc keeps the
+    /// window.
+    private static func closeTwice(window: NSWindow, s: ScenarioContext) async throws {
+        let question = "Save changes?"
+        try await s.step("Press ⇧⌘W (Close Window)") {
+            try s.user.press("w", [.command, .shift], in: window)
+        } expect: {
+            _ = try s.ui.requireDialog(question, in: window)
+        }
+        try await s.step("Press ⇧⌘W again") {
+            try s.user.press("w", [.command, .shift], in: window)
+        } expect: {
+            let shown = s.ui.views(in: window).count { ($0 as? NSTextField)?.stringValue == question }
+            try ScenarioCheckFailure.requireEqual(shown, 1, "the questions “\(question)”")
+        }
+        try await s.step("Press Esc") {
+            s.user.pressInFocus("\u{1b}", [], in: window)
+        } expect: {
+            try s.check(s.ui.dialog(question, in: window) == nil, "the question closed", got: "still open")
+            try s.check(window.isVisible, "the window open", got: "closed")
+        }
     }
 
     /// Opens a Claude tab, so the agent changes the file, then types into the file in Files.
