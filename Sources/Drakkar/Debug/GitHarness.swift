@@ -95,7 +95,11 @@ final class GitHarness {
         )
         feature = GitFeature(services: GitScreenServices(details: git, files: HostProjectFiles(client: thisMac.client)))
         feature.install(in: hooks)
-        coordinator = WindowCoordinator(store: store, pool: TerminalPool(app: terminalApp, store: store), hooks: hooks)
+        coordinator = WindowCoordinator(
+            store: store,
+            pool: TerminalPool(app: terminalApp, store: store, files: LocalMacFiles()),
+            hooks: hooks
+        )
     }
 
     /// Opens the window and returns the harness, which the caller keeps alive.

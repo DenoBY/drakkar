@@ -87,6 +87,7 @@ struct AddToMachineView: View {
                 .frame(width: AddToMachineMetrics.labelWidth, alignment: .leading)
             TextField("", text: $model.path)
                 .textFieldStyle(.plain)
+                .literalText()
                 .font(fonts.mono)
                 .focused($pathFocused)
                 .padding(.horizontal, DesignTokens.Space.s10)

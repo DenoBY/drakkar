@@ -121,6 +121,8 @@ package final class DialogView: Surface {
     package var onCancel: (() -> Void)?
     /// Runs on Return or ⌘Return.
     package var onDefault: (() -> Void)?
+    /// Runs when the window the dialog is shown in closes with the dialog still on it.
+    package var onWindowClose: (() -> Void)?
     /// Whether only ⌘Return runs the default, leaving Return alone to the fields of the body.
     ///
     /// The key hint names the key this sets.
@@ -256,6 +258,23 @@ package final class DialogView: Surface {
     override package func viewWillMove(toWindow newWindow: NSWindow?) {
         super.viewWillMove(toWindow: newWindow)
         if newWindow == nil { focusObservation = nil }
+        guard let window else { return }
+        NotificationCenter.default.removeObserver(self, name: NSWindow.willCloseNotification, object: window)
+    }
+
+    override package func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        guard let window else { return }
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(windowWillClose),
+            name: NSWindow.willCloseNotification,
+            object: window
+        )
+    }
+
+    @objc private func windowWillClose() {
+        onWindowClose?()
     }
 
     /// Scrolls the body so that `view`, a view inside it, is in sight: its top first when it is taller.

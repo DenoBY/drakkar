@@ -309,7 +309,7 @@ package final class MoveWorkspaceModel: MoveSheetModel {
         if facts.claudeTabs + facts.inHistory > 0 {
             sheet.lines.append(
                 .init(
-                    "Claude tabs · reopen on \(to)",
+                    "Agent tabs · reopen on \(to)",
                     agentMark: true,
                     detail: "\(facts.claudeTabs)",
                     extra: facts.inHistory > 0 ? "+\(facts.inHistory) in history" : nil
@@ -434,7 +434,7 @@ package final class MoveWorkspaceModel: MoveSheetModel {
             "\(facts.workspace) moved to \(facts.to)."
             + (tabs == 0
                 ? ""
-                : " \(tabs) Claude tab\(tabs == 1 ? "" : "s") reopened there; each continues its conversation with "
+                : " \(tabs) agent tab\(tabs == 1 ? "" : "s") reopened there; each continues its conversation with "
                     + "your next message.")
         if runSetup, let setup = facts.setup, progress[.setup] == .done { note += " Setup ran: \(setup)." }
         sheet.note = asks ? nil : note

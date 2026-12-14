@@ -760,10 +760,10 @@ private final class BusyBanner: FlippedView, DialogBody {
     override func draw(_ dirtyRect: NSRect) {
         let radius = CGFloat(DesignTokens.Radius.md)
         let shape = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: radius, yRadius: radius)
-        let color = Theme.Color.statusWaiting.nsColor
-        color.withAlphaComponent(ReviewMetrics.bannerFillAlpha).setFill()
+        let color = Theme.Color.statusWaiting
+        color.opacity(ReviewMetrics.bannerFillAlpha).nsColor.setFill()
         shape.fill()
-        color.withAlphaComponent(ReviewMetrics.bannerBorderAlpha).setStroke()
+        color.opacity(ReviewMetrics.bannerBorderAlpha).nsColor.setStroke()
         shape.lineWidth = 1
         shape.stroke()
     }

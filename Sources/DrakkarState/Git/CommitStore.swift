@@ -529,6 +529,8 @@ package final class CommitStore {
         let failure = await run(project, copy)
         // Re-check after await: another copy may have been picked meanwhile; it was read afresh.
         guard copy === self.copy else { return }
+        // Git is done: Cancel and the project's other Git actions need not wait for the reading.
+        phase = .loading
         await load()
         error = failure
     }

@@ -326,7 +326,10 @@ enum ConflictChoicesScenario {
             let status = try await s.disk.porcelainStatus(of: repo)
             try s.check(status.isEmpty, "git status clean", got: status)
             // Commit lays itself out again without the bar: its footer is pressed only once it fits.
-            _ = try s.ui.requireDialog("Commit to", in: window)
+            let dialog = try s.ui.requireDialog("Commit to", in: window)
+            // Off while git commits the merge: on once the window has its answer.
+            let cancel = try s.ui.button("Cancel", in: window, inside: dialog)
+            try s.check(cancel.isEnabled, "Cancel on", got: "off")
         }
         await s.shot("commit-merged", of: window)
 

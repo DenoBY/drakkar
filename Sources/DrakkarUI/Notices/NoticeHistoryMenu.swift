@@ -60,7 +60,7 @@ final class NoticeHistoryMenu: Surface, OverlayMenu {
         trailing: nil
     )
     private var loop: ObservationLoop?
-    private var ticker: Task<Void, Never>?
+    private(set) var ticker: Task<Void, Never>?
     private var onClose: (() -> Void)?
     private weak var host: OverlayHost?
 
@@ -133,10 +133,10 @@ final class NoticeHistoryMenu: Surface, OverlayMenu {
         loop = ObservationLoop { [weak self] in self?.render() }
         host.present(self, scrim: false, dismissOnOutsideClick: { [weak self] in self?.close() }, focus: self)
         ticker = Task { [weak self] in
-            while !Task.isCancelled {
-                try? await Task.sleep(for: HistoryMetrics.tick)
+            while (try? await Task.sleep(for: HistoryMetrics.tick)) != nil {
+                guard let self, self.window != nil else { return }
                 // The times and the Undo countdowns go by the clock, which nothing observes.
-                self?.loop?.renderNow()
+                self.loop?.renderNow()
             }
         }
     }

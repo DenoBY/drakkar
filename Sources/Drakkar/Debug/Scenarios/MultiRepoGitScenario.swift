@@ -10,7 +10,8 @@ import Foundation
 /// other Git actions off while it runs and on as soon as it tells;
 /// New branch in all projects… makes one branch everywhere and the button
 /// names it; a project's submenu acts on that project alone, so the button reads `release +1`; a file of a
-/// project's commit in the Git log opens in a tab of its diff, read from that project's repository.
+/// project's commit in the Git log opens in a tab of its diff, read from that project's repository; Push… ⇧⌘K opens
+/// Push of each project ahead in turn, the next as soon as the one before pushed.
 enum MultiRepoGitScenario {
     static let rootName = "ivroshe"
     static let projects = ["api", "infra", "web"]
@@ -45,7 +46,8 @@ enum MultiRepoGitScenario {
             + "whose branch has diverged; Merge, and the notice says Updated 2 of 3 projects with a line per project; "
             + "⌥⌘N opens right after; New branch in all projects… makes "
             + "\(allBranch) everywhere; web's submenu makes \(webBranch) in web alone and the button "
-            + "reads \(allBranch) +1; the Git log opens a file of web's commit in a tab of its diff"
+            + "reads \(allBranch) +1; the Git log opens a file of web's commit in a tab of its diff; ⇧⌘K with api "
+            + "and infra ahead opens Push in api, then Push in infra once api's push is done"
     ) { s in
         let (root, webOrigin, apiOrigin) = try await s.prepare(
             "Make \(rootName) without git, holding \(projects.joined(separator: ", ")), each with an origin, web with "
@@ -100,6 +102,7 @@ enum MultiRepoGitScenario {
         try await newBranchEverywhere(root: root, window: window, s: s)
         try await projectSubmenu(root: root, window: window, s: s)
         try await commitDiff(project: project, window: window, s: s)
+        try await pushInTurn(root: root, window: window, s: s)
     }
 
     /// ⌥⌘T: Update project in each; web fast-forwards to the teammate's commit, infra is up to date, and api, whose
@@ -339,6 +342,46 @@ enum MultiRepoGitScenario {
             )
         }
         await s.shot("commit-file-tab", of: window)
+    }
+
+    /// ⇧⌘K with api and infra a commit ahead: Push in api, then Push in infra right after api's push, each pushed.
+    private static func pushInTurn(root: URL, window: NSWindow, s: ScenarioContext) async throws {
+        let ahead = ["api", "infra"].map { root.appending(path: $0, directoryHint: .isDirectory) }
+        try await s.prepare("api and infra push \(allBranch) to their origins, then each commits once more") {
+            for repo in ahead {
+                try await s.disk.git(["push", "-q", "-u", "origin", allBranch], in: repo)
+                try await s.disk.commit("Note \(repo.lastPathComponent)", writing: ["NOTES.md": "notes\n"], in: repo)
+            }
+        }
+        let project = try s.ui.project(at: root)
+        try await s.step("Wait for api and infra to tell a commit to push", within: .seconds(30)) {
+        } expect: {
+            let counts = project.rootRepositories.filter { $0.store.ahead > 0 }.map(\.project.name)
+            try ScenarioCheckFailure.requireEqual(counts, ["api", "infra"], "the projects ahead")
+        }
+        try await s.step("Press ⇧⌘K (Push…)") {
+            try s.user.press("k", [.command, .shift], in: window)
+        } expect: {
+            _ = try s.ui.requireDialog("Push in api", in: window)
+        }
+        for (index, repo) in ahead.enumerated() {
+            let name = repo.lastPathComponent
+            let next = ahead.dropFirst(index + 1).first?.lastPathComponent
+            try await s.step("Click Push 1 commit in Push in \(name)", within: .seconds(30)) {
+                let dialog = try s.ui.requireDialog("Push in \(name)", in: window)
+                try s.user.press(try s.ui.button("Push 1 commit", in: window, inside: dialog))
+            } expect: {
+                let head = try await s.disk.hash(in: repo)
+                let upstream = try await s.disk.hash(of: "@{u}", in: repo)
+                try ScenarioCheckFailure.requireEqual(upstream, head, "\(name)'s upstream after the push")
+                // The push lets go of the project's Git actions before the next project's window asks to open.
+                if let next {
+                    _ = try s.ui.requireDialog("Push in \(next)", in: window)
+                } else {
+                    try s.check(s.ui.dialog("Push in \(name)", in: window) == nil, "Push closed", got: "still open")
+                }
+            }
+        }
     }
 }
 #endif

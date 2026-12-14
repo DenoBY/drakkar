@@ -267,7 +267,7 @@ private final class EmptyResult: NSView {
         icon.lineWidth = Icon.server.strokeWidth
         showTitle(loading ? "Loading sessions from \(machine)…" : "No sessions on \(machine) yet", loading: loading)
         hint.attributedStringValue = Self.wrapped(
-            loading ? "The list comes as \(machine) answers." : "Sessions of claude on \(machine) show up here."
+            loading ? "The list comes as \(machine) answers." : "Agents' sessions on \(machine) show up here."
         )
         clear.isHidden = true
         needsLayout = true

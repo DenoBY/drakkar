@@ -1,4 +1,5 @@
 import AppKit
+import DrakkarCore
 import DrakkarModel
 import DrakkarState
 import DrakkarTerminal
@@ -14,12 +15,13 @@ import DrakkarTerminal
 package final class TerminalPool {
     private let app: TerminalApp
     private let store: AppStore
+    private let link: TerminalLink
     private var terminals: [UUID: Entry] = [:]
     /// Text waiting for the prompt of a new shell, by pane.
     private var pendingInput: [UUID: String] = [:]
     /// What runs in front of each server session's shell as its host last told, by pane.
     private var serverForegrounds: [UUID: PaneForeground] = [:]
-    private lazy var serverPastes = ServerPastes(store: store)
+    private lazy var serverPastes = ServerPastes(store: store, files: link.files)
     private var pruning: ObservationLoop?
     private static let log = DrakkarLog(.terminal)
     /// The shell reports its folder (OSC 7) just before it draws the prompt; its line editor takes
@@ -33,10 +35,12 @@ package final class TerminalPool {
         let view: TerminalView
     }
 
-    /// Creates the pool; it releases terminals as panes disappear from `store`.
-    package init(app: TerminalApp, store: AppStore) {
+    /// Creates the pool; it releases terminals as panes disappear from `store`, and reads the files of this Mac that
+    /// links name and pastes carry to servers through `files`.
+    package init(app: TerminalApp, store: AppStore, files: any MacFiles) {
         self.app = app
         self.store = store
+        link = TerminalLink(files: files)
         pruning = ObservationLoop { [weak self] in self?.prune() }
     }
 
@@ -313,9 +317,9 @@ package final class TerminalPool {
         case .openURL(let link):
             let url =
                 pane.serverSession == nil
-                ? TerminalLink.url(for: link, relativeTo: pane.directory) : TerminalLink.webURL(for: link)
+                ? self.link.url(for: link, relativeTo: pane.directory) : TerminalLink.webURL(for: link)
             guard let url else { break }
-            if TerminalLink.runsWhenOpened(url) {
+            if self.link.runsWhenOpened(url) {
                 NSWorkspace.shared.activateFileViewerSelecting([url])
             } else {
                 NSWorkspace.shared.open(url)

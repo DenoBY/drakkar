@@ -201,7 +201,7 @@ enum ResolveMyselfScenario {
         } expect: {
             let editor = try s.ui.requireDialog("Merge \(checkout)", in: window)
             _ = try s.ui.label("3 changes · 1 conflict", in: window, inside: editor)
-            for title in ["Accept Left", "Accept Right", "Cancel", "Apply"] {
+            for title in ["Accept left", "Accept right", "Cancel", "Apply"] {
                 _ = try s.ui.button(title, in: window, inside: editor)
             }
             // The result starts from the version both sides changed.

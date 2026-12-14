@@ -274,7 +274,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let git = GitFeature(services: GitScreenServices(details: thisMacGit, files: thisMacFiles))
         git.install(in: hooks)
         self.git = git
-        let pool = TerminalPool(app: terminalApp, store: store)
+        let pool = TerminalPool(app: terminalApp, store: store, files: LocalMacFiles())
         let sessions = SessionsMode()
         hooks.sessions = sessions
         hooks.backlog = BacklogMode(hooks: hooks)

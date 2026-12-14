@@ -959,4 +959,27 @@ struct AutomationsPageTests {
         let red = text.runs.filter { $0.foregroundColor == Theme.Color.statusError.color }
         #expect(red.map { String(text[$0.range].characters) } == ["403 network_edge_blocked"])
     }
+
+    @Test("Live output shows a last line without a line break when the run ends, and says so when its stream breaks")
+    func liveOutputEnds() async {
+        func shown(_ chunks: [String], breaks: Bool) async -> [String] {
+            let stream = AsyncThrowingStream<Data, any Error> { continuation in
+                for chunk in chunks { continuation.yield(Data(chunk.utf8)) }
+                continuation.finish(throwing: breaks ? CocoaError(.fileReadUnknown) : nil)
+            }
+            var lines: [RunOutputLine] = []
+            await AutomationLiveOutput.follow(stream) { line in
+                [RunOutputLine(String(bytes: line, encoding: .utf8) ?? "")]
+            } show: {
+                lines += $0
+            }
+            return lines.map(\.text)
+        }
+
+        #expect(await shown(["one\ntw", "o"], breaks: false) == ["one", "two"])
+        #expect(
+            await shown(["one\ntw"], breaks: true)
+                == ["one", "tw", "Live output stopped: the run's output can't be read now"]
+        )
+    }
 }

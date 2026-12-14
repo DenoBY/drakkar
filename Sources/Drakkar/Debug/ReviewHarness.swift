@@ -118,7 +118,7 @@ final class ReviewHarness {
         )
         store = AppStore(services: services, thisMac: thisMac)
         hostClient = thisMac.client
-        let pool = TerminalPool(app: terminalApp, store: store)
+        let pool = TerminalPool(app: terminalApp, store: store, files: LocalMacFiles())
         hooks = WindowHooks()
         gitFeature = GitFeature(
             services: GitScreenServices(details: git, files: HostProjectFiles(client: thisMac.client))

@@ -117,7 +117,7 @@ final class SessionsHarness {
         hooks.sessions = mode
         coordinator = WindowCoordinator(
             store: store,
-            pool: TerminalPool(app: terminalApp, store: store),
+            pool: TerminalPool(app: terminalApp, store: store, files: LocalMacFiles()),
             hooks: hooks
         )
         try? FileManager.default.removeItem(at: support.url)

@@ -450,6 +450,7 @@ struct RemoteFolderView: View {
             if model.offersMachines { machineSelect }
             TextField("", text: $model.path)
                 .textFieldStyle(.plain)
+                .literalText()
                 .font(fonts.mono)
                 .focused($pathFocused)
                 .padding(.horizontal, DesignTokens.Space.s10)
