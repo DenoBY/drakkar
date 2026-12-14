@@ -64,7 +64,8 @@ enum WorkspaceScenario {
             + "with delete_workspace, refused while its agent starts; claude in fix-login leaves tail | ugrep running; "
             + "Delete asks nothing for it, ↵ does not confirm, ⌘↵ stops it, moves fix-login to the trash, closes "
             + "claude's tab and ends claude; Undo in the notice opens the tab again with claude stopped; the next ⌘N "
-            + "does not ask"
+            + "does not ask; its workspace's row without its tab offers Resume claude first, which resumes the "
+            + "folder's past session"
     ) { s in
         let repo = try await s.prepare("Make the repository shop on main") {
             try await s.disk.makeRepository("shop")
@@ -383,12 +384,80 @@ enum WorkspaceScenario {
         }
         await s.shot("undone", of: window)
 
+        var quick: WorkspaceModel?
         try await s.step("Press ⌘N: the answered project does not ask again", within: .seconds(30)) {
             try s.user.press("n", .command, in: window)
         } expect: {
             try s.check(s.ui.dialog(question, in: window) == nil, "no question", got: "“\(question)” asked again")
             let made = project.workspaces.filter { !isFixLogin($0.branch) && $0.branch?.hasSuffix(agentMade) != true }
             try s.check(made.count == 1, "a workspace made at once", got: "\(made.count)")
+            quick = made.first
+        }
+        try await resumeFromRowMenu(try s.found(quick, "the workspace ⌘N made"), project: project, window: window, s: s)
+    }
+
+    /// The row of `workspace` without its tab offers its past session first: Resume claude opens claude on it.
+    private static func resumeFromRowMenu(
+        _ workspace: WorkspaceModel,
+        project: ProjectStore,
+        window: NSWindow,
+        s: ScenarioContext
+    ) async throws {
+        let past = UUID().uuidString.lowercased()
+        try await s.step("Look at the \(workspace.name) tab", within: .seconds(30)) {
+        } expect: {
+            let tab = try s.found(project.tab(for: workspace), "the tab of \(workspace.name)")
+            try s.check(project.activeTab === tab, "its tab in front", got: "another tab")
+            try s.check(!project.isPreparing(workspace), "\(workspace.name) set up", got: "still preparing")
+        }
+        try await s.prepare("A past session of claude in \(workspace.name); its claude past its start") {
+            let claudeHome = ClaudeHome(root: s.root.home.appending(path: "claude", directoryHint: .isDirectory))
+            try writeTranscript(past, cwd: workspace.path, in: claudeHome)
+            if let agent = project.tab(for: workspace)?.agentPane {
+                s.app.store.handle(
+                    ClaudeHookEvent(name: .sessionStart, sessionID: agent.sessionID ?? past, agentID: agent.agentID)
+                )
+            }
+        }
+        try await s.step("Press ⌘W", within: .seconds(30)) {
+            try s.user.press("w", .command, in: window)
+        } expect: {
+            try s.check(project.tab(for: workspace) == nil, "no tab of \(workspace.name)", got: "still open")
+        }
+        try await s.step("Click the \(workspace.name) row") {
+            try s.user.press(try s.ui.workspaceRow(workspace.name, in: window))
+        } expect: {
+            let titles = s.ui.menuItems(in: window).compactMap { $0.accessibilityLabel() }
+            try ScenarioCheckFailure.requireEqual(
+                titles,
+                ["Resume claude", "New claude tab", "New shell tab"],
+                "the items of the row's menu"
+            )
+        }
+        await s.shot("row-menu-resume", of: window)
+        try await s.step("Click Resume claude", within: .seconds(30)) {
+            try s.user.press(try s.ui.menuItem("Resume claude", in: window))
+        } expect: {
+            let tab = try s.found(project.tab(for: workspace), "a tab of \(workspace.name)")
+            try s.check(project.activeTab === tab, "its tab in front", got: "another tab")
+            let pane = try s.found(tab.agentPane, "claude in it")
+            try ScenarioCheckFailure.requireEqual(pane.sessionID, past, "claude's session")
+            let text = try s.ui.screen(of: pane)
+            try s.check(text.contains("Fake claude is ready"), "the stand-in up", got: text)
+            try s.requireTyping(into: pane, in: window)
+        }
+        let record = s.root.url.appending(path: "resume-arguments")
+        try await s.step("Have claude write down how it was started") {
+            s.user.type("args \(record.path(percentEncoded: false))\n", in: window)
+        } expect: {
+            let text = try String(contentsOf: record, encoding: .utf8)
+            let arguments = text.split(separator: "\n").map(String.init)
+            let resume = try s.found(arguments.firstIndex(of: "--resume"), "--resume", got: "\(arguments)")
+            try s.check(
+                arguments.indices.contains(resume + 1) && arguments[resume + 1] == past,
+                "--resume \(past)",
+                got: "\(arguments)"
+            )
         }
     }
 

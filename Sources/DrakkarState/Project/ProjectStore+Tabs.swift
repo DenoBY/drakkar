@@ -58,7 +58,7 @@ extension ProjectStore {
         let tab = addTab(in: workspace.path, kind: agent, start: nil)
         Task { [weak self] in
             guard let self, let pane = tab.orderedPanes.first else { return }
-            let start = await self.latestSession(in: workspace.path) ?? .new(sessionID: UUID())
+            let start = await self.sessionToResume(in: workspace).map(AgentStart.resume) ?? .new(sessionID: UUID())
             self.launch(pane, start: start)
         }
     }
