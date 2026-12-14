@@ -54,7 +54,7 @@ enum PaneDragMetrics {
     /// A lit drop zone: the accent at 16 % (`rgba(204,120,50,.16)`) in an accent border, 6-point
     /// corners; the dragged pane's own place gets the same frame dashed.
     static let zoneFill = Theme.Color.accent.opacity(0.16)
-    static let zoneRadius: CGFloat = 6
+    static let zoneRadius = DesignTokens.Radius.sm
     static let dash: [CGFloat] = [3, 3]
     /// The Swap chip: 26 tall, `padding: 0 10px; gap: 6px`, a 13-point icon.
     static let chipHeight = Scale.length(26)

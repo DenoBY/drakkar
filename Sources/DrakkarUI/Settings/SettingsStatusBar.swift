@@ -6,8 +6,7 @@ import SwiftUI
 private enum StatusBarMetrics {
     /// The checkboxes: 16-point boxes with 4-point corners, the label 8 after, rows 24 tall.
     static let box: CGFloat = 16
-    static let boxRadius: CGFloat = 4
-    static let tick: CGFloat = 11
+    static let boxRadius = DesignTokens.Radius.xs
     /// `column-gap: 18px; row-gap: 4px` between the checkboxes.
     static let columnGap = Scale.length(18)
     static let rowGap = Scale.length(4)
@@ -76,7 +75,7 @@ private struct StatusBarCheckbox: View {
                     RoundedRectangle(cornerRadius: StatusBarMetrics.boxRadius).strokeBorder(border.color)
                     if isOn {
                         Text("✓")
-                            .font(.system(size: StatusBarMetrics.tick, weight: .bold))
+                            .font(fonts.font(DesignTokens.Text.caption).bold())
                             .foregroundStyle(Theme.Color.backdrop.color)
                             // The value says on or off; the tick is not part of the name.
                             .accessibilityHidden(true)

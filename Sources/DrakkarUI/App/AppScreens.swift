@@ -275,7 +275,7 @@ package final class AppScreens {
     /// The standard About panel with the version, the project link and the credits.
     package func showAbout() {
         let small = DesignTokens.Text.small.nsFont
-        let color = NSColor.secondaryLabelColor
+        let color = Theme.Color.textMuted.nsColor
         let credits = NSMutableAttributedString(
             string: "Run coding agents side by side. Review what they did.\n",
             attributes: [.font: small, .foregroundColor: color]
