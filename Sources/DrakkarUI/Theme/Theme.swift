@@ -13,7 +13,7 @@ package enum Theme {
 
 extension RGBA {
     /// The token as an `NSColor` in sRGB.
-    package var nsColor: NSColor {
+    package nonisolated var nsColor: NSColor {
         NSColor(srgbRed: red, green: green, blue: blue, alpha: alpha)
     }
 }
