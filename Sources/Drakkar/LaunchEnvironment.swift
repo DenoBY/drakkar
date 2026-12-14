@@ -168,6 +168,16 @@ struct LaunchEnvironment {
         return LoginShellClaudeLocator(runner: runner)
     }
 
+    /// How this launch's headless runs find claude: a scenario's stand-in before any claude in `PATH`.
+    var headlessClaude: HeadlessClaude {
+        #if DEBUG
+            if let fakeClaude {
+                return HeadlessClaude(locator: { _ in HarnessLocator(claude: fakeClaude) }, searchesPath: false)
+            }
+        #endif
+        return .user
+    }
+
     /// Posts macOS notifications; `playSound` plays their sounds inside the app.
     ///
     /// A launch of the bare binary, outside an `.app`, posts none: the notification center would trap in it.

@@ -186,18 +186,25 @@ struct ClaudeHeadlessRunnerTests {
         }
     }
 
-    private func runner(inherited: [String: String] = [:], proxy: AgentProxy? = nil) -> ClaudeHeadlessRunner {
+    /// The runner; with `onlyLocated`, the program `locate` finds when Settings name none, `PATH` never asked.
+    private func runner(
+        inherited: [String: String] = [:],
+        proxy: AgentProxy? = nil,
+        onlyLocated: URL? = nil
+    ) -> ClaudeHeadlessRunner {
         ClaudeHeadlessRunner(
             runner: Processes(inherited: inherited),
             // The fake `claude` is a script, slower to start under a loaded parallel run than the real one.
             versionTimeout: .seconds(600),
             proxy: { proxy },
             locate: { configuredPath in
+                if configuredPath == nil, let onlyLocated { return .found(onlyLocated) }
                 guard let configuredPath, FileManager.default.isExecutableFile(atPath: configuredPath) else {
                     return .notFound(configuredPath: configuredPath)
                 }
                 return .found(URL(filePath: configuredPath))
-            }
+            },
+            searchesPath: onlyLocated == nil
         )
     }
 
@@ -205,10 +212,12 @@ struct ClaudeHeadlessRunnerTests {
     private func run(
         _ request: AgentHeadlessRequest,
         inherited: [String: String] = [:],
-        proxy: AgentProxy? = nil
+        proxy: AgentProxy? = nil,
+        onlyLocated: URL? = nil
     ) async throws -> (events: [AgentHeadlessEvent], result: AgentHeadlessResult) {
         var events: [AgentHeadlessEvent] = []
-        for try await event in runner(inherited: inherited, proxy: proxy).runHeadless(request) {
+        for try await event in runner(inherited: inherited, proxy: proxy, onlyLocated: onlyLocated).runHeadless(request)
+        {
             events.append(event)
         }
         guard case .finished(let result)? = events.last else {
@@ -483,6 +492,21 @@ struct ClaudeHeadlessRunnerTests {
         var request = fixture.request(environment: ["PATH": bin.path(percentEncoded: false)])
         request.configuredProgram = nil
         let (_, result) = try await run(request)
+        #expect(!result.isError)
+        #expect(try fixture.values(after: "--tools") == ["Read,Edit,Write,Skill,Glob,Grep,ToolSearch"])
+    }
+
+    @Test("A runner that does not search PATH takes what locate finds, not the claude on PATH")
+    func locatedOverPath() async throws {
+        let fixture = try Fixture()
+        let bin = try fixture.temp.folder("bin")
+        try FileManager.default.createSymbolicLink(
+            at: bin.appending(path: "claude"),
+            withDestinationURL: URL(filePath: "/usr/bin/false")
+        )
+        var request = fixture.request(environment: ["PATH": bin.path(percentEncoded: false) + ":/usr/bin:/bin"])
+        request.configuredProgram = nil
+        let (_, result) = try await run(request, onlyLocated: fixture.program)
         #expect(!result.isError)
         #expect(try fixture.values(after: "--tools") == ["Read,Edit,Write,Skill,Glob,Grep,ToolSearch"])
     }

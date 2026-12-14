@@ -27,7 +27,7 @@ enum HarnessAutomations {
             trash: trash,
             banners: { _ in },
             settings: { Settings() },
-            claudeLocator: { _ in MissingClaude() }
+            headlessClaude: HeadlessClaude(locator: { _ in MissingClaude() }, searchesPath: false)
         )
         let host = AppDelegate.makeThisMacEngine(
             trash: { _ = try trash($0) },

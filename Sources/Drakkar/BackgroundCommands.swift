@@ -44,7 +44,7 @@ enum BackgroundCommands {
                 trash: FileFlowStore.systemTrash,
                 banners: { _ in },
                 settings: settings,
-                claudeLocator: { LoginShellClaudeLocator(runner: $0) }
+                headlessClaude: .background(environment: environment)
             )
             let machine = AutomationRunServer.Machine(
                 projects: {
@@ -106,7 +106,7 @@ enum BackgroundCommands {
                 settings: settings
             ),
             settings: settings,
-            claudeLocator: { LoginShellClaudeLocator(runner: $0) }
+            headlessClaude: .background(environment: environment)
         )
         let runner = AutomationRunner(parts: parts, news: engine.automationNews)
         let following = followKeepAwake(of: engine, in: folder, settings: settings)
