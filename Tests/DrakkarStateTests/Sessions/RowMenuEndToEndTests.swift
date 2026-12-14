@@ -195,6 +195,51 @@ struct RowMenuEndToEndTests {
         #expect(project.clickRow(again) == .opensMenu)
     }
 
+    @Test("Resume offers the session the workspace's last tab ran, over a newer one of its folder")
+    func resumeLastSession() async throws {
+        let disk = try await disk()
+        let project = await disk.open(disk.repo())
+        let workspace = try await workspaceWithoutTabs(in: project, disk: disk)
+        try disk.transcript("last", in: workspace.path, branch: workspace.branch, hoursAgo: 3)
+        try disk.transcript("newer", in: workspace.path, branch: workspace.branch, hoursAgo: 1)
+        workspace.lastSessionID = "last"
+
+        let session = try #require(await project.sessionToResume(in: workspace))
+        #expect(session == "last")
+        #expect(project.agentToResume(in: workspace) == .claude)
+        project.resume(session, in: workspace)
+        let claude = try #require(project.tab(for: workspace)?.agentPane)
+        #expect(project.activeTab === project.tab(for: workspace))
+        #expect(await eventually { claude.command != nil })
+        #expect(claude.command?.command?.contains("--resume last") == true)
+    }
+
+    @Test("Without a session of its last tab, Resume offers the newest one of the folder that runs nowhere")
+    func resumeNewestSession() async throws {
+        let disk = try await disk()
+        let repo = disk.repo()
+        let project = await disk.open(repo)
+        let workspace = try await workspaceWithoutTabs(in: project, disk: disk)
+        try disk.transcript("older", in: workspace.path, branch: workspace.branch, hoursAgo: 3)
+        try disk.transcript("newest", in: workspace.path, branch: workspace.branch, hoursAgo: 1)
+        try disk.transcript("elsewhere", in: repo, branch: "main", hoursAgo: 0.5)
+        #expect(workspace.lastSessionID == nil)
+
+        #expect(await project.sessionToResume(in: workspace) == "newest")
+    }
+
+    @Test("A workspace without past sessions, and the main checkout, offer no Resume")
+    func nothingToResume() async throws {
+        let disk = try await disk()
+        let repo = disk.repo()
+        let project = await disk.open(repo)
+        let workspace = try await workspaceWithoutTabs(in: project, disk: disk)
+        try disk.transcript("root", in: repo, branch: "main", hoursAgo: 1)
+
+        #expect(await project.sessionToResume(in: workspace) == nil)
+        #expect(await project.sessionToResume(in: project.main) == nil)
+    }
+
     @Test("New claude tab picked from the menu of a workspace that went meanwhile opens nothing")
     func workspaceGone() async throws {
         let disk = try await disk()

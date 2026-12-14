@@ -24,10 +24,33 @@ extension ProjectStore {
     }
 
     /// Opens a new shell or agent in the folder of `workspace` (the row menu's New … tab), this place shown.
+    package func openNewTab(_ kind: AgentKind, in workspace: WorkspaceModel) {
+        openTab(kind, start: kind.isAgent ? .new(sessionID: UUID()) : nil, in: workspace)
+    }
+
+    /// The past session the row menu of `workspace` offers to resume: the one its last tab ran, else the newest
+    /// one of its folder that runs nowhere; `nil` for the main checkout, whose menu offers none.
+    package func sessionToResume(in workspace: WorkspaceModel) async -> String? {
+        guard !workspace.isMain else { return nil }
+        if let session = workspace.lastSessionID { return session }
+        guard case .resume(let session) = await latestSession(in: workspace.path) else { return nil }
+        return session
+    }
+
+    /// The agent the row menu's Resume item of `workspace` names and starts.
+    package func agentToResume(in workspace: WorkspaceModel) -> AgentKind {
+        workspace.lastAgent.flatMap { $0.isAgent ? $0 : nil } ?? .defaultAgent
+    }
+
+    /// Opens the agent of `workspace` on its past session `sessionID` (the row menu's Resume item), this place shown.
+    package func resume(_ sessionID: String, in workspace: WorkspaceModel) {
+        openTab(agentToResume(in: workspace), start: .resume(sessionID: sessionID), in: workspace)
+    }
+
+    /// Opens `kind` on `start` in the folder of `workspace`, this place shown.
     ///
     /// A tab that appeared meanwhile gets the pane as a split, since a workspace has one tab.
-    package func openNewTab(_ kind: AgentKind, in workspace: WorkspaceModel) {
-        let start: AgentStart? = kind.isAgent ? .new(sessionID: UUID()) : nil
+    private func openTab(_ kind: AgentKind, start: AgentStart?, in workspace: WorkspaceModel) {
         if !workspace.isMain, let tab = tab(for: workspace) {
             tabStore.showPlace(self)
             let pane = PaneModel(kind: kind, directory: workspace.path)

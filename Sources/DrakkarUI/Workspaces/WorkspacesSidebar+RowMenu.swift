@@ -24,7 +24,11 @@ extension WorkspacesSidebar {
             return
         }
         guard project.clickRow(workspace) == .opensMenu else { return }
-        showRowMenu(for: workspace, project: project)
+        Task { [weak self, weak project] in
+            guard let project else { return }
+            let session = await project.sessionToResume(in: workspace)
+            self?.showRowMenu(for: workspace, project: project, resuming: session)
+        }
     }
 
     /// Opens the menu of a row without tabs as a click on it would; for the harness.
@@ -35,10 +39,10 @@ extension WorkspacesSidebar {
         clickRow(workspace, project: project)
     }
 
-    private func showRowMenu(for workspace: WorkspaceModel, project: ProjectStore) {
+    private func showRowMenu(for workspace: WorkspaceModel, project: ProjectStore, resuming session: String?) {
         guard let window, let row = row(of: workspace, in: project), !row.isHiddenOrHasHiddenAncestor else { return }
         let menuView = PopupMenu(
-            Self.rowMenuEntries(workspace: workspace, project: project),
+            Self.rowMenuEntries(workspace: workspace, project: project, resuming: session),
             width: RowMenuMetrics.width
         )
         let frame = row.convert(row.bounds, to: nil)
@@ -47,18 +51,33 @@ extension WorkspacesSidebar {
         menuView.show(in: window, anchor: nil, placement: .at(point)) { [weak row] in row?.isMenuOpen = false }
     }
 
-    /// The New items: a tab of each agent, then a shell.
-    private static func rowMenuEntries(workspace: WorkspaceModel, project: ProjectStore) -> [MenuEntry] {
-        (AgentKind.agents + [.shell]).enumerated().map { index, kind in
-            let key = Character(String(index + 1))
-            let open = { [weak project, weak workspace] in
+    /// Resume of the past session when there is one, then the New items: a tab of each agent, then a shell.
+    private static func rowMenuEntries(
+        workspace: WorkspaceModel,
+        project: ProjectStore,
+        resuming session: String?
+    ) -> [MenuEntry] {
+        var items: [MenuItem] = []
+        func add(_ title: String, _ kind: AgentKind, action: @escaping () -> Void) {
+            let key = Character(String(items.count + 1))
+            var item = MenuItem(title, glyph: kind.mark, key: String(key), action: action)
+            item.iconColor = kind.markColor
+            item.accessKey = key
+            items.append(item)
+        }
+        if let session {
+            let agent = project.agentToResume(in: workspace)
+            add("Resume \(agent.name)", agent) { [weak project, weak workspace] in
+                guard let workspace else { return }
+                project?.resume(session, in: workspace)
+            }
+        }
+        for kind in AgentKind.agents + [.shell] {
+            add("New \(kind.name) tab", kind) { [weak project, weak workspace] in
                 guard let workspace else { return }
                 project?.openNewTab(kind, in: workspace)
             }
-            var item = MenuItem("New \(kind.name) tab", glyph: kind.mark, key: String(key), action: open)
-            item.iconColor = kind.markColor
-            item.accessKey = key
-            return .item(item)
         }
+        return items.map(MenuEntry.item)
     }
 }
