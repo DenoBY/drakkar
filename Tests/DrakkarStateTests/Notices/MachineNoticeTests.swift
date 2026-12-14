@@ -7,16 +7,16 @@ import Testing
 @Suite("A machine's news")
 struct MachineNoticeTests {
     @Test func aMoveTellsItsTabsAndTheSetupThatRan() {
-        let moved = MovedWorkspace(workspace: "fix-reattach", machine: "dev-1", claudeTabs: 2, setup: "uv sync")
+        let moved = MovedWorkspace(workspace: "fix-reattach", machine: "dev-1", agentTabs: 2, setup: "uv sync")
         #expect(MachineNotice.moved(moved).words.title == "fix-reattach moved to dev-1")
         #expect(
             moved.detail
                 == "2 Claude tabs reopened there; each continues its conversation with your next message. "
                 + "Setup ran: uv sync."
         )
-        #expect(MovedWorkspace(workspace: "a", machine: "This Mac", claudeTabs: 0, setup: nil).detail == nil)
+        #expect(MovedWorkspace(workspace: "a", machine: "This Mac", agentTabs: 0, setup: nil).detail == nil)
         #expect(
-            MovedWorkspace(workspace: "a", machine: "dev-1", claudeTabs: 0, setup: "make").detail == "Setup ran: make."
+            MovedWorkspace(workspace: "a", machine: "dev-1", agentTabs: 0, setup: "make").detail == "Setup ran: make."
         )
     }
 

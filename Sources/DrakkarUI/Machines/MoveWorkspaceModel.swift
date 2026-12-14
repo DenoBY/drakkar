@@ -66,8 +66,8 @@ package struct MoveFacts: Hashable, Sendable {
     package var isPushed = true
     package var uncommitted = 0
     package var untracked = 0
-    /// Claude tabs that reopen on the target, and sessions without a tab that go to its history.
-    package var claudeTabs = 0
+    /// Agent tabs that reopen on the target, and sessions without a tab that go to its history.
+    package var agentTabs = 0
     package var inHistory = 0
     /// The Copy files that go along, secrets and all.
     package var copyFiles: [String] = []
@@ -79,8 +79,8 @@ package struct MoveFacts: Hashable, Sendable {
     package var agentWorking = false
     /// The target has no place of the project: the move clones it from origin first.
     package var needsPlace = false
-    /// The target's Claude Code is older: the move brings it up first.
-    package var claudeUpdate: VersionChange?
+    /// The target's agent is older: the move brings it up first.
+    package var agentUpdate: VersionChange?
     /// The bytes to send, as the user reads them: `3.5 MB`.
     package var size = ""
     package var blocker: MoveBlocker?
@@ -107,7 +107,7 @@ package struct VersionChange: Hashable, Sendable {
 
 /// A step of a move, in its order.
 package enum MoveStep: Hashable, Sendable {
-    case stopAgent, clone, updateClaude, send, importing, verify, switchOver, cleanUp, setup
+    case stopAgent, clone, updateAgent, send, importing, verify, switchOver, cleanUp, setup
 }
 
 /// What a move asks of the machines: the connection runs it and tells the model where it is.
@@ -168,7 +168,7 @@ package final class MoveWorkspaceModel: MoveSheetModel {
         var steps: [MoveStep] = []
         if facts.agentWorking { steps.append(.stopAgent) }
         if facts.needsPlace { steps.append(.clone) }
-        if facts.claudeUpdate != nil { steps.append(.updateClaude) }
+        if facts.agentUpdate != nil { steps.append(.updateAgent) }
         steps += [.send, .importing, .verify, .switchOver, .cleanUp]
         if runSetup, facts.setup != nil { steps.append(.setup) }
         return steps
@@ -306,12 +306,12 @@ package final class MoveWorkspaceModel: MoveSheetModel {
                 .init("Uncommitted changes", icon: .file, detail: "\(facts.uncommitted) · \(facts.untracked) untracked")
             )
         }
-        if facts.claudeTabs + facts.inHistory > 0 {
+        if facts.agentTabs + facts.inHistory > 0 {
             sheet.lines.append(
                 .init(
                     "Agent tabs · reopen on \(to)",
                     agentMark: true,
-                    detail: "\(facts.claudeTabs)",
+                    detail: "\(facts.agentTabs)",
                     extra: facts.inHistory > 0 ? "+\(facts.inHistory) in history" : nil
                 )
             )
@@ -380,10 +380,10 @@ package final class MoveWorkspaceModel: MoveSheetModel {
             switch step {
             case .stopAgent: InstallItem("Stop the agent")
             case .clone: InstallItem("Clone \(facts.project) to \(to)", detail: "from origin")
-            case .updateClaude:
+            case .updateAgent:
                 InstallItem(
                     "Update Claude Code on \(to)",
-                    detail: facts.claudeUpdate.map { "\($0.from) → \($0.to)" } ?? ""
+                    detail: facts.agentUpdate.map { "\($0.from) → \($0.to)" } ?? ""
                 )
             case .send: InstallItem("Send to \(to)", detail: facts.size)
             case .importing: InstallItem("Import on \(to)")
@@ -429,7 +429,7 @@ package final class MoveWorkspaceModel: MoveSheetModel {
         sheet.steps = steps.map(item)
         // While the target's window asks "Run this setup?", the way on is there: the steps alone tell it.
         let asks = progress[.setup] == .asking
-        let tabs = facts.claudeTabs
+        let tabs = facts.agentTabs
         var note =
             "\(facts.workspace) moved to \(facts.to)."
             + (tabs == 0

@@ -32,8 +32,8 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
         /// The machine the workspace goes to, and its host.
         var target: HostID
         var targetClient: HostClient
-        /// True when the machine it goes to is a server: the move checks its host's Claude Code, else the one this Mac's
-        /// agents start.
+        /// True when the machine it goes to is a server: the move checks its host's agent, else the one this Mac's agents
+        /// start.
         var targetIsServer: Bool
         var sourceIsServer: Bool
     }
@@ -157,18 +157,18 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
         signInCheck = Task { [weak self] in await self?.checkSignIn() }
     }
 
-    /// Asks the target's Claude Code whether it is signed in, and tells the sheet.
+    /// Asks the target's agent whether it is signed in, and tells the sheet.
     ///
     /// An agent moved where it is not could not go on. While it is not, it asks again until the sheet goes or the move
     /// starts.
     private func checkSignIn() async {
-        guard let claude = targetClaude else { return }
+        guard let agent = targetAgent else { return }
         while let model, model.stage == .review, places?.moves[route.workspace.path]?.runner === self,
             !Task.isCancelled
         {
             let signedIn: Bool
             do {
-                signedIn = try await claude.isSignedIn()
+                signedIn = try await agent.isSignedIn()
             } catch {
                 // The move checks the sign-in itself; the sheet goes without the blocker.
                 Self.log.error("A move's sign-in check failed", error: error)
@@ -302,7 +302,7 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
     private static func detail(of progress: MoveProgress) -> String {
         switch progress {
         case .checking: "checking"
-        case .updatingClaude: "updating Claude Code"
+        case .updatingAgent: "updating Claude Code"
         case .packing: "packing"
         case .sending: "sending"
         case .verifying: "verifying"
@@ -317,8 +317,8 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
             return
         }
         guard let target = await targetPlace(), !cancelled, let model else { return }
-        // An update of the target's Claude Code shows the version it starts from.
-        let version = try? await targetClaude?.version()
+        // An update of the target's agent shows the version it starts from.
+        let version = try? await targetAgent?.version()
         relay = MoveSheetRelay(model: model, from: route.from, to: route.to, targetVersion: version?.description)
         guard let plan = plan(to: target) else { return }
         let outcome = await moveWaitingForAgent(plan)
@@ -476,21 +476,22 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
         WorkspaceMove(
             source: route.sourceClient,
             target: route.targetClient,
-            sourceClaude: sourceClaude,
-            targetClaude: targetClaude
+            sourceAgent: sourceAgent,
+            targetAgent: targetAgent
         )
     }
 
-    /// The Claude Code of the machine the workspace leaves: a server's host's, or this Mac's agents'.
-    private var sourceClaude: (any MoveClaude)? {
-        guard route.sourceIsServer else { return places?.app?.thisMacMoveClaude }
-        return HostAgentSetupClient(client: route.sourceClient, kind: .claude)
+    /// The agent of the machine the workspace leaves: a server's host's, or this Mac's agents'.
+    private var sourceAgent: (any MoveAgent)? {
+        guard route.sourceIsServer else { return places?.app?.thisMacMoveAgent(.defaultAgent) }
+        return HostAgentSetupClient(client: route.sourceClient, kind: .defaultAgent)
     }
 
-    /// The Claude Code of the machine it goes to, which the move brings up to the source's version.
-    private var targetClaude: (any MoveClaude)? {
+    /// The agent of the machine it goes to, which the move brings up to the source's version.
+    private var targetAgent: (any MoveAgent)? {
         route.targetIsServer
-            ? HostAgentSetupClient(client: route.targetClient, kind: .claude) : places?.app?.thisMacMoveClaude
+            ? HostAgentSetupClient(client: route.targetClient, kind: .defaultAgent)
+            : places?.app?.thisMacMoveAgent(.defaultAgent)
     }
 
     private func report(_ progress: MoveProgress) {
@@ -559,7 +560,7 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
         let moved = MovedWorkspace(
             workspace: model.facts.workspace,
             machine: route.to,
-            claudeTabs: model.facts.claudeTabs,
+            agentTabs: model.facts.agentTabs,
             setup: setup == .passed ? model.facts.setup : nil
         )
         // The target's path as its host spells it: this Mac's disk is not asked.

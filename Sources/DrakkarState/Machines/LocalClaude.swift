@@ -4,7 +4,7 @@ import DrakkarServices
 
 /// This Mac's Claude Code as a move of a workspace reaches it: the claude its agents start (``ClaudeInstallation``),
 /// its failures in the move's words.
-package nonisolated struct LocalClaude: MoveClaude {
+package nonisolated struct LocalClaude: MoveAgent {
     private let installation: ClaudeInstallation
 
     package init(_ installation: ClaudeInstallation) {

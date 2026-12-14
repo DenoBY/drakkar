@@ -90,7 +90,7 @@ extension AppStore {
 
     /// Starts again the agents of the places on the server `host` whose start failed for want of the agent's program,
     /// once its setup installed it.
-    package func startAgentsThatLackedClaude(on host: HostID) {
+    package func startAgentsThatLackedTheirProgram(on host: HostID) {
         for store in placeStores where store.services.server?.id == host {
             for pane in store.tabs.flatMap(\.orderedPanes) where pane.serverStartFailure == .agentNotInstalled {
                 store.restart(pane)

@@ -844,8 +844,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // A move to or from this Mac checks and updates the claude its agents start, in their environment, its
         // download through This Mac's proxy.
         let agentEnvironment = services.environment
-        services.thisMacClaude = { path, proxy in
-            LocalClaude(
+        services.thisMacMoveAgent = { kind, path, proxy in
+            guard kind == .claude else { return nil }
+            return LocalClaude(
                 ClaudeInstallation(
                     locator: claudeLocator,
                     configuredPath: path,

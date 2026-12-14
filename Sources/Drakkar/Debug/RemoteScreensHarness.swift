@@ -287,7 +287,7 @@ final class RemoteScreensHarness {
         let news: MachineNotice =
             switch state {
             case "remote-notice-moved":
-                .moved(MovedWorkspace(workspace: "fix-reattach", machine: "dev-1", claudeTabs: 2, setup: "uv sync"))
+                .moved(MovedWorkspace(workspace: "fix-reattach", machine: "dev-1", agentTabs: 2, setup: "uv sync"))
             case "remote-notice-restarted": .restarted(machine: "dev-1", sessions: 2, at: "03:12")
             default: .signInExpired(machine: "dev-1", agents: ["ring-buffer", "fix-reattach"])
             }
@@ -312,7 +312,7 @@ final class RemoteScreensHarness {
         facts.isPushed = stage != "notpushed"
         facts.uncommitted = stage == "many" ? 128 : 4
         facts.untracked = stage == "many" ? 41 : 2
-        facts.claudeTabs = 2
+        facts.agentTabs = 2
         facts.inHistory = stage == "many" ? 4 : (stage == "noplace" ? 1 : 0)
         facts.copyFiles = [".env", "config/local.toml"]
         facts.left = stage == "many" ? ["vendor/kitty"] : []
@@ -320,7 +320,7 @@ final class RemoteScreensHarness {
         facts.size = "3.5 MB"
         facts.agentWorking = stage == "working"
         facts.needsPlace = stage == "noplace"
-        facts.claudeUpdate =
+        facts.agentUpdate =
             ["progress", "lost", "clauderr"].contains(stage)
             ? VersionChange(from: "2.1.94", to: "2.1.96") : nil
         if stage == "nospace" { facts.blocker = .noSpace(free: "80 MB", needed: "1.2 GB") }
@@ -330,10 +330,10 @@ final class RemoteScreensHarness {
         model.press(.confirm)
         switch stage {
         case "progress":
-            model.finished(.updateClaude)
+            model.finished(.updateAgent)
             model.started(.send, share: 0.6)
         case "lost":
-            model.finished(.updateClaude)
+            model.finished(.updateAgent)
             model.lost(at: 62)
         case "failed":
             model.finished(.send)
@@ -341,7 +341,7 @@ final class RemoteScreensHarness {
             model.failed(.verify, reason: "src/daemon/conn.py changed during the move.")
         case "clauderr":
             model.failed(
-                .updateClaude,
+                .updateAgent,
                 reason: "dev-1 couldn't download Claude Code: no connection to storage.googleapis.com.",
                 output: "claude install 2.1.96\nError: download failed: connect ETIMEDOUT storage.googleapis.com:443"
             )

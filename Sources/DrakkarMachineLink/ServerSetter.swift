@@ -59,8 +59,8 @@ package final class ServerSetter: MachineSetting {
     package var onSyncKept: ((_ instructions: Bool, _ connections: Bool) -> Void)?
     /// Add <project>… of the first project.
     package var onAddProject: ((String) -> Void)?
-    /// Runs once the install put Claude Code on the server, or found it there.
-    package var onClaudeInstalled: (() -> Void)?
+    /// Runs once the install put the agent on the server, or found it there.
+    package var onAgentInstalled: (() -> Void)?
     /// The name the server goes by now, which a rename during the setup changes; `nil` once it left the list.
     var currentName: (() -> String?)?
     /// Runs once a Check access found how the server's git reaches a hosting: Settings › Machines shows it too.
@@ -237,7 +237,7 @@ package final class ServerSetter: MachineSetting {
         // The download of Claude Code and the sign-in go through the server's proxy.
         await mac.giveProxy(currentName?() ?? server.target.name, remote.client)
         guard await installClaude() else { return }
-        onClaudeInstalled?()
+        onAgentInstalled?()
         await lookAtSignIn()
         await prepareGit()
     }

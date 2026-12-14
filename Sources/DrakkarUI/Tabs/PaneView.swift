@@ -564,7 +564,7 @@ extension PaneView {
             project.restart(pane)
             return
         }
-        hooks.machines?.machines.perform(.installClaude(machine.name))
+        hooks.machines?.machines.perform(.installAgent(machine.name))
     }
 
     /// The header's status: a calm status says its word here too, as the header has the room the rows lack.

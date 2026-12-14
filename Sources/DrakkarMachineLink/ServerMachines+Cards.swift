@@ -266,10 +266,10 @@ extension ServerMachines {
             closeSetup(atItsEnd: true)
             onAddProject?(name, project)
         }
-        setter.onClaudeInstalled = { [weak self] in
+        setter.onAgentInstalled = { [weak self] in
             guard let self, let name = currentName(of: remote) else { return }
             lookAtClaudeVersion(name)
-            onClaudeInstalled?(name)
+            onAgentInstalled?(name)
         }
         setter.onAccessChecked = { [weak self] hosting, access in
             guard let self, let name = currentName(of: remote) else { return }

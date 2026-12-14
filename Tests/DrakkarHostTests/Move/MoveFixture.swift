@@ -335,7 +335,7 @@ struct MovedState: Equatable, CustomStringConvertible {
 }
 
 /// A Claude Code of a machine whose version, sign-in and updates a test sets.
-final class FakeClaude: MoveClaude {
+final class FakeClaude: MoveAgent {
     struct State {
         var current: ClaudeVersion?
         var signedIn = true

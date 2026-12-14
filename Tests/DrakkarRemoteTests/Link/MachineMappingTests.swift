@@ -224,15 +224,15 @@ struct MachineMappingTests {
 
     @Test func theMovesProgressReadsAsTheSheetsSteps() throws {
         var facts = MoveFacts(workspace: "feature", project: "drakkar", from: "This Mac", to: "dev-1", branch: "f")
-        facts.claudeUpdate = VersionChange(from: "2.1.89", to: "2.1.90")
+        facts.agentUpdate = VersionChange(from: "2.1.89", to: "2.1.90")
         let model = MoveWorkspaceModel(facts: facts, mover: IdleMover())
         let relay = MoveSheetRelay(model: model, from: "This Mac", to: "dev-1")
         relay.report(.checking)
-        relay.report(.updatingClaude(try #require(ClaudeVersion("2.1.90"))))
-        #expect(model.progress[.updateClaude] == .running(0))
+        relay.report(.updatingAgent(try #require(ClaudeVersion("2.1.90"))))
+        #expect(model.progress[.updateAgent] == .running(0))
         relay.report(.packing)
         relay.report(.sending(part: .workspace, sent: 50, total: 200))
-        #expect(model.progress[.updateClaude] == .done)
+        #expect(model.progress[.updateAgent] == .done)
         #expect(model.progress[.send] == .running(0.25))
         relay.failed(.interrupted)
         #expect(
@@ -269,7 +269,7 @@ struct MachineMappingTests {
         let facts = MoveFacts(workspace: "feature", project: "drakkar", from: "dev-1", to: "This Mac", branch: "f")
         let failed = MoveWorkspaceModel(facts: facts, mover: IdleMover())
         MoveSheetRelay(model: failed, from: "dev-1", to: "This Mac").failed(
-            .claudeNotUpdated(
+            .agentNotUpdated(
                 version,
                 MoveUpdateFailure(.claudeFailed("Error: download failed"), command: "claude install 2.1.96")
             )
@@ -277,19 +277,19 @@ struct MachineMappingTests {
         #expect(
             failed.stage
                 == .failed(
-                    .updateClaude,
+                    .updateAgent,
                     reason: "Claude Code 2.1.96 could not be installed on This Mac.",
                     output: "claude install 2.1.96\nError: download failed"
                 )
         )
         let theirs = MoveWorkspaceModel(facts: facts, mover: IdleMover())
         MoveSheetRelay(model: theirs, from: "dev-1", to: "This Mac").failed(
-            .claudeNotUpdated(version, MoveUpdateFailure(nil, command: "brew upgrade --cask claude-code"))
+            .agentNotUpdated(version, MoveUpdateFailure(nil, command: "brew upgrade --cask claude-code"))
         )
         #expect(
             theirs.stage
                 == .failed(
-                    .updateClaude,
+                    .updateAgent,
                     reason: "Run this on This Mac to bring Claude Code to 2.1.96, then Retry.",
                     output: "brew upgrade --cask claude-code"
                 )
@@ -302,10 +302,10 @@ struct MachineMappingTests {
         let model = MoveWorkspaceModel(facts: facts, mover: IdleMover())
         let relay = MoveSheetRelay(model: model, from: "This Mac", to: "dev-1", targetVersion: "2.1.94")
         model.press(.confirm)
-        #expect(!model.steps.contains(.updateClaude))
-        relay.report(.updatingClaude(try #require(ClaudeVersion("2.1.96"))))
-        #expect(model.facts.claudeUpdate == VersionChange(from: "2.1.94", to: "2.1.96"))
-        #expect(model.steps.first == .updateClaude)
+        #expect(!model.steps.contains(.updateAgent))
+        relay.report(.updatingAgent(try #require(ClaudeVersion("2.1.96"))))
+        #expect(model.facts.agentUpdate == VersionChange(from: "2.1.94", to: "2.1.96"))
+        #expect(model.steps.first == .updateAgent)
         relay.report(.sending(part: .workspace, sent: 2_100_000, total: 3_500_000))
         // The numbers are the user's locale's: the comparison takes either separator.
         #expect(model.facts.size.replacing(",", with: ".") == "2.1 of 3.5 MB")

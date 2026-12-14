@@ -42,7 +42,7 @@ struct MachineSheetsTests {
         facts.commitsNotInOrigin = 3
         facts.uncommitted = 4
         facts.untracked = 2
-        facts.claudeTabs = 2
+        facts.agentTabs = 2
         facts.copyFiles = [".env"]
         facts.setup = "uv sync"
         facts.size = "3.5 MB"
@@ -117,7 +117,7 @@ struct MachineSheetsTests {
     @Test func theStepsGoInOrderAndOnlyThoseItNeeds() {
         let recorder = Recorder()
         let model = MoveWorkspaceModel(
-            facts: facts { $0.claudeUpdate = VersionChange(from: "2.1.94", to: "2.1.96") },
+            facts: facts { $0.agentUpdate = VersionChange(from: "2.1.94", to: "2.1.96") },
             mover: recorder
         )
         model.press(.toggleCheck)
@@ -125,7 +125,7 @@ struct MachineSheetsTests {
         model.press(.toggleCheck)
         model.press(.confirm)
         #expect(recorder.asked == ["move stop:false setup:true"])
-        #expect(model.steps == [.updateClaude, .send, .importing, .verify, .switchOver, .cleanUp, .setup])
+        #expect(model.steps == [.updateAgent, .send, .importing, .verify, .switchOver, .cleanUp, .setup])
         model.started(.send, share: 0.6)
         #expect(model.sheet.steps.map(\.progress)[0] == .done)
         #expect(model.sheet.steps[0].detail == "2.1.94 → 2.1.96")
