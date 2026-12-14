@@ -130,8 +130,8 @@ struct UserInput {
     func postKeyWatched(_ key: String, _ modifiers: NSEvent.ModifierFlags, in window: NSWindow) -> PostedKey {
         let posted = PostedKey()
         guard let event = keyEvent(.keyDown, characters: key, modifiers: modifiers, in: window) else { return posted }
-        posted.watch(event)
         NSApp.postEvent(event, atStart: false)
+        posted.follow(in: window)
         return posted
     }
 
@@ -567,18 +567,36 @@ private enum KeyCodes {
     }
 }
 
-/// A key press posted to the app's event queue: taken once the app's event loop handed it on.
+/// A key press posted to the app's event queue: taken once a marker posted right after it arrives.
+///
+/// The queue hands events on in order, and a key monitor would not see the press when an earlier monitor (a shortcut
+/// recorder) takes it.
 @MainActor
 final class PostedKey {
     private(set) var isTaken = false
     private var monitor: Any?
+    private static let markerSubtype: Int16 = 0x4450
 
-    fileprivate func watch(_ posted: NSEvent) {
-        let (time, code, window) = (posted.timestamp, posted.keyCode, posted.windowNumber)
-        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            if event.timestamp == time, event.keyCode == code, event.windowNumber == window { self?.isTaken = true }
-            return event
+    fileprivate func follow(in window: NSWindow) {
+        let id = Int.random(in: 1...Int.max)
+        let subtype = Self.markerSubtype
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .applicationDefined) { [weak self] event in
+            guard event.subtype.rawValue == subtype, event.data1 == id else { return event }
+            self?.isTaken = true
+            return nil
         }
+        let marker = NSEvent.otherEvent(
+            with: .applicationDefined,
+            location: .zero,
+            modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: window.windowNumber,
+            context: nil,
+            subtype: subtype,
+            data1: id,
+            data2: 0
+        )
+        if let marker { NSApp.postEvent(marker, atStart: false) }
     }
 
     isolated deinit {
