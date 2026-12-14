@@ -69,7 +69,7 @@ private struct BellFixture {
 }
 
 @MainActor
-@Suite("The bell of the notifications in the title bar")
+@Suite("The bell of the notifications in the title bar", .hangGuard)
 struct NotificationsBellTests {
     @Test("Without a branch the bell is a 28-point square centred over the right rail, the tabs 12 before it")
     func layoutWithoutBranch() async throws {
@@ -100,6 +100,22 @@ struct NotificationsBellTests {
         #expect(!branch.isHidden)
         #expect(abs(bell.frame.midX - (BellFixture.width - DesignTokens.Size.rail / 2)) <= 0.5)
         #expect(abs(branch.frame.maxX - (bell.frame.minX - DesignTokens.Space.s4)) <= 0.5)
+    }
+
+    @Test("The history's clock stops once the history leaves its window, closed or not")
+    func historyClockStops() async throws {
+        let fixture = try await BellFixture()
+        defer { fixture.remove() }
+        await fixture.settle()
+        let bell = try #require(fixture.bell)
+        #expect(bell.accessibilityPerformPress())
+        let host = try #require(OverlayHost.of(fixture.window))
+        let history = try #require(await eventuallyRead { host.subviews.compactMap { $0 as? NoticeHistoryMenu }.first })
+        let ticker = try #require(history.ticker)
+
+        history.removeFromSuperview()
+
+        await ticker.value
     }
 
     @Test("Missed notices turn the bell orange with no number on it: the count is in its tooltip and spoken value")

@@ -110,4 +110,41 @@ struct BranchMenuProjectsTests {
         #expect(titles(in: menu).contains("Update all projects"))
         menu.close()
     }
+
+    @Test("A second click on the branch button while its menu loads opens no second one: the button stays lit")
+    func secondClickWhileLoading() async throws {
+        let folder = try BenchProject(name: "shop")
+        defer { folder.remove() }
+        try await folder.run(["init", "-q", "-b", "main"])
+        try await folder.run(["commit", "-q", "--allow-empty", "-m", "initial"])
+        await folder.store.refreshRepository()
+        let app = AppStore(services: folder.store.services, thisMac: .inProcess())
+        folder.store.app = app
+        let model = WindowModel()
+        model.projects = [folder.store]
+        app.windows = [model]
+        let titleBar = TitleBarView(window: model, store: app, hooks: WindowHooks())
+        let size = NSSize(width: 900, height: 600)
+        let content = FlippedView(frame: NSRect(origin: .zero, size: size))
+        let window = Bench.window(with: content, size: size)
+        defer { window.close() }
+        titleBar.frame = NSRect(x: 0, y: 0, width: size.width, height: DesignTokens.Size.titlebar + 1)
+        content.addSubview(titleBar)
+        await Bench.drain()
+        let branch = try #require(
+            titleBar.subviews.first { $0.accessibilityIdentifier() == TitleBarView.branchIdentifier } as? ChromeButton
+        )
+        let host = try #require(OverlayHost.of(window))
+
+        #expect(branch.accessibilityPerformPress())
+        _ = branch.accessibilityPerformPress()
+
+        #expect(await eventually { host.subviews.contains { $0 is PopupMenu } })
+        await Bench.drain()
+        let menus = host.subviews.compactMap { $0 as? PopupMenu }
+        #expect(menus.count == 1)
+        #expect(branch.isOn)
+        menus.forEach { $0.close() }
+        #expect(!branch.isOn)
+    }
 }

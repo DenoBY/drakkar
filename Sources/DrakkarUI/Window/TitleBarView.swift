@@ -727,7 +727,8 @@ package final class TitleBarView: Surface {
     // MARK: - Branch menu
 
     private func showBranchMenu() {
-        guard let project = model.selectedProject?.shownStore, let nsWindow = window else { return }
+        // On while the menu loads or is open: a second click must not open another.
+        guard !branchButton.isOn, let project = model.selectedProject?.shownStore, let nsWindow = window else { return }
         if project.repository.isMultiRepo {
             showProjectsMenu(of: project, in: nsWindow)
             return

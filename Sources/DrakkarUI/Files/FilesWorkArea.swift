@@ -113,8 +113,9 @@ final class FilesWorkArea: FlippedView {
         let store = store
         Task { [weak self] in
             guard let merge = await store.openConflictMerge(active) else { return }
-            // Re-check after await: another Merge… may have opened, or the area left its window.
-            guard let self, self.conflictMerge == nil, let window = self.window else { return }
+            // Re-check after await: another Merge… may have opened, another tab come forward, or the area left its
+            // window.
+            guard let self, self.conflictMerge == nil, store.active === active, let window = self.window else { return }
             self.conflictMerge = MergeEditor.show(
                 MergeEditorInput(merge),
                 in: window,
