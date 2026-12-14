@@ -1,3 +1,4 @@
+import DrakkarModel
 import Foundation
 import Observation
 
@@ -382,7 +383,7 @@ package final class MoveWorkspaceModel: MoveSheetModel {
             case .clone: InstallItem("Clone \(facts.project) to \(to)", detail: "from origin")
             case .updateAgent:
                 InstallItem(
-                    "Update Claude Code on \(to)",
+                    "Update \(AgentKind.defaultAgent.productName) on \(to)",
                     detail: facts.agentUpdate.map { "\($0.from) → \($0.to)" } ?? ""
                 )
             case .send: InstallItem("Send to \(to)", detail: facts.size)

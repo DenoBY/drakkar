@@ -302,7 +302,7 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
     private static func detail(of progress: MoveProgress) -> String {
         switch progress {
         case .checking: "checking"
-        case .updatingAgent: "updating Claude Code"
+        case .updatingAgent: "updating \(AgentKind.defaultAgent.productName)"
         case .packing: "packing"
         case .sending: "sending"
         case .verifying: "verifying"
