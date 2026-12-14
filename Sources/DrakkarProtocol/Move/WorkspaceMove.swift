@@ -111,7 +111,7 @@ package struct MoveUpdateFailure: Error, Hashable, Sendable {
     }
 }
 
-extension HostClaudeSetup: MoveClaude {
+extension HostAgentSetupClient: MoveClaude {
     package func version() async throws(HostError) -> ClaudeVersion? {
         try await status().current
     }

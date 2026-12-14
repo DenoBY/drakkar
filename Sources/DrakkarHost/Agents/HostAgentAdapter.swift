@@ -86,7 +86,7 @@ package protocol HostAgentAdapter: Sendable {
 package struct HostAgentAdapters: Sendable {
     private let adapters: [AgentKind: any HostAgentAdapter]
     /// The adapter of ``AgentKind/defaultAgent``: it reads the hooks of an agent of a kind none runs, and its sessions
-    /// and setup are what `sessions.*` and `claude.*` serve.
+    /// are what `sessions.*` serves.
     package let defaultAgent: any HostAgentAdapter
     /// What general code knows of the agents' files, copies and locks.
     package let registry: AgentRegistry

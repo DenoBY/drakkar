@@ -484,12 +484,13 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
     /// The Claude Code of the machine the workspace leaves: a server's host's, or this Mac's agents'.
     private var sourceClaude: (any MoveClaude)? {
         guard route.sourceIsServer else { return places?.app?.thisMacMoveClaude }
-        return HostClaudeSetup(client: route.sourceClient)
+        return HostAgentSetupClient(client: route.sourceClient, kind: .claude)
     }
 
     /// The Claude Code of the machine it goes to, which the move brings up to the source's version.
     private var targetClaude: (any MoveClaude)? {
-        route.targetIsServer ? HostClaudeSetup(client: route.targetClient) : places?.app?.thisMacMoveClaude
+        route.targetIsServer
+            ? HostAgentSetupClient(client: route.targetClient, kind: .claude) : places?.app?.thisMacMoveClaude
     }
 
     private func report(_ progress: MoveProgress) {

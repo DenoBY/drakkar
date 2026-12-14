@@ -1,4 +1,5 @@
 import DrakkarModel
+import DrakkarProtocol
 
 #if canImport(FoundationEssentials)
     import FoundationEssentials
@@ -36,13 +37,39 @@ package protocol HostAgentSetup: Sendable {
     /// where a move put it.
     func liesByWorkspaceID(session: String, workspace id: UUID) -> Bool
 
-    /// Returns the call group a client sets the agent up through.
+    /// Returns what answers the calls a client sets the agent up through.
     func service() -> AgentSetupService
 }
 
-/// The call group a client sets up a server's agent through, such as `claude.*`.
+/// What answers the `agentSetup.*` calls of a server's agent.
 package struct AgentSetupService: Sendable {
-    let calls: any CallService
+    let calls: any AgentSetupCalls
+}
+
+/// Answers the `agentSetup.*` calls of one agent.
+protocol AgentSetupCalls: Sendable {
+    /// Runs `call`.
+    ///
+    /// - Throws: `HostError` or `RPCErrorObject` for the client.
+    func answer(_ call: AgentSetupCall) async throws -> CallReply
+}
+
+/// The `agentSetup.*` group, or its other name `claude.*`: each call goes to the setup of the agent it names.
+struct AgentSetupGroup: CallService {
+    let group: String
+    /// What answers the calls of each agent a server's host sets up.
+    let setups: [AgentKind: AgentSetupService]
+
+    func answer(_ call: HostCall) async throws -> CallReply {
+        let params = try call.params(AgentSetupParams.self)
+        guard call.method == group + "." + params.call.name else {
+            throw RPCErrorObject(code: RPCErrorObject.invalidParams, message: "params of another method")
+        }
+        guard let setup = setups[params.agent] else {
+            throw RPCErrorObject(code: RPCErrorObject.methodNotFound, message: call.method)
+        }
+        return try await setup.calls.answer(params.call)
+    }
 }
 
 /// An agent a server's host installs and launches itself: its adapter, and the setup the adapter holds.

@@ -145,8 +145,8 @@ package actor HostEngine {
     ///   - storage: Where it keeps the backlogs, Review's notes and the projects' preferences, the index of the
     ///     sessions and the workspace run log.
     ///   - adapters: The agents it runs: whose hooks it reads, whose sessions it reads, whose files its workspaces
-    ///     sync and whose copy folders git leaves out; the default agent's setup, where the host installs and signs it
-    ///     in for its agents, is what `claude.*` serves and `agent.run` launches.
+    ///     sync and whose copy folders git leaves out; their setups, where the host installs and signs them in for its
+    ///     agents, are what `agentSetup.*` serves and `agent.run` launches.
     ///   - home: The user's home folder, for the agents' rules of where their copies live.
     ///   - startsAgents: Whether the host launches agents of its own (`agent.run`), as a server's does.
     ///   - gitAccess: The server's own way to its projects' remotes, which `gitAccess.*` serves; `nil` where git is
@@ -411,7 +411,15 @@ package actor HostEngine {
             HostCheckService(platform: platform, started: Date()),
             PlaceService(keeper: placeKeeper),
         ]
-        if let setup = adapters.defaultAgent.setup { services.append(setup.service().calls) }
+        let setups = Dictionary(
+            uniqueKeysWithValues: adapters.all.compactMap { adapter in
+                adapter.setup.map { (adapter.kind, $0.service()) }
+            }
+        )
+        if !setups.isEmpty {
+            services.append(AgentSetupGroup(group: AgentSetupCall.group, setups: setups))
+            services.append(AgentSetupGroup(group: AgentSetupCall.claudeGroup, setups: setups))
+        }
         if let gitAccess { services.append(GitAccessService(access: gitAccess)) }
         if let connections { services.append(ConnectionService(store: connections, processes: platform.processes)) }
         if let automations {

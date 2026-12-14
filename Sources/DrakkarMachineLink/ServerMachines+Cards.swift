@@ -376,7 +376,7 @@ extension ServerMachines {
     private func lookAtClaude(_ name: String) {
         guard let remote = remotes[name] else { return }
         Task {
-            let claude = try? await HostClaudeSetup(client: remote.client).authStatus()
+            let claude = try? await HostAgentSetupClient(client: remote.client, kind: .claude).authStatus()
             // Re-check after await: the server may have gone, or been renamed.
             guard let name = currentName(of: remote) else { return }
             updateClaude(name, claude)

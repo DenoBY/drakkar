@@ -750,7 +750,7 @@ package final class ServerMachines {
         var told = HostTold()
         if reads.contains(.claude) {
             told.claude = await Self.answer { () async throws(HostError) in
-                try await HostClaudeSetup(client: remote.client).authStatus()
+                try await HostAgentSetupClient(client: remote.client, kind: .claude).authStatus()
             }
         }
         if reads.contains(.check) {
@@ -904,7 +904,7 @@ package final class ServerMachines {
     func lookAtClaudeVersion(_ name: String) {
         guard let remote = remotes[name] else { return }
         Task {
-            let current = try? await HostClaudeSetup(client: remote.client).status().current
+            let current = try? await HostAgentSetupClient(client: remote.client, kind: .claude).status().current
             let mac = await kit.macClaudeVersion()
             // Re-check after await: the server may have gone, or been renamed.
             guard let name = currentName(of: remote) else { return }

@@ -78,7 +78,7 @@ package final class ServerSetter: MachineSetting {
     private let installer: any HostInstalling & ServerChecking
     private let build: String
     private let mac: MacSide
-    private let claude: HostClaudeSetup
+    private let claude: HostAgentSetupClient
     private let git: HostGitAccess
     private var installing: Task<Void, Never>?
     /// What the install did so far, kept here for a card opened again while it runs.
@@ -114,7 +114,7 @@ package final class ServerSetter: MachineSetting {
         self.installer = installer
         self.build = build
         self.mac = mac
-        claude = HostClaudeSetup(client: remote.client)
+        claude = HostAgentSetupClient(client: remote.client, kind: .claude)
         git = HostGitAccess(client: remote.client)
     }
 

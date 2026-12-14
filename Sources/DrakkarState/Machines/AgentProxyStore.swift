@@ -561,7 +561,7 @@ package final class AgentProxyStore {
         let changed = changed || undelivered[name]?.changed == true
         let refusal: HostError?
         do throws(HostError) {
-            try await HostClaudeSetup(client: client).setProxy(proxy)
+            try await HostAgentSetupClient(client: client, kind: .claude).setProxy(proxy)
             refusal = nil
         } catch {
             refusal = error
@@ -658,7 +658,7 @@ package final class AgentProxyStore {
             task = Task { [weak self] in
                 let result: AgentProxyCheck?
                 do throws(HostError) {
-                    result = try await HostClaudeSetup(client: client).checkProxy()
+                    result = try await HostAgentSetupClient(client: client, kind: .claude).checkProxy()
                 } catch {
                     result = nil
                 }

@@ -135,7 +135,7 @@ struct LiveMoveTests {
             source: mac.client,
             target: server.client,
             sourceClaude: FakeClaude(version.description),
-            targetClaude: HostClaudeSetup(client: server.client),
+            targetClaude: HostAgentSetupClient(client: server.client, kind: .claude),
             reconnectWait: .seconds(120)
         )
         .run(
@@ -204,7 +204,7 @@ struct LiveMoveTests {
         let back = try await WorkspaceMove(
             source: server.client,
             target: mac.client,
-            sourceClaude: HostClaudeSetup(client: server.client),
+            sourceClaude: HostAgentSetupClient(client: server.client, kind: .claude),
             targetClaude: FakeClaude(version.description),
             reconnectWait: .seconds(120)
         )

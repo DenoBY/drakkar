@@ -25,7 +25,10 @@ struct HostErrorSentenceTests {
     func carried() {
         #expect(ErrorText.of(HostError.git(.detachedHead)) == "HEAD is detached: check out a branch first.")
         #expect(ErrorText.of(HostError.files(.permissionDenied("/p"))) == "Permission denied")
-        #expect(ErrorText.of(HostError.claude(.notInstalled)) == "Claude Code is not installed on the server yet.")
+        #expect(
+            ErrorText.of(HostError.agentSetup(.claude, .notInstalled))
+                == "Claude Code is not installed on the server yet."
+        )
         #expect(
             ErrorText.of(HostError.rollback(.missingBase(path: "a.txt", revision: "HEAD")))
                 == "a.txt is not in the version it goes back to"

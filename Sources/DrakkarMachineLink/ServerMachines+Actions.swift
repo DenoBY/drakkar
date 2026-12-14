@@ -309,7 +309,7 @@ extension ServerMachines {
         claudeUpdatesTried[name] = version
         claudeUpdates[name] = version
         refresh()
-        let lines = HostClaudeSetup(client: remote.client).install(version)
+        let lines = HostAgentSetupClient(client: remote.client, kind: .claude).install(version)
         Task {
             var failure: ClaudeSetupFailure?
             for await line in lines {

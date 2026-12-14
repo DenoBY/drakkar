@@ -19,7 +19,7 @@ package nonisolated struct LocalClaude: MoveClaude {
         do {
             return try await installation.isSignedIn()
         } catch {
-            throw .claude(Self.failure(of: error))
+            throw .agentSetup(.claude, Self.failure(of: error))
         }
     }
 

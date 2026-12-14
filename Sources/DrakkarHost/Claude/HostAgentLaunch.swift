@@ -198,14 +198,14 @@ extension HostEngine {
     /// A clean start in the Scratch folder (``HostAgentSetup/scratch``) makes the folder first.
     ///
     /// - Throws: `refused(.notOnThisMachine)` on a host that launches no agents of its own, such as this Mac's, or
-    ///   before its hooks listen; `claude(.notInstalled)` before its Claude Code is installed; `internal` for a clean
-    ///   start without its settings, which would bring the agent the regular ones, a Scratch folder the disk did
+    ///   before its hooks listen; `agentSetup(_, .notInstalled)` before its program is installed; `internal` for a
+    ///   clean start without its settings, which would bring the agent the regular ones, a Scratch folder the disk did
     ///   not make, and settings that could not be written for a new proxy.
     func agentTerminal(for params: AgentRunParams) async throws(HostError) -> TerminalOpenParams {
         guard let setup = adapters[params.agent]?.setup, let given = agentFiles else {
             throw .refused(.notOnThisMachine)
         }
-        guard let program = setup.program() else { throw .claude(.notInstalled) }
+        guard let program = setup.program() else { throw .agentSetup(params.agent, .notInstalled) }
         let files = try currentAgentFiles(given, setup: setup)
         if case .automationSession(let item) = params.profile {
             return try await automationTerminal(
