@@ -150,7 +150,7 @@ struct AgentFileTree: Sendable {
         do {
             names = try FileManager.default.contentsOfDirectory(atPath: Self.path(relative, in: folder))
         } catch {
-            scan.unreadable[relative] = FileFailure.text(of: error)
+            scan.unreadable[relative] = ErrorText.of(error)
             return
         }
         // A repository of its own, such as a skill cloned there, has its own history.
@@ -427,7 +427,7 @@ struct AgentFileTree: Sendable {
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         } catch {
-            throw .io(FileFailure.text(of: error))
+            throw .io(ErrorText.of(error))
         }
     }
 

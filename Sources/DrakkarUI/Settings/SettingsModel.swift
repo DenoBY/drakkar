@@ -342,7 +342,7 @@ package final class SettingsModel {
                 let message = NoticeMessage(
                     .error,
                     title: "Couldn’t create lsp.json",
-                    detail: error.localizedDescription
+                    detail: ErrorText.of(error)
                 )
                 NoticeStack.of(window)?.post(.message(message), category: nil)
                 return

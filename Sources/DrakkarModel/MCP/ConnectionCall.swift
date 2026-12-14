@@ -25,7 +25,7 @@ package enum ConnectionCaller: Sendable, Hashable {
 }
 
 /// Why a call to a connection did not go, in words for the agent.
-package struct ConnectionCallRefusal: Error, Sendable, Hashable, CustomStringConvertible {
+package struct ConnectionCallRefusal: Error, Sendable, Hashable, UserFacingError, CustomStringConvertible {
     package var description: String
     /// Why the connection was not reached, as the journal of calls keeps it; `nil` when it was never tried.
     package var failure: ConnectionFailure?

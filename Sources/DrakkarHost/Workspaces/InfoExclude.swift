@@ -180,7 +180,7 @@ enum InfoExclude {
         let folder = target.deletingLastPathComponent().path(percentEncoded: false)
         var status = stat()
         if stat(folder, &status) != 0, !makingFolder || mkdir(folder, 0o755) != 0 {
-            throw .writeFailed(path: path, reason: FileFailure.text(errno: errno))
+            throw .writeFailed(path: path, reason: ErrorText.of(errno: errno))
         }
         let mode = stat(path, &status) == 0 ? status.st_mode & 0o7777 : nil
         // Compare and replace: an edit made since the read wins over this one.
@@ -190,7 +190,7 @@ enum InfoExclude {
         do {
             try AtomicFile.write(Data(text.utf8), to: target, mode: mode)
         } catch {
-            throw .writeFailed(path: path, reason: FileFailure.text(of: error))
+            throw .writeFailed(path: path, reason: ErrorText.of(error))
         }
     }
 

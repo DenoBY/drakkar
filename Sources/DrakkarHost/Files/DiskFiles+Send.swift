@@ -39,7 +39,7 @@ extension DiskFiles {
         var info = stat()
         guard lstat(start, &info) == 0 else {
             if errno == ENOENT || errno == ENOTDIR { throw ProjectFilesError.notFound(path) }
-            throw ProjectFilesError.failed(FileFailure.text(errno: errno))
+            throw ProjectFilesError.failed(ErrorText.of(errno: errno))
         }
         var item = start
         if info.st_mode & S_IFMT == S_IFLNK {
@@ -145,7 +145,7 @@ extension DiskFiles {
         var info = stat()
         guard lstat(next, &info) == 0 else {
             if mkdir(next, 0o777) != 0, errno != EEXIST {
-                throw ProjectFilesError.failed(FileFailure.text(errno: errno))
+                throw ProjectFilesError.failed(ErrorText.of(errno: errno))
             }
             return next
         }
@@ -183,7 +183,7 @@ extension DiskFiles {
         do {
             data = try Data(contentsOf: URL(filePath: file))
         } catch {
-            throw ProjectFilesError.failed("\(name(of: path)): \(FileFailure.text(of: error))")
+            throw ProjectFilesError.failed("\(name(of: path)): \(ErrorText.of(error))")
         }
         var hasher = sha256()
         data.withUnsafeBytes { hasher.update($0) }
@@ -229,7 +229,7 @@ private struct SendWalk {
         do {
             names = try FileManager.default.contentsOfDirectory(atPath: folder).sorted()
         } catch {
-            throw ProjectFilesError.failed("\(path): \(FileFailure.text(of: error))")
+            throw ProjectFilesError.failed("\(path): \(ErrorText.of(error))")
         }
         for name in names where !FileSendPath.isLeftOut(name) {
             let item = folder + "/" + name

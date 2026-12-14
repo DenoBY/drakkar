@@ -373,6 +373,6 @@ package struct FlowPluginFailure: Error, Sendable, Hashable {
 
     /// The failure `error` tells.
     init(_ error: any Error) {
-        reason = (error as? FlowPluginFailure)?.reason ?? String(describing: error)
+        reason = (error as? FlowPluginFailure)?.reason ?? ErrorText.of(error)
     }
 }

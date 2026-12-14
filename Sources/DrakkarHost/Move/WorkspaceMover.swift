@@ -295,7 +295,7 @@ struct WorkspaceMover: Sendable {
         } catch {
             // A Mac keeps what its trash did not take: what Copy did not carry, such as ignored files, is only there.
             guard left.isEmpty, platform.removesWhatTrashRefuses else {
-                throw MoveRefusal.notRemoved(FileFailure.text(of: error))
+                throw MoveRefusal.notRemoved(ErrorText.of(error))
             }
             let path = workspace.path(percentEncoded: false)
             try await git.git(["worktree", "remove", "--force", "--force", path], in: project)

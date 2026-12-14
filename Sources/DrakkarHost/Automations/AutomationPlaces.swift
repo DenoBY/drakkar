@@ -165,7 +165,7 @@ struct AutomationStateFile<Value: Codable & Sendable>: Sendable {
         do {
             data = try encoder.encode(value)
         } catch {
-            throw .writeFailed(path: url.path(percentEncoded: false), reason: String(describing: error))
+            throw .writeFailed(path: url.path(percentEncoded: false), reason: ErrorText.of(error))
         }
         // The process's umask decides its mode: these files hold no secret.
         try AutomationDisk.write(data, to: url, mode: nil)

@@ -57,7 +57,7 @@ extension AppStore {
             scratchServerLog.error("The server did not start the Scratch agent", error: error)
             if runningAgent(pane.agentID) != nil, pane.agentStartAttempt == attempt {
                 cannotLaunchAgent(in: pane, start: start)
-                scratch.serverRefused(pane, (error as? HostError)?.words ?? String(describing: error))
+                scratch.serverRefused(pane, ErrorText.of(error))
             }
             return
         }

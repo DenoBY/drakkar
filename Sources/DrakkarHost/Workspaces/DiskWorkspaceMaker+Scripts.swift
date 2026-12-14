@@ -150,7 +150,7 @@ extension DiskWorkspaceMaker: WorkspaceScripts {
                     log: platform.log
                 )
             } catch {
-                platform.log.error("Reading a marker for the environment failed", detail: FileFailure.text(of: error))
+                platform.log.error("Reading a marker for the environment failed", detail: ErrorText.of(error))
                 marker = nil
             }
             guard let marker else {
@@ -265,7 +265,7 @@ extension DiskWorkspaceMaker: WorkspaceScripts {
         } catch ProcessError.executableNotFound(let executable) {
             return .couldNotStart(reason: "\(executable) was not found.")
         } catch {
-            return .couldNotStart(reason: FileFailure.text(of: error))
+            return .couldNotStart(reason: ErrorText.of(error))
         }
     }
 }

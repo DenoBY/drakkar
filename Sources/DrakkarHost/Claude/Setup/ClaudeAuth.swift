@@ -72,7 +72,7 @@ package actor ClaudeAuth {
         do {
             result = try await runner.run(request)
         } catch {
-            throw .claudeFailed("\(error)")
+            throw .claudeFailed(ErrorText.of(error))
         }
         // It answers 1 when signed out, with the same JSON.
         guard let reply = try? JSONDecoder().decode(StatusReply.self, from: result.stdout) else {
@@ -119,7 +119,7 @@ package actor ClaudeAuth {
         do {
             try StoredFile.write(try StoredFile.encode(token), to: folders.token)
         } catch {
-            throw .diskFailed("\(error)")
+            throw .diskFailed(ErrorText.of(error))
         }
     }
 
@@ -128,7 +128,7 @@ package actor ClaudeAuth {
         do {
             try StoredFile.remove(folders.token)
         } catch {
-            throw .diskFailed("\(error)")
+            throw .diskFailed(ErrorText.of(error))
         }
         guard let claude = try? binary() else { return }
         var request = ProcessRequest(
@@ -144,7 +144,7 @@ package actor ClaudeAuth {
         } catch let error as ClaudeSetupFailure {
             throw error
         } catch {
-            throw .claudeFailed("\(error)")
+            throw .claudeFailed(ErrorText.of(error))
         }
     }
 
@@ -195,7 +195,7 @@ package actor ClaudeAuth {
                 }
             }
         } catch {
-            continuation.yield(.failed(.claudeFailed("\(error)")))
+            continuation.yield(.failed(.claudeFailed(ErrorText.of(error))))
             return
         }
         guard !Task.isCancelled else { return }
@@ -277,14 +277,14 @@ private final class CodePipe: Sendable {
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         } catch {
-            throw .diskFailed("\(error)")
+            throw .diskFailed(ErrorText.of(error))
         }
-        guard mkfifo(path, 0o600) == 0 else { throw .diskFailed(FileFailure.text(errno: errno)) }
+        guard mkfifo(path, 0o600) == 0 else { throw .diskFailed(ErrorText.of(errno: errno)) }
         // Read and write: an open that only writes would wait for the reader, which waits for the shell.
         let descriptor = open(path, O_RDWR | O_CLOEXEC)
         guard descriptor >= 0 else {
             unlink(path)
-            throw .diskFailed(FileFailure.text(errno: errno))
+            throw .diskFailed(ErrorText.of(errno: errno))
         }
         self.path = path
         self.descriptor = descriptor

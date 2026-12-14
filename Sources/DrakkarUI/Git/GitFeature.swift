@@ -919,7 +919,7 @@ package final class GitFeature {
             report = try await CheckoutStore.checkout(ref, in: project, details: services(for: project).details)
         } catch {
             git.isCheckingOut = false
-            let message = NoticeMessage(.error, title: "Checkout failed", detail: GitText.message(of: error))
+            let message = NoticeMessage(.error, title: "Checkout failed", detail: ErrorText.of(error))
             post(.message(message), category: .gitReview, for: project)
             return
         }

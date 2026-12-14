@@ -3,7 +3,7 @@ import DrakkarModel
 import Foundation
 
 /// Why a connection cannot be started, in words for the person who can fix it.
-package enum ConnectionRefusal: Error, Sendable, Hashable, CustomStringConvertible {
+package enum ConnectionRefusal: Error, Sendable, Hashable, UserFacingError, CustomStringConvertible {
     case noSuchConnection(String)
     /// No allowed version exists, so nothing of it may run.
     case waitsForAllow(String)
@@ -24,7 +24,7 @@ package enum ConnectionRefusal: Error, Sendable, Hashable, CustomStringConvertib
         case .secretMissing(let connection, let secret):
             "\(connection): \(secret) has no value yet. Set it in Settings > Connections."
         case .keychain(let connection, let error):
-            "\(connection): \(error)"
+            "\(connection): \(error.sentence)"
         case .ownSecret(let connection, let secret):
             "\(connection): ${\(secret)} is a name Drakkar keeps its own values under. "
                 + "Give this secret another name in Settings > Connections."
@@ -36,7 +36,7 @@ package enum ConnectionRefusal: Error, Sendable, Hashable, CustomStringConvertib
 }
 
 /// Why a secret could not be saved or read.
-package enum ConnectionSecretError: Error, Sendable, Hashable, CustomStringConvertible {
+package enum ConnectionSecretError: Error, Sendable, Hashable, UserFacingError, CustomStringConvertible {
     case invalidName(String)
     case emptyValue(String)
     case keychain(KeychainError)

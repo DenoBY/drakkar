@@ -144,7 +144,7 @@ extension ServerMachines {
             } catch {
                 Self.log.error(
                     "Restart host of a server failed",
-                    detail: "\(name): \(MachineWords.of(error))"
+                    detail: "\(name): \(ErrorText.of(error))"
                 )
             }
             // Re-check after await: the server may have been removed.
@@ -201,8 +201,8 @@ extension ServerMachines {
 
     /// Why a shutdown call failed, as the Remove sheet says it.
     static func stopFailure(_ error: any Error) -> HostStopFailure {
-        guard let error = error as? HostError else { return .refused(MachineWords.of(error)) }
-        return error == .offline ? .dropped : .refused(error.words)
+        guard let error = error as? HostError else { return .refused(ErrorText.of(error)) }
+        return error == .offline ? .dropped : .refused(error.sentence)
     }
 
     /// Waits for `remote` to be online, asking it to connect now when it is not.
@@ -245,7 +245,7 @@ extension ServerMachines {
         } catch {
             Self.log.error(
                 "Remove: ~/.drakkar-host of a server stays",
-                detail: "\(name): \(MachineWords.of(error))"
+                detail: "\(name): \(ErrorText.of(error))"
             )
         }
     }
@@ -325,7 +325,7 @@ extension ServerMachines {
             guard let name = currentName(of: remote) else { return }
             claudeUpdates[name] = nil
             if let failure {
-                Self.log.error("Claude Code of a server not brought up", detail: MachineWords.of(failure))
+                Self.log.error("Claude Code of a server not brought up", detail: ErrorText.of(failure))
             }
             refresh()
             lookAtClaudeVersion(name)

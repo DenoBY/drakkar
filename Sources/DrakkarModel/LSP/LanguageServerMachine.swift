@@ -92,7 +92,7 @@ package struct LanguageServerLaunch: Codable, Hashable, Sendable {
 }
 
 /// Why a machine did not start a language server.
-package enum LanguageServerStartFailure: Error, Sendable, Hashable, CustomStringConvertible {
+package enum LanguageServerStartFailure: Error, Sendable, Hashable, UserFacingError, CustomStringConvertible {
     /// Its program is not there, or the machine's user cannot run it.
     case notInstalled
     /// The folder it would run in is not there.

@@ -112,7 +112,7 @@ extension ReviewStore {
             do {
                 stopped = try await git.operationInProgress(in: workspace.path)
             } catch {
-                notice = .failure(title: "Nothing started", detail: ProjectStore.message(of: error))
+                notice = .failure(title: "Nothing started", detail: ErrorText.of(error))
                 return .stop
             }
             guard let stopped else {
@@ -126,7 +126,7 @@ extension ReviewStore {
             }
             return .open(Self.stage(of: stopped))
         } catch {
-            notice = .failure(title: "Nothing started", detail: ProjectStore.message(of: error))
+            notice = .failure(title: "Nothing started", detail: ErrorText.of(error))
             return .stop
         }
     }
@@ -160,7 +160,7 @@ extension ReviewStore {
         do {
             stopped = try await project.services.git.operationInProgress(in: workspace.path)
         } catch {
-            notice = .failure(title: "Conflicts not read", detail: ProjectStore.message(of: error))
+            notice = .failure(title: "Conflicts not read", detail: ErrorText.of(error))
             return
         }
         // Re-check after await: the workspace may have been deleted meanwhile.
@@ -203,7 +203,7 @@ extension ReviewStore {
         do {
             facts = try await conflictsFacts(stage, from: seed)
         } catch {
-            notice = .failure(title: "Conflicts not read", detail: ProjectStore.message(of: error))
+            notice = .failure(title: "Conflicts not read", detail: ErrorText.of(error))
             return
         }
         guard isCurrent(facts.workspace) else { return }

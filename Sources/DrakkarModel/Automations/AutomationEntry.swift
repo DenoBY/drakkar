@@ -196,7 +196,7 @@ package struct AutomationDeletion: Sendable, Hashable, Codable {
 }
 
 /// Why a change to an automation was not made.
-package enum AutomationStoreError: Error, Sendable, Hashable, Codable, CustomStringConvertible {
+package enum AutomationStoreError: Error, Sendable, Hashable, Codable, UserFacingError, CustomStringConvertible {
     case noSuchFolder(slug: String)
     /// The folder is no longer what the user was shown.
     case changedSince(slug: String)

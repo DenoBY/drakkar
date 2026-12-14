@@ -20,7 +20,7 @@ package struct AllowedConnections: Sendable, Hashable {
 }
 
 /// Why the connections for the machines could not be read.
-package enum ConnectionsSourceError: Error, Sendable, Hashable, CustomStringConvertible {
+package enum ConnectionsSourceError: Error, Sendable, Hashable, UserFacingError, CustomStringConvertible {
     /// The copy of what the user allowed does not read: nothing goes, so the machines keep what they have.
     case unreadable(PersistenceError)
     case keychain(KeychainError)
@@ -30,7 +30,7 @@ package enum ConnectionsSourceError: Error, Sendable, Hashable, CustomStringConv
     package var description: String {
         switch self {
         case .unreadable: "Drakkar couldn't read its allowed connections"
-        case .keychain(let error): "Keychain: \(error)"
+        case .keychain(let error): "Keychain: \(error.sentence)"
         case .renaming: "connections are being renamed"
         }
     }

@@ -1,3 +1,4 @@
+import DrakkarModel
 import Foundation
 
 /// Whether Keychain may show a dialog for a call.
@@ -9,7 +10,7 @@ package enum KeychainInteraction: Sendable, Hashable {
 }
 
 /// Why Keychain gave no answer, in words for the person who can fix it.
-package enum KeychainError: Error, Sendable, Hashable, CustomStringConvertible {
+package enum KeychainError: Error, Sendable, Hashable, UserFacingError, CustomStringConvertible {
     /// Reading would need a dialog, and this caller must not show one.
     case needsPermission
     /// The dialog was answered with no.

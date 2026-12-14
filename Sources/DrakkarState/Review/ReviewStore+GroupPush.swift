@@ -31,7 +31,7 @@ extension ReviewStore {
                 guard let read = try await finishProject(member), !read.commits.isEmpty else { continue }
                 found.append(read)
             } catch {
-                return .failure(GroupFinishRefusal("\(member.place.name): " + ProjectStore.message(of: error)))
+                return .failure(GroupFinishRefusal("\(member.place.name): " + ErrorText.of(error)))
             }
         }
         guard !found.isEmpty else { return .failure(GroupFinishRefusal("No project has commits")) }
@@ -111,7 +111,7 @@ extension ReviewStore {
             return GroupProjectEnd(
                 project: member.name,
                 target: member.into.branch,
-                state: .failed(Self.pushMessage(error))
+                state: .failed(ErrorText.of(error))
             )
         }
     }
@@ -175,7 +175,7 @@ extension ReviewStore {
                 return true
             }
         } catch {
-            notice = .failure(title: "Not renamed", detail: ProjectStore.message(of: error))
+            notice = .failure(title: "Not renamed", detail: ErrorText.of(error))
             return false
         }
     }

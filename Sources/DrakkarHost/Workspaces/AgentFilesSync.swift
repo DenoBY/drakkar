@@ -100,7 +100,7 @@ package struct AgentFilesSync: AgentFilesSyncing {
             do throws(AgentFilesError) {
                 store = try await storeFolder(of: copy)
             } catch {
-                return .failed(reason: Self.describe(error))
+                return .failed(reason: error.sentence)
             }
             guard let record = Self.readRecord(in: store) else {
                 // One a newer Drakkar wrote, or a broken one, may stand for edits: unread, not none.
@@ -163,7 +163,7 @@ package struct AgentFilesSync: AgentFilesSyncing {
                 let copied = try tree.scan(copy, roots: record.roots, set: set)
                 return AgentFileChange.changes(from: snapshot, to: copied)
             } catch {
-                throw error == .tooManyFiles ? .tooManyFiles : .failed(String(describing: error))
+                throw error == .tooManyFiles ? .tooManyFiles : .failed(AgentFilesSync.describe(error))
             }
         }
     }
@@ -638,7 +638,7 @@ package struct AgentFilesSync: AgentFilesSyncing {
                     changed.append(resolution.path)
                 }
             } catch {
-                return MergeWrite(failure: .failed(Self.describe(error)))
+                return MergeWrite(failure: .failed(AgentFilesSync.describe(error)))
             }
         }
         guard changed.isEmpty else { return MergeWrite(changed: changed) }
@@ -652,7 +652,7 @@ package struct AgentFilesSync: AgentFilesSyncing {
                 write.changed = [choice.resolution.path]
                 return write
             } catch {
-                write.failure = .failed(Self.describe(error))
+                write.failure = .failed(AgentFilesSync.describe(error))
                 return write
             }
         }
@@ -835,16 +835,12 @@ package struct AgentFilesSync: AgentFilesSyncing {
         scans.reduce(into: Set<String>()) { paths, scan in paths.formUnion(scan.unreadable.keys) }
     }
 
-    private static func describe(_ error: AgentFilesError) -> String {
-        if case .failed(let message) = error { return message }
-        return String(describing: error)
-    }
-
-    private static func describe(_ failure: AgentFileTree.Failure) -> String {
+    static func describe(_ failure: AgentFileTree.Failure) -> String {
         switch failure {
         case .tooManyFiles: "more than \(AgentFileTree.fileLimit) synced files"
         case .io(let message): message
-        default: String(describing: failure)
+        case .throughLink: "a folder on the way is a link"
+        case .changedMeanwhile: "a file changed meanwhile"
         }
     }
 
@@ -852,7 +848,7 @@ package struct AgentFilesSync: AgentFilesSyncing {
         do {
             return try await body()
         } catch {
-            throw .failed(String(describing: error))
+            throw .failed(ErrorText.of(error))
         }
     }
 
@@ -888,7 +884,7 @@ package struct AgentFilesSync: AgentFilesSyncing {
         do {
             try AtomicFile.write(record.encoded(), to: file)
         } catch {
-            throw .failed(FileFailure.text(of: error))
+            throw .failed(ErrorText.of(error))
         }
     }
 
@@ -1011,7 +1007,7 @@ private struct Pass {
             let unreadable = AgentFilesSync.unreadable(of: [old, new, there])
             return Sides(snapshot: old, source: new, target: there, unreadable: unreadable)
         } catch {
-            throw error == .tooManyFiles ? .tooManyFiles : .failed(String(describing: error))
+            throw error == .tooManyFiles ? .tooManyFiles : .failed(AgentFilesSync.describe(error))
         }
     }
 
@@ -1079,7 +1075,7 @@ private struct Pass {
                 in: copy
             )
         } catch {
-            throw .io(FileFailure.text(of: error))
+            throw .io(ErrorText.of(error))
         }
         try tree.put(.data(joined, mode: mode), at: path, in: copy, expecting: .state(copyState), copy: copyFile)
         try tree.put(staged, at: path, in: snapshot, expecting: .anything, copy: copyFile)
@@ -1201,7 +1197,7 @@ private struct Pass {
             for (side, data) in zip(sides, [ours, agreed, theirs]) { try data.write(to: side) }
             joined = try await git.mergeFile(current: sides[0], base: sides[1], other: sides[2], in: copy)
         } catch {
-            throw .io(FileFailure.text(of: error))
+            throw .io(ErrorText.of(error))
         }
         guard let joined else { return false }
         try tree.put(.data(joined, mode: mode), at: path, in: target, expecting: .state(there), copy: copyFile)

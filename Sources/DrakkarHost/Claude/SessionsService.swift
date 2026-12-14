@@ -176,7 +176,7 @@ struct SessionsService: CallService {
             } catch let error as SessionStoreError {
                 continuation.yield(.failure(error))
             } catch {
-                let reason = (error as? FileWatchError).map(Self.reason(of:)) ?? String(describing: error)
+                let reason = (error as? FileWatchError).map(Self.reason(of:)) ?? ErrorText.of(error)
                 continuation.yield(.failure(.readFailed(path: file.path(percentEncoded: false), reason: reason)))
             }
             continuation.finish()
@@ -196,7 +196,7 @@ struct SessionsService: CallService {
 
     private static func reason(of error: FileWatchError) -> String {
         switch error {
-        case .cannotOpen(_, let code): FileFailure.text(errno: code)
+        case .cannotOpen(_, let code): ErrorText.of(errno: code)
         case .readFailed(_, let reason): reason
         }
     }

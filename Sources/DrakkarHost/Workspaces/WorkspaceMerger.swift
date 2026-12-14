@@ -165,9 +165,9 @@ struct WorkspaceMerger: Sendable {
     /// One failure of git or the disk, git's own error kept for the client to word.
     static func failure(_ error: any Error) -> MergeFailure {
         switch error {
-        case let gitError as GitError: MergeFailure(reason: WorkspaceDeleter.message(of: gitError), git: gitError)
+        case let gitError as GitError: MergeFailure(reason: gitError.sentence, git: gitError)
         case WorktreeError.git(let gitError):
-            MergeFailure(reason: WorkspaceDeleter.message(of: gitError), git: gitError)
+            MergeFailure(reason: gitError.sentence, git: gitError)
         default: MergeFailure(reason: WorkspaceDeleter.removalMessage(error))
         }
     }

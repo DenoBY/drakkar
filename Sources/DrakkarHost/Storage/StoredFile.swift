@@ -1,4 +1,5 @@
 import DrakkarLocalFiles
+import DrakkarModel
 
 #if canImport(FoundationEssentials)
     import FoundationEssentials
@@ -28,12 +29,12 @@ enum StoredFile {
         let descriptor = open(file.path(percentEncoded: false), O_RDONLY | O_CLOEXEC)
         guard descriptor >= 0 else {
             if errno == ENOENT { return nil }
-            throw Failure(reason: FileFailure.text(errno: errno))
+            throw Failure(reason: ErrorText.of(errno: errno))
         }
         do {
             return try Descriptor(descriptor).rest()
         } catch {
-            throw Failure(reason: FileFailure.text(of: error))
+            throw Failure(reason: ErrorText.of(error))
         }
     }
 
@@ -55,7 +56,7 @@ enum StoredFile {
             )
             try AtomicFile.write(data, to: file, mode: mode, temporaryFolder: temporaryFolder)
         } catch {
-            throw Failure(reason: FileFailure.text(of: error))
+            throw Failure(reason: ErrorText.of(error))
         }
     }
 
@@ -64,7 +65,7 @@ enum StoredFile {
     /// - Throws: ``Failure``.
     static func remove(_ file: URL) throws(Failure) {
         guard unlink(file.path(percentEncoded: false)) == 0 || errno == ENOENT else {
-            throw Failure(reason: FileFailure.text(errno: errno))
+            throw Failure(reason: ErrorText.of(errno: errno))
         }
     }
 

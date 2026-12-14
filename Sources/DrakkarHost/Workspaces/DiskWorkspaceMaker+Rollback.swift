@@ -67,7 +67,7 @@ extension DiskWorkspaceMaker {
             try FileManager.default.removeItem(atPath: path)
         } catch {
             // An empty folder only takes a name: the next free ws-N skips it.
-            platform.log.error("Removing an empty folder failed", detail: FileFailure.text(of: error))
+            platform.log.error("Removing an empty folder failed", detail: ErrorText.of(error))
         }
     }
 }

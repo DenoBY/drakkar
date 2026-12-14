@@ -130,7 +130,7 @@ extension WorkspaceDeleter {
             // though `branch -d` checks the main checkout's.
             if !target.isMainCheckout, !merge.squashed { mergedTip = status.head }
         } catch {
-            return keep(Self.message(of: error))
+            return keep(ErrorText.of(error))
         }
         let tabs = await tabFolders(of: request, agents: agents)
         return await removal(

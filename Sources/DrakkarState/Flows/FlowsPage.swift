@@ -338,7 +338,7 @@ package enum FlowsPage {
             file = URL(filePath: path)
         case .changedSince: message = "it changed since it was shown; look at it again"
         case .invalidFilePath, .fileTaken, .noSuchFile: message = fileProblem(error)
-        case nil: message = error.localizedDescription
+        case nil: message = ErrorText.of(error)
         }
         return FlowProblem(line: id, text: "Couldn’t \(action): \(message)", file: file)
     }
@@ -349,7 +349,7 @@ package enum FlowsPage {
         case .invalidFilePath(let path): "“\(path)” cannot be a file of the skill"
         case .fileTaken(let path): "the skill already has \(path)"
         case .noSuchFile(_, _, let path): "\(path) is no longer in the skill"
-        default: error.localizedDescription
+        default: ErrorText.of(error)
         }
     }
 

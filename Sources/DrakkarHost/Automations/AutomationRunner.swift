@@ -642,7 +642,7 @@ package actor AutomationRunner {
             try await processes.start(id)
         } catch {
             parts.log.error("A run's process did not start", detail: error.description)
-            await settleHere(context, outcome: failed("Drakkar couldn't start this run: \(error)", automation))
+            await settleHere(context, outcome: failed("Drakkar couldn't start this run: \(error.sentence)", automation))
             return
         }
         await follow(context.run, of: processes)

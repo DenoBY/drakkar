@@ -46,7 +46,7 @@ struct WorktreeEntries: Sendable {
         do {
             try FileManager.default.removeItem(at: entry)
         } catch {
-            throw .removeFailed(path: entryPath, reason: FileFailure.text(of: error))
+            throw .removeFailed(path: entryPath, reason: ErrorText.of(error))
         }
     }
 

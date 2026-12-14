@@ -76,7 +76,7 @@ extension ReviewStore {
         do {
             shown = try await uncommittedDiffs(of: listed, in: workspace)
         } catch {
-            notice = .failure(title: "Rollback not started", detail: ProjectStore.message(of: error))
+            notice = .failure(title: "Rollback not started", detail: ErrorText.of(error))
             return
         }
         // Re-check after await: the review may show another copy, or an action may have started.
@@ -98,7 +98,7 @@ extension ReviewStore {
             (listed, head) = try await uncommittedFiles(of: workspace)
             shown = try await uncommittedDiffs(of: listed, in: workspace)
         } catch {
-            notice = .failure(title: "Rollback not started", detail: ProjectStore.message(of: error))
+            notice = .failure(title: "Rollback not started", detail: ErrorText.of(error))
             return
         }
         let checked = Set(scope.files(in: listed).map(\.path))
@@ -221,7 +221,7 @@ extension ReviewStore {
                 )
             }
         } catch {
-            notice = .failure(title: "Rollback failed", detail: ProjectStore.message(of: error))
+            notice = .failure(title: "Rollback failed", detail: ErrorText.of(error))
         }
         await refreshAfterChange()
     }
@@ -240,7 +240,7 @@ extension ReviewStore {
                 try await project.services.git.add(paths: files.map(\.path), in: place?.folder ?? workspace.path)
             }
         } catch {
-            notice = .failure(title: "Not added to git", detail: ProjectStore.message(of: error))
+            notice = .failure(title: "Not added to git", detail: ErrorText.of(error))
         }
         await refreshAfterChange()
     }

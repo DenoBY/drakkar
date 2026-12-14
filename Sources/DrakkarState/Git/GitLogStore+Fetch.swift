@@ -48,6 +48,6 @@ extension GitLogStore {
             let failures = GitParser.fetchFailures(output, remotes: remotes)
             if !failures.isEmpty { return failures.map(\.line) }
         }
-        return [FetchFailure(remote: nil, reason: ProjectStore.message(of: error)).line]
+        return [FetchFailure(remote: nil, reason: ErrorText.of(error)).line]
     }
 }

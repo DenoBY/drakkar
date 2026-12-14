@@ -186,7 +186,7 @@ package struct AutomationLaunchAgent: Sendable {
             do throws(PersistenceError) {
                 try JSONFile.write(wanted, to: plist, permissions: 0o644)
             } catch {
-                return .failed(reason: "\(plist.path(percentEncoded: false)) can't be written: \(error)")
+                return .failed(reason: error.sentence)
             }
         }
         if await control.isTurnedOff(plist: plist) { return .turnedOff }

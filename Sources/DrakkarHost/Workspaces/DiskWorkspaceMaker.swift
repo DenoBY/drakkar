@@ -330,7 +330,7 @@ package struct DiskWorkspaceMaker: WorkspaceMaker {
         } catch {
             throw WorktreeError.fileOperationFailed(
                 path: root.path(percentEncoded: false),
-                reason: FileFailure.text(of: error)
+                reason: ErrorText.of(error)
             )
         }
     }
@@ -430,7 +430,7 @@ package struct DiskWorkspaceMaker: WorkspaceMaker {
         switch error {
         case let error as WorktreeError: error
         case let error as GitError: .git(error)
-        default: .fileOperationFailed(path: "", reason: FileFailure.text(of: error))
+        default: .fileOperationFailed(path: "", reason: ErrorText.of(error))
         }
     }
 
@@ -439,8 +439,7 @@ package struct DiskWorkspaceMaker: WorkspaceMaker {
         switch error {
         case GitError.commandFailed(_, _, let message, _): message
         case WorktreeError.git(.commandFailed(_, _, let message, _)): message
-        case GitError.gitNotFound: "git is not installed"
-        default: String(describing: error)
+        default: ErrorText.of(error)
         }
     }
 }

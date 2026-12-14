@@ -181,7 +181,7 @@ package final class CommitStore {
         do {
             read = places.isEmpty ? try await snapshot(of: copy.path) : try await snapshot(of: places, in: copy)
         } catch {
-            read.error = ProjectStore.message(of: error)
+            read.error = ErrorText.of(error)
         }
         var pending: String?
         if copy.isMain, case .firstCommit(_, let request) = project.dialog {
@@ -561,7 +561,7 @@ package final class CommitStore {
                 self.error = "git commit exited with \(failure.status). Nothing was committed."
                 errorOutput = failure.lines
             } else {
-                self.error = ProjectStore.message(of: error)
+                self.error = ErrorText.of(error)
             }
             phase = .ready
             return false
@@ -617,7 +617,7 @@ package final class CommitStore {
         let failed = failures.map { failure in
             let reason =
                 ProjectStore.longFailure(of: failure.error).map { "git commit exited with \($0.status)" }
-                ?? ProjectStore.message(of: failure.error)
+                ?? ErrorText.of(failure.error)
             return "Not committed in \(failure.project): \(reason)."
         }
         let done = committed.isEmpty ? [] : ["Committed in \(committed.joined(separator: ", "))."]

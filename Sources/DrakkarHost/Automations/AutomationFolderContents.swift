@@ -142,7 +142,7 @@ struct AutomationFolderContents: Sendable, Hashable {
     }
 
     private static func unreadable(_ path: String, _ error: any Error) -> AutomationFolderRefusal {
-        AutomationFolderRefusal(path: path, description: "\(path) can't be read: \(FileFailure.text(of: error))")
+        AutomationFolderRefusal(path: path, description: "\(path) can't be read: \(ErrorText.of(error))")
     }
 
     /// Whether the folder holds something at `path`.

@@ -380,7 +380,7 @@ extension ProjectStore {
         do {
             try await services.git.initRepository(at: project.root)
         } catch {
-            notice = .failure(title: "git init failed", detail: Self.message(of: error))
+            notice = .failure(title: "git init failed", detail: ErrorText.of(error))
             return
         }
         repository = .git(hasCommits: false)
@@ -403,16 +403,6 @@ extension ProjectStore {
         }
     }
 
-    /// A short message for an error from a service.
-    static func message(of error: any Error) -> String {
-        switch error {
-        case let gitError as GitError: message(of: gitError)
-        case WorktreeError.git(let gitError): message(of: gitError)
-        case let hostError as HostError: HostErrorText.sentence(hostError)
-        default: String(describing: error)
-        }
-    }
-
     /// The exit status of a failed git command and the lines it printed on stderr, without blank lines
     /// at the ends; `nil` for another error and for a command that printed one line or none.
     static func longFailure(of error: any Error) -> (status: Int32, lines: [String])? {
@@ -429,10 +419,6 @@ extension ProjectStore {
         while lines.first?.isEmpty == true { lines.removeFirst() }
         while lines.last?.isEmpty == true { lines.removeLast() }
         return lines.count > 1 ? (status, lines) : nil
-    }
-
-    private static func message(of error: GitError) -> String {
-        error.sentence
     }
 }
 

@@ -71,8 +71,7 @@ struct WorkspaceFileCopier: Sendable {
             paths = try await matchingUntracked(patterns, in: project)
             paths = try await withoutMarked(paths, marked: marked.filter(patterns.contains), in: project)
         } catch {
-            let reason = (error as? WorktreeError).map(String.init(describing:)) ?? String(describing: error)
-            return Result(failures: [FailedCopy(path: patterns.joined(separator: ", "), reason: reason)])
+            return Result(failures: [FailedCopy(path: patterns.joined(separator: ", "), reason: ErrorText.of(error))])
         }
         let kept = await withoutSynced(paths, roots: synced, in: project)
         return await copy(paths: kept, from: project, to: workspace, progress: progress)
@@ -240,12 +239,12 @@ struct WorkspaceFileCopier: Sendable {
                 withIntermediateDirectories: true
             )
         } catch {
-            tally.fail(relative, reason: FileFailure.text(of: error))
+            tally.fail(relative, reason: ErrorText.of(error))
             return
         }
         var info = stat()
         guard lstat(source, &info) == 0 else {
-            tally.fail(relative, reason: FileFailure.text(errno: errno))
+            tally.fail(relative, reason: ErrorText.of(errno: errno))
             return
         }
         if (info.st_mode & S_IFMT) == S_IFDIR, holdsRepository(atPath: source) {
@@ -266,13 +265,13 @@ struct WorkspaceFileCopier: Sendable {
                 return .proceed
             case .failed(let file, let error):
                 // One unreadable file must not cost the rest of the folder.
-                tally.fail(file, reason: FileFailure.text(errno: error))
+                tally.fail(file, reason: ErrorText.of(errno: error))
                 return .skip
             }
         }
         // The events have named the files that failed inside a folder already; a cancelled copy failed nothing.
         if let failure, !Task.isCancelled, tally.failures.count == failuresBefore {
-            tally.fail(relative, reason: FileFailure.text(errno: failure))
+            tally.fail(relative, reason: ErrorText.of(errno: failure))
         }
     }
 }

@@ -114,7 +114,7 @@ extension ReviewStore {
         switch error {
         case BlockRollbackError.missingBase(let path, _): "\(path) is not in the version it goes back to"
         case is ProjectFilesError: FilesStore.describe(error)
-        default: ProjectStore.message(of: error)
+        default: ErrorText.of(error)
         }
     }
 }

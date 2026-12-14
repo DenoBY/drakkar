@@ -128,7 +128,7 @@ extension HostWorkspaceMaker: WorkspaceRemover {
         case HostError.outcomeUnknown:
             "its machine did not say how it went; check the sidebar"
         default:
-            String(describing: error)
+            ErrorText.of(error)
         }
     }
 }

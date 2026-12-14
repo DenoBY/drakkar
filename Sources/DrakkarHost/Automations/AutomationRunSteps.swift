@@ -286,7 +286,7 @@ struct AutomationRunSteps: Sendable {
         do throws(AutomationConnectionRefusal) {
             return try await parts.connections.secrets(of: automation)
         } catch {
-            throw StepEnd.failed("\(step): \(error)")
+            throw StepEnd.failed("\(step): \(error.sentence)")
         }
     }
 
@@ -302,7 +302,7 @@ struct AutomationRunSteps: Sendable {
         do {
             try parts.connections.writeSSHCommand(for: sshNames, in: bin)
         } catch {
-            throw StepEnd.failed("The ssh command for scripts could not be written: \(error)")
+            throw StepEnd.failed("The ssh command for scripts could not be written: \(ErrorText.of(error))")
         }
         variables[AutomationScriptEnvironment.pathPrefix] = Self.plainPath(of: bin)
         return variables
@@ -347,7 +347,7 @@ struct AutomationRunSteps: Sendable {
         } catch ProcessError.timedOut {
             throw StepEnd.failed(Self.timeoutReason, code: RunFailureCode.timeout)
         } catch {
-            throw StepEnd.failed("\(script) could not run: \(error)")
+            throw StepEnd.failed("\(script) could not run: \(ErrorText.of(error))")
         }
         try Task.checkCancellation()
         if let secrets {
@@ -461,7 +461,7 @@ struct AutomationRunSteps: Sendable {
         } catch ProcessError.timedOut {
             throw StepEnd.failed(Self.timeoutReason, code: RunFailureCode.timeout)
         } catch {
-            throw StepEnd.failed("\(automation.agent.name) stopped: \(error)")
+            throw StepEnd.failed("\(automation.agent.name) stopped: \(ErrorText.of(error))")
         }
         try Task.checkCancellation()
         guard let final else {

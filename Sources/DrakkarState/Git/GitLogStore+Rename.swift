@@ -174,7 +174,7 @@ extension GitLogStore {
         } catch let error as BranchRenameError {
             throw error
         } catch {
-            throw BranchRenameError("\(ProjectStore.message(of: error)) \(nothingDone)")
+            throw BranchRenameError("\(ErrorText.of(error)) \(nothingDone)")
         }
     }
 
@@ -279,7 +279,7 @@ extension GitLogStore {
             let seen = try await git.fetchRemoteBranch(branch, remote: ProjectStore.originRemote, in: place.folder)
             return await deleteOnOrigin(branch, at: seen, keeping: name, in: place)
         } catch {
-            return .failed(message: ProjectStore.message(of: error), pushed: true)
+            return .failed(message: ErrorText.of(error), pushed: true)
         }
     }
 
@@ -300,7 +300,7 @@ extension GitLogStore {
             )
             return nil
         } catch {
-            return .failed(message: ProjectStore.message(of: error), pushed: pushedBefore)
+            return .failed(message: ErrorText.of(error), pushed: pushedBefore)
         }
     }
 
@@ -324,7 +324,7 @@ extension GitLogStore {
             try await git.deleteRemoteBranch(branch, remote: ProjectStore.originRemote, at: seen, in: place.folder)
             return .renamed
         } catch {
-            return .failed(message: ProjectStore.message(of: error), pushed: true)
+            return .failed(message: ErrorText.of(error), pushed: true)
         }
     }
 

@@ -86,7 +86,7 @@ extension GitLogStore {
             } catch GitError.pushRejected(.staleLease) {
                 await settleMovedRemote(item, git: git, folder: folder, into: &result)
             } catch {
-                result.failures.append(.init(item: item, message: ProjectStore.message(of: error)))
+                result.failures.append(.init(item: item, message: ErrorText.of(error)))
             }
         }
         result.undo = restorable.isEmpty ? nil : BranchDeletionUndo(branches: restorable)
@@ -111,7 +111,7 @@ extension GitLogStore {
                 result.plan.keep(item, because: .moved)
             }
         } catch {
-            result.failures.append(.init(item: item, message: ProjectStore.message(of: error)))
+            result.failures.append(.init(item: item, message: ErrorText.of(error)))
         }
     }
 
@@ -141,7 +141,7 @@ extension GitLogStore {
                 }
                 result.restored.append(branch)
             } catch {
-                result.failureLines.append("\(branch.name): \(ProjectStore.message(of: error))")
+                result.failureLines.append("\(branch.name): \(ErrorText.of(error))")
             }
         }
         await reloadAfterBranchChange(in: Set(undo.branches.map(\.key.project)))
@@ -176,7 +176,7 @@ extension GitLogStore {
                     holders: owner.branchHolders
                 )
             } catch {
-                let message = ProjectStore.message(of: error)
+                let message = ErrorText.of(error)
                 for ref in refs(of: name) where keys.contains(BranchKey(project: name, ref: ref.fullName)) {
                     let item = BranchDeletionPlan.Item(key: BranchKey(project: name, ref: ref.fullName), ref: ref)
                     failures.append(.init(item: item, message: message))

@@ -31,7 +31,7 @@ extension ReviewStore {
             do {
                 choice.picks = try await picks(of: wanted, resolve, at: operation, in: facts.workspace.path, project)
             } catch {
-                notice = .failure(title: "Not resolved", detail: ProjectStore.message(of: error))
+                notice = .failure(title: "Not resolved", detail: ErrorText.of(error))
                 return nil
             }
         }
@@ -153,7 +153,7 @@ extension ReviewStore {
         } catch GitError.changedOnDisk(let path) {
             notice = .failure(title: "Not resolved", detail: OperationText.choiceChangedWhileChoosing(path))
         } catch {
-            notice = .failure(title: "Not resolved", detail: ProjectStore.message(of: error))
+            notice = .failure(title: "Not resolved", detail: ErrorText.of(error))
         }
     }
 
@@ -165,7 +165,7 @@ extension ReviewStore {
             do {
                 sides = try await mergeSides(of: entry, in: facts, git: project.services.git)
             } catch {
-                notice = .failure(title: "Merge… not opened", detail: ProjectStore.message(of: error))
+                notice = .failure(title: "Merge… not opened", detail: ErrorText.of(error))
                 return
             }
             guard let input = MergeFileInput(path: entry.path, isSynced: entry.isSynced, sides: sides) else {
@@ -217,10 +217,10 @@ extension ReviewStore {
                 next.resolved[editor.path] = .merged
             } catch let error as GitError where error == .changedOnDisk(path: editor.path) {
                 // Merge… closes: its result was made over a file that is no longer there.
-                notice = .failure(title: "Not resolved", detail: ProjectStore.message(of: error))
+                notice = .failure(title: "Not resolved", detail: ErrorText.of(error))
             } catch {
                 next.editor = editor
-                notice = .failure(title: "Not resolved", detail: ProjectStore.message(of: error))
+                notice = .failure(title: "Not resolved", detail: ErrorText.of(error))
             }
             await reread(next, generation: generation)
         }
@@ -373,7 +373,7 @@ extension ReviewStore {
                 do {
                     after = try await project.services.git.operationInProgress(in: facts.workspace.path)
                 } catch {
-                    notice = .failure(title: "Nothing merged", detail: ProjectStore.message(of: error))
+                    notice = .failure(title: "Nothing merged", detail: ErrorText.of(error))
                     await reread(next, generation: generation)
                     return
                 }
@@ -455,7 +455,7 @@ extension ReviewStore {
             }
             merge = read
         } catch {
-            notice = .failure(title: "Nothing merged", detail: ProjectStore.message(of: error))
+            notice = .failure(title: "Nothing merged", detail: ErrorText.of(error))
             return
         }
         // Re-check after await: the workspace may have been deleted, or the dialog closed, meanwhile.
@@ -546,7 +546,7 @@ extension ReviewStore {
             guard isCurrent(workspace) else { return }
             present(next, generation: generation)
         } catch {
-            notice = .failure(title: "Conflicts not read", detail: ProjectStore.message(of: error))
+            notice = .failure(title: "Conflicts not read", detail: ErrorText.of(error))
         }
     }
 

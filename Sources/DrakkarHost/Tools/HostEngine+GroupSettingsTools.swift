@@ -438,9 +438,7 @@ extension HostEngine {
         do throws(GroupCreationError) {
             prepared = try await maker.createGroup(group, events: { _ in })
         } catch {
-            let message =
-                if case .git(let failure) = error.error { failure.sentence } else { String(describing: error.error) }
-            let failure = CreationFailureWords(error, root: project.root, message: message).sentence
+            let failure = CreationFailureWords(error, root: project.root, message: error.error.sentence).sentence
             return AgentToolAnswer(text: "The trial workspace \(name) was not made: \(failure)", isError: true)
         }
         let record = WorkspaceGroup(

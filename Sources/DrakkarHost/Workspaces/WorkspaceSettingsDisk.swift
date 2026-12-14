@@ -190,17 +190,17 @@ package struct WorkspaceSettingsDisk: WorkspaceSettingsStore {
             )
             data = try encoded(config)
         } catch {
-            throw .writeFailed(path: path, reason: FileFailure.text(of: error))
+            throw .writeFailed(path: path, reason: ErrorText.of(error))
         }
         let descriptor = open(path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o666)
         guard descriptor >= 0 else {
             if errno == EEXIST { throw .configExists }
-            throw .writeFailed(path: path, reason: FileFailure.text(errno: errno))
+            throw .writeFailed(path: path, reason: ErrorText.of(errno: errno))
         }
         do {
             try Descriptor(descriptor).writeAll(data)
         } catch {
-            throw .writeFailed(path: path, reason: FileFailure.text(of: error))
+            throw .writeFailed(path: path, reason: ErrorText.of(error))
         }
         return data
     }
@@ -225,7 +225,7 @@ package struct WorkspaceSettingsDisk: WorkspaceSettingsStore {
         do {
             return try encoded(JSONValue.object(object))
         } catch {
-            throw .writeFailed(path: file.path(percentEncoded: false), reason: FileFailure.text(of: error))
+            throw .writeFailed(path: file.path(percentEncoded: false), reason: ErrorText.of(error))
         }
     }
 
@@ -272,7 +272,7 @@ package struct WorkspaceSettingsDisk: WorkspaceSettingsStore {
         do {
             target = try DiskFiles.target(of: entry)
         } catch {
-            throw .writeFailed(path: file.path(percentEncoded: false), reason: FileFailure.text(of: error))
+            throw .writeFailed(path: file.path(percentEncoded: false), reason: ErrorText.of(error))
         }
         let path = target.path(percentEncoded: false)
         let current: Data?
@@ -284,7 +284,7 @@ package struct WorkspaceSettingsDisk: WorkspaceSettingsStore {
         guard current == expected else { throw .changedMeanwhile }
         guard let data = try make(current) else {
             if current != nil, unlink(entry.path(percentEncoded: false)) != 0 {
-                throw .writeFailed(path: path, reason: FileFailure.text(errno: errno))
+                throw .writeFailed(path: path, reason: ErrorText.of(errno: errno))
             }
             return nil
         }
@@ -292,7 +292,7 @@ package struct WorkspaceSettingsDisk: WorkspaceSettingsStore {
         do {
             try writeInPlace(data, at: destination)
         } catch {
-            throw .writeFailed(path: path, reason: FileFailure.text(of: error))
+            throw .writeFailed(path: path, reason: ErrorText.of(error))
         }
         return data
     }

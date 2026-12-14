@@ -31,7 +31,7 @@ package protocol AutomationRunProcesses: Sendable {
 }
 
 /// Why a run's process could not be started.
-package struct AutomationRunStartFailure: Error, Sendable, CustomStringConvertible {
+package struct AutomationRunStartFailure: Error, Sendable, UserFacingError, CustomStringConvertible {
     package var description: String
 
     package init(_ description: String) {
@@ -73,7 +73,7 @@ enum AutomationRunStart {
         do {
             data = try coder.encoder.encode(context)
         } catch {
-            throw .writeFailed(path: file.path(percentEncoded: false), reason: String(describing: error))
+            throw .writeFailed(path: file.path(percentEncoded: false), reason: ErrorText.of(error))
         }
         try AutomationDisk.write(data, to: file, mode: 0o600)
     }
@@ -102,7 +102,7 @@ struct AutomationRunNotices: Codable, Sendable, Hashable {
         do {
             data = try coder.encoder.encode(notices)
         } catch {
-            throw .writeFailed(path: file.path(percentEncoded: false), reason: String(describing: error))
+            throw .writeFailed(path: file.path(percentEncoded: false), reason: ErrorText.of(error))
         }
         try AutomationDisk.write(data, to: file, mode: 0o600)
     }

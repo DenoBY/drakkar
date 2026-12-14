@@ -70,7 +70,7 @@ enum RootLinks {
             var info = stat()
             guard lstat(target, &info) != 0 else { continue }
             if symlink(source, target) != 0 {
-                failures.append(FailedCopy(path: name, reason: FileFailure.text(errno: errno)))
+                failures.append(FailedCopy(path: name, reason: ErrorText.of(errno: errno)))
             }
         }
         return failures

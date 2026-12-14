@@ -4,8 +4,7 @@
     import Foundation
 #endif
 
-extension GitError {
-    /// The sentence a notice or an agent's answer tells of the error.
+extension GitError: UserFacingError {
     package var sentence: String {
         switch self {
         case .commandFailed(let command, let status, let message, _):
@@ -15,7 +14,12 @@ extension GitError {
         case .pushRejected(.remote(let reason, let explanation)):
             // The remote's own words say why; git's summary only names the hook that declined.
             "The remote refused the push: \(explanation.isEmpty ? reason : explanation.joined(separator: " "))"
-        case .pushRejected: "The remote has commits this branch doesn’t have; nothing was pushed."
+        case .pushRejected(.needsUpdate):
+            "The remote has commits this branch doesn’t have; nothing was pushed. Bring them in first, then push "
+                + "again."
+        case .pushRejected(.staleLease):
+            "The remote branch has commits this branch never took in; nothing was pushed. Bring them in first, then "
+                + "push again."
         case .gitNotFound: "git is not installed"
         case .noCommits: "The repository has no commits yet"
         case .stagedChanges: "Changes were staged there meanwhile; nothing merged. Commit or unstage them first."

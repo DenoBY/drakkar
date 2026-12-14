@@ -101,3 +101,12 @@ package enum SessionStoreError: Error, Codable, Sendable, Hashable {
     case readFailed(path: String, reason: String)
     case writeFailed(path: String, reason: String)
 }
+
+extension SessionStoreError: UserFacingError {
+    package var sentence: String {
+        switch self {
+        case .emptyTitle: "The name is empty."
+        case .readFailed(_, let reason), .writeFailed(_, let reason): reason
+        }
+    }
+}

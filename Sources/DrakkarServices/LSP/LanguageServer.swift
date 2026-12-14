@@ -231,7 +231,7 @@ package actor LanguageServer: LanguageServerSession {
                 )
             )
         } catch {
-            let failure = LSPError.launchFailed("\((executable as NSString).lastPathComponent): \(error)")
+            let failure = LSPError.launchFailed("\((executable as NSString).lastPathComponent): \(ErrorText.of(error))")
             setState(.failed(reason: failure.description))
             throw failure
         }
@@ -599,7 +599,7 @@ package actor LanguageServer: LanguageServerSession {
 
     private func failureReason(_ error: any Error) async -> String {
         let tail = await channel?.errorTail(waitingUpTo: .milliseconds(500)) ?? ""
-        let base = (error as? LSPError)?.description ?? String(describing: error)
+        let base = ErrorText.of(error)
         return tail.isEmpty ? base : "\(base)\n\(tail)"
     }
 

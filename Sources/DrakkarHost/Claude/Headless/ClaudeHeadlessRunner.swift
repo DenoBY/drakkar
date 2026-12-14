@@ -162,7 +162,7 @@ package struct ClaudeHeadlessRunner: AgentHeadlessRunning, AgentAskRunning {
         } catch {
             throw AgentHeadlessRefusal(
                 cause: .filesNotWritten,
-                description: "The run's files could not be written: \(FileFailure.text(of: error))"
+                description: "The run's files could not be written: \(ErrorText.of(error))"
             )
         }
         defer { try? FileManager.default.removeItem(atPath: files) }

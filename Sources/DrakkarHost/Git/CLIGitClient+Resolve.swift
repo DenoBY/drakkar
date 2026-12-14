@@ -220,7 +220,7 @@ extension CLIGitClient {
             throw GitError.commandFailed(
                 command: "move",
                 status: -1,
-                message: "\(file): \(FileFailure.text(of: error))"
+                message: "\(file): \(ErrorText.of(error))"
             )
         }
         try await gitWritingIndex(["rm", "--cached", "--quiet"] + Self.pathspec([file]), in: repository)
@@ -264,7 +264,7 @@ extension CLIGitClient {
         do {
             try trash(repository.appending(path: path))
         } catch {
-            throw GitError.trashFailed(path: path, message: FileFailure.text(of: error))
+            throw GitError.trashFailed(path: path, message: ErrorText.of(error))
         }
     }
 
@@ -313,7 +313,7 @@ extension CLIGitClient {
             throw GitError.commandFailed(
                 command: "write",
                 status: (error as? POSIXError)?.code.rawValue ?? -1,
-                message: "\(path): \(FileFailure.text(of: error))"
+                message: "\(path): \(ErrorText.of(error))"
             )
         }
         guard replaced else { throw GitError.changedOnDisk(path: path) }

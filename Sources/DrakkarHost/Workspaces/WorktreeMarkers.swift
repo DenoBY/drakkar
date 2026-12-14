@@ -86,7 +86,7 @@ actor WorktreeMarkers {
         do {
             try AtomicFile.write(marker.encoded(), to: file)
         } catch {
-            throw .fileOperationFailed(path: file.path(percentEncoded: false), reason: FileFailure.text(of: error))
+            throw .fileOperationFailed(path: file.path(percentEncoded: false), reason: ErrorText.of(error))
         }
     }
 }

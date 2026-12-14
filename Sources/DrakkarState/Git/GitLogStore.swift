@@ -289,7 +289,7 @@ package final class GitLogStore {
             error = nil
         } catch {
             guard current == generation else { return }
-            self.error = ProjectStore.message(of: error)
+            self.error = ErrorText.of(error)
         }
     }
 

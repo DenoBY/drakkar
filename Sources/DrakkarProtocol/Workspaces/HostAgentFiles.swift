@@ -98,7 +98,7 @@ package struct HostAgentFiles: AgentFilesSyncing {
         switch error {
         case HostError.offline, HostError.versionMismatch, HostError.unauthorized: "not connected to its machine"
         case HostError.outcomeUnknown: "its machine did not say how it went"
-        default: String(describing: error)
+        default: ErrorText.of(error)
         }
     }
 }

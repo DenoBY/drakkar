@@ -40,10 +40,10 @@ extension DiskFiles {
         do {
             names = try FileManager.default.contentsOfDirectory(atPath: path)
         } catch {
-            switch FileFailure.code(of: error) {
+            switch ErrorText.errno(of: error) {
             case ENOENT: throw ProjectFilesError.notFound(path)
             case EACCES, EPERM: throw ProjectFilesError.permissionDenied(path)
-            default: throw ProjectFilesError.failed(FileFailure.text(of: error))
+            default: throw ProjectFilesError.failed(ErrorText.of(error))
             }
         }
         let base = path.hasSuffix("/") ? path : path + "/"

@@ -57,7 +57,7 @@ struct ClaudeHeadlessFiles: Sendable, Hashable {
 
     /// Why writing failed, in words for the person.
     private static func reason(of error: any Error) -> String {
-        (error as? MCPServerNameClash)?.description ?? error.localizedDescription
+        ErrorText.of(error)
     }
 
     /// Copies `skills` into a new plugin in `folder`.

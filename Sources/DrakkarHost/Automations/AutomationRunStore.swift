@@ -77,7 +77,7 @@ package struct AutomationRunStore: Sendable {
         do {
             data = try run.encoded()
         } catch {
-            throw .writeFailed(path: file.path(percentEncoded: false), reason: String(describing: error))
+            throw .writeFailed(path: file.path(percentEncoded: false), reason: ErrorText.of(error))
         }
         try AutomationDisk.write(data, to: file, mode: 0o600)
     }
@@ -100,7 +100,7 @@ package struct AutomationRunStore: Sendable {
         do {
             try file.writeAll(data)
         } catch {
-            log.error("A run's output was not written", detail: FileFailure.text(of: error))
+            log.error("A run's output was not written", detail: ErrorText.of(error))
         }
     }
 
@@ -188,7 +188,7 @@ package struct AutomationRunStore: Sendable {
         do {
             try FileManager.default.removeItem(at: folder(of: run))
         } catch {
-            log.error("A run's record was not removed", detail: FileFailure.text(of: error))
+            log.error("A run's record was not removed", detail: ErrorText.of(error))
         }
     }
 
@@ -248,7 +248,7 @@ package struct InboxFolder: Sendable {
         do {
             data = try item.encoded()
         } catch {
-            throw .writeFailed(path: file.path(percentEncoded: false), reason: String(describing: error))
+            throw .writeFailed(path: file.path(percentEncoded: false), reason: ErrorText.of(error))
         }
         try AutomationDisk.write(data, to: file, mode: 0o600)
     }
@@ -303,7 +303,7 @@ package struct InboxFolder: Sendable {
         do {
             return try trash(file)
         } catch {
-            throw .writeFailed(path: file.path(percentEncoded: false), reason: FileFailure.text(of: error))
+            throw .writeFailed(path: file.path(percentEncoded: false), reason: ErrorText.of(error))
         }
     }
 
@@ -322,7 +322,7 @@ package struct InboxFolder: Sendable {
             try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
             try FileManager.default.moveItem(at: trashed, to: file)
         } catch {
-            throw .writeFailed(path: file.path(percentEncoded: false), reason: FileFailure.text(of: error))
+            throw .writeFailed(path: file.path(percentEncoded: false), reason: ErrorText.of(error))
         }
     }
 
@@ -406,7 +406,7 @@ struct AutomationStorageCleaner: Sendable {
             do {
                 try manager.removeItem(at: item)
             } catch {
-                runs.log.error("A leftover was not removed", detail: FileFailure.text(of: error))
+                runs.log.error("A leftover was not removed", detail: ErrorText.of(error))
             }
         }
     }

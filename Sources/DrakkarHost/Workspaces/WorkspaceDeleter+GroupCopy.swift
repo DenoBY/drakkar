@@ -89,8 +89,8 @@ extension WorkspaceDeleter {
         do {
             ran.folder = .emptied(gone: try await remover.removeGroupCopyFolderIfOnlyLinks(copy.folder))
         } catch {
-            log.error("Removing a copy's folder failed", detail: Self.message(of: error))
-            ran.folder = .failed(Self.message(of: error))
+            log.error("Removing a copy's folder failed", error: error)
+            ran.folder = .failed(ErrorText.of(error))
         }
         return .success((ran, batch))
     }

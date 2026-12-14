@@ -572,7 +572,7 @@ package final class AgentProxyStore {
         if let refusal {
             Self.log.error("A server did not take its proxy: \(refusal.kind)", detail: now)
             guard refusal != .cancelled else { return false }
-            undelivered[now] = Undelivered(reason: refusal.words, changed: changed)
+            undelivered[now] = Undelivered(reason: refusal.sentence, changed: changed)
             checks[.server(now)] = nil
             checking[.server(now)] = nil
             return false

@@ -729,7 +729,7 @@ extension ProjectStore {
                 // Already gone: git pruned it, or the user did.
             } catch {
                 // The folder came back or the entry is not what it seems; the next refresh shows which.
-                notice = .failure(title: "\(copy.name) not forgotten", detail: Self.message(of: error))
+                notice = .failure(title: "\(copy.name) not forgotten", detail: ErrorText.of(error))
                 return
             }
         }
@@ -779,7 +779,7 @@ extension ProjectStore {
         do {
             try await services.git.unlockWorktree(at: copy.path, in: project.root)
         } catch {
-            notice = .failure(title: "\(copy.name) not unlocked", detail: String(describing: error))
+            notice = .failure(title: "\(copy.name) not unlocked", detail: ErrorText.of(error))
             return
         }
         scheduleRefresh()

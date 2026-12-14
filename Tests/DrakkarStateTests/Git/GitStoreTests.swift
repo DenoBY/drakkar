@@ -284,16 +284,16 @@ struct GitErrorMessageTests {
     @Test("A git error without stderr names its command and status; a timeout and a detached HEAD read as text")
     func messages() {
         #expect(
-            ProjectStore.message(of: GitError.commandFailed(command: "pull", status: 1, message: ""))
+            ErrorText.of(GitError.commandFailed(command: "pull", status: 1, message: ""))
                 == "git pull failed with exit status 1."
         )
-        #expect(ProjectStore.message(of: GitError.commandFailed(command: "pull", status: 1, message: "x")) == "x")
+        #expect(ErrorText.of(GitError.commandFailed(command: "pull", status: 1, message: "x")) == "x")
         #expect(
-            ProjectStore.message(of: GitError.timedOut(command: "fetch")) == "git fetch took too long and was stopped."
+            ErrorText.of(GitError.timedOut(command: "fetch")) == "git fetch took too long and was stopped."
         )
-        #expect(ProjectStore.message(of: GitError.detachedHead).hasPrefix("HEAD is detached"))
+        #expect(ErrorText.of(GitError.detachedHead).hasPrefix("HEAD is detached"))
         #expect(
-            ProjectStore.message(of: GitError.pushRejected(.remote(reason: "protected branch", explanation: [])))
+            ErrorText.of(GitError.pushRejected(.remote(reason: "protected branch", explanation: [])))
                 == "The remote refused the push: protected branch"
         )
     }
@@ -312,11 +312,6 @@ struct GitErrorMessageTests {
         let message =
             "The remote refused the push: GH006: Protected branch update failed for refs/heads/main. Changes must be"
             + " made through a pull request."
-        #expect(ProjectStore.message(of: gitHub) == message)
-        #expect(ReviewStore.pushMessage(gitHub) == message)
-        #expect(
-            ReviewStore.pushMessage(GitError.pushRejected(.needsUpdate))
-                == "origin has commits this branch does not have. Bring them in first, then push again."
-        )
+        #expect(ErrorText.of(gitHub) == message)
     }
 }

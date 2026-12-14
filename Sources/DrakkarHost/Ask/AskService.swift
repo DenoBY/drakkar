@@ -103,7 +103,7 @@ struct AskService: CallService {
             await lines.write(line)
         } catch let error where !stop.isStopped {
             answer.ended = true
-            await lines.write(answer.failure("\(question.agent.name) stopped: \(error)"))
+            await lines.write(answer.failure("\(question.agent.name) stopped: \(ErrorText.of(error))"))
         } catch {
             // Stopped: what the program did since is no failure.
         }

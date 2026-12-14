@@ -110,7 +110,7 @@ extension ReviewStore {
         } catch {
             guard !Task.isCancelled, target === workspace, comparison.commit == commit else { return }
             Self.log.error("Review failed to read a commit", error: error)
-            loadError = ProjectStore.message(of: error)
+            loadError = ErrorText.of(error)
             isLoading = false
         }
     }

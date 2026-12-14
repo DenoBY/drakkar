@@ -1,3 +1,4 @@
+import DrakkarModel
 import DrakkarRemote
 import DrakkarUI
 import Foundation
@@ -148,7 +149,7 @@ package final class ServerConnector: ServerConnecting {
             signInFailed(failure)
             return
         } catch {
-            model?.unreachable(String(describing: error))
+            model?.unreachable(ErrorText.of(error))
             return
         }
         guard !Task.isCancelled else { return }
@@ -158,7 +159,7 @@ package final class ServerConnector: ServerConnecting {
             check = try await makeChecker(session).check()
         } catch {
             guard !Task.isCancelled else { return }
-            model?.unreachable(MachineWords.of(error))
+            model?.unreachable(ErrorText.of(error))
             return
         }
         guard !Task.isCancelled else { return }
@@ -177,7 +178,7 @@ package final class ServerConnector: ServerConnecting {
         switch failure {
         case .cancelled: break
         case .authenticationFailed: if hasPublicKey { model?.lacksKey() } else { model?.lacksPublicKey() }
-        default: model?.unreachable(failure.words)
+        default: model?.unreachable(failure.sentence)
         }
     }
 
@@ -192,7 +193,7 @@ package final class ServerConnector: ServerConnecting {
         do {
             key = try publicKey().trimmingCharacters(in: .whitespacesAndNewlines)
         } catch {
-            model?.unreachable("This Mac's public key does not read: \(error.localizedDescription)")
+            model?.unreachable("This Mac's public key does not read: \(ErrorText.of(error))")
             return
         }
         passwordRefused = false
@@ -228,7 +229,7 @@ package final class ServerConnector: ServerConnecting {
             }
             return
         } catch {
-            model?.unreachable(String(describing: error))
+            model?.unreachable(ErrorText.of(error))
             return
         }
         model?.keyAdded()

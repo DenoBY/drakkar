@@ -322,8 +322,8 @@ package final class PlaceAdder: PlaceAdding {
                 )
             )
         default:
-            Self.log.error("Add to a server failed", detail: "\(self.target.server): \(MachineWords.of(error))")
-            model.failed(.failed(MachineWords.of(error)))
+            Self.log.error("Add to a server failed", detail: "\(self.target.server): \(ErrorText.of(error))")
+            model.failed(.failed(ErrorText.of(error)))
         }
     }
 
@@ -367,7 +367,7 @@ package final class PlaceAdder: PlaceAdding {
         case .success(let facts): found = facts
         case .failure(.place(.invalidPath)): return .problem(.invalidPath(folder))
         case .failure(let error):
-            return RemoteFolders.isUnanswered(error) ? .unanswered : .problem(.failed(MachineWords.of(error)))
+            return RemoteFolders.isUnanswered(error) ? .unanswered : .problem(.failed(ErrorText.of(error)))
         }
         guard found.exists else { return .problem(.missingFolder(folder)) }
         guard let repository = found.repository else { return .problem(.notARepository(folder)) }

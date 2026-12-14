@@ -205,7 +205,7 @@ final class RemoteFolders: RemoteFolderBrowsing {
                 await Self.show(known.root, on: host, in: app)
                 self?.model?.opened()
             } catch {
-                self?.model?.refused("Couldn't add \(path) to \(match.project): \(MachineWords.of(error))")
+                self?.model?.refused("Couldn't add \(path) to \(match.project): \(ErrorText.of(error))")
             }
         }
     }
@@ -341,7 +341,7 @@ final class RemoteFolders: RemoteFolderBrowsing {
         switch failure {
         case .permissionDenied: return "Permission denied. Drakkar works as the ssh user; pick a folder it owns."
         case .failed(let message): return message.hasSuffix(".") ? message : message + "."
-        default: return MachineWords.of(error)
+        default: return ErrorText.of(error)
         }
     }
 }

@@ -571,7 +571,7 @@ extension ProjectStore {
             return
                 "Could not read \((path as NSString).abbreviatingWithTildeInPath), so it was left as it was: \(reason)"
         }
-        return message(of: error)
+        return ErrorText.of(error)
     }
 
     /// The repository's `info/exclude`; `nil` when git does not give it.

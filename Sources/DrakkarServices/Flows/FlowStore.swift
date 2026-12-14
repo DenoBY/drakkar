@@ -964,7 +964,7 @@ package actor FileFlowStore: FlowStore {
         } catch {
             throw .writeFailed(
                 path: folder.file(FlowApprovals.fileName).path(percentEncoded: false),
-                reason: "\(error)"
+                reason: ErrorText.of(error)
             )
         }
         approvals = updated

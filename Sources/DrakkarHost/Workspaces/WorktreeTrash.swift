@@ -89,14 +89,14 @@ package struct WorktreeTrash: Sendable {
         } catch {
             Self.forget(record, log: log)
             Self.dropEmptyEntry(record)
-            throw .fileOperationFailed(path: record.trashFolder, reason: FileFailure.text(of: error))
+            throw .fileOperationFailed(path: record.trashFolder, reason: ErrorText.of(error))
         }
         do {
             try move(record.original, record.trashedFolder)
         } catch {
             Self.forget(record, log: log)
             Self.dropEmptyEntry(record)
-            throw .moveFailed(reason: FileFailure.text(of: error))
+            throw .moveFailed(reason: ErrorText.of(error))
         }
     }
 
@@ -113,7 +113,7 @@ package struct WorktreeTrash: Sendable {
         } catch {
             throw .fileOperationFailed(
                 path: record.recordFile.path(percentEncoded: false),
-                reason: FileFailure.text(of: error)
+                reason: ErrorText.of(error)
             )
         }
     }
@@ -141,7 +141,7 @@ package struct WorktreeTrash: Sendable {
             )
             try move(record.trashedFolder, record.original)
         } catch {
-            throw .moveFailed(reason: FileFailure.text(of: error))
+            throw .moveFailed(reason: ErrorText.of(error))
         }
         Self.forget(record, log: log)
         Self.dropEmptyEntry(record)
@@ -160,7 +160,7 @@ package struct WorktreeTrash: Sendable {
         do {
             try FileManager.default.removeItem(atPath: lstatPath(folder))
         } catch {
-            throw .fileOperationFailed(path: folder.path(percentEncoded: false), reason: FileFailure.text(of: error))
+            throw .fileOperationFailed(path: folder.path(percentEncoded: false), reason: ErrorText.of(error))
         }
     }
 
@@ -186,7 +186,7 @@ package struct WorktreeTrash: Sendable {
             } catch {
                 // A stale mark whose record is gone no longer hides the worktree; a stale record is
                 // purged again later.
-                log.error("Dropping a trash file failed", detail: FileFailure.text(of: error))
+                log.error("Dropping a trash file failed", detail: ErrorText.of(error))
             }
         }
     }

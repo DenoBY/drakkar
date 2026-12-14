@@ -279,7 +279,7 @@ package final class PushStore {
             leaseTip = try await remoteTip()
             if outgoing.isEmpty, !force { error = "Nothing to push: \(target ?? "the remote") has every commit." }
         } catch {
-            self.error = ProjectStore.message(of: error)
+            self.error = ErrorText.of(error)
         }
         phase = .ready
         selectAllChanges()
@@ -597,11 +597,11 @@ package final class PushStore {
             return nil
         } catch GitError.pushRejected(.staleLease) {
             // Push rejected lists what the remote got meanwhile and offers the update that takes it in.
-            self.error = Self.pushMessage(GitError.pushRejected(.staleLease))
+            self.error = GitError.pushRejected(.staleLease).sentence
             await loadIncoming()
             return nil
         } catch {
-            self.error = Self.pushMessage(error)
+            self.error = ErrorText.of(error)
             phase = .ready
             return nil
         }
@@ -627,7 +627,7 @@ package final class PushStore {
         do {
             uncommitted = try await project.services.git.pull(updateMode.pullMode, from: source, in: root)
         } catch {
-            self.error = ProjectStore.message(of: error)
+            self.error = ErrorText.of(error)
             phase = .rejected
             await project.refreshGit()
             return nil
@@ -663,7 +663,7 @@ package final class PushStore {
                 showsCommits: true
             )
         } catch {
-            self.error = Self.pushMessage(error)
+            self.error = ErrorText.of(error)
             switch error {
             case GitError.pushRejected(.needsUpdate), GitError.pushRejected(.staleLease):
                 // The remote moved again meanwhile: list what it has now, for the next update.
@@ -704,17 +704,8 @@ package final class PushStore {
             )
             leaseTip = try await remoteTip()
         } catch {
-            self.error = ProjectStore.message(of: error)
+            self.error = ErrorText.of(error)
         }
         phase = .rejected
-    }
-
-    private static func pushMessage(_ error: any Error) -> String {
-        switch error {
-        case GitError.pushRejected(.staleLease):
-            "The remote branch has commits this branch never took in; nothing was pushed. Update first."
-        default:
-            ProjectStore.message(of: error)
-        }
     }
 }

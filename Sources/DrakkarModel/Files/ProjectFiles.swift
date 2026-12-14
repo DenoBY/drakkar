@@ -168,6 +168,17 @@ package enum ProjectFilesError: Error, Codable, Sendable, Hashable {
     case permissionDenied(String)
 }
 
+extension ProjectFilesError: UserFacingError {
+    package var sentence: String {
+        switch self {
+        case .failed(let message), .searchFailed(let message): message
+        case .alreadyExists(let name): "\(name) already exists"
+        case .notFound: "No such file or directory"
+        case .permissionDenied: "Permission denied"
+        }
+    }
+}
+
 /// Reads, writes and searches the files of a working copy; the tree's and the editor's only way to the disk.
 ///
 /// The machine's host runs it on its own disk; its clients reach it through `files.*` and `search.text`.

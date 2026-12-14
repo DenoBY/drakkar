@@ -834,7 +834,7 @@ package final class ConnectionsStore {
         do throws(PersistenceError) {
             try knownHosts?.replaceKeys(of: server, with: key)
         } catch {
-            throw .refused(reason: "Couldn't save: \(error)")
+            throw .refused(reason: "Couldn't save: \(ErrorText.of(error))")
         }
     }
 
@@ -1761,7 +1761,7 @@ package final class ConnectionsStore {
         do throws(PersistenceError) {
             try knownHosts?.confirm(keys)
         } catch {
-            throw .refused(reason: "Couldn't save: \(error)")
+            throw .refused(reason: "Couldn't save: \(ErrorText.of(error))")
         }
     }
 
@@ -1774,7 +1774,7 @@ package final class ConnectionsStore {
         do throws(PersistenceError) {
             try knownHosts?.replaceKeys(of: question.server, with: question.key)
         } catch {
-            throw .refused(reason: "Couldn't save: \(error)")
+            throw .refused(reason: "Couldn't save: \(ErrorText.of(error))")
         }
         hostQuestions[name] = nil
         test(name)

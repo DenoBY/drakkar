@@ -230,7 +230,7 @@ package actor ClaudeInstaller {
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         } catch {
-            throw .diskFailed("\(error)")
+            throw .diskFailed(ErrorText.of(error))
         }
         defer { unlink(part.path(percentEncoded: false)) }
         let url = "\(ClaudeReleaseManifest.base)/\(version)/\(name)/\(release.binary)"
@@ -251,7 +251,7 @@ package actor ClaudeInstaller {
         guard try await sha256(of: part) == release.checksum.lowercased() else { throw .checksumMismatch }
         let path = part.path(percentEncoded: false)
         guard chmod(path, 0o755) == 0, rename(path, binary.path(percentEncoded: false)) == 0 else {
-            throw .diskFailed(FileFailure.text(errno: errno))
+            throw .diskFailed(ErrorText.of(errno: errno))
         }
     }
 
@@ -293,7 +293,7 @@ package actor ClaudeInstaller {
         } catch ProcessError.executableNotFound {
             throw .missingProgram("curl")
         } catch {
-            throw .downloadFailed("\(error)")
+            throw .downloadFailed(ErrorText.of(error))
         }
         guard result.succeeded else {
             throw .downloadFailed(result.stderrText.trimming(.whitespacesAndNewlines))
@@ -311,7 +311,7 @@ package actor ClaudeInstaller {
         } catch ProcessError.executableNotFound {
             throw .missingProgram("sha256sum")
         } catch {
-            throw .diskFailed("\(error)")
+            throw .diskFailed(ErrorText.of(error))
         }
         guard result.succeeded, let word = result.stdoutText.split(separator: " ").first else {
             throw .diskFailed(result.stderrText.trimming(.whitespacesAndNewlines))

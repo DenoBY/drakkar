@@ -210,7 +210,7 @@ final class BacklogController {
 
     private func tell(_ failure: String, _ refusal: BacklogError) {
         Self.log.error(failure, error: refusal)
-        let message = NoticeMessage(.error, title: failure, detail: refusal.reason)
+        let message = NoticeMessage(.error, title: failure, detail: refusal.sentence)
         NoticeStack.of(window)?.post(.message(message), category: nil, from: noticeSource)
     }
 

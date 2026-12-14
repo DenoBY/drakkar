@@ -44,6 +44,16 @@ package enum PersistenceError: Error, Sendable, Hashable {
     case unsupportedVersion(path: String, version: Int)
 }
 
+extension PersistenceError: UserFacingError {
+    package var sentence: String {
+        switch self {
+        case .readFailed(let path, let reason), .invalidData(let path, let reason): "\(path) can't be read: \(reason)"
+        case .writeFailed(let path, let reason): "\(path) can't be written: \(reason)"
+        case .unsupportedVersion(let path, _): "\(path) is of a version this Drakkar does not read."
+        }
+    }
+}
+
 /// Whole-file reads and atomic writes of small JSON files.
 enum JSONFile {
     /// The contents of `url`, `nil` when the file does not exist.

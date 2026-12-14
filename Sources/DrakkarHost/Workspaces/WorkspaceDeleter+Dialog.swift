@@ -54,7 +54,7 @@ extension WorkspaceDeleter {
                 commits = 0
             }
         } catch {
-            return .failure(DeleteRefusal(reason: Self.message(of: error)))
+            return .failure(DeleteRefusal(reason: ErrorText.of(error)))
         }
         var snapshot: RemovalSnapshot
         do {

@@ -115,7 +115,7 @@ extension WorkspaceMover {
         } catch let error as GitError {
             line = .failed(.git(error))
         } catch {
-            line = .failed(.move(.unpackFailed(FileFailure.text(of: error))))
+            line = .failed(.move(.unpackFailed(ErrorText.of(error))))
         }
         try? await Self.write(line, to: stream)
         stream.finish()

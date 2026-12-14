@@ -125,7 +125,7 @@ package final class CheckoutStore {
                 )
             }
         } catch {
-            self.error = ProjectStore.message(of: error)
+            self.error = ErrorText.of(error)
         }
         isLoading = false
         refilter()
@@ -224,7 +224,7 @@ package final class CheckoutStore {
         do {
             report = try await Self.checkout(target, remotes: remotes, in: project)
         } catch {
-            self.error = ProjectStore.message(of: error)
+            self.error = ErrorText.of(error)
             isCheckingOut = false
             return nil
         }

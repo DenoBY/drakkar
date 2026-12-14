@@ -141,10 +141,10 @@ package enum MachineState {
     /// What the user has to act on, in a few words.
     package static func words(of problem: RemoteHostClient.Problem) -> String {
         switch problem {
-        case .ssh(let failure): failure.words
-        case .refused(let error): "drakkar-host refused: \(error.words)"
+        case .ssh(let failure): failure.sentence
+        case .refused(let error): "drakkar-host refused: \(error.sentence)"
         case .wrongHost: "Drakkar was installed again on the server"
-        case .install(let failure): failure.words
+        case .install(let failure): failure.sentence
         }
     }
 
@@ -161,7 +161,7 @@ package enum MachineState {
         address: String = ""
     ) -> String? {
         switch status {
-        case .needsAttention(.ssh(let failure)): return failure.words
+        case .needsAttention(.ssh(let failure)): return failure.sentence
         case .reconnecting, .offline: return tries?.failure.map { reason(of: $0, address: address) }
         default: return nil
         }
@@ -219,7 +219,7 @@ package enum MachineState {
         case .signInNeeded: return "Sign-in needed"
         default:
             // One sentence among others: the strip puts its own full stop.
-            let words = failure.words
+            let words = failure.sentence
             return words.hasSuffix(".") ? String(words.dropLast()) : words
         }
     }

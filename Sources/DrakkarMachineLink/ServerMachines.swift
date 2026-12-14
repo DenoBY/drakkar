@@ -673,7 +673,7 @@ package final class ServerMachines {
             kit.tell(.linkLost(machine: name, reconnecting: reconnecting))
         case .needsAttention(.install(let failure)):
             if case .needsAttention(.install) = before { return }
-            kit.tell(.updateFailed(machine: name, reason: failure.words))
+            kit.tell(.updateFailed(machine: name, reason: failure.sentence))
         case .stopped:
             lostTold.remove(name)
         case .connecting, .reconnecting, .updating, .needsAttention:

@@ -74,7 +74,7 @@ extension ReviewStore {
         do {
             request = try await deleteRequest(of: workspace, caller: caller)
         } catch {
-            return refuse(&report, ProjectStore.message(of: error))
+            return refuse(&report, ErrorText.of(error))
         }
         // Re-check after await: the workspace may have been deleted meanwhile.
         guard isCurrent(workspace) else { return refuse(&report, "\(workspace.name) is gone.") }
@@ -185,12 +185,12 @@ extension ReviewStore {
             }
             unknownInHost[id] = asked
             await project?.refreshGit()
-            notice = .failure(title: "\(name) may be deleted", detail: HostErrorText.sentence(.outcomeUnknown))
+            notice = .failure(title: "\(name) may be deleted", detail: HostError.outcomeUnknown.sentence)
             return .unknown
         default:
             askedInHost.remove(id)
             if let retired { await project?.app?.restoreRetiredTabs(batch: retired.batch, in: retired.folders) }
-            return .notReached(ProjectStore.message(of: error))
+            return .notReached(ErrorText.of(error))
         }
     }
 
@@ -366,7 +366,7 @@ extension ReviewStore {
         do {
             request = try await deleteRequest(of: workspace, caller: caller)
         } catch {
-            return refuse(ProjectStore.message(of: error))
+            return refuse(ErrorText.of(error))
         }
         // Re-check after await: the workspace may have been deleted meanwhile.
         guard isCurrent(workspace) else { return refuse("\(workspace.name) is gone.") }
@@ -385,10 +385,10 @@ extension ReviewStore {
         } catch .outcomeUnknown {
             // The host may keep it for the end of the turn: its end tells how it went.
             deferredInHost[caller] = asked
-            notice = .failure(title: "\(name) may be deleted", detail: HostErrorText.sentence(.outcomeUnknown))
+            notice = .failure(title: "\(name) may be deleted", detail: HostError.outcomeUnknown.sentence)
             return .unknown
         } catch {
-            return refuse(ProjectStore.message(of: error))
+            return refuse(ErrorText.of(error))
         }
         switch answer {
         case .deferred(let keptBranch):

@@ -112,7 +112,7 @@ extension GitLogStore {
                     }
                 )
             case .failure(let error):
-                failure = failure ?? "\(name): \(ProjectStore.message(of: error))"
+                failure = failure ?? "\(name): \(ErrorText.of(error))"
             case .success, nil:
                 continue
             }

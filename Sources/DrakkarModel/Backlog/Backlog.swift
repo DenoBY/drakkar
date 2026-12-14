@@ -18,6 +18,19 @@ package enum BacklogError: Error, Sendable, Hashable {
     case notLoaded
 }
 
+extension BacklogError: UserFacingError {
+    package var sentence: String {
+        switch self {
+        case .noTask(let number): "Task #\(number) is no longer in the backlog."
+        case .emptyTitle: "A task needs a title."
+        case .notByHand: "A task goes in progress only through an agent."
+        case .heldByWorkspace(let workspace):
+            "It’s in progress in workspace \(URL(filePath: workspace.path).lastPathComponent)."
+        case .notLoaded: "The backlog is still being read. Try again in a moment."
+        }
+    }
+}
+
 /// Something that happened to a workspace or a Delete, which moves the tasks linked to it.
 package enum BacklogEvent: Sendable, Hashable {
     /// The workspace at the normalized path was merged into main, by `commit` when it is known.

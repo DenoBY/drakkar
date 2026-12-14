@@ -156,7 +156,7 @@ extension WorkspaceMerger {
         if checks.isStopped() { return Ran(done: MergeDone(outcome: .stopped(Self.stoppedByAsker))) }
         if !params.synced.isEmpty {
             let unwritten = { (error: AgentFilesError) in
-                Ran(done: MergeDone(outcome: .stopped(MergeStop(reason: error.explanation, rightBeforeGit: true))))
+                Ran(done: MergeDone(outcome: .stopped(MergeStop(reason: error.sentence, rightBeforeGit: true))))
             }
             guard let base = read.destination.agentFilesBase else { return unwritten(.notSynced) }
             do throws(AgentFilesError) {
@@ -265,7 +265,7 @@ extension WorkspaceMerger {
                         base: base.folder
                     )
                 } catch {
-                    return Ran(done: MergeDone(outcome: .notCarried(error.explanation), facts: facts))
+                    return Ran(done: MergeDone(outcome: .notCarried(error.sentence), facts: facts))
                 }
             }
             notCarried = went.carried?.carry.conflicts.contains { $0.direction == .toBase } ?? false
@@ -330,7 +330,7 @@ extension WorkspaceMerger {
             let left = Set(carry.conflicts.map(\.path))
             return MarkedAgentFiles(paths: joinable.filter { !left.contains($0) })
         } catch {
-            return MarkedAgentFiles(failure: error.explanation)
+            return MarkedAgentFiles(failure: error.sentence)
         }
     }
 

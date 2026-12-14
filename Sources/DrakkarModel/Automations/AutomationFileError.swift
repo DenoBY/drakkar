@@ -5,7 +5,7 @@
 #endif
 
 /// Why a file of an automation could not be read, worded for the person who edits it.
-package struct AutomationFileError: Error, Sendable, Hashable, CustomStringConvertible {
+package struct AutomationFileError: Error, Sendable, Hashable, UserFacingError, CustomStringConvertible {
     /// What is wrong with the file.
     package enum Problem: Sendable, Hashable {
         case notJSON(String)

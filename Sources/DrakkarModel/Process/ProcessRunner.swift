@@ -121,6 +121,16 @@ package enum ProcessError: Error, Sendable, Hashable {
     case timedOut(executable: String)
 }
 
+extension ProcessError: UserFacingError {
+    package var sentence: String {
+        switch self {
+        case .executableNotFound(let executable): "\(executable) was not found or can't run."
+        case .launchFailed(let executable, let reason): "\(executable) did not start: \(reason)"
+        case .timedOut(let executable): "\(executable) took too long and was stopped."
+        }
+    }
+}
+
 /// Runs external programs; the only way the app and a host's engine start a non-terminal process.
 package protocol ProcessRunner: Sendable {
     /// Runs a process to the end and collects its output.

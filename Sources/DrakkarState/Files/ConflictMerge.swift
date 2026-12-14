@@ -55,7 +55,7 @@ extension ProjectStore {
             // `./` makes the path relative to the copy, which may sit below the repository's root.
             sides = try await MergeSides.read("./\(path)", at: operation, in: copy, git: services.git)
         } catch {
-            throw ConflictMergeFailure(detail: Self.message(of: error))
+            throw ConflictMergeFailure(detail: ErrorText.of(error))
         }
         guard let input = MergeFileInput(path: path, isSynced: false, sides: sides) else { throw refusal }
         return ConflictMerge(input: input, operation: operation, copy: copy)
@@ -80,7 +80,7 @@ extension ProjectStore {
             )
             failure = nil
         } catch {
-            failure = Self.message(of: error)
+            failure = ErrorText.of(error)
         }
         await refreshGit()
         return failure

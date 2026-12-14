@@ -72,7 +72,7 @@ package enum MacAgentProxy {
         } catch ProcessError.executableNotFound {
             return probe.result(status: 127, output: "", errorOutput: "", proxy: proxy)
         } catch {
-            return .failed("\(error)")
+            return .failed(ErrorText.of(error))
         }
     }
 }

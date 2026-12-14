@@ -26,7 +26,7 @@ package struct AutomationFolderEntry: Sendable, Hashable {
 }
 
 /// Why an automation's folder cannot run, in words for the person who owns it.
-package struct AutomationFolderRefusal: Error, Sendable, Hashable, CustomStringConvertible {
+package struct AutomationFolderRefusal: Error, Sendable, Hashable, UserFacingError, CustomStringConvertible {
     /// The path that cannot stay in the folder.
     package var path: String
     package var description: String
