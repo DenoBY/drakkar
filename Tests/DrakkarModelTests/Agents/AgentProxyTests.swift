@@ -176,7 +176,7 @@ struct AgentProxyTests {
                 custom: own,
                 macMode: macMode,
                 macCustom: macCustom,
-                claudeSettings: settings
+                agentSettings: settings
             )
         }
         for macMode in MacProxyMode.allCases {
@@ -200,7 +200,7 @@ struct AgentProxyTests {
         }
         #expect(
             resolve(.same, mac: .none, settings: settings)
-                == ResolvedAgentProxy(proxy: settings, source: .claudeSettings)
+                == ResolvedAgentProxy(proxy: settings, source: .agentSettings)
         )
         #expect(resolve(.same, mac: .none, settings: nil) == .none)
     }

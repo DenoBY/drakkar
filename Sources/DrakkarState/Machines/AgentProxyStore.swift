@@ -309,7 +309,7 @@ package final class AgentProxyStore {
             custom: custom(ofServer: name),
             macMode: mac.mode,
             macCustom: macCustom,
-            claudeSettings: claudeSettingsProxy
+            agentSettings: claudeSettingsProxy
         )
     }
 

@@ -37,7 +37,7 @@ extension AgentProxyEditing {
             custom: AgentProxy(address: ""),
             macMode: mac.mode,
             macCustom: mac.fields.proxy(password: macPassword),
-            claudeSettings: claudeSettingsProxy
+            agentSettings: claudeSettingsProxy
         )
     }
 
@@ -198,7 +198,7 @@ package enum ProxyWords {
         guard same.proxy != nil else { return nil }
         switch same.source {
         case .macCustom: return "Custom"
-        case .claudeSettings: return "from Claude Code settings"
+        case .agentSettings: return "from Claude Code settings"
         case .serverCustom, .none: return nil
         }
     }

@@ -101,7 +101,7 @@ final class SampleAgentProxy: AgentProxyEditing {
             custom: setting(ofServer: name).fields.proxy(password: password(ofServer: name)),
             macMode: mac.mode,
             macCustom: macCustom,
-            claudeSettings: claudeSettingsProxy
+            agentSettings: claudeSettingsProxy
         )
     }
 

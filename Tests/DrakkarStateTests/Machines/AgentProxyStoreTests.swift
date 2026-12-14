@@ -297,7 +297,7 @@ struct AgentProxyStoreTests {
         // This Mac on None: Same as This Mac is the proxy of its Claude Code settings.
         bench.store.setMacMode(.none)
         #expect(await eventually { server.kept == AgentProxy(address: "http://from-settings:2") })
-        #expect(bench.store.resolved(ofServer: "dev-1").source == .claudeSettings)
+        #expect(bench.store.resolved(ofServer: "dev-1").source == .agentSettings)
         // The host keeps it before its answer reaches the store, which tells the change after.
         #expect(await eventually { bench.serverChanges == ["dev-1"] })
 
