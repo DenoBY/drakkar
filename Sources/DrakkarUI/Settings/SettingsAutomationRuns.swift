@@ -220,22 +220,45 @@ struct AutomationLiveOutput: View {
     private func follow() async {
         let automations = model.app.automations
         let agent = entry.automation?.agent ?? .defaultAgent
-        var pending = Data()
         lines = []
-        do {
-            for try await chunk in automations.outputChunks(of: run) {
-                pending.append(chunk)
-                while let newline = pending.firstIndex(of: UInt8(ascii: "\n")) {
-                    let line = pending[pending.startIndex..<newline]
-                    lines += automations.readableLines(of: Data(line), agent: agent)
-                    pending = Data(pending[pending.index(after: newline)...])
-                }
-                if lines.count > Self.lineLimit { lines.removeFirst(lines.count - Self.lineLimit) }
-            }
-        } catch {
-            return
+        await Self.follow(automations.outputChunks(of: run)) { line in
+            automations.readableLines(of: line, agent: agent)
+        } show: { shown in
+            lines += shown
+            if lines.count > Self.lineLimit { lines.removeFirst(lines.count - Self.lineLimit) }
         }
     }
+
+    /// Hands `show` the lines of `chunks` as each one is whole, and the last one without a line break when they end;
+    /// a stream that breaks ends with a line that says so.
+    static func follow(
+        _ chunks: some AsyncSequence<Data, any Error>,
+        readable: (Data) -> [RunOutputLine],
+        show: ([RunOutputLine]) -> Void
+    ) async {
+        var pending = Data()
+        do {
+            for try await chunk in chunks {
+                pending.append(chunk)
+                var whole: [RunOutputLine] = []
+                while let newline = pending.firstIndex(of: UInt8(ascii: "\n")) {
+                    whole += readable(Data(pending[pending.startIndex..<newline]))
+                    pending = Data(pending[pending.index(after: newline)...])
+                }
+                if !whole.isEmpty { show(whole) }
+            }
+        } catch is CancellationError {
+            return
+        } catch {
+            log.error("Following a run's output failed", error: error)
+            if !pending.isEmpty { show(readable(pending)) }
+            show([RunOutputLine("Live output stopped: ", error: "the run's output can't be read now")])
+            return
+        }
+        if !pending.isEmpty { show(readable(pending)) }
+    }
+
+    private static let log = DrakkarLog(.automations)
 }
 
 /// A finished run: how it went, its result, what it started.
