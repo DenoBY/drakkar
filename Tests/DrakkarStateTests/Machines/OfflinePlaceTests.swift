@@ -77,7 +77,8 @@ struct OfflinePlaceTests {
                 trash: { _ in },
                 readFile: { _ in nil },
                 fileSize: { _ in nil },
-                rollBackBlocks: { _ in .changedOnDisk }
+                rollBackBlocks: { _ in .changedOnDisk },
+                details: FakeDetails()
             )
         )
         center.sendToAgent = { _, _, text in

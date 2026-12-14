@@ -24,18 +24,12 @@ private enum UpdateMetrics {
 enum UpdateDialog {
     static func make(store: UpdateStore, onUpdate: @escaping () -> Void, onCancel: @escaping () -> Void) -> DialogView {
         let body = UpdateBody(store: store)
-        let cancel = ChromeButton("Cancel", style: .plain, onPress: onCancel)
-        let update = ChromeButton("Update", style: .primary)
-        update.onPress = onUpdate
-        let dialog = DialogView(
+        let (dialog, update) = make(
             title: store.project.repositoryName.map { "Update \($0)" } ?? "Update project",
-            width: UpdateMetrics.width,
             body: body,
-            hint: [.confirm("update"), .cancel],
-            buttons: [cancel, update]
+            onUpdate: onUpdate,
+            onCancel: onCancel
         )
-        dialog.onCancel = onCancel
-        dialog.onDefault = onUpdate
         body.onRender = { [weak dialog] in
             update.isEnabled = store.canUpdate
             update.title = store.phase == .updating ? "Updating…" : "Update"
@@ -46,24 +40,77 @@ enum UpdateDialog {
         body.onRender?()
         return dialog
     }
+
+    /// Update all projects ⌥⌘T once branches have diverged: one Merge or Rebase for all of them.
+    static func make(
+        question: DivergedUpdate,
+        onUpdate: @escaping () -> Void,
+        onCancel: @escaping () -> Void
+    ) -> DialogView {
+        let body = UpdateBody(question: question)
+        let (dialog, _) = make(title: "Update all projects", body: body, onUpdate: onUpdate, onCancel: onCancel)
+        body.onRender = { [weak dialog] in dialog?.bodyDidResize() }
+        return dialog
+    }
+
+    private static func make(
+        title: String,
+        body: UpdateBody,
+        onUpdate: @escaping () -> Void,
+        onCancel: @escaping () -> Void
+    ) -> (DialogView, update: ChromeButton) {
+        let cancel = ChromeButton("Cancel", style: .plain, onPress: onCancel)
+        let update = ChromeButton("Update", style: .primary)
+        update.onPress = onUpdate
+        let dialog = DialogView(
+            title: title,
+            width: UpdateMetrics.width,
+            body: body,
+            hint: [.confirm("update"), .cancel],
+            buttons: [cancel, update]
+        )
+        dialog.onCancel = onCancel
+        dialog.onDefault = onUpdate
+        return (dialog, update)
+    }
 }
 
 private final class UpdateBody: FlippedView, DialogBody {
+    /// What the window updates.
+    private enum Subject {
+        case project(UpdateStore)
+        /// The projects of a folder of several whose branch has diverged.
+        case projects(DivergedUpdate)
+    }
+
     var onRender: (() -> Void)?
-    private let store: UpdateStore
+    private let subject: Subject
     private let title = BranchTitle()
+    private let sentence = TextLabel("", style: DesignTokens.Text.body, color: Theme.Color.textBody).wraps()
     private let cards: [ModeCard]
     private let note = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textMuted).wraps()
     private var loop: ObservationLoop?
 
-    init(store: UpdateStore) {
-        self.store = store
+    convenience init(store: UpdateStore) {
+        self.init(subject: .project(store))
+    }
+
+    convenience init(question: DivergedUpdate) {
+        self.init(subject: .projects(question))
+    }
+
+    private init(subject: Subject) {
+        self.subject = subject
         cards = UpdateMode.allCases.map(ModeCard.init(mode:))
         super.init(frame: .zero)
         for card in cards {
-            card.onClick = { [weak store] in store?.mode = card.mode }
+            let mode = card.mode
+            card.onClick = { [weak self] in self?.mode = mode }
         }
-        addSubview(title)
+        switch subject {
+        case .project: addSubview(title)
+        case .projects: addSubview(sentence)
+        }
         cards.forEach(addSubview)
         addSubview(note)
         loop = ObservationLoop { [weak self] in self?.render() }
@@ -74,7 +121,31 @@ private final class UpdateBody: FlippedView, DialogBody {
         fatalError("init(coder:) is not supported")
     }
 
+    private var mode: UpdateMode {
+        get {
+            switch subject {
+            case .project(let store): store.mode
+            case .projects(let question): question.mode
+            }
+        }
+        set {
+            switch subject {
+            case .project(let store): store.mode = newValue
+            case .projects(let question): question.mode = newValue
+            }
+        }
+    }
+
     private func render() {
+        switch subject {
+        case .project(let store): render(store)
+        case .projects(let question): render(question)
+        }
+        onRender?()
+        needsLayout = true
+    }
+
+    private func render(_ store: UpdateStore) {
         let branch = store.branch ?? "HEAD"
         let upstream = store.upstream ?? "upstream"
         let counts =
@@ -112,15 +183,32 @@ private final class UpdateBody: FlippedView, DialogBody {
         } else {
             note.stringValue = ""
         }
-        onRender?()
-        needsLayout = true
+    }
+
+    private func render(_ question: DivergedUpdate) {
+        sentence.stringValue = question.text
+        for card in cards {
+            let note =
+                card.mode == .merge
+                ? "Adds a merge commit in each; your commits keep their hashes."
+                : "Your commits go on top of each upstream; no merge commit."
+            card.show(isOn: question.mode == card.mode, note: note)
+        }
     }
 
     private var hasNote: Bool { !note.stringValue.isEmpty }
 
+    /// The branch and its upstream, or the sentence naming the projects.
+    private func headHeight(forWidth inner: CGFloat) -> CGFloat {
+        switch subject {
+        case .project: UpdateMetrics.headRow
+        case .projects: max(UpdateMetrics.headRow, sentence.fittingHeight(width: inner))
+        }
+    }
+
     func height(forWidth width: CGFloat) -> CGFloat {
         let inner = width - DesignTokens.Space.s16 * 2
-        var height = UpdateMetrics.top + UpdateMetrics.headRow + UpdateMetrics.gap
+        var height = UpdateMetrics.top + headHeight(forWidth: inner) + UpdateMetrics.gap
         height += cards.reduce(0) { $0 + $1.height(forWidth: inner) } + UpdateMetrics.cardGap
         if hasNote { height += UpdateMetrics.gap + note.fittingHeight(width: inner) }
         return height + UpdateMetrics.bottom
@@ -131,8 +219,14 @@ private final class UpdateBody: FlippedView, DialogBody {
         let x = DesignTokens.Space.s16
         let inner = bounds.width - x * 2
         var y = UpdateMetrics.top
-        title.frame = NSRect(x: x, y: y, width: inner + DesignTokens.Space.s6, height: UpdateMetrics.headRow)
-        y += UpdateMetrics.headRow + UpdateMetrics.gap
+        let head = headHeight(forWidth: inner)
+        switch subject {
+        case .project:
+            title.frame = NSRect(x: x, y: y, width: inner + DesignTokens.Space.s6, height: head)
+        case .projects:
+            sentence.frame = NSRect(x: x, y: y, width: inner, height: head)
+        }
+        y += head + UpdateMetrics.gap
         for (index, card) in cards.enumerated() {
             if index > 0 { y += UpdateMetrics.cardGap }
             let height = card.height(forWidth: inner)

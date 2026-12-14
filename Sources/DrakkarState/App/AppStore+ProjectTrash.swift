@@ -401,7 +401,12 @@ extension AppStore {
             notePurge(purged)
             guard Self.erased(waiting, by: purged) else { return .over }
         }
-        guard case .success(let (layout, entries)) = await worktrees(of: root, services: services) else { return nil }
+        let layout: WorktreeLayout
+        let entries: [ClassifiedWorktree]
+        switch await worktrees(of: root, services: services) {
+        case .success(let read): (layout, entries) = read
+        case .failure(let error): return await unlisted(record, error: error, client: client)
+        }
         let going = entries.filter(\.kind.isWorkspace) + entries.filter(Self.isCopy)
         guard !going.isEmpty else { return nil }
         let preferences = await loadPreferences(of: root, on: record.machine, services: services)
@@ -431,6 +436,26 @@ extension AppStore {
             if let stopped = await deleteNow(request, of: record, through: deletes) { return stopped }
         }
         return nil
+    }
+
+    /// How the purge of `record` goes on when git did not list its worktrees: a folder without git has none, and
+    /// goes; a repository keeps its folder, as its workspaces outside it would stay with no project to find them.
+    ///
+    /// - Returns: `nil` for a folder without git; else how the purge ends.
+    private func unlisted(_ record: TrashedProjectRecord, error: any Error, client: HostClient) async -> PurgeOutcome? {
+        let root = record.project.root
+        do {
+            guard try await HostPlaces(client: client).info(root.path(percentEncoded: false)).repository != nil else {
+                return nil
+            }
+        } catch .offline {
+            return .notReached
+        } catch {
+            projectTrashLog.error("A purged project's folder was not read", error: error)
+        }
+        projectTrashLog.error("The workspaces of a purged project were not listed", error: error)
+        tell(.folder, at: root, of: record)
+        return .over
     }
 
     /// Deletes one workspace of the project of `record` as the user agreed to lose its work, and purges it at once.
@@ -528,6 +553,25 @@ extension AppStore {
     /// theirs again.
     private func isWantedAgain(_ record: TrashedProjectRecord) -> Bool {
         knownProject(at: record.project.root) != nil || project(at: record.project.root) != nil
+    }
+
+    /// Drops the records, and stops the purges not started yet, of the project at `root` on `machine`, opened again: a
+    /// later Remove from list or Move to Trash must not find a purge still waiting to erase it.
+    ///
+    /// - Parameters:
+    ///   - root: The project's root on its machine.
+    ///   - machine: Its server; `nil` for this Mac.
+    func forgetTrash(ofProjectAt root: URL, on machine: HostID?) {
+        let key = PathKey.normalized(root)
+        let dropped = Set(
+            trashedProjects.filter {
+                $0.machine == machine && PathKey.normalized($0.project.root) == key && !purgingProjects.contains($0.id)
+            }.map(\.id)
+        )
+        guard !dropped.isEmpty else { return }
+        for id in dropped { projectPurges.removeValue(forKey: id)?.cancel() }
+        trashedProjects.removeAll { dropped.contains($0.id) }
+        scheduleSave()
     }
 
     /// Tells why the project at `root` on `machine` does not open: its purge runs, and would delete the workspaces and

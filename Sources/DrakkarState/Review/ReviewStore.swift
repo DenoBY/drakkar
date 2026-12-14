@@ -194,6 +194,17 @@ package final class ReviewStore {
         commitDraftTexts = commitDraftTexts.filter { !$0.key.hasPrefix(commits) }
     }
 
+    /// Forgets what the review keeps for each folder `result` removed, as ``forget(copyAt:)`` does: a folder a
+    /// stopped removal left keeps its notes and drafts.
+    func forgetRemoved(_ result: RemovalResult) {
+        for done in result.steps where !done.failed {
+            switch done.step {
+            case .remove(let folder, _, _), .dropStaleEntry(let folder): forget(copyAt: folder)
+            default: continue
+            }
+        }
+    }
+
     var services: ReviewServices? { project?.placeScreens?.review ?? center?.services }
 
     // MARK: - Derived

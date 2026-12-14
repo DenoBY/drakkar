@@ -856,15 +856,18 @@ extension ProjectStore {
         }
     }
 
-    /// Answers the first "Run this setup?" with Skip.
+    /// Answers "Run this setup?" with Skip: skips the exact commands that question showed.
     ///
     /// Every workspace waiting on it starts its agent without the setup, and the teardown from the same
     /// file does not run either until the commands are approved. New workspaces skip the same commands
     /// without asking until they change; Run setup now asks again. A workspace that asked with Run full
-    /// setup stays as it is; a question only such workspaces asked is not remembered as skipped.
-    package func skipSetup() {
-        guard !setupApprovals.isEmpty else { return }
-        let pending = setupApprovals.removeFirst()
+    /// setup stays as it is; a question only such workspaces asked is not remembered as skipped. An answer
+    /// to a question no longer pending skips nothing.
+    ///
+    /// - Parameter hash: ``SetupApproval/hash`` of the question answered.
+    package func skipSetup(hash: String) {
+        guard let index = setupApprovals.firstIndex(where: { $0.hash == hash }) else { return }
+        let pending = setupApprovals.remove(at: index)
         let setups = pending.waiting.filter { $0.runs == .setup }
         guard !setups.isEmpty else { return }
         updatePreferences { entry in

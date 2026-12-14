@@ -195,19 +195,23 @@ extension ProjectStore {
     ///
     /// - Returns: The workspace; `nil` when it was not listed within `wait`, a read of git included.
     package func waitForWorkspace(at path: URL, within wait: Duration = .seconds(20)) async -> WorkspaceModel? {
-        let clock = ContinuousClock()
-        let deadline = clock.now + wait
-        var asked = false
-        while clock.now < deadline {
-            if let workspace = workspace(at: path), !workspace.isMain { return workspace }
-            if !asked, clock.now > deadline - wait / 2 {
-                asked = true
-                await refreshGit()
-                continue
-            }
-            try? await Task.sleep(for: .milliseconds(250))
+        if let listed = await TimeLimit.run(within: wait / 2, { await self.listedWorkspace(at: path) }) {
+            return listed
         }
-        return workspace(at: path).flatMap { $0.isMain ? nil : $0 }
+        await refreshGit()
+        return await TimeLimit.run(within: wait / 2) { await self.listedWorkspace(at: path) } ?? nil
+    }
+
+    /// Returns once the store lists the workspace at `path`; `nil` when the store goes first.
+    private func listedWorkspace(at path: URL) async -> WorkspaceModel? {
+        let listings = Observations { [weak self] in
+            self.map { $0.workspace(at: path).flatMap { $0.isMain ? nil : $0 } }
+        }
+        for await listed in listings {
+            guard let listed else { return nil }
+            if let listed { return listed }
+        }
+        return nil
     }
 
     /// The setup this place runs in a workspace a move brings here, as the Move sheet shows it; `nil` for none, and

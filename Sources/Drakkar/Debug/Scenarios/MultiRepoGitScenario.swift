@@ -5,8 +5,9 @@ import DrakkarState
 import DrakkarUI
 import Foundation
 
-/// The branch button and git actions of a folder of several repositories: Update all projects ⌥⌘T pulls each
-/// project and tells how each went, the projects' other Git actions off while it runs and on as soon as it tells;
+/// The branch button and git actions of a folder of several repositories: Update all projects ⌥⌘T fast-forwards each
+/// project, asks once Merge or Rebase for the one whose branch has diverged and tells how each went, the projects'
+/// other Git actions off while it runs and on as soon as it tells;
 /// New branch in all projects… makes one branch everywhere and the button
 /// names it; a project's submenu acts on that project alone, so the button reads `release +1`; a file of a
 /// project's commit in the Git log opens in a tab of its diff, read from that project's repository.
@@ -14,6 +15,8 @@ enum MultiRepoGitScenario {
     static let rootName = "ivroshe"
     static let projects = ["api", "infra", "web"]
     static let teammateSubject = "Describe web"
+    static let apiTeammateSubject = "Describe api"
+    static let apiOwnSubject = "Note api"
     static let allBranch = "release"
     static let webBranch = "hotfix"
     /// A branch of web's besides main, whose actions Update all projects turns off.
@@ -28,6 +31,7 @@ enum MultiRepoGitScenario {
             "Sources/DrakkarState/Review/ReviewStore+Commit.swift",
             "Sources/DrakkarState/Project/ProjectStore+RootBranches.swift",
             "Sources/DrakkarUI/Git/GitFeature.swift",
+            "Sources/DrakkarUI/Git/UpdateDialog.swift",
             "Sources/DrakkarUI/Git/NewBranchDialog.swift",
             "Sources/DrakkarUI/Git/GitLogPanel.swift",
             "Sources/DrakkarUI/Git/GitViews.swift",
@@ -36,15 +40,17 @@ enum MultiRepoGitScenario {
             "Sources/DrakkarState/Git/CommitFileDiff.swift",
         ).adding(Scenarios.notices),
         summary:
-            "A folder of api, infra and web, each with an origin: the button reads main; ⌥⌘T pulls web's new "
-            + "commit, Checkout, Rebase and Merge of web's docs off while it runs, and the notice says Updated 1 of 3 "
-            + "projects with a line per project; ⌥⌘N opens right after; New branch in all projects… makes "
+            "A folder of api, infra and web, each with an origin: the button reads main; ⌥⌘T fast-forwards web to "
+            + "its new commit, Checkout, Rebase and Merge of web's docs off while it runs, then asks once about api, "
+            + "whose branch has diverged; Merge, and the notice says Updated 2 of 3 projects with a line per project; "
+            + "⌥⌘N opens right after; New branch in all projects… makes "
             + "\(allBranch) everywhere; web's submenu makes \(webBranch) in web alone and the button "
             + "reads \(allBranch) +1; the Git log opens a file of web's commit in a tab of its diff"
     ) { s in
-        let (root, webOrigin) = try await s.prepare(
-            "Make \(rootName) without git, holding \(projects.joined(separator: ", ")), each with an origin, web with a "
-                + "branch \(webSideBranch) too; a teammate pushes “\(teammateSubject)” to web's"
+        let (root, webOrigin, apiOrigin) = try await s.prepare(
+            "Make \(rootName) without git, holding \(projects.joined(separator: ", ")), each with an origin, web with "
+                + "a branch \(webSideBranch) too; a teammate pushes “\(teammateSubject)” to web's and "
+                + "“\(apiTeammateSubject)” to api's, and api commits “\(apiOwnSubject)” of its own"
         ) {
             var origins: [String: URL] = [:]
             var made: [URL] = []
@@ -59,7 +65,13 @@ enum MultiRepoGitScenario {
             let teammate = try await s.disk.clone(webOrigin, as: "web-teammate")
             try await s.disk.commit(teammateSubject, writing: ["README.md": "# web\nthe shop\n"], in: teammate)
             try await s.disk.git(["push", "-q", "origin", "HEAD"], in: teammate)
-            return (root, webOrigin)
+            let apiOrigin = try s.found(origins["api"], "api's origin")
+            let apiTeammate = try await s.disk.clone(apiOrigin, as: "api-teammate")
+            try await s.disk.commit(apiTeammateSubject, writing: ["README.md": "# api\nthe server\n"], in: apiTeammate)
+            try await s.disk.git(["push", "-q", "origin", "HEAD"], in: apiTeammate)
+            let api = try s.found(made.first, "api")
+            try await s.disk.commit(apiOwnSubject, writing: ["NOTES.md": "mine\n"], in: api)
+            return (root, webOrigin, apiOrigin)
         }
         var opened: NSWindow?
         try await s.step("Open \(rootName) as Finder hands a folder over") {
@@ -72,7 +84,8 @@ enum MultiRepoGitScenario {
                 got: "\(project.repository)"
             )
             let branch = try s.ui.titleBranch(in: s.ui.projectWindow(of: root))
-            try ScenarioCheckFailure.requireEqual(branch.text, "main", "the branch button")
+            // api's own commit is ahead of its origin until the update.
+            try ScenarioCheckFailure.requireEqual(branch.text, "main ↑1", "the branch button")
             try s.check(
                 branch.button.toolTip?.contains("Every project is on main") == true,
                 "the hint “Every project is on main”",
@@ -83,18 +96,26 @@ enum MultiRepoGitScenario {
         let window = try s.found(opened, "the window of \(rootName)")
         let project = try s.ui.project(at: root)
 
-        try await updateAll(root: root, webOrigin: webOrigin, window: window, s: s)
+        try await updateAll(root: root, origins: (web: webOrigin, api: apiOrigin), window: window, s: s)
         try await newBranchEverywhere(root: root, window: window, s: s)
         try await projectSubmenu(root: root, window: window, s: s)
         try await commitDiff(project: project, window: window, s: s)
     }
 
-    /// ⌥⌘T: Update project in each; web gets the teammate's commit, the others are up to date.
+    /// ⌥⌘T: Update project in each; web fast-forwards to the teammate's commit, infra is up to date, and api, whose
+    /// branch has diverged, merges once the one question is answered.
     ///
     /// While it runs, the actions of web's branch docs are off; ⌥⌘N opens New branch in all projects… the moment its
     /// notice shows.
-    private static func updateAll(root: URL, webOrigin: URL, window: NSWindow, s: ScenarioContext) async throws {
+    private static func updateAll(
+        root: URL,
+        origins: (web: URL, api: URL),
+        window: NSWindow,
+        s: ScenarioContext
+    ) async throws {
         let web = root.appending(path: "web", directoryHint: .isDirectory)
+        let api = root.appending(path: "api", directoryHint: .isDirectory)
+        let apiHead = try await s.disk.hash(in: api)
         try await s.prepare("web's origin holds its answer to a fetch until the scenario lets it go") {
             try await s.disk.holdFetches(of: web)
         }
@@ -134,23 +155,60 @@ enum MultiRepoGitScenario {
         try await s.prepare("web's origin answers") {
             try await s.disk.openGate(of: web)
         }
-        let title = "Updated 1 of 3 projects"
-        var webLine = false
+        let question = "In 1 project the branch has diverged: api"
+        try await s.step("Click Merge once “Update all projects” asks about api", within: .seconds(40)) {
+            try await s.whenShown(question, in: window, within: .seconds(40))
+            let dialog = try s.ui.requireDialog("Update all projects", in: window)
+            let merge = UIProbe.subtree(dialog).first {
+                $0.accessibilityRole() == .radioButton && $0.accessibilityLabel() == "Merge"
+            }
+            try s.user.press(try s.found(merge, "the Merge card"))
+        } expect: {
+            let dialog = try s.ui.requireDialog("Update all projects", in: window)
+            _ = try s.ui.button("Update", in: window, inside: dialog)
+            // The branches that had not diverged moved before the question; api waits for it.
+            let head = try await s.disk.hash(in: web)
+            let pushed = try await s.disk.hash(in: origins.web)
+            try ScenarioCheckFailure.requireEqual(head, pushed, "web's main before the answer")
+            let apiNow = try await s.disk.hash(in: api)
+            try ScenarioCheckFailure.requireEqual(apiNow, apiHead, "api's main before the answer")
+        }
+        await s.shot("update-diverged", of: window)
+        try await s.step("Click Update") {
+            let dialog = try s.ui.requireDialog("Update all projects", in: window)
+            try s.user.press(try s.ui.button("Update", in: window, inside: dialog))
+        } expect: {
+            try s.check(s.ui.dialog("Update all projects", in: window) == nil, "the dialog closed", got: "still open")
+        }
+
+        let title = "Updated 2 of 3 projects"
+        let lines = ["web: Updated main: 1 commit", "api: Updated main: 1 commit, 1 file"]
+        var shownLines: Set<String> = []
         try await s.step("Press ⌥⌘N (New branch in all projects…) as soon as the notice “\(title)” shows") {
             try await s.whenShown(title, in: window, within: .seconds(40))
             let texts = s.ui.views(in: window).compactMap { ($0 as? NSTextField)?.stringValue }
-            webLine = texts.contains { $0.contains("web: Updated main: 1 commit, 1 file") }
+            shownLines = Set(lines.filter { line in texts.contains { $0.contains(line) } })
             try s.user.press("n", [.command, .option], in: window)
         } expect: {
             // The update lets go of the Git actions before its notice, not after the log reads again.
             _ = try s.ui.requireDialog("New branch in all projects", in: window)
             try s.check(window.firstResponder is NSTextView, "the name field focused", got: "\(s.ui.focus(in: window))")
             let texts = s.ui.views(in: window).compactMap { ($0 as? NSTextField)?.stringValue }
-            webLine = webLine || texts.contains { $0.contains("web: Updated main: 1 commit, 1 file") }
-            try s.check(webLine, "the notice's line “web: Updated main: 1 commit, 1 file”", got: "none")
-            let head = try await s.disk.hash(in: web)
-            let pushed = try await s.disk.hash(in: webOrigin)
-            try ScenarioCheckFailure.requireEqual(head, pushed, "web's main after the update")
+            shownLines.formUnion(lines.filter { line in texts.contains { $0.contains(line) } })
+            for line in lines {
+                try s.check(shownLines.contains(line), "the notice's line “\(line)”", got: "none")
+            }
+            // Merge: api's own commit stays, the teammate's comes in as the second parent.
+            try ScenarioCheckFailure.requireEqual(
+                try await s.disk.hash(of: "HEAD^1", in: api),
+                apiHead,
+                "the first parent of api's main"
+            )
+            try ScenarioCheckFailure.requireEqual(
+                try await s.disk.hash(of: "HEAD^2", in: api),
+                try await s.disk.hash(in: origins.api),
+                "the second parent of api's main"
+            )
         }
         await s.shot("updated", of: window)
     }

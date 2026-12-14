@@ -18,8 +18,10 @@ package final class UpdateStore {
     package enum Start: Sendable, Hashable {
         /// No commits of the branch's own, or none incoming: it moves to the upstream at once, with no window.
         case fastForward
-        /// The window: commits on both sides to merge or rebase, or why Update cannot run.
-        case choose
+        /// Commits on both sides: Merge or Rebase is the user's to choose.
+        case diverged
+        /// Update cannot run, as with no upstream or a merge or rebase stopped; ``error`` or ``operation`` says why.
+        case cannotUpdate
         /// The fetch failed; ``error`` says why.
         case failed
     }
@@ -74,11 +76,11 @@ package final class UpdateStore {
 
     /// Reads the branch, fetches, and reads the counts again to tell whether there is anything to choose.
     ///
-    /// A branch that cannot update (no upstream, a merge or rebase stopped) asks for the window, which says why, with
-    /// no fetch; a fetch that fails stops here.
+    /// A branch that cannot update (no upstream, a merge or rebase stopped) is told with no fetch; a fetch that fails
+    /// stops here.
     package func start() async -> Start {
         await load()
-        guard canUpdate, error == nil else { return .choose }
+        guard canUpdate, error == nil else { return .cannotUpdate }
         phase = .loading
         do {
             try await project.services.fetcher.fetch(project.project.root)
@@ -87,8 +89,8 @@ package final class UpdateStore {
             return .failed
         }
         await load()
-        guard canUpdate, error == nil else { return .choose }
-        return ahead > 0 && behind > 0 ? .choose : .fastForward
+        guard canUpdate, error == nil else { return .cannotUpdate }
+        return ahead > 0 && behind > 0 ? .diverged : .fastForward
     }
 
     /// Reads the branch, its upstream, the counts and why Update cannot run.

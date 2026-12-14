@@ -39,44 +39,6 @@ struct MultiRepoBranchesTests {
         #expect(ProjectStore.branchSummary(["dev", "main"]) == "dev +1")
     }
 
-    @Test("Update all projects updates each project with an upstream and names why the others were not")
-    func updateAll() async throws {
-        let disk = try await DiskWorkspaces(repositories: ["ivroshe/api", "ivroshe/web"])
-        let api = disk.repo("ivroshe/api")
-        let remote = disk.base.appending(path: "api.git", directoryHint: .isDirectory)
-        let theirs = disk.base.appending(path: "theirs", directoryHint: .isDirectory)
-        try FileManager.default.createDirectory(at: remote, withIntermediateDirectories: true)
-        try await disk.git("init", "--quiet", "--bare", "--initial-branch=main", in: remote)
-        try await disk.git("remote", "add", "origin", remote.path(percentEncoded: false), in: api)
-        try await disk.git("push", "--quiet", "--set-upstream", "origin", "main", in: api)
-        try await disk.git(
-            "clone",
-            "--quiet",
-            remote.path(percentEncoded: false),
-            theirs.path(percentEncoded: false),
-            in: disk.base
-        )
-        try disk.write("shared.txt", "theirs\n", in: theirs)
-        try await disk.commitAll("theirs", in: theirs)
-        try await disk.git("push", "--quiet", "origin", "main", in: theirs)
-        let project = await disk.open(disk.repo("ivroshe"))
-
-        let report = await ProjectsUpdate.run(project.rootRepositories, details: disk.client, mode: .merge)
-
-        #expect(report.title == "Updated 1 of 2 projects")
-        #expect(report.lines.map(\.project) == ["api", "web"])
-        #expect(report.lines.map(\.outcome) == [.changed, .failed])
-        #expect(report.lines.first?.text.hasPrefix("Updated main: 1 commit") == true)
-        #expect(report.failedLines.map(\.shown) == ["web: main has no upstream branch to update from."])
-        #expect(report.needsAttention)
-        #expect(try String(contentsOf: api.appending(path: "shared.txt"), encoding: .utf8) == "theirs\n")
-
-        let apiOnly = Array(project.rootRepositories.prefix(1))
-        let again = await ProjectsUpdate.run(apiOnly, details: disk.client, mode: .merge)
-        #expect(again.title == "Every project is up to date")
-        #expect(!again.needsAttention)
-    }
-
     @Test("New branch in all projects starts from what every project has and makes the branch in each")
     func newBranchInAll() async throws {
         let disk = try await DiskWorkspaces(repositories: ["ivroshe/api", "ivroshe/web"])

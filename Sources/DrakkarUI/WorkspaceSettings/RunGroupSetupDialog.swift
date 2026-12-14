@@ -48,14 +48,13 @@ extension RunSetupDialog {
             buttons: [skip, run],
             sizeKey: .runSetup
         )
-        let folder = approval.workspace
         let approve = { [weak project] in
             guard let project else { return }
             Task { await project.approveGroupSetup(approval) }
         }
         let skipAll = { [weak project] in
             guard let project else { return }
-            Task { await project.skipGroupSetup(at: folder) }
+            Task { await project.skipGroupSetup(approval) }
         }
         run.onPress = approve
         dialog.onDefault = approve

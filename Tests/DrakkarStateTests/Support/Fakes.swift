@@ -199,7 +199,6 @@ final class FakeGit: GitClient, Sendable {
         .nothingToRestore
     }
     func push(_ request: PushRequest, in repository: URL) async throws {}
-    func deleteRemoteBranch(_ name: String, remote: String, in repository: URL) async throws {}
     func deleteRemoteBranch(_ name: String, remote: String, at tip: String, in repository: URL) async throws {}
 
     func checkMerge(_ branch: String, into target: String, in repository: URL) async throws -> MergeTreeResult {
@@ -931,8 +930,20 @@ final class FakeSessions: SessionStore, Sendable {
     func sessions(in scope: SessionScope) async -> [SessionSummary] { summaries.withLock { $0 } }
     func sessionUpdates(in scope: SessionScope) -> AsyncStream<[SessionSummary]> {
         let current = summaries.withLock { $0 }
-        return AsyncStream { $0.yield(current) }
+        return AsyncStream { continuation in
+            continuation.yield(current)
+            listeners.withLock { $0.append(continuation) }
+        }
     }
+
+    private let listeners = Mutex<[AsyncStream<[SessionSummary]>.Continuation]>([])
+
+    /// Lists `list` from now on and sends it to the streams open now, as a change on disk would.
+    func publish(_ list: [SessionSummary]) {
+        summaries.withLock { $0 = list }
+        for listener in listeners.withLock({ $0 }) { listener.yield(list) }
+    }
+
     func transcript(at file: URL) async throws(SessionStoreError) -> [TranscriptItem] { [] }
     func followTranscript(at file: URL) -> AsyncThrowingStream<[TranscriptItem], any Error> {
         AsyncThrowingStream { _ in }

@@ -501,6 +501,18 @@ struct FilesStoreTests {
         #expect(store.tabs.isEmpty)
     }
 
+    @Test("Rename in a folder that can't be read moves nothing and says why")
+    func renameInUnreadableFolder() async {
+        let (store, project) = await makeStore()
+        files.put(url(project, "dir/a.py"), "x\n")
+        files.unreadable.withLock { $0 = [url(project, "dir").path(percentEncoded: false)] }
+        await store.rename("dir/a.py", to: "b.py")
+        #expect(files.text(url(project, "dir/a.py")) == "x\n")
+        #expect(files.text(url(project, "dir/b.py")) == nil)
+        let title: String? = if case .failure(let title, _)? = project.notice { title } else { nil }
+        #expect(title == "Could not rename a.py")
+    }
+
     @Test("A folder knows its files and first change; Delete… counts the files inside")
     func folderContents() async {
         let (store, project) = await makeStore()

@@ -1,3 +1,4 @@
+import DrakkarModel
 import DrakkarServices
 import Foundation
 
@@ -68,7 +69,13 @@ extension GitLogStore {
             let git = owner.services.git
             do {
                 if let remote = item.remote {
-                    try await git.deleteRemoteBranch(remote.branch, remote: remote.remote, in: folder)
+                    // At the commit the plan showed: commits pushed there since must not go unseen.
+                    try await git.deleteRemoteBranch(
+                        remote.branch,
+                        remote: remote.remote,
+                        at: item.ref.target,
+                        in: folder
+                    )
                 } else {
                     let branch = try await undoRecord(of: item, in: owner, folder: folder)
                     // At the commit the plan showed, which Undo puts it back on.
@@ -76,6 +83,8 @@ extension GitLogStore {
                     restorable.append(branch)
                 }
                 result.deleted.append(item)
+            } catch GitError.pushRejected(.staleLease) {
+                await settleMovedRemote(item, git: git, folder: folder, into: &result)
             } catch {
                 result.failures.append(.init(item: item, message: ProjectStore.message(of: error)))
             }
@@ -84,6 +93,26 @@ extension GitLogStore {
         clearBranchFilter(ifDeleted: result.deleted)
         await reloadAfterBranchChange(in: Set(confirmed.keys.map(\.project)))
         return result
+    }
+
+    /// Settles a remote branch whose delete found it moved since the plan: one the remote no longer has went as
+    /// asked, as someone deleted it meanwhile; one at another commit stays.
+    private func settleMovedRemote(
+        _ item: BranchDeletionPlan.Item,
+        git: any GitClient,
+        folder: URL,
+        into result: inout BranchDeletionResult
+    ) async {
+        guard let remote = item.remote else { return }
+        do {
+            if try await git.fetchRemoteBranch(remote.branch, remote: remote.remote, in: folder) == nil {
+                result.deleted.append(item)
+            } else {
+                result.plan.keep(item, because: .moved)
+            }
+        } catch {
+            result.failures.append(.init(item: item, message: ProjectStore.message(of: error)))
+        }
     }
 
     /// Puts back the local branches a deletion removed: each on its commit, with its upstream and its star.

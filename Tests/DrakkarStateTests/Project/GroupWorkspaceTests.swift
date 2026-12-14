@@ -470,7 +470,10 @@ struct GroupWorkspaceTests {
         // The server settled web: it leaves the question.
         root.settleHostGroupSetup(at: folder, project: disk.repo("ivroshe/web"))
         #expect(root.groupSetupApproval?.projects.map(\.name) == ["api"])
-        await root.skipGroupSetup(at: folder)
+        await root.skipGroupSetup(question)
+        #expect(root.groupSetupApproval?.projects.map(\.name) == ["api"])
+        #expect(root.app?.preferences(for: api.project.root).skippedCommands.contains(commands) == false)
+        await root.skipGroupSetup(try #require(root.groupSetupApproval))
         #expect(root.app?.preferences(for: api.project.root).skippedCommands.contains(commands) == true)
         #expect(root.groupSetupApprovals.isEmpty)
         #expect(root.groupSetup(at: folder) == nil)

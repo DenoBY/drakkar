@@ -11,7 +11,8 @@ import Foundation
 /// (``ReviewStore/deleteForAgent(_:caller:)``); the other tools read the models and run no git. No tool
 /// pushes, and none merges or deletes but those two, which the user asks for (SEC-5). In a folder of several
 /// repositories the workspaces are of several (``WorkspaceGroup``): `create_workspaces` takes each task's
-/// projects, `add_workspace_project` adds one, and `merge_workspace` refuses such a workspace for now.
+/// projects, `add_workspace_project` adds one, and `merge_workspace` merges them together, each into its own
+/// target.
 @MainActor  // Spelled out: a nonisolated Sendable protocol would make the class nonisolated.
 final class AgentWorkspaceBroker: MCPToolHandler {
     weak var app: AppStore?

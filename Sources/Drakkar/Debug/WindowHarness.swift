@@ -1069,8 +1069,8 @@ final class WindowHarness {
             guard let commands = drakkar.workspaceSettings().repositoryCommands else { return true }
             await demo.setCreateSetup(.needsApproval(command: "uv sync\ncp .env.example .env", commands: commands))
             await drakkar.newWorkspace(agent: .claude)
-            if state == "setupskipped" {
-                drakkar.skipSetup()
+            if state == "setupskipped", let approval = drakkar.setupApproval {
+                drakkar.skipSetup(hash: approval.hash)
                 await settle()
             }
         case "setupfailed":
@@ -1930,7 +1930,6 @@ private actor DemoGit: GitClient {
         .nothingToRestore
     }
     func push(_ request: PushRequest, in repository: URL) async throws {}
-    func deleteRemoteBranch(_ name: String, remote: String, in repository: URL) async throws {}
     func deleteRemoteBranch(_ name: String, remote: String, at tip: String, in repository: URL) async throws {}
 
     func checkMerge(_ branch: String, into target: String, in repository: URL) async throws -> MergeTreeResult {

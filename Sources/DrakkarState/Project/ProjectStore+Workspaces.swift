@@ -94,7 +94,7 @@ extension ProjectStore {
     /// branch is reserved before the first await and the folder name as soon as it is chosen, so two
     /// never take the same one. Setup, teardown and the copied files are the project's
     /// ``workspaceSettings()``. A setup from the repository that is not approved yet waits in
-    /// ``setupApprovals``: the agent starts once ``approveSetup(hash:)`` or ``skipSetup()`` answers. A
+    /// ``setupApprovals``: the agent starts once ``approveSetup(hash:)`` or ``skipSetup(hash:)`` answers. A
     /// failed setup keeps the agent from starting: a shell tab opens with the Setup failed strip
     /// (``setupStatus(at:)``). Nothing is shown for a failure; the caller decides.
     ///

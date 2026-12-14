@@ -30,7 +30,7 @@ extension ProjectStore {
     /// unmerged takes them with it.
     func scheduleAgentFileChecks(after refreshed: [WorkspaceModel]) {
         let candidates = refreshed.flatMap(agentFileCandidates(after:))
-        guard !candidates.isEmpty else { return }
+        guard !isClosed, !candidates.isEmpty else { return }
         pendingAgentFileChecks.formUnion(candidates.map { PathKey.normalized($0.path) })
         guard agentFileCheckTask == nil else { return }
         // Holds the store only while one workspace is checked; closing the project cancels it.

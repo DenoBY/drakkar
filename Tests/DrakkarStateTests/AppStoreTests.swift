@@ -335,6 +335,19 @@ struct ProjectStoreTests {
         #expect(project.freeName(basedOn: "ws-1") == "ws-1-2")
     }
 
+    @Test("A closed project starts no merge or agent-file checks, as a refresh that ends after the close asks")
+    func closedSchedulesNoChecks() async throws {
+        let harness = Harness(repository: FakeRepository(workspaces: ["ws-1"]))
+        let project = await harness.open()
+        let workspace = try #require(project.workspaces.first)
+        workspace.createdBy = .agent
+        harness.store.closeProject(project)
+        project.scheduleMergeChecks(after: [workspace])
+        project.scheduleAgentFileChecks(after: [workspace])
+        #expect(project.mergeCheckTask == nil)
+        #expect(project.agentFileCheckTask == nil)
+    }
+
     @Test("Custom tabs are not main tabs: no row under YOUR BRANCH, not in its tab count")
     func customTabsNotMain() async {
         let harness = Harness()
