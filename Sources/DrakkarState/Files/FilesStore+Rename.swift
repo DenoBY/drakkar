@@ -129,7 +129,7 @@ extension FilesStore {
         guard let app = project?.app else { return }
         var updated = app.settings
         updated.updateReferencesOnRename = on
-        Task { await app.saveSettings(updated) }
+        app.saveSettingsSoon(updated)
     }
 
     func apply(_ form: FileNameForm) async {
@@ -198,8 +198,8 @@ extension FilesStore {
         let old = (path as NSString).lastPathComponent
         guard !name.isEmpty, name != old, !name.contains("/") else { return }
         let copy = copyPath
-        let plan = RenamePlan(copy: copy, path: path, name: name, isFolder: await isFolder(path, in: copy))
         do {
+            let plan = RenamePlan(copy: copy, path: path, name: name, isFolder: try await isFolder(path, in: copy))
             try await carryOut(plan, asked: []) {}
         } catch {
             fail("Could not rename \(old)", error)
@@ -407,10 +407,10 @@ extension FilesStore {
         return String(bytes: data.prefix { $0 != UInt8(ascii: "\n") }, encoding: .utf8) ?? ""
     }
 
-    func isFolder(_ path: String, in copy: URL) async -> Bool {
+    func isFolder(_ path: String, in copy: URL) async throws -> Bool {
         let parent = (path as NSString).deletingLastPathComponent
         let folder = parent.isEmpty ? copy : copy.appending(path: parent, directoryHint: .isDirectory)
-        let entries = (try? await filesServices.files.entries(of: folder)) ?? []
+        let entries = try await filesServices.files.entries(of: folder)
         let name = (path as NSString).lastPathComponent
         return entries.first { $0.name == name }?.isFolder ?? false
     }

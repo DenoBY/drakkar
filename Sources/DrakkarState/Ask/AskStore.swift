@@ -235,6 +235,9 @@ package final class AskStore {
 
     /// Stops the answer under way in the conversation of `sessionID` (Stop): what it wrote so far stays, and the next
     /// question may go once its program is gone.
+    ///
+    /// When its program outlives the stop, the answer fails and the next question starts a new session: resuming
+    /// this one would make a second writer of it.
     package func stop(_ sessionID: String) async {
         guard let run = runs.removeValue(forKey: sessionID) else { return }
         readings[sessionID] = nil
@@ -242,6 +245,13 @@ package final class AskStore {
             try await host?.stop(run.id)
         } catch {
             Self.log.error("A question did not stop", error: error)
+            run.task.cancel()
+            guard runs[sessionID] == nil else { return }
+            if var conversation = conversation(sessionID), conversation.isStarted {
+                conversation.isStarted = false
+                replace(conversation)
+            }
+            return ended(sessionID, run: nil, as: .failed(reason: Self.outlivedStopReason, output: ""))
         }
         run.task.cancel()
         // After the program is gone: the next question resumes the session, not a fork of it.
@@ -342,6 +352,8 @@ package final class AskStore {
 
     /// Why an answer under way when the project closed has no end.
     static let closedReason = "The answer stopped: the project closed."
+    /// Why a stopped answer whose program outlived the stop failed.
+    static let outlivedStopReason = "The agent's program did not stop: the next question starts a new session."
 
     private var host: HostAsk? {
         project?.placeClient.map(HostAsk.init)

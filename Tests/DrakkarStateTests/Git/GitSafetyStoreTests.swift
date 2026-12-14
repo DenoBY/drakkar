@@ -516,7 +516,7 @@ struct GitSafetyStoreTests {
         let head = try await pushed.disk.commitAll("mine", in: pushed.repo)
 
         let store = UpdateStore(project: pushed.project, details: pushed.disk.client)
-        #expect(await store.start() == .choose)
+        #expect(await store.start() == .diverged)
         #expect(store.branch == "main")
         #expect(store.upstream == "origin/main")
         #expect(store.behind == 1)
@@ -533,7 +533,7 @@ struct GitSafetyStoreTests {
         await pushed.project.refreshGit()
 
         let store = UpdateStore(project: pushed.project, details: pushed.disk.client)
-        #expect(await store.start() == .choose)
+        #expect(await store.start() == .cannotUpdate)
         #expect(store.canUpdate == false)
         #expect(store.error == "loose has no upstream branch to update from.")
     }

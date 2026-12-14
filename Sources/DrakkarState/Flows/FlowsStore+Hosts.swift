@@ -13,7 +13,10 @@ enum FlowsHost: Hashable {
 struct FollowedFlowsHost {
     let client: HostClient
     /// The version of the copy the host last took since it connected, `nil` before one.
-    var sent: String?
+    private(set) var sent: String?
+    /// How many times the host connected since the store followed it: a sending that began before the last connection
+    /// may have reached the host that connection replaced.
+    private(set) var connection = 0
     /// The sending under way, which the next waits for: the host takes the copies in the order they changed.
     var sending: Task<Void, Never>?
     /// Following the host's handshakes and its agents' proposals.
@@ -22,6 +25,24 @@ struct FollowedFlowsHost {
     var retry: Task<Void, Never>?
     /// The proposals of the host's agents the store took that the host was not told of yet.
     var untold: Set<UUID> = []
+
+    init(client: HostClient, following: [Task<Void, Never>]) {
+        self.client = client
+        self.following = following
+    }
+
+    /// Notes that the host connected again: it may have lost its copy, or kept one the flows changed after.
+    mutating func connected() {
+        connection += 1
+        sent = nil
+    }
+
+    /// Notes that the host took the copy `version` sent while ``connection`` was `connection`; one sent before the
+    /// last connection says nothing of the host now.
+    mutating func took(_ version: String, sentOn connection: Int) {
+        guard connection == self.connection else { return }
+        sent = version
+    }
 }
 
 // Every host keeps a copy of the Mac's flows, which its checks, plugins and Always rules read with or without the Mac
@@ -89,8 +110,7 @@ extension FlowsStore {
         stopFollowing(host)
         let connections = Task { [weak self] in
             for await _ in await client.connections() {
-                // A host that connects again may have lost its copy, or kept one the flows changed after.
-                self?.hosts[host]?.sent = nil
+                self?.hosts[host]?.connected()
                 _ = self?.send(to: host)
                 await self?.tellTaken(to: host)
             }
@@ -131,7 +151,7 @@ extension FlowsStore {
         do {
             try await HostFlows(client: client).sync(copy)
             // Re-check after await: the host may have been replaced, or connected again meanwhile.
-            if hosts[host]?.client === client { hosts[host]?.sent = copy.version }
+            if hosts[host]?.client === client { hosts[host]?.took(copy.version, sentOn: followed.connection) }
         } catch {
             Self.hostsLog.info("The flows did not reach a host", error: error)
             // An offline host, or one of another build, gets the flows when it connects again (``follow(_:client:)``);

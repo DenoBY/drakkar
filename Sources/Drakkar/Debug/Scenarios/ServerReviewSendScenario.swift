@@ -141,9 +141,6 @@ enum ServerReviewSendScenario {
         }
         try await send(review: review, pane: pane, server: server.name, in: window, s: s)
 
-        try await s.prepare("\(server.name) lets the app's key in again") {
-            try await server.comeBack()
-        }
         try await ServerLinkScenario.reconnect(server, in: window, s: s)
         try await s.step("Look at the agent's pane", within: .seconds(60)) {
         } expect: {

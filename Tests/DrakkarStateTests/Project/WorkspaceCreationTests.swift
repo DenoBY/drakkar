@@ -427,7 +427,7 @@ struct WorkspaceSettingsTests {
         harness.worktrees.createSetup.withLock { $0 = .needsApproval(command: "make up", commands: commands) }
         await project.newWorkspace(agent: .claude)
         #expect(project.setupApproval != nil)
-        project.skipSetup()
+        project.skipSetup(hash: try #require(project.setupApproval).hash)
         #expect(project.setupApproval == nil)
         #expect(harness.worktrees.setupRuns.withLock { $0.isEmpty })
         #expect(project.tab(for: project.workspaces[0]) != nil)
@@ -462,7 +462,7 @@ struct WorkspaceSettingsTests {
         harness.worktrees.createSetup.withLock { $0 = .needsApproval(command: "make up", commands: commands) }
         await project.newWorkspace(agent: .claude)
         let first = try #require(project.workspaces.first)
-        project.skipSetup()
+        project.skipSetup(hash: try #require(project.setupApproval).hash)
 
         await project.newWorkspace(agent: .claude)
         #expect(project.setupApproval == nil)
@@ -491,7 +491,7 @@ struct WorkspaceSettingsTests {
         harness.worktrees.createSetup.withLock { $0 = .needsApproval(command: "make up", commands: commands) }
         await project.newWorkspace(agent: .claude)
         let first = try #require(project.workspaces.first)
-        project.skipSetup()
+        project.skipSetup(hash: try #require(project.setupApproval).hash)
         await project.runSkippedSetup(in: first.path)
         #expect(project.setupApproval != nil)
 
@@ -515,7 +515,7 @@ struct WorkspaceSettingsTests {
         harness.worktrees.createSetup.withLock { $0 = .needsApproval(command: "make up", commands: commands) }
         await project.newWorkspace(agent: .claude)
         let workspace = try #require(project.workspaces.first)
-        project.skipSetup()
+        project.skipSetup(hash: try #require(project.setupApproval).hash)
         await project.runSkippedSetup(in: workspace.path)
         let question = try #require(project.setupApproval)
         // A setup waiting for the answer does not hold a Delete back.
@@ -541,7 +541,7 @@ struct WorkspaceSettingsTests {
         }
         await project.newWorkspace(agent: .claude)
         let workspace = try #require(project.workspaces.first)
-        project.skipSetup()
+        project.skipSetup(hash: try #require(project.setupApproval).hash)
         await project.runSkippedSetup(in: workspace.path)
         let question = try #require(project.setupApproval)
 

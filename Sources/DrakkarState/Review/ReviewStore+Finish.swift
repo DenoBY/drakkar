@@ -144,10 +144,29 @@ extension ReviewStore {
     /// The branch type a `ws-N` branch is offered when Settings list it.
     private static let defaultBranchType = "feature"
 
-    /// The name the branch has on origin: its upstream's, else its own; local and origin names are one.
-    func remoteBranch(of workspace: WorkspaceModel, upstream: String?) -> String {
-        if let upstream { return ReviewNaming.remoteBranch(fromUpstream: upstream) }
-        return workspace.branch ?? workspace.folderName
+    /// Where Push sends `branch` of the copy at `folder`: where the Push window would.
+    ///
+    /// That is ``PushStore/route(of:status:in:git:details:)``, while it is origin's branch the upstream already is, or
+    /// one the push makes the upstream. Any other place, such as a fork's push remote or an upstream of another name,
+    /// is refused: Push… shows where the branch goes before it sends it.
+    func pushRoute(of branch: String, status: StatusSnapshot, in folder: URL) async throws -> PushStore.Route {
+        guard let project, let details = services?.details else { throw CancellationError() }
+        let route = try await PushStore.route(
+            of: branch,
+            status: status,
+            in: folder,
+            git: project.services.git,
+            details: details
+        )
+        guard case .to(let destination, _) = route else { return route }
+        if destination.remote == ProjectStore.originRemote, destination.isUpstream || destination.setsUpstream {
+            return route
+        }
+        let goes = "\(destination.remote)/\(destination.branch)"
+        let place =
+            status.existingUpstream.map { "\(branch) tracks \($0), and git pushes it to \(goes)." }
+            ?? "git pushes \(branch) to \(goes)."
+        return .refused(place + " Push it with Push… (⇧⌘K), which shows where it goes.")
     }
 
     /// True for a branch New workspace made without a name: `ws-N`.
@@ -203,6 +222,14 @@ extension ReviewStore {
         case name(String)
         /// The branch is in use: ``renameRefusal(of:)``.
         case busy(String)
+
+        /// The notice of Rename and push that stopped here.
+        var notice: ReviewNotice {
+            switch self {
+            case .name(let problem): .failure(title: "Not pushed", detail: problem)
+            case .busy(let refusal): .failure(title: "Not renamed", detail: refusal)
+            }
+        }
     }
 
     /// Returns why the branch of `workspace` must not be renamed now, `nil` when it may
@@ -259,22 +286,22 @@ extension ReviewStore {
                 notice = .failure(title: "Not pushed", detail: "\(workspace.name) has no branch checked out.")
                 return false
             }
-            if let upstream = facts.status.upstream {
-                let remote = ReviewNaming.remoteBranch(fromUpstream: upstream)
-                notice = .failure(title: "Not renamed", detail: "\(branch) is on origin as \(remote) already.")
+            var destination: PushStore.Destination
+            switch try await pushRoute(of: branch, status: facts.status, in: workspace.path) {
+            case .to(let found, _) where found.isUpstream:
+                notice = .failure(title: "Not renamed", detail: "\(branch) is on origin as \(found.branch) already.")
+                return false
+            case .to(let found, _): destination = found
+            case .refused(let reason):
+                notice = .failure(title: "Not pushed", detail: reason)
                 return false
             }
-            switch try await rename(workspace, from: branch, to: newName) {
-            case .name(let problem)?:
-                notice = .failure(title: "Not pushed", detail: problem)
+            if let stop = try await rename(workspace, from: branch, to: newName) {
+                notice = stop.notice
                 return false
-            case .busy(let refusal)?:
-                notice = .failure(title: "Not renamed", detail: refusal)
-                return false
-            case nil:
-                break
             }
-            try await pushBranch(newName, as: newName, in: workspace)
+            destination.branch = newName
+            try await pushBranch(newName, to: destination, in: workspace)
             notice = .pushed(remoteBranch: newName, localBranch: newName)
             if target === workspace { reload() }
             return true
@@ -284,7 +311,8 @@ extension ReviewStore {
         }
     }
 
-    /// Pushes a workspace branch to origin under its own name and sets the upstream.
+    /// Pushes a workspace branch to origin: to its upstream there, else under its own name, which becomes the
+    /// upstream (``pushRoute(of:status:in:)``).
     ///
     /// A first push of a `ws-N` branch, or under a name origin already uses, does not run: its notice says
     /// why and where to rename the branch.
@@ -306,11 +334,18 @@ extension ReviewStore {
                 notice = .failure(title: "Not pushed", detail: "\(workspace.name) has no branch checked out.")
                 return
             }
-            let remote = remoteBranch(of: workspace, upstream: facts.status.upstream)
-            if facts.status.upstream == nil {
+            let destination: PushStore.Destination
+            switch try await pushRoute(of: branch, status: facts.status, in: workspace.path) {
+            case .to(let found, _): destination = found
+            case .refused(let reason):
+                isRunning = false
+                notice = .failure(title: "Not pushed", detail: reason)
+                return
+            }
+            if !destination.isUpstream {
                 let problem =
                     Self.isUnnamed(branch)
-                    ? "\(branch) has no name yet." : await branchNameProblem(remote, for: workspace)
+                    ? "\(branch) has no name yet." : await branchNameProblem(destination.branch, for: workspace)
                 if let problem {
                     isRunning = false
                     notice = .failure(
@@ -320,9 +355,9 @@ extension ReviewStore {
                     return
                 }
             }
-            try await pushBranch(branch, as: remote, in: workspace)
+            try await pushBranch(branch, to: destination, in: workspace)
             isRunning = false
-            notice = .pushed(remoteBranch: remote, localBranch: branch)
+            notice = .pushed(remoteBranch: destination.branch, localBranch: branch)
             if target === workspace { reload() }
         } catch {
             isRunning = false
@@ -336,12 +371,11 @@ extension ReviewStore {
         workspace.stoppedOperation.map { .failure(title: title, detail: FinishBlock.stopped($0).reason + ".") }
     }
 
-    private func pushBranch(_ branch: String, as remote: String, in workspace: WorkspaceModel) async throws {
+    private func pushBranch(_ branch: String, to destination: PushStore.Destination, in workspace: WorkspaceModel)
+        async throws
+    {
         guard let project else { return }
-        try await project.services.git.push(
-            PushRequest(branch: branch, remoteBranch: remote, setUpstream: true),
-            in: workspace.path
-        )
+        try await project.services.git.push(PushRequest(branch, to: destination), in: workspace.path)
     }
 
     static func pushMessage(_ error: any Error) -> String {

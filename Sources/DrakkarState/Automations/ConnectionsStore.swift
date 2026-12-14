@@ -489,6 +489,8 @@ package final class ConnectionsStore {
                     guard !Task.isCancelled else { return }
                     self?.note(status, of: name)
                 }
+                // A cancelled listing's place may be another's by now.
+                guard !Task.isCancelled else { return }
                 self?.checks[name] = nil
             }
         }

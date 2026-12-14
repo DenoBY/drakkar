@@ -237,11 +237,10 @@ package final class SessionsStore {
         follows[key]?.listedScope = scope
         if store.isServerPlace { store.noteListedSessions(list) }
         guard list != listedByPlace[key] else { return }
-        let before = summaries
+        let before = listedByPlace[key] ?? []
         listedByPlace[key] = list
         merge()
-        // A session gone from one machine and listed by another, as a moved one, keeps its star.
-        if sameScope { pruneFavourites(gone: before, keeping: summaries) }
+        if sameScope { pruneFavourites(listedBefore: before, now: list) }
         if let viewer, let fresh = summaries.first(where: { $0.id == viewer.summary.id }) {
             viewer.update(fresh)
         }
@@ -410,18 +409,24 @@ package final class SessionsStore {
         return selectedRow(in: rows)?.id
     }
 
-    /// Drops the stars of sessions whose transcripts are gone: listed before, no longer listed.
+    /// Drops the stars of sessions whose transcripts are gone: listed before by a place, no longer listed by it, nor
+    /// by another place.
     ///
     /// A session missing from a list is no proof by itself: the folders of another scope, as after
-    /// a move of the workspaces' location, do not hold it. An empty list is none either: an
-    /// unreadable folder of the agent lists nothing, and would erase every star.
+    /// a move of the workspaces' location, do not hold it, and a session moved to another machine is listed there. An
+    /// empty list of the place is none either: an unreadable folder of the agent lists nothing, and would erase every
+    /// star of that place.
     ///
     /// A star whose transcript went while Drakkar was closed, as an agent deletes old ones on its own,
     /// is never listed and so stays saved. It shows nowhere: stars and their count come from the
     /// listed sessions.
-    private func pruneFavourites(gone before: [SessionSummary], keeping list: [SessionSummary]) {
+    ///
+    /// - Parameters:
+    ///   - before: What the place listed before.
+    ///   - list: What it lists now.
+    private func pruneFavourites(listedBefore before: [SessionSummary], now list: [SessionSummary]) {
         guard !favourites.isEmpty, !list.isEmpty else { return }
-        let gone = Set(before.map(\.id)).subtracting(list.map(\.id))
+        let gone = Set(before.map(\.id)).subtracting(summaries.map(\.id))
         let kept = favourites.subtracting(gone)
         guard kept != favourites else { return }
         favourites = kept
@@ -495,12 +500,15 @@ package final class SessionsStore {
         }
         // Re-check after await: the list may have been reloaded with the new title already, and
         // the Session screen may show another session by now.
-        guard let index = summaries.firstIndex(where: { $0.id == id }), summaries[index].title != trimmed else {
-            return
-        }
-        summaries[index].title = trimmed
-        summaries[index].titleSource = .custom
-        if let viewer, viewer.summary.id == id { viewer.update(summaries[index]) }
+        guard let owner = owners[id], var listed = listedByPlace[owner],
+            let index = listed.firstIndex(where: { $0.id == id }), listed[index].title != trimmed
+        else { return }
+        // In the place's own list too: the next merge, on any place's news, builds the list from it.
+        listed[index].title = trimmed
+        listed[index].titleSource = .custom
+        listedByPlace[owner] = listed
+        merge()
+        if let viewer, viewer.summary.id == id { viewer.update(listed[index]) }
     }
 
     // MARK: - The Session screen

@@ -48,7 +48,7 @@ extension ProjectStore {
     }
 
     private func queueMergeChecks(_ candidates: [WorkspaceModel]) {
-        guard !candidates.isEmpty else { return }
+        guard !isClosed, !candidates.isEmpty else { return }
         pendingMergeChecks.formUnion(candidates.map { PathKey.normalized($0.path) })
         guard mergeCheckTask == nil else { return }
         // Holds the store only while one child is checked; closing the project cancels it.
@@ -311,6 +311,7 @@ extension AppStore {
         if !result.stopped {
             trash.keepElsewhere(result.trashed, batch: batch)
             project.noteWorkspaceDeleted(at: key, batch: trash.keeps(batch) ? batch : nil, wasMerged: true)
+            project.review?.forgetRemoved(result)
         }
         await project.refreshGit()
         guard result.stopped else {

@@ -233,7 +233,7 @@ final class DiskWorkspaces {
         // The app connects this Mac's host first thing at its start: a test that never starts it reaches the host's
         // keeper of the trash too.
         app.machines.start()
-        center = Self.reviewCenter()
+        center = Self.reviewCenter(details: client)
         app.reviews = center
         Self.follow(app, played, clock: clock, turns: turns)
         for name in repositories {
@@ -338,13 +338,14 @@ final class DiskWorkspaces {
         DeleteParts(remover: removals, occupancy: occupancy, leftBehind: leftBehind)
     }
 
-    private static func reviewCenter() -> ReviewCenter {
+    private static func reviewCenter(details: any GitDetails) -> ReviewCenter {
         ReviewCenter(
             services: ReviewServices(
                 trash: { _ in },
                 readFile: { _ in nil },
                 fileSize: { _ in nil },
-                rollBackBlocks: { _ in .changedOnDisk }
+                rollBackBlocks: { _ in .changedOnDisk },
+                details: details
             )
         )
     }
@@ -407,7 +408,7 @@ final class DiskWorkspaces {
             .automating(with: automations),
             thisMac: thisMac
         )
-        center = Self.reviewCenter()
+        center = Self.reviewCenter(details: client)
         app.reviews = center
         Self.follow(app, played, clock: clock, turns: turns)
         await app.start(launchDirectory: nil)

@@ -248,7 +248,7 @@ struct WorktreeEndToEndTests {
         _ = try await disk.newWorkspace(in: project)
         let changed = try #require(project.setupApproval)
         #expect(changed.hash != first.hash)
-        project.skipSetup()
+        project.skipSetup(hash: changed.hash)
         #expect(project.workspaceSettings().isSkipped)
 
         await disk.relaunch()

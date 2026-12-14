@@ -318,15 +318,13 @@ extension AppStore {
         return nil
     }
 
-    /// Retires the tabs of the folders at the normalized paths `keys` before they go, under the trash batch `batch`.
+    /// Retires the tabs of the folders at the normalized paths `keys` before they go, under the trash batch `batch`;
+    /// Review forgets the copies there once their folders are gone, as the host may yet keep them.
     func retire(_ keys: Set<String>, batch: UUID, in project: ProjectStore) {
         // Agents must not keep running in folders that are about to disappear.
         project.retireTabs(at: keys, batch: batch)
-        if let review = project.review {
-            for copy in project.copies where keys.contains(PathKey.normalized(copy.path)) {
-                if review.target === copy { review.pick(project.main) }
-                review.forget(copyAt: copy.path)
-            }
+        if let review = project.review, let target = review.target, keys.contains(PathKey.normalized(target.path)) {
+            review.pick(project.main)
         }
     }
 
@@ -499,6 +497,7 @@ extension AppStore {
         case .removed(let result, let batch):
             trash.keepElsewhere(result.trashed, batch: batch)
             project.noteRemoval(result)
+            review.forgetRemoved(result)
             // The branch the host measured the work against at the end, as the branch that stays was kept for it.
             let target = ended.target ?? asked?.target ?? project.main.branch ?? "HEAD"
             review.notice = nil

@@ -1,6 +1,7 @@
 import DrakkarModel
 import DrakkarServices
 import Foundation
+import Observation
 
 /// What a git action across the projects of a folder of several did in each, for one notice.
 package struct ProjectsReport: Sendable, Hashable {
@@ -61,39 +62,90 @@ package struct ProjectsReport: Sendable, Hashable {
     }
 }
 
+/// The one question of Update all projects for the projects whose branch has diverged: Merge or Rebase for all.
+@Observable
+package final class DivergedUpdate {
+    package let projects: [String]
+    package var mode: UpdateMode
+
+    package init(projects: [String], mode: UpdateMode) {
+        self.projects = projects
+        self.mode = mode
+    }
+
+    /// `In 2 projects the branch has diverged: api, web`.
+    package var text: String {
+        "In \(GitText.count(projects.count, "project")) the branch has diverged: \(projects.joined(separator: ", "))"
+    }
+}
+
 /// Update all projects ⌥⌘T of a folder of several repositories: Update project in each, one after another.
 @MainActor
 package enum ProjectsUpdate {
-    /// Fetches each repository and brings its upstream into its main checkout's branch, as Update project does.
+    /// Fetches each repository and fast-forwards its main checkout's branch to its upstream, as Update project does;
+    /// the branches that went their own way wait for one Merge or Rebase for all of them.
     ///
     /// - Parameters:
     ///   - repositories: The projects, in the order they are updated.
     ///   - details: Upstream and range reads.
-    ///   - mode: Merge or rebase, the last Update choice.
+    ///   - choose: Asks once, after the others are done, how to update the projects whose branch has commits on both
+    ///     sides; `nil` leaves them as they are. Not asked when none has.
     /// - Returns: What happened in each project; one that cannot be updated, such as one without an upstream,
     ///   is a failed line and the others go on.
     package static func run(
         _ repositories: [RootRepository],
         details: any GitDetails,
-        mode: UpdateMode
+        choose: (_ diverged: [String]) async -> UpdateMode?
     ) async -> ProjectsReport {
         var lines: [ProjectsReport.Line] = []
+        var diverged: [(store: UpdateStore, name: String)] = []
         for repository in repositories {
-            let store = UpdateStore(project: repository.store, details: details, mode: mode)
-            await store.load()
-            lines.append(await update(store, name: repository.project.name))
+            let store = UpdateStore(project: repository.store, details: details)
+            let name = repository.project.name
+            if let line = await fastForward(store, name: name) {
+                lines.append(line)
+            } else {
+                diverged.append((store, name))
+            }
+        }
+        if !diverged.isEmpty {
+            let mode = await choose(diverged.map(\.name))
+            for (store, name) in diverged {
+                guard let mode else {
+                    lines.append(ProjectsReport.Line(project: name, text: notUpdated(store), outcome: .failed))
+                    continue
+                }
+                store.mode = mode
+                lines.append(await update(store, name: name))
+            }
         }
         return ProjectsReport(title: title(of: lines), lines: lines)
     }
 
+    /// Fetches and fast-forwards one project.
+    ///
+    /// - Returns: The project's line; `nil` when its branch has commits on both sides.
+    private static func fastForward(_ store: UpdateStore, name: String) async -> ProjectsReport.Line? {
+        switch await store.start() {
+        case .diverged:
+            return nil
+        case .cannotUpdate, .failed:
+            return failedLine(store, name: name)
+        case .fastForward:
+            switch await store.fastForward() {
+            case .updated(let report): return line(report, name: name)
+            case .diverged: return nil
+            case .failed: return failedLine(store, name: name)
+            }
+        }
+    }
+
     private static func update(_ store: UpdateStore, name: String) async -> ProjectsReport.Line {
-        guard store.canUpdate else {
-            let reason = store.operation.map { OperationText.sentence($0) } ?? store.error ?? "Nothing to update from"
-            return ProjectsReport.Line(project: name, text: reason, outcome: .failed)
-        }
-        guard let report = await store.update() else {
-            return ProjectsReport.Line(project: name, text: store.error ?? "Update failed", outcome: .failed)
-        }
+        guard let report = await store.update() else { return failedLine(store, name: name) }
+        return line(report, name: name)
+    }
+
+    private static func line(_ report: GitActionReport, name: String) -> ProjectsReport.Line {
         if let stash = report.keptStash {
             return ProjectsReport.Line(project: name, text: report.title, outcome: .keptStash(stash))
         }
@@ -102,6 +154,16 @@ package enum ProjectsUpdate {
             text: report.title,
             outcome: report.showsCommits ? .changed : .unchanged
         )
+    }
+
+    private static func failedLine(_ store: UpdateStore, name: String) -> ProjectsReport.Line {
+        let reason = store.operation.map { OperationText.sentence($0) } ?? store.error ?? "Nothing to update from"
+        return ProjectsReport.Line(project: name, text: reason, outcome: .failed)
+    }
+
+    /// `Not updated: main has diverged from origin/main`.
+    private static func notUpdated(_ store: UpdateStore) -> String {
+        "Not updated: \(store.branch ?? "HEAD") has diverged from \(store.upstream ?? "its upstream")"
     }
 
     /// `Updated 2 of 5 projects`, `Every project is up to date`, or `No project updated` when the rest failed.

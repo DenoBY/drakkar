@@ -232,6 +232,81 @@ struct ReviewStoreTests {
         #expect(review.notice == .pushed(remoteBranch: "worktree-fix", localBranch: "worktree-fix"))
     }
 
+    @Test(
+        "An upstream nobody chose goes nowhere: the branch is pushed under its own name and becomes the upstream",
+        arguments: [
+            // `git checkout -b fix origin/main`: origin's default branch.
+            ("origin/main", nil),
+            // `git switch --create fix origin/develop`, as the reflog records it.
+            ("origin/develop", "origin/develop"),
+            // A local branch.
+            ("main", nil),
+        ] as [(String, String?)]
+    )
+    func pushPastAccidentalUpstream(upstream: String, createdFrom: String?) async throws {
+        var repository = ReviewRepository()
+        repository.upstream = upstream
+        repository.defaultBranch = "main"
+        repository.createdFrom = createdFrom
+        let setup = try #require(await reviewed(repository))
+        await setup.review.push(setup.workspace)
+        let pushes = setup.harness.git.state.withLock { $0.pushes }
+        #expect(pushes == [PushRequest(branch: "worktree-fix", remoteBranch: "worktree-fix", setUpstream: true)])
+    }
+
+    @Test("A branch that tracks its namesake on origin is pushed there and keeps its upstream")
+    func pushToUpstream() async throws {
+        var repository = ReviewRepository()
+        repository.upstream = "origin/worktree-fix"
+        let setup = try #require(await reviewed(repository))
+        await setup.review.push(setup.workspace)
+        let pushes = setup.harness.git.state.withLock { $0.pushes }
+        #expect(pushes == [PushRequest(branch: "worktree-fix", remoteBranch: "worktree-fix", setUpstream: false)])
+        #expect(setup.review.notice == .pushed(remoteBranch: "worktree-fix", localBranch: "worktree-fix"))
+    }
+
+    @Test("An upstream someone chose under another name is pushed to only with push.default=upstream")
+    func pushToChosenUpstream() async throws {
+        var repository = ReviewRepository()
+        repository.upstream = "origin/release"
+        repository.defaultBranch = "main"
+        let setup = try #require(await reviewed(repository))
+        await setup.review.push(setup.workspace)
+        #expect(setup.harness.git.state.withLock { $0.pushes.isEmpty })
+        let refusal =
+            "worktree-fix tracks origin/release, and git pushes it to origin/worktree-fix. "
+            + "Push it with Push… (⇧⌘K), which shows where it goes."
+        #expect(setup.review.notice == .failure(title: "Not pushed", detail: refusal))
+
+        setup.harness.git.state.withLock { $0.pushDefault = "upstream" }
+        await setup.review.push(setup.workspace)
+        let pushes = setup.harness.git.state.withLock { $0.pushes }
+        #expect(pushes == [PushRequest(branch: "worktree-fix", remoteBranch: "release", setUpstream: false)])
+    }
+
+    @Test("A fork's branch is not pushed: neither to the upstream remote nor to a push remote of its own")
+    func pushRefusedInFork() async throws {
+        var repository = ReviewRepository()
+        repository.remotes = ["origin", "upstream"]
+        repository.upstream = "upstream/worktree-fix"
+        let setup = try #require(await reviewed(repository))
+        await setup.review.push(setup.workspace)
+        #expect(setup.harness.git.state.withLock { $0.pushes.isEmpty })
+        let toUpstream =
+            "worktree-fix tracks upstream/worktree-fix, and git pushes it to upstream/worktree-fix. "
+            + "Push it with Push… (⇧⌘K), which shows where it goes."
+        #expect(setup.review.notice == .failure(title: "Not pushed", detail: toUpstream))
+
+        // The push remote takes the branch, and the upstream stays for pulls: Review never rewrites it.
+        setup.harness.git.state.withLock { $0.pushRemote = "origin" }
+        await setup.review.push(setup.workspace)
+        #expect(setup.harness.git.state.withLock { $0.pushes.isEmpty })
+        let toPushRemote =
+            "worktree-fix tracks upstream/worktree-fix, and git pushes it to origin/worktree-fix. "
+            + "Push it with Push… (⇧⌘K), which shows where it goes."
+        #expect(setup.review.notice == .failure(title: "Not pushed", detail: toPushRemote))
+    }
+
     @Test("Notes are not sent to an exited claude and stay")
     func sendToExitedAgent() async throws {
         let setup = try #require(await reviewed())

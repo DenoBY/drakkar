@@ -121,9 +121,6 @@ enum ServerLinkScenario {
         }
         await s.shot("offline", of: window)
 
-        try await s.prepare("\(server.name) lets the app's key in again") {
-            try await server.comeBack()
-        }
         try await reconnect(server, in: window, s: s)
         try await requireRoundTrip(to: server.name, in: window, s: s)
         try await answers("again", pane: pane, in: window, s: s)
@@ -161,9 +158,6 @@ enum ServerLinkScenario {
             _ = try s.found(reconnectLink(in: window, s: s), "Reconnect in the sidebar")
         }
         await s.shot("offline-at-launch", of: window)
-        try await s.prepare("\(server.name) lets the app's key in again") {
-            try await server.comeBack()
-        }
         try await reconnect(server, in: window, s: s)
         let place = try s.found(project.placeStores.first, "the place")
         let pane = try s.found(place.tabs.first?.orderedPanes.first, "the agent's pane")
@@ -187,9 +181,31 @@ enum ServerLinkScenario {
         }
     }
 
-    /// Clicks Reconnect of the sidebar's banner and waits for the server and the pane without its strip.
+    /// Lets the app's key in again, clicks Reconnect of the sidebar's banner and waits for the server and the pane
+    /// without its strip.
+    ///
+    /// The key comes back only once the app's own attempts stopped for the user's sign-in: an attempt still under
+    /// way, or one a network change kicks, would connect without the click. The banner is drawn again as that stop
+    /// reaches the sidebar, so the click waits for its Reconnect after.
     static func reconnect(_ server: ScenarioServer, in window: NSWindow, s: ScenarioContext) async throws {
         let store = s.app.store
+        try await s.step("Wait for the app's attempts to wait for the user's sign-in", within: .seconds(60)) {
+        } expect: {
+            let marks = try s.found(s.app.delegate.hooks.machines, "the machines' labels")
+            let retry = marks.machines.servers.first { $0.name == server.name }?.retry
+            try s.check(
+                retry?.reason == "Sign-in needed" && retry?.attempt == nil,
+                "\(server.name) waiting for the user's sign-in",
+                got: retry.map { "\($0.reason ?? "no reason"), attempt \(String(describing: $0.attempt))" } ?? "nothing"
+            )
+        }
+        try await s.prepare("\(server.name) lets the app's key in again") {
+            try await server.comeBack()
+        }
+        try await s.step("Look at the sidebar: Reconnect", within: .seconds(30)) {
+        } expect: {
+            _ = try s.found(reconnectLink(in: window, s: s), "Reconnect in the sidebar")
+        }
         try await s.step("Click Reconnect", within: .seconds(60)) {
             try s.user.press(try s.found(reconnectLink(in: window, s: s), "Reconnect in the sidebar"))
         } expect: {

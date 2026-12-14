@@ -415,7 +415,7 @@ struct WorkspaceSettingsReadToolTests {
         setUp(fixture, setup: nil)
         let workspace = try await fixture.disk.newWorkspace(in: fixture.project)
         #expect(!fixture.project.setupApprovals.isEmpty)
-        fixture.project.skipSetup()
+        fixture.project.skipSetup(hash: try #require(fixture.project.setupApproval).hash)
         let result = await fixture.run(workspace.name)
         #expect(result.isError && result.text.contains("skipped: the user answered"), "\(result.text)")
         #expect(fixture.project.setupApprovals.isEmpty)

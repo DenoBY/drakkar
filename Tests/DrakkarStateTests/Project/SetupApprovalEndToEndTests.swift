@@ -216,7 +216,7 @@ struct SetupApprovalEndToEndTests {
         try configure(disk, setup: "sh .drakkar/workspace/setup.sh", scripts: ["setup.sh": "echo one > ran.txt\n"])
         let project = await disk.open(repo)
         let workspace = try await disk.newWorkspace(in: project)
-        project.skipSetup()
+        project.skipSetup(hash: try #require(project.setupApproval).hash)
         #expect(
             project.setupStatus(at: workspace.path) == .skipped(SkippedSetup(command: "sh .drakkar/workspace/setup.sh"))
         )
@@ -556,7 +556,7 @@ struct SetupApprovalEndToEndTests {
         let model = try await groupWorkspace("login", in: disk, root)
         #expect(try #require(root.groupSetupApproval).projects.map(\.name) == ["api", "web"])
 
-        await root.skipGroupSetup(at: model.path)
+        await root.skipGroupSetup(try #require(root.groupSetupApproval))
         #expect(root.groupSetupApprovals.isEmpty)
         #expect(try ran("api", in: model, of: root) == nil)
         #expect(try ran("web", in: model, of: root) == nil)

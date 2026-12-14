@@ -139,9 +139,6 @@ struct GitService: CallService {
         case .push(let request, let repository):
             try await git.push(request, in: repository)
             return .value(Empty())
-        case .deleteRemoteBranch(let name, let remote, let repository):
-            try await git.deleteRemoteBranch(name, remote: remote, in: repository)
-            return .value(Empty())
         case .deleteRemoteBranchAtTip(let name, let remote, let tip, let repository):
             try await git.deleteRemoteBranch(name, remote: remote, at: tip, in: repository)
             return .value(Empty())

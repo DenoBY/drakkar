@@ -17,6 +17,20 @@ struct UpdateDialogTests {
         view.subviews.flatMap { [$0] + descendants(of: $0) }
     }
 
+    @Test("Update all projects' question gets no answer once its window closes: the update goes on without it")
+    func divergedQuestionEndsWithItsWindow() async {
+        let window = NSWindow(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        var answered = 0
+        let mode: UpdateMode? = await withCheckedContinuation { continuation in
+            let answer = DivergedAnswer(continuation, closingWith: window) { answered += 1 }
+            window.close()
+            answer.give(.rebase)
+        }
+        #expect(mode == nil)
+        #expect(answered == 1)
+    }
+
     @Test("Over a slow link to the host, ⌥⌘T's read opens the window on the branch, its upstream and the counts")
     func slowHostReadFillsTheWindow() async throws {
         let project = try BenchProject(name: "shop", runner: SlowRunner(), throughHost: true)
@@ -35,7 +49,7 @@ struct UpdateDialogTests {
         await project.store.refreshGit()
 
         let store = UpdateStore(project: project.store, details: project.git)
-        #expect(await store.start() == .choose)
+        #expect(await store.start() == .diverged)
         let dialog = UpdateDialog.make(store: store, onUpdate: {}, onCancel: {})
         let texts = descendants(of: dialog).compactMap { ($0 as? NSTextField)?.stringValue }
         #expect(texts.contains("main"))
@@ -44,6 +58,19 @@ struct UpdateDialogTests {
         let buttons = descendants(of: dialog).compactMap { $0 as? ChromeButton }
         let update = try #require(buttons.first { $0.title == "Update" })
         #expect(update.isEnabled)
+    }
+
+    @Test("Update all projects asks once for the diverged projects, naming them, and the card picked is the choice")
+    func divergedProjectsQuestion() throws {
+        let question = DivergedUpdate(projects: ["api", "web"], mode: .merge)
+        let dialog = UpdateDialog.make(question: question, onUpdate: {}, onCancel: {})
+        let texts = descendants(of: dialog).compactMap { ($0 as? NSTextField)?.stringValue }
+        #expect(texts.contains("Update all projects"))
+        #expect(texts.contains("In 2 projects the branch has diverged: api, web"))
+        let cards = descendants(of: dialog).filter { $0.accessibilityRole() == .radioButton }
+        let rebase = try #require(cards.first { $0.accessibilityLabel() == "Rebase" })
+        #expect(rebase.accessibilityPerformPress())
+        #expect(question.mode == .rebase)
     }
 }
 

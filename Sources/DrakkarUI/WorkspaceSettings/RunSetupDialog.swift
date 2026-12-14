@@ -128,8 +128,8 @@ enum RunSetupDialog {
         }
         run.onPress = approve
         dialog.onDefault = approve
-        skip.onPress = { [weak project] in project?.skipSetup() }
-        dialog.onCancel = { [weak project] in project?.skipSetup() }
+        skip.onPress = { [weak project] in project?.skipSetup(hash: hash) }
+        dialog.onCancel = { [weak project] in project?.skipSetup(hash: hash) }
         return RunSetupSheet(
             dialog: dialog,
             approval: approval,

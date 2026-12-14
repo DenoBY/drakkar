@@ -620,6 +620,67 @@ struct DeleteWorkspaceToolTests {
         #expect(fixture.review.retiredForOthers.isEmpty)
     }
 
+    /// Gives Review a draft and a picked base on the workspace, and a note on it unless `note` is false.
+    ///
+    /// - Returns: The workspace's key in Review.
+    private func reviewWork(on fixture: Fixture, note: Bool = true) -> String {
+        let review = fixture.review
+        let key = ReviewStore.key(fixture.workspace)
+        if note {
+            review.notesByCopy[key] = [
+                LineNote(note: ReviewNote(path: "shared.txt", line: 1, code: "one", text: "Why?"), onRemovedLine: false)
+            ]
+        }
+        review.draftPlaces[key] = ["shared.txt": NoteDraft.Place(line: 1, onRemovedLine: false, rowText: "one")]
+        review.draftTexts[key] = ["shared.txt": "Half"]
+        review.pickedBases[key] = "main"
+        return key
+    }
+
+    @Test("Review's notes, drafts and base of a workspace whose tabs retired stay once the host keeps it")
+    func reviewStaysWhenKept() async throws {
+        let fixture = try await fixture()
+        let path = fixture.workspace.path
+        let key = reviewWork(on: fixture)
+        let id = UUID()
+        let batch = UUID()
+        fixture.disk.app.retire([key], batch: batch, in: fixture.project)
+        fixture.review.retiredForOthers[.now(id)] = (batch, [path])
+        await fixture.disk.app.take(
+            DeleteEnded(
+                project: fixture.repo,
+                workspace: path,
+                name: fixture.workspace.name,
+                caller: "elsewhere",
+                folders: [],
+                outcome: .kept(DeleteRefusal(reason: "It is open in Review's Merge dialog.")),
+                delete: id
+            )
+        )
+        #expect(fixture.review.notesByCopy[key]?.map(\.note.text) == ["Why?"])
+        #expect(fixture.review.draftTexts[key] == ["shared.txt": "Half"])
+        #expect(fixture.review.draftPlaces[key] != nil)
+        #expect(fixture.review.pickedBases[key] == "main")
+    }
+
+    @Test("Review forgets the drafts and base of a workspace once the host's Delete removed its folder")
+    func reviewForgottenWhenRemoved() async throws {
+        let fixture = try await fixture()
+        let path = fixture.workspace.path
+        // A note would keep it from another client's Delete.
+        let key = reviewWork(on: fixture, note: false)
+        let request = try await fixture.review.deleteRequest(of: fixture.workspace, caller: "elsewhere")
+        let done = try await fixture.disk.app.hostDeletes.deleteNow(request, id: UUID(), undo: .seconds(60))
+        guard case .removed = done.outcome else {
+            Issue.record("expected the removal, got \(done.outcome)")
+            return
+        }
+        #expect(await eventually { fixture.review.pickedBases[key] == nil })
+        #expect(fixture.review.draftTexts[key] == nil)
+        #expect(fixture.review.draftPlaces[key] == nil)
+        #expect(!fixture.disk.exists(path))
+    }
+
     @Test("At a squashed tip its own workspace is not left to the turn's end once the branch got a commit")
     func ownSquashedMovedOn() async throws {
         let fixture = try await fixture(commit: true)

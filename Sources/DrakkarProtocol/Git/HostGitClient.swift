@@ -234,10 +234,6 @@ package struct HostGitClient: GitClient, GitDetails {
         _ = try await perform(.push(request: request, repository: repository), as: Empty.self)
     }
 
-    package func deleteRemoteBranch(_ name: String, remote: String, in repository: URL) async throws {
-        _ = try await perform(.deleteRemoteBranch(name: name, remote: remote, repository: repository), as: Empty.self)
-    }
-
     package func deleteRemoteBranch(_ name: String, remote: String, at tip: String, in repository: URL) async throws {
         _ = try await perform(
             .deleteRemoteBranchAtTip(name: name, remote: remote, tip: tip, repository: repository),

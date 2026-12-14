@@ -22,17 +22,23 @@ extension ProjectStore {
     /// `links` folder, the in-repository workspaces folder, and the folders where the agent makes its
     /// own copies in the main checkout, which belong to the project.
     var copyFolders: [URL] {
-        var folders: [URL] = []
-        if let layout = worktreeLayout, let root = layout.root {
-            folders.append(layout.workspacesFolder(project: project.root))
-            folders.append(root.appending(path: "links", directoryHint: .isDirectory))
+        var folders = workspacesFolders
+        if let root = worktreeLayout?.root {
+            folders.insert(root.appending(path: "links", directoryHint: .isDirectory), at: 1)
         }
+        folders += services.sessions.copyFolders(inProject: project.root)
+        return folders
+    }
+
+    /// The folders that hold the project's workspaces: its folder under the workspace root, and the in-repository
+    /// workspaces folder, where they live without a root and where older versions made them.
+    var workspacesFolders: [URL] {
         let legacy =
             worktreeLayout?.legacyFolder
             ?? app?.settings.inRepositoryWorktreesFolder ?? Settings.oldDefaultWorktreesFolder
-        folders.append(project.root.appending(path: legacy, directoryHint: .isDirectory))
-        folders += services.sessions.copyFolders(inProject: project.root)
-        return folders
+        let inRepository = project.root.appending(path: legacy, directoryHint: .isDirectory)
+        guard let layout = worktreeLayout, layout.root != nil else { return [inRepository] }
+        return [layout.workspacesFolder(project: project.root), inRepository]
     }
 
     /// Where a session ran, from its working directory.
@@ -146,14 +152,13 @@ extension ProjectStore {
 struct SessionPlaces {
     private let workspaces: [(path: String, workspace: WorkspaceModel)]
     private let root: String
-    private let workspacesRoot: String
+    private let workspacesFolders: [String]
     private var known: [URL: SessionPlace] = [:]
 
     init(project: ProjectStore) {
         workspaces = project.workspaces.map { (PathKey.normalized($0.path), $0) }
         root = PathKey.normalized(project.project.root)
-        let folder = project.app?.settings.inRepositoryWorktreesFolder ?? Settings.oldDefaultWorktreesFolder
-        workspacesRoot = PathKey.normalized(project.project.root.appending(path: folder, directoryHint: .isDirectory))
+        workspacesFolders = project.workspacesFolders.map(PathKey.normalized)
     }
 
     /// The place of a session that ran in `folder`.
@@ -168,8 +173,8 @@ struct SessionPlaces {
         for (path, workspace) in workspaces where cwd == path || cwd.hasPrefix(path + "/") {
             return .workspace(name: workspace.name, path: workspace.path)
         }
-        if cwd.hasPrefix(workspacesRoot + "/") {
-            let name = cwd.dropFirst(workspacesRoot.count + 1).split(separator: "/").first.map(String.init) ?? ""
+        for folder in workspacesFolders where cwd.hasPrefix(folder + "/") {
+            let name = cwd.dropFirst(folder.count + 1).split(separator: "/").first.map(String.init) ?? ""
             return .removedWorkspace(name: name)
         }
         if cwd == root || cwd.hasPrefix(root + "/") { return .main }
