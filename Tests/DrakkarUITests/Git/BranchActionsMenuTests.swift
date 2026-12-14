@@ -237,14 +237,14 @@ struct BranchActionsMenuTests {
         defer { fixture.bench.remove() }
         let git = fixture.feature.state(of: fixture.project)
         let titles = ["Checkout", "Rebase 'main' onto 'feature/a'", "Merge 'feature/a' into 'main'"]
-        for running in [\ProjectGit.isUpdatingAll, \ProjectGit.isCheckingOut] {
-            git[keyPath: running] = true
+        for running in [\GitActions.isUpdatingAll, \GitActions.isCheckingOut] {
+            git.actions[keyPath: running] = true
             #expect(git.isBusy)
             let entries = fixture.feature.branchEntries(fixture.project, ref: fixture.ref("feature/a"), in: .branchMenu)
             for title in titles {
                 #expect(try Self.item(title, in: entries).isEnabled == false, "\(title)")
             }
-            git[keyPath: running] = false
+            git.actions[keyPath: running] = false
         }
         #expect(!git.isBusy)
     }

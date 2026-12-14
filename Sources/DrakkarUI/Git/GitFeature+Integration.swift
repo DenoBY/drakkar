@@ -110,21 +110,8 @@ extension GitFeature {
     ///   - project: Its repository.
     func integrate(_ mode: PullMode, _ branch: String, in project: ProjectStore) {
         let git = state(of: project)
-        guard !git.isBusy, project.inProgress == nil else { return }
-        git.isIntegrating = true
-        let current = project.main.branch ?? "HEAD"
-        let activity = Self.begin(
-            mode == .merge ? "Merging \(branch) into \(current)" : "Rebasing \(current) onto \(branch)",
-            of: project,
-            detail: ""
-        )
-        let details = services(for: project).details
-        Task { [weak self] in
-            let outcome = await BranchIntegration.run(mode, branch, in: project, details: details)
-            // Git is done: the next action need not wait for the log to be read again.
-            git.isIntegrating = false
-            activity?.end()
-            self?.tell(outcome, for: project)
+        git.actions.integrate(mode, branch, in: project, details: services(for: project).details) { [weak self] in
+            self?.tell($0, for: project)
             await git.log.reload()
         }
     }
@@ -170,20 +157,8 @@ extension GitFeature {
     /// Runs Cherry-pick in the corner of the status bar, then tells its outcome as Merge does.
     func cherryPick(_ commit: String, in project: ProjectStore) {
         let git = state(of: project)
-        guard !git.isBusy, project.inProgress == nil else { return }
-        git.isIntegrating = true
-        let activity = Self.begin(
-            "Cherry-picking \(GitText.short(commit))",
-            of: project,
-            detail: "onto \(project.main.branch ?? "HEAD")"
-        )
-        let details = services(for: project).details
-        Task { [weak self] in
-            let outcome = await CommitCherryPick.run(commit, in: project, details: details)
-            // Git is done: the next action need not wait for the log to be read again.
-            git.isIntegrating = false
-            activity?.end()
-            self?.tell(outcome, for: project)
+        git.actions.cherryPick(commit, in: project, details: services(for: project).details) { [weak self] in
+            self?.tell($0, for: project)
             await git.log.reload()
         }
     }

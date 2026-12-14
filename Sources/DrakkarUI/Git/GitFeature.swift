@@ -282,7 +282,7 @@ package final class GitFeature {
         )
         // Opened once read, so it never shows empty lists that fill a moment later.
         await store.load()
-        state(of: project).commit = store
+        state(of: project).actions.commit = store
         guard !store.hasNothingToCommit else {
             request.completion(false)
             let message = NoticeMessage(.done, title: "Nothing to commit", detail: "No changes on \(store.branch)")
@@ -300,11 +300,9 @@ package final class GitFeature {
             self.hooks?.committed?(self.host(of: project), copy)
             self.showCommits(store.projectCommits, for: project)
             guard push else { return }
-            if copy.isMain || store.upstream != nil {
-                Task { await self.showPush(project, copy: copy, force: store.isAmending && store.lastCommitIsPushed) }
-            } else {
-                // A workspace's first push goes out under its readable name, as its row's Push branch does.
-                self.hooks?.pushWorkspace?(project, copy)
+            switch store.pushAfterCommit {
+            case .push(let force): Task { await self.showPush(project, copy: copy, force: force) }
+            case .firstPushOfWorkspace: self.hooks?.pushWorkspace?(project, copy)
             }
         }
         guard present(made.dialog, for: project, focus: made.focus) else {
@@ -354,13 +352,11 @@ package final class GitFeature {
             copy: copy,
             details: services(for: project).details,
             force: force,
-            updateMode: state.updateMode
+            updateMode: state.actions.updateMode
         )
         // Made once the commits are read: shown before, it would grow as they came in.
         await DialogOpening.wait(for: Task { await store.load() })
         weak var shown: DialogView?
-        // The push as the corner of the status bar shows it once the window closes before its end.
-        var pushing: ActivityHandle?
         var closed = false
         // Esc while the push runs closes the window, and the push closes it again when it ends: `onEnd` runs once.
         let close = { [weak self, weak project] in
@@ -369,36 +365,25 @@ package final class GitFeature {
             store.stopReadingSpans()
             shown?.close()
             if let project { self?.dismissed(project) }
-            pushing?.update { $0.isShownElsewhere = false }
+            state.actions.pushWindowClosed(store)
             onEnd?()
         }
         let (dialog, focus) = PushDialogs.push(
             store: store,
             onPush: { [weak self, weak project] in
                 Task {
-                    guard let self, let project, store.canPush, !state.isPushing else { return }
-                    // Another Push of the project must wait for this one, its window closed or not.
-                    state.isPushing = true
-                    let activity = Self.begin(
-                        "Pushing \(store.branch ?? "HEAD")",
-                        of: project,
-                        detail: store.target.map { "to \($0)" } ?? "",
-                        isShownElsewhere: true
-                    )
-                    pushing = activity
-                    let report = await store.push()
-                    // Off before `close()`: its `onEnd` opens the next project's Push, which a running push refuses.
-                    state.isPushing = false
-                    activity?.end()
-                    pushing = nil
-                    if let report {
+                    guard let self, let project, let end = await state.actions.push(store) else { return }
+                    switch end {
+                    case .pushed(let report):
                         close()
                         self.report(report, for: project)
                         await self.state(of: project).log.reload()
-                    } else if store.phase == .rejected {
+                    case .rejected:
                         // The same window turns into Push rejected; closed with Esc, it already ran `onEnd`.
                         shown?.close()
                         self.showRejected(store, project: project, onEnd: closed ? nil : onEnd)
+                    case .failed:
+                        break
                     }
                 }
             },
@@ -422,12 +407,7 @@ package final class GitFeature {
                 Task {
                     guard let self, let project else { return }
                     let state = self.state(of: project)
-                    // Cancel closes the window while git pulls: other Git actions wait for the update all the same.
-                    state.isUpdating = true
-                    let report = await store.update(andPush: andPush)
-                    state.isUpdating = false
-                    guard let report else { return }
-                    state.updateMode = store.updateMode
+                    guard let report = await state.actions.update(rejected: store, andPush: andPush) else { return }
                     close()
                     self.report(report, for: project)
                     await state.log.reload()
@@ -457,33 +437,14 @@ package final class GitFeature {
     package func showUpdate(_ project: ProjectStore) async -> UpdateStore? {
         let state = state(of: project)
         guard project.repository.isGit, !state.isBusy else { return nil }
-        let store = UpdateStore(project: project, details: services(for: project).details, mode: state.updateMode)
-        // Set before the fetch: ⌥⌘T pressed meanwhile must not start another.
-        state.isUpdating = true
-        let activity = Self.begin("Updating \(project.mainName)", of: project, detail: "fetching")
-        switch await store.start() {
-        case .failed:
-            activity?.end()
-            await finishUpdate(project, of: store, report: nil)
+        let store = UpdateStore(
+            project: project,
+            details: services(for: project).details,
+            mode: state.actions.updateMode
+        )
+        if case .ran(let report) = await state.actions.start(store) {
+            await finishUpdate(project, of: store, report: report)
             return nil
-        case .fastForward:
-            activity?.update { $0.detail = store.upstream.map { "fast-forwarding to \($0)" } ?? "" }
-            let outcome = await store.fastForward()
-            activity?.end()
-            switch outcome {
-            case .updated(let report):
-                await finishUpdate(project, of: store, report: report)
-                return nil
-            case .failed:
-                await finishUpdate(project, of: store, report: nil)
-                return nil
-            case .diverged:
-                // Commits of the branch's own came meanwhile: Merge or Rebase is the user's to choose.
-                state.isUpdating = false
-            }
-        case .diverged, .cannotUpdate:
-            activity?.end()
-            state.isUpdating = false
         }
         weak var shown: DialogView?
         let close = { [weak self, weak project] in
@@ -493,12 +454,13 @@ package final class GitFeature {
         let dialog = UpdateDialog.make(
             store: store,
             onUpdate: { [weak self, weak project] in
-                guard let self, let project, store.canUpdate, !state.isUpdating else { return }
-                state.updateMode = store.mode
-                // Set before the window closes: ⌥⌘T pressed before the update starts must not open another.
-                state.isUpdating = true
+                guard let self, let project else { return }
+                // Started before the window closes: ⌥⌘T pressed before the update starts must not open another.
+                let running = state.actions.run(store) { [weak self] report in
+                    await self?.finishUpdate(project, of: store, report: report)
+                }
+                guard running != nil else { return }
                 close()
-                Task { await self.update(project, with: store) }
             },
             onCancel: close
         )
@@ -507,23 +469,9 @@ package final class GitFeature {
         return store
     }
 
-    /// Runs the update of a closed Update project in the corner of the status bar, then tells its outcome; the caller
-    /// set `isUpdating`, and this clears it.
-    private func update(_ project: ProjectStore, with store: UpdateStore) async {
-        let activity = Self.begin(
-            "Updating \(store.branch ?? "HEAD")",
-            of: project,
-            detail: store.upstream.map { store.mode == .merge ? "merging \($0)" : "rebasing onto \($0)" } ?? ""
-        )
-        let report = await store.update()
-        activity?.end()
-        await finishUpdate(project, of: store, report: report)
-    }
-
-    /// Tells the outcome of an update, `report` or the failure ``UpdateStore/error`` says, and clears `isUpdating`.
+    /// Tells the outcome of an update, `report` or the failure ``UpdateStore/error`` says.
     private func finishUpdate(_ project: ProjectStore, of store: UpdateStore, report: GitActionReport?) async {
         let state = state(of: project)
-        state.isUpdating = false
         let outcome: NoticeContent =
             if let report {
                 .gitAction(report)
@@ -540,32 +488,6 @@ package final class GitFeature {
             }
         post(outcome, category: .gitReview, for: project)
         await state.log.reload()
-    }
-
-    /// Shows git's work for `project` in the corner of the status bar while it runs.
-    ///
-    /// - Parameters:
-    ///   - title: `Pushing main`.
-    ///   - project: The project the work is on.
-    ///   - detail: The activity's detail line.
-    ///   - isShownElsewhere: True while a window of its own shows it, such as Push.
-    /// - Returns: The activity; `nil` once the project is closed.
-    static func begin(
-        _ title: String,
-        of project: ProjectStore,
-        detail: String,
-        isShownElsewhere: Bool = false
-    ) -> ActivityHandle? {
-        guard let app = project.app else { return nil }
-        return app.activities.begin(
-            title,
-            on: app.activityMachine(of: project),
-            place: project.project.name,
-            detail: detail,
-            by: .user,
-            afterQuit: .startsOver,
-            isShownElsewhere: isShownElsewhere
-        )
     }
 
     /// Opens New branch…, starting from `base` when given.
@@ -648,32 +570,23 @@ package final class GitFeature {
     /// Update window that asks Merge or Rebase for all of them.
     package func updateAllProjects(_ root: ProjectStore) async {
         let git = state(of: root)
-        guard root.repository.isMultiRepo, !git.isBusy else { return }
-        git.isUpdatingAll = true
-        let repositories = root.rootRepositories
-        let activity = Self.begin(
-            "Updating \(GitText.count(repositories.count, "project"))",
-            of: root,
-            detail: repositories.map(\.project.name).joined(separator: ", ")
-        )
-        let report = await ProjectsUpdate.run(repositories, details: services(for: root).details) { [weak self] in
+        let details = services(for: root).details
+        let report = await git.actions.updateAllProjects(of: root, details: details) { [weak self] in
             await self?.chooseMode(forDiverged: $0, of: root)
         }
-        // Off before the notice: an action picked as soon as it shows would be refused while the log reloads.
-        git.isUpdatingAll = false
-        activity?.end()
+        guard let report else { return }
         post(.projectsReport(report), category: .gitReview, for: root)
         await git.log.reload()
     }
 
     /// Asks in the Update window how to update the projects of `root` whose branch has diverged.
     ///
-    /// - Returns: Merge or Rebase, kept as the last Update choice; `nil` on Cancel or with no window.
+    /// - Returns: Merge or Rebase; `nil` on Cancel or with no window.
     private func chooseMode(forDiverged projects: [String], of root: ProjectStore) async -> UpdateMode? {
         let git = state(of: root)
         guard let window = window(for: root) else { return nil }
-        let question = DivergedUpdate(projects: projects, mode: git.updateMode)
-        let mode: UpdateMode? = await withCheckedContinuation { continuation in
+        let question = DivergedUpdate(projects: projects, mode: git.actions.updateMode)
+        return await withCheckedContinuation { continuation in
             // Weak: the dialog holds the answer through its buttons.
             weak var shown: DialogView?
             let answer = DivergedAnswer(continuation, closingWith: window) { [weak self, weak root] in
@@ -690,28 +603,26 @@ package final class GitFeature {
             git.presented = dialog
             focusDialog(dialog, focus: nil, in: window)
         }
-        if let mode { git.updateMode = mode }
-        return mode
     }
 
     /// Push… ⇧⌘K of a folder of several: the Push window of each project with commits to push, one after
     /// another; Cancel in one goes on to the next.
     func pushAllProjects(_ root: ProjectStore) {
-        let stores = root.rootRepositories.map(\.store).filter { $0.ahead > 0 }
-        guard !stores.isEmpty else {
+        let queue = PushQueue(root.rootRepositories.map(\.store))
+        guard !queue.isEmpty else {
             let message = NoticeMessage(.done, title: "Nothing to push", detail: "No project is ahead of its upstream")
             post(.message(message), category: .gitReview, for: root)
             return
         }
-        pushInTurn(stores[...])
+        pushInTurn(queue)
     }
 
-    /// Opens Push of the first of `stores`, and of the next once it closes; stops when one does not open.
-    private func pushInTurn(_ stores: ArraySlice<ProjectStore>) {
-        guard let first = stores.first else { return }
-        let rest = stores.dropFirst()
+    /// Opens Push of the next project of `queue`, and of the one after once it closes; stops when one does not open.
+    private func pushInTurn(_ queue: PushQueue) {
+        var rest = queue
+        guard let next = rest.next() else { return }
         Task { [weak self] in
-            await self?.showPush(first) { [weak self] in self?.pushInTurn(rest) }
+            await self?.showPush(next) { [weak self] in self?.pushInTurn(rest) }
         }
     }
 
@@ -912,19 +823,15 @@ package final class GitFeature {
     /// index lock.
     private func checkOut(_ ref: BranchRef, in project: ProjectStore) async {
         let git = state(of: project)
-        guard !git.isBusy else { return }
-        git.isCheckingOut = true
-        let report: GitActionReport
+        let report: GitActionReport?
         do {
-            report = try await CheckoutStore.checkout(ref, in: project, details: services(for: project).details)
+            report = try await git.actions.checkOut(ref, in: project, details: services(for: project).details)
         } catch {
-            git.isCheckingOut = false
             let message = NoticeMessage(.error, title: "Checkout failed", detail: ErrorText.of(error))
             post(.message(message), category: .gitReview, for: project)
             return
         }
-        // Off before the notice: an action picked as soon as it shows would be refused while the log reloads.
-        git.isCheckingOut = false
+        guard let report else { return }
         self.report(report, for: project)
         await git.log.reload()
     }
@@ -941,8 +848,8 @@ package final class GitFeature {
 final class ProjectGit {
     weak var project: ProjectStore?
     let log: GitLogStore
-    /// The last Update project choice, offered again.
-    var updateMode = UpdateMode.merge
+    /// The project's git work that runs, and the last Update project choice.
+    let actions = GitActions()
     weak var logPanel: GitLogPanel?
     var focusesCommitsWhenShown = false
     /// The Git dialog open for the project.
@@ -955,29 +862,13 @@ final class ProjectGit {
         guard let presented, presented.superview != nil, let window = presented.window else { return false }
         return window.isVisible
     }
-    /// True while a Checkout from a branch row's `›` menu runs.
-    var isCheckingOut = false
-    /// True while Update all projects runs.
-    var isUpdatingAll = false
-    /// True while an update runs: Update project's with its window closed, or Push rejected's.
-    var isUpdating = false
-    /// True while a push runs, its window closed or not.
-    var isPushing = false
-    /// True while Merge or Rebase of a branch's menu runs.
-    var isIntegrating = false
-    /// The model of the Commit window last opened: its running commit keeps it after the window goes.
-    weak var commit: CommitStore?
-    /// True while a commit, or a conflict's resolution in the Commit window, runs: its window closed or not.
-    var isCommitting: Bool { commit?.phase == .committing }
-    /// True while a Git dialog is open, an update, a push, a commit, a checkout, a merge or a rebase runs: another
-    /// Git action would race it for the branch and git's index lock.
-    var isBusy: Bool {
-        isPresenting || isUpdating || isUpdatingAll || isPushing || isCommitting || isCheckingOut || isIntegrating
-    }
+    /// True while a Git dialog is open or git work runs: see ``GitActions/isBusy``.
+    var isBusy: Bool { actions.isBusy }
 
     init(project: ProjectStore, services: GitScreenServices) {
         self.project = project
         log = GitLogStore(project: project, services: services)
+        actions.isPresenting = { [weak self] in self?.isPresenting ?? false }
     }
 }
 

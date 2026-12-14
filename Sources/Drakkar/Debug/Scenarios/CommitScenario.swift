@@ -24,6 +24,7 @@ enum CommitScenario {
             "Sources/DrakkarUI/Git/CommitDialog.swift",
             "Sources/DrakkarUI/Git/GitErrorView.swift",
             "Sources/DrakkarUI/Git/GitFeature.swift",
+            "Sources/DrakkarState/Git/CommitStore+Push.swift",
             "Sources/DrakkarUI/Git/GitViews.swift",
             "Sources/DrakkarUI/Review/CheckTree.swift",
             "Sources/DrakkarUI/Review/ReviewDialogParts.swift",
