@@ -40,7 +40,8 @@ struct StatusBarShowControl: View {
     }
 
     private var sample: some View {
-        let pieces = UsageText.pieces(.sample(), parts: model.settings.statusBarParts)
+        let now = Date()
+        let pieces = UsageText.pieces(.sample(now: now), parts: model.settings.statusBarParts, now: now)
         let line = pieces.reduce(into: AttributedString()) { line, piece in
             var run = AttributedString(piece.text)
             run.foregroundColor = piece.level.barColor.color

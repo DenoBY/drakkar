@@ -444,7 +444,7 @@ struct FlowFileTests {
         }
     }
 
-    @Test("flow.json round-trips; unknown keys are ignored and a missing order is empty")
+    @Test("flow.json round-trips; unknown keys are kept for writing back and a missing order is empty")
     func manifest() throws {
         let manifest = FlowManifest(name: "Default", lines: ["reviewer", "tests-pass"])
         let data = FlowFile.serialize(manifest)
@@ -453,10 +453,13 @@ struct FlowFileTests {
                 == "{\n  \"lines\" : [\n    \"reviewer\",\n    \"tests-pass\"\n  ],\n  \"name\" : \"Default\"\n}\n"
         )
         #expect(try FlowFile.parseManifest(data, reserved: reservedFlowNames) == manifest)
-        #expect(
-            try FlowFile.parseManifest(Data(#"{"name": "Work", "future": 1}"#.utf8), reserved: reservedFlowNames)
-                == FlowManifest(name: "Work")
-        )
+        let newerFile = Data(#"{"name": "Work", "future": 1}"#.utf8)
+        let newer = try FlowFile.parseManifest(newerFile, reserved: reservedFlowNames)
+        #expect(newer.name == "Work" && newer.lines.isEmpty && newer.sets.isEmpty)
+        var renamed = newer
+        renamed.name = "Play"
+        let written = try JSONDecoder().decode(JSONValue.self, from: FlowFile.serialize(renamed))
+        #expect(written == ["name": "Play", "lines": [], "future": 1])
     }
 
     @Test(

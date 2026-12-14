@@ -211,4 +211,26 @@ struct AgentNoticesTests {
         // It did fall behind: it subscribed again.
         #expect(await host.methods.filter { $0 == RPCMethod.eventsSubscribe.name }.count > 1)
     }
+
+    @Test("A caller that stops taking notices makes its subscription fall behind; it goes on where it stopped")
+    func slowCallerLags() async throws {
+        var configuration = HostClient.Configuration()
+        configuration.subscriptionBacklog = 4
+        let host = TestHost(journalCapacity: 1000)
+        let client = try await connected(to: host, configuration: configuration)
+        var deliveries = client.agentNotices(of: host.hostId).makeAsyncIterator()
+        await host.publish(.agents, payload: try prompt(1))
+        guard case .notice? = await deliveries.next() else {
+            Issue.record("no first notice")
+            return
+        }
+        let count = 40
+        for number in 2...count { await host.publish(.agents, payload: try prompt(number)) }
+        #expect(await eventually { await host.subscribed.isEmpty })
+        var told: [String] = []
+        while told.count < count - 1, let delivery = await deliveries.next() {
+            if case .notice(.event(let event)) = delivery { told.append(event.paneID ?? "") }
+        }
+        #expect(told == (2...count).map { "pane-\($0)" })
+    }
 }

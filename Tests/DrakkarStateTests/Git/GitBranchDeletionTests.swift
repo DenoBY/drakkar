@@ -214,6 +214,30 @@ struct GitBranchDeletionTests {
         withExtendedLifetime(disk) {}
     }
 
+    @Test("A remote branch pushed to since Delete was chosen stays on origin as moved since; one gone meanwhile went")
+    func remoteMovedSince() async throws {
+        let fixture = try await fixture()
+        let (disk, repo, log, remote) = (fixture.disk, fixture.repo, fixture.log, fixture.remote)
+        let picked = ["feature/escape-fields", "feature/worktree-fix", "worktree-wf_01b6360a"].map(Self.remote)
+        let plan = log.deletionPlan(for: Set(picked))
+        #expect(plan.remote.count == 3)
+        // Someone else's push and delete: this repository has not fetched them.
+        try await disk.git("update-ref", "refs/heads/feature/escape-fields", "main", in: remote)
+        try await disk.git("update-ref", "-d", "refs/heads/feature/worktree-fix", in: remote)
+        let pushed = try await disk.git("rev-parse", "main", in: remote)
+
+        let result = try #require(await log.deleteBranches(plan))
+        #expect(result.deleted.map(\.ref.name) == ["origin/feature/worktree-fix", "origin/worktree-wf_01b6360a"])
+        #expect(result.failures.isEmpty)
+        #expect(result.keptLine == "Kept: origin/feature/escape-fields — moved since")
+        #expect(try await disk.git("rev-parse", "feature/escape-fields", in: remote) == pushed)
+        let onOrigin = try await disk.git("for-each-ref", "--format=%(refname:short)", "refs/heads", in: remote)
+        #expect(onOrigin.split(separator: "\n") == ["feature/escape-fields", "main"])
+        let tracking = try await disk.git("for-each-ref", "--format=%(refname:short)", "refs/remotes/origin", in: repo)
+        #expect(!tracking.contains("origin/feature/worktree-fix"))
+        withExtendedLifetime(disk) {}
+    }
+
     @Test("A second Delete or an Undo while a deletion runs is ignored")
     func busy() async throws {
         let harness = Harness(repository: FakeRepository(branches: ["main", "old", "older"]))

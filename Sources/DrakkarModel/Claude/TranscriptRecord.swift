@@ -7,8 +7,8 @@
 /// One line of a session `.jsonl`, reduced to the fields Drakkar reads.
 ///
 /// Heavy fields (file snapshots, pasted images, original file contents) are never requested,
-/// so the decoder skips them without building strings. Tool inputs and outputs are cut while
-/// decoding, so a parsed transcript does not keep whole files that were read or written.
+/// so the decoder skips them without building strings. Tool inputs and outputs, a written file's content too, are
+/// cut while decoding, so a parsed transcript does not keep whole files that were read or written.
 struct TranscriptRecord: Sendable, Decodable {
     var type: String?
     var uuid: String?
@@ -142,8 +142,8 @@ struct ContentBlock: Sendable, Decodable {
     var name: String?
     /// The meaningful input value of a tool use.
     var argument = ""
-    /// The content a `Write` call wrote.
-    var writtenContent: String?
+    /// The diff of the content a `Write` call wrote, should it make a new file.
+    var createdFile: EditPatch?
     /// What a task-list call does to the list.
     var taskEffect: TaskListEffect?
     var toolUseID: String?
@@ -169,7 +169,7 @@ struct ContentBlock: Sendable, Decodable {
             self.name = name
             argument = ToolNames.argument(name: name, input: input)
             if name == "Write" {
-                writtenContent = input?["content"]?.stringValue
+                createdFile = input?["content"]?.stringValue.map(EditPatch.init(created:))
             }
             taskEffect = TaskListEffect(name: name, input: input)
         case "tool_result":
@@ -336,23 +336,25 @@ struct PatchHunk: Sendable, Decodable {
     var lines: [String]
 }
 
-/// An edit's diff as hunks with line numbers, cut to the line limit; counters cover the whole patch.
+/// An edit's diff as hunks with line numbers, cut to the limits of tool output; counters cover the whole patch.
 struct EditPatch: Sendable {
     var hunks: [Hunk] = []
     var additions = 0
     var deletions = 0
 
-    /// The diff of a new file: all of `content` added.
+    /// The diff of a new file: all of `content` added, its lines cut to the limits of tool output.
     init(created content: String) {
-        let lines = Self.lines(of: content)
+        let lineCount = Self.lineCount(of: content)
+        let kept = Self.lines(of: String(content.prefix(ToolOutput.maxCharacters))).prefix(ToolOutput.maxLines)
         let hunk = PatchHunk(
             oldStart: 0,
             oldLines: 0,
             newStart: 1,
-            newLines: lines.count,
-            lines: lines.map { "+" + $0 }
+            newLines: lineCount,
+            lines: kept.map { "+" + $0 }
         )
-        self.init(lines.isEmpty ? [] : [hunk])
+        self.init(lineCount == 0 ? [] : [hunk])
+        additions = lineCount
     }
 
     /// Lines of a file's content; a trailing newline ends the last line rather than starting another.
@@ -365,6 +367,12 @@ struct EditPatch: Sendable {
             lines.removeLast()
         }
         return lines
+    }
+
+    /// How many lines ``lines(of:)`` finds in `content`, without making them.
+    static func lineCount(of content: String) -> Int {
+        let newlines = content.utf8.count { $0 == UInt8(ascii: "\n") }
+        return content.utf8.last == UInt8(ascii: "\n") || content.isEmpty ? newlines : newlines + 1
     }
 
     init(_ patch: [PatchHunk]) {

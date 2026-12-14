@@ -19,6 +19,13 @@ struct IgnoreLineTests {
         #expect(IgnoreLine.exact("trailing ") == "/trailing\\ ")
     }
 
+    @Test("A path with a line break has no line: it would add lines of its own to the file")
+    func refusesLineBreaks() {
+        #expect(IgnoreLine.exact("notes\n*") == nil)
+        #expect(IgnoreLine.exact("notes\r") == nil)
+        #expect(IgnoreLine.exact("a\r\nb", isFolder: true) == nil)
+    }
+
     @Test("The line goes at the end, after a line break when the file has none at its end; a new file gets just it")
     func appends() {
         #expect(IgnoreLine.appending("/a", to: "") == "/a\n")

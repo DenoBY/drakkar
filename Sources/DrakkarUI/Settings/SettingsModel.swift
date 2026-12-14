@@ -197,7 +197,7 @@ package final class SettingsModel {
         var updated = app.settings
         change(&updated)
         guard updated != app.settings else { return }
-        Task { await app.saveSettings(updated) }
+        app.saveSettingsSoon(updated)
     }
 
     /// Looks up the agents' programs again, for the Agents page.
@@ -217,14 +217,13 @@ package final class SettingsModel {
 
     /// Uses the program the user picked for the agent, or the one on `PATH` for `nil`.
     func useAgent(_ agent: AgentKind, at path: String?) {
+        if path == nil {
+            var updated = app.settings
+            updated.agentPaths[agent] = nil
+            app.saveSettingsSoon(updated)
+        }
         Task {
-            if let path {
-                await app.useAgent(agent, at: path)
-            } else {
-                var updated = app.settings
-                updated.agentPaths[agent] = nil
-                await app.saveSettings(updated)
-            }
+            if let path { await app.useAgent(agent, at: path) }
             programs[agent] = await app.locateAgent(agent)
         }
     }

@@ -1,6 +1,7 @@
 import DrakkarLocalFiles
 import DrakkarTestSupport
 import Foundation
+import Synchronization
 import Testing
 
 @Suite("The lock of a shared file", .hangGuard)
@@ -13,7 +14,8 @@ struct FileLockTests {
     func heldDuringTheChange() async throws {
         let folder = try TempFolder()
         let file = folder.url.appending(path: "shared.json")
-        let heldInside = await FileLock.holding(file) {
+        let heldInside = try await FileLock.holding(file, cancelled: CancellationError()) {
+            () throws(CancellationError) in
             let other = open(Self.lockFile(of: file), O_RDWR)
             defer { close(other) }
             return flock(other, LOCK_EX | LOCK_NB) != 0
@@ -32,8 +34,30 @@ struct FileLockTests {
         defer { close(holder) }
         #expect(flock(holder, LOCK_EX) == 0)
 
-        let ran = await FileLock.holding(file) { true }
+        let ran = try await FileLock.holding(file, cancelled: CancellationError()) { () throws(CancellationError) in
+            true
+        }
 
         #expect(ran)
+    }
+
+    @Test("A task cancelled while it waits for the lock gives up without running the change")
+    func cancelledWaitGivesUp() async throws {
+        let folder = try TempFolder()
+        let file = folder.url.appending(path: "shared.json")
+        let holder = open(Self.lockFile(of: file), O_RDWR | O_CREAT, 0o600)
+        defer { close(holder) }
+        #expect(flock(holder, LOCK_EX) == 0)
+        let ran = Mutex(false)
+
+        let waiting = Task {
+            try await FileLock.holding(file, cancelled: CancellationError()) { () throws(CancellationError) in
+                ran.withLock { $0 = true }
+            }
+        }
+        waiting.cancel()
+
+        await #expect(throws: CancellationError.self) { try await waiting.value }
+        #expect(!ran.withLock { $0 })
     }
 }

@@ -110,7 +110,7 @@ struct ParallelWorkspaceTests {
         harness.worktrees.createSetup.withLock { $0 = .needsApproval(command: "make up", commands: commands) }
         _ = await project.createWorkspaces([NewWorkspaceRequest(), NewWorkspaceRequest()])
 
-        project.skipSetup()
+        project.skipSetup(hash: try #require(project.setupApproval).hash)
         #expect(project.setupApprovals.isEmpty)
         #expect(harness.worktrees.setupRuns.withLock { $0 }.isEmpty)
         for workspace in project.workspaces {
@@ -132,13 +132,32 @@ struct ParallelWorkspaceTests {
 
         #expect(project.setupApprovals.map(\.commands) == [first, second])
         #expect(project.setupApprovals.map(\.workspaceCount) == [1, 1])
-        project.skipSetup()
+        project.skipSetup(hash: try #require(project.setupApproval).hash)
         #expect(project.setupApproval?.commands == second)
         #expect(project.tab(for: project.workspaces[0]) != nil)
         #expect(project.tab(for: project.workspaces[1]) == nil)
         await project.approveSetup(hash: second.hash)
         #expect(project.setupApprovals.isEmpty)
         #expect(harness.worktrees.setupRuns.withLock { $0 } == [project.workspaces[1].path])
+    }
+
+    @Test("Skip of a question answered since it was shown skips nothing, not the one next in line")
+    func skipAnsweredQuestion() async throws {
+        let harness = Harness(root: try folderWithSetup())
+        let project = await harness.open()
+        let first = WorkspaceCommands(setup: "make up", teardown: nil)
+        let second = WorkspaceCommands(setup: "make other", teardown: nil)
+        harness.worktrees.createSetup.withLock { $0 = .needsApproval(command: "make up", commands: first) }
+        await project.newWorkspace()
+        harness.worktrees.createSetup.withLock { $0 = .needsApproval(command: "make other", commands: second) }
+        await project.newWorkspace()
+        let shown = try #require(project.setupApproval)
+
+        await project.approveSetup(hash: shown.hash)
+        project.skipSetup(hash: shown.hash)
+        #expect(project.setupApprovals.map(\.commands) == [second])
+        #expect(project.tab(for: project.workspaces[1]) == nil)
+        #expect(project.setupStatus(at: project.workspaces[1].path) != .skipped(SkippedSetup(command: "make other")))
     }
 }
 

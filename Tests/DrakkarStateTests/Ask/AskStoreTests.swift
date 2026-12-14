@@ -19,6 +19,8 @@ final class ScriptedAsker: AgentAskRunning {
         case hold
         /// Reads the file of the copy at this path from its root, then holds.
         case holdReading(String)
+        /// Holds as ``hold`` does, but a stop does not end it: its program outlives the stop.
+        case outliveStop
 
         /// Whether the agent names its session: not when its program is missing.
         var startsSession: Bool {
@@ -63,7 +65,7 @@ final class ScriptedAsker: AgentAskRunning {
                     continuation.finish(
                         throwing: AgentHeadlessRefusal(cause: .programNotFound, description: "claude not found")
                     )
-                case .hold, .holdReading:
+                case .hold, .holdReading, .outliveStop:
                     if case .holdReading(let path) = reply { continuation.yield(.reading(path: path)) }
                     registry?.live.withLock { $0.append(AgentPresence(pid: 4242, sessionID: session)) }
                     continuation.yield(.textDelta("Because "))
@@ -73,7 +75,7 @@ final class ScriptedAsker: AgentAskRunning {
                     continuation.finish()
                 }
             }
-            request.stop?.whenStopped { task.cancel() }
+            if case .outliveStop = reply {} else { request.stop?.whenStopped { task.cancel() } }
             continuation.onTermination = { _ in
                 task.cancel()
                 registry?.live.withLock { $0.removeAll { $0.sessionID == session } }
@@ -87,10 +89,10 @@ final class ScriptedAsker: AgentAskRunning {
 struct AskStoreTests {
     private let asker = ScriptedAsker()
 
-    private func harness(workspaces: [String] = []) -> Harness {
+    private func harness(workspaces: [String] = [], killWait: Duration = .seconds(2)) -> Harness {
         let harness = Harness(
             repository: FakeRepository(workspaces: workspaces),
-            ask: AskParts(agents: [.claude: asker], environment: { [:] }, stopGrace: .zero)
+            ask: AskParts(agents: [.claude: asker], environment: { [:] }, stopGrace: .zero, killWait: killWait)
         )
         asker.registry.withLock { $0 = harness.sessions }
         return harness
@@ -347,6 +349,32 @@ struct AskStoreTests {
         #expect(store.send("And?", in: main))
         #expect(await answered(store, id))
         #expect(asker.asked.last?.session == .resume(id))
+    }
+
+    @Test("A stop its program outlives fails the answer, and the next question starts a new session, not a resume")
+    func stopOutlived() async throws {
+        let harness = harness(killWait: .zero)
+        let project = await harness.open()
+        let store = project.ask
+        await store.restored()
+        let main = project.main.path
+        #expect(store.send("Why?", in: main))
+        let id = try #require(store.openConversation(of: main)?.sessionID)
+        #expect(await answered(store, id))
+        asker.replies.withLock { $0 = [.outliveStop] }
+        #expect(store.send("And?", in: main))
+        #expect(await eventually { store.openConversation(of: main)?.messages.last?.answer == "Because " })
+
+        await store.stop(id)
+        #expect(store.answerState(of: id) == .failed(reason: AskStore.outlivedStopReason, output: ""))
+        #expect(store.openConversation(of: main)?.messages.last?.answer == "Because ")
+        #expect(store.send("Then?", in: main))
+        #expect(await eventually { asker.asked.count == 3 })
+        let next = try #require(asker.asked.last?.session)
+        #expect(next == .new(next.id))
+        #expect(next.id != id)
+        #expect(await answered(store, next.id))
+        #expect(store.openConversation(of: main)?.sessionID == next.id)
     }
 
     @Test("An answer under way when the project closes keeps what it wrote, failed: Ask again sends it after a launch")

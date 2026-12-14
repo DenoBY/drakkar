@@ -106,7 +106,11 @@ extension FlowFinishCheck {
 extension KeyedDecodingContainer {
     /// A duration kept as seconds, to the millisecond.
     fileprivate func decodeSeconds(forKey key: Key) throws -> Duration {
-        .milliseconds(Int64((try decode(Double.self, forKey: key) * 1000).rounded()))
+        let seconds = try decode(Double.self, forKey: key)
+        guard let milliseconds = Int64(exactly: (seconds * 1000).rounded()) else {
+            throw DecodingError.dataCorruptedError(forKey: key, in: self, debugDescription: "Seconds out of range")
+        }
+        return .milliseconds(milliseconds)
     }
 }
 

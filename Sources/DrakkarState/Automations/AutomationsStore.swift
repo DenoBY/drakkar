@@ -660,20 +660,28 @@ package final class AutomationsStore {
         }
     }
 
-    /// Saves an agent's change to an automation: as nothing shown to the user covers it, it waits for Allow.
+    /// Saves an agent's change to an automation of this Mac: as nothing shown to the user covers it, it waits for Allow.
     ///
     /// - Parameters:
     ///   - edits: The changes, in order.
     ///   - slug: The automation's folder.
     ///   - author: The agent, which the yellow block names.
     /// - Returns: The row after the change.
-    /// - Throws: `AutomationActionError`.
+    /// - Throws: `AutomationActionError`; `.refused` for a server's row, whose machine would not know the agent.
     func propose(
         _ edits: [AutomationFolderEdit],
         in slug: String,
         by author: AgentChangeAuthor
     ) async throws(AutomationActionError) -> AutomationEntry {
         guard let services else { throw .noSuchAutomation }
+        if let server = rowMachines[slug] {
+            let name = entry(slug: slug)?.automation?.name ?? folderName(ofRow: slug)
+            let machine = serverAutomations[server]?.name ?? "a server"
+            throw .refused(
+                reason: "\(name) runs on \(machine): you, the agent, can change only this Mac's automations. "
+                    + "Ask the user to change it in Automations, or ask an agent on \(machine)."
+            )
+        }
         let before = entry(slug: slug)?.hash
         do throws(AutomationStoreError) {
             let entry = try await services.store.edit(slug, shown: nil, edits: edits)

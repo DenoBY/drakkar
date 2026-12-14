@@ -28,19 +28,39 @@ extension GitParser {
     /// Parses `git grep -z -n --column` output: `path NUL line NUL column NUL text LF` per line.
     ///
     /// The column is git's byte offset of the first match only, so it is skipped: callers find
-    /// every match of the line themselves. A record that does not have this shape is skipped.
+    /// every match of the line themselves. A path may hold a line feed, so a record is read field by field, not split
+    /// at line feeds first. A record that does not have this shape is skipped up to the line feed after its start.
     package static func grep(_ output: String) -> [GrepLine] {
+        let bytes = output.utf8
         var lines: [GrepLine] = []
-        for record in fields(output, separator: UInt8(ascii: "\n")) where !record.isEmpty {
-            let parts = record.utf8.split(separator: 0, maxSplits: 3, omittingEmptySubsequences: false)
-                .map { String(Substring($0)) }
-            guard parts.count == 4, let number = Int(parts[1]), Int(parts[2]) != nil, !parts[0].isEmpty else {
-                continue
+        var start = bytes.startIndex
+        while start < bytes.endIndex {
+            if let (line, next) = grepRecord(in: bytes, from: start) {
+                lines.append(line)
+                start = next
+            } else {
+                start = bytes[start...].firstIndex(of: UInt8(ascii: "\n")).map(bytes.index(after:)) ?? bytes.endIndex
             }
-            // A CRLF file keeps its carriage return before the line feed git split on.
-            let text = parts[3].hasSuffix("\r") ? String(parts[3].utf8.dropLast()) ?? parts[3] : parts[3]
-            lines.append(GrepLine(path: parts[0], line: number, text: text))
         }
         return lines
+    }
+
+    /// The record that starts at `start`, with where the next one starts; `nil` when it does not have the shape.
+    private static func grepRecord(in bytes: String.UTF8View, from start: String.Index) -> (GrepLine, String.Index)? {
+        var fields: [String] = []
+        var index = start
+        for _ in 0..<3 {
+            guard let end = bytes[index...].firstIndex(of: 0) else { return nil }
+            fields.append(String(Substring(bytes[index..<end])))
+            index = bytes.index(after: end)
+        }
+        let end = bytes[index...].firstIndex(of: UInt8(ascii: "\n")) ?? bytes.endIndex
+        var textEnd = end
+        // A CRLF file keeps its carriage return before the line feed git split on.
+        if end > index, bytes[bytes.index(before: end)] == UInt8(ascii: "\r") { textEnd = bytes.index(before: end) }
+        guard let number = Int(fields[1]), Int(fields[2]) != nil, !fields[0].isEmpty else { return nil }
+        let text = String(Substring(bytes[index..<textEnd]))
+        let next = end < bytes.endIndex ? bytes.index(after: end) : end
+        return (GrepLine(path: fields[0], line: number, text: text), next)
     }
 }

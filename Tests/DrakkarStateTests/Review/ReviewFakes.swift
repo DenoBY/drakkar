@@ -126,6 +126,13 @@ struct ReviewRepository: Sendable {
     var choiceFailure: GitError?
     /// What a choice that goes through comes to.
     var choiceOutcome = ConflictChoiceOutcome.resolved
+    /// The configured remotes.
+    var remotes = ["origin"]
+    /// `branch.<name>.pushRemote` or `remote.pushDefault`, and `push.default`.
+    var pushRemote: String?
+    var pushDefault: String?
+    /// What a workspace's branch was created from, as its reflog says.
+    var createdFrom: String?
 }
 
 /// A rollback git was asked for.
@@ -134,6 +141,43 @@ struct RollbackCall: Sendable {
     var revision: String
     var deletingAdded: Bool
     var folder: URL
+}
+
+/// Upstream, remotes and push config of the repository ``ReviewGit`` fakes.
+///
+/// A workspace's upstream is ``ReviewRepository/upstream``; a name without a known remote is a local branch (`.`).
+struct ReviewDetails: GitDetails {
+    let git: ReviewGit
+
+    func upstream(of branch: String, in repository: URL) async throws -> UpstreamRef? {
+        let state = git.state.withLock { $0 }
+        let isMain = repository.lastPathComponent == git.root.lastPathComponent
+        guard let name = isMain ? "origin/main" : state.upstream else { return nil }
+        return GitParser.remoteBranch(name, remotes: state.remotes) ?? UpstreamRef(remote: ".", branch: name)
+    }
+    func remotes(in repository: URL) async throws -> [String] { git.state.withLock { $0.remotes } }
+    func pushRemote(of branch: String, in repository: URL) async throws -> String? {
+        git.state.withLock { $0.pushRemote }
+    }
+    func pushDefault(in repository: URL) async throws -> String? { git.state.withLock { $0.pushDefault } }
+    func createdFrom(_ branch: String, in repository: URL) async throws -> String? {
+        git.state.withLock { $0.createdFrom }
+    }
+
+    func commitMessage(of commit: String, in repository: URL) async throws -> String { "" }
+    func branches(containing commit: String, in repository: URL) async throws -> [String] { [] }
+    func userName(in repository: URL) async throws -> String? { nil }
+    func userEmail(in repository: URL) async throws -> String? { nil }
+    func trackedFiles(in repository: URL) async throws -> [String] { [] }
+    func numstat(from base: String, to tip: String, in repository: URL) async throws -> [DiffStat] { [] }
+    func unpushedChangedFiles(of tip: String, in repository: URL) async throws -> [FileChange]? { [] }
+    func unpushedCommits(of tip: String, in repository: URL) async throws -> [String] { [] }
+    func changedFiles(ofCommits commits: [String], in repository: URL) async throws -> [String: CommitChanges] {
+        [:]
+    }
+    func changedFiles(over spans: [CommitSpan: [String]], in repository: URL) async throws
+        -> [CommitSpan: [FileChange]]
+    { [:] }
 }
 
 /// Git for Review tests: one project at `root` with workspaces in `.worktrees`.
@@ -242,7 +286,6 @@ final class ReviewGit: GitClient, Sendable {
         .nothingToRestore
     }
     func push(_ request: PushRequest, in repository: URL) async throws { state.withLock { $0.pushes.append(request) } }
-    func deleteRemoteBranch(_ name: String, remote: String, in repository: URL) async throws {}
     func deleteRemoteBranch(_ name: String, remote: String, at tip: String, in repository: URL) async throws {}
 
     func remoteURL(name: String, in repository: URL) async throws -> String? {
@@ -716,6 +759,7 @@ struct ReviewHarness {
                     if let error { throw error }
                     return outcome
                 },
+                details: ReviewDetails(git: git),
                 notes: notes
             )
         )

@@ -37,7 +37,7 @@ extension Settings {
     }
 
     /// Decodes settings written by any version of Drakkar, noting in `unread` each known key whose value it could
-    /// not read.
+    /// not read whole.
     init(from decoder: any Decoder, noting unread: UnreadSettingKeys?) throws {
         let values = SettingsValues(container: try decoder.container(keyedBy: CodingKeys.self), unread: unread)
         self.init()
@@ -65,7 +65,7 @@ extension Settings {
         values.update(&optionKey, .optionKey)
         values.update(&copyOnSelect, .copyOnSelect)
         if values.contains(.notifications) {
-            values.update(&notifications, .notifications)
+            values.updateWhole(&notifications, .notifications)
         } else {
             // Older versions had one switch per category for the window and macOS together.
             var needsYou = true
@@ -78,7 +78,7 @@ extension Settings {
         values.update(&dockBadge, .dockBadge)
         values.update(&statusBarParts, .statusBarParts)
         values.update(&defaultFlow, .defaultFlow)
-        values.update(&scratch, .scratch)
+        values.updateWhole(&scratch, .scratch)
         values.update(&worktreesFolder, .worktreesFolder)
         // The old default moves to the new root; workspaces already in it stay and keep working.
         if worktreesFolder.trimmingCharacters(in: CharacterSet(charactersIn: "/ ")) == Self.oldDefaultWorktreesFolder {
@@ -99,7 +99,7 @@ extension Settings {
         values.update(&shortcutsFollowKeyPosition, .shortcutsFollowKeyPosition)
         values.update(&keymap, .keymap)
         values.update(&excludedFolders, .excludedFolders)
-        values.update(&agentProxy, .agentProxy)
+        values.updateWhole(&agentProxy, .agentProxy)
         let agentValues = try decoder.container(keyedBy: AnyKey.self)
         for agent in AgentKind.agents {
             // An explicit `null` reads as absent: the agent is looked up.
@@ -153,7 +153,7 @@ extension Settings {
     }
 }
 
-/// The known keys of a settings file whose values this version could not read, collected while it decodes them.
+/// The known keys of a settings file whose values this version could not read whole, collected while it decodes them.
 final class UnreadSettingKeys {
     private(set) var keys: Set<String> = []
 
@@ -183,6 +183,26 @@ private struct SettingsValues {
         }
     }
 
+    /// Replaces a setting made of several members as `update` does, noting the key unread when the file holds more than
+    /// the value read keeps: a member or a case of a newer version, which writing the setting back would erase.
+    func updateWhole<T: Codable>(_ value: inout T, _ key: Settings.CodingKeys) {
+        update(&value, key)
+        noteIfReadInPart(value, key)
+    }
+
+    /// Replaces an optional setting made of several members as the non-optional `updateWhole` does.
+    func updateWhole<T: Codable>(_ value: inout T?, _ key: Settings.CodingKeys) {
+        update(&value, key)
+        noteIfReadInPart(value, key)
+    }
+
+    private func noteIfReadInPart(_ value: (some Encodable)?, _ key: Settings.CodingKeys) {
+        guard let unread, let value, let held = try? container.decodeIfPresent(JSONValue.self, forKey: key),
+            let read = try? JSONValue(encoding: value), !held.isKept(in: read)
+        else { return }
+        unread.note(key)
+    }
+
     /// Replaces an optional `value`; an explicit `null` clears it.
     func update<T: Decodable>(_ value: inout T?, _ key: Settings.CodingKeys) {
         guard container.contains(key) else { return }
@@ -195,5 +215,15 @@ private struct SettingsValues {
         } catch {
             unread?.note(key)
         }
+    }
+}
+
+extension JSONValue {
+    /// True when `written` keeps all of this value: each member of an object, recursively; it may add its own.
+    fileprivate func isKept(in written: JSONValue) -> Bool {
+        guard case .object(let members) = self, case .object(let writtenMembers) = written else {
+            return self == written
+        }
+        return members.allSatisfy { key, member in writtenMembers[key].map(member.isKept(in:)) ?? false }
     }
 }

@@ -38,11 +38,35 @@ struct GitRemoteTests {
             try await git.pull(.fastForward, from: UpstreamRef(remote: "origin", branch: "main"), in: repo.url)
         }
         await #expect(throws: GitError.self) { try await git.push(PushRequest(branch: "main"), in: repo.url) }
-        await #expect(throws: GitError.self) { try await git.deleteRemoteBranch("old", remote: "origin", in: repo.url) }
+        let tip = try await repo.git("rev-parse", "HEAD")
+        await #expect(throws: GitError.self) {
+            try await git.deleteRemoteBranch("old", remote: "origin", at: tip, in: repo.url)
+        }
 
         let lines = try String(contentsOfFile: calls, encoding: .utf8).split(separator: "\n")
         #expect(lines.filter { $0.contains("git-upload-pack") }.count == 3)
         #expect(lines.filter { $0.contains("git-receive-pack") }.count == 2)
+    }
+
+    @Test("Fetch and push run with git's words in English, which their failures are read from")
+    func remoteCommandsRunInEnglish() async throws {
+        let repo = try await TempRepository()
+        try await repo.git("commit", "--allow-empty", "--quiet", "-m", "first")
+        try await repo.git("remote", "add", "origin", "git@example.invalid:team/project.git")
+        let tools = try TempFolder()
+        let locales = tools.url.appending(path: "locale.log").path(percentEncoded: false)
+        let ssh = try tools.writeProgram("#!/bin/sh\necho \"$LC_ALL\" >> '\(locales)'\nexit 1\n", to: "ssh")
+            .path(percentEncoded: false)
+        let git = CLIGitClient(
+            runner: TempRepository.runner,
+            remoteEnvironment: { _ in ["GIT_SSH_COMMAND": "'\(ssh)'"] }
+        )
+
+        await #expect(throws: GitError.self) { try await git.fetch(in: repo.url) }
+        await #expect(throws: GitError.self) { try await git.push(PushRequest(branch: "main"), in: repo.url) }
+
+        let lines = try String(contentsOfFile: locales, encoding: .utf8).split(separator: "\n")
+        #expect(lines == ["C", "C"])
     }
 
     @Test("A repository's own core.sshCommand beats the host's way to ssh; one without takes the host's")

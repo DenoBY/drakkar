@@ -5,7 +5,7 @@ import DrakkarServices
 import Foundation
 
 /// Services Review needs beyond the project's: reading files of a working copy, moving them to the Trash,
-/// rolling back blocks of changes and keeping notes between launches.
+/// rolling back blocks of changes, reading where Push sends a branch and keeping notes between launches.
 package nonisolated struct ReviewServices: Sendable {
     /// Moves a file of a working copy to the Trash.
     package var trash: @Sendable (URL) async throws -> Void
@@ -15,6 +15,8 @@ package nonisolated struct ReviewServices: Sendable {
     package var fileSize: @Sendable (URL) async throws -> Int?
     /// Rolls blocks of changes of a file back: ``BlockRollbacker/rollBack(_:)``.
     package var rollBackBlocks: @Sendable (BlockRollbackRequest) async throws -> BlockRollbackOutcome
+    /// Upstream, remotes and push config, which Push follows as the Push window does.
+    package var details: any GitDetails
     /// Keeps notes and drafts for the next launch; `nil` keeps them only while Drakkar runs.
     package var notes: (any ReviewNotesStore)?
 
@@ -23,12 +25,14 @@ package nonisolated struct ReviewServices: Sendable {
         readFile: @escaping @Sendable (URL) async throws -> Data?,
         fileSize: @escaping @Sendable (URL) async throws -> Int?,
         rollBackBlocks: @escaping @Sendable (BlockRollbackRequest) async throws -> BlockRollbackOutcome,
+        details: any GitDetails,
         notes: (any ReviewNotesStore)? = nil
     ) {
         self.trash = trash
         self.readFile = readFile
         self.fileSize = fileSize
         self.rollBackBlocks = rollBackBlocks
+        self.details = details
         self.notes = notes
     }
 }
@@ -719,8 +723,9 @@ package struct DeleteFacts {
         snapshot.outcome(choice)
     }
 
-    /// Returns `choice` agreeing to lose the workspace's own uncommitted files when the worktrees inside
-    /// it lose nothing: the Merge dialog and the first Delete dialog list those files and nothing else.
+    /// Returns `choice` agreeing to lose the workspace's own uncommitted files when nothing else is lost
+    /// (``RemovalSnapshot/confirmingOwnWork(_:)``): the Merge dialog and the first Delete dialog list those files
+    /// and nothing else.
     func confirmingOwnWork(_ choice: RemovalChoice) -> RemovalChoice {
         snapshot.confirmingOwnWork(choice)
     }

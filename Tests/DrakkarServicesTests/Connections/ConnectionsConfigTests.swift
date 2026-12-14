@@ -45,6 +45,24 @@ struct ConnectionsConfigTests {
         #expect(try await fixture.config.allowedConnection(named: "logs") == connection)
     }
 
+    @Test func aConnectionOfAKindOfANewerDrakkarIsLeftOutAndWrittenBackAsItWas() async throws {
+        let fixture = try Fixture()
+        let known = String(bytes: try JSONEncoder().encode(stdio("logs")), encoding: .utf8) ?? ""
+        let foreign: JSONValue = ["name": "calendar", "kind": "oauth", "provider": "google"]
+        let foreignText = String(bytes: try JSONEncoder().encode(foreign), encoding: .utf8) ?? ""
+        try "{\"version\":2,\"connections\":[\(known),\(foreignText)]}"
+            .write(to: fixture.liveFile, atomically: true, encoding: .utf8)
+
+        #expect(await fixture.config.snapshot().entry(named: "logs") != nil)
+        #expect(await fixture.config.snapshot().entry(named: "calendar") == nil)
+        #expect(try await fixture.config.saveFromForm(stdio("tickets"), replacing: nil) == .allowed)
+
+        let written = try JSONDecoder().decode(JSONValue.self, from: Data(contentsOf: fixture.liveFile))
+        let names = written["connections"]?.arrayValue?.compactMap { $0["name"]?.stringValue }
+        #expect(Set(names ?? []) == ["logs", "tickets", "calendar"])
+        #expect(written["connections"]?.arrayValue?.contains(foreign) == true)
+    }
+
     @Test func aFormCannotTakeANameInUse() async throws {
         let fixture = try Fixture()
         _ = try await fixture.config.saveFromForm(stdio("logs"), replacing: nil)

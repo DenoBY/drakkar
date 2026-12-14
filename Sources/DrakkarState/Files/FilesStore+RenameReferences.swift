@@ -564,8 +564,8 @@ extension FilesStore {
         in copy: URL,
         moves: inout RenameMoves
     ) async -> (file: String, reason: String)? {
-        let isFolder = await isFolder(rename.from, in: copy)
         do {
+            let isFolder = try await self.isFolder(rename.from, in: copy)
             do {
                 try await moveItem(rename.from, to: rename.to, isFolder: isFolder, in: copy, moves: &moves)
             } catch ProjectFilesError.alreadyExists where rename.overwrite {

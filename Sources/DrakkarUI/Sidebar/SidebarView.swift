@@ -261,8 +261,9 @@ package final class StatusBarView: Surface {
         let afterWidth = after.reduce(0) { $0 + $1.fittingWidth + gap }
         let shell = [shellLabel, commitFileLabel, gridLabel].filter { !$0.stringValue.isEmpty }
         // A usage with nothing ticked or reported takes no place; without one nothing gives way to it.
+        let now = Date()
         let usage = self.usage.flatMap { usage in
-            UsageText.pieces(usage.report, parts: usage.parts).isEmpty ? nil : usage
+            UsageText.pieces(usage.report, parts: usage.parts, now: now).isEmpty ? nil : usage
         }
         let fit =
             usage.map { usage in
@@ -273,7 +274,8 @@ package final class StatusBarView: Surface {
                         + afterWidth,
                     shell: shell.reduce(0) { $0 + $1.fittingWidth + gap }
                 ) { fold in
-                    measure(UsageText.pieces(usage.report, parts: usage.parts, fold: fold).map(\.text).joined()) + gap
+                    let pieces = UsageText.pieces(usage.report, parts: usage.parts, fold: fold, now: now)
+                    return measure(pieces.map(\.text).joined()) + gap
                 }
             } ?? UsageBarFit()
         // A label's frame reaches half its slack past its text.
@@ -288,7 +290,7 @@ package final class StatusBarView: Surface {
         usageLabel.isHidden = usage == nil
         if let usage {
             let text = UsageText.attributed(
-                UsageText.pieces(usage.report, parts: usage.parts, fold: fit.fold),
+                UsageText.pieces(usage.report, parts: usage.parts, fold: fit.fold, now: now),
                 font: font
             )
             if usageLabel.attributedStringValue != text { usageLabel.attributedStringValue = text }

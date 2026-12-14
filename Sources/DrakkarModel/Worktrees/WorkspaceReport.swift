@@ -48,12 +48,7 @@ package struct WorkspaceReport: Sendable, Hashable, Codable {
     static let maxText = 20_000
 
     /// The report as the agent that created the workspace reads it: `Workspace cart finished:` and the
-    /// agent's last message.
-    package var message: String {
-        message(now: Date())
-    }
-
-    /// ``message`` with the time a usage limit starts over told against `now`.
+    /// agent's last message, with the time a usage limit starts over told against `now`.
     package func message(now: Date) -> String {
         let heading =
             switch outcome {
@@ -77,11 +72,11 @@ package struct WorkspaceReport: Sendable, Hashable, Codable {
         return heading + ":\n" + text
     }
 
-    /// The text the agent that created the workspaces gets for `reports`: ``lead``, then each report; `nil`
-    /// for none.
-    package static func message(_ reports: [WorkspaceReport]) -> String? {
+    /// The text the agent that created the workspaces gets for `reports` at `now`: ``lead``, then each report;
+    /// `nil` for none.
+    package static func message(_ reports: [WorkspaceReport], now: Date) -> String? {
         guard !reports.isEmpty else { return nil }
-        return ([lead] + reports.map(\.message)).joined(separator: "\n\n")
+        return ([lead] + reports.map { $0.message(now: now) }).joined(separator: "\n\n")
     }
 
     private static func shortened(_ text: String) -> String {

@@ -37,6 +37,9 @@ extension CLIGitClient {
         guard Self.isInside(path) else {
             return .failed(file: repository, reason: "\(path) is not a path inside the repository")
         }
+        guard let line = IgnoreLine.exact(path, isFolder: isFolder) else {
+            return .failed(file: repository, reason: "a name with a line break cannot be written to an ignore file")
+        }
         if let refusal = try await refusal(of: path, isFolder: isFolder, repository: repository) { return refusal }
         let target: InfoExclude.IgnoreTarget
         let named: URL
@@ -49,7 +52,6 @@ extension CLIGitClient {
             target = .exclude(commonDir: commonDir)
             named = commonDir.appending(path: "info/exclude", directoryHint: .notDirectory)
         }
-        let line = IgnoreLine.exact(path, isFolder: isFolder)
         let written: Bool
         do {
             written = try await InfoExclude.append(line, to: target)

@@ -14,7 +14,7 @@ package enum MacProxyMode: String, Codable, Hashable, Sendable, CaseIterable {
 
 /// What a server's agents start with.
 package enum ServerProxyMode: String, Codable, Hashable, Sendable, CaseIterable {
-    /// What This Mac has: its Custom, else the proxy in its Claude Code settings, else none.
+    /// What This Mac has: its Custom, else the proxy in its agent's own settings, else none.
     case same
     /// The proxy typed for this server.
     case custom
@@ -61,8 +61,8 @@ package struct AgentProxyFields: Codable, Hashable, Sendable {
 package enum AgentProxySource: String, Codable, Hashable, Sendable {
     /// Same as This Mac, whose Custom it is.
     case macCustom
-    /// Same as This Mac, whose Claude Code settings have it while This Mac is on None.
-    case claudeSettings
+    /// Same as This Mac, whose agent's own settings have it while This Mac is on None.
+    case agentSettings
     /// The server's own Custom.
     case serverCustom
     /// Drakkar sets none.
@@ -100,7 +100,7 @@ package enum AgentProxyResolution {
 
     /// The proxy a server's agents start with.
     ///
-    /// Same as This Mac gives This Mac's Custom; with This Mac on None, the HTTP or HTTPS proxy of its Claude Code
+    /// Same as This Mac gives This Mac's Custom; with This Mac on None, the HTTP or HTTPS proxy of its agent's own
     /// settings, which its agents use there; else none. A Custom whose address can't be used gives none.
     ///
     /// - Parameters:
@@ -108,14 +108,14 @@ package enum AgentProxyResolution {
     ///   - custom: The server's Custom proxy, the password in.
     ///   - macMode: This Mac's mode.
     ///   - macCustom: This Mac's Custom proxy, the password in.
-    ///   - claudeSettings: The proxy of This Mac's Claude Code settings (``ClaudeSettingsProxy``), `nil` without one.
+    ///   - agentSettings: The proxy of This Mac's agent's own settings, `nil` without one.
     /// - Returns: The proxy and where it comes from.
     package static func server(
         mode: ServerProxyMode,
         custom: AgentProxy,
         macMode: MacProxyMode,
         macCustom: AgentProxy,
-        claudeSettings: AgentProxy?
+        agentSettings: AgentProxy?
     ) -> ResolvedAgentProxy {
         switch mode {
         case .none:
@@ -128,8 +128,8 @@ package enum AgentProxyResolution {
                 guard let proxy = mac(mode: macMode, custom: macCustom) else { return .none }
                 return ResolvedAgentProxy(proxy: proxy, source: .macCustom)
             case .none:
-                guard let claudeSettings, claudeSettings.problem == nil else { return .none }
-                return ResolvedAgentProxy(proxy: claudeSettings, source: .claudeSettings)
+                guard let agentSettings, agentSettings.problem == nil else { return .none }
+                return ResolvedAgentProxy(proxy: agentSettings, source: .agentSettings)
             }
         }
     }

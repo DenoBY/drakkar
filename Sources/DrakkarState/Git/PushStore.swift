@@ -64,6 +64,18 @@ package struct PushRedirect: Sendable, Hashable {
     package var setsUpstream: Bool
 }
 
+extension PushRequest {
+    /// Sends `branch` to `destination`, recording it as the upstream when the destination says so.
+    init(_ branch: String, to destination: PushStore.Destination) {
+        self.init(
+            remote: destination.remote,
+            branch: branch,
+            remoteBranch: destination.branch,
+            setUpstream: destination.setsUpstream
+        )
+    }
+}
+
 /// Push… ⇧⌘K: the commits that leave the branch, and what to do when the remote turns them down.
 @Observable
 package final class PushStore {
@@ -239,31 +251,12 @@ package final class PushStore {
             uncommittedCount = status.stashablePaths.count
             // Without a name every author is shown; failing to read it does not stop Push.
             userName = (try? await details.userName(in: root)) ?? nil
-            // A gone upstream has nothing to compare with: the branch goes out as one without.
-            let upstream = status.existingUpstream == nil ? nil : try await details.upstream(of: branch, in: root)
-            let remotes = try await details.remotes(in: root)
-            let config = PushConfig(
-                remote: try await details.pushRemote(of: branch, in: root).flatMap { remotes.contains($0) ? $0 : nil },
-                mode: PushMode(config: try await details.pushDefault(in: root))
-            )
-            guard config.mode != .nothing else {
-                error =
-                    "push.default is nothing: git pushes only what the command names. "
-                    + "Push in a terminal with git push <remote> \(branch)."
-                phase = .ready
-                return
-            }
-            let accidental = try await isAccidental(upstream, of: branch, root: root)
-            guard
-                let destination = Self.destination(
-                    of: branch,
-                    upstream: upstream,
-                    isAccidental: accidental,
-                    config: config,
-                    remotes: remotes
-                )
-            else {
-                error = "There is no remote to push to. Add one with git remote add."
+            let destination: Destination
+            let upstream: UpstreamRef?
+            switch try await Self.route(of: branch, status: status, in: root, git: git, details: details) {
+            case .to(let found, let tracked): (destination, upstream) = (found, tracked)
+            case .refused(let reason):
+                error = reason
                 phase = .ready
                 return
             }
@@ -370,16 +363,72 @@ package final class PushStore {
         )
     }
 
+    /// Where git's config sends a branch, or why it goes nowhere.
+    enum Route: Hashable {
+        /// To `destination`; `upstream` is the branch's, `nil` when it has none or the remote branch is gone.
+        case to(Destination, upstream: UpstreamRef?)
+        /// Nowhere, for the reason given: `push.default` is `nothing`, or there is no remote.
+        case refused(String)
+    }
+
+    /// Reads git's config and picks where `branch` goes, as ``destination(of:upstream:isAccidental:config:remotes:)``
+    /// does: Push… and Review's Push go by it alike.
+    ///
+    /// - Parameters:
+    ///   - branch: The local branch.
+    ///   - status: The status of the copy the branch is checked out in.
+    ///   - root: The copy.
+    ///   - git: Reads the remote's default branch.
+    ///   - details: Reads the upstream, the remotes and the push config.
+    /// - Returns: The destination with the branch's upstream, or why the branch goes nowhere.
+    /// - Throws: git's error reading the config or the refs.
+    static func route(
+        of branch: String,
+        status: StatusSnapshot,
+        in root: URL,
+        git: any GitClient,
+        details: any GitDetails
+    ) async throws -> Route {
+        // A gone upstream has nothing to compare with: the branch goes out as one without.
+        let upstream = status.existingUpstream == nil ? nil : try await details.upstream(of: branch, in: root)
+        let remotes = try await details.remotes(in: root)
+        let config = PushConfig(
+            remote: try await details.pushRemote(of: branch, in: root).flatMap { remotes.contains($0) ? $0 : nil },
+            mode: PushMode(config: try await details.pushDefault(in: root))
+        )
+        guard config.mode != .nothing else {
+            return .refused(
+                "push.default is nothing: git pushes only what the command names. "
+                    + "Push in a terminal with git push <remote> \(branch)."
+            )
+        }
+        let accidental = try await Self.isAccidental(upstream, of: branch, root: root, git: git, details: details)
+        guard
+            let destination = Self.destination(
+                of: branch,
+                upstream: upstream,
+                isAccidental: accidental,
+                config: config,
+                remotes: remotes
+            )
+        else { return .refused("There is no remote to push to. Add one with git remote add.") }
+        return .to(destination, upstream: upstream)
+    }
+
     /// True when `upstream` is one the branch got without anyone choosing it: the local repository (`.`),
     /// the remote's default branch, or the remote branch it was created from, as `branch.autoSetupMerge`
     /// records for `switch --create feature origin/main`.
-    private func isAccidental(_ upstream: UpstreamRef?, of branch: String, root: URL) async throws -> Bool {
+    private static func isAccidental(
+        _ upstream: UpstreamRef?,
+        of branch: String,
+        root: URL,
+        git: any GitClient,
+        details: any GitDetails
+    ) async throws -> Bool {
         guard let upstream else { return false }
         if upstream.remote == "." { return true }
         if upstream.branch == branch { return false }
-        if try await project.services.git.defaultBranch(remote: upstream.remote, in: root) == upstream.branch {
-            return true
-        }
+        if try await git.defaultBranch(remote: upstream.remote, in: root) == upstream.branch { return true }
         let tracking = "\(upstream.remote)/\(upstream.branch)"
         let start = try await details.createdFrom(branch, in: root)
         return start == tracking || start == "refs/remotes/\(tracking)"

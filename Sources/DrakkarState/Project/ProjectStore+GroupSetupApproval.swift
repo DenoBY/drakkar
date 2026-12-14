@@ -141,13 +141,19 @@ extension ProjectStore {
         await settleAnswered(question)
     }
 
-    /// Answers the first "Run this setup?" of a workspace of several repositories with Skip: the projects
-    /// it named run nothing, now and in new workspaces, until their commands change; the others' setups
-    /// run and the agent starts.
+    /// Answers "Run this setup?" of a workspace of several repositories with Skip: the projects it named
+    /// run nothing, now and in new workspaces, until their commands change; the others' setups run and
+    /// the agent starts.
     ///
-    /// - Parameter folder: The workspace's folder, as ``GroupSetupApproval/workspace`` names it.
-    package func skipGroupSetup(at folder: URL) async {
-        guard let question = takeGroupQuestion(at: folder) else { return }
+    /// An answer to a question no longer pending skips nothing, nor does one to a question that changed since it was
+    /// shown, as when another project joined it: the question stays, and the dialog shows it anew.
+    ///
+    /// - Parameter shown: The question as the dialog showed it.
+    package func skipGroupSetup(_ shown: GroupSetupApproval) async {
+        let key = PathKey.normalized(shown.workspace)
+        guard groupSetupApprovals.first(where: { PathKey.normalized($0.workspace) == key }) == shown,
+            let question = takeGroupQuestion(at: shown.workspace)
+        else { return }
         for project in question.projects {
             let commands = project.commands
             projectStore(at: project.root)?.updatePreferences { entry in

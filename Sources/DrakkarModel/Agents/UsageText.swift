@@ -53,7 +53,7 @@ package enum UsageText {
         _ usage: AgentUsage,
         parts: StatusBarParts,
         fold: UsageFold = .none,
-        now: Date = Date(),
+        now: Date,
         timeZone: TimeZone = .current
     ) -> [UsagePiece] {
         var shown: [UsagePiece] = []
@@ -174,7 +174,7 @@ package enum UsageText {
 extension AgentUsage {
     /// The Settings sample: Opus 5.5 (Concise), high, 514.8K of 1M, the 5-hour limit back at 18:00 and the week's
     /// three days from now at 04:00.
-    package static func sample(calendar: Calendar = .current, now: Date = Date()) -> AgentUsage {
+    package static func sample(calendar: Calendar = .current, now: Date) -> AgentUsage {
         let today = calendar.startOfDay(for: now)
         let sixPM = calendar.date(bySettingHour: 18, minute: 0, second: 0, of: today)
         let weekReset = calendar.date(byAdding: .day, value: 3, to: today).flatMap {

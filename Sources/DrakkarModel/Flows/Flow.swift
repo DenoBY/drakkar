@@ -184,6 +184,8 @@ package struct FlowManifest: Sendable, Hashable {
     /// Line ids in order.
     package var lines: [String]
     package var sets: [FlowSet]
+    /// The keys of `flow.json` this Drakkar does not know, written back as they were.
+    package var otherFields: [String: JSONValue] = [:]
 
     package init(name: String, lines: [String] = [], sets: [FlowSet] = []) {
         self.name = name

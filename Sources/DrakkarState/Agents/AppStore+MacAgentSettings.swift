@@ -10,11 +10,32 @@ private nonisolated let settingsLog = DrakkarLog(.agents)
 struct FollowedSettingsHost {
     let client: HostClient
     /// What the server last took since it connected, `nil` before it took any.
-    var sent: MacAgentSettings?
+    private(set) var sent: MacAgentSettings?
+    /// How many times the server connected since the store followed it: a telling that began before the last
+    /// connection may have reached the run that connection replaced.
+    private(set) var connection = 0
     /// The telling under way, which the next waits for.
     var sending: Task<Void, Never>?
     /// Following the server's handshakes.
     let following: Task<Void, Never>
+
+    init(client: HostClient, following: Task<Void, Never>) {
+        self.client = client
+        self.following = following
+    }
+
+    /// Notes that the server connected again: it may be a new run, which kept the file but not what it was told since.
+    mutating func connected() {
+        connection += 1
+        sent = nil
+    }
+
+    /// Notes that the server took `settings` told while ``connection`` was `connection`; a telling from before the last
+    /// connection says nothing of the server now.
+    mutating func took(_ settings: MacAgentSettings, toldOn connection: Int) {
+        guard connection == self.connection else { return }
+        sent = settings
+    }
 }
 
 // A server's agents create workspaces with no Mac: their host goes by the Mac's settings as the Mac last told them
@@ -32,8 +53,7 @@ extension AppStore {
         settingsFollowing[host]?.following.cancel()
         let following = Task { [weak self] in
             for await _ in await client.connections() {
-                // A host that connects again may be a new run, which kept the file but not what it was told since.
-                self?.settingsFollowing[host]?.sent = nil
+                self?.settingsFollowing[host]?.connected()
                 self?.tellAgentSettings(to: host)
             }
         }
@@ -68,7 +88,9 @@ extension AppStore {
             guard current.sent != told else { return }
             do {
                 _ = try await client.call(.agentSettings, told)
-                if self.settingsFollowing[host]?.client === client { self.settingsFollowing[host]?.sent = told }
+                if self.settingsFollowing[host]?.client === client {
+                    self.settingsFollowing[host]?.took(told, toldOn: current.connection)
+                }
             } catch {
                 // An offline server is told when it connects again.
                 settingsLog.info("A server did not take the settings", error: error)

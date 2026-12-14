@@ -84,7 +84,8 @@ final class AgentWorkspacesHarness {
                 trash: { try await files.trash($0) },
                 readFile: { try await files.contents(of: $0) },
                 fileSize: { try await files.size(of: $0) },
-                rollBackBlocks: { try await blocks.rollBack($0) }
+                rollBackBlocks: { try await blocks.rollBack($0) },
+                details: HostGitClient(client: thisMac.client)
             )
         )
         store.reviews = center

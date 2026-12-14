@@ -410,8 +410,8 @@ struct WorkspaceWork {
         }
     }
 
-    /// The text of the reports `keys` for the agent, `nil` for none.
-    func message(_ keys: [String]) -> String? {
-        WorkspaceReport.message(keys.compactMap { reports[$0]?.report })
+    /// The text of the reports `keys` for the agent at `now`, `nil` for none.
+    func message(_ keys: [String], now: Date) -> String? {
+        WorkspaceReport.message(keys.compactMap { reports[$0]?.report }, now: now)
     }
 }

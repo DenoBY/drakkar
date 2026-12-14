@@ -362,7 +362,7 @@ extension WorkspaceSettingsTests {
         }
         await project.newWorkspace(agent: .claude)
         #expect(try #require(project.setupApproval).origin == .agent(.claude))
-        project.skipSetup()
+        project.skipSetup(hash: try #require(project.setupApproval).hash)
         let workspace = project.workspaces[0]
 
         await project.runSkippedSetup(in: workspace.path)

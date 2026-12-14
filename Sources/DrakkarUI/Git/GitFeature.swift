@@ -481,7 +481,7 @@ package final class GitFeature {
                 // Commits of the branch's own came meanwhile: Merge or Rebase is the user's to choose.
                 state.isUpdating = false
             }
-        case .choose:
+        case .diverged, .cannotUpdate:
             activity?.end()
             state.isUpdating = false
         }
@@ -641,8 +641,11 @@ package final class GitFeature {
 
     // MARK: - All projects of a folder of several
 
-    /// Update all projects ⌥⌘T: Update project in each repository with the last Update choice, in the corner of the
-    /// status bar while it runs, then a notice with a line per project.
+    /// Update all projects ⌥⌘T: Update project in each repository, in the corner of the status bar while it runs, then
+    /// a notice with a line per project.
+    ///
+    /// Branches with no commits of their own fast-forward at once; those with commits on both sides wait for one
+    /// Update window that asks Merge or Rebase for all of them.
     package func updateAllProjects(_ root: ProjectStore) async {
         let git = state(of: root)
         guard root.repository.isMultiRepo, !git.isBusy else { return }
@@ -653,12 +656,42 @@ package final class GitFeature {
             of: root,
             detail: repositories.map(\.project.name).joined(separator: ", ")
         )
-        let report = await ProjectsUpdate.run(repositories, details: services(for: root).details, mode: git.updateMode)
+        let report = await ProjectsUpdate.run(repositories, details: services(for: root).details) { [weak self] in
+            await self?.chooseMode(forDiverged: $0, of: root)
+        }
         // Off before the notice: an action picked as soon as it shows would be refused while the log reloads.
         git.isUpdatingAll = false
         activity?.end()
         post(.projectsReport(report), category: .gitReview, for: root)
         await git.log.reload()
+    }
+
+    /// Asks in the Update window how to update the projects of `root` whose branch has diverged.
+    ///
+    /// - Returns: Merge or Rebase, kept as the last Update choice; `nil` on Cancel or with no window.
+    private func chooseMode(forDiverged projects: [String], of root: ProjectStore) async -> UpdateMode? {
+        let git = state(of: root)
+        guard let window = window(for: root) else { return nil }
+        let question = DivergedUpdate(projects: projects, mode: git.updateMode)
+        let mode: UpdateMode? = await withCheckedContinuation { continuation in
+            // Weak: the dialog holds the answer through its buttons.
+            weak var shown: DialogView?
+            let answer = DivergedAnswer(continuation, closingWith: window) { [weak self, weak root] in
+                shown?.close()
+                if let root { self?.dismissed(root) }
+            }
+            let dialog = UpdateDialog.make(
+                question: question,
+                onUpdate: { answer.give(question.mode) },
+                onCancel: { answer.give(nil) }
+            )
+            shown = dialog
+            // Shown while Update all projects runs, which ``present(_:for:focus:)`` refuses as busy.
+            git.presented = dialog
+            focusDialog(dialog, focus: nil, in: window)
+        }
+        if let mode { git.updateMode = mode }
+        return mode
     }
 
     /// Push… ⇧⌘K of a folder of several: the Push window of each project with commits to push, one after
@@ -945,5 +978,37 @@ final class ProjectGit {
     init(project: ProjectStore, services: GitScreenServices) {
         self.project = project
         log = GitLogStore(project: project, services: services)
+    }
+}
+
+/// The one answer to the Update window of Update all projects: its buttons', or none once its window closes, since a
+/// window's close leaves its dialogs without their Cancel and the projects' update would wait forever.
+final class DivergedAnswer {
+    private var continuation: CheckedContinuation<UpdateMode?, Never>?
+    private var windowClose: (any NSObjectProtocol)?
+    private let onAnswer: () -> Void
+
+    init(
+        _ continuation: CheckedContinuation<UpdateMode?, Never>,
+        closingWith window: NSWindow,
+        onAnswer: @escaping () -> Void
+    ) {
+        self.continuation = continuation
+        self.onAnswer = onAnswer
+        windowClose = NotificationCenter.default.addObserver(
+            forName: NSWindow.willCloseNotification,
+            object: window,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.give(nil) }
+        }
+    }
+
+    func give(_ mode: UpdateMode?) {
+        guard let continuation else { return }
+        self.continuation = nil
+        if let windowClose { NotificationCenter.default.removeObserver(windowClose) }
+        onAnswer()
+        continuation.resume(returning: mode)
     }
 }

@@ -67,4 +67,22 @@ struct StoreSettingsEchoesTests {
         #expect(proxy.mac.fields.address == "http://p.example:1")
         #expect(harness.store.settings.agentProxy?.fields.address == "http://p.example:1")
     }
+
+    @Test("Update references remembered and another change in the same turn are both kept")
+    func rememberedReferencesKeepAnotherChange() async throws {
+        let harness = Harness()
+        let project = await harness.open()
+        let files = FilesStore(
+            project: project,
+            services: FilesServices(files: FakeProjectFiles(), languageServers: { _ in NoLanguageServers() })
+        )
+        let before = harness.store.settings
+        files.rememberUpdatesReferences(!before.updateReferencesOnRename)
+        harness.store.stopAskingBeforeClosingTab()
+        #expect(harness.store.settings.updateReferencesOnRename != before.updateReferencesOnRename)
+        #expect(!harness.store.settings.askBeforeClosingWorkingAgent)
+        let both = harness.store.settings
+        #expect(await eventually { harness.settings.current.withLock { $0 } == both })
+        #expect(harness.store.settings == both)
+    }
 }

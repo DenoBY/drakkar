@@ -1030,6 +1030,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             readFile: { try await files.contents(of: $0) },
             fileSize: { try await files.size(of: $0) },
             rollBackBlocks: { try await blocks.rollBack($0) },
+            details: HostGitClient(client: client),
             notes: HostReviewNotesStore(client: client, failed: ThisMacHost.failed)
         )
     }

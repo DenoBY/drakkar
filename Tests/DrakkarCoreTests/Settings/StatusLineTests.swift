@@ -68,7 +68,7 @@ struct UsageTextTests {
         // Before the first request the window is empty: no share to show yet.
         let fresh = AgentUsage(model: "Opus 5.5", context: .init(usedTokens: 0, windowSize: 1_000_000, percent: 0))
         #expect(line(fresh) == "Opus 5.5")
-        #expect(UsageText.pieces(AgentUsage(), parts: StatusBarParts()).isEmpty)
+        #expect(UsageText.pieces(AgentUsage(), parts: StatusBarParts(), now: Date()).isEmpty)
         #expect(UsageText.toolTip(AgentUsage()) == nil)
     }
 
