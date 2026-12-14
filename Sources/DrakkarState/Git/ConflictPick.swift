@@ -89,3 +89,7 @@ extension ProjectStore {
         return failure
     }
 }
+
+extension ConflictPickFailure: UserFacingError {
+    package var sentence: String { detail }
+}

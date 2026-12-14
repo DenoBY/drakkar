@@ -100,7 +100,7 @@ package struct AutomationRunStore: Sendable {
         do {
             try file.writeAll(data)
         } catch {
-            log.error("A run's output was not written", detail: ErrorText.of(error))
+            log.error("A run's output was not written", error: error)
         }
     }
 
@@ -188,7 +188,7 @@ package struct AutomationRunStore: Sendable {
         do {
             try FileManager.default.removeItem(at: folder(of: run))
         } catch {
-            log.error("A run's record was not removed", detail: ErrorText.of(error))
+            log.error("A run's record was not removed", error: error)
         }
     }
 
@@ -406,7 +406,7 @@ struct AutomationStorageCleaner: Sendable {
             do {
                 try manager.removeItem(at: item)
             } catch {
-                runs.log.error("A leftover was not removed", detail: ErrorText.of(error))
+                runs.log.error("A leftover was not removed", error: error)
             }
         }
     }

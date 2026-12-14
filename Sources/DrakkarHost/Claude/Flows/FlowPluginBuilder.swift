@@ -376,3 +376,7 @@ package struct FlowPluginFailure: Error, Sendable, Hashable {
         reason = (error as? FlowPluginFailure)?.reason ?? ErrorText.of(error)
     }
 }
+
+extension FlowPluginFailure: UserFacingError {
+    package var sentence: String { reason }
+}

@@ -514,3 +514,7 @@ package protocol WorkspaceMaker: Sendable {
     func linkRootFiles(_ root: URL, into folder: URL, leaving: [URL], preferences: ProjectPreferences) async throws
         -> [FailedCopy]
 }
+
+extension GroupCreationError: UserFacingError {
+    package var sentence: String { error.sentence }
+}

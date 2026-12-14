@@ -243,7 +243,7 @@ enum AgentFileCopies {
             do {
                 try FileManager.default.createDirectory(at: notes, withIntermediateDirectories: true)
             } catch {
-                platform.log.error("No notes for the agent files", detail: ErrorText.of(error))
+                platform.log.error("No notes for the agent files", error: error)
                 return
             }
             environment["AF_STORE"] = notes.appending(path: AgentFilesRecord.folderName).path(percentEncoded: false)

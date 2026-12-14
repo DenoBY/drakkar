@@ -167,3 +167,16 @@ package enum AutomationMoveRefusal: Error, Codable, Hashable, Sendable {
     /// Its folder and its runs' records are more than a move carries.
     case tooLarge
 }
+
+extension AutomationMoveRefusal: UserFacingError {
+    package var sentence: String {
+        switch self {
+        case .running: "It runs now. Move it when the run ends."
+        case .waitsForAnswer: "It waits for an answer in the Inbox. Answer it, then move."
+        case .exists(let slug): "The machine already has an automation in the folder \(slug)."
+        case .invalidPackage(let reason): "The machine does not take the package: \(reason)."
+        case .changed: "It changed while it moved. Try again."
+        case .tooLarge: "It is too large to move (over \(AutomationPackage.byteLimit >> 20) MB of data)."
+        }
+    }
+}

@@ -68,7 +68,7 @@ extension DiskWorkspaceMaker {
             try await markers.noteCopiedFolder(ScriptsFolder.contents(in: workspace), at: record)
         } catch {
             // Without the note the next copy finds the files untracked and leaves them.
-            platform.log.error("Noting the copied .drakkar/workspace failed", detail: ErrorText.of(error))
+            platform.log.error("Noting the copied .drakkar/workspace failed", error: error)
         }
         return .done(setAside: setAside)
     }
@@ -79,7 +79,7 @@ extension DiskWorkspaceMaker {
             try await InfoExclude.apply(.setAsideScripts, to: try await git.gitPath("info/exclude", in: workspace))
         } catch {
             // The folder still goes aside: it shows as untracked, which costs nothing but a line in status.
-            platform.log.error("Excluding .drakkar.kept failed", detail: ErrorText.of(error))
+            platform.log.error("Excluding .drakkar.kept failed", error: error)
         }
     }
 
@@ -98,7 +98,7 @@ extension DiskWorkspaceMaker {
                     try FileManager.default.moveItem(at: folder, to: aside)
                     return name
                 } catch {
-                    platform.log.error("Moving .drakkar/workspace aside failed", detail: ErrorText.of(error))
+                    platform.log.error("Moving .drakkar/workspace aside failed", error: error)
                     return nil
                 }
             }

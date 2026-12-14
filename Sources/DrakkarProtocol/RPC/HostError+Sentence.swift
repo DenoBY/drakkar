@@ -7,6 +7,8 @@ extension HostError: UserFacingError {
         case .offline: "Not connected."
         case .outcomeUnknown: "The result is unknown — check the repository."
         case .cancelled: "Cancelled."
+        case .versionMismatch: "The machine's drakkar-host is another build: it can't do this until Drakkar updates it."
+        case .unauthorized: "The machine's host did not take the call: reconnect and try again."
         case .refused(let reason): Self.sentence(of: reason)
         case .claude(let failure): failure.sentence
         case .move(let refusal): refusal.sentence

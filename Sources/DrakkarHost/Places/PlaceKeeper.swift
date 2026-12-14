@@ -588,7 +588,7 @@ package actor PlaceKeeper {
                 try FileManager.default.removeItem(atPath: path)
                 return false
             } catch {
-                log.error("A making's folder an earlier run left was not removed", detail: ErrorText.of(error))
+                log.error("A making's folder an earlier run left was not removed", error: error)
                 return true
             }
         }

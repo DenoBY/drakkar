@@ -178,7 +178,7 @@ package final class ServerSetter: MachineSetting {
                 server.check = check
                 model?.requirements = ServerRequirements(check).lines
             } catch {
-                Self.log.error("check again failed", detail: ErrorText.of(error))
+                Self.log.error("check again failed", error: error)
             }
         }
     }
@@ -227,7 +227,7 @@ package final class ServerSetter: MachineSetting {
         do {
             try await syncSettings()
         } catch {
-            Self.log.error("settings.json to a server", detail: ErrorText.of(error))
+            Self.log.error("settings.json to a server", error: error)
         }
         await installClaudeAndGoOn()
     }
@@ -406,7 +406,7 @@ package final class ServerSetter: MachineSetting {
             do {
                 try await syncInstructions()
             } catch {
-                Self.log.error("instructions to a server", detail: ErrorText.of(error))
+                Self.log.error("instructions to a server", error: error)
             }
         }
     }
@@ -453,7 +453,7 @@ package final class ServerSetter: MachineSetting {
             if let name = status.identity.name { model?.commitName = name }
             if let email = status.identity.email { model?.commitEmail = email }
         } catch {
-            Self.log.error("git access of a server", detail: ErrorText.of(error))
+            Self.log.error("git access of a server", error: error)
         }
     }
 
@@ -494,7 +494,7 @@ package final class ServerSetter: MachineSetting {
                 let identity = try await git.setIdentity(name: name, email: email, replacing: replacing)
                 onIdentitySet?(identity)
             } catch {
-                Self.log.error("commit identity of a server", detail: ErrorText.of(error))
+                Self.log.error("commit identity of a server", error: error)
             }
         }
     }

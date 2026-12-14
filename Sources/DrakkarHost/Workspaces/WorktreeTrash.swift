@@ -186,7 +186,7 @@ package struct WorktreeTrash: Sendable {
             } catch {
                 // A stale mark whose record is gone no longer hides the worktree; a stale record is
                 // purged again later.
-                log.error("Dropping a trash file failed", detail: ErrorText.of(error))
+                log.error("Dropping a trash file failed", error: error)
             }
         }
     }

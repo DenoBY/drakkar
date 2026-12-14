@@ -558,18 +558,8 @@ extension ProjectStore {
     }
 
     static func fileMessage(of error: any Error) -> String {
-        if case WorkspaceFilesError.changedMeanwhile = error {
-            return "\(WorkspaceConfig.relativePath) changed meanwhile, so it was left as it is."
-        }
         if error is DecodingError {
             return "\(WorkspaceConfig.relativePath) is not a JSON object, so it was left as it is."
-        }
-        if case WorkspaceFilesError.writeFailed(let path, let reason) = error {
-            return "Could not write \((path as NSString).abbreviatingWithTildeInPath): \(reason)"
-        }
-        if case WorkspaceFilesError.readFailed(let path, let reason) = error {
-            return
-                "Could not read \((path as NSString).abbreviatingWithTildeInPath), so it was left as it was: \(reason)"
         }
         return ErrorText.of(error)
     }

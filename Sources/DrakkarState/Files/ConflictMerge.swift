@@ -86,3 +86,7 @@ extension ProjectStore {
         return failure
     }
 }
+
+extension ConflictMergeFailure: UserFacingError {
+    package var sentence: String { detail }
+}

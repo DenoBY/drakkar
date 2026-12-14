@@ -1943,7 +1943,7 @@ package actor FileFlowStore: FlowStore {
             }
             try AtomicFile.write(data, to: target, exclusive: exclusive)
         } catch {
-            throw .writeFailed(path: target.path(percentEncoded: false), reason: JSONFile.reason(of: error))
+            throw .writeFailed(path: target.path(percentEncoded: false), reason: ErrorText.of(error))
         }
         ownWrites[key] = data.sha256Hex
     }
@@ -1983,7 +1983,7 @@ package actor FileFlowStore: FlowStore {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             try AtomicFile.write(data, to: file)
         } catch {
-            throw .writeFailed(path: file.path(percentEncoded: false), reason: JSONFile.reason(of: error))
+            throw .writeFailed(path: file.path(percentEncoded: false), reason: ErrorText.of(error))
         }
         var authors = FlowVersionAuthors.read(in: folder)
         let read = authors

@@ -98,3 +98,7 @@ enum StoredFile {
         var version: Int
     }
 }
+
+extension StoredFile.Failure: UserFacingError {
+    var sentence: String { reason }
+}

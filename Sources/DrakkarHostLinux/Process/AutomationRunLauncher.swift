@@ -50,7 +50,7 @@ package final class AutomationRunLauncher: AutomationRunProcesses {
         do {
             pid = try Spawn.start(arguments)
         } catch {
-            throw AutomationRunStartFailure(String(describing: error))
+            throw AutomationRunStartFailure(ErrorText.of(error))
         }
         // The daemon's child to its end (`systemd-run --scope` becomes the run's process): unreaped, it would stay a
         // zombie of the daemon's.

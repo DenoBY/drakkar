@@ -119,7 +119,7 @@ final class AutomationMoveRunner: AutomationMoving {
             bytes = try await HostAutomations(client: route.sourceClient).exportSize(route.slug)
         } catch {
             // The move reads the automation itself; the sheet goes without the blocker.
-            Self.log.error("An automation move's size failed", detail: ErrorText.of(error))
+            Self.log.error("An automation move's size failed", error: error)
             return
         }
         let needed = AutomationMove.room(forBytes: bytes)

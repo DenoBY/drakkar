@@ -136,3 +136,7 @@ package struct BranchRenameRetry: Sendable, Hashable {
     /// The repositories whose origin did not take the rename.
     package var ends: [BranchRenameEnd]
 }
+
+extension BranchRenameError: UserFacingError {
+    package var sentence: String { message }
+}

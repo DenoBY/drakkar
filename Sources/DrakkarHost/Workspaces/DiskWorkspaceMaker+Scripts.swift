@@ -150,7 +150,7 @@ extension DiskWorkspaceMaker: WorkspaceScripts {
                     log: platform.log
                 )
             } catch {
-                platform.log.error("Reading a marker for the environment failed", detail: ErrorText.of(error))
+                platform.log.error("Reading a marker for the environment failed", error: error)
                 marker = nil
             }
             guard let marker else {

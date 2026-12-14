@@ -45,7 +45,7 @@ actor WorkspaceRunFile {
             encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
             try StoredFile.write(try encoder.encode(new), to: file)
         } catch {
-            log.error("Workspace runs not saved", detail: ErrorText.of(error))
+            log.error("Workspace runs not saved", error: error)
         }
     }
 

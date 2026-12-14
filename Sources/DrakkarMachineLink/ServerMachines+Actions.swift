@@ -142,10 +142,7 @@ extension ServerMachines {
                     Self.log.error("Restart host of a server failed", detail: "\(name): \(run.errors)")
                 }
             } catch {
-                Self.log.error(
-                    "Restart host of a server failed",
-                    detail: "\(name): \(ErrorText.of(error))"
-                )
+                Self.log.error("Restart host of a server failed", error: error, context: name)
             }
             // Re-check after await: the server may have been removed.
             guard currentName(of: remote) != nil else { return }
@@ -243,10 +240,7 @@ extension ServerMachines {
                 Self.log.error("Remove: ~/.drakkar-host of a server stays", detail: "\(name): \(why)")
             }
         } catch {
-            Self.log.error(
-                "Remove: ~/.drakkar-host of a server stays",
-                detail: "\(name): \(ErrorText.of(error))"
-            )
+            Self.log.error("Remove: ~/.drakkar-host of a server stays", error: error, context: name)
         }
     }
 
@@ -325,7 +319,7 @@ extension ServerMachines {
             guard let name = currentName(of: remote) else { return }
             claudeUpdates[name] = nil
             if let failure {
-                Self.log.error("Claude Code of a server not brought up", detail: ErrorText.of(failure))
+                Self.log.error("Claude Code of a server not brought up", error: failure)
             }
             refresh()
             lookAtClaudeVersion(name)

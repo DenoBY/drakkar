@@ -82,14 +82,8 @@ enum JSONFile {
             )
             try AtomicFile.write(data, to: url, mode: permissions)
         } catch {
-            throw .writeFailed(path: url.path(percentEncoded: false), reason: reason(of: error))
+            throw .writeFailed(path: url.path(percentEncoded: false), reason: ErrorText.of(error))
         }
-    }
-
-    /// Why a write failed: in the C library's words for a `POSIXError`, in Foundation's for any other error.
-    static func reason(of error: any Error) -> String {
-        guard let posix = error as? POSIXError else { return error.localizedDescription }
-        return String(cString: strerror(posix.code.rawValue))
     }
 
     /// Moves a file that cannot be read to `<name>.broken.<extension>` next to it, replacing an

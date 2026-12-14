@@ -322,7 +322,7 @@ package final class PlaceAdder: PlaceAdding {
                 )
             )
         default:
-            Self.log.error("Add to a server failed", detail: "\(self.target.server): \(ErrorText.of(error))")
+            Self.log.error("Add to a server failed", error: error, context: self.target.server)
             model.failed(.failed(ErrorText.of(error)))
         }
     }

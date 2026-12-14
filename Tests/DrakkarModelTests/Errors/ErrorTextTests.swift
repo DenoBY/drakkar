@@ -83,6 +83,12 @@ struct ErrorTextTests {
         #expect(ErrorText.of(AgentFilesError.noConflict) == "The conflict was settled already.")
         #expect(ErrorText.of(ProcessError.timedOut(executable: "git")) == "git took too long and was stopped.")
         #expect(ErrorText.of(BacklogError.noTask(7)) == "Task #7 is no longer in the backlog.")
+        #expect(ErrorText.of(FileWatchError.cannotOpen(path: "/s.jsonl", errno: ENOENT)) == "No such file or directory")
+        #expect(
+            ErrorText.of(WorkspaceFilesError.changedMeanwhile)
+                == ".drakkar/workspace/workspace.json changed meanwhile, so it was left as it is."
+        )
+        #expect(ErrorText.of(DeleteRefusal(reason: "An agent is working there.")) == "An agent is working there.")
     }
 
     @Test("An error whose description is written for people says it once, as its sentence")

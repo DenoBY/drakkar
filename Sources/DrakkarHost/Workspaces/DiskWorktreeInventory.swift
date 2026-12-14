@@ -207,7 +207,7 @@ package struct DiskWorktreeInventory: WorktreeInventory {
             try AtomicFile.write(encoder.encode(learned), to: file)
         } catch {
             // Only the memory is lost: the next scan while the agent runs learns the parent again.
-            log.error("Cannot remember the parent of an agent copy", detail: ErrorText.of(error))
+            log.error("Cannot remember the parent of an agent copy", error: error)
         }
     }
 
