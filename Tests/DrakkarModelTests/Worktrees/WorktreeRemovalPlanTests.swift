@@ -423,4 +423,31 @@ struct WorktreeRemovalPlanTests {
         )
         #expect(stepsOf(result) == [.remove(url(Self.agentPath), force: .none)])
     }
+
+    @Test("Agreeing to the target's own work loses only its files: never commits a -D of the user's would take")
+    func confirmingOwnWorkLosesOnlyFiles() {
+        let member = RemovedWorktree(
+            path: url(Self.wsPath),
+            kind: .workspace,
+            branch: "ws-1",
+            lock: nil,
+            isMissing: false,
+            busy: [],
+            uncommitted: ["notes.txt"],
+            uniqueCommits: 2,
+            mergedIntoBase: false,
+            head: "abc"
+        )
+        let snapshot = RemovalSnapshot(
+            worktrees: [main, workspace],
+            target: url(Self.wsPath),
+            members: [member],
+            teardown: nil
+        )
+        #expect(snapshot.confirmingOwnWork(RemovalChoice(deleteBranch: .keep)).confirmedLosingWork)
+        #expect(!snapshot.confirmingOwnWork(RemovalChoice(deleteBranch: .force)).confirmedLosingWork)
+        var squashed = snapshot
+        squashed.squashedAtTip = true
+        #expect(squashed.confirmingOwnWork(RemovalChoice(deleteBranch: .ifMerged)).confirmedLosingWork)
+    }
 }
