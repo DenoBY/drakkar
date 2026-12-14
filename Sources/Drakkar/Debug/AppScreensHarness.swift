@@ -92,7 +92,9 @@ final class AppScreensHarness {
             userConfigPath: folder.file("lsp.json").path(percentEncoded: false),
             cacheDirectory: folder.file("lsp").path(percentEncoded: false)
         )
+        let trash = FileFlowStore.trash(into: url.appending(path: "Trash", directoryHint: .isDirectory))
         let (thisMac, thisMacHooks) = AppDelegate.makeThisMacEngine(
+            trash: { _ = try trash($0) },
             storage: ThisMacHost.storage(in: folder, appState: appState),
             claude: ClaudeFolders(root: homes.claude.root),
             home: homes.home,
@@ -727,7 +729,8 @@ final class AppScreensHarness {
     }
 }
 
-private struct MissingClaude: AgentLocator {
+/// Finds no claude, as on a Mac without Claude Code.
+struct MissingClaude: AgentLocator {
     let lookupDescription = LoginShellClaudeLocator.lookupDescription()
     func locate(configuredPath: String?) async -> AgentLocation { .notFound(configuredPath: nil) }
     func forget() async {}

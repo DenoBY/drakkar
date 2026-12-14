@@ -1,6 +1,7 @@
 #if DEBUG
 import AppKit
 import DrakkarCore
+import DrakkarHost
 import DrakkarHostDarwin
 import DrakkarModel
 import DrakkarProtocol
@@ -48,8 +49,19 @@ final class SessionsHarness {
         let support = AppSupportFolder(url: base.appending(path: "support", directoryHint: .isDirectory))
         let runner = SystemProcessRunner()
         let appState = FileAppStateStore(folder: support)
+        // Even with the real sessions, the trash and the agents' home stay out of the user's folders; only the real
+        // sessions are read from the user's Claude Code folder.
+        let homes = SandboxHomes(root: base)
+        let trash = FileFlowStore.trash(into: base.appending(path: "Trash", directoryHint: .isDirectory))
+        let claude =
+            realRoot == nil
+            ? ClaudeFolders(root: homes.claude.root)
+            : ClaudeFolders(environment: environment, home: NSHomeDirectory())
         let (thisMac, thisMacHooks) = AppDelegate.makeThisMacEngine(
-            storage: ThisMacHost.storage(in: support, appState: appState)
+            trash: { _ = try trash($0) },
+            storage: ThisMacHost.storage(in: support, appState: appState),
+            claude: claude,
+            home: homes.home
         )
         let git = HostGitClient(client: thisMac.client)
         let watcher = SystemFileWatcher(folders: FSEventsWatcher())
@@ -76,8 +88,6 @@ final class SessionsHarness {
                 readsTranscripts: state != "reading"
             )
             : HostSessionStore(client: thisMac.client)
-        // Even with the real sessions, the trash stays out of the user's folders.
-        let homes = SandboxHomes(root: base)
         let services = StoreServices(
             git: git,
             worktrees: homes.worktrees(

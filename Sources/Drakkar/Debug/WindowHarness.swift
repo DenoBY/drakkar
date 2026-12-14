@@ -86,7 +86,14 @@ final class WindowHarness {
         state = environment["DRAKKAR_HARNESS_STATE"] ?? "main"
         manyCopies = state == "worktrees-many" || state == "worktrees-cleanup"
         let claude = URL(filePath: environment["DRAKKAR_FAKE_CLAUDE"] ?? "/usr/bin/true")
-        let thisMac = AppDelegate.makeThisMac(storage: .inMemory)
+        let homes = SandboxHomes(root: root)
+        let trash = FileFlowStore.trash(into: root.appending(path: "Trash", directoryHint: .isDirectory))
+        let thisMac = AppDelegate.makeThisMac(
+            trash: { _ = try trash($0) },
+            storage: .inMemory,
+            claude: ClaudeFolders(root: homes.claude.root),
+            home: homes.home
+        )
         demo = DemoServices(
             root: root,
             claude: claude,

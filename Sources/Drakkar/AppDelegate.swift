@@ -248,12 +248,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 trash: environment.flowTrash,
                 banners: { _ in },
                 settings: { [settingsStore] in await settingsStore.load() },
-                proxyKeychain: environment.proxyKeychain.refusingDialogs()
+                proxyKeychain: environment.proxyKeychain.refusingDialogs(),
+                claudeLocator: environment.claudeLocator(runner:)
             ),
             ask: MacAskParts.make(
                 settings: { [settingsStore] in await settingsStore.load() },
                 proxyKeychain: environment.proxyKeychain.refusingDialogs(),
-                claude: environment.claudeFolders
+                claude: environment.claudeFolders,
+                claudeLocator: environment.claudeLocator(runner:)
             )
         )
         let thisMacGit = HostGitClient(client: thisMac.client)
@@ -872,13 +874,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     static func makeThisMac(
         hostId: HostID = HostID(rawValue: UUID().uuidString),
         build: String = build,
-        trash: @escaping DarwinPlatform.Trash = DarwinPlatform.finderTrash,
+        trash: @escaping DarwinPlatform.Trash,
         storage: HostStorage,
-        claude: ClaudeFolders = ClaudeFolders(
-            environment: ProcessInfo.processInfo.environment,
-            home: NSHomeDirectory()
-        ),
-        home: URL = FileManager.default.homeDirectoryForCurrentUser,
+        claude: ClaudeFolders,
+        home: URL,
         languageServers: LanguageServerSetup = languageServerSetup(.standard()),
         ask: AskParts? = nil
     ) -> LocalHost {
@@ -912,13 +911,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     static func makeThisMacEngine(
         hostId: HostID = HostID(rawValue: UUID().uuidString),
         build: String = build,
-        trash: @escaping DarwinPlatform.Trash = DarwinPlatform.finderTrash,
+        trash: @escaping DarwinPlatform.Trash,
         storage: HostStorage,
-        claude: ClaudeFolders = ClaudeFolders(
-            environment: ProcessInfo.processInfo.environment,
-            home: NSHomeDirectory()
-        ),
-        home: URL = FileManager.default.homeDirectoryForCurrentUser,
+        claude: ClaudeFolders,
+        home: URL,
         languageServers: LanguageServerSetup = languageServerSetup(.standard()),
         keepAwake: Bool = false,
         automations: AutomationRunnerParts? = nil,

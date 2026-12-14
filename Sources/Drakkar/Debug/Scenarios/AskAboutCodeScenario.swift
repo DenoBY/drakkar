@@ -50,6 +50,7 @@ enum AskAboutCodeScenario {
         summary: "Ask about code: lines selected in Review's diff go with ⇧⌘A and ⌘↵ to a new read-only session, "
             + "its answer links to code, a follow-up from another file resumes it, Finish leaves it to Sessions "
             + "marked ask; with a terminal in front a question about the project, its sandbox refusing a write; "
+            + "with no claude in Settings a question runs the launch's own; "
             + "on a narrow window Ask hides the side panel until it closes, unless ⌘B came between"
     ) { s in
         let record = s.root.url.appending(path: "record", directoryHint: .isDirectory)
@@ -153,6 +154,7 @@ enum AskAboutCodeScenario {
             first: id,
             s: s
         )
+        try await askWithNoClaudeSet(in: window, project: project, s: s)
         try await makeRoom(in: window, project: project, s: s)
     }
 
@@ -221,6 +223,8 @@ enum AskAboutCodeScenario {
         in window: NSWindow,
         project: ProjectStore,
         messages: Int,
+        answer: String = answer,
+        links: Int? = nil,
         s: ScenarioContext
     ) async throws -> String {
         let copy = project.main.path
@@ -248,9 +252,9 @@ enum AskAboutCodeScenario {
             }
             try s.check(!live, "no live chip after sending", got: "a chip")
             let page = try answerPage(in: window, s: s)
-            let links =
+            let onPage =
                 await page.evaluate("return document.querySelectorAll('a[href]:not(.ask-chip)').length", [:]) as? Int
-            try ScenarioCheckFailure.requireEqual(links, messages, "the links of the answers on the page")
+            try ScenarioCheckFailure.requireEqual(onPage, links ?? messages, "the links of the answers on the page")
             answered = open.sessionID
         }
         return try s.found(answered, "the conversation's session")
@@ -345,6 +349,32 @@ enum AskAboutCodeScenario {
             }
         }
         await s.shot("project-question", of: window)
+    }
+
+    /// With no claude in Settings a question runs the claude the launch finds: in a scenario its stand-in, never the
+    /// user's own.
+    private static func askWithNoClaudeSet(in window: NSWindow, project: ProjectStore, s: ScenarioContext) async throws {
+        try await s.prepare("No claude set in Settings") {
+            var settings = s.app.store.settings
+            settings.agentPaths[.claude] = nil
+            await s.app.store.saveSettings(settings)
+        }
+        let open = try s.found(project.ask.openConversation(of: project.main.path), "the open conversation")
+        try await finish(in: window, project: project, id: open.sessionID, s: s)
+        try await s.step("Press ⇧⌘A") {
+            try s.user.press("A", .command, in: window)
+        } expect: {
+            try s.check(try askPanel(in: window, s: s).inputHasKeyboard, "the keyboard in the field", got: "elsewhere")
+        }
+        _ = try await send(
+            projectQuestion,
+            in: window,
+            project: project,
+            messages: 1,
+            answer: FakeClaude.reply,
+            links: 0,
+            s: s
+        )
     }
 
     /// On the narrowest window Ask hides the side panel when it opens and shows it again when it closes; once ⌘B showed

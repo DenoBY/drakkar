@@ -18,6 +18,7 @@ enum MacAutomationParts {
     ///   - settings: The user's settings, read afresh.
     ///   - proxyKeychain: The passwords of the proxies, for This Mac's that a run's agent starts with; nobody may be
     ///     at the Mac, so it never asks.
+    ///   - claudeLocator: Finds the claude a run starts, over the runner it is given.
     /// - Returns: The parts, for the engine's `automations`.
     static func make(
         folder: AppSupportFolder,
@@ -25,11 +26,12 @@ enum MacAutomationParts {
         trash: @escaping AutomationTrash,
         banners: @escaping @Sendable (AutomationBanner) async -> Void,
         settings: @escaping @Sendable () async -> Settings,
-        proxyKeychain: any KeychainStore = SystemKeychain.proxies(interaction: .refused)
+        proxyKeychain: any KeychainStore = SystemKeychain.proxies(interaction: .refused),
+        claudeLocator: (any ProcessRunner) -> any AgentLocator
     ) -> AutomationRunnerParts {
         let processes = SystemProcessRunner()
         let environment = ProcessInfo.processInfo.environment
-        let locator = LoginShellClaudeLocator(runner: processes)
+        let locator = claudeLocator(processes)
         let program = BackgroundCommands.program
         return AutomationRunnerParts(
             folder: folder.url,
