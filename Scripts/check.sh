@@ -90,7 +90,8 @@ export SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH
 
 # Suites that run on their own, one test at a time, after the others. Those that wait for a WKWebView's page: amid
 # many tests at once WebKit does not start the process's first page for minutes, and they give up. Those that measure
-# how fast something happens by the clock, which any other work on the Mac slows.
+# how fast something happens by the clock, which any other work on the Mac slows: they check their bounds only with
+# DRAKKAR_TIMED_TESTS=1, which the timed step sets.
 webkit='^DrakkarUITests\.(MarkdownPreviewControlsTests|FlowCodeEditorPreviewTests|FlowCodeEditorLinkTests|FlowCodeEditorPageTests)'
 timed='^DrakkarHostTests\.HostSuites/ShapedLinkTests'
 apart="($webkit|$timed)"
@@ -114,7 +115,10 @@ timed_step() {
         echo "timed… skipped (no Docker for the Linux machines)"
         return
     fi
+    DRAKKAR_TIMED_TESTS=1
+    export DRAKKAR_TIMED_TESTS
     step timed settled run_tests --no-parallel --filter "$timed"
+    unset DRAKKAR_TIMED_TESTS
 }
 one_minute_load() {
     if [ -r /proc/loadavg ]; then cut -d' ' -f1 /proc/loadavg; else sysctl -n vm.loadavg | awk '{ print $2 }'; fi
