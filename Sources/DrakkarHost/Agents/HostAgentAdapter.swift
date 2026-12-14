@@ -59,15 +59,13 @@ package protocol HostAgentAdapter: Sendable {
         into folder: URL
     ) throws(AgentHeadlessRefusal) -> (folder: String, files: AgentSessionFiles)
 
-    /// Writes the files the agents a server's host launches start with, for its hook endpoint, into `support`,
-    /// replacing those of an earlier start.
+    /// Writes the files the agents a server's host launches start with, for its hook endpoint, into the host's
+    /// `support/` folder, replacing those of an earlier start.
     ///
     /// - Parameters:
     ///   - hookURL: Where the hooks post, `http://127.0.0.1:<port>/hook`.
     ///   - token: The token every hook and tool call carries.
-    ///   - support: The host's `support/` folder.
-    ///   - home: The user's home on the server, where the user's own agent is found as it finds itself.
-    ///   - environment: The host's environment, which may name the user's own agent's folder.
+    ///   - folders: Where the files go and where the user's own agent is.
     ///   - env: The variables the settings put over the project's and the user's
     ///     (``HostAgentSetup/agentSettingsEnvironment()``).
     /// - Returns: The files, and what was left out, which the caller logs: the agents start without it.
@@ -75,11 +73,25 @@ package protocol HostAgentAdapter: Sendable {
     func writeServerFiles(
         hookURL: String,
         token: String,
-        in support: URL,
-        home: String,
-        environment: [String: String],
+        in folders: ServerAgentFolders,
         env: [String: String]
     ) throws(AgentFileFailure) -> (files: AgentLaunchFiles, leftOut: [AgentFileFailure])
+}
+
+/// Where a server's host writes the files its agents start with, and where the user's own agent is found.
+package struct ServerAgentFolders: Sendable {
+    /// The host's `support/` folder.
+    package var support: URL
+    /// The user's home on the server, where the user's own agent is found as it finds itself.
+    package var home: String
+    /// The host's environment, which may name the user's own agent's folder.
+    package var environment: [String: String]
+
+    package init(support: URL, home: String, environment: [String: String]) {
+        self.support = support
+        self.home = home
+        self.environment = environment
+    }
 }
 
 /// The agent adapters of a host, by kind.

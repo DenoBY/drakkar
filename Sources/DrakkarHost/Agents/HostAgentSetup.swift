@@ -77,3 +77,22 @@ package struct ServerAgent: Sendable {
     package let adapter: any HostAgentAdapter
     package let setup: any HostAgentSetup
 }
+
+/// The folders of a server's host, beside which the agent it sets up keeps its own.
+package struct ServerHostFolders: Sendable {
+    /// The host's folder, `~/.drakkar-host`.
+    package var root: URL
+    /// The host's folder of secrets.
+    package var secrets: URL
+    /// The user's home on the server, the agents' `HOME`.
+    package var home: String
+    /// The key of this machine among those sharing the home.
+    package var machine: String
+
+    package init(root: URL, secrets: URL, home: String, machine: String) {
+        self.root = root
+        self.secrets = secrets
+        self.home = home
+        self.machine = machine
+    }
+}

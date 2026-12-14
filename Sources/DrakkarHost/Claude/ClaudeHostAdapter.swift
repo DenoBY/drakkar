@@ -29,26 +29,20 @@ package struct ClaudeHostAdapter: HostAgentAdapter {
     /// `CLAUDE_CONFIG_DIR` is its `config/`, apart from the user's own `~/.claude`.
     ///
     /// - Parameters:
-    ///   - root: The host's folder, `~/.drakkar-host`.
-    ///   - secrets: The host's folder of secrets, where the sign-in and the proxy are kept.
-    ///   - home: The user's home on the server, the agents' `HOME`.
-    ///   - machine: The key of this machine among those sharing the home.
+    ///   - host: The host's folders; the sign-in and the proxy are kept in its secrets.
     ///   - platform: The machine.
     ///   - hostEnvironment: The host's own environment, for its proxy when the client gave none, and its language.
     /// - Returns: The agent, with its setup.
     package static func onServer(
-        root: URL,
-        secrets: URL,
-        home: String,
-        machine: String,
+        in host: ServerHostFolders,
         platform: any HostPlatform,
         hostEnvironment: [String: String]
     ) -> ServerAgent {
         let folders = ClaudeSetupFolders(
-            root: root.appending(path: "claude", directoryHint: .isDirectory),
-            secrets: secrets,
-            home: home,
-            machine: machine
+            root: host.root.appending(path: "claude", directoryHint: .isDirectory),
+            secrets: host.secrets,
+            home: host.home,
+            machine: host.machine
         )
         let setup = ClaudeSetup(folders: folders, platform: platform, hostEnvironment: hostEnvironment)
         return ServerAgent(adapter: ClaudeHostAdapter(setup: setup), setup: setup)
@@ -112,13 +106,11 @@ package struct ClaudeHostAdapter: HostAgentAdapter {
     package func writeServerFiles(
         hookURL: String,
         token: String,
-        in support: URL,
-        home: String,
-        environment: [String: String],
+        in folders: ServerAgentFolders,
         env: [String: String]
     ) throws(AgentFileFailure) -> (files: AgentLaunchFiles, leftOut: [AgentFileFailure]) {
-        let user = ClaudeFolders(environment: environment, home: home)
-        let written = try ClaudeAgentSupport.write(hookURL: hookURL, in: support, user: user, env: env)
+        let user = ClaudeFolders(environment: folders.environment, home: folders.home)
+        let written = try ClaudeAgentSupport.write(hookURL: hookURL, in: folders.support, user: user, env: env)
         let files = AgentLaunchFiles(
             hookURL: hookURL,
             token: token,

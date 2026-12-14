@@ -510,11 +510,14 @@ enum DrakkarHostCommand {
         let folder = try? HostFolder.ofCurrentUser()
         let home = folder?.home ?? environment["HOME"] ?? "/"
         let root = folder?.path ?? home + "/.drakkar-host"
-        return ClaudeHostAdapter.onServer(
+        let host = ServerHostFolders(
             root: URL(filePath: root, directoryHint: .isDirectory),
             secrets: URL(filePath: root + "/secrets", directoryHint: .isDirectory),
             home: home,
-            machine: folder?.machineKey ?? "unknown",
+            machine: folder?.machineKey ?? "unknown"
+        )
+        return ClaudeHostAdapter.onServer(
+            in: host,
             platform: platform,
             hostEnvironment: environment
         )

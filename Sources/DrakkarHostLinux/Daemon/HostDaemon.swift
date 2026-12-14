@@ -282,16 +282,17 @@ package actor HostDaemon: HostDaemonControl {
             return nil
         }
         let endpoint = hooks.endpoint
-        let home = folder.home
-        let environment = ProcessInfo.processInfo.environment
+        let folders = ServerAgentFolders(
+            support: support,
+            home: folder.home,
+            environment: ProcessInfo.processInfo.environment
+        )
         let log = log
         return { env throws(AgentFileFailure) in
             let written = try agent.writeServerFiles(
                 hookURL: endpoint.hookURL,
                 token: endpoint.token,
-                in: support,
-                home: home,
-                environment: environment,
+                in: folders,
                 env: env
             )
             // The agents start without these, the shells without status.
