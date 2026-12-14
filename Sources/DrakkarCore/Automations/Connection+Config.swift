@@ -306,6 +306,14 @@ extension Connection {
 }
 
 extension Connection: Codable {
+    /// The `kind` of a connection in a file.
+    private enum FileKind: String, CaseIterable {
+        case mcp, ssh, secret
+    }
+
+    /// The `kind` values of the connections this Drakkar reads from a file.
+    package static let fileKinds = Set(FileKind.allCases.map(\.rawValue))
+
     private enum CodingKeys: String, CodingKey {
         case name, kind, server, host, port, user, environment
         case keyFile = "key_file"
@@ -316,15 +324,15 @@ extension Connection: Codable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         let name = try container.decode(String.self, forKey: .name)
         do {
-            switch try container.decode(String.self, forKey: .kind) {
-            case "mcp":
+            switch FileKind(rawValue: try container.decode(String.self, forKey: .kind)) {
+            case .mcp:
                 let server = try container.decode(JSONValue.self, forKey: .server)
                 // A file that named an SSH secret before they were Drakkar's own still reads, and keeps its Allow:
                 // its values are refused only at start (`namedOwnSecret`).
                 let kind = try Self.serverKind(named: name, server, refusing: [MCPSignIn.secretName])
                 self = Connection(name: name, kind: kind)
                 self.environment = Self.environment(in: container)
-            case "ssh":
+            case .ssh:
                 let keyFile = try container.decodeIfPresent(String.self, forKey: .keyFile)
                 let checked = try Self.ssh(
                     name: name,
@@ -336,9 +344,9 @@ extension Connection: Codable {
                 )
                 self = Connection(name: name, kind: checked.kind)
                 self.environment = Self.environment(in: container)
-            case "secret":
+            case .secret:
                 self = try Self.secret(name: name)
-            default:
+            case nil:
                 throw DecodingError.dataCorruptedError(
                     forKey: .kind,
                     in: container,
@@ -361,17 +369,17 @@ extension Connection: Codable {
         try container.encodeIfPresent(environment?.rawValue, forKey: .environment)
         switch kind {
         case .mcpStdio, .mcpHTTP:
-            try container.encode("mcp", forKey: .kind)
+            try container.encode(FileKind.mcp.rawValue, forKey: .kind)
             try container.encodeIfPresent(serverValue, forKey: .server)
         case .ssh(let server):
-            try container.encode("ssh", forKey: .kind)
+            try container.encode(FileKind.ssh.rawValue, forKey: .kind)
             try container.encode(server.host, forKey: .host)
             try container.encode(server.port, forKey: .port)
             try container.encode(server.user, forKey: .user)
             if case .file(let path) = server.key { try container.encode(path, forKey: .keyFile) }
             if !server.machineKeys.isEmpty { try container.encode(server.machineKeys, forKey: .machineKeys) }
         case .secret:
-            try container.encode("secret", forKey: .kind)
+            try container.encode(FileKind.secret.rawValue, forKey: .kind)
         }
     }
 }
