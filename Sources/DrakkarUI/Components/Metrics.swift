@@ -23,7 +23,7 @@ package enum Metrics {
     /// Thickness of the invisible strip that drags a panel's edge; the visible line stays 1 pt.
     package static let resizeHandleThickness: CGFloat = 5
     /// Padding inside the sidebar.
-    package static let sidebarPadding = Scale.length(12)
+    package static let sidebarPadding: CGFloat = DesignTokens.Space.s12
     /// Padding from the sidebar's divider, which takes a point of the panel's width.
     package static let sidebarTrailingPadding = sidebarPadding - 1
     /// Height of the inner tab strip above the panes.
@@ -55,13 +55,13 @@ package enum Metrics {
     // MARK: - Rows
 
     /// Workspace rows and the YOUR BRANCH row.
-    package static let workspaceRowHeight = Scale.length(44)
+    package static let workspaceRowHeight = CGFloat(DesignTokens.Size.row)
     /// Tab rows under YOUR BRANCH.
     package static let subRowHeight = Scale.length(26)
     /// Rows of the Workspaces panel such as `+ New workspace`, and the bottom panel buttons.
     package static let modeRowHeight = Scale.length(32)
     /// Rows of a menu.
-    package static let menuRowHeight = Scale.length(28)
+    package static let menuRowHeight: CGFloat = DesignTokens.Space.s28
     /// Header row of a menu (`TAB  ✻ fix-reattach`).
     package static let menuHeaderHeight = Scale.length(26)
     /// Width of the menu of a sidebar row.
@@ -86,13 +86,13 @@ package enum Metrics {
     /// Height of a dialog's title row.
     package static let dialogTitleHeight = Scale.length(44)
     /// Height of buttons in dialog footers.
-    package static let dialogButtonHeight = Scale.length(30)
+    package static let dialogButtonHeight = CGFloat(DesignTokens.Size.buttonLg)
     /// Width of every in-app notice, so the stack at the bottom right keeps one edge.
     package static let noticeWidth = Scale.length(400)
     /// Distance of a notice from the window's right edge and from the status bar above which it sits.
-    package static let noticeInset = Scale.length(16)
+    package static let noticeInset: CGFloat = DesignTokens.Space.s16
     /// Space between stacked notices.
-    package static let noticeGap = Scale.length(8)
+    package static let noticeGap: CGFloat = DesignTokens.Space.s8
 
     // MARK: - Marks
 
@@ -105,9 +105,9 @@ package enum Metrics {
     /// Stroke of the ring around an idle dot.
     package static let idleRingWidth: CGFloat = 1.5
     /// Width of the halo around a live working dot.
-    package static let haloWidth: CGFloat = 3
+    package static let haloWidth = CGFloat(DesignTokens.Shadow.workingHalo.spread)
     /// A pulsing dot fades to this opacity and back once a second (`@keyframes pulse { 50% { opacity: .35 } }`).
-    package static let pulseOpacity: Float = 0.35
+    package static let pulseOpacity = Float(DesignTokens.Opacity.pulse)
     package static let pulseHalfPeriod: CFTimeInterval = 0.5
     /// The ring around a dot whose event the user has not seen: its stroke, and the dark gap inside it.
     ///
@@ -119,7 +119,7 @@ package enum Metrics {
     /// Stroke width of interface icons, in units of their 24-point grid.
     package static let iconStroke: CGFloat = 1.8
     /// Thickness of the accent line on top of the active inner tab.
-    package static let activeTabLine: CGFloat = 2
+    package static let activeTabLine = CGFloat(-DesignTokens.Shadow.tabActive.offsetY)
     /// Size of the checkbox square.
     package static let checkboxSize: CGFloat = 14
     /// The grey icon over an empty state's title, as on the empty Inbox, and the gap under it.
@@ -130,7 +130,7 @@ package enum Metrics {
 /// Fonts of the interface between the token sizes, derived from the token styles.
 package enum Typography {
     /// Tab rows, field text and pane text in chrome (12.5 pt).
-    package static var row: NSFont { DesignTokens.Text.body.resized(to: Scale.font(12.5)) }
+    package static var row: NSFont { DesignTokens.Text.row.nsFont }
     /// ``row`` with digits of one width, so dates and times stack in an even column.
     package static var rowDigits: NSFont {
         let font = row
@@ -143,11 +143,11 @@ package enum Typography {
     /// Branch names and other mono text in chrome (12.5 pt); code itself keeps ``DesignTokens/Text/code``.
     package static var monoRow: NSFont { DesignTokens.Text.code.scaled(by: InterfaceScale.factor).nsFont }
     /// Primary buttons (12.5 pt, semibold).
-    package static var button: NSFont { DesignTokens.Text.title.resized(to: Scale.font(12.5)) }
+    package static var button: NSFont { DesignTokens.Text.button.nsFont }
     /// Agent glyphs (`✻`, `❯`) next to names.
-    package static var glyph: NSFont { DesignTokens.Text.body.resized(to: Scale.font(14)) }
+    package static var glyph: NSFont { DesignTokens.Text.body.resized(to: DesignTokens.Text.heading.size) }
     /// The large agent glyph above an empty state.
-    package static var bigGlyph: NSFont { DesignTokens.Text.body.resized(to: Scale.font(26)) }
+    package static var bigGlyph: NSFont { DesignTokens.Text.glyphLarge.nsFont }
     /// Mono text of the in-app terminal and code (13 pt), at its own size.
     package static var mono: NSFont { DesignTokens.Text.terminal.nsFont }
 }

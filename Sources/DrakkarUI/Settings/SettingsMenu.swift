@@ -236,18 +236,18 @@ struct SettingsMenu: View {
 /// Import's items `padding: 5px 8px` with the note `gap: 1px` under the label, 11.5 points; a 16-point
 /// leading slot with 14-point icons; caps headings `padding: 6px 8px 2px`.
 private enum SettingsMenuMetrics {
-    static let slot = Scale.length(16)
+    static let slot: CGFloat = DesignTokens.Space.s16
     static let icon: CGFloat = 14
     static let headerInsets = EdgeInsets(
-        top: Scale.length(6),
-        leading: Scale.length(8),
-        bottom: Scale.length(2),
-        trailing: Scale.length(8)
+        top: DesignTokens.Space.s6,
+        leading: DesignTokens.Space.s8,
+        bottom: DesignTokens.Space.s2,
+        trailing: DesignTokens.Space.s8
     )
     static let dividerGap = Scale.length(5)
     static let twoLineInset = Scale.length(5)
     static let noteGap = Scale.length(1)
-    static let noteSize = Scale.font(11.5)
+    static let noteSize = DesignTokens.Text.hint.size
     /// The › of an item with a submenu.
     static let submenuChevron: CGFloat = 10
     /// The menu's coordinate space, where its items' submenus open.

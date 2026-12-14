@@ -6,13 +6,14 @@ import DrakkarState
 /// Sizes of a project's box in "Run this setup?" of a workspace of several repositories: `padding: 10px`,
 /// `gap: 6px`, the name and its file `gap: 10px` on an 18-point row.
 private enum GroupSetupMetrics {
-    static let padding = Scale.length(10)
-    static let gap = Scale.length(6)
-    static let headerGap = Scale.length(10)
+    static let padding: CGFloat = DesignTokens.Space.s10
+    static let gap: CGFloat = DesignTokens.Space.s6
+    static let headerGap: CGFloat = DesignTokens.Space.s10
     static let headerHeight = Scale.length(18)
     /// The project's name: mono 13, bold.
     static var nameFont: NSFont {
-        NSFontManager.shared.convert(DesignTokens.Text.terminal.resized(to: Scale.font(13)), toHaveTrait: .boldFontMask)
+        let font = DesignTokens.Text.terminal.resized(to: DesignTokens.Text.body.size)
+        return NSFontManager.shared.convert(font, toHaveTrait: .boldFontMask)
     }
 }
 

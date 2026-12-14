@@ -22,14 +22,14 @@ private struct AutomationToolBox: View {
                 SettingsIcon(data: Icon.check.pathData)
                     .icon(
                         size: FlowsSettingsMetrics.checkTick,
-                        color: Theme.Color.backdrop.color,
+                        color: Theme.Color.onAccent.color,
                         lineWidth: FlowsSettingsMetrics.checkTickWidth
                     )
             case .mixed:
                 SettingsIcon(data: Icon.minus.pathData)
                     .icon(
                         size: FlowsSettingsMetrics.checkTick,
-                        color: Theme.Color.backdrop.color,
+                        color: Theme.Color.onAccent.color,
                         lineWidth: FlowsSettingsMetrics.checkTickWidth
                     )
             case .off:

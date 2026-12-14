@@ -8,16 +8,16 @@ import SwiftUI
 private enum FilesPageMetrics {
     static let rowHeight = DesignTokens.Size.control
     static let rowPadding = DesignTokens.Space.s8
-    static let nested = Scale.length(16)
+    static let nested: CGFloat = DesignTokens.Space.s16
     static let removeSide = Scale.length(18)
     static let removeIcon: CGFloat = 11
     static let chevron: CGFloat = 10
     static let toolbarHeight = Scale.length(30)
-    static let addSide = Scale.length(24)
+    static let addSide: CGFloat = DesignTokens.Space.s24
     static let addIcon: CGFloat = 14
     /// Rows the list shows before it scrolls.
     static let visibleRows = 11
-    static let bottomPadding = Scale.length(28)
+    static let bottomPadding: CGFloat = DesignTokens.Space.s28
 }
 
 /// A row of a list of Settings › Files, as selection and ⌫ know it.

@@ -136,7 +136,7 @@ final class DiffRollbackButton: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         guard showsHover else { return }
-        Theme.Color.textPrimary.opacity(DiffMetrics.rollbackHoverAlpha).nsColor.setFill()
+        Theme.Color.diffRollbackHover.nsColor.setFill()
         let radius = DesignTokens.Radius.xs
         NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius).fill()
     }

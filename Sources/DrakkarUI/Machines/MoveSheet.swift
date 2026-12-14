@@ -136,7 +136,7 @@ package protocol MoveSheetModel: AnyObject, Observable {
 enum MoveSheetMetrics {
     static let width = Scale.length(560)
     static let lineHeight = Scale.length(32)
-    static let stepHeight = Scale.length(28)
+    static let stepHeight: CGFloat = DesignTokens.Space.s28
     static let progressHeight: CGFloat = 4
 }
 

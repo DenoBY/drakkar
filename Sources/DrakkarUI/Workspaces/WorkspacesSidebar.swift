@@ -6,21 +6,21 @@ import DrakkarState
 /// Sizes of the Workspaces sidebar: section labels, New workspace and the Initialize git block.
 enum WorkspacesSidebarMetrics {
     /// Section labels and the "No workspaces yet" line: 28 tall, `padding: 0 10px`.
-    static let labelHeight = Scale.length(28)
-    static let labelPadding = Scale.length(10)
+    static let labelHeight: CGFloat = DesignTokens.Space.s28
+    static let labelPadding: CGFloat = DesignTokens.Space.s10
     /// WORKSPACES sits 12 points under the rows above (`margin-top: 12px`).
-    static let sectionGap = Scale.length(12)
+    static let sectionGap: CGFloat = DesignTokens.Space.s12
     /// The error card and "+ New workspace" sit just under the rows.
-    static let cardGap = Scale.length(2)
-    static let newWorkspaceGap = Scale.length(4)
+    static let cardGap: CGFloat = DesignTokens.Space.s2
+    static let newWorkspaceGap: CGFloat = DesignTokens.Space.s4
     /// The workspace count at the right of WORKSPACES.
     static let countWidth = Scale.length(30)
     static let countRight = Scale.length(40)
     /// Initialize git block: `margin-top: 12px; padding: 12px 10px`, gap 10, button 28.
     static let noGitHeight = Scale.length(92)
-    static let noGitPadding = Scale.length(12)
-    static let noGitGap = Scale.length(10)
-    static let buttonHeight = Scale.length(28)
+    static let noGitPadding: CGFloat = DesignTokens.Space.s12
+    static let noGitGap: CGFloat = DesignTokens.Space.s10
+    static let buttonHeight: CGFloat = DesignTokens.Space.s28
     /// Add project › of a workspace row: `width: 260px`.
     static let addProjectMenuWidth = Scale.length(260)
 }

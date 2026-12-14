@@ -9,8 +9,8 @@ private enum BusyAgentsMetrics {
     /// Places listed by name; more are counted.
     static let listed = 6
     /// A project's caps header above its places, 4 points below the place before it.
-    static let headerHeight = Scale.length(24)
-    static let headerGap = Scale.length(4)
+    static let headerHeight: CGFloat = DesignTokens.Space.s24
+    static let headerGap: CGFloat = DesignTokens.Space.s4
 }
 
 /// A confirmation before busy agents stop, as on quit or when a project tab closes: a summary, the

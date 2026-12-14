@@ -6,25 +6,25 @@ import DrakkarState
 /// `top: 2px; right: 6px` 24 tall with `padding: 0 4px`, the lines kept 48 clear of it; while folded, the row under
 /// the lines `margin-top: 2px; padding-top: 3px` with no line over it.
 private enum GitErrorMetrics {
-    static let boxGap = Scale.length(6)
+    static let boxGap: CGFloat = DesignTokens.Space.s6
     static let boxPadding = NSEdgeInsets(
-        top: Scale.length(6),
-        left: Scale.length(10),
-        bottom: Scale.length(4),
-        right: Scale.length(10)
+        top: DesignTokens.Space.s6,
+        left: DesignTokens.Space.s10,
+        bottom: DesignTokens.Space.s4,
+        right: DesignTokens.Space.s10
     )
-    static let copyTop = Scale.length(2)
-    static let copyRight = Scale.length(6)
-    static let copyHeight = Scale.length(24)
-    static let copyPadding = Scale.length(4)
+    static let copyTop: CGFloat = DesignTokens.Space.s2
+    static let copyRight: CGFloat = DesignTokens.Space.s6
+    static let copyHeight: CGFloat = DesignTokens.Space.s24
+    static let copyPadding: CGFloat = DesignTokens.Space.s4
     /// How far the lines keep from the box's right edge inside its padding, clear of Copy.
     static let copyClearance = Scale.length(48)
-    static let footerGap = Scale.length(2)
-    static let footerRowTop = Scale.length(3)
+    static let footerGap: CGFloat = DesignTokens.Space.s2
+    static let footerRowTop: CGFloat = DesignTokens.Space.s3
     static let footerRow = CGFloat(DesignTokens.Text.small.lineHeight)
     static let footerHeight = footerRowTop + footerRow
     /// Between `N more lines` and Show all.
-    static let moreGap = Scale.length(10)
+    static let moreGap: CGFloat = DesignTokens.Space.s10
     static let line = CGFloat(DesignTokens.Text.monoSmall.lineHeight)
     /// Lines shown until Show all.
     static let foldedLines = 8

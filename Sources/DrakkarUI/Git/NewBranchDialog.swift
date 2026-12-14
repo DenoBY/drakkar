@@ -6,17 +6,17 @@ import DrakkarState
 enum NewBranchMetrics {
     static let width = Scale.length(460)
     /// A two-column form: labels 44 wide, 12 to the fields, 10 between rows; `padding: 16px 16px 4px`.
-    static let top = Scale.length(16)
-    static let bottom = Scale.length(4)
+    static let top: CGFloat = DesignTokens.Space.s16
+    static let bottom: CGFloat = DesignTokens.Space.s4
     static let labelWidth = Scale.length(44)
-    static let columnGap = Scale.length(12)
-    static let rowGap = Scale.length(10)
-    static let messageGap = Scale.length(6)
-    static let listGap = Scale.length(4)
+    static let columnGap: CGFloat = DesignTokens.Space.s12
+    static let rowGap: CGFloat = DesignTokens.Space.s10
+    static let messageGap: CGFloat = DesignTokens.Space.s6
+    static let listGap: CGFloat = DesignTokens.Space.s4
     /// The From list: `padding: 4px`, rows 28, at most this many before it scrolls.
-    static let listPadding = Scale.length(4)
+    static let listPadding: CGFloat = DesignTokens.Space.s4
     static let listRows = 6
-    static let checkoutRow = Scale.length(28)
+    static let checkoutRow: CGFloat = DesignTokens.Space.s28
     static let icon: CGFloat = 13
     static let chevron: CGFloat = 10
 }

@@ -6,7 +6,7 @@ import DrakkarState
 enum ActivityCornerMetrics {
     /// `.bt { height: 20px; padding: 0 6px; margin: 0 -6px; border-radius: 4px }`: the hover square reaches 6 points
     /// past the content on each side.
-    static let height = Scale.length(20)
+    static let height: CGFloat = DesignTokens.Space.s20
     static let inset = DesignTokens.Space.s6
     static let radius = CGFloat(DesignTokens.Radius.xs)
     /// Between the bar and `3 tasks`.

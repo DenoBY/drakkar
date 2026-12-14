@@ -12,10 +12,10 @@ enum MachineSetupMetrics {
     static let bodyMinHeight = Scale.length(440)
     static let rowHeight = Scale.length(30)
     static let optionInsets = EdgeInsets(
-        top: Scale.length(8),
-        leading: Scale.length(10),
-        bottom: Scale.length(8),
-        trailing: Scale.length(10)
+        top: DesignTokens.Space.s8,
+        leading: DesignTokens.Space.s10,
+        bottom: DesignTokens.Space.s8,
+        trailing: DesignTokens.Space.s10
     )
     static let hostingWidth = Scale.length(196)
     static let hostingRowHeight = Scale.length(48)

@@ -6,9 +6,9 @@ enum MenuSearchRow {
     /// The row's height, the icon and where the field starts.
     static let height = Scale.length(32)
     static let icon: CGFloat = 14
-    static let iconX = Scale.length(8)
+    static let iconX: CGFloat = DesignTokens.Space.s8
     static let iconTop = ((height - icon) / 2).rounded()
-    static let fieldX = iconX + icon + Scale.length(8)
+    static let fieldX = iconX + icon + DesignTokens.Space.s8
 
     /// Makes the field, `placeholder` muted in it.
     static func field(placeholder: String) -> NSTextField {
@@ -48,17 +48,17 @@ private enum MenuMetrics {
     /// Room the branch menu's search field leaves at the right of the row.
     static let searchFieldRight = Scale.length(38)
     /// Gap between the anchor and the menu.
-    static let anchorGap = Scale.length(4)
+    static let anchorGap: CGFloat = DesignTokens.Space.s4
     /// Gap between a split button and the menu of its `⌄` above it.
-    static let splitGap = Scale.length(6)
+    static let splitGap: CGFloat = DesignTokens.Space.s6
     /// Divider: `height: 1px; margin: 5px 4px`.
-    static let dividerInset = Scale.length(4)
+    static let dividerInset: CGFloat = DesignTokens.Space.s4
     static let dividerMargin = Scale.length(5)
     /// The left column of a row: icon or glyph.
     static let iconColumn: CGFloat = 16
     static let icon: CGFloat = 14
     /// Between a folder's chevron and its icon: with the glyphs' own margins, as wide as from the icon to the name.
-    static let disclosureGap = Scale.length(4)
+    static let disclosureGap: CGFloat = DesignTokens.Space.s4
     /// The `›` column of rows that lead further.
     static let moreColumn: CGFloat = 12
     /// The ✓ column before the icon and title, as wide as the icon's: ticked rows and rows with an icon keep
@@ -67,28 +67,28 @@ private enum MenuMetrics {
     /// Room always kept for the title when a note is long.
     static let titleReserve = Scale.length(40)
     /// Font size of group rows (Recent, Local, Remote).
-    static let groupFont = Scale.font(13)
+    static let groupFont = DesignTokens.Text.body.size
     /// Icon in a header row.
     static let headerIcon: CGFloat = 12
     /// The tag on the right of a row: `height: 18px; padding: 0 6px`.
     static let tagHeight = Scale.length(18)
-    static let tagPadding = Scale.length(6)
+    static let tagPadding: CGFloat = DesignTokens.Space.s6
     /// The key hint line at the bottom: 24 tall, 5 below the rows, reaching the menu's edges;
     /// `padding: 0 14px`.
-    static let hintsHeight = Scale.length(24)
+    static let hintsHeight: CGFloat = DesignTokens.Space.s24
     static let hintsGap = Scale.length(5)
     static let hintsPadding = Scale.length(14)
     /// The footnote of the compare base list: `margin: 6px 0 2px; padding: 6px 8px 0` under a divider.
-    static let footnoteGap = Scale.length(6)
-    static let footnoteInset = Scale.length(8)
-    static let footnoteBottom = Scale.length(2)
+    static let footnoteGap: CGFloat = DesignTokens.Space.s6
+    static let footnoteInset: CGFloat = DesignTokens.Space.s8
+    static let footnoteBottom: CGFloat = DesignTokens.Space.s2
     /// How long the pointer rests on a row before its submenu opens, or an open one gives way to it.
     static let submenuHoverDelay: Duration = .milliseconds(200)
     /// A row with a second line: `padding: 6px 8px`, the title's line, 1, the caption's line.
-    static let twoLineTop = Scale.length(6)
+    static let twoLineTop: CGFloat = DesignTokens.Space.s6
     static let twoLineTitle = Scale.length(18)
     static let twoLineGap: CGFloat = 1
-    static let twoLineSubtitle = Scale.length(16)
+    static let twoLineSubtitle: CGFloat = DesignTokens.Space.s16
     static let twoLineRowHeight = twoLineTop * 2 + twoLineTitle + twoLineGap + twoLineSubtitle
 }
 

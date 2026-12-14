@@ -1,5 +1,6 @@
 // Generates Sources/DrakkarCore/Design/DesignTokens+Generated.swift and Design/tokens.css (custom
 // properties for the component kit and mockups) from Design/tokens.json (the design system export).
+// A value the generator cannot carry into Swift fails the run instead of being left out.
 // Run: swift Scripts/gen_theme.swift
 
 import Foundation
@@ -46,6 +47,7 @@ struct Tokens: Decodable {
     let spacing: List
     let radius: List
     let size: List
+    let opacity: List?
     let terminal: List
     let shadow: List
 }
@@ -54,6 +56,11 @@ func fail(_ message: String) -> Never {
     FileHandle.standardError.write(Data((message + "\n").utf8))
     exit(1)
 }
+
+/// The top-level keys this generator reads or knowingly skips; any other is a family it would drop.
+let knownKeys: Set = [
+    "name", "version", "meta", "color", "type", "spacing", "radius", "size", "opacity", "terminal", "shadow",
+]
 
 /// `surface-terminal` → `surfaceTerminal`; a leading digit gets `prefix`.
 func identifier(_ name: String, dropping prefix: String = "", digitPrefix: String = "") -> String {
@@ -65,9 +72,15 @@ func identifier(_ name: String, dropping prefix: String = "", digitPrefix: Strin
     return id
 }
 
+/// A length in points: `12px`, or a bare number as in the design system's grammar.
 func px(_ value: String) -> String? {
-    guard value.hasSuffix("px") else { return nil }
-    return String(value.dropLast(2))
+    let number = value.hasSuffix("px") ? String(value.dropLast(2)) : value
+    return Double(number) == nil ? nil : number
+}
+
+func points(_ value: String, of name: String) -> String {
+    guard let number = px(value) else { fail("Unknown unit in \(value) for \(name): only px lengths reach Swift") }
+    return number
 }
 
 func doc(_ usage: String?, indent: String) -> String {
@@ -75,18 +88,31 @@ func doc(_ usage: String?, indent: String) -> String {
     return "\(indent)/// \(usage)\n"
 }
 
+let data: Data
 let tokens: Tokens
 do {
-    tokens = try JSONDecoder().decode(Tokens.self, from: Data(contentsOf: input))
+    data = try Data(contentsOf: input)
+    tokens = try JSONDecoder().decode(Tokens.self, from: data)
 } catch {
     fail("Cannot read \(input.path): \(error)")
+}
+if let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+    let unknown = Set(object.keys).subtracting(knownKeys)
+    if !unknown.isEmpty {
+        fail("Unknown token families \(unknown.sorted()): teach Scripts/gen_theme.swift to emit them")
+    }
 }
 
 let colorValues = Dictionary(tokens.color.tokens.map { ($0.name, $0.value) }, uniquingKeysWith: { first, _ in first })
 
+/// The token name inside `{name}`, or nil for a plain value.
+func reference(_ value: String) -> String? {
+    guard value.hasPrefix("{"), value.hasSuffix("}") else { return nil }
+    return String(value.dropFirst().dropLast())
+}
+
 func resolve(_ value: String) -> String {
-    guard value.hasPrefix("{"), value.hasSuffix("}") else { return value }
-    let name = String(value.dropFirst().dropLast())
+    guard let name = reference(value) else { return value }
     guard let target = colorValues[name] else { fail("Unknown token reference \(value)") }
     return resolve(target)
 }
@@ -102,7 +128,9 @@ func rgba(_ raw: String) -> String {
     }
     if value.hasPrefix("rgba(") {
         let parts = value.dropFirst(5).dropLast().split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
-        guard parts.count == 4, let r = Int(parts[0]), let g = Int(parts[1]), let b = Int(parts[2]) else {
+        guard parts.count == 4, let r = Int(parts[0]), let g = Int(parts[1]), let b = Int(parts[2]),
+            Double(parts[3]) != nil
+        else {
             fail("Bad colour \(value)")
         }
         let hex = String(format: "%02X%02X%02X", r, g, b)
@@ -110,6 +138,57 @@ func rgba(_ raw: String) -> String {
         return "RGBA(hex: 0x\(hex), alpha: \(alpha))"
     }
     fail("Bad colour \(value)")
+}
+
+/// A colour inside a composite value: a reference to a colour token stays a reference in Swift.
+func swiftColor(_ value: String) -> String {
+    if let name = reference(value) {
+        guard colorValues[name] != nil, !name.hasPrefix("mac-") else { fail("Unknown colour reference \(value)") }
+        return "Color.\(identifier(name))"
+    }
+    return rgba(value)
+}
+
+/// A CSS `box-shadow` (`[inset] x y [blur [spread]] colour`) in the DTCG shadow shape.
+struct Shadow {
+    var offsetX = "0"
+    var offsetY = "0"
+    var blur = "0"
+    var spread = "0"
+    var color = ""
+    var inset = false
+
+    init(_ value: String, name: String) {
+        var lengths: [String] = []
+        var colorPart: String?
+        var rest = Substring(value.trimmingCharacters(in: .whitespaces))
+        while !rest.isEmpty {
+            let part: Substring
+            if rest.hasPrefix("rgba(") || rest.hasPrefix("rgb("), let close = rest.firstIndex(of: ")") {
+                part = rest[...close]
+            } else {
+                part = rest.prefix { $0 != " " }
+            }
+            rest = rest.dropFirst(part.count).drop { $0 == " " }
+            let word = String(part)
+            if word == "inset" {
+                inset = true
+            } else if word.hasPrefix("#") || word.hasPrefix("rgb") || word.hasPrefix("{") {
+                guard colorPart == nil else { fail("Two colours in shadow \(name): \(value)") }
+                colorPart = word
+            } else if let length = px(word) {
+                lengths.append(length)
+            } else {
+                fail("Unknown part \(word) in shadow \(name): \(value)")
+            }
+        }
+        guard (2...4).contains(lengths.count), let colorPart else { fail("Bad shadow \(name): \(value)") }
+        offsetX = lengths[0]
+        offsetY = lengths[1]
+        if lengths.count > 2 { blur = lengths[2] }
+        if lengths.count > 3 { spread = lengths[3] }
+        color = swiftColor(colorPart)
+    }
 }
 
 var out = """
@@ -141,22 +220,35 @@ out += "    }\n\n"
 let unscaledText: Set = ["terminal", "code"]
 let unscaledSizePrefix = "size-scroller"
 
+/// Letter spacing in em, as `TextStyle.tracking` keeps it.
+func tracking(_ value: String?, size: String, of name: String) -> String {
+    guard let value else { return "0" }
+    if value.hasSuffix("em"), let em = Double(value.dropLast(2)) { return String(format: "%g", em) }
+    if let points = px(value).flatMap(Double.init), let fontSize = Double(size) {
+        return String(format: "%g", points / fontSize)
+    }
+    fail("Unknown unit in letter spacing \(value) of \(name): use em or px")
+}
+
 var cssText: [(family: String, style: TextStyle)] = []
 var textBase = ""
 var textScaled = ""
 for group in tokens.type.groups {
+    guard ["sans", "mono"].contains(group.family) else { fail("Unknown font family \(group.family)") }
     for style in group.styles {
-        guard let size = px(style.fontSize) else { fail("Bad font size \(style.fontSize)") }
+        guard style.fontSize.hasSuffix("px"), let size = px(style.fontSize) else {
+            fail("Bad font size \(style.fontSize) of \(style.name)")
+        }
         cssText.append((group.family, style))
         let line: String
-        if let value = px(style.lineHeight) {
+        if style.lineHeight.hasSuffix("px"), let value = px(style.lineHeight) {
             line = value
         } else if let factor = Double(style.lineHeight), let points = Double(size) {
             line = String(format: "%g", (factor * points * 100).rounded() / 100)
         } else {
-            fail("Bad line height \(style.lineHeight)")
+            fail("Bad line height \(style.lineHeight) of \(style.name)")
         }
-        let tracking = style.letterSpacing.map { $0.hasSuffix("em") ? String($0.dropLast(2)) : "0" } ?? "0"
+        let tracking = tracking(style.letterSpacing, size: size, of: style.name)
         let family = group.family == "mono" ? "Font.mono" : "Font.sans"
         let name = identifier(style.name)
         textBase += "            package static let \(name) = TextStyle(family: \(family), size: \(size), "
@@ -184,9 +276,14 @@ for (name, list, prefix, scaled) in [
     var base = ""
     var values = ""
     for token in list.tokens {
-        guard let value = px(token.value) else { continue }
         let id = identifier(token.name, dropping: prefix, digitPrefix: "s")
         values += doc(token.usage, indent: "        ")
+        if prefix == "radius", token.value.hasSuffix("%"), let percent = Double(token.value.dropLast()) {
+            let share = String(format: "%g", percent / 100)
+            values += "        package static func \(id)(side: Double) -> Double { side * \(share) }\n"
+            continue
+        }
+        let value = points(token.value, of: token.name)
         if scaled(token.name) {
             base += "            package static let \(id): Double = \(value)\n"
             values += "        package static var \(id): Double { InterfaceScale.length(Base.\(id)) }\n"
@@ -201,13 +298,28 @@ for (name, list, prefix, scaled) in [
     }
     out += "    }\n\n"
 }
-out += "    package enum Terminal {\n"
-for token in tokens.terminal.tokens {
-    guard Double(token.value) != nil else { fail("Bad number \(token.value) for \(token.name)") }
+
+out += "    package enum Shadow {\n"
+for token in tokens.shadow.tokens {
+    let shadow = Shadow(token.value, name: token.name)
     out += doc(token.usage, indent: "        ")
-    out += "        package static let \(identifier(token.name, dropping: "terminal")): Double = \(token.value)\n"
+    out += "        package static let \(identifier(token.name, dropping: "shadow")) = ShadowStyle(\n"
+    out += "            offsetX: \(shadow.offsetX), offsetY: \(shadow.offsetY), blur: \(shadow.blur), "
+    out += "spread: \(shadow.spread), color: \(shadow.color), inset: \(shadow.inset)\n"
+    out += "        )\n"
 }
 out += "    }\n\n"
+
+for (name, list, prefix) in [("Opacity", tokens.opacity, "opacity"), ("Terminal", tokens.terminal, "terminal")] {
+    guard let list else { continue }
+    out += "    package enum \(name) {\n"
+    for token in list.tokens {
+        guard Double(token.value) != nil else { fail("Bad number \(token.value) for \(token.name)") }
+        out += doc(token.usage, indent: "        ")
+        out += "        package static let \(identifier(token.name, dropping: prefix)): Double = \(token.value)\n"
+    }
+    out += "    }\n\n"
+}
 out.removeLast()
 out += "}\n"
 
@@ -221,10 +333,15 @@ print("Wrote \(output.path)")
 
 // MARK: - CSS
 
-/// `{surface-pressed}` → `var(--surface-pressed)`; other values stay as they are.
+/// `{surface-pressed}` → `var(--surface-pressed)`, also inside a composite value such as a shadow.
 func cssValue(_ value: String) -> String {
-    guard value.hasPrefix("{"), value.hasSuffix("}") else { return value }
-    return "var(--\(value.dropFirst().dropLast()))"
+    var css = ""
+    var rest = Substring(value)
+    while let open = rest.firstIndex(of: "{"), let close = rest[open...].firstIndex(of: "}") {
+        css += rest[..<open] + "var(--\(rest[rest.index(after: open)..<close]))"
+        rest = rest[rest.index(after: close)...]
+    }
+    return css + rest
 }
 
 var css = """
@@ -238,7 +355,7 @@ for token in tokens.color.tokens {
     css += "  --\(token.name): \(cssValue(token.value));\n"
 }
 css += "\n"
-for list in [tokens.spacing, tokens.radius, tokens.size, tokens.shadow] {
+for list in [tokens.spacing, tokens.radius, tokens.size, tokens.shadow] + [tokens.opacity].compactMap({ $0 }) {
     for token in list.tokens { css += "  --\(token.name): \(cssValue(token.value));\n" }
     css += "\n"
 }

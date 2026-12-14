@@ -10,7 +10,7 @@ enum MachineMetrics {
     static let labelDash: [CGFloat] = [2, 2]
     static let icon: CGFloat = 14
     static let smallButtonHeight = Scale.length(26)
-    static let smallButtonPadding = Scale.length(10)
+    static let smallButtonPadding: CGFloat = DesignTokens.Space.s10
     /// Inside a command or output box: the text and Copy clear of its frame on every side.
     static let commandInsets = EdgeInsets(
         top: DesignTokens.Space.s10,
@@ -40,8 +40,8 @@ enum MachineMetrics {
     /// A field beside the small buttons, a little taller than they are.
     static let smallFieldHeight = Scale.length(30)
     /// A machine's banner above a list: `padding: 8px 10px`, 6 under it.
-    static let bannerPadding = NSSize(width: Scale.length(10), height: Scale.length(8))
-    static let bannerGap = Scale.length(6)
+    static let bannerPadding = NSSize(width: DesignTokens.Space.s10, height: DesignTokens.Space.s8)
+    static let bannerGap: CGFloat = DesignTokens.Space.s6
     /// Move to › with a machine and its project's folder.
     static let moveMenuWidth = Scale.length(280)
     /// A Machine filter's menu and the Scratch window's machine menu.
@@ -230,7 +230,7 @@ struct MachineButton: View {
 
     private var foreground: RGBA {
         guard isEnabled else { return filled ? Theme.Color.textMuted : Theme.Color.textDisabled }
-        return filled ? Theme.Color.backdrop : Theme.Color.textBody
+        return filled ? Theme.Color.onAccent : Theme.Color.textBody
     }
 
     private var fill: Color {
@@ -362,7 +362,7 @@ struct MachineCheckbox: View {
                     .strokeBorder((isOn ? Theme.Color.accent : Theme.Color.borderControl).color)
                 if isOn {
                     SettingsIcon(data: Icon.check.pathData)
-                        .icon(size: FlowsSettingsMetrics.checkTick, color: Theme.Color.backdrop.color, lineWidth: 2.4)
+                        .icon(size: FlowsSettingsMetrics.checkTick, color: Theme.Color.onAccent.color, lineWidth: 2.4)
                 }
             }
             .frame(width: MachineMetrics.check, height: MachineMetrics.check)

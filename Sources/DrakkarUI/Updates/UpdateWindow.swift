@@ -10,7 +10,7 @@ private enum UpdateWindowMetrics {
     static let barGap = DesignTokens.Space.s6
     static let progressLine = CGFloat(DesignTokens.Text.monoSmall.lineHeight)
     static let boxNoteIndent = Metrics.checkboxSize + DesignTokens.Space.s8
-    static let boxNoteGap = Scale.length(2)
+    static let boxNoteGap: CGFloat = DesignTokens.Space.s2
     static let spinner: CGFloat = 12
 }
 

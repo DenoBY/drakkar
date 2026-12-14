@@ -52,7 +52,7 @@ final class MenuShadowPanel: NSPanel {
     static let room = NSEdgeInsets(
         top: DesignTokens.Shadow.menu.blur,
         left: DesignTokens.Shadow.menu.blur,
-        bottom: DesignTokens.Shadow.menu.blur + DesignTokens.Shadow.menu.y,
+        bottom: DesignTokens.Shadow.menu.blur + DesignTokens.Shadow.menu.offsetY,
         right: DesignTokens.Shadow.menu.blur
     )
 
@@ -97,7 +97,7 @@ package struct SubmenuPlacement {
 
     /// On the left, 4 points off: Move to group on Welcome (`right: calc(100% + 10px)` of a row inset 6
     /// in its menu).
-    package static let left = SubmenuPlacement(side: .left, gap: Scale.length(4))
+    package static let left = SubmenuPlacement(side: .left, gap: DesignTokens.Space.s4)
     /// On the right, over the menu's edge by 2: a branch's actions in the branch menu
     /// (`left: 412px` beside a menu 400 wide at 14).
     package static let overlappingRight = SubmenuPlacement(side: .right, gap: -2)

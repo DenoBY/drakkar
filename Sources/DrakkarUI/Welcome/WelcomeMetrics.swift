@@ -13,21 +13,21 @@ enum WelcomeMetrics {
     /// `flex: 1 1 240px`; the main area takes the rest.
     static let sidebarWidth = Scale.length(240)
     /// `padding: 20px 12px 12px`.
-    static let sidebarTop = Scale.length(20)
+    static let sidebarTop: CGFloat = DesignTokens.Space.s20
     /// Brand row: `padding: 0 8px 20px`, a 44×36 mark, `gap: 12px`.
-    static let brandInset = Scale.length(8)
-    static let brandBottom = Scale.length(20)
+    static let brandInset: CGFloat = DesignTokens.Space.s8
+    static let brandBottom: CGFloat = DesignTokens.Space.s20
     static let brandMark = NSSize(width: 44, height: 36)
-    static let brandGap = Scale.length(12)
+    static let brandGap: CGFloat = DesignTokens.Space.s12
     /// Sidebar items: 32 tall, `padding: 0 10px`, `gap: 10px`, 15-point icons.
     static let navHeight = Scale.length(32)
-    static let navPadding = Scale.length(10)
+    static let navPadding: CGFloat = DesignTokens.Space.s10
     static let navIcon: CGFloat = 15
     /// Between Projects and the MACHINES group.
-    static let machinesTop = Scale.length(8)
+    static let machinesTop: CGFloat = DesignTokens.Space.s8
     static let settingsIcon: CGFloat = 16
     /// The Settings row sits under a divider: `padding-top: 8px`.
-    static let footerTop = Scale.length(8)
+    static let footerTop: CGFloat = DesignTokens.Space.s8
 
     // MARK: - First run
 
@@ -37,19 +37,19 @@ enum WelcomeMetrics {
     /// The big mark, 90×64.
     static let firstRunMark = NSSize(width: 90, height: 64)
     /// `margin-top` of the warning, the button and the found list.
-    static let warningGap = Scale.length(20)
-    static let buttonGap = Scale.length(24)
+    static let warningGap: CGFloat = DesignTokens.Space.s20
+    static let buttonGap: CGFloat = DesignTokens.Space.s24
     static let foundGap = Scale.length(40)
     /// The warning that the agent's program is missing: 36 tall, `padding: 4px 12px`, `gap: 10px`, an 8-point spacer before the links.
     static let warningHeight = Scale.length(36)
-    static let warningPadding = Scale.length(12)
-    static let warningGap2 = Scale.length(10)
-    static let warningSpacer = Scale.length(8)
+    static let warningPadding: CGFloat = DesignTokens.Space.s12
+    static let warningGap2: CGFloat = DesignTokens.Space.s10
+    static let warningSpacer: CGFloat = DesignTokens.Space.s8
     /// Found rows: 48 tall; their heading row `padding: 0 12px 8px`, 20 tall.
     static let foundRowHeight = Scale.length(48)
-    static let foundHeadingHeight = Scale.length(28)
-    static let rowPadding = Scale.length(12)
-    static let whenWidth = Scale.length(28)
+    static let foundHeadingHeight: CGFloat = DesignTokens.Space.s28
+    static let rowPadding: CGFloat = DesignTokens.Space.s12
+    static let whenWidth: CGFloat = DesignTokens.Space.s28
 
     // MARK: - Buttons and fields
 
@@ -58,7 +58,7 @@ enum WelcomeMetrics {
     static let primaryPadding = Scale.length(14)
     static let primaryIcon: CGFloat = 14
     /// Row buttons (Open, …): 28 tall, `padding: 0 12px`.
-    static let rowButtonHeight = Scale.length(28)
+    static let rowButtonHeight: CGFloat = DesignTokens.Space.s28
 
     // MARK: - List
 
@@ -66,10 +66,10 @@ enum WelcomeMetrics {
     static let barPadding = Scale.size(width: 24, height: 16)
     /// The list: `padding: 16px 24px 24px`.
     static let listInsets = NSEdgeInsets(
-        top: Scale.length(16),
-        left: Scale.length(24),
-        bottom: Scale.length(24),
-        right: Scale.length(24)
+        top: DesignTokens.Space.s16,
+        left: DesignTokens.Space.s24,
+        bottom: DesignTokens.Space.s24,
+        right: DesignTokens.Space.s24
     )
     /// Group header: 36 tall, `padding: 0 12px`, `gap: 10px`.
     static let groupHeight = Scale.length(36)
@@ -82,7 +82,7 @@ enum WelcomeMetrics {
     static let tile = Scale.length(32)
     /// The tab list under an unfolded project: `padding: 0 8px 8px 60px`, note 24 tall, rows 36.
     static let tabsLeft = Scale.length(60)
-    static let tabsNoteHeight = Scale.length(24)
+    static let tabsNoteHeight: CGFloat = DesignTokens.Space.s24
     static let tabRowHeight = Scale.length(36)
     static let tabDot: CGFloat = 9
     /// Columns of a tab row: `16px 1.1fr 64px 2.4fr 36px`, `column-gap: 12px`.

@@ -8,16 +8,16 @@ enum InboxMetrics {
     static let listWidth = Scale.length(360)
     /// The head over the list: as tall as the inner tab strip, its controls on the strip's line.
     static let headHeight = Metrics.tabStripHeight
-    static let headRight = Scale.length(12)
-    static let headLeft = Scale.length(10)
+    static let headRight: CGFloat = DesignTokens.Space.s12
+    static let headLeft: CGFloat = DesignTokens.Space.s10
     static let rowsInset = DesignTokens.Space.s6
     static let rowGap = DesignTokens.Space.s2
     static let rowHeight = Scale.length(50)
     static let rowInset = DesignTokens.Space.s8
     static let rowTop = Scale.length(7)
     static let rowTitle = Scale.length(18)
-    static let rowSub = Scale.length(16)
-    static let cardSide = Scale.length(20)
+    static let rowSub: CGFloat = DesignTokens.Space.s16
+    static let cardSide: CGFloat = DesignTokens.Space.s20
     /// An item's column: as wide as this at most, a column width and not a spacing, its left edge where a centred
     /// column of ``centredWidth`` would begin.
     static let columnWidth = Scale.length(760)
@@ -54,7 +54,7 @@ enum InboxMetrics {
     static let decisionTop = DesignTokens.Space.s6
     static let decisionSide = DesignTokens.Space.s10
     static let decisionName = Scale.length(18)
-    static let decisionResult = Scale.length(16)
+    static let decisionResult: CGFloat = DesignTokens.Space.s16
     static let decisionGap: CGFloat = 1
     static let boxHeader = Scale.length(26)
     static let statusRow = Scale.length(30)
@@ -67,7 +67,7 @@ enum InboxMetrics {
     /// Wide enough for what each place means on one line.
     static let placeMenuWidth = Scale.length(300)
     static let barSide = Scale.length(14)
-    static let backHeight = Scale.length(20)
+    static let backHeight: CGFloat = DesignTokens.Space.s20
 }
 
 /// How the Inbox writes moments and amounts.

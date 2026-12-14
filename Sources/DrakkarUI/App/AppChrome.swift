@@ -6,11 +6,11 @@ import DrakkarState
 /// centred, a 28-point status bar.
 package enum AppChromeMetrics {
     /// The status bar under Welcome and Settings: `min-height: 28px`.
-    package static let statusBarHeight = Scale.length(28)
+    package static let statusBarHeight: CGFloat = DesignTokens.Space.s28
     /// Window buttons: 12-point circles.
     package static let trafficLight: CGFloat = 12
     /// Gap between items of the status bar: `gap: 20px`.
-    static let statusGap = Scale.length(20)
+    static let statusGap: CGFloat = DesignTokens.Space.s20
 }
 
 /// The title bar of an app window: traffic lights on the left, the title in the middle.

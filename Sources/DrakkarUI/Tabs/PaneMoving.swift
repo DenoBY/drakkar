@@ -29,15 +29,15 @@ enum PaneDragMetrics {
     /// How close to the edge between two tabs a drop opens a new tab there.
     static let gapReach: CGFloat = 10
     /// Tabs that take nothing fade to 40 % (`opacity: .4`).
-    static let fadedAlpha: CGFloat = 0.4
+    static let fadedAlpha = CGFloat(DesignTokens.Opacity.faded)
     /// The copy of the header sits below and right of the mouse (`margin: 10px 0 0 14px`).
     static let ghostOffset = NSPoint(x: 14, y: 10)
     /// The copy of the header: 28 tall, `padding: 0 12px; gap: 8px`, 6-point corners, 96 % opaque.
-    static let ghostHeight = Scale.length(28)
-    static let ghostPadding = Scale.length(12)
-    static let ghostGap = Scale.length(8)
+    static let ghostHeight: CGFloat = DesignTokens.Space.s28
+    static let ghostPadding: CGFloat = DesignTokens.Space.s12
+    static let ghostGap: CGFloat = DesignTokens.Space.s8
     static let ghostRadius: CGFloat = 6
-    static let ghostAlpha: CGFloat = 0.96
+    static let ghostAlpha = CGFloat(DesignTokens.Opacity.ghost)
     /// The rule between the header and the hint: 1×14.
     static let ruleHeight = Scale.length(14)
     /// The copy is lighter than any surface so it reads above the panes; its border is also the rule's colour.
@@ -48,18 +48,18 @@ enum PaneDragMetrics {
     static let markerWidth: CGFloat = 2
     static let markerRing: CGFloat = 2
     /// The Move to list opens 16 points in from the header's left edge, just under it.
-    static let listInset = Scale.length(16)
-    static let listGap = Scale.length(4)
+    static let listInset: CGFloat = DesignTokens.Space.s16
+    static let listGap: CGFloat = DesignTokens.Space.s4
     static let escapeKey: UInt16 = 53
-    /// A lit drop zone: the accent at 16 % (`rgba(204,120,50,.16)`) in an accent border, 6-point
-    /// corners; the dragged pane's own place gets the same frame dashed.
-    static let zoneFill = Theme.Color.accent.opacity(0.16)
+    /// A lit drop zone: `pane-drop-zone` in an accent border, 6-point corners; the dragged pane's own place gets
+    /// the same frame dashed.
+    static let zoneFill = Theme.Color.paneDropZone
     static let zoneRadius = DesignTokens.Radius.sm
     static let dash: [CGFloat] = [3, 3]
     /// The Swap chip: 26 tall, `padding: 0 10px; gap: 6px`, a 13-point icon.
     static let chipHeight = Scale.length(26)
-    static let chipPadding = Scale.length(10)
-    static let chipGap = Scale.length(6)
+    static let chipPadding: CGFloat = DesignTokens.Space.s10
+    static let chipGap: CGFloat = DesignTokens.Space.s6
     static let chipIcon: CGFloat = 13
     /// Resting on a tab of the copy this long opens it; a bar 3 tall fills along its bottom meanwhile.
     static let hoverDelay: TimeInterval = 0.5

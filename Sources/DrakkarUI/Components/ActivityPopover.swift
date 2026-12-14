@@ -10,7 +10,7 @@ private enum ActivityPopoverMetrics {
     static let maxHeight = Scale.length(360)
     static let padding = DesignTokens.Space.s6
     static let anchorGap = DesignTokens.Space.s4
-    static let headerHeight = Scale.length(28)
+    static let headerHeight: CGFloat = DesignTokens.Space.s28
     static let headerGap = DesignTokens.Space.s4
     static let rowPadding = DesignTokens.Space.s8
     static let lineGap = DesignTokens.Space.s4
@@ -18,7 +18,7 @@ private enum ActivityPopoverMetrics {
     static let indent = DesignTokens.Space.s16
     static let dotGap = DesignTokens.Space.s8
     /// `.pct { min-width: 28px }`, 8 after the bar.
-    static let shareWidth = Scale.length(28)
+    static let shareWidth: CGFloat = DesignTokens.Space.s28
     static let shareGap = DesignTokens.Space.s8
     static let dividerInset = DesignTokens.Space.s8
 }
