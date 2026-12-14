@@ -94,10 +94,11 @@ enum KeymapSearchScenario {
         }
         await s.shot("kept", of: window)
 
+        var stray: PostedKey?
         try await s.step("Press ⌃⌥⌘J after recording stopped: the filter does not change") {
-            s.user.postKey("j", [.control, .option, .command], in: window)
-            try await letPostedKeyArrive()
+            stray = s.user.postKeyWatched("j", [.control, .option, .command], in: window)
         } expect: {
+            try s.check(stray?.isTaken == true, "the press taken", got: "still on its way")
             try requireText("⌘Z", in: window, s: s)
             try requireNoText("⌃⌥⌘J", in: window, s: s)
         }
@@ -176,11 +177,6 @@ enum KeymapSearchScenario {
             try s.ui.requireSettingsPage("Keymap", in: again)
             try requireNoText(press, in: again, s: s)
         }
-    }
-
-    /// Waits for a posted press that changes nothing, so that the check after it does not run before it.
-    private static func letPostedKeyArrive() async throws {
-        try await Task.sleep(for: .milliseconds(300))
     }
 
     /// Requires the row of `command` to show exactly `keys`: a taken shortcut's message has the keys in it too.

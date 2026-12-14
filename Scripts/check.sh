@@ -22,9 +22,10 @@ case "${1:-}" in
 esac
 runs() { [ -z "$part" ] || [ "$part" = "$1" ]; }
 
-# Run from a Drakkar tab, the tests would inherit its hook address and agent copies folder
-# and reach the running app and ~/.drakkar.
-for name in $(env | sed -n 's/^\(DRAKKAR_[A-Za-z0-9_]*\)=.*/\1/p'); do unset "$name"; done
+# Run from a Drakkar tab, the tests would inherit its hook address and agent copies folder and reach the running app
+# and ~/.drakkar; Claude Code's own variables (CLAUDE_CONFIG_DIR, ANTHROPIC_API_KEY, those of a session this runs in)
+# would point a claude a test starts at the user's config and account.
+for name in $(env | sed -En 's/^((DRAKKAR|CLAUDE|ANTHROPIC)_[A-Za-z0-9_]*|CLAUDECODE)=.*/\1/p'); do unset "$name"; done
 
 for target in "$@"; do
     [ -d "Tests/$target" ] || { echo "No test target $target; there are: $(ls Tests | tr '\n' ' ')" >&2; exit 1; }

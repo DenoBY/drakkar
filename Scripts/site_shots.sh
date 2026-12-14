@@ -21,11 +21,22 @@ if [ -z "$out" ]; then
 fi
 mkdir -p "$out" || exit 2
 
+# The demo projects, their workspaces and the empty folders of the docs live in ~/Projects for paths that read as on any
+# Mac: the scenarios' app removes them however the run ends, only what carries the run's marker, and of
+# ~/Projects/.worktrees only the run's own workspaces.
+clear_demo() {
+    binary=build/DrakkarScenarios.app/Contents/MacOS/Drakkar
+    [ ! -x "$binary" ] || DRAKKAR_HARNESS=scenario DRAKKAR_SCENARIO=--clear-demo "$binary"
+}
+trap clear_demo EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
 # The run's root in /tmp: the pictures show its paths, and there they name nothing of the user's.
 tmp=/tmp
 # English numbers for the English site (50.59 GB, not 50,59 GB) whatever the Mac's region; en_GB rather than en_US
 # keeps the 24-hour clock and the day before the month the pictures have always had.
-SITE_SHOTS_ONLY=${SITE_SHOTS_ONLY:-} TMPDIR=$tmp SCENARIO_TIME_LIMIT=1860 SCENARIO_LOCALE=en_GB \
+SITE_SHOTS_ONLY=${SITE_SHOTS_ONLY:-} TMPDIR=$tmp SCENARIO_LOCALE=en_GB \
     Scripts/scenarios.sh --shots site-shots
 status=$?
 
@@ -50,11 +61,4 @@ for id in first-run welcome-list server-requirements; do
     done
 done
 echo "$count pictures and films in $out"
-
-# The demo project, its workspaces and the empty folder of the docs' second project live in ~/Projects for paths that
-# read as on any Mac: removed here, only when they carry the run's marker.
-[ -e "$HOME/Projects/bookmarks/.git/.drakkar-site-shots" ] && rm -rf "$HOME/Projects/bookmarks"
-[ -e "$HOME/Projects/.worktrees/.drakkar-site-shots" ] && rm -rf "$HOME/Projects/.worktrees"
-[ -e "$HOME/Projects/scratch/.drakkar-site-shots" ] && rm -rf "$HOME/Projects/scratch"
-[ -e "$HOME/Projects/bookmarks-extension/.drakkar-site-shots" ] && rm -rf "$HOME/Projects/bookmarks-extension"
 exit "$status"

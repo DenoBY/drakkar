@@ -107,6 +107,8 @@ final class SparkleUpdater: NSObject, AppUpdater {
 
     func restart() {
         if let installNow {
+            self.installNow = nil
+            background = nil
             installNow()
             return
         }
@@ -259,6 +261,7 @@ extension SparkleUpdater: SPUUserDriver {
 
     func dismissUpdateInstallation() {
         restartWhenReady = false
+        retryQuit = nil
         showing = false
         downloading = false
         reply = nil

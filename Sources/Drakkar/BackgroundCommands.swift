@@ -43,7 +43,8 @@ enum BackgroundCommands {
                 connections: connections,
                 trash: FileFlowStore.systemTrash,
                 banners: { _ in },
-                settings: settings
+                settings: settings,
+                headlessClaude: .background(environment: environment)
             )
             let machine = AutomationRunServer.Machine(
                 projects: {
@@ -104,7 +105,8 @@ enum BackgroundCommands {
                 banners(folder, processes, environment, sounds: sounds),
                 settings: settings
             ),
-            settings: settings
+            settings: settings,
+            headlessClaude: .background(environment: environment)
         )
         let runner = AutomationRunner(parts: parts, news: engine.automationNews)
         let following = followKeepAwake(of: engine, in: folder, settings: settings)
@@ -215,7 +217,7 @@ enum BackgroundCommands {
         Bundle.main.bundleURL.pathExtension == "app"
     }
 
-    static var program: String {
+    nonisolated static var program: String {
         Bundle.main.executableURL?.path(percentEncoded: false) ?? CommandLine.arguments[0]
     }
 

@@ -218,10 +218,12 @@ final class ScenarioRun {
             self?.timeOut()
         }
         let recorder = recorder
+        let root = root.url
         let seconds = Double(limit.components.seconds) + Self.mainThreadGrace
         DispatchQueue.global().asyncAfter(deadline: .now() + seconds) {
             recorder.failRun(step: recorder.runningStep ?? "end", message: "the main thread stopped answering")
             ScenarioOutput.line(recorder.report.outcomeLine)
+            ScenarioChildren.endBackgroundPrograms(under: root)
             ScenarioRun.quit(1)
         }
     }
@@ -245,6 +247,8 @@ final class ScenarioRun {
         let report = recorder.finish()
         let relaunches = report.status == .pass && launch < scenario.launches
         ScenarioOutput.line(relaunches ? ScenarioReport.relaunchLine(report.scenario) : report.outcomeLine)
+        // A run under way goes on into the next launch, as after the user's quit.
+        if !relaunches { ScenarioChildren.endBackgroundPrograms(under: root.url) }
         Self.quit(report.status == .pass ? 0 : 1)
     }
 

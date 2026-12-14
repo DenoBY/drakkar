@@ -6,11 +6,10 @@ import DrakkarUI
 
 /// A window with one ``TranscriptView``: `DRAKKAR_HARNESS=transcript`.
 ///
-/// Shows a real session from `~/.claude/projects`: `DRAKKAR_TRANSCRIPT=<path>`, or by default the
-/// most recent one of a middling size. `DRAKKAR_TRANSCRIPT=board` shows the made-up conversation of
-/// ``TranscriptBoardSample`` instead (`DRAKKAR_TRANSCRIPT_FIND=<text>` and
-/// `DRAKKAR_TRANSCRIPT_UNFOLD=1` set up its find and fold states, `DRAKKAR_TRANSCRIPT_PROMPT=<n>` the
-/// prompt it opens at). `DRAKKAR_TRANSCRIPT=wide` shows tables and code wider than a narrow window; with
+/// Shows the made-up conversation of ``TranscriptBoardSample`` (`DRAKKAR_TRANSCRIPT=board`, or none:
+/// `DRAKKAR_TRANSCRIPT_FIND=<text>` and `DRAKKAR_TRANSCRIPT_UNFOLD=1` set up its find and fold states,
+/// `DRAKKAR_TRANSCRIPT_PROMPT=<n>` the prompt it opens at), or a session by its path, `DRAKKAR_TRANSCRIPT=<path>`;
+/// never one picked from `~/.claude`, which would put a private conversation into the pictures. `DRAKKAR_TRANSCRIPT=wide` shows tables and code wider than a narrow window; with
 /// `DRAKKAR_TRANSCRIPT_FIND=<text>` it also shows the first match, scrolling a table sideways to it.
 /// `DRAKKAR_TRANSCRIPT_WIDTH=<points>` sets the width of the window. `DRAKKAR_TRANSCRIPT_SCROLL_X=<points>` scrolls
 /// every table, code block and edit wider than the window sideways. `DRAKKAR_TRANSCRIPT_LIVE=1` feeds the file in
@@ -28,8 +27,6 @@ final class TranscriptHarness: NSObject, NSWindowDelegate, NSSearchFieldDelegate
     /// Shows the first match once the search finds it.
     private var showsFirstMatch = false
 
-    /// Sessions smaller than this are too short to scroll; larger ones are kept for stress runs by path.
-    nonisolated private static let sizeRange = 300_000...3_000_000
     private static let liveChunk = 16 * 1024
 
     /// Shows the harness window.
@@ -41,7 +38,7 @@ final class TranscriptHarness: NSObject, NSWindowDelegate, NSSearchFieldDelegate
 
     private func show() {
         let environment = ProcessInfo.processInfo.environment
-        let source = environment["DRAKKAR_TRANSCRIPT"]
+        let source = environment["DRAKKAR_TRANSCRIPT"] ?? "board"
         let isBoard = source == "board"
         let isWide = source == "wide"
         let width = environment["DRAKKAR_TRANSCRIPT_WIDTH"].flatMap { Double($0) } ?? 885
@@ -79,7 +76,7 @@ final class TranscriptHarness: NSObject, NSWindowDelegate, NSSearchFieldDelegate
             }
         } else {
             load(
-                source.map { URL(fileURLWithPath: $0) },
+                URL(fileURLWithPath: source),
                 live: environment["DRAKKAR_TRANSCRIPT_LIVE"] == "1",
                 repeats: environment["DRAKKAR_TRANSCRIPT_REPEAT"].flatMap { Int($0) } ?? 1
             )
@@ -115,9 +112,9 @@ final class TranscriptHarness: NSObject, NSWindowDelegate, NSSearchFieldDelegate
 
     // MARK: - Loading
 
-    private func load(_ path: URL?, live: Bool, repeats: Int) {
+    private func load(_ file: URL, live: Bool, repeats: Int) {
         feed = Task { [weak self] in
-            guard let file = await Self.locate(path), let data = await Self.read(file) else {
+            guard let data = await Self.read(file) else {
                 self?.log.error("No transcript to show")
                 return
             }
@@ -175,36 +172,6 @@ final class TranscriptHarness: NSObject, NSWindowDelegate, NSSearchFieldDelegate
     @concurrent private static func parse(_ data: Data, repeats: Int) async -> [TranscriptItem] {
         let items = TranscriptParser.parse(data)
         return (0..<max(1, repeats)).flatMap { _ in items }
-    }
-
-    @concurrent private static func locate(_ path: URL?) async -> URL? {
-        path ?? pickTranscript()
-    }
-
-    /// The most recent session of a middling size, so the harness scrolls without being a stress test.
-    nonisolated private static func pickTranscript() -> URL? {
-        let projects = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude/projects")
-        let keys: [URLResourceKey] = [.fileSizeKey, .contentModificationDateKey]
-        guard
-            let enumerator = FileManager.default.enumerator(
-                at: projects,
-                includingPropertiesForKeys: keys,
-                options: [.skipsHiddenFiles]
-            )
-        else { return nil }
-        var best: (url: URL, date: Date)?
-        for case let url as URL in enumerator where url.pathExtension == "jsonl" {
-            // Subagent transcripts live in nested folders and read as fragments.
-            guard url.deletingLastPathComponent().deletingLastPathComponent() == projects,
-                let values = try? url.resourceValues(forKeys: Set(keys)),
-                let size = values.fileSize, sizeRange.contains(size),
-                let date = values.contentModificationDate
-            else { continue }
-            if best.map({ date > $0.date }) ?? true {
-                best = (url, date)
-            }
-        }
-        return best?.url
     }
 
     /// The working directory recorded in the transcript.

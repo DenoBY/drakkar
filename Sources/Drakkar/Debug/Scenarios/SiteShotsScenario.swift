@@ -524,7 +524,12 @@ enum SiteShotsScenario {
 
     static let scenario = Scenario(
         block: .workspaces,
-        covers: ScenarioPaths("Scripts/site_shots.sh", "Scripts/replay-claude.py", "Scripts/replay/site.py"),
+        covers: ScenarioPaths(
+            "Scripts/site_shots.sh",
+            "Scripts/replay-claude.py",
+            "Scripts/replay/site.py",
+            "Sources/Drakkar/Debug/Scenarios/DemoFolders.swift",
+        ),
         summary: "Pictures and films for the website and the docs: three real Claude Code agents in workspaces, "
             + "Review with notes sent to the agent, Sessions, the Git log, Files, the Backlog, the Inbox, a server, "
             + "Scratch, Settings › Connections, a claude handing work out with create_workspaces and the notices of "
@@ -1095,21 +1100,20 @@ enum SiteShotsScenario {
         return inside.appending(path: marker, directoryHint: .notDirectory)
     }
 
-    /// Removes what an earlier run left in the user's `~/Projects`; a folder without the marker is the user's own.
-    private static func clearDemo(s: ScenarioContext) throws {
-        for folder in [projectFolder, worktreesFolder, scratchFolder, extensionFolder]
-        where FileManager.default.fileExists(atPath: folder.path) {
-            try s.check(
-                FileManager.default.fileExists(atPath: marker(of: folder).path),
-                "\(folder.path(percentEncoded: false)) free or left by an earlier run",
-                got: "a folder of the user's own there"
-            )
-            try FileManager.default.removeItem(at: folder)
-        }
+    /// Removes what an earlier run left in the user's `~/Projects`, then fails when a folder the run makes is the
+    /// user's own.
+    static func clearDemo(making folders: [URL], s: ScenarioContext) throws {
+        let usersOwn = try DemoFolders.clear().filter(folders.contains)
+        try s.check(
+            usersOwn.isEmpty,
+            "the run's folders in ~/Projects free or left by an earlier run",
+            got: "folders of the user's own there: "
+                + usersOwn.map { $0.path(percentEncoded: false) }.joined(separator: ", ")
+        )
     }
 
     private static func makeProject(s: ScenarioContext) async throws -> URL {
-        try clearDemo(s: s)
+        try clearDemo(making: [projectFolder, worktreesFolder, scratchFolder, extensionFolder], s: s)
         let repo = projectFolder
         try FileManager.default.createDirectory(at: repo, withIntermediateDirectories: true)
         _ = try await s.disk.git(["init", "-q", "-b", "main"], in: repo)

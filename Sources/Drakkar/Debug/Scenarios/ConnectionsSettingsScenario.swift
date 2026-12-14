@@ -197,10 +197,6 @@ enum ConnectionsSettingsScenario {
             try s.check(words.isEmpty, "alpha's row: nothing at its right", got: "\(words)")
             let tip = try rowTip("alpha", s, in: settings)
             try s.check(tip == "MCP · \(refusingURL)", "what it is on hover", got: tip)
-        }
-        try await s.step("Wait as long as a test of the port would take: nothing is tested") {
-            try await Task.sleep(for: .seconds(1))
-        } expect: {
             try requireUntested(connections, s: s)
             try s.check(!s.ui.showsText("failed", in: settings), "no status in the list", got: "failed shown")
         }
@@ -218,7 +214,13 @@ enum ConnectionsSettingsScenario {
             try s.check(s.ui.showsText(failure.short, in: settings), "“\(failure.short)” in the row", got: "not shown")
             try s.check(s.ui.showsText(failure.detail, in: settings), "the reason in the box", got: "not shown")
             _ = try s.ui.accessibleButton("Test again", in: settings)
-            try s.check(connections.tests["bravo"] == nil, "bravo not tested", got: "tested")
+            // The refusing port answered alpha's test: one the page had started on its own would be over too.
+            try s.check(connections.statuses.isEmpty, "no server asked", got: "\(connections.statuses)")
+            for name in earlierServers.dropFirst() {
+                try s.check(connections.tests[name] == nil, "\(name) not tested", got: "tested")
+                let words = try rowWords(name, s, in: settings)
+                try s.check(words.isEmpty, "\(name)'s row: nothing at its right", got: "\(words)")
+            }
         }
         await s.shot("card-test-failed", of: settings)
 

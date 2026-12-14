@@ -71,23 +71,25 @@ enum SplitCloseScenario {
         // At its prompt the shell itself is in front of the terminal.
         let shellPID = try s.found(try s.ui.terminal(of: shellPane).foregroundProcessID, "the pid of the shell")
 
-        try await s.step("Ask the shell where its home and history are") {
-            // The answer words are computed, so the typed line itself never matches them.
-            let test = #"[[ $HOME == $DRAKKAR_SCENARIO_ROOT/* && ${HISTFILE:-$HOME} == $DRAKKAR_SCENARIO_ROOT/* ]]"#
+        try await s.step("Ask the shell what it is and where its home and history are") {
+            // The answer words are computed, so the typed line itself never matches them. zsh, whose history is the
+            // ~/.zsh_history checked at the end.
+            let test =
+                #"[[ -n $ZSH_VERSION && $HOME == $DRAKKAR_SCENARIO_ROOT/* && $HISTFILE == $DRAKKAR_SCENARIO_ROOT/* ]]"#
             s.user.type(
                 test
-                    + " && echo shell-in-$((6*7)) || echo shell-out-$((6*7)) HOME=$HOME HISTFILE=${HISTFILE:-none} ZDOTDIR=${ZDOTDIR:-none}\n",
+                    + " && echo shell-in-$((6*7)) || echo shell-out-$((6*7)) SHELL=$SHELL HOME=$HOME HISTFILE=${HISTFILE:-none} ZDOTDIR=${ZDOTDIR:-none}\n",
                 in: window
             )
         } expect: {
             let screen = try s.ui.screen(of: shellPane)
             guard !screen.contains("shell-out-42") else {
                 throw ScenarioCheckFailure(
-                    expected: "HOME and HISTFILE under the scenario's root",
+                    expected: "zsh, with HOME and HISTFILE under the scenario's root",
                     actual: s.tail(screen)
                 )
             }
-            try s.check(screen.contains("shell-in-42"), "HOME and HISTFILE under the root", got: s.tail(screen))
+            try s.check(screen.contains("shell-in-42"), "zsh, HOME and HISTFILE under the root", got: s.tail(screen))
             try s.check(
                 s.app.pool.foregroundOfFocusedPane(in: project) == .prompt,
                 "the shell back at its prompt",

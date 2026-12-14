@@ -26,9 +26,11 @@ enum HarnessAutomations {
             connections: ConnectionsConfig(folder: folder, keychain: ThrowawayKeychain()),
             trash: trash,
             banners: { _ in },
-            settings: { Settings() }
+            settings: { Settings() },
+            headlessClaude: HeadlessClaude(locator: { _ in MissingClaude() }, searchesPath: false)
         )
         let host = AppDelegate.makeThisMacEngine(
+            trash: { _ = try trash($0) },
             storage: .inMemory,
             claude: ClaudeFolders(root: folder.url.appending(path: "claude", directoryHint: .isDirectory)),
             home: folder.url,

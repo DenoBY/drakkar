@@ -13,21 +13,21 @@ enum MacAskParts {
     ///   - proxyKeychain: The passwords of the proxies, for This Mac's that a question's agent starts with.
     ///   - claude: Claude Code's folder this Mac's host reads sessions from, whose transcripts of a copy a question's
     ///     agent reads.
+    ///   - headlessClaude: How a question finds its claude.
     /// - Returns: The parts, for the engine's `ask`.
     static func make(
         settings: @escaping @Sendable () async -> Settings,
         proxyKeychain: any KeychainStore,
-        claude: ClaudeFolders
+        claude: ClaudeFolders,
+        headlessClaude: HeadlessClaude
     ) -> AskParts {
         let processes = SystemProcessRunner()
-        let locator = LoginShellClaudeLocator(runner: processes)
         return AskParts(
             agents: [
-                .claude: ClaudeHeadlessRunner(
-                    runner: processes,
+                .claude: headlessClaude.runner(
+                    processes,
                     proxy: { await MacAgentProxy.proxy(settings: settings(), keychain: proxyKeychain) },
-                    sessionFolders: claude,
-                    locate: { await locator.locate(configuredPath: $0) }
+                    sessionFolders: claude
                 )
             ],
             environment: { SessionEnvironment.current },

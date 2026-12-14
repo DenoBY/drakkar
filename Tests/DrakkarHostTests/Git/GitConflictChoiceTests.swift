@@ -1,6 +1,7 @@
 import DrakkarModel
 import DrakkarTestSupport
 import Foundation
+import Synchronization
 import Testing
 
 @testable import DrakkarHost
@@ -132,6 +133,26 @@ struct GitConflictChoiceTests {
         #expect(trashedText("a.txt", of: repo) == "main\n")
         try await finish(git, repo)
         #expect(try await repo.git("ls-tree", "--name-only", "HEAD") == "keep.txt")
+    }
+
+    @Test("Delete runs git rm again when another git held index.lock for a moment")
+    func deleteWhileIndexLocked() async throws {
+        let repo = try await stopped(
+            base: { try $0.write("a.txt", "base\n") },
+            topic: { try await $0.git("rm", "--quiet", "a.txt") },
+            main: { try $0.write("a.txt", "main\n") }
+        )
+        let runner = IndexLockedAtFirstRemove()
+        let bin = repo.sibling("Trash")
+        let git = CLIGitClient(runner: runner) { item in
+            try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+            try FileManager.default.moveItem(at: item, to: bin.appending(path: item.lastPathComponent))
+        }
+        let (operation, details) = try await details("a.txt", git, repo)
+        try await git.resolve(details, choosing: .delete, of: operation, in: repo.url)
+        #expect(runner.removes == 2)
+        #expect(try await repo.git("ls-files", "--unmerged") == "")
+        #expect(trashedText("a.txt", of: repo) == "main\n")
     }
 
     @Test("Renames apart leave the old name deleted on both and each new one deleted on the other side")
@@ -366,5 +387,31 @@ struct GitConflictChoiceTests {
         #expect(details.onDisk.submoduleHead == own)
         #expect(try await repo.git("ls-files", "--stage", "lib").hasPrefix("160000 \(two) 0"))
         #expect(try await repo.git("rev-parse", "HEAD", in: folder) == own)
+    }
+}
+
+/// Runs git as the tests do, but the first `git rm` finds `index.lock` held, as while Drakkar's own `git diff`
+/// refreshes the index; the lock is gone once that run ends.
+private final class IndexLockedAtFirstRemove: ProcessRunner {
+    private let count = Mutex(0)
+
+    /// The runs of `git rm` so far.
+    var removes: Int { count.withLock { $0 } }
+
+    func run(_ request: ProcessRequest) async throws -> ProcessResult {
+        guard request.arguments.contains("rm") else { return try await TempRepository.runner.run(request) }
+        let first = count.withLock { runs in
+            runs += 1
+            return runs == 1
+        }
+        guard first, let folder = request.currentDirectory else { return try await TempRepository.runner.run(request) }
+        let lock = folder.appending(path: ".git/index.lock")
+        try Data().write(to: lock)
+        defer { try? FileManager.default.removeItem(at: lock) }
+        return try await TempRepository.runner.run(request)
+    }
+
+    func stream(_ request: ProcessRequest) -> AsyncThrowingStream<ProcessEvent, any Error> {
+        TempRepository.runner.stream(request)
     }
 }

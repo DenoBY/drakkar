@@ -19,6 +19,7 @@ package struct ClaudeHeadlessRunner: AgentHeadlessRunning, AgentAskRunning {
     private let runner: any ProcessRunner
     private let versionTimeout: Duration
     private let locate: @Sendable (_ configuredPath: String?) async -> AgentLocation
+    private let searchesPath: Bool
     private let proxy: @Sendable () async -> AgentProxy?
     private let sessionFolders: ClaudeFolders?
 
@@ -32,14 +33,18 @@ package struct ClaudeHeadlessRunner: AgentHeadlessRunning, AgentAskRunning {
     ///   - sessionFolders: Claude Code's folder whose transcripts of a copy a question's agent reads, the one the
     ///     machine's host reads sessions from; `nil` finds it as the run's `claude` does, by its environment.
     ///   - locate: Finds `claude` by the path from Settings, or where the machine keeps it when that is `nil`;
-    ///     asked only after the `PATH` of the run.
+    ///     asked only after the `PATH` of the run when `searchesPath`.
+    ///   - searchesPath: Whether the run's `PATH` goes before `locate` when Settings name no `claude`: false for a
+    ///     `locate` that must have the last word, as a scenario's stand-in.
     package init(
         runner: any ProcessRunner,
         versionTimeout: Duration = .seconds(5),
         proxy: @escaping @Sendable () async -> AgentProxy? = { nil },
         sessionFolders: ClaudeFolders? = nil,
-        locate: @escaping @Sendable (_ configuredPath: String?) async -> AgentLocation
+        locate: @escaping @Sendable (_ configuredPath: String?) async -> AgentLocation,
+        searchesPath: Bool = true
     ) {
+        self.searchesPath = searchesPath
         self.runner = runner
         self.versionTimeout = versionTimeout
         self.proxy = proxy
@@ -278,7 +283,7 @@ package struct ClaudeHeadlessRunner: AgentHeadlessRunning, AgentAskRunning {
         variables: [String: String]
     ) async throws(AgentHeadlessRefusal) -> String {
         let configured = configured.flatMap { $0.isEmpty ? nil : $0 }
-        if configured == nil,
+        if configured == nil, searchesPath,
             let found = ClaudeHeadlessProgram.search(path: variables["PATH"], isExecutable: Self.isExecutableFile)
         {
             // A relative folder of `PATH` names a program in this process's folder, not in the run's.

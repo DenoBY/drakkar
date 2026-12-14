@@ -21,7 +21,7 @@ struct LaunchEnvironment {
     var fakeClaude: URL?
     /// False keeps agent notices inside the app: nothing reaches Notification Center.
     var postsNotifications: Bool
-    /// False never asks GitHub for a newer release.
+    /// False never checks for a newer release.
     var checksForUpdates: Bool
     /// False never asks macOS to make the app active: a scenario runs behind the user's apps, their keys
     /// stay there, and switching between them never takes the key from its window and closes its menus.
@@ -58,7 +58,7 @@ struct LaunchEnvironment {
 
     #if DEBUG
         /// The data folder of a scenario's launch: `<root>/support`.
-        static func scenarioFolder(root: URL) -> AppSupportFolder {
+        nonisolated static func scenarioFolder(root: URL) -> AppSupportFolder {
             AppSupportFolder(url: root.appending(path: "support", directoryHint: .isDirectory))
         }
 
@@ -77,9 +77,12 @@ struct LaunchEnvironment {
                 activatesApp: false,
                 playsSounds: false,
                 // zsh reads its startup files and history from `ZDOTDIR`, the rest of the shell from `HOME`:
-                // neither the user's rc files nor their history are touched. A subcommand the app starts must find this
-                // data folder: Foundation ignores `HOME`, and it would run on the user's own.
+                // neither the user's rc files nor their history are touched. Panes run zsh whatever the developer's
+                // login shell is: only zsh's startup file puts the scenario's `HOME` back after `login(1)` set the
+                // user's. A subcommand the app starts must find this data folder: Foundation ignores `HOME`, and it
+                // would run on the user's own.
                 processVariables: [
+                    "SHELL": "/bin/zsh",
                     "HOME": homePath,
                     "ZDOTDIR": homePath,
                     DrakkarEnvironment.supportFolder: scenarioFolder(root: root).url.path(percentEncoded: false),
@@ -163,6 +166,16 @@ struct LaunchEnvironment {
             if let fakeClaude { return HarnessLocator(claude: fakeClaude) }
         #endif
         return LoginShellClaudeLocator(runner: runner)
+    }
+
+    /// How this launch's headless runs find claude: a scenario's stand-in before any claude in `PATH`.
+    var headlessClaude: HeadlessClaude {
+        #if DEBUG
+            if let fakeClaude {
+                return HeadlessClaude(locator: { _ in HarnessLocator(claude: fakeClaude) }, searchesPath: false)
+            }
+        #endif
+        return .user
     }
 
     /// Posts macOS notifications; `playSound` plays their sounds inside the app.

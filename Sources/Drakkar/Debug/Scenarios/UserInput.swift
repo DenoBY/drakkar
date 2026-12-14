@@ -125,6 +125,16 @@ struct UserInput {
         NSApp.postEvent(event, atStart: false)
     }
 
+    /// Posts a key press as ``postKey(_:_:in:)`` does and returns what tells once the app took it: a press that
+    /// changes nothing shows nothing, and a check of that could run before the press arrived.
+    func postKeyWatched(_ key: String, _ modifiers: NSEvent.ModifierFlags, in window: NSWindow) -> PostedKey {
+        let posted = PostedKey()
+        guard let event = keyEvent(.keyDown, characters: key, modifiers: modifiers, in: window) else { return posted }
+        NSApp.postEvent(event, atStart: false)
+        posted.follow(in: window)
+        return posted
+    }
+
     private func keyEvent(
         _ type: NSEvent.EventType,
         characters: String,
@@ -554,6 +564,43 @@ private enum KeyCodes {
     static func isShifted(_ characters: String) -> Bool {
         guard let first = characters.first else { return false }
         return shifted[first] != nil || (first.isLetter && first.isUppercase)
+    }
+}
+
+/// A key press posted to the app's event queue: taken once a marker posted right after it arrives.
+///
+/// The queue hands events on in order, and a key monitor would not see the press when an earlier monitor (a shortcut
+/// recorder) takes it.
+@MainActor
+final class PostedKey {
+    private(set) var isTaken = false
+    private var monitor: Any?
+    private static let markerSubtype: Int16 = 0x4450
+
+    fileprivate func follow(in window: NSWindow) {
+        let id = Int.random(in: 1...Int.max)
+        let subtype = Self.markerSubtype
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .applicationDefined) { [weak self] event in
+            guard event.subtype.rawValue == subtype, event.data1 == id else { return event }
+            self?.isTaken = true
+            return nil
+        }
+        let marker = NSEvent.otherEvent(
+            with: .applicationDefined,
+            location: .zero,
+            modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: window.windowNumber,
+            context: nil,
+            subtype: subtype,
+            data1: id,
+            data2: 0
+        )
+        if let marker { NSApp.postEvent(marker, atStart: false) }
+    }
+
+    isolated deinit {
+        if let monitor { NSEvent.removeMonitor(monitor) }
     }
 }
 #endif

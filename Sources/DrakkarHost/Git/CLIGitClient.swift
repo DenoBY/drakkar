@@ -85,6 +85,28 @@ package struct CLIGitClient: GitClient {
         return result
     }
 
+    /// How many times a command that writes the index runs while another git holds `index.lock`, and the pause
+    /// between: two seconds in all.
+    static let indexLockTries = 40
+    static let indexLockPause = Duration.milliseconds(50)
+
+    /// Runs git that writes the index, again while another git holds `index.lock` for a moment.
+    ///
+    /// `git diff` takes the lock to refresh stale stat data, as right after a merge stops, whatever
+    /// `GIT_OPTIONAL_LOCKS` says: Drakkar's own refresh can hold it when a choice needs it. Only for a command
+    /// that takes the lock before it changes anything, so a refused run left nothing to undo.
+    @discardableResult
+    func gitWritingIndex(_ arguments: [String], in repository: URL) async throws -> ProcessResult {
+        for _ in 1..<Self.indexLockTries {
+            do {
+                return try await git(arguments, in: repository)
+            } catch GitError.commandFailed(_, _, let message, _) where message.contains("index.lock") {
+                try await Task.sleep(for: Self.indexLockPause)
+            }
+        }
+        return try await git(arguments, in: repository)
+    }
+
     /// Runs git with `arguments` that talk to a remote, with ``remoteEnvironment``, and throws on an exit status outside
     /// `accepting`.
     @discardableResult

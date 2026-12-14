@@ -331,14 +331,15 @@ enum WorkspaceSettingsMachinesScenario {
                 got: help.texts.joined(separator: " | ")
             )
         }
+        let trigger = try s.found(anchor.trigger, "what opens the help of ⓘ")
         var help: InfoPopover?
         try await s.step("Move the pointer from ⓘ onto its help and rest there") {
             help = shown()
             try s.user.hover(anchor, entering: false)
-            try await Task.sleep(for: .milliseconds(100))
+            try s.check(trigger.isWaiting, "the help closing once the pointer stays away", got: "no wait")
             try s.user.hover(try s.found(help, "the help of ⓘ"), entering: true)
-            try await Task.sleep(for: .milliseconds(600))
         } expect: {
+            try s.check(!trigger.isWaiting, "the close called off", got: "the help still closing")
             try s.check(shown() === help && help != nil, "the help still open", got: "closed")
         }
         try await s.step("Move the pointer off the help") {
@@ -350,10 +351,10 @@ enum WorkspaceSettingsMachinesScenario {
             try s.user.hover(anchor, entering: true)
             try s.user.press(try s.ui.accessibleButton(name, in: window))
             try s.user.hover(anchor, entering: false)
-            try await Task.sleep(for: .milliseconds(600))
         } expect: {
             let help = try s.found(shown(), "the help of ⓘ")
             try s.check(help.isKept, "the help kept past the pointer", got: "shown for the pointer")
+            try s.check(!trigger.isWaiting, "the help not closing", got: "closing once the pointer stays away")
         }
         await s.shot("ports-help", of: window)
         try await s.step("Press Esc") {

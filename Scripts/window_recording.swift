@@ -89,10 +89,17 @@ final class FilmWriter {
         adaptor.append(buffer, withPresentationTime: time)
     }
 
-    func finish() async {
-        guard start != nil else { return }
+    /// Ends the film.
+    ///
+    /// - Returns: Why the MP4 is not a whole film, or nil when it is.
+    func finish() async -> String? {
+        guard start != nil else { return "no frame was taken" }
         input.markAsFinished()
         await writer.finishWriting()
+        guard writer.status == .completed else {
+            return "the film was not written: \(writer.error.map { "\($0)" } ?? "status \(writer.status.rawValue)")"
+        }
+        return nil
     }
 }
 
@@ -217,6 +224,7 @@ do {
     // A busy Mac fails a capture now and then (SCStreamErrorDomain -3811): the film skips that frame and keeps the
     // one before on screen; three seconds of failures in a row end the film with what it has.
     var failures = 0
+    var endedEarly: String?
     var marked = false
     while clock.now - begin < .seconds(seconds) {
         if let stop, FileManager.default.fileExists(atPath: stop) { break }
@@ -227,7 +235,7 @@ do {
         } catch {
             failures += 1
             if failures >= framesPerSecond * 3 {
-                FileHandle.standardError.write(Data("Film ended early: \(error)\n".utf8))
+                endedEarly = "Film ended early: \(error)"
                 break
             }
             next += interval
@@ -250,7 +258,11 @@ do {
         next += interval
         if clock.now < next { try await Task.sleep(until: next, clock: clock) }
     }
-    await writer.finish()
+    let unfinished = await writer.finish()
+    if let problem = endedEarly ?? unfinished {
+        FileHandle.standardError.write(Data("\(problem)\n".utf8))
+        exit(1)
+    }
 } catch {
     FileHandle.standardError.write(Data("Recording failed: \(error)\n".utf8))
     exit(1)

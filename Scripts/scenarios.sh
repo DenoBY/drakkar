@@ -31,9 +31,10 @@ set -u
 # directory: every git of the app and the probes would use it, and the scenario's `git init` and
 # first commit would land in this repository instead of the scratch one.
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
-# Run from a Drakkar tab, the scenario's app would inherit its hook address and token and reach
-# the running app.
-for name in $(env | sed -n 's/^\(DRAKKAR_[A-Za-z0-9_]*\)=.*/\1/p'); do unset "$name"; done
+# Run from a Drakkar tab, the scenario's app would inherit its hook address and token and reach the running app;
+# Claude Code's own variables (CLAUDE_CONFIG_DIR, ANTHROPIC_API_KEY, those of a session this runs in) would point a
+# claude it starts at the user's config and account.
+for name in $(env | sed -En 's/^((DRAKKAR|CLAUDE|ANTHROPIC)_[A-Za-z0-9_]*|CLAUDECODE)=.*/\1/p'); do unset "$name"; done
 cd "$(dirname "$0")/.." || exit 2
 here=$(pwd)
 
@@ -45,8 +46,9 @@ results=build/scenarios
 fake_claude=$here/Scripts/fake-claude.sh
 windows_tool=build/scenario-windows
 recording_tool=build/window-recording
-# The app gives up on its own after 120 s; this only catches a launch that hangs.
-time_limit=${SCENARIO_TIME_LIMIT:-180}
+# The app gives up on its own past the scenario's limit (the listing's sixth column); this only catches a launch
+# that hangs, a minute later.
+hang_margin=60
 # SCENARIO_LOCALE=<id> runs the app in that locale (-AppleLocale) instead of the Mac's: numbers and dates in the
 # pictures read the same on any Mac.
 locale=${SCENARIO_LOCALE:-}
@@ -150,7 +152,10 @@ fi
 # One run at a time on this Mac, whichever checkout it is from: every run's app is dev.drakkar.scenarios,
 # and two of them take the front from each other (second-launch brings forward whichever Launch Services
 # finds), which closes the other's menus. A run waits for the one going; a lock whose run is gone is taken.
-lock=${TMPDIR:-/tmp}
+# The user's own temporary folder, not TMPDIR: site_shots.sh and promo.sh run with TMPDIR=/tmp, and a lock there
+# would not see a normal run's.
+lock=$(getconf DARWIN_USER_TEMP_DIR 2>/dev/null)
+lock=${lock:-/tmp}
 lock=${lock%/}/drakkar-scenarios.lock
 release_lock() {
     [ "$(cat "$lock/pid" 2>/dev/null)" = "$$" ] && rm -rf "$lock"
@@ -162,7 +167,9 @@ trap 'exit 143' TERM
 told=0
 until mkdir "$lock" 2>/dev/null; do
     holder=$(cat "$lock/pid" 2>/dev/null)
-    if [ -n "$holder" ] && ! kill -0 "$holder" 2>/dev/null; then
+    # A lock still without its pid seconds after it was made lost its run between mkdir and the pid.
+    abandoned_empty=$([ -z "$holder" ] && [ -n "$(find "$lock" -maxdepth 0 -mtime +5s 2>/dev/null)" ] && echo 1)
+    if { [ -n "$holder" ] && ! kill -0 "$holder" 2>/dev/null; } || [ "$abandoned_empty" = 1 ]; then
         rm -rf "$lock"
         continue
     fi
@@ -225,6 +232,11 @@ needs() {
     printf '%s\n' "$rows" | awk -F '\t' -v name="$1" '$1 == name { print $5 }'
 }
 
+# The seconds a launch of the scenario may take before it is stopped.
+time_limit() {
+    printf '%s\n' "$rows" | awk -F '\t' -v name="$1" -v margin="$hang_margin" '$1 == name { print $6 + margin }'
+}
+
 # Without a scenario that reaches a server the app goes without drakkar-host, which takes Docker minutes to
 # build. With one, it carries the host of this build for the CPU Docker runs, the server's.
 host_binaries=none
@@ -280,6 +292,8 @@ dks-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]) ;;
 *) ssh_folder="" ;;
 esac
 pid=""
+# The background films of take_shots, each a subshell around window_recording.
+recorders=""
 # The folder of the running scenario's server (Scripts/scenario_server.sh), while it has one.
 server=""
 
@@ -317,6 +331,27 @@ stop_app() {
     end_children
 }
 
+# Ends the films still going: a recording left behind would go on filming a window number that is no longer the run's.
+# A pid is ended only while it is still this script's subshell.
+stop_recordings() {
+    for recorder in $recorders; do
+        [ "$(ps -o ppid= -p "$recorder" 2>/dev/null | tr -d ' ')" = "$$" ] || continue
+        pkill -TERM -P "$recorder" 2>/dev/null
+        kill "$recorder" 2>/dev/null
+    done
+    recorders=""
+}
+
+# Ends the background programs (schedule:run) the app started apart from itself, and their children: a launch that
+# crashed or was stopped could not end its own, which would go on over the removed root. Only this checkout's
+# binary, and one scenario run goes on this Mac at a time.
+end_background_programs() {
+    for program in $(pgrep -fx "$binary schedule:run"); do
+        pkill -KILL -P "$program" 2>/dev/null
+        kill -9 "$program" 2>/dev/null
+    done
+}
+
 # Removes the running scenario's server, its container and folder.
 stop_server() {
     [ -n "$server" ] || return 0
@@ -327,8 +362,10 @@ stop_server() {
 # Ctrl-C, kill or any exit: no app left with its windows up, no server left running, no root or
 # private ssh folder left behind. Only a root that carries the harness marker is removed.
 clean_up() {
+    stop_recordings
     stop_app
     end_children
+    end_background_programs
     stop_server
     if [ -n "$ssh_folder" ] && [ -d "$ssh_folder" ]; then rm -rf "$ssh_folder"; fi
     if [ -e "$root/.drakkar-harness" ]; then rm -rf "$root"; fi
@@ -394,14 +431,15 @@ take_shots() {
             recorded=0
             "$recording_tool" "$window" "$seconds" "$stem.partial.mp4" "$stem.recording" "$stem.stop" "$also" "$stem.shown" 2>"$stem.error" && recorded=1
             rm -f "$stem.stop" "$stem.shown"
-            if [ "$recorded" = 1 ]; then
-                mv "$stem.partial.mp4" "$stem.mp4" && rm -f "$stem.error"
-            else
-                [ -s "$stem.error" ] || echo "window_recording failed without a message" >"$stem.error"
-                cat "$stem.error" >>"$1"
-                mv "$stem.error" "$stem.failed"
+            if [ "$recorded" = 1 ] && mv "$stem.partial.mp4" "$stem.mp4" 2>>"$stem.error"; then
+                rm -f "$stem.error"
+                exit 0
             fi
+            [ -s "$stem.error" ] || echo "window_recording failed without a message" >"$stem.error"
+            cat "$stem.error" >>"$1"
+            mv "$stem.error" "$stem.failed"
         ) &
+        recorders="$recorders $!"
     done
 }
 
@@ -418,6 +456,7 @@ for name in "$@"; do
     status=1
     outcome=""
     ssh_config=""
+    limit=$(time_limit "$name")
     if case " $(needs "$name") " in *" server "*) true ;; *) false ;; esac; then
         # A server of its own, up before the first launch and gone after the last.
         server=$(mktemp -d "${tmp%/}/dss-XXXXXXXX") || exit 2
@@ -453,8 +492,8 @@ for name in "$@"; do
         pid=$!
         while kill -0 "$pid" 2>/dev/null; do
             [ "$shots" = 1 ] && take_shots "$out/stderr.log"
-            if [ $(($(date +%s) - launch_started)) -ge "$time_limit" ]; then
-                echo "SCENARIO $name FAIL step=launch $launch: stopped after $time_limit s" >>"$out/stdout.log"
+            if [ $(($(date +%s) - launch_started)) -ge "$limit" ]; then
+                echo "SCENARIO $name FAIL step=launch $launch: stopped after $limit s" >>"$out/stdout.log"
                 stop_app
                 break
             fi

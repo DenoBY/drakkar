@@ -105,8 +105,8 @@ extension CLIGitClient {
         }
         guard !chosen.isEmpty else { return }
         let option = Self.gitSide(side, at: stop).checkoutOption
-        try await git(["checkout", option] + Self.pathspec(chosen), in: repository)
-        try await git(["add"] + Self.pathspec(chosen), in: repository)
+        try await gitWritingIndex(["checkout", option] + Self.pathspec(chosen), in: repository)
+        try await gitWritingIndex(["add"] + Self.pathspec(chosen), in: repository)
     }
 
     package func conflictDetails(_ path: String, of operation: GitOperation, in repository: URL) async throws
@@ -173,7 +173,7 @@ extension CLIGitClient {
             try await keep(path, from: deleting.other, at: stop, in: repository)
         case (.delete, _):
             try moveToTrash(path, in: repository)
-            try await git(["rm", "--cached", "--quiet"] + Self.pathspec([path]), in: repository)
+            try await gitWritingIndex(["rm", "--cached", "--quiet"] + Self.pathspec([path]), in: repository)
         case (.accept(let side), .submodule):
             return try await acceptSubmodule(side, of: details, at: stop, in: repository)
         case (.accept(let side), _):
@@ -196,7 +196,7 @@ extension CLIGitClient {
     /// Stages `path` as the work tree holds it; with nothing there, the version of `side`, which kept it.
     private func keep(_ path: String, from side: ConflictSide, at stop: GitOperation, in repository: URL) async throws {
         if !Self.exists(path, in: repository) { try await checkOut(path, from: side, at: stop, in: repository) }
-        try await git(["add"] + Self.pathspec([path]), in: repository)
+        try await gitWritingIndex(["add"] + Self.pathspec([path]), in: repository)
     }
 
     /// Moves the folder or link `name` to the Trash and takes it out of the index, then gives the file `file`
@@ -210,7 +210,10 @@ extension CLIGitClient {
     ) async throws {
         if !Self.exists(file, in: repository) { try await checkOut(file, from: side, at: stop, in: repository) }
         try moveToTrash(name, in: repository)
-        try await git(["rm", "-r", "--cached", "--quiet", "--ignore-unmatch"] + Self.pathspec([name]), in: repository)
+        try await gitWritingIndex(
+            ["rm", "-r", "--cached", "--quiet", "--ignore-unmatch"] + Self.pathspec([name]),
+            in: repository
+        )
         do {
             try FileManager.default.moveItem(at: repository.appending(path: file), to: repository.appending(path: name))
         } catch {
@@ -220,8 +223,8 @@ extension CLIGitClient {
                 message: "\(file): \(FileFailure.text(of: error))"
             )
         }
-        try await git(["rm", "--cached", "--quiet"] + Self.pathspec([file]), in: repository)
-        try await git(["add"] + Self.pathspec([name]), in: repository)
+        try await gitWritingIndex(["rm", "--cached", "--quiet"] + Self.pathspec([file]), in: repository)
+        try await gitWritingIndex(["add"] + Self.pathspec([name]), in: repository)
     }
 
     /// Takes the version of `side` for `path`: checked out and staged; with `trashing`, what the work tree holds goes to
@@ -235,14 +238,14 @@ extension CLIGitClient {
     ) async throws {
         if trashing { try moveToTrash(path, in: repository) }
         try await checkOut(path, from: side, at: stop, in: repository)
-        try await git(["add"] + Self.pathspec([path]), in: repository)
+        try await gitWritingIndex(["add"] + Self.pathspec([path]), in: repository)
     }
 
     /// Writes the version of `side` for the unmerged `path` to the work tree.
     private func checkOut(_ path: String, from side: ConflictSide, at stop: GitOperation, in repository: URL)
         async throws
     {
-        try await git(
+        try await gitWritingIndex(
             ["checkout", Self.gitSide(side, at: stop).checkoutOption] + Self.pathspec([path]),
             in: repository
         )
@@ -252,7 +255,7 @@ extension CLIGitClient {
     private func remove(_ path: String?, in repository: URL) async throws {
         guard let path else { return }
         try moveToTrash(path, in: repository)
-        try await git(["rm", "--cached", "--quiet"] + Self.pathspec([path]), in: repository)
+        try await gitWritingIndex(["rm", "--cached", "--quiet"] + Self.pathspec([path]), in: repository)
     }
 
     /// Moves what is at `path` in the work tree to the Trash; nothing there, nothing happens.
@@ -277,7 +280,7 @@ extension CLIGitClient {
     ) async throws -> ConflictChoiceOutcome {
         guard let entry = details.entries.first else { return .resolved }
         let commit = entry.object(at: side.stage(at: stop))
-        try await git(["update-index", "--cacheinfo", "160000,\(commit),\(entry.path)"], in: repository)
+        try await gitWritingIndex(["update-index", "--cacheinfo", "160000,\(commit),\(entry.path)"], in: repository)
         let disk = details.onDisk
         guard let head = disk.submoduleHead else { return .submoduleLeft(path: entry.path, reason: .notCheckedOut) }
         if head == commit { return .resolved }
@@ -314,7 +317,7 @@ extension CLIGitClient {
             )
         }
         guard replaced else { throw GitError.changedOnDisk(path: path) }
-        try await git(["add"] + Self.pathspec([path]), in: repository)
+        try await gitWritingIndex(["add"] + Self.pathspec([path]), in: repository)
     }
 
     /// The stop in progress in `repository` and its unmerged entries, once it is checked to be `seen`.

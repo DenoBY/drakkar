@@ -18,26 +18,26 @@ enum MacAutomationParts {
     ///   - settings: The user's settings, read afresh.
     ///   - proxyKeychain: The passwords of the proxies, for This Mac's that a run's agent starts with; nobody may be
     ///     at the Mac, so it never asks.
+    ///   - headlessClaude: How a run finds its claude.
     /// - Returns: The parts, for the engine's `automations`.
-    static func make(
+    static func make(  // swiftlint:disable:this function_parameter_count - each caller picks how its runs find claude
         folder: AppSupportFolder,
         connections: ConnectionsConfig,
         trash: @escaping AutomationTrash,
         banners: @escaping @Sendable (AutomationBanner) async -> Void,
         settings: @escaping @Sendable () async -> Settings,
-        proxyKeychain: any KeychainStore = SystemKeychain.proxies(interaction: .refused)
+        proxyKeychain: any KeychainStore = SystemKeychain.proxies(interaction: .refused),
+        headlessClaude: HeadlessClaude
     ) -> AutomationRunnerParts {
         let processes = SystemProcessRunner()
         let environment = ProcessInfo.processInfo.environment
-        let locator = LoginShellClaudeLocator(runner: processes)
         let program = BackgroundCommands.program
         return AutomationRunnerParts(
             folder: folder.url,
             agents: [
-                .claude: ClaudeHeadlessRunner(
-                    runner: processes,
-                    proxy: { await MacAgentProxy.proxy(settings: settings(), keychain: proxyKeychain) },
-                    locate: { await locator.locate(configuredPath: $0) }
+                .claude: headlessClaude.runner(
+                    processes,
+                    proxy: { await MacAgentProxy.proxy(settings: settings(), keychain: proxyKeychain) }
                 )
             ],
             sessions: AgentAdapters.sessionVariables,
