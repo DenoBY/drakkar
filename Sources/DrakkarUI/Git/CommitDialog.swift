@@ -142,8 +142,9 @@ enum CommitDialog {
                 if await store.commit() { finish(true, andPush) }
             }
         }
-        cancel.onPress = { finish(false, false) }
-        dialog.onCancel = { finish(false, false) }
+        let cancelUnlessCommitting = unlessCommitting(store) { finish(false, false) }
+        cancel.onPress = cancelUnlessCommitting
+        dialog.onCancel = cancelUnlessCommitting
         body.onResolve = { [weak dialog] path in
             // A text conflict opens Merge… over the window; any other kind opens Resolve conflict there.
             Task {
@@ -210,12 +211,22 @@ enum CommitDialog {
                 store.isAmending
                 ? (store.lastCommitIsPushed ? "Amend and force push…" : "Amend and push…") : "Commit and push…"
             push.isEnabled = store.canCommit
+            cancel.isEnabled = store.phase != .committing
             dialog?.needsLayout = true
         }
         // The body's first render ran before `onRender` was set: without this the title has no branch and the
         // buttons stay on until the store changes.
         body.renderNow()
         return (dialog, body.firstField)
+    }
+
+    /// `cancel`, doing nothing while a commit runs: `git commit` (pre-commit hooks take seconds) finishes the window
+    /// with its own result.
+    private static func unlessCommitting(_ store: CommitStore, _ cancel: @escaping () -> Void) -> () -> Void {
+        {
+            guard store.phase != .committing else { return }
+            cancel()
+        }
     }
 
     /// The copies to commit in, under the branch in the title; picking one reads its changes.

@@ -282,6 +282,7 @@ package final class GitFeature {
         )
         // Opened once read, so it never shows empty lists that fill a moment later.
         await store.load()
+        state(of: project).commit = store
         guard !store.hasNothingToCommit else {
             request.completion(false)
             let message = NoticeMessage(.done, title: "Nothing to commit", detail: "No changes on \(store.branch)")
@@ -360,7 +361,11 @@ package final class GitFeature {
         weak var shown: DialogView?
         // The push as the corner of the status bar shows it once the window closes before its end.
         var pushing: ActivityHandle?
+        var closed = false
+        // Esc while the push runs closes the window, and the push closes it again when it ends: `onEnd` runs once.
         let close = { [weak self, weak project] in
+            guard !closed else { return }
+            closed = true
             store.stopReadingSpans()
             shown?.close()
             if let project { self?.dismissed(project) }
@@ -381,12 +386,12 @@ package final class GitFeature {
                         isShownElsewhere: true
                     )
                     pushing = activity
-                    defer {
-                        state.isPushing = false
-                        activity?.end()
-                        pushing = nil
-                    }
-                    if let report = await store.push() {
+                    let report = await store.push()
+                    // Off before `close()`: its `onEnd` opens the next project's Push, which a running push refuses.
+                    state.isPushing = false
+                    activity?.end()
+                    pushing = nil
+                    if let report {
                         close()
                         self.report(report, for: project)
                         await self.state(of: project).log.reload()
@@ -927,9 +932,15 @@ final class ProjectGit {
     var isPushing = false
     /// True while Merge or Rebase of a branch's menu runs.
     var isIntegrating = false
-    /// True while a Git dialog is open, an update, a push, a checkout, a merge or a rebase runs: another Git action
-    /// would race it for the branch and git's index lock.
-    var isBusy: Bool { isPresenting || isUpdating || isUpdatingAll || isPushing || isCheckingOut || isIntegrating }
+    /// The model of the Commit window last opened: its running commit keeps it after the window goes.
+    weak var commit: CommitStore?
+    /// True while a commit, or a conflict's resolution in the Commit window, runs: its window closed or not.
+    var isCommitting: Bool { commit?.phase == .committing }
+    /// True while a Git dialog is open, an update, a push, a commit, a checkout, a merge or a rebase runs: another
+    /// Git action would race it for the branch and git's index lock.
+    var isBusy: Bool {
+        isPresenting || isUpdating || isUpdatingAll || isPushing || isCommitting || isCheckingOut || isIntegrating
+    }
 
     init(project: ProjectStore, services: GitScreenServices) {
         self.project = project
