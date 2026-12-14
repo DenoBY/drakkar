@@ -151,7 +151,10 @@ fi
 # One run at a time on this Mac, whichever checkout it is from: every run's app is dev.drakkar.scenarios,
 # and two of them take the front from each other (second-launch brings forward whichever Launch Services
 # finds), which closes the other's menus. A run waits for the one going; a lock whose run is gone is taken.
-lock=${TMPDIR:-/tmp}
+# The user's own temporary folder, not TMPDIR: site_shots.sh and promo.sh run with TMPDIR=/tmp, and a lock there
+# would not see a normal run's.
+lock=$(getconf DARWIN_USER_TEMP_DIR 2>/dev/null)
+lock=${lock:-/tmp}
 lock=${lock%/}/drakkar-scenarios.lock
 release_lock() {
     [ "$(cat "$lock/pid" 2>/dev/null)" = "$$" ] && rm -rf "$lock"
@@ -163,7 +166,9 @@ trap 'exit 143' TERM
 told=0
 until mkdir "$lock" 2>/dev/null; do
     holder=$(cat "$lock/pid" 2>/dev/null)
-    if [ -n "$holder" ] && ! kill -0 "$holder" 2>/dev/null; then
+    # A lock still without its pid seconds after it was made lost its run between mkdir and the pid.
+    abandoned_empty=$([ -z "$holder" ] && [ -n "$(find "$lock" -maxdepth 0 -mtime +5s 2>/dev/null)" ] && echo 1)
+    if { [ -n "$holder" ] && ! kill -0 "$holder" 2>/dev/null; } || [ "$abandoned_empty" = 1 ]; then
         rm -rf "$lock"
         continue
     fi
