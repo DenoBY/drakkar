@@ -99,8 +99,6 @@ final class GitLogPanel: FlippedView {
     private let operationBar = OperationBar()
     /// The log column's own background under the filters and the rows; the whole panel's while it is empty.
     private let logBackground = Surface(background: Theme.Color.surfaceChrome)
-    /// True while the bar's Abort, Skip or Continue runs.
-    private var isFinishingOperation = false
     private weak var project: ProjectStore?
     private let treeHandle = DividerHandle(.horizontal)
     private let detailsHandle = DividerHandle(.horizontal)
@@ -216,7 +214,7 @@ final class GitLogPanel: FlippedView {
         operationBar.onSkip = { [weak self] in self?.countChangesThenAsk(.skip) }
         operationBar.onContinue = { [weak self] in
             guard let self, let operation = project?.inProgress else { return }
-            finishOperation { await $0.continueOperation(operation) }
+            finishOperation(.continue, operation)
         }
         treeEdge.dividers = [.right]
         treeEdge.identifier = NSUserInterfaceItemIdentifier("treeEdge")
@@ -292,42 +290,31 @@ final class GitLogPanel: FlippedView {
 
     /// Counts what Abort or Skip loses besides the resolutions, with the bar's buttons grey, then asks.
     private func countChangesThenAsk(_ exit: OperationExit) {
-        guard let operation = project?.inProgress, !isFinishingOperation else { return }
-        // The bar's buttons wait while the changes since the stop are counted.
-        isFinishingOperation = true
-        render()
-        Task { [weak self] in
-            guard let store = self?.store else { return }
-            let changes = await store.changesSinceStop(operation)
+        guard let operation = project?.inProgress else { return }
+        let counting = store.countChanges(since: operation) { [weak self] changes in
             // Re-check after await: the panel may have gone, or the stop with it.
             guard let self else { return }
-            isFinishingOperation = false
             render()
             guard let window, project?.inProgress?.isSameStop(as: operation) == true else { return }
             switch exit {
             case .abort:
                 OperationAbortQuestion.ask(operation, changes: changes, in: window) { [weak self] in
-                    self?.finishOperation { await $0.abortOperation(operation) }
+                    self?.finishOperation(.abort, operation)
                 }
             case .skip:
                 OperationSkipQuestion.ask(operation, changes: changes, in: window) { [weak self] in
-                    self?.finishOperation { await $0.skipOperation(operation) }
+                    self?.finishOperation(.skip, operation)
                 }
             }
         }
+        guard counting != nil else { return }
+        render()
     }
 
     /// Runs the bar's Abort, Skip or Continue with its buttons grey meanwhile.
-    private func finishOperation(_ run: @escaping (GitLogStore) async -> Void) {
-        guard !isFinishingOperation else { return }
-        isFinishingOperation = true
+    private func finishOperation(_ end: GitLogStore.OperationEnd, _ operation: GitOperation) {
+        guard store.finishOperation(end, of: operation) != nil else { return }
         render()
-        Task { [weak self] in
-            guard let store = self?.store else { return }
-            await run(store)
-            self?.isFinishingOperation = false
-            self?.render()
-        }
     }
 
     /// Room the bar takes under the panel's header.
@@ -395,7 +382,7 @@ final class GitLogPanel: FlippedView {
         treeScroll.isHidden = !hasCommits || isTreeClosed
         if isTreeClosed { treeEdge.isHidden = true }
         let operation = hasCommits ? project?.inProgress : nil
-        if let operation { operationBar.show(operation, isBusy: isFinishingOperation) }
+        if let operation { operationBar.show(operation, isBusy: store.isFinishingOperation) }
         operationBar.isHidden = operation == nil
         let filters = store.filters
         let isMultiRepo = store.isMultiRepo
@@ -466,32 +453,8 @@ final class GitLogPanel: FlippedView {
     // MARK: - Branch tree
 
     private func isOpen(_ group: String) -> Bool {
-        folds[group] ?? isOpenByDefault(group)
+        folds[group] ?? store.opensByDefault(group)
     }
-
-    /// Local and the folder of the current branch start open, so the current branch shows.
-    ///
-    /// Remote and the other folders of Local start closed; a remote's folder opens with Remote. In a folder of
-    /// several repositories each project starts closed, its groups keyed `Project/web/Local/feature`.
-    private func isOpenByDefault(_ group: String) -> Bool {
-        var key = Substring(group)
-        var refs = store.refs
-        if key.hasPrefix(Self.projectGroup) {
-            let rest = key.dropFirst(Self.projectGroup.count)
-            guard let slash = rest.firstIndex(of: "/") else { return false }
-            let name = String(rest[..<slash])
-            refs = store.projects.first { $0.name == name }?.refs ?? []
-            key = rest[rest.index(after: slash)...]
-        }
-        if key == "Local" { return true }
-        if key == "Remote" { return false }
-        guard key.hasPrefix("Local/") else { return true }
-        let folder = key.dropFirst("Local/".count) + "/"
-        return refs.contains { $0.kind == .local && $0.isCurrent && $0.name.hasPrefix(folder) }
-    }
-
-    /// The start of the keys of a project's groups in the branch tree.
-    private static let projectGroup = "Project/"
 
     /// The branch tree of a folder of several repositories: each project with its branch, opening to its
     /// local branches and Remote.
@@ -499,7 +462,7 @@ final class GitLogPanel: FlippedView {
         var rows = [BranchTree.Row.head("HEAD of each project")]
         for logProject in store.projects {
             let name = logProject.name
-            let key = Self.projectGroup + name
+            let key = GitLogStore.projectGroup + name
             var row = BranchTree.Row(title: name, depth: 0, icon: .folder, ref: nil, group: key, isOpen: isOpen(key))
             row.detail = logProject.refs.first { $0.kind == .local && $0.isCurrent }?.name
             row.isProject = true

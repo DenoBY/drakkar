@@ -163,6 +163,9 @@ package final class GitLogStore {
     package internal(set) var isChangingBranches = false
     /// True while Fetch and refresh runs: a click meanwhile does nothing.
     package internal(set) var isFetching = false
+    /// True while the stop bar's Abort, Skip or Continue runs, or what Abort or Skip loses is counted: the bar's
+    /// buttons wait.
+    package private(set) var isFinishingOperation = false
 
     @ObservationIgnored let services: GitScreenServices
     @ObservationIgnored var loaded: [Commit] = []
@@ -554,6 +557,52 @@ package final class GitLogStore {
     }
 
     // MARK: - Merge or rebase in progress
+
+    /// How the stop bar ends a merge or rebase stopped in the main checkout.
+    package enum OperationEnd: Sendable, Hashable {
+        case abort
+        case skip
+        case `continue`
+    }
+
+    /// Counts what Abort or Skip of `operation` loses besides the resolutions, with the bar's buttons waiting.
+    ///
+    /// The buttons wait from the call on, before the count starts.
+    /// - Parameters:
+    ///   - operation: The stop the bar shows.
+    ///   - then: Runs with the files changed since the stop, `nil` when git could not count them.
+    /// - Returns: The count; `nil` when it did not start, as while Abort, Skip or Continue runs.
+    @discardableResult
+    package func countChanges(
+        since operation: GitOperation,
+        then: @escaping (Int?) async -> Void
+    ) -> Task<Void, Never>? {
+        guard !isFinishingOperation else { return nil }
+        isFinishingOperation = true
+        return Task {
+            let changes = await changesSinceStop(operation)
+            isFinishingOperation = false
+            await then(changes)
+        }
+    }
+
+    /// Runs the bar's Abort, Skip or Continue of `operation`, with its buttons waiting.
+    ///
+    /// The buttons wait from the call on, before git starts.
+    /// - Returns: The work; `nil` when it did not start, as while another one runs.
+    @discardableResult
+    package func finishOperation(_ end: OperationEnd, of operation: GitOperation) -> Task<Void, Never>? {
+        guard !isFinishingOperation else { return nil }
+        isFinishingOperation = true
+        return Task {
+            switch end {
+            case .abort: await abortOperation(operation)
+            case .skip: await skipOperation(operation)
+            case .continue: await continueOperation(operation)
+            }
+            isFinishingOperation = false
+        }
+    }
 
     /// Counts the files of the main checkout changed since the stop that Abort loses besides the resolutions;
     /// `nil` when git could not.
