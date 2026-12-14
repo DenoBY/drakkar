@@ -332,15 +332,14 @@ package enum RemovalReadError: Error, Sendable, Hashable, Codable {
     /// Its machine could not be asked what runs in a worktree the removal takes.
     case unchecked
     case plan(WorktreeRemovalPlanError)
+}
 
-    /// Why a Delete could not read what it removes, for a notice: the words of these cases, ``ErrorText`` for any
-    /// other error.
-    package static func message(of error: any Error) -> String {
-        switch error {
-        case RemovalReadError.notListed: "git no longer lists it. Forget it from the sidebar instead."
-        case RemovalReadError.unchecked: "Not connected — couldn't check what runs in it."
-        case RemovalReadError.plan(let reason): RemovalSnapshot.reason(reason)
-        default: ErrorText.of(error)
+extension RemovalReadError: UserFacingError {
+    package var sentence: String {
+        switch self {
+        case .notListed: "git no longer lists it. Forget it from the sidebar instead."
+        case .unchecked: "Not connected — couldn't check what runs in it."
+        case .plan(let reason): RemovalSnapshot.reason(reason)
         }
     }
 }

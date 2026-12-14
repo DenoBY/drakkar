@@ -88,7 +88,7 @@ struct WorkspaceDeleter: Sendable {
         do {
             destination = try await self.destination(of: request)
         } catch {
-            return .failure(DeleteRefusal(reason: RemovalReadError.message(of: error)))
+            return .failure(DeleteRefusal(reason: ErrorText.of(error)))
         }
         let target = destination.target
         let caller = request.caller
@@ -225,7 +225,7 @@ struct WorkspaceDeleter: Sendable {
         do {
             destination = try await self.destination(of: request)
         } catch {
-            return keep(RemovalReadError.message(of: error))
+            return keep(ErrorText.of(error))
         }
         let target = destination.target
         measuredAgainst = target.branch
@@ -317,7 +317,7 @@ struct WorkspaceDeleter: Sendable {
         do {
             destination = try await self.destination(of: request)
         } catch {
-            return .kept(DeleteRefusal(reason: RemovalReadError.message(of: error)))
+            return .kept(DeleteRefusal(reason: ErrorText.of(error)))
         }
         if destination != checked.destination {
             return .kept(DeleteRefusal(reason: "Where it merges changed meanwhile."))
@@ -427,10 +427,10 @@ struct WorkspaceDeleter: Sendable {
         do {
             snapshot = try await read(request, base: destination.target.branch, mergedTip: mergedTip, tabs: tabs)
         } catch {
-            return .failure(DeleteRefusal(reason: RemovalReadError.message(of: error)))
+            return .failure(DeleteRefusal(reason: ErrorText.of(error)))
         }
         guard let removed = snapshot.targetMember else {
-            return .failure(DeleteRefusal(reason: RemovalReadError.message(of: RemovalReadError.notListed)))
+            return .failure(DeleteRefusal(reason: RemovalReadError.notListed.sentence))
         }
         let unseen = Set(removed.uncommitted).subtracting(agreed)
         if !unseen.isEmpty {

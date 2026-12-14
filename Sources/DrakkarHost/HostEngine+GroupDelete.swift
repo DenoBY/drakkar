@@ -374,7 +374,7 @@ extension HostEngine {
             } catch {
                 // Git's error is the read's refusal: no copy is read.
                 var unread = WorkspaceDeleter.GroupDelete.Copy(folder: folder, members: [], madeFrom: [:])
-                unread.failure = RemovalReadError.message(of: error)
+                unread.failure = ErrorText.of(error)
                 delete.copy = unread
             }
         }

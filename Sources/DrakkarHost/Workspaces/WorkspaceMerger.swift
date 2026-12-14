@@ -168,7 +168,7 @@ struct WorkspaceMerger: Sendable {
         case let gitError as GitError: MergeFailure(reason: gitError.sentence, git: gitError)
         case WorktreeError.git(let gitError):
             MergeFailure(reason: gitError.sentence, git: gitError)
-        default: MergeFailure(reason: RemovalReadError.message(of: error))
+        default: MergeFailure(reason: ErrorText.of(error))
         }
     }
 

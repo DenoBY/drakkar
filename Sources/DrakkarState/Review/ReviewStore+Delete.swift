@@ -356,8 +356,4 @@ extension ReviewStore {
             teardownMessage(outcome)
         }
     }
-
-    static func removalMessage(_ error: any Error) -> String {
-        (error as? GroupDeleteRefusal)?.reason ?? RemovalReadError.message(of: error)
-    }
 }
