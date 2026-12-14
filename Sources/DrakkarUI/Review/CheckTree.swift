@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 
 /// Changed files as a tree with check boxes: a caps root per section (CHANGES, UNVERSIONED), then
@@ -138,7 +139,7 @@ final class CheckTree: FlippedView {
         switch row {
         case .root(let section): sections[section].files.map(\.path)
         case .folder(let section, let path, _, _, _):
-            sections[section].files.map(\.path).filter { $0.hasPrefix(path + "/") }
+            sections[section].files.map(\.path).filter { PathKey.isStrictlyInside($0, path) }
         case .file(let file, _): [file.path]
         }
     }

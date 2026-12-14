@@ -135,7 +135,7 @@ package final class InboxPanes: InboxSessions {
             written = try await writeFiles(of: session, services, folder, adapter)
         } catch {
             folder.remove(ofItem: id)
-            return InboxResumeBlock(reason: "\(error)")
+            return InboxResumeBlock(reason: ErrorText.of(error))
         }
         // Re-check after await: the item may have gone with its automation's records.
         guard app.inbox.item(id) != nil else {

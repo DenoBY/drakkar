@@ -112,7 +112,7 @@ package final class HostLogPanes {
         guard let app, let client = app.machines.link(of: server)?.client, let reach = app.machines.reached[server],
             let terminals = app.services.serverTerminals, program == .shell || reach.build != nil
         else {
-            failed(pane, .refused(HostError.offline.words))
+            failed(pane, .refused(HostError.offline.sentence))
             return
         }
         let command = program == .log ? Self.followLog(on: reach) : nil
@@ -132,7 +132,7 @@ package final class HostLogPanes {
                 hostLogLog.error("The server did not open the session of a log or shell", error: error)
                 // Re-check after await: the window may have closed meanwhile.
                 guard let self, let pane, self.panes[server] === pane else { return }
-                let words = (error as? HostError)?.words ?? String(describing: error)
+                let words = ErrorText.of(error)
                 self.failed(pane, .refused(words))
                 return
             }

@@ -176,7 +176,7 @@ struct SessionsService: CallService {
             } catch let error as SessionStoreError {
                 continuation.yield(.failure(error))
             } catch {
-                let reason = (error as? FileWatchError).map(Self.reason(of:)) ?? String(describing: error)
+                let reason = ErrorText.of(error)
                 continuation.yield(.failure(.readFailed(path: file.path(percentEncoded: false), reason: reason)))
             }
             continuation.finish()
@@ -192,13 +192,6 @@ struct SessionsService: CallService {
             }
         }
         reader.cancel()
-    }
-
-    private static func reason(of error: FileWatchError) -> String {
-        switch error {
-        case .cannotOpen(_, let code): FileFailure.text(errno: code)
-        case .readFailed(_, let reason): reason
-        }
     }
 
     /// Sends the values of `values` on `stream`, a JSON line or a few each, until either ends.

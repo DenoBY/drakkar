@@ -116,6 +116,7 @@ struct SSHFileToolTests {
         let temporary = try root.folder("tmp")
         let outside = try root.folder("outside")
         try root.write("secret", to: "outside/key")
+        try root.write("old", to: "task-old/key")
         try FileManager.default.createSymbolicLink(at: task.appending(path: "out"), withDestinationURL: outside)
         try FileManager.default.createSymbolicLink(
             at: task.appending(path: "logs"),
@@ -134,7 +135,10 @@ struct SSHFileToolTests {
         // A link inside the folder that leads into another allowed one is followed there.
         #expect(try resolve("logs/e.txt").get() == "\(tmp)/e.txt")
 
-        let escapes = ["../outside/key", "out/key", "out/new.txt", "\(own)/../outside/key", "/etc/passwd", "/", "~/x"]
+        let escapes = [
+            "../outside/key", "out/key", "out/new.txt", "\(own)/../outside/key", "\(own)-old/key", "../task-old/key",
+            "/etc/passwd", "/", "~/x",
+        ]
         for escape in escapes {
             #expect(throws: (any Error).self, "\(escape)") { try resolve(escape).get() }
         }

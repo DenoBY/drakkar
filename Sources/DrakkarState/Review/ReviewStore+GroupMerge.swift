@@ -117,7 +117,7 @@ extension ReviewStore {
             guard isCurrent(workspace) else { return }
             show(.groupMerge(facts))
         } catch {
-            notice = .failure(title: "Merge not started", detail: ProjectStore.message(of: error))
+            notice = .failure(title: "Merge not started", detail: ErrorText.of(error))
         }
     }
 
@@ -328,7 +328,7 @@ extension ReviewStore {
         do {
             request = try await groupMergeRequest(of: facts.workspace, group: group, caller: asker.caller ?? "")
         } catch {
-            return GroupMergeAsk(done: GroupMergeDone(refusal: ProjectStore.message(of: error)), delete: delete)
+            return GroupMergeAsk(done: GroupMergeDone(refusal: ErrorText.of(error)), delete: delete)
         }
         if deleteAfter {
             askedInHost.insert(delete)
@@ -547,12 +547,12 @@ extension ReviewStore {
             if delete == nil {
                 notice = .failure(
                     title: "\(workspace.name) may be merged",
-                    detail: HostErrorText.sentence(.outcomeUnknown)
+                    detail: HostError.outcomeUnknown.sentence
                 )
             }
         } else {
-            result.refusal = ProjectStore.message(of: error)
-            notice = .failure(title: "Merge failed", detail: ProjectStore.message(of: error))
+            result.refusal = ErrorText.of(error)
+            notice = .failure(title: "Merge failed", detail: ErrorText.of(error))
         }
         if let project {
             for store in Self.stores(of: facts, root: project) { await store.refreshGit() }

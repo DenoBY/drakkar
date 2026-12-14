@@ -113,6 +113,17 @@ package enum WorkspaceFilesError: Error, Codable, Sendable, Hashable {
     case readFailed(path: String, reason: String)
 }
 
+extension WorkspaceFilesError: UserFacingError {
+    package var sentence: String {
+        switch self {
+        case .configExists: "\(WorkspaceConfig.relativePath) appeared meanwhile, so it was left as it is."
+        case .changedMeanwhile: "\(WorkspaceConfig.relativePath) changed meanwhile, so it was left as it is."
+        case .writeFailed(let path, let reason): "Could not write \(path): \(reason)"
+        case .readFailed(let path, let reason): "Could not read \(path), so it was left as it was: \(reason)"
+        }
+    }
+}
+
 /// The files of the projects' workspace settings on a machine.
 package protocol WorkspaceSettingsStore: Sendable {
     /// Reads the files of a project's workspace settings.

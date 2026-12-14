@@ -555,7 +555,7 @@ package enum ServerStartFailure: Hashable, Sendable {
         if case .claude(.notInstalled) = error {
             self = .agentNotInstalled
         } else {
-            self = .refused(error.words)
+            self = .refused(error.sentence)
         }
     }
 }

@@ -43,7 +43,7 @@ package struct WatchedFileFollower: FileFollower {
                 var info = stat()
                 guard fstat(descriptor, &info) == 0 else {
                     return continuation.finish(
-                        throwing: FileWatchError.readFailed(path: path, reason: FileFailure.text(errno: errno))
+                        throwing: FileWatchError.readFailed(path: path, reason: ErrorText.of(errno: errno))
                     )
                 }
                 let identity = (device: info.st_dev, inode: info.st_ino)
@@ -78,7 +78,7 @@ package struct WatchedFileFollower: FileFollower {
     ) throws(FileWatchError) {
         var info = stat()
         guard fstat(file.descriptor, &info) == 0 else {
-            throw .readFailed(path: path, reason: FileFailure.text(errno: errno))
+            throw .readFailed(path: path, reason: ErrorText.of(errno: errno))
         }
         let size = UInt64(info.st_size)
         if size < position {
@@ -90,7 +90,7 @@ package struct WatchedFileFollower: FileFollower {
             var bytes = [UInt8](repeating: 0, count: length)
             let read = bytes.withUnsafeMutableBytes { pread(file.descriptor, $0.baseAddress, length, off_t(position)) }
             if read < 0 {
-                guard errno == EINTR else { throw .readFailed(path: path, reason: FileFailure.text(errno: errno)) }
+                guard errno == EINTR else { throw .readFailed(path: path, reason: ErrorText.of(errno: errno)) }
                 continue
             }
             guard read > 0 else { return }

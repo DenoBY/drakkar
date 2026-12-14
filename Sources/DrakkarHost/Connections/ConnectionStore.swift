@@ -298,13 +298,13 @@ package actor ConnectionStore {
             do {
                 try FileManager.default.createDirectory(at: outer, withIntermediateDirectories: true)
             } catch {
-                throw StoredFile.Failure(reason: FileFailure.text(of: error))
+                throw StoredFile.Failure(reason: ErrorText.of(error))
             }
         }
         for folder in folders {
             let path = folder.path(percentEncoded: false)
             guard mkdir(path, 0o700) == 0 || errno == EEXIST else {
-                throw StoredFile.Failure(reason: FileFailure.text(errno: errno))
+                throw StoredFile.Failure(reason: ErrorText.of(errno: errno))
             }
             chmod(path, 0o700)
         }

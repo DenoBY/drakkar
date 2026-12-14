@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarLocalFiles
 import DrakkarModel
 import Foundation
 
@@ -963,7 +964,7 @@ package actor FileFlowStore: FlowStore {
         } catch {
             throw .writeFailed(
                 path: folder.file(FlowApprovals.fileName).path(percentEncoded: false),
-                reason: "\(error)"
+                reason: ErrorText.of(error)
             )
         }
         approvals = updated
@@ -1395,7 +1396,7 @@ package actor FileFlowStore: FlowStore {
         let lower = path.lowercased()
         let clash = change.skill.files.contains { file in
             let name = file.path.lowercased()
-            return file.path != old && (name == lower || name.hasPrefix(lower + "/") || lower.hasPrefix(name + "/"))
+            return file.path != old && (PathKey.isWithin(name, lower) || PathKey.isWithin(lower, name))
         }
         var url = change.item.url
         var onDisk = false
@@ -1933,35 +1934,16 @@ package actor FileFlowStore: FlowStore {
         exclusive: Bool = false
     ) throws(FlowStoreError) {
         let target = file.resolvingSymlinksInPath()
-        let folder = target.deletingLastPathComponent()
-        let temporary = folder.appending(
-            path: ".\(target.lastPathComponent).\(UUID().uuidString).tmp",
-            directoryHint: .notDirectory
-        )
         do {
             if makingFolders {
-                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            }
-            try data.write(to: temporary)
-            let path = target.path(percentEncoded: false)
-            if let permissions = try? FileManager.default.attributesOfItem(atPath: path)[.posixPermissions] {
-                try FileManager.default.setAttributes(
-                    [.posixPermissions: permissions],
-                    ofItemAtPath: temporary.path(percentEncoded: false)
+                try FileManager.default.createDirectory(
+                    at: target.deletingLastPathComponent(),
+                    withIntermediateDirectories: true
                 )
             }
-            let from = temporary.path(percentEncoded: false)
-            let to = target.path(percentEncoded: false)
-            let moved = exclusive ? renamex_np(from, to, UInt32(RENAME_EXCL)) : rename(from, to)
-            guard moved == 0 else {
-                throw CocoaError(
-                    .fileWriteUnknown,
-                    userInfo: [NSLocalizedDescriptionKey: String(cString: strerror(errno))]
-                )
-            }
+            try AtomicFile.write(data, to: target, exclusive: exclusive)
         } catch {
-            try? FileManager.default.removeItem(at: temporary)
-            throw .writeFailed(path: target.path(percentEncoded: false), reason: error.localizedDescription)
+            throw .writeFailed(path: target.path(percentEncoded: false), reason: ErrorText.of(error))
         }
         ownWrites[key] = data.sha256Hex
     }
@@ -1999,9 +1981,9 @@ package actor FileFlowStore: FlowStore {
         }
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            try data.write(to: file, options: .atomic)
+            try AtomicFile.write(data, to: file)
         } catch {
-            throw .writeFailed(path: file.path(percentEncoded: false), reason: error.localizedDescription)
+            throw .writeFailed(path: file.path(percentEncoded: false), reason: ErrorText.of(error))
         }
         var authors = FlowVersionAuthors.read(in: folder)
         let read = authors

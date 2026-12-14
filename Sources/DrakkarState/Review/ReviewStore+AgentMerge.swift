@@ -187,7 +187,7 @@ extension ReviewStore {
         do {
             request = try await mergeRequest(of: workspace, caller: caller)
         } catch {
-            return refuse(&report, ProjectStore.message(of: error))
+            return refuse(&report, ErrorText.of(error))
         }
         // Re-check after await: the workspace may have been deleted meanwhile.
         guard isCurrent(workspace) else { return refuse(&report, "\(workspace.name) is gone.") }
@@ -220,7 +220,7 @@ extension ReviewStore {
             // The host may keep its Delete for the end of the turn: its end tells how it went.
             if own, error == .outcomeUnknown { deferredInHost[caller] = asked }
             await lostMerge(of: workspace, error, delete: deletes ? id : nil)
-            report.outcome = error == .outcomeUnknown ? .unknown : .refused(ProjectStore.message(of: error))
+            report.outcome = error == .outcomeUnknown ? .unknown : .refused(ErrorText.of(error))
             return report
         }
         if deletes, !done.outcome.wentIn {
@@ -254,13 +254,13 @@ extension ReviewStore {
         var report = report
         switch done.outcome {
         case .stopped(let stop):
-            let reason = stop.git.map(ProjectStore.message(of:)) ?? stop.reason
+            let reason = stop.git.map(ErrorText.of) ?? stop.reason
             guard stop.rightBeforeGit else { return refuse(&report, reason) }
             // The merge's own checks said why: nothing merged.
             notice = .failure(title: "Nothing merged", detail: reason)
             report.outcome = .refused(reason)
         case .failed(let failure):
-            let detail = failure.git.map(ProjectStore.message(of:)) ?? failure.reason
+            let detail = failure.git.map(ErrorText.of) ?? failure.reason
             notice = .failure(title: "Merge failed", detail: detail)
             await project?.refreshGit()
             report.outcome = .refused(detail)

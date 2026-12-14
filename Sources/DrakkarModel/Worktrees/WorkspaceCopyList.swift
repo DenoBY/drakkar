@@ -219,7 +219,6 @@ package struct WorkspaceCopyList: Sendable, Hashable {
 
     /// True when `path`, relative to the checkout, is `root` or lies inside it.
     package static func path(_ path: String, isIn root: String) -> Bool {
-        let path = normalizedPath(path)
-        return path == root || path.hasPrefix(root + "/")
+        PathKey.isWithin(normalizedPath(path), root)
     }
 }

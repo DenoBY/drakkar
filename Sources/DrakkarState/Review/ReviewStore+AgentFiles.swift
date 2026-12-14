@@ -75,7 +75,7 @@ extension ReviewStore {
         let unreadable = AgentFilePaths.outermost(summary.unreadable.map(\.path))
         let conflicts = Dictionary(summary.conflicts.map { ($0.path, $0) }, uniquingKeysWith: { first, _ in first })
         let paths = Set(summary.copyChanges.map(\.path)).union(conflicts.keys)
-            .filter { !AgentFilePaths.isUnder($0, anyOf: unreadable) }
+            .filter { path in !unreadable.contains { PathKey.isWithin(path, $0) } }
             .sorted()
         var files: [ReviewFile] = []
         var diffs: [String: (diff: FileDiff, lines: [String]?)] = [:]

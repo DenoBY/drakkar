@@ -306,7 +306,7 @@ extension ReviewStore {
             if target === workspace { reload() }
             return true
         } catch {
-            notice = .failure(title: "Push failed", detail: Self.pushMessage(error))
+            notice = .failure(title: "Push failed", detail: ErrorText.of(error))
             return false
         }
     }
@@ -361,7 +361,7 @@ extension ReviewStore {
             if target === workspace { reload() }
         } catch {
             isRunning = false
-            notice = .failure(title: "Push failed", detail: Self.pushMessage(error))
+            notice = .failure(title: "Push failed", detail: ErrorText.of(error))
         }
     }
 
@@ -376,15 +376,5 @@ extension ReviewStore {
     {
         guard let project else { return }
         try await project.services.git.push(PushRequest(branch, to: destination), in: workspace.path)
-    }
-
-    static func pushMessage(_ error: any Error) -> String {
-        switch error {
-        case GitError.pushRejected(.needsUpdate), GitError.pushRejected(.staleLease):
-            "origin has commits this branch does not have. Bring them in first, then push again."
-        default:
-            // A refusal of origin's own reads as everywhere else: in origin's words.
-            ProjectStore.message(of: error)
-        }
     }
 }

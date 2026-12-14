@@ -100,7 +100,7 @@ package final class TrashTeardownLedger: Sendable {
             encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
             try StoredFile.write(try encoder.encode(digests), to: file)
         } catch {
-            log.error("Trash teardowns not saved", detail: FileFailure.text(of: error))
+            log.error("Trash teardowns not saved", error: error)
         }
     }
 

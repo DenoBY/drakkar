@@ -636,10 +636,10 @@ extension HostEngine {
     /// How far the work of each workspace an agent created in `project` is, as the last count found it: what a
     /// `workspace.list` of the project tells.
     func workStatus(ofProject project: URL) -> [WorkspaceWorkStatus] {
-        let root = EditScopeFacts.key(project) + "/"
+        let root = EditScopeFacts.key(project)
         let count = workWaits.count
         let holders = count.agents.sorted { $0.key < $1.key }
-        return count.children.filter { $0.child.key.hasPrefix(root) }.map { state in
+        return count.children.filter { PathKey.isStrictlyInside($0.child.key, root) }.map { state in
             let child = state.child
             let phase: WorkspaceWorkStatus.Phase =
                 if child.setupFailed {

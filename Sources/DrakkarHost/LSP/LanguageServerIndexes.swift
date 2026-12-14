@@ -1,3 +1,4 @@
+import DrakkarLocalFiles
 import DrakkarModel
 
 #if canImport(FoundationEssentials)
@@ -37,7 +38,7 @@ package struct LanguageServerIndexes: Sendable {
         guard Self.root(notedIn: file) != root else { return }
         do {
             try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
-            try Data(root.utf8).write(to: URL(filePath: file), options: .atomic)
+            try AtomicFile.write(Data(root.utf8), to: URL(filePath: file))
         } catch {
             log.error("Noting a language server's index failed", error: error)
         }
@@ -101,7 +102,7 @@ package struct LanguageServerIndexes: Sendable {
     /// Whether `path`, as given or with its links resolved, is one of `folders` or inside one.
     static func isPath(_ path: String, inside folders: Set<String>) -> Bool {
         let paths = [trimmed(path), resolvedPath(of: path)]
-        return paths.contains { path in folders.contains { path == $0 || path.hasPrefix($0 + "/") } }
+        return paths.contains { path in folders.contains { PathKey.isWithin(path, $0) } }
     }
 
     /// `path` with the links of the part that exists resolved, without a trailing `/`.

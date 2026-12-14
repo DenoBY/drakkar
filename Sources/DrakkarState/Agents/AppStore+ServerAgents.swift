@@ -60,7 +60,7 @@ extension AppStore {
             if runningAgent(pane.agentID) != nil, pane.agentStartAttempt == attempt {
                 cannotLaunchAgent(in: pane, start: start)
                 // Its strip says why, as the server told it, with Retry and the way to fix it.
-                let failure = (error as? HostError).map(ServerStartFailure.init) ?? .refused(String(describing: error))
+                let failure = (error as? HostError).map(ServerStartFailure.init) ?? .refused(ErrorText.of(error))
                 store.paneDidNotStart(pane, onServer: failure)
             }
             return

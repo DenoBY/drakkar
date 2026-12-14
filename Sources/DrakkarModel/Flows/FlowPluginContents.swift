@@ -188,7 +188,7 @@ package enum FlowPluginSource: Sendable, Hashable, Codable {
     /// `path` as the page shows it: `~` for the home folder `home`, no trailing slash.
     package static func shown(_ path: String, home: String) -> String {
         let trimmed = path.count > 1 && path.hasSuffix("/") ? String(path.dropLast()) : path
-        return trimmed.hasPrefix(home + "/") ? "~" + trimmed.dropFirst(home.count) : trimmed
+        return PathKey.tilde(trimmed, home: home)
     }
 
     /// The Source field of its line: `git · github.com/acme/conventions`, `folder · ~/x`.

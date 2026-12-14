@@ -24,7 +24,7 @@ extension ReviewStore {
             guard isCurrent(workspace) else { return }
             show(.merge(facts))
         } catch {
-            notice = .failure(title: "Merge not started", detail: ProjectStore.message(of: error))
+            notice = .failure(title: "Merge not started", detail: ErrorText.of(error))
         }
     }
 
@@ -219,7 +219,7 @@ extension ReviewStore {
         do {
             request = try await mergeRequest(of: workspace, caller: "")
         } catch {
-            let detail = ProjectStore.message(of: error)
+            let detail = ErrorText.of(error)
             notice = .failure(title: "Nothing merged", detail: detail)
             return .stopped(detail)
         }
@@ -253,7 +253,7 @@ extension ReviewStore {
             done = try await app.hostDeletes(of: project).merge(params, undo: app.trash.undo)
         } catch {
             dismiss(generation)
-            let detail = ProjectStore.message(of: error)
+            let detail = ErrorText.of(error)
             await lostMerge(of: workspace, error, delete: deleteAfter ? asked.delete : nil)
             return .stopped(detail)
         }
@@ -274,7 +274,7 @@ extension ReviewStore {
         case .failed(let failure):
             await asked.synced?.written()
             dismiss(generation)
-            let detail = failure.git.map(ProjectStore.message(of:)) ?? failure.reason
+            let detail = failure.git.map(ErrorText.of) ?? failure.reason
             notice = .failure(title: "Merge failed", detail: detail)
             await project?.refreshGit()
             return .stopped(detail)
@@ -314,7 +314,7 @@ extension ReviewStore {
     /// Shows why the host's merge the dialog asked for did not run: the dialog closes when what it showed changed, and
     /// shows the refusal from now on.
     private func show(_ stop: MergeStop, of asked: DialogMerge) -> MergeEnd {
-        let detail = stop.git.map(ProjectStore.message(of:)) ?? stop.reason
+        let detail = stop.git.map(ErrorText.of) ?? stop.reason
         if stop.closesDialog { dismiss(asked.generation) }
         if let refusal = stop.refusal, dialogGeneration == asked.generation {
             var refused = asked.facts
@@ -335,11 +335,11 @@ extension ReviewStore {
             if delete == nil {
                 notice = .failure(
                     title: "\(workspace.name) may be merged",
-                    detail: HostErrorText.sentence(.outcomeUnknown)
+                    detail: HostError.outcomeUnknown.sentence
                 )
             }
         } else {
-            notice = .failure(title: "Merge failed", detail: ProjectStore.message(of: error))
+            notice = .failure(title: "Merge failed", detail: ErrorText.of(error))
         }
         await project?.refreshGit()
     }
@@ -640,7 +640,7 @@ extension ReviewStore {
             let files = status.changes.map(\.path)
             guard files.isEmpty else { return "Uncommitted files: " + files.sorted().joined(separator: ", ") + "." }
         } catch {
-            return ProjectStore.message(of: error)
+            return ErrorText.of(error)
         }
         return nil
     }
@@ -674,7 +674,7 @@ extension ReviewStore {
 }
 
 /// Why this Mac's host could not read something, in its words.
-struct HostReadFailure: Error, CustomStringConvertible {
+struct HostReadFailure: Error, UserFacingError, CustomStringConvertible {
     let description: String
 }
 

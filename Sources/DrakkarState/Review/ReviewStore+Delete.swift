@@ -368,7 +368,7 @@ extension ReviewStore {
         case let refusal as GroupDeleteRefusal:
             refusal.reason
         default:
-            ProjectStore.message(of: error)
+            ErrorText.of(error)
         }
     }
 }

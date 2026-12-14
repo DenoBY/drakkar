@@ -115,6 +115,22 @@ package enum ClaudeSetupFailure: Error, Codable, Hashable, Sendable {
     case noSignIn
 }
 
+extension ClaudeSetupFailure: UserFacingError {
+    package var sentence: String {
+        switch self {
+        case .missingProgram(let program): "The server lacks \(program)."
+        case .unsupportedPlatform(let platform): "Claude Code has no build for \(platform)."
+        case .downloadFailed(let words): "The download failed: \(words)"
+        case .unknownVersion(let version): "Claude Code \(version) is not released."
+        case .checksumMismatch: "The download is not the release's binary."
+        case .diskFailed(let words): "The server's disk refused: \(words)"
+        case .claudeFailed(let words): words
+        case .notInstalled: "Claude Code is not installed on the server yet."
+        case .noSignIn: "The sign-in ended; start it again."
+        }
+    }
+}
+
 /// The files of the user's instructions a host has from the client: path → SHA-256.
 package struct ClaudeInstructionsList: Codable, Hashable, Sendable {
     package var files: [String: String]

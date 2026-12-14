@@ -149,7 +149,7 @@ extension ProjectStore {
         let nested = projects.map(\.prefix).filter { !$0.isEmpty }
         status = status.excluding(nested: nested)
         // A root that tracks a project's folder sees its worktree as a changed entry of its own.
-        status.changes.removeAll { RootRepository.isInside($0.path, nested) }
+        status.changes.removeAll { change in nested.contains { PathKey.isWithin(change.path, $0) } }
         if let group = workspaceGroup(of: copy) {
             let untracked = status.changes.filter { $0.kind == .untracked }.map(\.path)
             let links = await services.worktrees.rootLinks(among: untracked, in: copy.path, root: group.root)

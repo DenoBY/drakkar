@@ -102,7 +102,7 @@ package final class MoveCleanupRunner {
                     id: id,
                     workspace: status.workspace.lastPathComponent,
                     machine: machines.serverName(of: host) ?? machines.thisMac.client.clientInfo.name,
-                    reason: error.words
+                    reason: error.sentence
                 )
             )
         }

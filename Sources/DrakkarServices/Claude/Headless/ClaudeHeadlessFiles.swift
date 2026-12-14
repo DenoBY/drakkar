@@ -47,17 +47,12 @@ struct ClaudeHeadlessFiles: Sendable, Hashable {
         } catch {
             throw AgentHeadlessRefusal(
                 cause: .filesNotWritten,
-                description: "The run's files could not be written: \(Self.reason(of: error))"
+                description: "The run's files could not be written: \(ErrorText.of(error))"
             )
         }
         let skills = URL(filePath: automation, directoryHint: .isDirectory)
             .appending(path: AgentHeadlessRequest.skillsFolderName, directoryHint: .isDirectory)
         plugin = try Self.buildPlugin(from: skills, in: folder)
-    }
-
-    /// Why writing failed, in words for the person.
-    private static func reason(of error: any Error) -> String {
-        (error as? MCPServerNameClash)?.description ?? error.localizedDescription
     }
 
     /// Copies `skills` into a new plugin in `folder`.

@@ -147,6 +147,25 @@ package enum WorktreeError: Error, Sendable, Hashable, Codable {
     case unanswered(mayHaveRun: Bool)
 }
 
+extension WorktreeError: UserFacingError {
+    package var sentence: String {
+        switch self {
+        case .needsFirstCommit: "The repository has no commits yet."
+        case .nameTaken(let name): "A workspace named \(name) exists already."
+        case .invalidBranch(let branch): "\(branch) is not a usable branch name."
+        case .branchTaken(let branch): "A branch named \(branch) exists already."
+        case .notAWorkspace(let folder): "\(folder.lastPathComponent) is not a workspace of this project."
+        case .syncedFilesNotLinked(let folder): "The synced files were not linked into \(folder.lastPathComponent)."
+        case .fileOperationFailed(let path, let reason): path.isEmpty ? reason : "\(path): \(reason)"
+        case .needsWorkspaceRoot:
+            "Workspaces of several projects go in the workspace Location, which is inside the repository now."
+        case .git(let error): error.sentence
+        case .unanswered(let mayHaveRun):
+            mayHaveRun ? "Its machine did not say how it went." : "Not connected to its machine."
+        }
+    }
+}
+
 /// A workspace whose worktree and marker were just made and whose files were copied; its setup has not run.
 ///
 /// The worktree exists by then: what failed to copy is told here, never thrown.
@@ -494,4 +513,8 @@ package protocol WorkspaceMaker: Sendable {
     /// - Throws: When the folder or the root cannot be read.
     func linkRootFiles(_ root: URL, into folder: URL, leaving: [URL], preferences: ProjectPreferences) async throws
         -> [FailedCopy]
+}
+
+extension GroupCreationError: UserFacingError {
+    package var sentence: String { error.sentence }
 }

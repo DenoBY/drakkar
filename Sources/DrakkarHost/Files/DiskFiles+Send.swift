@@ -34,18 +34,18 @@ extension DiskFiles {
         guard let parts = FileSendPath.parts(of: path) else { throw Self.outside(path) }
         guard !parts.contains(where: FileSendPath.isLeftOut) else { return [] }
         let start = base + "/" + path
-        guard FileSendPath.contains(base, Self.realPath(Self.folder(of: start))) else { throw Self.outside(path) }
+        guard PathKey.isWithin(Self.realPath(Self.folder(of: start)), base) else { throw Self.outside(path) }
         var found = SendWalk(base: base)
         var info = stat()
         guard lstat(start, &info) == 0 else {
             if errno == ENOENT || errno == ENOTDIR { throw ProjectFilesError.notFound(path) }
-            throw ProjectFilesError.failed(FileFailure.text(errno: errno))
+            throw ProjectFilesError.failed(ErrorText.of(errno: errno))
         }
         var item = start
         if info.st_mode & S_IFMT == S_IFLNK {
             // The item itself may be a link: it goes as what it points to, inside the root only.
             item = Self.realPath(start)
-            guard FileSendPath.contains(base, item), stat(item, &info) == 0 else { throw Self.outside(path) }
+            guard PathKey.isWithin(item, base), stat(item, &info) == 0 else { throw Self.outside(path) }
         }
         switch info.st_mode & S_IFMT {
         case S_IFDIR: try found.walk(item, as: path)
@@ -67,7 +67,7 @@ extension DiskFiles {
             }
             let file = Self.realPath(base + "/" + path)
             var info = stat()
-            guard FileSendPath.contains(base, file), stat(file, &info) == 0, info.st_mode & S_IFMT == S_IFREG else {
+            guard PathKey.isWithin(file, base), stat(file, &info) == 0, info.st_mode & S_IFMT == S_IFREG else {
                 continue
             }
             found.append(try Self.sentFile(path, at: file, sha256: sha256))
@@ -105,7 +105,7 @@ extension DiskFiles {
         let target = try Self.target(of: URL(filePath: folder + "/" + parts[parts.count - 1]))
         let targetPath = target.path(percentEncoded: false)
         guard let targetFolder = Self.existingRealPath(target.deletingLastPathComponent().path(percentEncoded: false)),
-            FileSendPath.contains(base, targetFolder + "/" + target.lastPathComponent)
+            PathKey.isWithin(targetFolder + "/" + target.lastPathComponent, base)
         else {
             throw Self.outside(path)
         }
@@ -145,7 +145,7 @@ extension DiskFiles {
         var info = stat()
         guard lstat(next, &info) == 0 else {
             if mkdir(next, 0o777) != 0, errno != EEXIST {
-                throw ProjectFilesError.failed(FileFailure.text(errno: errno))
+                throw ProjectFilesError.failed(ErrorText.of(errno: errno))
             }
             return next
         }
@@ -154,7 +154,7 @@ extension DiskFiles {
             return next
         case S_IFLNK:
             let resolved = realPath(next)
-            guard FileSendPath.contains(base, resolved) else { throw outside(path) }
+            guard PathKey.isWithin(resolved, base) else { throw outside(path) }
             guard stat(resolved, &info) == 0, info.st_mode & S_IFMT == S_IFDIR else {
                 throw ProjectFilesError.failed("\(name) is a file there")
             }
@@ -183,7 +183,7 @@ extension DiskFiles {
         do {
             data = try Data(contentsOf: URL(filePath: file))
         } catch {
-            throw ProjectFilesError.failed("\(name(of: path)): \(FileFailure.text(of: error))")
+            throw ProjectFilesError.failed("\(name(of: path)): \(ErrorText.of(error))")
         }
         var hasher = sha256()
         data.withUnsafeBytes { hasher.update($0) }
@@ -229,7 +229,7 @@ private struct SendWalk {
         do {
             names = try FileManager.default.contentsOfDirectory(atPath: folder).sorted()
         } catch {
-            throw ProjectFilesError.failed("\(path): \(FileFailure.text(of: error))")
+            throw ProjectFilesError.failed("\(path): \(ErrorText.of(error))")
         }
         for name in names where !FileSendPath.isLeftOut(name) {
             let item = folder + "/" + name
@@ -246,7 +246,7 @@ private struct SendWalk {
             case S_IFLNK:
                 // A link to a folder could lead back up: only links to files inside the root go.
                 let target = DiskFiles.realPath(item)
-                guard FileSendPath.contains(base, target), stat(target, &info) == 0, info.st_mode & S_IFMT == S_IFREG
+                guard PathKey.isWithin(target, base), stat(target, &info) == 0, info.st_mode & S_IFMT == S_IFREG
                 else { continue }
                 try add(target, as: itemPath, size: Int(info.st_size))
             default:

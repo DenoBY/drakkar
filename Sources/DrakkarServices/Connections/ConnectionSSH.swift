@@ -4,7 +4,7 @@ import DrakkarModel
 import Foundation
 
 /// Why a command did not reach an SSH host, in words for the agent and the person.
-package enum SSHExecError: LocalCopyFailure, Sendable, Hashable, CustomStringConvertible {
+package enum SSHExecError: LocalCopyFailure, Sendable, Hashable, UserFacingError, CustomStringConvertible {
     case refused(ConnectionRefusal)
     case notSSH(String)
     /// Nobody has confirmed the host's fingerprint, and nothing connects to a host unconfirmed.

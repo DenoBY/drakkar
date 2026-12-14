@@ -510,9 +510,9 @@ extension HostEngine {
     /// The agent's words for a creation that failed, as the Mac's window words its own.
     static func creationFailure(_ error: WorktreeError) -> String {
         switch error {
-        case .needsFirstCommit: "The repository has no commits yet."
+        case .needsFirstCommit: error.sentence
         case .git(let failure): CreationFailureWords(error, message: failure.sentence).sentence
-        default: CreationFailureWords(error, message: String(describing: error)).sentence
+        default: CreationFailureWords(error, message: error.sentence).sentence
         }
     }
 

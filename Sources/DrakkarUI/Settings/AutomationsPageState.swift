@@ -486,7 +486,7 @@ package final class AutomationsPageState {
     /// Whether the folder at `path` stands in for the file `lit`: collapsed, with that file in it.
     func isFolderLit(_ path: String, in slug: String, lit: String?) -> Bool {
         if let folderCursor { return folderCursor == AutomationTreeRow.fileID(slug, path) }
-        guard let lit, lit.hasPrefix("\(path)/") else { return false }
+        guard let lit, PathKey.isStrictlyInside(lit, path) else { return false }
         return isCollapsed(folder: path, in: slug)
     }
 

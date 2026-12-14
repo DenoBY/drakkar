@@ -155,7 +155,7 @@ package final class ServerSetter: MachineSetting {
                 let printed = run.errors.isEmpty ? run.output : run.errors
                 model?.fixed(requirement, failure: run.status == 0 ? nil : Self.lastLines(printed))
             } catch {
-                model?.fixed(requirement, failure: MachineWords.of(error))
+                model?.fixed(requirement, failure: ErrorText.of(error))
             }
         }
     }
@@ -178,7 +178,7 @@ package final class ServerSetter: MachineSetting {
                 server.check = check
                 model?.requirements = ServerRequirements(check).lines
             } catch {
-                Self.log.error("check again failed", detail: MachineWords.of(error))
+                Self.log.error("check again failed", error: error)
             }
         }
     }
@@ -214,7 +214,7 @@ package final class ServerSetter: MachineSetting {
         do {
             try await installer.install()
         } catch {
-            set(.upload, .failed(MachineWords.of(error)))
+            set(.upload, .failed(ErrorText.of(error)))
             return
         }
         set(.upload, .done, detail: build)
@@ -227,7 +227,7 @@ package final class ServerSetter: MachineSetting {
         do {
             try await syncSettings()
         } catch {
-            Self.log.error("settings.json to a server", detail: MachineWords.of(error))
+            Self.log.error("settings.json to a server", error: error)
         }
         await installClaudeAndGoOn()
     }
@@ -306,7 +306,7 @@ package final class ServerSetter: MachineSetting {
                 if case .downloadFailed = failure {
                     claudeDownloadFailed = true
                 }
-                set(.claude, .failed(failure.words))
+                set(.claude, .failed(failure.sentence))
                 return false
             }
         }
@@ -342,7 +342,7 @@ package final class ServerSetter: MachineSetting {
                 case .account:
                     guard let login else {
                         startLogin()
-                        model?.signInFailed(ClaudeSetupFailure.noSignIn.words)
+                        model?.signInFailed(ClaudeSetupFailure.noSignIn.sentence)
                         return
                     }
                     // The login's lines tell the end.
@@ -355,7 +355,7 @@ package final class ServerSetter: MachineSetting {
                     await tookSignIn(.apiKey)
                 }
             } catch {
-                model?.signInFailed(MachineWords.of(error))
+                model?.signInFailed(ErrorText.of(error))
             }
         }
     }
@@ -369,7 +369,7 @@ package final class ServerSetter: MachineSetting {
                 case .signInPage(let page): self?.model?.signInURL = page
                 case .waitingForCode: break
                 case .signedIn: await self?.tookSignIn(.account)
-                case .failed(let failure): self?.model?.signInFailed(failure.words)
+                case .failed(let failure): self?.model?.signInFailed(failure.sentence)
                 }
             }
             if self?.login?.id == id { self?.login = nil }
@@ -406,7 +406,7 @@ package final class ServerSetter: MachineSetting {
             do {
                 try await syncInstructions()
             } catch {
-                Self.log.error("instructions to a server", detail: MachineWords.of(error))
+                Self.log.error("instructions to a server", error: error)
             }
         }
     }
@@ -453,7 +453,7 @@ package final class ServerSetter: MachineSetting {
             if let name = status.identity.name { model?.commitName = name }
             if let email = status.identity.email { model?.commitEmail = email }
         } catch {
-            Self.log.error("git access of a server", detail: MachineWords.of(error))
+            Self.log.error("git access of a server", error: error)
         }
     }
 
@@ -467,7 +467,7 @@ package final class ServerSetter: MachineSetting {
             do {
                 access = try await self.access(to: hosting, by: origin)
             } catch {
-                access = .denied(MachineWords.of(error))
+                access = .denied(ErrorText.of(error))
             }
             model?.accessChecked(hosting, access)
             onAccessChecked?(hosting, access)
@@ -494,7 +494,7 @@ package final class ServerSetter: MachineSetting {
                 let identity = try await git.setIdentity(name: name, email: email, replacing: replacing)
                 onIdentitySet?(identity)
             } catch {
-                Self.log.error("commit identity of a server", detail: MachineWords.of(error))
+                Self.log.error("commit identity of a server", error: error)
             }
         }
     }

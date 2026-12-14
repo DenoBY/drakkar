@@ -11,7 +11,8 @@
     import Musl
 #endif
 
-/// Path comparison that ignores a trailing slash and symlinks such as `/var` → `/private/var`.
+/// Path comparison: keys that ignore a trailing slash and symlinks such as `/var` → `/private/var`, and whether one
+/// path lies in another, without the disk.
 package enum PathKey {
     /// The folders macOS links into `/private`.
     private static let privateLinks = ["/private/var/", "/private/tmp/", "/private/etc/"]

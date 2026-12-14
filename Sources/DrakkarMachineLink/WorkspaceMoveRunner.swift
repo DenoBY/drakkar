@@ -171,7 +171,7 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
                 signedIn = try await claude.isSignedIn()
             } catch {
                 // The move checks the sign-in itself; the sheet goes without the blocker.
-                Self.log.error("A move's sign-in check failed", detail: MachineWords.of(error))
+                Self.log.error("A move's sign-in check failed", error: error)
                 return
             }
             // Re-check after await: the move may have started, the sheet gone, or a Retry asked again.
@@ -207,7 +207,7 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
             estimate = try await source.estimate(workspace: route.workspace.path, copy: copy)
         } catch {
             // The move checks the room itself once it packed; the sheet goes without the line.
-            Self.log.error("A move's estimate failed", detail: MachineWords.of(error))
+            Self.log.error("A move's estimate failed", error: error)
             return
         }
         let needed = WorkspaceMove.room(for: estimate)
@@ -396,7 +396,7 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
             guard let status = try await HostWorkspaceMove(client: target).status(id) else { return false }
             return status.step >= .committed
         } catch {
-            Self.log.error("A move's target did not tell where the move is", detail: MachineWords.of(error))
+            Self.log.error("A move's target did not tell where the move is", error: error)
             return nil
         }
     }
@@ -435,7 +435,7 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
             ) { _, _ in }
             app.addPlace(ProjectPlace(hostId: route.target, path: place.path), toProjectAt: project.root)
         } catch {
-            fail(.clone, reason: "\(route.to) couldn't clone \(project.name).", output: MachineWords.of(error))
+            fail(.clone, reason: "\(route.to) couldn't clone \(project.name).", output: ErrorText.of(error))
             return nil
         }
         let clock = ContinuousClock()

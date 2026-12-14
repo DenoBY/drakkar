@@ -1,3 +1,4 @@
+import DrakkarLocalFiles
 import DrakkarModel
 
 #if canImport(FoundationEssentials)
@@ -323,13 +324,13 @@ package struct DiskWorkspaceMaker: WorkspaceMaker {
             try fileManager.createDirectory(at: root, withIntermediateDirectories: true)
             let noIndex = root.appending(path: Self.noIndexFileName)
             if !fileManager.fileExists(atPath: noIndex.path(percentEncoded: false)) {
-                try Data().write(to: noIndex)
+                try AtomicFile.write(Data(), to: noIndex)
             }
             try platform.excludeFromBackup(root)
         } catch {
             throw WorktreeError.fileOperationFailed(
                 path: root.path(percentEncoded: false),
-                reason: FileFailure.text(of: error)
+                reason: ErrorText.of(error)
             )
         }
     }
@@ -429,7 +430,7 @@ package struct DiskWorkspaceMaker: WorkspaceMaker {
         switch error {
         case let error as WorktreeError: error
         case let error as GitError: .git(error)
-        default: .fileOperationFailed(path: "", reason: FileFailure.text(of: error))
+        default: .fileOperationFailed(path: "", reason: ErrorText.of(error))
         }
     }
 
@@ -438,8 +439,7 @@ package struct DiskWorkspaceMaker: WorkspaceMaker {
         switch error {
         case GitError.commandFailed(_, _, let message, _): message
         case WorktreeError.git(.commandFailed(_, _, let message, _)): message
-        case GitError.gitNotFound: "git is not installed"
-        default: String(describing: error)
+        default: ErrorText.of(error)
         }
     }
 }

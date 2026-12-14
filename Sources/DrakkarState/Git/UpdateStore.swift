@@ -69,7 +69,7 @@ package final class UpdateStore {
         do {
             try await read()
         } catch {
-            self.error = ProjectStore.message(of: error)
+            self.error = ErrorText.of(error)
         }
         if phase == .loading { phase = .ready }
     }
@@ -85,7 +85,7 @@ package final class UpdateStore {
         do {
             try await project.services.fetcher.fetch(project.project.root)
         } catch {
-            _ = failed(with: "Fetch failed: \(ProjectStore.message(of: error))")
+            _ = failed(with: "Fetch failed: \(ErrorText.of(error))")
             return .failed
         }
         await load()
@@ -151,7 +151,7 @@ package final class UpdateStore {
         do {
             try await project.services.fetcher.fetch(project.project.root)
         } catch {
-            return failed(with: "Fetch failed: \(ProjectStore.message(of: error))")
+            return failed(with: "Fetch failed: \(ErrorText.of(error))")
         }
         return await bringIn(fastForward: false)
     }
@@ -234,7 +234,7 @@ package final class UpdateStore {
             return divergedSince()
         } catch {
             errorOutput = ProjectStore.longFailure(of: error)?.lines ?? []
-            let message = failed(with: ProjectStore.message(of: error))
+            let message = failed(with: ErrorText.of(error))
             await project.refreshGit()
             return message
         }

@@ -242,7 +242,7 @@ extension InboxStore {
             _ = try await HostAutomations(client: client).request(.answer(itemID: id, label: label))
         } catch {
             pendingAnswers[id] = nil
-            return .blocked(InboxResumeBlock(reason: "Your answer did not reach the agent: \(error)"))
+            return .blocked(InboxResumeBlock(reason: "Your answer did not reach the agent: \(ErrorText.of(error))"))
         }
         return .sent
     }

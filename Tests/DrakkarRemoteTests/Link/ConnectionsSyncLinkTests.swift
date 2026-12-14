@@ -103,7 +103,7 @@ struct ConnectionsSyncLinkTests {
         #expect(unreadable == "Drakkar couldn't read its allowed connections")
         // Another answer of the host is said as the rest of the app says it.
         let answered = SettingsConnectionsSync.reason(of: .host(.notFound), at: Self.at)
-        #expect(answered == HostError.notFound.words)
+        #expect(answered == HostError.notFound.sentence)
     }
 
     @Test func aSyncedServerShowsItsCountAndRetryReadsAgainAskingKeychain() async throws {

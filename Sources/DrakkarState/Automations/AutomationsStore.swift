@@ -5,7 +5,7 @@ import Foundation
 import Observation
 
 /// Why something asked of an automation was not done, in words for the person.
-package enum AutomationActionError: Error, Sendable, Hashable, CustomStringConvertible {
+package enum AutomationActionError: Error, Sendable, Hashable, UserFacingError, CustomStringConvertible {
     case noSuchAutomation
     /// It changed and neither version runs until Allow.
     case waitsForAllow(name: String)
@@ -446,7 +446,7 @@ package final class AutomationsStore {
             try await services.host.setMode(newMode)
             if newMode == .off { _ = try await services.host.request(.stopAll) }
         } catch {
-            throw .refused(reason: "Couldn't save: \(error)")
+            throw .refused(reason: "Couldn't save: \(ErrorText.of(error))")
         }
         let outcome = await services.background.sync(state)
         mode = newMode
@@ -478,7 +478,7 @@ package final class AutomationsStore {
         do throws(AutomationStoreError) {
             _ = try await home.host.request(.runNow(automationID: id))
         } catch {
-            throw .refused(reason: "Couldn't ask for the run: \(error)")
+            throw .refused(reason: "Couldn't ask for the run: \(ErrorText.of(error))")
         }
         // A server's daemon takes the request itself.
         if home.server == nil { await services.background.wakeProgram() }
@@ -497,7 +497,7 @@ package final class AutomationsStore {
         do throws(AutomationStoreError) {
             _ = try await host.request(.stop(runID: run))
         } catch {
-            throw .refused(reason: "Couldn't stop it: \(error)")
+            throw .refused(reason: "Couldn't stop it: \(ErrorText.of(error))")
         }
     }
 
@@ -515,7 +515,7 @@ package final class AutomationsStore {
                 _ = try await HostAutomations(client: client).request(.stopAll)
             }
         } catch {
-            throw .refused(reason: "Couldn't stop them: \(error)")
+            throw .refused(reason: "Couldn't stop them: \(ErrorText.of(error))")
         }
         app?.noticeCenter.post(
             .message(
@@ -853,9 +853,9 @@ package final class AutomationsStore {
         var checked: [AutomationFolderEdit] = []
         for edit in edits {
             switch edit {
-            case .write(let path, let data, _) where path.hasPrefix("\(AutomationHashParts.dataFolder)/"):
+            case .write(let path, let data, _) where PathKey.isStrictlyInside(path, AutomationHashParts.dataFolder):
                 try await writeData(data, path: path, in: slug)
-            case .delete(let path) where path.hasPrefix("\(AutomationHashParts.dataFolder)/"):
+            case .delete(let path) where PathKey.isStrictlyInside(path, AutomationHashParts.dataFolder):
                 try await writeData(nil, path: path, in: slug)
             default:
                 checked.append(edit)

@@ -89,7 +89,7 @@ extension WorkspaceDeleter {
             do {
                 keptFiles = try await self.keptFiles(in: group)
             } catch {
-                return .failure(DeleteRefusal(reason: Self.message(of: error)))
+                return .failure(DeleteRefusal(reason: ErrorText.of(error)))
             }
         }
         return .success(GroupRemovalRead(members: members, root: root, keptFiles: keptFiles))
@@ -278,7 +278,7 @@ extension WorkspaceDeleter {
         do {
             try await remover.unlinkRootFiles(group.root, in: group.folder)
         } catch {
-            return (.notUnlinked(Self.message(of: error)), nil)
+            return (.notUnlinked(ErrorText.of(error)), nil)
         }
         guard let root, let plan else {
             do {
@@ -290,7 +290,7 @@ extension WorkspaceDeleter {
                 }
                 return (.emptied(gone: try await remover.removeGroupFolderIfEmpty(group.folder)), nil)
             } catch {
-                return (.failed(Self.message(of: error)), nil)
+                return (.failed(ErrorText.of(error)), nil)
             }
         }
         let result = await removeGroupPart(root, steps: plan, choice: choice, of: delete, batch: batch, undo)
@@ -311,7 +311,7 @@ extension WorkspaceDeleter {
                 preferences: delete.told.rootPreferences
             )
         } catch {
-            log.error("Linking the root's files again failed", detail: Self.message(of: error))
+            log.error("Linking the root's files again failed", error: error)
         }
     }
 }

@@ -471,7 +471,7 @@ struct DeleteWorkspaceToolTests {
         )
         #expect(
             fixture.review.notice
-                == .failure(title: "\(fixture.name) may be deleted", detail: HostErrorText.sentence(.outcomeUnknown))
+                == .failure(title: "\(fixture.name) may be deleted", detail: HostError.outcomeUnknown.sentence)
         )
         #expect(!fixture.project.tabs.contains { $0.workspacePath == path })
         #expect(fixture.review.deletingInHost.isEmpty)
@@ -542,7 +542,7 @@ struct DeleteWorkspaceToolTests {
         call.cancel()
         let result = await call.value
         #expect(result.isError)
-        #expect(result.text == "Not deleted: \(HostErrorText.sentence(.cancelled))")
+        #expect(result.text == "Not deleted: \(HostError.cancelled.sentence)")
         #expect(fixture.review.askedInHost.isEmpty)
         #expect(fixture.review.unknownInHost.isEmpty)
         #expect(fixture.disk.exists(fixture.workspace.path))

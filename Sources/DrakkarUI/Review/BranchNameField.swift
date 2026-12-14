@@ -141,6 +141,7 @@ final class BranchNameField: FlippedView, DialogBody, NSTextFieldDelegate {
     }
 
     private func take(_ suggestion: String) {
+        // swiftlint:disable:next path_prefix
         if let type, suggestion.hasPrefix(type + "/") {
             nameBox.field.stringValue = String(suggestion.dropFirst(type.count + 1))
         } else {

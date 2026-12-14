@@ -56,7 +56,7 @@ extension ProjectStore {
                 ConflictPick(details: details, operation: operation, copy: copy)
             }
         } catch {
-            throw ConflictPickFailure(detail: Self.message(of: error))
+            throw ConflictPickFailure(detail: ErrorText.of(error))
         }
     }
 
@@ -83,9 +83,13 @@ extension ProjectStore {
         } catch GitError.changedOnDisk(let path) {
             failure = OperationText.choiceChangedOnDisk(path)
         } catch {
-            failure = Self.message(of: error)
+            failure = ErrorText.of(error)
         }
         await refreshGit()
         return failure
     }
+}
+
+extension ConflictPickFailure: UserFacingError {
+    package var sentence: String { detail }
 }

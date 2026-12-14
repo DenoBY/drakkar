@@ -212,3 +212,22 @@ package enum PlaceRefusal: Error, Codable, Hashable, Sendable {
     /// Git or the disk failed otherwise, in its words.
     case failed(String)
 }
+
+extension PlaceRefusal: UserFacingError {
+    package var sentence: String {
+        switch self {
+        case .notARepository: "The folder holds no git repository."
+        case .folderTaken: "The folder is there already and not empty."
+        case .placeOfAnother: "The folder is already the place of another project."
+        case .projectHasPlace(let folder):
+            "The project already has a place there: \(folder.path(percentEncoded: false))."
+        case .notAPlace: "The folder is no project's place on the machine."
+        case .invalidPath: "Start the path with ~/ for the home there, or with / from the root."
+        case .hasWorktrees(let count): "Workspaces are made from it (\(count)): it goes once they are gone."
+        case .invalidOrigin: "The origin is not an address of a git hosting."
+        case .originUnreachable(let words), .noSpace(let words), .failed(let words): words
+        case .damaged: "The bytes arrived damaged."
+        case .unknown: "The machine knows no such transfer."
+        }
+    }
+}

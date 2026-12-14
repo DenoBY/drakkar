@@ -172,7 +172,7 @@ extension ProjectStore {
             copy.update(agentFileEdits: edits)
             return carry.conflicts
         } catch {
-            notice = .failure(title: "Synced files of \(copy.name) not updated", detail: Self.explanation(of: error))
+            notice = .failure(title: "Synced files of \(copy.name) not updated", detail: error.sentence)
             return nil
         }
     }
@@ -239,7 +239,7 @@ extension ProjectStore {
             guard copies.contains(where: { $0 === copy }) else { return }
             copy.agentFileConflicts = carry.conflicts
         } catch {
-            notice = .failure(title: "\(conflict.path) not updated", detail: Self.explanation(of: error))
+            notice = .failure(title: "\(conflict.path) not updated", detail: error.sentence)
         }
     }
 
@@ -320,7 +320,7 @@ extension ProjectStore {
             scheduleSubagentCopyChecks(of: [copy])
             return carry
         } catch {
-            notice = .failure(title: "Synced files of \(copy.name) not carried", detail: Self.explanation(of: error))
+            notice = .failure(title: "Synced files of \(copy.name) not carried", detail: error.sentence)
             return nil
         }
     }
@@ -358,9 +358,5 @@ extension ProjectStore {
             byUser: byUser,
             isWorkspace: workspaces.contains { $0 === copy }
         )
-    }
-
-    static func explanation(of error: AgentFilesError) -> String {
-        error.explanation
     }
 }

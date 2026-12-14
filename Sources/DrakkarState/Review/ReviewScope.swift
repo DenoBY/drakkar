@@ -22,10 +22,11 @@ package nonisolated enum ReviewScope: Sendable, Hashable {
     package func files(in files: [ReviewFile]) -> [ReviewFile] {
         switch self {
         case .file(let path): files.filter { $0.path == path }
-        case .folder(let folder): files.filter { $0.kind != .untracked && $0.path.hasPrefix(folder + "/") }
+        case .folder(let folder): files.filter { $0.kind != .untracked && PathKey.isStrictlyInside($0.path, folder) }
         case .unversioned: files.filter { $0.kind == .untracked }
         case .projectUnversioned(let prefix): files.filter { $0.kind == .untracked && $0.projectPrefix == prefix }
-        case .unversionedFolder(let folder): files.filter { $0.kind == .untracked && $0.path.hasPrefix(folder + "/") }
+        case .unversionedFolder(let folder):
+            files.filter { $0.kind == .untracked && PathKey.isStrictlyInside($0.path, folder) }
         case .project(let prefix): files.filter { $0.projectPrefix == prefix }
         case .all: files
         }

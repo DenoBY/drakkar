@@ -88,7 +88,7 @@ final class AutomationsPageUI {
                 state.problem = nil
                 try await work()
             } catch {
-                state.problem = String(describing: error)
+                state.problem = ErrorText.of(error)
             }
         }
     }
@@ -601,7 +601,7 @@ final class AutomationRunningLinks {
             model.automationsPage.problem = nil
             try await model.app.automations.stopAll()
         } catch {
-            model.automationsPage.problem = String(describing: error)
+            model.automationsPage.problem = ErrorText.of(error)
         }
     }
 }

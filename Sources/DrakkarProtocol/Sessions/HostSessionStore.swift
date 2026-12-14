@@ -179,9 +179,8 @@ package struct HostSessionStore: SessionStore {
         let path = path.path(percentEncoded: false)
         let reason =
             switch error {
-            case .offline: "Not connected."
             case .outcomeUnknown: "The result is unknown — check the session."
-            default: "Something went wrong."
+            default: error.sentence
             }
         return writing ? .writeFailed(path: path, reason: reason) : .readFailed(path: path, reason: reason)
     }

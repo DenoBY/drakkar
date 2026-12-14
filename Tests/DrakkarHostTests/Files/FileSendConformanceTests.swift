@@ -39,6 +39,10 @@ extension HostSuites.HostConformanceTests {
         try await disk.makeLink(at: folder.appending(path: "readme.md"), to: root.appending(path: "README.md"))
         try await disk.makeLink(at: folder.appending(path: "secret.txt"), to: elsewhere.appending(path: "secret.txt"))
         try await disk.makeLink(at: folder.appending(path: "up"), to: root)
+        // A folder beside the project whose name starts with the project's.
+        let sibling = root.deletingLastPathComponent().appending(path: root.lastPathComponent + "-old")
+        try await disk.write("old\n", to: sibling.appending(path: "old.txt"))
+        try await disk.makeLink(at: folder.appending(path: "old.txt"), to: sibling.appending(path: "old.txt"))
 
         let sent = try await files.sendList(".drakkar/workspace", in: root)
         // Git's folder, a link out of the project and a link to a folder stay out; a link to a file inside goes.
@@ -60,6 +64,9 @@ extension HostSuites.HostConformanceTests {
         await #expect(throws: ProjectFilesError.self) { try await files.sendList("../elsewhere", in: root) }
         await #expect(throws: ProjectFilesError.self) {
             try await files.sendList(".drakkar/workspace/secret.txt", in: root)
+        }
+        await #expect(throws: ProjectFilesError.self) {
+            try await files.sendList(".drakkar/workspace/old.txt", in: root)
         }
 
         let facts = try await files.sendFacts(
@@ -121,7 +128,10 @@ extension HostSuites.HostConformanceTests {
 
         let elsewhere = try await disk.makeFolder(named: "elsewhere")
         try await disk.makeLink(at: root.appending(path: "out"), to: elsewhere)
-        for outside in ["../escape.txt", "/tmp/escape.txt", "out/escape.txt", ".git/config"] {
+        let sibling = root.deletingLastPathComponent().appending(path: root.lastPathComponent + "-old")
+        try await disk.makeFolders(sibling)
+        try await disk.makeLink(at: root.appending(path: "old"), to: sibling)
+        for outside in ["../escape.txt", "/tmp/escape.txt", "out/escape.txt", "old/escape.txt", ".git/config"] {
             await #expect(throws: ProjectFilesError.self, "\(outside)") {
                 try await files.receive(Data(), at: outside, in: root, executable: false, ifHolding: .missing)
             }

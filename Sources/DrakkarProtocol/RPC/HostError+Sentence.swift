@@ -1,0 +1,46 @@
+import DrakkarModel
+
+extension HostError: UserFacingError {
+    /// What the host answered, in words that name no machine: this Mac's own host needs no name.
+    package var sentence: String {
+        switch self {
+        case .offline: "Not connected."
+        case .outcomeUnknown: "The result is unknown — check the repository."
+        case .cancelled: "Cancelled."
+        case .versionMismatch: "The machine's drakkar-host is another build: it can't do this until Drakkar updates it."
+        case .unauthorized: "The machine's host did not take the call: reconnect and try again."
+        case .refused(let reason): Self.sentence(of: reason)
+        case .claude(let failure): failure.sentence
+        case .move(let refusal): refusal.sentence
+        default: carried.map(ErrorText.of) ?? ErrorText.unknown
+        }
+    }
+
+    /// The error of a layer of the host that the case carries, `nil` for a case that carries none.
+    private var carried: (any Error)? {
+        switch self {
+        case .git(let error): error
+        case .files(let error): error
+        case .rollback(let error): error
+        case .sessions(let error): error
+        case .workspaceFiles(let error): error
+        case .worktree(let error): error
+        case .agentFiles(let error): error
+        case .automation(let error): error
+        case .place(let refusal): refusal
+        case .automationMove(let refusal): refusal
+        default: nil
+        }
+    }
+
+    private static func sentence(of reason: RefusalReason) -> String {
+        switch reason {
+        case .noSSHKeygen: "The server has no ssh-keygen to make its key with."
+        case .noGit: "The server has no git."
+        case .invalidRemote: "The origin is not an address of a git hosting."
+        case .keyWithPassphrase: "The server's ~/.ssh/id_ed25519 needs a passphrase: Drakkar leaves it to you."
+        case .invalidIdentity: "The name and the email must not be empty."
+        default: "The server refused: \(reason.rawValue)."
+        }
+    }
+}

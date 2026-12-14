@@ -409,7 +409,7 @@ extension AppStore {
         let tabbed = project.tabs.first { tab in
             let folder = PathKey.normalized(tab.workspacePath)
             if listed.contains(folder) { return !agreed }
-            return folder.hasPrefix(key + "/")
+            return PathKey.isStrictlyInside(folder, key)
         }
         return tabbed?.workspacePath.lastPathComponent
     }

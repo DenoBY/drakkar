@@ -291,7 +291,7 @@ extension ReviewStore {
         } catch {
             guard !Task.isCancelled, self.target === workspace else { return }
             Self.log.error("Review failed to read changes", error: error)
-            loadError = ProjectStore.message(of: error)
+            loadError = ErrorText.of(error)
             isLoading = false
         }
     }
@@ -326,7 +326,7 @@ extension ReviewStore {
         let target: DiffTarget = diffBase.map { .sinceMergeBase(base: $0) } ?? .workingTree
         let nested = places.map(\.prefix).filter { !$0.isEmpty }
         var diffs = try await git.diff(target, paths: [], contextLines: Self.contextLines, in: place.folder)
-            .filter { !place.prefix.isEmpty || !RootRepository.isInside($0.change.path, nested) }
+            .filter { row in !place.prefix.isEmpty || !nested.contains { PathKey.isWithin(row.change.path, $0) } }
             .map { diff in
                 var diff = diff
                 diff.change = place.prefixed(diff.change)

@@ -1,7 +1,8 @@
+import DrakkarModel
 import Foundation
 
 /// Why `mcp:launch` did not start a server, in words for the agent's log and the person.
-package enum ConnectionLaunchError: Error, Sendable, Hashable, CustomStringConvertible {
+package enum ConnectionLaunchError: Error, Sendable, Hashable, UserFacingError, CustomStringConvertible {
     case refused(ConnectionRefusal)
     case notAStdioServer(String)
     case programNotFound(connection: String)

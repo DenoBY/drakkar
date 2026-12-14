@@ -40,10 +40,10 @@ extension DiskFiles {
         do {
             names = try FileManager.default.contentsOfDirectory(atPath: path)
         } catch {
-            switch FileFailure.code(of: error) {
+            switch ErrorText.errno(of: error) {
             case ENOENT: throw ProjectFilesError.notFound(path)
             case EACCES, EPERM: throw ProjectFilesError.permissionDenied(path)
-            default: throw ProjectFilesError.failed(FileFailure.text(of: error))
+            default: throw ProjectFilesError.failed(ErrorText.of(error))
             }
         }
         let base = path.hasSuffix("/") ? path : path + "/"
@@ -59,7 +59,7 @@ extension DiskFiles {
             let isFolder = stat(item, &info) == 0 && info.st_mode & S_IFMT == S_IFDIR
             let resolved = Self.realPath(item)
             // Loops are found by resolved path: a link to the folder itself or to one above it.
-            let isLoop = isFolder && Self.isSameOrAbove(resolved, home)
+            let isLoop = isFolder && PathKey.isWithin(home, resolved)
             return FolderEntry(
                 name: name,
                 isFolder: isFolder,
@@ -113,13 +113,6 @@ extension DiskFiles {
         withUnsafeBytes(of: entry.pointee.d_name) { bytes in
             String(validating: bytes.prefix { $0 != 0 }, as: UTF8.self)
         }
-    }
-
-    /// Whether `folder` is `inner` or one of the folders above it; both are resolved absolute paths.
-    static func isSameOrAbove(_ folder: String, _ inner: String) -> Bool {
-        let folder = folder.hasSuffix("/") ? String(folder.dropLast()) : folder
-        let inner = inner.hasSuffix("/") ? String(inner.dropLast()) : inner
-        return inner == folder || inner.hasPrefix(folder + "/")
     }
 
     package func ignoredFiles(

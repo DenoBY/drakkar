@@ -1,3 +1,4 @@
+import DrakkarLocalFiles
 import DrakkarModel
 
 #if canImport(FoundationEssentials)
@@ -50,7 +51,7 @@ actor WorktreeMarkers {
     ///
     /// - Throws: When the note cannot be written.
     func noteCopiedFolder(_ contents: [String: String], at file: URL) throws {
-        try JSONEncoder().encode(contents).write(to: file, options: .atomic)
+        try AtomicFile.write(JSONEncoder().encode(contents), to: file)
     }
 
     /// Returns the marker in `file`; `nil` when there is none or it does not decode.
@@ -83,9 +84,9 @@ actor WorktreeMarkers {
 
     private static func write(_ marker: DrakkarWorktreeMarker, to file: URL) throws(WorktreeError) {
         do {
-            try marker.encoded().write(to: file, options: .atomic)
+            try AtomicFile.write(marker.encoded(), to: file)
         } catch {
-            throw .fileOperationFailed(path: file.path(percentEncoded: false), reason: FileFailure.text(of: error))
+            throw .fileOperationFailed(path: file.path(percentEncoded: false), reason: ErrorText.of(error))
         }
     }
 }

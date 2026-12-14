@@ -26,7 +26,7 @@ package struct AutomationFolderEntry: Sendable, Hashable {
 }
 
 /// Why an automation's folder cannot run, in words for the person who owns it.
-package struct AutomationFolderRefusal: Error, Sendable, Hashable, CustomStringConvertible {
+package struct AutomationFolderRefusal: Error, Sendable, Hashable, UserFacingError, CustomStringConvertible {
     /// The path that cannot stay in the folder.
     package var path: String
     package var description: String
@@ -81,7 +81,7 @@ package struct AutomationHashParts: Sendable, Hashable {
     }
 
     private static func isUnchecked(_ path: String) -> Bool {
-        path.hasPrefix("\(dataFolder)/") || path == ".DS_Store" || path.hasSuffix("/.DS_Store")
+        PathKey.isStrictlyInside(path, dataFolder) || path == ".DS_Store" || path.hasSuffix("/.DS_Store")
     }
 
     /// The exact text the user allows; its SHA-256 is the folder's hash.

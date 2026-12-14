@@ -35,7 +35,7 @@ package struct ClaudeProxy: Sendable {
                 try StoredFile.remove(folders.proxy)
             }
         } catch {
-            throw .diskFailed("\(error)")
+            throw .diskFailed(ErrorText.of(error))
         }
     }
 
@@ -65,7 +65,7 @@ package struct ClaudeProxy: Sendable {
         } catch ProcessError.executableNotFound {
             return AgentProxyProbe.claude.result(status: 127, output: "", errorOutput: "", proxy: proxy)
         } catch {
-            return .failed("\(error)")
+            return .failed(ErrorText.of(error))
         }
         return AgentProxyProbe.claude.result(
             status: result.status,

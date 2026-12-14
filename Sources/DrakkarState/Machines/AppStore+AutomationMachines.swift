@@ -49,7 +49,7 @@ extension AppStore {
             project.places.contains { place in
                 guard place.hostId == host else { return false }
                 let root = PathKey.normalized(place.path)
-                return key == root || key.hasPrefix(root.hasSuffix("/") ? root : root + "/")
+                return PathKey.isWithin(key, root)
             }
         }?.root
     }

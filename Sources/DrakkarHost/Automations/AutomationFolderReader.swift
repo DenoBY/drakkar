@@ -265,7 +265,7 @@ struct AutomationFolderReader: Sendable {
             do {
                 try FileManager.default.createDirectory(at: data, withIntermediateDirectories: false)
             } catch {
-                throw .writeFailed(path: data.path(percentEncoded: false), reason: FileFailure.text(of: error))
+                throw .writeFailed(path: data.path(percentEncoded: false), reason: ErrorText.of(error))
             }
         case S_IFDIR:
             break

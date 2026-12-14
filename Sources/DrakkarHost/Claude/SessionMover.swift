@@ -1,3 +1,4 @@
+import DrakkarLocalFiles
 import DrakkarModel
 import DrakkarProtocol
 
@@ -68,7 +69,7 @@ struct SessionMover: Sendable {
 
     private func write(_ record: Record, of move: UUID) throws {
         try folders.make(move)
-        try JSONEncoder().encode(record).write(to: recordFile(of: move), options: .atomic)
+        try AtomicFile.write(JSONEncoder().encode(record), to: recordFile(of: move))
     }
 
     // MARK: - Export
@@ -321,11 +322,11 @@ struct SessionMover: Sendable {
         do {
             try platform.trash(file)
         } catch {
-            guard platform.removesWhatTrashRefuses else { throw MoveRefusal.notRemoved(FileFailure.text(of: error)) }
+            guard platform.removesWhatTrashRefuses else { throw MoveRefusal.notRemoved(ErrorText.of(error)) }
             do {
                 try FileManager.default.removeItem(at: file)
             } catch {
-                throw MoveRefusal.notRemoved(FileFailure.text(of: error))
+                throw MoveRefusal.notRemoved(ErrorText.of(error))
             }
         }
     }

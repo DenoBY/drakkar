@@ -2,7 +2,7 @@ import DrakkarModel
 import Foundation
 
 /// Why a language server request or start failed.
-package enum LSPError: Error, Sendable, Hashable, CustomStringConvertible {
+package enum LSPError: Error, Sendable, Hashable, UserFacingError, CustomStringConvertible {
     /// The registry has no server for the file.
     case noServer(String)
     /// The server binary is missing; the message names the install command.

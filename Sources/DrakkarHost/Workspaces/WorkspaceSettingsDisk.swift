@@ -1,3 +1,4 @@
+import DrakkarLocalFiles
 import DrakkarModel
 
 #if canImport(FoundationEssentials)
@@ -170,7 +171,7 @@ package struct WorkspaceSettingsDisk: WorkspaceSettingsStore {
     ///
     /// - Throws: `WorkspaceFilesError.writeFailed` when it leads out of the project.
     private static func inside(_ home: String, _ path: String, _ file: URL) throws(WorkspaceFilesError) -> URL {
-        guard path != home, DiskFiles.isInside(path, home) else {
+        guard PathKey.isStrictlyInside(path, home) else {
             throw .writeFailed(path: file.path(percentEncoded: false), reason: "it leads out of the project")
         }
         return URL(filePath: path, directoryHint: .notDirectory)
@@ -189,17 +190,17 @@ package struct WorkspaceSettingsDisk: WorkspaceSettingsStore {
             )
             data = try encoded(config)
         } catch {
-            throw .writeFailed(path: path, reason: FileFailure.text(of: error))
+            throw .writeFailed(path: path, reason: ErrorText.of(error))
         }
         let descriptor = open(path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o666)
         guard descriptor >= 0 else {
             if errno == EEXIST { throw .configExists }
-            throw .writeFailed(path: path, reason: FileFailure.text(errno: errno))
+            throw .writeFailed(path: path, reason: ErrorText.of(errno: errno))
         }
         do {
             try Descriptor(descriptor).writeAll(data)
         } catch {
-            throw .writeFailed(path: path, reason: FileFailure.text(of: error))
+            throw .writeFailed(path: path, reason: ErrorText.of(error))
         }
         return data
     }
@@ -224,7 +225,7 @@ package struct WorkspaceSettingsDisk: WorkspaceSettingsStore {
         do {
             return try encoded(JSONValue.object(object))
         } catch {
-            throw .writeFailed(path: file.path(percentEncoded: false), reason: FileFailure.text(of: error))
+            throw .writeFailed(path: file.path(percentEncoded: false), reason: ErrorText.of(error))
         }
     }
 
@@ -271,7 +272,7 @@ package struct WorkspaceSettingsDisk: WorkspaceSettingsStore {
         do {
             target = try DiskFiles.target(of: entry)
         } catch {
-            throw .writeFailed(path: file.path(percentEncoded: false), reason: FileFailure.text(of: error))
+            throw .writeFailed(path: file.path(percentEncoded: false), reason: ErrorText.of(error))
         }
         let path = target.path(percentEncoded: false)
         let current: Data?
@@ -283,7 +284,7 @@ package struct WorkspaceSettingsDisk: WorkspaceSettingsStore {
         guard current == expected else { throw .changedMeanwhile }
         guard let data = try make(current) else {
             if current != nil, unlink(entry.path(percentEncoded: false)) != 0 {
-                throw .writeFailed(path: path, reason: FileFailure.text(errno: errno))
+                throw .writeFailed(path: path, reason: ErrorText.of(errno: errno))
             }
             return nil
         }
@@ -291,31 +292,18 @@ package struct WorkspaceSettingsDisk: WorkspaceSettingsStore {
         do {
             try writeInPlace(data, at: destination)
         } catch {
-            throw .writeFailed(path: path, reason: FileFailure.text(of: error))
+            throw .writeFailed(path: path, reason: ErrorText.of(error))
         }
         return data
     }
 
     /// Replaces the file at `target` in one step, keeping its permissions; a new file gets the default ones.
     private static func writeInPlace(_ data: Data, at target: URL) throws {
-        let folder = target.deletingLastPathComponent()
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let path = target.path(percentEncoded: false)
-        var info = stat()
-        let mode: mode_t? = stat(path, &info) == 0 ? info.st_mode & 0o7777 : nil
-        let temporary = folder.appending(path: ".\(target.lastPathComponent).\(UUID().uuidString).tmp")
-            .path(percentEncoded: false)
-        let descriptor = open(temporary, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0o666)
-        guard descriptor >= 0 else { throw Descriptor.lastError }
-        do {
-            let file = Descriptor(descriptor)
-            try file.writeAll(data)
-            if let mode, fchmod(descriptor, mode) != 0 { throw Descriptor.lastError }
-            guard rename(temporary, path) == 0 else { throw Descriptor.lastError }
-        } catch {
-            unlink(temporary)
-            throw error
-        }
+        try FileManager.default.createDirectory(
+            at: target.deletingLastPathComponent(),
+            withIntermediateDirectories: true
+        )
+        try AtomicFile.write(data, to: target)
     }
 }
 

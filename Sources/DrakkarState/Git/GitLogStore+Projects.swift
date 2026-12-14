@@ -112,7 +112,7 @@ extension GitLogStore {
                     }
                 )
             case .failure(let error):
-                failure = failure ?? "\(name): \(ProjectStore.message(of: error))"
+                failure = failure ?? "\(name): \(ErrorText.of(error))"
             case .success, nil:
                 continue
             }
@@ -185,7 +185,7 @@ extension GitLogStore {
         guard !filters.paths.isEmpty else { return filters }
         let own =
             prefix.isEmpty
-            ? filters.paths.filter { !RootRepository.isInside($0, nested) }
+            ? filters.paths.filter { path in !nested.contains { PathKey.isWithin(path, $0) } }
             : filters.paths.compactMap { path in
                 path.hasPrefix(prefix) ? String(path.dropFirst(prefix.count)) : nil
             }

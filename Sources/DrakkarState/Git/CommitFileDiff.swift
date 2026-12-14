@@ -88,7 +88,7 @@ package final class CommitFileDiff {
         } catch {
             guard !Task.isCancelled else { return }
             Self.log.error("A file of a commit unreadable", error: error)
-            phase = .failed(ProjectStore.message(of: error))
+            phase = .failed(ErrorText.of(error))
         }
     }
 

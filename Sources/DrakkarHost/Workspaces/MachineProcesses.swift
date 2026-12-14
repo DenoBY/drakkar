@@ -70,7 +70,7 @@ package struct MachineProcesses: WorktreeOccupancy, LeftBehindProcesses {
             let folder = WorktreePaths.realPath(entry.worktree.path)
             var found =
                 processes
-                .filter { $0.directory == folder || $0.directory.hasPrefix(folder + "/") }
+                .filter { PathKey.isWithin($0.directory, folder) }
                 .map { BusyReason.process(pid: $0.pid, name: name(of: $0, known: &names)) }
             switch entry.lock {
             case .agentLock(let lock) where own == .stoppedByQuit && !holds(lock.pid, snapshot.parents):

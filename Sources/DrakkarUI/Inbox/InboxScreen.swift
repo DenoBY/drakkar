@@ -503,7 +503,7 @@ final class InboxScreen: FlippedView, InboxCardActions {
                 try await action()
                 self?.refusals[item.id]?[point] = nil
             } catch {
-                self?.refusals[item.id, default: [:]][point] = "\(error)"
+                self?.refusals[item.id, default: [:]][point] = ErrorText.of(error)
             }
         }
     }

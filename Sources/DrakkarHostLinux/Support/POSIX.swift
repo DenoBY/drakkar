@@ -1,3 +1,5 @@
+import DrakkarModel
+
 #if canImport(Musl)
     import Musl
 #elseif canImport(Glibc)
@@ -176,7 +178,7 @@ package enum POSIX {
 }
 
 /// A libc call failed.
-package struct SystemError: Error, Hashable, Sendable, CustomStringConvertible {
+package struct SystemError: Error, Hashable, Sendable, UserFacingError, CustomStringConvertible {
     /// The call.
     package var call: String
     /// The file it was given, if any.

@@ -111,7 +111,7 @@ package struct BlockRollbacker: Sendable {
 
     private static func reason(_ error: any Error) -> String {
         if case GitError.commandFailed(_, _, let message, _) = error { return message }
-        return String(describing: error)
+        return ErrorText.of(error)
     }
 
     /// True when two ranges of old lines share a line, or an empty one (an insertion) touches the other.

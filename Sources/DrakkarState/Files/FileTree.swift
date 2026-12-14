@@ -339,7 +339,7 @@ package struct FileTree: Sendable {
     }
 
     private func isHidden(_ path: String) -> Bool {
-        hidden.contains { path == $0 || path.hasPrefix($0 + "/") }
+        hidden.contains { PathKey.isWithin(path, $0) }
     }
 
     private struct Child {

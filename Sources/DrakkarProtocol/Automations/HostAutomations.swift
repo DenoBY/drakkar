@@ -285,9 +285,8 @@ package struct HostAutomations: AutomationStore {
     static func storeError(_ error: HostError) -> AutomationStoreError {
         if case .automation(let error) = error { return error }
         return switch error {
-        case .offline: .refused(reason: "Not connected.")
         case .outcomeUnknown: .refused(reason: "The result is unknown — look again.")
-        default: .refused(reason: "Something went wrong.")
+        default: .refused(reason: error.sentence)
         }
     }
 

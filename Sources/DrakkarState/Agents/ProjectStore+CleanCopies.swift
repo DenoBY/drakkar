@@ -444,7 +444,7 @@ extension ProjectStore {
                 .snapshot(of: copy.path, mergedTip: changesOnly ? going.head : nil)
         } catch {
             Self.log.error("Reading a copy for Clean up failed", error: error)
-            return .failed(String(describing: error))
+            return .failed(ErrorText.of(error))
         }
         // Re-check after await: an agent may have committed, changed files or started working there
         // since the confirmation, or the copy may have left the row. Clean up stops nothing: a process an

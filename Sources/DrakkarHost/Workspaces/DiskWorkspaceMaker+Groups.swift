@@ -87,7 +87,7 @@ extension DiskWorkspaceMaker {
             )
         } catch {
             root.failedCopies.append(
-                FailedCopy(path: options.root.path(percentEncoded: false), reason: FileFailure.text(of: error))
+                FailedCopy(path: options.root.path(percentEncoded: false), reason: ErrorText.of(error))
             )
         }
         var members: [PreparedWorkspace] = []
@@ -348,7 +348,7 @@ extension DiskWorkspaceMaker {
                 copies = RootLinks.copies(settings: settings, root: root, entries: entries, agents: agents)
             }
         } catch {
-            return [FailedCopy(path: root.path(percentEncoded: false), reason: FileFailure.text(of: error))]
+            return [FailedCopy(path: root.path(percentEncoded: false), reason: ErrorText.of(error))]
         }
         failures += copies.refused.map { FailedCopy(path: $0, reason: PlainRootCopies.nestedReason) }
         // Only what is not there yet is copied and noted: an entry left from before may hold edits.
@@ -362,7 +362,7 @@ extension DiskWorkspaceMaker {
             try RootCopyNotes.note(fresh, in: folder, sha256: platform.sha256)
         } catch {
             // Unnoted, the copies count as edited: Delete leaves them in the folder.
-            failures.append(FailedCopy(path: PlainRootCopies.notesName, reason: FileFailure.text(of: error)))
+            failures.append(FailedCopy(path: PlainRootCopies.notesName, reason: ErrorText.of(error)))
         }
         await provideAgentFiles(from: root, into: folder, roots: copies.synced)
         failures += await copyDrakkarFolder(from: root, to: folder)

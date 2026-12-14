@@ -73,7 +73,7 @@ package enum ClaudeHeadlessFileContents {
 }
 
 /// Two servers `claude` would know by one name: one entry of `--mcp-config` can't hold both.
-package struct MCPServerNameClash: Error, CustomStringConvertible {
+package struct MCPServerNameClash: Error, UserFacingError, CustomStringConvertible {
     package var names: [String]
     package var spelled: String
 

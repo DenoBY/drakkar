@@ -61,7 +61,7 @@ package struct AutomationRequestFolder: Sendable {
             )
             data = try encoder.encode(request)
         } catch {
-            throw .writeFailed(path: file.path(percentEncoded: false), reason: FileFailure.text(of: error))
+            throw .writeFailed(path: file.path(percentEncoded: false), reason: ErrorText.of(error))
         }
         try AutomationDisk.write(data, to: file, mode: 0o600)
         return request

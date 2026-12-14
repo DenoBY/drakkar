@@ -273,7 +273,9 @@ actor WorkspaceLists {
         for worktree in linked where isFolder(worktree) {
             let path = WorktreePaths.realPath(worktree)
             // One in the workspaces folder is followed with it.
-            if followsFolder, path.hasPrefix(folder + "/"), !path.dropFirst(folder.count + 1).contains("/") { continue }
+            if followsFolder, let inner = PathKey.relative(path, to: folder), !inner.isEmpty, !inner.contains("/") {
+                continue
+            }
             wanted[path] = .levels(1)
         }
         return wanted
@@ -360,7 +362,7 @@ struct ListEventFilter: Sendable {
         events.contains { event in
             if event.flags.contains(.mustRescan) { return true }
             let path = Self.plain(event.path)
-            if let inside = Self.relative(path, to: commonDir) {
+            if let inside = PathKey.relative(path, to: commonDir) {
                 let parts = inside.split(separator: "/").map(String.init)
                 guard parts.first == "worktrees" else { return false }
                 // The folder, a worktree's gitdir, or one of the gitdir's records.
@@ -377,11 +379,6 @@ struct ListEventFilter: Sendable {
     /// `path` without `/private` macOS adds and without a trailing `/`.
     private static func plain(_ path: String) -> String {
         WorktreePaths.key(URL(filePath: path)).dropLastSlash
-    }
-
-    private static func relative(_ path: String, to folder: String) -> String? {
-        guard path.hasPrefix(folder + "/") else { return path == folder ? "" : nil }
-        return String(path.dropFirst(folder.count + 1))
     }
 
     private static func parent(of path: String) -> String {

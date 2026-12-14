@@ -45,15 +45,6 @@ package struct AgentEditScope: Sendable, Hashable {
         self.sharedRoot = sharedRoot
     }
 
-    /// Returns true when the absolute `path` is `folder` itself or lies inside it.
-    ///
-    /// Both are compared as given, component by component: resolve links in both first.
-    package static func contains(_ folder: String, _ path: String) -> Bool {
-        let root = folder.count > 1 && folder.hasSuffix("/") ? String(folder.dropLast()) : folder
-        guard root != "/" else { return path.hasPrefix("/") }
-        return path == root || path.hasPrefix(root + "/")
-    }
-
     /// Returns the reason the agent reads when an edit of `path` is refused.
     ///
     /// - Parameters:

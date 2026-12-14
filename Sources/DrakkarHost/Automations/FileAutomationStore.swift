@@ -211,7 +211,7 @@ actor FileAutomationStore: AutomationStore {
         } catch let error as AutomationFileError {
             throw .refused(reason: error.description)
         } catch {
-            throw .refused(reason: "\(Automation.fileName) can't be written: \(error)")
+            throw .refused(reason: "\(Automation.fileName) can't be written: \(ErrorText.of(error))")
         }
     }
 
@@ -300,7 +300,7 @@ actor FileAutomationStore: AutomationStore {
     }
 
     func writeData(_ data: Data?, path: String, in slug: String) throws(AutomationStoreError) {
-        guard path.hasPrefix("\(AutomationHashParts.dataFolder)/") else {
+        guard PathKey.isStrictlyInside(path, AutomationHashParts.dataFolder) else {
             throw .refused(reason: "\(path) isn't in \(AutomationHashParts.dataFolder)/.")
         }
         _ = try existing(slug)
@@ -360,6 +360,6 @@ actor FileAutomationStore: AutomationStore {
 
     private static func text(of error: any Error) -> String {
         if let failure = error as? StoredFile.Failure { return failure.reason }
-        return FileFailure.text(of: error)
+        return ErrorText.of(error)
     }
 }

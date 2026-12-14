@@ -1,3 +1,4 @@
+import DrakkarLocalFiles
 import DrakkarModel
 
 #if canImport(FoundationEssentials)
@@ -157,7 +158,7 @@ enum InfoExclude {
             let file = commonDir.appending(path: "info/exclude", directoryHint: .notDirectory)
             let resolved = DiskFiles.realPathOfExistingPart(file)
             let home = DiskFiles.realPath(commonDir.path(percentEncoded: false))
-            guard resolved.hasPrefix(home.hasSuffix("/") ? home : home + "/") else {
+            guard PathKey.isStrictlyInside(resolved, home) else {
                 throw .writeFailed(
                     path: file.path(percentEncoded: false),
                     reason: "info/exclude leads out of the git folder"
@@ -179,7 +180,7 @@ enum InfoExclude {
         let folder = target.deletingLastPathComponent().path(percentEncoded: false)
         var status = stat()
         if stat(folder, &status) != 0, !makingFolder || mkdir(folder, 0o755) != 0 {
-            throw .writeFailed(path: path, reason: FileFailure.text(errno: errno))
+            throw .writeFailed(path: path, reason: ErrorText.of(errno: errno))
         }
         let mode = stat(path, &status) == 0 ? status.st_mode & 0o7777 : nil
         // Compare and replace: an edit made since the read wins over this one.
@@ -187,12 +188,9 @@ enum InfoExclude {
             throw .writeFailed(path: path, reason: "it changed while Drakkar was writing it")
         }
         do {
-            try Data(text.utf8).write(to: target, options: .atomic)
+            try AtomicFile.write(Data(text.utf8), to: target, mode: mode)
         } catch {
-            throw .writeFailed(path: path, reason: FileFailure.text(of: error))
-        }
-        if let mode, chmod(path, mode) != 0 {
-            throw .writeFailed(path: path, reason: FileFailure.text(errno: errno))
+            throw .writeFailed(path: path, reason: ErrorText.of(error))
         }
     }
 

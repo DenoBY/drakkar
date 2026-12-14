@@ -56,7 +56,7 @@ package struct SystemProcessRunner: ProcessRunner {
         } catch {
             request.streamedInput?.end()
             continuation.finish(
-                throwing: ProcessError.launchFailed(executable: request.executable, reason: "\(error)")
+                throwing: ProcessError.launchFailed(executable: request.executable, reason: ErrorText.of(error))
             )
             return
         }

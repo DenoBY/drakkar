@@ -262,8 +262,8 @@ actor FlowChecks {
             // The deadline passed: nobody reads the decision any more.
             return .notStarted(reason: "cancelled")
         } catch {
-            log.error("A flow check's command did not run", detail: String(describing: error))
-            return .notStarted(reason: String(describing: error))
+            log.error("A flow check's command did not run", error: error)
+            return .notStarted(reason: ErrorText.of(error))
         }
     }
 

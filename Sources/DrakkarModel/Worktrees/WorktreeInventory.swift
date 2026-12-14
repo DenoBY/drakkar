@@ -76,6 +76,18 @@ package enum WorktreeEntryError: Error, Sendable, Hashable, Codable {
     case removeFailed(path: String, reason: String)
 }
 
+extension WorktreeEntryError: UserFacingError {
+    package var sentence: String {
+        switch self {
+        case .invalidID(let id): "\(id) is not the name of a worktree entry."
+        case .entryNotFound(let id): "git has no worktree entry \(id)."
+        case .unreadableGitdir(let id): "The worktree entry \(id) does not say where its folder is."
+        case .worktreeExists(let path): "\(path) is still there: remove the worktree instead."
+        case .removeFailed(let path, let reason): "\(path) could not be removed: \(reason)"
+        }
+    }
+}
+
 /// What an agent's adapter reads about the process behind a lock it wrote and the copies it makes: the
 /// worktree inventory and occupancy ask it by ``AgentLock/agent``.
 package protocol AgentCopyProbe: Sendable {

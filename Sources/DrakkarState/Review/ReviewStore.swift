@@ -607,7 +607,7 @@ package final class ReviewStore {
                 return
             }
             Self.log.error("Review failed to read changes", error: error)
-            loadError = ProjectStore.message(of: error)
+            loadError = ErrorText.of(error)
             isLoading = false
         }
     }

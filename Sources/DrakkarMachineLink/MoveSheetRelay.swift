@@ -62,9 +62,9 @@ package final class MoveSheetRelay {
         let step = current ?? .send
         switch failure {
         case .source(let error):
-            model.failed(step, reason: "\(from) stopped the move.", output: error.words)
+            model.failed(step, reason: "\(from) stopped the move.", output: error.sentence)
         case .target(let error):
-            model.failed(step, reason: "\(to) stopped the move.", output: error.words)
+            model.failed(step, reason: "\(to) stopped the move.", output: error.sentence)
         case .claudeNotUpdated(let version, let failure) where failure.failure == nil && failure.command != nil:
             // An installer of the user's own keeps that Claude Code: the user runs its update, then Retry.
             model.failed(
@@ -73,7 +73,7 @@ package final class MoveSheetRelay {
                 output: failure.command
             )
         case .claudeNotUpdated(let version, let failure):
-            let said = [failure.command, failure.failure?.words].compactMap(\.self).joined(separator: "\n")
+            let said = [failure.command, failure.failure?.sentence].compactMap(\.self).joined(separator: "\n")
             model.failed(
                 .updateClaude,
                 reason: "Claude Code \(version) could not be installed on \(to).",
@@ -90,7 +90,7 @@ package final class MoveSheetRelay {
             // The move waited for the machine and gave up: both journals keep it, and Retry goes on from there.
             model.failed(step, reason: "A machine was not reached again in time: Retry goes on from here.")
         case .notReleased(_, let error):
-            model.movedButKept(error.words)
+            model.movedButKept(error.sentence)
         }
     }
 

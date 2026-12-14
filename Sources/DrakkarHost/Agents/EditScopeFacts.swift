@@ -190,7 +190,7 @@ struct EditScopeFacts: Sendable {
     /// True for a workspace at `path` one of the host's creations is still making.
     private func isBeingCreated(_ path: URL) -> Bool {
         let key = Self.key(path)
-        return creating.contains { AgentEditScope.contains(Self.key($0), key) }
+        return creating.contains { PathKey.isWithin(key, Self.key($0)) }
     }
 
     /// The main checkout, or the copy at `path`; in a folder of several repositories, the workspace one of whose

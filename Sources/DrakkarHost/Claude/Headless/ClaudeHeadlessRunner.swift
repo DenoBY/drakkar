@@ -150,7 +150,7 @@ package struct ClaudeHeadlessRunner: AgentHeadlessRunning, AgentAskRunning {
         let files = ClaudeFolders.realPath(of: request.filesFolder)
         guard Self.isFolder(copy) else { throw Self.unusable("The copy's folder is gone: \(copy)") }
         let sessions = sessionFolder(of: request.copy, environment: request.environment)
-        for folder in [copy, sessions].compactMap(\.self) where files == folder || files.hasPrefix(folder + "/") {
+        for folder in [copy, sessions].compactMap(\.self) where PathKey.isWithin(files, folder) {
             throw Self.unusable("The files of a question must stay outside \(folder).")
         }
         do {
@@ -162,7 +162,7 @@ package struct ClaudeHeadlessRunner: AgentHeadlessRunning, AgentAskRunning {
         } catch {
             throw AgentHeadlessRefusal(
                 cause: .filesNotWritten,
-                description: "The run's files could not be written: \(FileFailure.text(of: error))"
+                description: "The run's files could not be written: \(ErrorText.of(error))"
             )
         }
         defer { try? FileManager.default.removeItem(atPath: files) }

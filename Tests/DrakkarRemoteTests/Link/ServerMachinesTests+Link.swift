@@ -126,6 +126,6 @@ extension ServerMachinesTests {
         let (machines, _) = machines(MemoryList(MachineList(client: "mac-1")))
         let failed = RemoteHostClient.Status.needsAttention(.install(.noHome))
         go(machines, "dev-1", through: [Self.online, .updating, failed, failed])
-        #expect(seen.told == [.updateFailed(machine: "dev-1", reason: HostInstallFailure.noHome.words)])
+        #expect(seen.told == [.updateFailed(machine: "dev-1", reason: HostInstallFailure.noHome.sentence)])
     }
 }

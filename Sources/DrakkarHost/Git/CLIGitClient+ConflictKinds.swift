@@ -75,7 +75,7 @@ extension CLIGitClient {
         guard !names.isEmpty else { return [] }
         let printed = try await git(["ls-files", "-z"] + Self.pathspec(names.map { $0 + "/" }), in: repository)
         let paths = GitParser.pathList(printed.stdoutText)
-        return names.filter { name in paths.contains { $0.hasPrefix(name + "/") } }
+        return names.filter { name in paths.contains { PathKey.isStrictlyInside($0, name) } }
     }
 
     /// The size of `object` in bytes.

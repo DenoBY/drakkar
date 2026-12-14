@@ -98,7 +98,7 @@ extension InboxStore {
                 )
                 setTaken(taken, point: index, of: id)
             } catch {
-                throw .refused(reason: "Couldn't add it to the backlog: \(error)")
+                throw .refused(reason: "Couldn't add it to the backlog: \(ErrorText.of(error))")
             }
         }
     }
@@ -118,7 +118,7 @@ extension InboxStore {
                 _ = try backlog.delete(number)
                 setTaken(nil, point: index, of: id)
             } catch {
-                throw .refused(reason: "Couldn't take it out of the backlog: \(error)")
+                throw .refused(reason: "Couldn't take it out of the backlog: \(ErrorText.of(error))")
             }
         }
     }

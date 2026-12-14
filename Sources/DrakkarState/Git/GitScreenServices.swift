@@ -136,11 +136,6 @@ package enum GitText {
         "\(number) \(word)\(number == 1 ? "" : "s")"
     }
 
-    /// One line for people about an error from git or a git service.
-    package static func message(of error: any Error) -> String {
-        ProjectStore.message(of: error)
-    }
-
     /// The remote and branch of a remote branch such as `origin/feature/x`, split by the known
     /// remotes; a name no remote matches keeps it whole as the branch.
     package static func remoteBranch(_ name: String, remotes: [String]) -> UpstreamRef {

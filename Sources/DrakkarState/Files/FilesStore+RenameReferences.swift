@@ -92,7 +92,7 @@ struct PreparedEdit {
         var overlaps: Bool {
             let source = from.lowercased()
             let target = to.lowercased()
-            return source.hasPrefix(target + "/") || target.hasPrefix(source + "/")
+            return PathKey.isStrictlyInside(source, target) || PathKey.isStrictlyInside(target, source)
         }
     }
 
@@ -245,7 +245,7 @@ extension FilesStore {
     private func isHeldBack(_ language: String?, of plan: RenamePlan) -> Bool {
         tabs.contains { document in
             guard document.copy == plan.copy, let key = document.server?.key, key.language == language,
-                plan.oldPath.hasPrefix(key.root.hasSuffix("/") ? key.root : key.root + "/")
+                PathKey.isStrictlyInside(plan.oldPath, key.root)
             else { return false }
             if case .crashedRepeatedly = document.languageStatus { return true }
             return serverRestarts[key] != nil
@@ -403,8 +403,8 @@ extension FilesStore {
             guard let path = uri.path else { return nil }
             let found = locate(URL(filePath: normalizedAsFarAsItExists(path)))
             guard let found, found.copy == plan.copy else { return nil }
-            if found.path == old { return plan.target }
-            return found.path.hasPrefix(old + "/") ? plan.target + found.path.dropFirst(old.count) : found.path
+            guard let inner = PathKey.relative(found.path, to: old) else { return found.path }
+            return inner.isEmpty ? plan.target : plan.target + "/" + inner
         }
         let steps = answer.edit.changes.map { change -> PreparedEdit.Step in
             switch change {
@@ -445,9 +445,10 @@ extension FilesStore {
     /// A URI's path relative to the copy where it reads so, for the words of a notice.
     private static func shownName(of uri: DocumentURI, in copy: URL) -> String {
         guard let path = uri.path else { return uri.rawValue }
-        let root = copy.path(percentEncoded: false)
-        let prefix = root.hasSuffix("/") ? root : root + "/"
-        return path.hasPrefix(prefix) ? String(path.dropFirst(prefix.count)) : path
+        guard let inner = PathKey.relative(path, to: copy.path(percentEncoded: false)), !inner.isEmpty else {
+            return path
+        }
+        return inner
     }
 
     // MARK: - Applying the edits

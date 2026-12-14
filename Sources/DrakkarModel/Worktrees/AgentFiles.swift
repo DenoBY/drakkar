@@ -53,9 +53,9 @@ package struct AgentFileSet: Sendable, Hashable {
     package func carries(_ path: String) -> Bool {
         let components = path.split(separator: "/", omittingEmptySubsequences: false)
         guard components.allSatisfy({ !$0.isEmpty && $0 != "." && $0 != ".." }) else { return false }
-        guard roots.contains(where: { path == $0 || path.hasPrefix($0 + "/") }) else { return false }
+        guard roots.contains(where: { PathKey.isWithin(path, $0) }) else { return false }
         if let name = components.last, ignoredNames.contains(String(name)) { return false }
-        return !neverCarried.contains { path == $0 || path.hasPrefix($0 + "/") }
+        return !neverCarried.contains { PathKey.isWithin(path, $0) }
     }
 
     /// True when `content` is text a line merge may join: no NUL in its first bytes and not too large.

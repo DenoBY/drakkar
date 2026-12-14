@@ -3,7 +3,7 @@ import DrakkarModel
 import Foundation
 
 /// Why a change to the config was not made.
-package enum ConnectionsConfigError: Error, Sendable, Hashable, CustomStringConvertible {
+package enum ConnectionsConfigError: Error, Sendable, Hashable, UserFacingError, CustomStringConvertible {
     case invalidName(String)
     case nameTaken(String)
     case noSuchConnection(String)
@@ -41,7 +41,7 @@ package enum ConnectionsConfigError: Error, Sendable, Hashable, CustomStringConv
         case .fileUnreadable(let problem):
             problem.description
         case .notSaved(let error):
-            "Couldn't save: \(error)"
+            "Couldn't save: \(error.sentence)"
         case .secrets(let error):
             error.description
         case .invalidFolderName:

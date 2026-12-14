@@ -1,3 +1,5 @@
+import DrakkarModel
+
 /// Why ssh did not give a working channel to a machine.
 package enum SSHFailure: Error, Sendable, Hashable {
     /// The user dismissed a prompt: a password, a code or the host key.
@@ -78,4 +80,34 @@ package enum SSHError: Error, Sendable, Hashable {
     case launchFailed(String)
     /// `ssh -G` did not print a configuration.
     case unreadableConfig(String)
+}
+
+extension SSHFailure: UserFacingError {
+    package var sentence: String {
+        switch self {
+        case .cancelled: "The question was dismissed."
+        case .hostKeyNotTrusted: "The server's host key was not trusted."
+        case .hostKeyChanged:
+            "The server's host key changed since it was trusted: ssh refuses to connect. If you expect the change, "
+                + "remove the old key with ssh-keygen -R."
+        case .authenticationFailed: "The server took none of the keys or passwords offered."
+        case .unreachable(let words), .failed(let words): words
+        case .commandNotFound: "drakkar-host of this build is not on the server."
+        case .timedOut: "The server stopped answering."
+        case .signInNeeded: "ssh needs a password, a code or a host key: connect again to answer."
+        case .local(let error): error.sentence
+        }
+    }
+}
+
+extension SSHError: UserFacingError {
+    package var sentence: String {
+        switch self {
+        case .unsafeDirectory(let path): "Drakkar's folder for ssh is not safe: \(path)."
+        case .socketPathTooLong(let path): "The path of ssh's socket is too long: \(path)."
+        case .askpassUnavailable(let words): "ssh's questions can't reach Drakkar: \(words)"
+        case .launchFailed(let words): "ssh did not start: \(words)"
+        case .unreadableConfig(let words): "ssh can't read its config: \(words)"
+        }
+    }
 }

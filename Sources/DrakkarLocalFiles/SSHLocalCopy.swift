@@ -152,7 +152,7 @@ package struct SSHLocalCopy {
             folder = next
         }
         guard folder >= 0 else { return .failure(Refusal(reason: Self.reason("can't be opened", path))) }
-        guard let real = Self.path(of: folder), SSHLocalFolders.isInside(real, transfer.roots) else {
+        guard let real = Self.path(of: folder), transfer.roots.contains(where: { PathKey.isWithin(real, $0) }) else {
             close(folder)
             return .failure(Refusal(reason: "\(path) is no longer in the folders you may copy files in."))
         }

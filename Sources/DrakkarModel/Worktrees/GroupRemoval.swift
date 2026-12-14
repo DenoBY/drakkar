@@ -203,3 +203,7 @@ package struct KeptAgentFiles: Codable, Hashable, Sendable {
         self.file = file
     }
 }
+
+extension DeleteRefusal: UserFacingError {
+    package var sentence: String { reason }
+}

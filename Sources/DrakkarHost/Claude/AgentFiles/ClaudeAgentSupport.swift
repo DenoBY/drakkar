@@ -278,3 +278,7 @@ package struct AgentFileFailure: Error, Sendable, Hashable {
         }
     }
 }
+
+extension AgentFileFailure: UserFacingError {
+    package var sentence: String { "\\(path): \\(reason)" }
+}

@@ -214,7 +214,7 @@ package final class NoticePresenter {
                 do {
                     try await work()
                 } catch {
-                    let message = NoticeMessage(.error, title: "\(name) not restored", detail: "\(error)")
+                    let message = NoticeMessage(.error, title: "\(name) not restored", detail: ErrorText.of(error))
                     center.post(.message(message), category: nil, from: notice.source, in: place)
                 }
             }

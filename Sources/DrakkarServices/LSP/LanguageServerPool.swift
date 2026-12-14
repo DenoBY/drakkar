@@ -190,7 +190,7 @@ package actor LanguageServerPool: LanguageServerProvider {
 
     package func stopServers(in copy: String) async {
         let folder = (copy as NSString).standardizingPath
-        let inside = { (key: LanguageServerKey) in key.root == folder || key.root.hasPrefix(folder + "/") }
+        let inside = { (key: LanguageServerKey) in PathKey.isWithin(key.root, folder) }
         for (key, pending) in starting where inside(key) {
             abandoned.insert(key)
             pending.cancel()

@@ -113,9 +113,8 @@ extension AgentFileVersions {
     }
 }
 
-extension AgentFilesError {
-    /// Why the synced files were not carried or written, in one sentence for a notice or an agent.
-    package var explanation: String {
+extension AgentFilesError: UserFacingError {
+    package var sentence: String {
         switch self {
         case .notSynced: "It has no synced files of its own: it was made before they were copied."
         case .elsewhere(let base): "They belong to \(base), which is not where it merges now."

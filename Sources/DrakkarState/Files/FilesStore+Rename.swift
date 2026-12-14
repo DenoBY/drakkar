@@ -256,7 +256,7 @@ extension FilesStore {
     }
 
     private func tabs(under path: String, in copy: URL) -> [EditorDocument] {
-        tabs.filter { $0.copy == copy && ($0.path == path || $0.path.hasPrefix(path + "/")) }
+        tabs.filter { $0.copy == copy && PathKey.isWithin($0.path, path) }
     }
 
     /// Does the move of ``moveItem(_:to:isFolder:in:moves:)``: the servers forget the old paths first; when the disk
@@ -338,7 +338,7 @@ extension FilesStore {
             // Re-check after await: the tab may be gone.
             guard tabs.contains(where: { $0 === document }) else { continue }
             let root = document.server?.key.root
-            let rootMoved = root.map { root in movedFolders.contains { root == $0 || root.hasPrefix($0 + "/") } }
+            let rootMoved = root.map { root in movedFolders.contains { PathKey.isWithin(root, $0) } }
             if before == after, rootMoved != true {
                 guard let server = await runningServer(of: document) else { continue }
                 try? await server.session.synchronize(path: path, text: document.buffer)

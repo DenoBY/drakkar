@@ -1,3 +1,4 @@
+import DrakkarLocalFiles
 import DrakkarModel
 
 #if canImport(FoundationEssentials)
@@ -314,10 +315,7 @@ package actor FlowPluginBuilder {
         for (path, file) in files {
             let url = folder.appending(path: path, directoryHint: .notDirectory)
             try manager.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try file.data.write(to: url)
-            if file.executable {
-                try manager.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path(percentEncoded: false))
-            }
+            try AtomicFile.write(file.data, to: url, mode: file.executable ? 0o755 : nil)
         }
     }
 
@@ -375,6 +373,10 @@ package struct FlowPluginFailure: Error, Sendable, Hashable {
 
     /// The failure `error` tells.
     init(_ error: any Error) {
-        reason = (error as? FlowPluginFailure)?.reason ?? String(describing: error)
+        reason = (error as? FlowPluginFailure)?.reason ?? ErrorText.of(error)
     }
+}
+
+extension FlowPluginFailure: UserFacingError {
+    package var sentence: String { reason }
 }

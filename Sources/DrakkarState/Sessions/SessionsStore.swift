@@ -495,7 +495,7 @@ package final class SessionsStore {
             try await store(ofSession: id).services.sessions.rename(session, to: trimmed)
         } catch {
             Self.log.error("Rename failed", error: error)
-            project.notice = .failure(title: "Session not renamed", detail: error.message)
+            project.notice = .failure(title: "Session not renamed", detail: error.sentence)
             return
         }
         // Re-check after await: the list may have been reloaded with the new title already, and
@@ -619,15 +619,5 @@ package final class SessionViewer {
         guard items != self.items else { return }
         self.items = items
         outline = PromptOutline.outline(of: items)
-    }
-}
-
-extension SessionStoreError {
-    /// What a notice says about the error.
-    var message: String {
-        switch self {
-        case .emptyTitle: "The name is empty."
-        case .readFailed(_, let reason), .writeFailed(_, let reason): reason
-        }
     }
 }

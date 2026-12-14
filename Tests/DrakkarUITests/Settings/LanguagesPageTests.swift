@@ -42,7 +42,7 @@ struct LanguagesPageTests {
         let expected = NoticeMessage(
             .error,
             title: "Couldn\u{2019}t create lsp.json",
-            detail: CocoaError(.fileWriteNoPermission).localizedDescription
+            detail: "Permission denied"
         )
         #expect(
             await eventually {

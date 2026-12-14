@@ -57,9 +57,10 @@ extension FilesStore {
             if marks[path] == .untracked { return .available }
             return files.contains(path) ? .tracked : .available
         }
-        let prefix = path + "/"
-        if marks.contains(where: { $0.key.hasPrefix(prefix) && $0.value == .untracked }) { return .available }
-        return files.contains { $0.hasPrefix(prefix) } ? .tracked : .available
+        if marks.contains(where: { PathKey.isStrictlyInside($0.key, path) && $0.value == .untracked }) {
+            return .available
+        }
+        return files.contains { PathKey.isStrictlyInside($0, path) } ? .tracked : .available
     }
 
     /// The line Add to .gitignore and Add to .git/info/exclude write for `path` of the shown copy: by path from its

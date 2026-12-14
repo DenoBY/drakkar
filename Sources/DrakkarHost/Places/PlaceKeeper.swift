@@ -1,3 +1,4 @@
+import DrakkarLocalFiles
 import DrakkarModel
 import DrakkarProtocol
 
@@ -297,7 +298,7 @@ package actor PlaceKeeper {
             // A pack cut short, or failed, leaves nothing the size of the repository behind.
             try? FileManager.default.removeItem(at: partial)
             try? FileManager.default.removeItem(at: bundle)
-            if let error = error as? GitError { throw PlaceRefusal.failed(String(describing: error)) }
+            if let error = error as? GitError { throw PlaceRefusal.failed(error.sentence) }
             throw error
         }
     }
@@ -361,7 +362,7 @@ package actor PlaceKeeper {
                 try await git.git(["remote", "remove", "origin"], in: draft)
             }
         } catch {
-            if let error = error as? GitError { throw PlaceRefusal.failed(String(describing: error)) }
+            if let error = error as? GitError { throw PlaceRefusal.failed(error.sentence) }
             throw error
         }
     }
@@ -428,7 +429,7 @@ package actor PlaceKeeper {
             do {
                 try FileManager.default.moveItem(at: path, to: held)
             } catch {
-                throw PlaceRefusal.failed(FileFailure.text(of: error))
+                throw PlaceRefusal.failed(ErrorText.of(error))
             }
         }
         book.places.removeAll { Self.key($0.path) == Self.key(path) }
@@ -455,7 +456,7 @@ package actor PlaceKeeper {
             do {
                 try FileManager.default.moveItem(at: held.folder, to: path)
             } catch {
-                throw PlaceRefusal.failed(FileFailure.text(of: error))
+                throw PlaceRefusal.failed(ErrorText.of(error))
             }
         }
         book.removed.removeAll { $0.id == id }
@@ -472,7 +473,7 @@ package actor PlaceKeeper {
             do {
                 try platform.trash(held.folder)
             } catch {
-                guard platform.removesWhatTrashRefuses else { throw PlaceRefusal.failed(FileFailure.text(of: error)) }
+                guard platform.removesWhatTrashRefuses else { throw PlaceRefusal.failed(ErrorText.of(error)) }
                 try FileManager.default.removeItem(at: held.folder)
             }
         }
@@ -525,7 +526,7 @@ package actor PlaceKeeper {
             let failure = Descriptor.lastError
             switch failure.code {
             case .EEXIST, .ENOTEMPTY, .ENOTDIR, .EISDIR: throw PlaceRefusal.folderTaken
-            default: throw PlaceRefusal.failed(FileFailure.text(of: failure))
+            default: throw PlaceRefusal.failed(ErrorText.of(failure))
             }
         }
         do {
@@ -587,7 +588,7 @@ package actor PlaceKeeper {
                 try FileManager.default.removeItem(atPath: path)
                 return false
             } catch {
-                log.error("A making's folder an earlier run left was not removed", detail: FileFailure.text(of: error))
+                log.error("A making's folder an earlier run left was not removed", error: error)
                 return true
             }
         }
@@ -664,11 +665,11 @@ package actor PlaceKeeper {
                 at: file.deletingLastPathComponent(),
                 withIntermediateDirectories: true
             )
-            try encoder.encode(book).write(to: file, options: .atomic)
+            try AtomicFile.write(encoder.encode(book), to: file)
             self.book = book
         } catch {
             platform.log.error("places.json not written", detail: String(describing: error))
-            throw PlaceRefusal.failed(FileFailure.text(of: error))
+            throw PlaceRefusal.failed(ErrorText.of(error))
         }
     }
 
@@ -685,7 +686,7 @@ package actor PlaceKeeper {
         case let error as HostError: error
         case let error as GitError: .git(error)
         case is CancellationError: .cancelled
-        default: .place(.failed(FileFailure.text(of: error)))
+        default: .place(.failed(ErrorText.of(error)))
         }
     }
 

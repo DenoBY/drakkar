@@ -326,7 +326,7 @@ extension ProjectStore {
             options = try await groupOptions(for: request, chosen: chosen)
             reservedName = try await reserveGroupName(options)
         } catch {
-            return .failure(.unavailable(Self.message(of: error)))
+            return .failure(.unavailable(ErrorText.of(error)))
         }
         guard let name = reservedName else { return .failure(.unavailable("No free workspace name.")) }
         options.name = name
@@ -519,7 +519,7 @@ extension ProjectStore {
         request: NewWorkspaceRequest
     ) -> WorkspaceCreationError {
         var card = Self.creationError(failure.error, name: options.name ?? "", agent: request.agent, request: request)
-        let words = CreationFailureWords(failure, root: project.root, message: Self.message(of: failure.error))
+        let words = CreationFailureWords(failure, root: project.root, message: ErrorText.of(failure.error))
         card.explanation = words.explanation
         card.gitMessage = words.gitMessage
         if case .needsWorkspaceRoot = failure.error { return card }
@@ -566,7 +566,7 @@ extension ProjectStore {
                 preferences: app?.preferences(for: project.path) ?? ProjectPreferences(root: project.path)
             )
         } catch {
-            return .failure(.unavailable(Self.message(of: error)))
+            return .failure(.unavailable(ErrorText.of(error)))
         }
         let created: CreatedWorkspace
         do {
@@ -583,7 +583,7 @@ extension ProjectStore {
         } catch WorktreeError.branchTaken(let branch) {
             return .failure(.branchName(.takenIn(branch: branch, repository: project.name)))
         } catch {
-            return .failure(.unavailable(Self.message(of: error)))
+            return .failure(.unavailable(ErrorText.of(error)))
         }
         return await keepAdded(created, project: project, base: options.base, to: workspace, of: group.id)
     }

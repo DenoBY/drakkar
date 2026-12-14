@@ -383,7 +383,7 @@ extension FilesStore {
         guard let languageServers else { return nil }
         let folder = copy.path(percentEncoded: false)
         let root = (folder as NSString).standardizingPath
-        endServerStarts { key in key.root == root || key.root.hasPrefix(root + "/") }
+        endServerStarts { key in PathKey.isWithin(key.root, root) }
         return Task { await languageServers.stopServers(in: folder) }
     }
 
@@ -557,7 +557,7 @@ extension FilesStore {
         let copies = copies.map(\.path).sorted { $0.path.count > $1.path.count }
         for copy in copies {
             let root = normalized(copy.path(percentEncoded: false))
-            if path.hasPrefix(root + "/") { return (copy, String(path.dropFirst(root.count + 1))) }
+            if let inner = PathKey.relative(path, to: root), !inner.isEmpty { return (copy, inner) }
         }
         return nil
     }

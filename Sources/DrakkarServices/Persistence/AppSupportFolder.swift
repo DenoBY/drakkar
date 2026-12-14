@@ -1,3 +1,4 @@
+import DrakkarLocalFiles
 import DrakkarModel
 import Foundation
 
@@ -43,6 +44,16 @@ package enum PersistenceError: Error, Sendable, Hashable {
     case unsupportedVersion(path: String, version: Int)
 }
 
+extension PersistenceError: UserFacingError {
+    package var sentence: String {
+        switch self {
+        case .readFailed(let path, let reason), .invalidData(let path, let reason): "\(path) can't be read: \(reason)"
+        case .writeFailed(let path, let reason): "\(path) can't be written: \(reason)"
+        case .unsupportedVersion(let path, _): "\(path) is of a version this Drakkar does not read."
+        }
+    }
+}
+
 /// Whole-file reads and atomic writes of small JSON files.
 enum JSONFile {
     /// The contents of `url`, `nil` when the file does not exist.
@@ -56,56 +67,22 @@ enum JSONFile {
         }
     }
 
-    /// Replaces `url` with `data` in one step, creating the folder when needed.
+    /// Replaces `url` with `data` through `AtomicFile`, creating the folder when needed.
     ///
-    /// The data goes to a temporary file that is then renamed, so a crash mid-write leaves the
-    /// old file intact instead of half a JSON document.
-    static func write(_ data: Data, to url: URL) throws(PersistenceError) {
+    /// - Parameters:
+    ///   - data: The new content.
+    ///   - url: The file.
+    ///   - permissions: Its mode; `nil` keeps the mode of the file it replaces, a new one gets what the umask gives.
+    /// - Throws: `PersistenceError.writeFailed`.
+    static func write(_ data: Data, to url: URL, permissions: mode_t? = nil) throws(PersistenceError) {
         do {
             try FileManager.default.createDirectory(
                 at: url.deletingLastPathComponent(),
                 withIntermediateDirectories: true
             )
-            try data.write(to: url, options: .atomic)
+            try AtomicFile.write(data, to: url, mode: permissions)
         } catch {
-            throw .writeFailed(path: url.path(percentEncoded: false), reason: error.localizedDescription)
-        }
-    }
-
-    /// Replaces `url` with `data` in one step, the file having `permissions` from its creation on.
-    ///
-    /// The data goes to a temporary file created with `permissions`, which `rename(2)` then puts in
-    /// its place: `replaceItemAt` would give it the permissions of the file it replaces.
-    ///
-    /// - Parameters:
-    ///   - data: The new content.
-    ///   - url: The file.
-    ///   - permissions: Its mode.
-    ///   - temporaryFolder: Where the temporary file goes, on the same volume; `nil` for next to `url`.
-    /// - Throws: `PersistenceError.writeFailed`.
-    static func write(
-        _ data: Data,
-        to url: URL,
-        permissions: mode_t,
-        temporaryFolder: URL? = nil
-    ) throws(PersistenceError) {
-        let folder = url.deletingLastPathComponent()
-        let temporaryName = ".\(url.lastPathComponent).\(UUID().uuidString).tmp"
-        let temporary = (temporaryFolder ?? folder).appending(path: temporaryName)
-        let path = temporary.path(percentEncoded: false)
-        do {
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            let descriptor = open(path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, permissions)
-            guard descriptor >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
-            let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
-            try handle.write(contentsOf: data)
-            try handle.close()
-            guard rename(path, url.path(percentEncoded: false)) == 0 else {
-                throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
-            }
-        } catch {
-            try? FileManager.default.removeItem(at: temporary)
-            throw .writeFailed(path: url.path(percentEncoded: false), reason: error.localizedDescription)
+            throw .writeFailed(path: url.path(percentEncoded: false), reason: ErrorText.of(error))
         }
     }
 

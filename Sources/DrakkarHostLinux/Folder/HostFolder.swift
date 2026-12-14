@@ -1,3 +1,4 @@
+import DrakkarLocalFiles
 import DrakkarModel
 
 #if canImport(FoundationEssentials)
@@ -218,16 +219,11 @@ package struct HostFolder: Sendable {
     ///
     /// - Throws: `HostFolderError.unwritable` when the file cannot be written.
     static func replaceFile(_ path: String, with bytes: [UInt8]) throws(HostFolderError) {
-        let draft = path + ".\(UUID().uuidString.lowercased()).tmp"
-        let descriptor = POSIX.openDescriptor(draft, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0o600)
-        guard descriptor >= 0 else { throw .unwritable(SystemError("open", path: draft)) }
-        let written = POSIX.writeAll(descriptor, bytes)
-        let failure = written && fsync(descriptor) == 0 ? nil : SystemError("write", path: draft)
-        POSIX.closeDescriptor(descriptor)
-        if failure == nil, rename(draft, path) == 0 { return }
-        let error = failure ?? SystemError("rename", path: path)
-        unlink(draft)
-        throw .unwritable(error)
+        do {
+            try AtomicFile.write(Data(bytes), to: URL(filePath: path), mode: 0o600)
+        } catch {
+            throw .unwritable(SystemError("write", path: path, code: error.code.rawValue))
+        }
     }
 
     /// Reads a small file of this user's that may be missing.

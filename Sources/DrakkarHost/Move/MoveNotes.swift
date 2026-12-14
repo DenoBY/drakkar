@@ -1,3 +1,4 @@
+import DrakkarLocalFiles
 import DrakkarModel
 
 #if canImport(FoundationEssentials)
@@ -33,7 +34,7 @@ struct MoveNotes: Sendable {
             attributes: [.posixPermissions: 0o700]
         )
         let data = try JSONEncoder().encode(Note(text: text))
-        for file in files { try data.write(to: file, options: .atomic) }
+        for file in files { try AtomicFile.write(data, to: file) }
     }
 
     /// The note `session` waits with, which it no longer waits with then; `nil` for none.

@@ -363,7 +363,7 @@ extension FileAutomationStore {
             )
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
         } catch {
-            throw .writeFailed(path: folder.path(percentEncoded: false), reason: FileFailure.text(of: error))
+            throw .writeFailed(path: folder.path(percentEncoded: false), reason: ErrorText.of(error))
         }
         for file in files {
             let target = folder.appending(path: file.path, directoryHint: .notDirectory)
@@ -390,7 +390,7 @@ extension FileAutomationStore {
             do {
                 try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
             } catch {
-                throw .writeFailed(path: root.path(percentEncoded: false), reason: FileFailure.text(of: error))
+                throw .writeFailed(path: root.path(percentEncoded: false), reason: ErrorText.of(error))
             }
             let staging = root.appending(path: ".importing-\(UUID().uuidString)", directoryHint: .isDirectory)
             do throws(AutomationStoreError) {
@@ -413,7 +413,7 @@ extension FileAutomationStore {
         do {
             try FileManager.default.moveItem(at: source, to: target)
         } catch {
-            throw .writeFailed(path: target.path(percentEncoded: false), reason: FileFailure.text(of: error))
+            throw .writeFailed(path: target.path(percentEncoded: false), reason: ErrorText.of(error))
         }
     }
 

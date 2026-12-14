@@ -82,7 +82,7 @@ extension ReviewStore {
         } catch BlockRollbackError.indexNotUpdated(_, let reason) {
             notice = .failure(title: "Index not updated", detail: "Rolled back on disk only: \(reason)")
         } catch {
-            notice = .failure(title: "Rollback failed", detail: Self.rollbackFailure(error))
+            notice = .failure(title: "Rollback failed", detail: ErrorText.of(error))
         }
         await refreshAfterChange()
     }
@@ -108,13 +108,5 @@ extension ReviewStore {
         let count = block.new.isEmpty ? block.old.count : block.new.count
         let lines = count <= 1 ? "line \(start)" : "lines \(start)–\(start + count - 1)"
         return .rolledBack(title: "Change rolled back", detail: "\(path) · \(lines) as in \(base)\(kept)")
-    }
-
-    private static func rollbackFailure(_ error: any Error) -> String {
-        switch error {
-        case BlockRollbackError.missingBase(let path, _): "\(path) is not in the version it goes back to"
-        case is ProjectFilesError: FilesStore.describe(error)
-        default: ProjectStore.message(of: error)
-        }
     }
 }

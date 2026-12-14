@@ -79,7 +79,7 @@ struct ClaudeRunFiles {
         switch error {
         case let clash as MCPServerNameClash: clash.description
         case let failure as StoredFile.Failure: failure.reason
-        default: FileFailure.text(of: error)
+        default: ErrorText.of(error)
         }
     }
 

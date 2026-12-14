@@ -238,7 +238,7 @@ package struct CLIGitClient: GitClient {
             throw GitError.commandFailed(
                 command: arguments.first ?? "git",
                 status: -1,
-                message: FileFailure.text(of: error)
+                message: ErrorText.of(error)
             )
         }
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -1066,7 +1066,7 @@ package struct CLIGitClient: GitClient {
                 try FileManager.default.copyItem(at: index, to: copy)
             }
         } catch {
-            throw GitError.commandFailed(command: "write-tree", status: -1, message: FileFailure.text(of: error))
+            throw GitError.commandFailed(command: "write-tree", status: -1, message: ErrorText.of(error))
         }
         // New objects go to the scratch store; the repository's own are read through the alternate,
         // so nothing is added to `.git/objects`.

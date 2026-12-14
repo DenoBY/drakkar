@@ -26,7 +26,7 @@ extension ReviewStore {
         let key = PathKey.normalized(workspace.path)
         for copy in project.copies {
             let folder = PathKey.normalized(copy.path)
-            if folder == key || folder.hasPrefix(key + "/") { await project.syncAgentFiles(of: copy) }
+            if PathKey.isWithin(folder, key) { await project.syncAgentFiles(of: copy) }
         }
         let answer: DeleteFactsAnswer
         do {
@@ -176,12 +176,12 @@ extension ReviewStore {
     private func deleteFacts(_ read: DeleteDialogFacts, of workspace: WorkspaceModel) -> DeleteFacts? {
         guard let project, let removed = read.snapshot.targetMember else { return nil }
         let folder = PathKey.normalized(workspace.path)
-        let root = PathKey.normalized(project.project.root) + "/"
+        let root = PathKey.normalized(project.project.root)
         let snapshot = read.snapshot
         return DeleteFacts(
             workspace: workspace,
             branch: read.branch ?? workspace.branch,
-            folder: folder.hasPrefix(root) ? String(folder.dropFirst(root.count)) : folder,
+            folder: PathKey.relative(folder, to: root).flatMap { $0.isEmpty ? nil : $0 } ?? folder,
             unsentNotes: notes(of: workspace).count,
             uncommitted: removed.uncommitted,
             unmergedCommits: read.unmergedCommits,

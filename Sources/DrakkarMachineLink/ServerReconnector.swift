@@ -1,3 +1,4 @@
+import DrakkarModel
 import DrakkarRemote
 import DrakkarUI
 import Foundation
@@ -61,7 +62,7 @@ final class ServerReconnector: ServerConnecting {
                 return true
             } catch {
                 guard error != .cancelled, !cancelled, let model else { return false }
-                model.unreachable(error.words)
+                model.unreachable(error.sentence)
                 let again = await withCheckedContinuation { retry = $0 }
                 guard again else { return false }
                 model.reached(.ssh)
@@ -97,14 +98,14 @@ final class ServerReconnector: ServerConnecting {
                     retriedQuietly = true
                     continue
                 } catch {
-                    reason = MachineWords.of(error)
+                    reason = ErrorText.of(error)
                 }
             } catch  where Self.passes(error) && !retriedQuietly && !cancelled {
                 retriedQuietly = true
                 continue
             } catch {
                 guard !cancelled else { return nil }
-                reason = error.words
+                reason = error.sentence
             }
             guard !cancelled, await tryAgain(after: reason) else { return nil }
         }

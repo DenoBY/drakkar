@@ -1,3 +1,4 @@
+import DrakkarLocalFiles
 import DrakkarModel
 import DrakkarProtocol
 
@@ -105,7 +106,7 @@ struct MoveFolders: Sendable {
     func write(_ journal: MoveJournal) throws {
         try make(journal.id)
         let data = try JSONEncoder().encode(journal)
-        try data.write(to: journalFile(of: journal.id), options: .atomic)
+        try AtomicFile.write(data, to: journalFile(of: journal.id))
     }
 
     /// Forgets a move and every file of it.

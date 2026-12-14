@@ -84,7 +84,7 @@ package nonisolated enum ServerPaste {
         case .refused(.notOnThisMachine): "This machine doesn’t take pasted files."
         case .notFound: "The terminal’s session has ended."
         case .outcomeUnknown: "The connection dropped while \(name) was uploading."
-        default: HostErrorText.sentence(error)
+        default: error.sentence
         }
     }
 }

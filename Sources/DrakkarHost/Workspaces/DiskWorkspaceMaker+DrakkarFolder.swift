@@ -68,7 +68,7 @@ extension DiskWorkspaceMaker {
             try await markers.noteCopiedFolder(ScriptsFolder.contents(in: workspace), at: record)
         } catch {
             // Without the note the next copy finds the files untracked and leaves them.
-            platform.log.error("Noting the copied .drakkar/workspace failed", detail: FileFailure.text(of: error))
+            platform.log.error("Noting the copied .drakkar/workspace failed", error: error)
         }
         return .done(setAside: setAside)
     }
@@ -79,7 +79,7 @@ extension DiskWorkspaceMaker {
             try await InfoExclude.apply(.setAsideScripts, to: try await git.gitPath("info/exclude", in: workspace))
         } catch {
             // The folder still goes aside: it shows as untracked, which costs nothing but a line in status.
-            platform.log.error("Excluding .drakkar.kept failed", detail: FileFailure.text(of: error))
+            platform.log.error("Excluding .drakkar.kept failed", error: error)
         }
     }
 
@@ -98,7 +98,7 @@ extension DiskWorkspaceMaker {
                     try FileManager.default.moveItem(at: folder, to: aside)
                     return name
                 } catch {
-                    platform.log.error("Moving .drakkar/workspace aside failed", detail: FileFailure.text(of: error))
+                    platform.log.error("Moving .drakkar/workspace aside failed", error: error)
                     return nil
                 }
             }
@@ -164,7 +164,7 @@ extension DiskWorkspaceMaker {
                 withIntermediateDirectories: true
             )
         } catch {
-            return [FailedCopy(path: WorkspaceConfig.folderPath, reason: FileFailure.text(of: error))]
+            return [FailedCopy(path: WorkspaceConfig.folderPath, reason: ErrorText.of(error))]
         }
         var failures: [FailedCopy] = []
         for (path, file) in files.files.sorted(by: { $0.key < $1.key }) {
@@ -175,12 +175,12 @@ extension DiskWorkspaceMaker {
                     withIntermediateDirectories: true
                 )
             } catch {
-                failures.append(FailedCopy(path: path, reason: FileFailure.text(of: error)))
+                failures.append(FailedCopy(path: path, reason: ErrorText.of(error)))
                 continue
             }
             // The resolved file, so a link's target is copied as a plain file with its mode.
             if let error = platform.copy(file, to: destination.path(percentEncoded: false), event: { _ in .proceed }) {
-                failures.append(FailedCopy(path: path, reason: FileFailure.text(errno: error)))
+                failures.append(FailedCopy(path: path, reason: ErrorText.of(errno: error)))
             }
         }
         return failures

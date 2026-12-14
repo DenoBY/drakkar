@@ -36,7 +36,7 @@ package struct DiskFiles: ProjectFiles, FileReader {
         do {
             return try Data(contentsOf: file)
         } catch {
-            throw ProjectFilesError.failed(FileFailure.text(of: error))
+            throw ProjectFilesError.failed(ErrorText.of(error))
         }
     }
 
@@ -82,7 +82,7 @@ package struct DiskFiles: ProjectFiles, FileReader {
         switch errno {
         case ENOENT, ENOTDIR: return nil
         case ELOOP: throw ProjectFilesError.failed("\(file.lastPathComponent) is a loop of symbolic links")
-        case let code: throw ProjectFilesError.failed(FileFailure.text(errno: code))
+        case let code: throw ProjectFilesError.failed(ErrorText.of(errno: code))
         }
     }
 
@@ -131,7 +131,7 @@ package struct DiskFiles: ProjectFiles, FileReader {
     static func writeFailure(_ error: any Error) -> String {
         if let posix = error as? POSIXError, let reason = posixReasons[posix.code.rawValue] { return reason }
         if let cocoa = error as? CocoaError, let reason = cocoaReasons[cocoa.code.rawValue] { return reason }
-        return FileFailure.text(of: error)
+        return ErrorText.of(error)
     }
 
     private static let posixReasons: [Int32: String] = [
@@ -187,11 +187,6 @@ package struct DiskFiles: ProjectFiles, FileReader {
         return (parent.hasSuffix("/") ? parent : parent + "/") + url.lastPathComponent
     }
 
-    /// Returns whether `path` is `folder` or inside it.
-    static func isInside(_ path: String, _ folder: String) -> Bool {
-        path == folder || path.hasPrefix(folder.hasSuffix("/") ? folder : folder + "/")
-    }
-
     /// `nil` when `path` does not exist.
     static func existingRealPath(_ path: String) -> String? {
         guard let resolved = realpath(path, nil) else { return nil }
@@ -220,7 +215,7 @@ package struct DiskFiles: ProjectFiles, FileReader {
         } catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {
             return .missing
         } catch {
-            throw ProjectFilesError.failed(FileFailure.text(of: error))
+            throw ProjectFilesError.failed(ErrorText.of(error))
         }
         // The file may have grown between the look at its size and the read.
         return data.count > limit ? .tooLarge(bytes: data.count) : .bytes(data)
@@ -233,14 +228,14 @@ package struct DiskFiles: ProjectFiles, FileReader {
         do {
             try manager.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         } catch {
-            throw ProjectFilesError.failed(FileFailure.text(of: error))
+            throw ProjectFilesError.failed(ErrorText.of(error))
         }
         // Created only if still absent: an agent may write the file since the look above, and a plain
         // create would empty it.
         let descriptor = open(path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0o666)
         guard descriptor >= 0 else {
             if errno == EEXIST { throw ProjectFilesError.alreadyExists(file.lastPathComponent) }
-            throw ProjectFilesError.failed(FileFailure.text(errno: errno))
+            throw ProjectFilesError.failed(ErrorText.of(errno: errno))
         }
         close(descriptor)
     }
@@ -256,7 +251,7 @@ package struct DiskFiles: ProjectFiles, FileReader {
         do {
             try manager.moveItem(at: source, to: destination)
         } catch {
-            throw ProjectFilesError.failed(FileFailure.text(of: error))
+            throw ProjectFilesError.failed(ErrorText.of(error))
         }
     }
 
@@ -267,7 +262,7 @@ package struct DiskFiles: ProjectFiles, FileReader {
             // A machine without a trash refuses, and the client says so in its own words.
             throw refusal
         } catch {
-            throw ProjectFilesError.failed(FileFailure.text(of: error))
+            throw ProjectFilesError.failed(ErrorText.of(error))
         }
     }
 

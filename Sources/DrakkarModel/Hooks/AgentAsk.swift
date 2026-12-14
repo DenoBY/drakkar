@@ -193,9 +193,8 @@ extension AgentAsk {
         guard path.hasPrefix("/") else { return path }
         var standard = URL(filePath: path).standardized.path(percentEncoded: false)
         if privateLinks.contains(where: { standard.hasPrefix($0) }) { standard.removeFirst("/private".count) }
-        if standard.hasPrefix(root + "/") { return String(standard.dropFirst(root.count + 1)) }
-        if standard == home { return "~" }
-        if standard.hasPrefix(home + "/") { return "~" + standard.dropFirst(home.count) }
+        if let inner = PathKey.relative(standard, to: root), !inner.isEmpty { return inner }
+        if let inner = PathKey.relative(standard, to: home) { return inner.isEmpty ? "~" : "~/" + inner }
         return standard
     }
 }

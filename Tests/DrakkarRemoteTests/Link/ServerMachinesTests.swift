@@ -200,7 +200,7 @@ struct ServerMachinesTests {
         )
         store.start()
         #expect(await eventually { machines.model.details["dev-1"]?.lastError != nil })
-        #expect(machines.model.details["dev-1"]?.lastError == SSHFailure.signInNeeded.words)
+        #expect(machines.model.details["dev-1"]?.lastError == SSHFailure.signInNeeded.sentence)
         guard case .offline = machines.model.servers.first?.health else {
             Issue.record("dev-1 is \(String(describing: machines.model.servers.first?.health))")
             return
@@ -600,7 +600,7 @@ struct ServerMachinesTests {
         machines.model.confirmRemove()
         #expect(machines.model.removal == .stopping)
         #expect(await eventually { machines.model.removal != .stopping })
-        #expect(machines.model.removal == .stopFailed(.refused(HostError.notFound.words)))
+        #expect(machines.model.removal == .stopFailed(.refused(HostError.notFound.sentence)))
         #expect(store.servers.map(\.name) == ["dev-1"])
         let session = try #require(seen.sessions.first)
         #expect(await !session.runs.contains { $0.command.line.contains(HostCommands.removedLine) })
@@ -653,7 +653,7 @@ struct ServerMachinesTests {
 
     @Test func aStopThatFailedSaysWhyInTheSheetsWords() {
         #expect(ServerMachines.stopFailure(HostError.offline) == .dropped)
-        #expect(ServerMachines.stopFailure(HostError.notFound) == .refused(HostError.notFound.words))
+        #expect(ServerMachines.stopFailure(HostError.notFound) == .refused(HostError.notFound.sentence))
     }
 
     @Test func removeWithoutStopLeavesTheHostAlone() async throws {

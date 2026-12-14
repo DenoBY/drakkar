@@ -74,7 +74,7 @@ package actor ClaudeConfigSync {
         do {
             try StoredFile.write(try StoredFile.encode(after), to: folders.instructionsList)
         } catch {
-            throw .diskFailed("\(error)")
+            throw .diskFailed(ErrorText.of(error))
         }
         return result
     }
@@ -130,7 +130,7 @@ package actor ClaudeConfigSync {
                 to: folders.carriedSettings
             )
         } catch {
-            throw .diskFailed("\(error)")
+            throw .diskFailed(ErrorText.of(error))
         }
         return ClaudeSettingsSyncResult(skipped: carried.skipped)
     }
@@ -150,7 +150,7 @@ package actor ClaudeConfigSync {
         do {
             try StoredFile.write(try StoredFile.encode(JSONValue.object(settings)), to: folders.settings)
         } catch {
-            throw .diskFailed("\(error)")
+            throw .diskFailed(ErrorText.of(error))
         }
     }
 

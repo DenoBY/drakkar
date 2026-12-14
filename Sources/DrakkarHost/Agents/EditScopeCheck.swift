@@ -40,7 +40,7 @@ enum EditScopeCheck {
         let readOnly = resolved(scope.readOnly)
         let open = resolved(writable)
         func within(_ folders: [String], _ path: String) -> Bool {
-            folders.contains { AgentEditScope.contains($0, path) }
+            folders.contains { PathKey.isWithin(path, $0) }
         }
         let paths = spellings(of: given, cwd: base)
         let allowed = paths.allSatisfy { path in
@@ -61,8 +61,7 @@ enum EditScopeCheck {
         let root = resolved([shared.root])
         let projects = resolved(shared.projects)
         return paths.contains { path in
-            root.contains { AgentEditScope.contains($0, path) }
-                && !projects.contains { AgentEditScope.contains($0, path) }
+            root.contains { PathKey.isWithin(path, $0) } && !projects.contains { PathKey.isWithin(path, $0) }
         }
     }
 

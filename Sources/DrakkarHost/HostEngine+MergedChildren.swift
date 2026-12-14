@@ -452,7 +452,7 @@ extension HostEngine {
     /// True while a Merge or Delete runs for the workspace at the normalized path `key`, a folder inside it or the
     /// folder it is in.
     private func isClaimed(_ key: String) -> Bool {
-        deletes.removing.contains { $0 == key || $0.hasPrefix(key + "/") || key.hasPrefix($0 + "/") }
+        deletes.removing.contains { PathKey.isWithin($0, key) || PathKey.isWithin(key, $0) }
     }
 
     /// True when `worktree` was seen ahead of where it merges, by the engine or by the client that asks.

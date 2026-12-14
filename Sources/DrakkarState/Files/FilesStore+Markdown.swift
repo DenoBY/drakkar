@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarModel
 import Foundation
 
 /// How the editor shows a Markdown, SVG, CSV or TSV file: the source, the source beside its preview, or the
@@ -81,7 +82,7 @@ extension FilesStore {
         guard case .file(let relative, _) = MarkdownLinkTarget.resolve("/" + path, from: "") else { return nil }
         let file = copy.appending(path: relative, directoryHint: .notDirectory)
         let root = normalized(copy.path(percentEncoded: false))
-        guard normalized(file.path(percentEncoded: false)).hasPrefix(root + "/") else { return nil }
+        guard PathKey.isStrictlyInside(normalized(file.path(percentEncoded: false)), root) else { return nil }
         return try? await filesServices.files.read(file)
     }
 

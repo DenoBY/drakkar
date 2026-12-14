@@ -18,6 +18,15 @@ package enum FileWatchError: Error, Sendable, Hashable {
     case readFailed(path: String, reason: String)
 }
 
+extension FileWatchError: UserFacingError {
+    package var sentence: String {
+        switch self {
+        case .cannotOpen(_, let code): ErrorText.of(errno: code)
+        case .readFailed(_, let reason): reason
+        }
+    }
+}
+
 /// Follows files that grow, such as a live session's transcript.
 package protocol FileFollower: Sendable {
     /// Streams bytes appended to `file` from `offset` on, starting with what is already there.

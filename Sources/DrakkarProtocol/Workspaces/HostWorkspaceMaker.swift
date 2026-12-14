@@ -107,7 +107,7 @@ package struct HostWorkspaceMaker: WorkspaceMaker {
         do {
             return try await streamed(call, as: [FailedCopy].self)
         } catch {
-            return [FailedCopy(path: root.path(percentEncoded: false), reason: String(describing: error))]
+            return [FailedCopy(path: root.path(percentEncoded: false), reason: ErrorText.of(error))]
         }
     }
 

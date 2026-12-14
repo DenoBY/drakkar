@@ -318,7 +318,7 @@ package actor ConnectionSignIns {
         )
         for level in [store, folder] {
             guard mkdir(level.path(percentEncoded: false), 0o700) == 0 || errno == EEXIST else {
-                throw StoredFile.Failure(reason: FileFailure.text(errno: errno))
+                throw StoredFile.Failure(reason: ErrorText.of(errno: errno))
             }
         }
         chmod(folder.path(percentEncoded: false), 0o700)

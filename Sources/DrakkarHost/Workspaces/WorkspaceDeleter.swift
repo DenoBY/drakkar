@@ -104,7 +104,7 @@ struct WorkspaceDeleter: Sendable {
             }
             commits = try await git.commitCount("\(target.branch)..\(branch)", in: request.project)
         } catch {
-            return .failure(DeleteRefusal(reason: Self.message(of: error)))
+            return .failure(DeleteRefusal(reason: ErrorText.of(error)))
         }
         let head = status.head
         // A squash leaves the branch's commits outside the target: its tip is what went in.
@@ -256,7 +256,7 @@ struct WorkspaceDeleter: Sendable {
             // though `branch -d` checks the main checkout's.
             if !target.isMainCheckout, !squash { mergedTip = status.head }
         } catch {
-            return keep(Self.message(of: error))
+            return keep(ErrorText.of(error))
         }
         let checked: Checked
         // Only where panes are now: the client's tabs at the ask may have closed since, and it answers for its own
@@ -398,7 +398,7 @@ struct WorkspaceDeleter: Sendable {
             let files = status.changes.map(\.path)
             guard files.isEmpty else { return "Uncommitted files: " + files.sorted().joined(separator: ", ") + "." }
         } catch {
-            return Self.message(of: error)
+            return ErrorText.of(error)
         }
         return nil
     }
@@ -446,7 +446,7 @@ struct WorkspaceDeleter: Sendable {
                 in: request
             )
         } catch {
-            return .failure(DeleteRefusal(reason: Self.message(of: error)))
+            return .failure(DeleteRefusal(reason: ErrorText.of(error)))
         }
         let lost = await lostAgentFiles(in: snapshot, to: destination, told: told)
         if !lost.isEmpty {
@@ -594,17 +594,7 @@ struct WorkspaceDeleter: Sendable {
         case RemovalReadError.notListed: "git no longer lists it. Forget it from the sidebar instead."
         case RemovalReadError.unchecked: "Not connected — couldn't check what runs in it."
         case RemovalReadError.plan(let reason): RemovalSnapshot.reason(reason)
-        default: message(of: error)
-        }
-    }
-
-    /// One sentence for a failure of git or the disk.
-    static func message(of error: any Error) -> String {
-        switch error {
-        case GitError.commandFailed(let command, let status, let message, _):
-            message.isEmpty ? "git \(command) failed with exit status \(status)." : message
-        case GitError.timedOut(let command): "git \(command) took too long and was stopped."
-        default: String(describing: error)
+        default: ErrorText.of(error)
         }
     }
 }

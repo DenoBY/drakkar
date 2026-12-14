@@ -28,7 +28,7 @@ extension ProjectStore {
             try await services.git.abort(operation, in: copy.path)
             failure = nil
         } catch {
-            failure = Self.message(of: error)
+            failure = ErrorText.of(error)
         }
         await refreshGit()
         return failure
@@ -47,7 +47,7 @@ extension ProjectStore {
             _ = try await services.git.continueOperation(operation, in: copy.path)
             failure = nil
         } catch {
-            failure = Self.message(of: error)
+            failure = ErrorText.of(error)
         }
         await refreshGit()
         return failure
@@ -66,7 +66,7 @@ extension ProjectStore {
             _ = try await services.git.skip(operation, in: copy.path)
             failure = nil
         } catch {
-            failure = Self.message(of: error)
+            failure = ErrorText.of(error)
         }
         await refreshGit()
         return failure

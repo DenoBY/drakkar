@@ -48,7 +48,7 @@ package enum CommitCherryPick {
                     .error,
                     title: "Cherry-pick failed",
                     // A long refusal of git stands whole in red lines; its first line would repeat it.
-                    detail: lines.isEmpty ? ProjectStore.message(of: error) : nil,
+                    detail: lines.isEmpty ? ErrorText.of(error) : nil,
                     alert: lines.isEmpty ? nil : lines.joined(separator: "\n")
                 )
             )

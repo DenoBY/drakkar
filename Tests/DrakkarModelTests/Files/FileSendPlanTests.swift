@@ -64,13 +64,4 @@ struct FileSendPlanTests {
         #expect(FileSendPath.isLeftOut(".git"))
         #expect(!FileSendPath.isLeftOut(".github"))
     }
-
-    @Test func aResolvedPathIsInsideTheRootOnlyBelowIt() {
-        #expect(FileSendPath.contains("/home/dev/sundial", "/home/dev/sundial"))
-        #expect(FileSendPath.contains("/home/dev/sundial", "/home/dev/sundial/.drakkar/workspace"))
-        #expect(FileSendPath.contains("/home/dev/sundial/", "/home/dev/sundial/a"))
-        #expect(!FileSendPath.contains("/home/dev/sundial", "/home/dev/sundial-old/a"))
-        #expect(!FileSendPath.contains("/home/dev/sundial", "/home/dev"))
-        #expect(!FileSendPath.contains("/home/dev/sundial", "/etc/passwd"))
-    }
 }

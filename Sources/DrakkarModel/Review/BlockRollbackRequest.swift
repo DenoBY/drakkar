@@ -68,3 +68,12 @@ package enum BlockRollbackError: Error, Codable, Sendable, Hashable {
     /// The file on disk was rolled back, but writing the index failed; `reason` is git's.
     case indexNotUpdated(path: String, reason: String)
 }
+
+extension BlockRollbackError: UserFacingError {
+    package var sentence: String {
+        switch self {
+        case .missingBase(let path, _): "\(path) is not in the version it goes back to"
+        case .indexNotUpdated(_, let reason): "Rolled back on disk only: \(reason)"
+        }
+    }
+}

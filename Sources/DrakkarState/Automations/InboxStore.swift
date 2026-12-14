@@ -143,7 +143,7 @@ package struct InboxPointRef: Sendable, Hashable {
 }
 
 /// Why taking a point of a plan did nothing.
-package enum InboxActionError: Error, Sendable, Hashable, CustomStringConvertible {
+package enum InboxActionError: Error, Sendable, Hashable, UserFacingError, CustomStringConvertible {
     case noSuchPoint
     /// The item has no project: the menu asks for one.
     case needsProject
@@ -866,7 +866,7 @@ package final class InboxStore {
             _ = try await services.host.request(.answer(itemID: id, label: label))
         } catch {
             pendingAnswers[id] = nil
-            return .blocked(InboxResumeBlock(reason: "Your answer did not reach the agent: \(error)"))
+            return .blocked(InboxResumeBlock(reason: "Your answer did not reach the agent: \(ErrorText.of(error))"))
         }
         await services.background.wakeProgram()
         return .sent

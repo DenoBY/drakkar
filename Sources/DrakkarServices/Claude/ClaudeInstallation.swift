@@ -91,7 +91,7 @@ package struct ClaudeInstallation: Sendable {
         do {
             result = try await run(program, ["auth", "status", "--json"], within: Self.askLimit)
         } catch {
-            throw .failed("\(error)", command: nil)
+            throw .failed(ErrorText.of(error), command: nil)
         }
         // It answers 1 when signed out, with the same JSON.
         guard let reply = try? JSONDecoder().decode(StatusReply.self, from: result.stdout) else {
@@ -114,7 +114,7 @@ package struct ClaudeInstallation: Sendable {
         do {
             result = try await run(program, ["install", version.description], within: Self.installLimit)
         } catch {
-            throw .failed("\(error)", command: command)
+            throw .failed(ErrorText.of(error), command: command)
         }
         guard result.succeeded else { throw .failed(Self.said(result), command: command) }
         // The installer may have put the version where this Mac's agents do not look.

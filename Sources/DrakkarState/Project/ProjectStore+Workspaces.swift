@@ -128,7 +128,7 @@ extension ProjectStore {
             layout = try await services.worktrees.layout(for: project.root, settings: app?.settings ?? Settings())
             reservedName = try await reserveWorkspaceName(layout: layout)
         } catch {
-            return .failure(.unavailable(Self.message(of: error)))
+            return .failure(.unavailable(ErrorText.of(error)))
         }
         guard let name = reservedName else { return .failure(.unavailable("No free workspace name.")) }
         nameCreating(pending.id, name)
@@ -424,7 +424,7 @@ extension ProjectStore {
         agent: AgentKind,
         request: NewWorkspaceRequest
     ) -> WorkspaceCreationError {
-        let words = CreationFailureWords(error as? WorktreeError, message: message(of: error))
+        let words = CreationFailureWords(error as? WorktreeError, message: ErrorText.of(error))
         var card = WorkspaceCreationError(
             name: name,
             explanation: words.explanation,

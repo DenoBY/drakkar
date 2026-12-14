@@ -5,7 +5,7 @@
 #endif
 
 /// Why a run of an automation can't take a connection, in words for the person.
-package struct AutomationConnectionRefusal: Error, Sendable, Hashable, CustomStringConvertible {
+package struct AutomationConnectionRefusal: Error, Sendable, Hashable, UserFacingError, CustomStringConvertible {
     package var description: String
 
     package init(_ description: String) {

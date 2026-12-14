@@ -362,6 +362,6 @@ package struct ServerRequirements: Sendable {
 
     /// `41 GB`, `512 MB`: in units of 1024, as `df -h` and `free -h` on the server count them.
     nonisolated static func size(_ bytes: UInt64) -> String {
-        ByteCountFormatter.string(fromByteCount: Int64(clamping: bytes), countStyle: .memory)
+        HostInstallFailure.size(bytes)
     }
 }

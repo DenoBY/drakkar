@@ -774,7 +774,7 @@ extension AppStore {
             case HostError.git(let error): error
             default: nil
             }
-        let message = gitError.map { "git: " + $0.sentence } ?? ProjectStore.message(of: error)
+        let message = gitError.map { "git: " + $0.sentence } ?? ErrorText.of(error)
         return String(message.split(whereSeparator: \.isNewline).first ?? "")
     }
 

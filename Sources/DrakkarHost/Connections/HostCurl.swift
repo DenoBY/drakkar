@@ -110,7 +110,7 @@ enum HostCurl {
         do {
             result = try await processes.run(request)
         } catch {
-            throw .notRun("\(error)")
+            throw .notRun(ErrorText.of(error))
         }
         let headText = ((try? Data(contentsOf: head)) ?? Data()).lossyUTF8
         return Answer(head: headText, body: result.stdout, result: result)

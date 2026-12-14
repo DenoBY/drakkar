@@ -284,7 +284,7 @@ package enum AgentHeadlessEvent: Sendable, Hashable {
 }
 
 /// Why a run without a terminal did not start, in words for the person.
-package struct AgentHeadlessRefusal: Error, Sendable, Hashable, CustomStringConvertible {
+package struct AgentHeadlessRefusal: Error, Sendable, Hashable, UserFacingError, CustomStringConvertible {
     /// What stands in the way.
     package enum Cause: Sendable, Hashable {
         case programNotFound

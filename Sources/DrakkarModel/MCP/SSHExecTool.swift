@@ -177,7 +177,7 @@ package enum SSHExecTool {
 }
 
 /// Why a command did not run on an SSH connection's host, in words for the agent and the user.
-package struct SSHExecFailure: Error, Sendable, Hashable, CustomStringConvertible {
+package struct SSHExecFailure: Error, Sendable, Hashable, UserFacingError, CustomStringConvertible {
     package var description: String
     /// Why the host was not reached, as the journal of calls keeps it; `nil` when `ssh` was never tried or reached it.
     package var failure: ConnectionFailure?

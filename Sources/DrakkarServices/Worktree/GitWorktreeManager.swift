@@ -149,7 +149,7 @@ package struct GitWorktreeManager: WorktreeManager {
         } catch {
             // The machine was not asked, or did not say how it went: a setup that did not start, which the agent waits
             // for as for a failed one.
-            created.setup = .couldNotStart(reason: Self.reason(error))
+            created.setup = .couldNotStart(reason: ErrorText.of(error))
         }
         return created
     }
@@ -211,7 +211,7 @@ package struct GitWorktreeManager: WorktreeManager {
         do {
             return try await scripts.run(request) { _ in }?.outcome
         } catch {
-            return .couldNotStart(reason: Self.reason(error))
+            return .couldNotStart(reason: ErrorText.of(error))
         }
     }
 
@@ -277,24 +277,6 @@ package struct GitWorktreeManager: WorktreeManager {
             throw WorktreeError.git(error)
         } catch let error as any MachineCallFailure {
             throw WorktreeError.unanswered(mayHaveRun: !error.notReached)
-        }
-    }
-
-    /// Returns the text a removal notice shows for a failed step, and a setup that did not start for why.
-    static func reason(_ error: any Error) -> String {
-        switch error {
-        case GitError.commandFailed(_, _, let message, _):
-            message
-        case GitError.gitNotFound:
-            "git is not installed"
-        case let error as WorktreeEntryError:
-            String(describing: error)
-        case WorktreeError.unanswered(mayHaveRun: false):
-            "Not connected to its machine."
-        case WorktreeError.unanswered(mayHaveRun: true):
-            "Its machine did not say how it went."
-        default:
-            error.localizedDescription
         }
     }
 

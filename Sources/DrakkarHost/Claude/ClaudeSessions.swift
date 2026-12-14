@@ -326,8 +326,8 @@ package actor ClaudeSessions: SessionStore {
                 }
             case .byPrefix:
                 return summaries.filter { summary in
-                    let cwd = ClaudeFolders.plainPath(of: summary.cwd) + "/"
-                    return workspacesFolders.contains { cwd.hasPrefix($0 + "/") }
+                    let cwd = ClaudeFolders.plainPath(of: summary.cwd)
+                    return workspacesFolders.contains { PathKey.isWithin(cwd, $0) }
                 }
             }
         }
@@ -767,7 +767,7 @@ package actor ClaudeSessions: SessionStore {
         }
         // O_APPEND makes the write land at the real end even while Claude Code appends to a live session.
         let descriptor = open(path, O_RDWR | O_APPEND | O_CLOEXEC | O_NOFOLLOW)
-        guard descriptor >= 0 else { throw .writeFailed(path: path, reason: FileFailure.text(errno: errno)) }
+        guard descriptor >= 0 else { throw .writeFailed(path: path, reason: ErrorText.of(errno: errno)) }
         let file = Descriptor(descriptor)
         var data = Data()
         var info = stat()
@@ -781,7 +781,7 @@ package actor ClaudeSessions: SessionStore {
         data.append(record)
         let written = data.withUnsafeBytes { write(descriptor, $0.baseAddress, $0.count) }
         guard written == data.count else {
-            throw .writeFailed(path: path, reason: written < 0 ? FileFailure.text(errno: errno) : "short write")
+            throw .writeFailed(path: path, reason: written < 0 ? ErrorText.of(errno: errno) : "short write")
         }
         withExtendedLifetime(file) {}
     }
@@ -876,7 +876,7 @@ struct TranscriptFile {
 
     init(_ url: URL) throws(Failure) {
         let descriptor = open(url.path(percentEncoded: false), O_RDONLY | O_CLOEXEC)
-        guard descriptor >= 0 else { throw Failure(reason: FileFailure.text(errno: errno)) }
+        guard descriptor >= 0 else { throw Failure(reason: ErrorText.of(errno: errno)) }
         file = Descriptor(descriptor)
     }
 
@@ -894,7 +894,7 @@ struct TranscriptFile {
                 )
             }
             if read < 0 {
-                guard errno == EINTR else { throw Failure(reason: FileFailure.text(errno: errno)) }
+                guard errno == EINTR else { throw Failure(reason: ErrorText.of(errno: errno)) }
                 continue
             }
             guard read > 0 else { break }

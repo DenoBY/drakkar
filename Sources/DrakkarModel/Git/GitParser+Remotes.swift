@@ -166,6 +166,7 @@ extension GitParser {
     /// The longest matching remote wins, so a remote named `team/origin` is not cut at its slash.
     /// - Returns: The remote and branch, `nil` when no remote matches.
     package static func remoteBranch(_ name: String, remotes: [String]) -> UpstreamRef? {
+        // swiftlint:disable:next path_prefix
         let matching = remotes.filter { name.hasPrefix($0 + "/") }.max { $0.count < $1.count }
         guard let remote = matching else { return nil }
         return UpstreamRef(remote: remote, branch: String(name.dropFirst(remote.count + 1)))

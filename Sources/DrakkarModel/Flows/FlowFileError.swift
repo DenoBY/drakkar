@@ -5,7 +5,7 @@
 #endif
 
 /// Why a flow file could not be read, worded for the person who edits it.
-package struct FlowFileError: Error, Sendable, Hashable, CustomStringConvertible {
+package struct FlowFileError: Error, Sendable, Hashable, UserFacingError, CustomStringConvertible {
     /// What is wrong with the file.
     package enum Problem: Sendable, Hashable {
         case unreadable(String)
