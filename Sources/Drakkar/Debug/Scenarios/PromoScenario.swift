@@ -128,7 +128,12 @@ enum PromoScenario {
 
     static let scenario = Scenario(
         block: .workspaces,
-        covers: ScenarioPaths("Scripts/promo.sh", "Scripts/replay-claude.py", "Scripts/replay/promo.py"),
+        covers: ScenarioPaths(
+            "Scripts/promo.sh",
+            "Scripts/replay-claude.py",
+            "Scripts/replay/promo.py",
+            "Sources/Drakkar/Debug/Scenarios/DemoFolders.swift",
+        ),
         summary: "The promo film: bookmarks with three agents, a new workspace and its task, Review, a note sent to "
             + "the agent and its fix, Merge, the Git log, api's claude asking and answered from its notice, Scratch, "
             + "an automation's report opened from its notice in the Inbox; replayed claudes (Scripts/promo.sh)",

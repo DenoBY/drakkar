@@ -524,7 +524,12 @@ enum SiteShotsScenario {
 
     static let scenario = Scenario(
         block: .workspaces,
-        covers: ScenarioPaths("Scripts/site_shots.sh", "Scripts/replay-claude.py", "Scripts/replay/site.py"),
+        covers: ScenarioPaths(
+            "Scripts/site_shots.sh",
+            "Scripts/replay-claude.py",
+            "Scripts/replay/site.py",
+            "Sources/Drakkar/Debug/Scenarios/DemoFolders.swift",
+        ),
         summary: "Pictures and films for the website and the docs: three real Claude Code agents in workspaces, "
             + "Review with notes sent to the agent, Sessions, the Git log, Files, the Backlog, the Inbox, a server, "
             + "Scratch, Settings › Connections, a claude handing work out with create_workspaces and the notices of "
