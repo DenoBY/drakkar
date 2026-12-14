@@ -52,7 +52,7 @@ struct MachineSheetsTests {
 
     @Test func moveShowsWhatMovesAndTheStepsItTakesItselfFirst() {
         let plain = MoveWorkspaceModel(facts: facts(), mover: Recorder()).sheet
-        #expect(plain.lines.map(\.title) == ["Branch fix", "Uncommitted changes", "Claude tabs · reopen on dev-1"])
+        #expect(plain.lines.map(\.title) == ["Branch fix", "Uncommitted changes", "Agent tabs · reopen on dev-1"])
         #expect(plain.primary?.title == "Move to dev-1")
         #expect(plain.warnings == ["Copy files `.env` go as they are — with any secrets in them."])
         #expect(plain.check?.title == "Run setup on dev-1: `uv sync`")
