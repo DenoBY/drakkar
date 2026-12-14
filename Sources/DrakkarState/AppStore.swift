@@ -65,6 +65,7 @@ package final class AppStore {
         didSet { noticeCenter.settings = settings.notifications }
     }
     @ObservationIgnored private var settingsEchoes = SettingsEchoes()
+    @ObservationIgnored private var lastSettingsWrite: Task<Void, Never>?
     package internal(set) var windows: [WindowModel] = [] {
         didSet {
             let open = Set(windows.map(\.id))
@@ -920,7 +921,7 @@ package final class AppStore {
     package func saveSettings(_ updated: Settings) async {
         settings = updated
         settingsEchoes.saved(updated)
-        await writeSettings(updated)
+        await queueSettingsWrite(updated).value
     }
 
     /// Takes new settings at once and saves them in a task: until the store notes them, the stream's echo of an
@@ -928,7 +929,18 @@ package final class AppStore {
     package func saveSettingsSoon(_ updated: Settings) {
         settings = updated
         settingsEchoes.saved(updated)
-        Task { await writeSettings(updated) }
+        queueSettingsWrite(updated)
+    }
+
+    @discardableResult
+    private func queueSettingsWrite(_ updated: Settings) -> Task<Void, Never> {
+        let earlier = lastSettingsWrite
+        let write = Task {
+            await earlier?.value
+            await writeSettings(updated)
+        }
+        lastSettingsWrite = write
+        return write
     }
 
     private func writeSettings(_ updated: Settings) async {

@@ -85,4 +85,17 @@ struct StoreSettingsEchoesTests {
         #expect(await eventually { harness.settings.current.withLock { $0 } == both })
         #expect(harness.store.settings == both)
     }
+
+    @Test("Saves made one after another reach the settings file in that order: the last one stays")
+    func savesKeepTheirOrder() async throws {
+        let harness = Harness()
+        _ = await harness.open()
+        for flow in 0..<200 {
+            var updated = harness.store.settings
+            updated.defaultFlow = "flow-\(flow)"
+            harness.store.saveSettingsSoon(updated)
+        }
+        await harness.store.saveSettings(harness.store.settings)
+        #expect(harness.settings.current.withLock { $0.defaultFlow } == "flow-199")
+    }
 }
