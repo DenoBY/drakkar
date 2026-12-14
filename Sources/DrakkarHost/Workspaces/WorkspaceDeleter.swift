@@ -88,7 +88,7 @@ struct WorkspaceDeleter: Sendable {
         do {
             destination = try await self.destination(of: request)
         } catch {
-            return .failure(DeleteRefusal(reason: Self.removalMessage(error)))
+            return .failure(DeleteRefusal(reason: ErrorText.of(error)))
         }
         let target = destination.target
         let caller = request.caller
@@ -225,7 +225,7 @@ struct WorkspaceDeleter: Sendable {
         do {
             destination = try await self.destination(of: request)
         } catch {
-            return keep(Self.removalMessage(error))
+            return keep(ErrorText.of(error))
         }
         let target = destination.target
         measuredAgainst = target.branch
@@ -317,7 +317,7 @@ struct WorkspaceDeleter: Sendable {
         do {
             destination = try await self.destination(of: request)
         } catch {
-            return .kept(DeleteRefusal(reason: Self.removalMessage(error)))
+            return .kept(DeleteRefusal(reason: ErrorText.of(error)))
         }
         if destination != checked.destination {
             return .kept(DeleteRefusal(reason: "Where it merges changed meanwhile."))
@@ -427,10 +427,10 @@ struct WorkspaceDeleter: Sendable {
         do {
             snapshot = try await read(request, base: destination.target.branch, mergedTip: mergedTip, tabs: tabs)
         } catch {
-            return .failure(DeleteRefusal(reason: Self.removalMessage(error)))
+            return .failure(DeleteRefusal(reason: ErrorText.of(error)))
         }
         guard let removed = snapshot.targetMember else {
-            return .failure(DeleteRefusal(reason: Self.removalMessage(RemovalReadError.notListed)))
+            return .failure(DeleteRefusal(reason: RemovalReadError.notListed.sentence))
         }
         let unseen = Set(removed.uncommitted).subtracting(agreed)
         if !unseen.isEmpty {
@@ -586,15 +586,5 @@ struct WorkspaceDeleter: Sendable {
         )
         let key = PathKey.normalized(request.workspace)
         return listed.nestedByCopy.first { PathKey.normalized($0.key) == key }?.value ?? []
-    }
-
-    /// Why a Delete could not read what it removes.
-    static func removalMessage(_ error: any Error) -> String {
-        switch error {
-        case RemovalReadError.notListed: "git no longer lists it. Forget it from the sidebar instead."
-        case RemovalReadError.unchecked: "Not connected — couldn't check what runs in it."
-        case RemovalReadError.plan(let reason): RemovalSnapshot.reason(reason)
-        default: ErrorText.of(error)
-        }
     }
 }

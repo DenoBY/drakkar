@@ -82,8 +82,8 @@ extension WorkspaceMoveTests {
                 try await WorkspaceMove(
                     source: mac.client,
                     target: server.client,
-                    sourceClaude: nil,
-                    targetClaude: nil,
+                    sourceAgent: nil,
+                    targetAgent: nil,
                     reconnectWait: .seconds(1)
                 )
                 .run(plan) { _ in }

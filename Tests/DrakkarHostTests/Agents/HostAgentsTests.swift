@@ -15,9 +15,11 @@ private func hook(_ name: String, _ extra: String = "") -> [UInt8] {
 
 @Suite("The agents of a server as their hooks tell")
 struct HostAgentsTests {
+    private static let adapters = HostAgentAdapters([ClaudeHostAdapter(folders: InProcessHost.noClaude)])
+
     @Test("A hook is an event of its agent and leaves the agent's status; its end drops the agent")
     func hooks() throws {
-        var agents = HostAgents()
+        var agents = HostAgents(adapters: Self.adapters)
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         let read = agents.read(
             HookRequest(route: .hook, agentID: "pane-1", body: hook("UserPromptSubmit", #","prompt":"hi""#)),
@@ -43,7 +45,7 @@ struct HostAgentsTests {
 
     @Test("A status line's input is the agent's usage, told once a change, and answered empty: the bar shows it")
     func statusLine() throws {
-        var agents = HostAgents()
+        var agents = HostAgents(adapters: Self.adapters)
         let input = Array(#"{"session_id":"\#(session)","model":{"display_name":"Opus"}}"#.utf8)
         let firstRead = agents.read(HookRequest(route: .statusLine, agentID: "pane-1", body: input), at: Date())
         let first = try #require(firstRead)
@@ -120,7 +122,7 @@ struct HostAgentsTests {
         #expect(
             await host.engine.readHook(HookRequest(route: .hook, agentID: nil, body: Array("{}".utf8))).events == []
         )
-        var agents = HostAgents()
+        var agents = HostAgents(adapters: Self.adapters)
         _ = agents.read(HookRequest(route: .hook, agentID: "pane-1", body: hook("Stop")), at: Date())
         agents.forget(session: session)
         #expect(agents.snapshot.isEmpty)
@@ -131,7 +133,7 @@ struct HostAgentsTests {
 
     @Test("A status line without a session is told every time; after a SessionStart the same usage is told again")
     func statusLineTold() {
-        var agents = HostAgents()
+        var agents = HostAgents(adapters: Self.adapters)
         let bare = Array(#"{"model":{"display_name":"Opus"}}"#.utf8)
         for _ in 0..<2 {
             let read = agents.read(HookRequest(route: .statusLine, agentID: "pane-1", body: bare), at: Date())

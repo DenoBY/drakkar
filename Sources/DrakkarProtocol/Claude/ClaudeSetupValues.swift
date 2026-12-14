@@ -6,71 +6,6 @@ import DrakkarModel
     import Foundation
 #endif
 
-/// A call of the `claude.*` group: the Claude Code a server's host installs, signs in and sets up for its agents.
-///
-/// Only a server's host answers it: on a Mac the agents run the user's own Claude Code. The method is
-/// `claude.<name>`; its params are the call itself. Values of secrets go only from the client to the host.
-package enum ClaudeCall: Codable, Hashable, Sendable {
-    /// What is installed, ``ClaudeSetupStatus``.
-    case status
-    /// Installs `version`, the newest one released when `nil`, beside those installed: a live stream of
-    /// ``ClaudeInstallLine``s until it is in or failed, or `stop` with `id`. A version already in ends it at once.
-    case install(version: ClaudeVersion?, id: UUID)
-    /// The files of the user's instructions the host has from the client, ``ClaudeInstructionsList``.
-    case instructionsList
-    /// Makes the host's instructions the client's `files`, the whole set: a file of the host not among them goes,
-    /// one without content keeps the host's bytes when they have its hash. ``ClaudeInstructionsSyncResult``.
-    case instructionsSync(files: [ClaudeInstructionFile])
-    /// Takes what of the Mac's `settings.json` a server takes (``ClaudeSettingsTransfer``) into the host's
-    /// Claude Code; ``ClaudeSettingsSyncResult`` lists what stayed.
-    case settingsSync(settings: JSONValue)
-    /// How the host's Claude Code is signed in, ``ClaudeAuthStatus``.
-    case authStatus
-    /// Signs in with a claude.ai account: a live stream of ``ClaudeLoginLine``s, ended by the sign-in, a failure or
-    /// `stop` with `id`. The code the browser shows goes back with `authSubmitCode`.
-    case authLogin(id: UUID)
-    /// The code of the sign-in `id`.
-    case authSubmitCode(id: UUID, code: String)
-    /// Signs in with a token of `claude setup-token` or a Console API key, kept in the host's secrets.
-    case authSetToken(kind: ClaudeTokenKind, value: String)
-    /// Signs out, the account's and a kept token alike.
-    case authLogout
-    /// Ends the live stream the client named `id`.
-    case stop(id: UUID)
-    /// Makes `proxy` the one the host's agents and downloads of Claude Code go through, kept in its secrets; `nil`
-    /// leaves them the host's own environment. Agents at work keep the proxy they started with.
-    case proxySet(proxy: AgentProxy?)
-    /// Asks the Anthropic API through the proxy the host's agents get, ``AgentProxyCheck``.
-    case proxyCheck
-
-    /// The method's name.
-    package var method: String {
-        switch self {
-        case .status: "claude.status"
-        case .install: "claude.install"
-        case .instructionsList: "claude.instructions.list"
-        case .instructionsSync: "claude.instructions.sync"
-        case .settingsSync: "claude.settings.sync"
-        case .authStatus: "claude.auth.status"
-        case .authLogin: "claude.auth.login"
-        case .authSubmitCode: "claude.auth.submitCode"
-        case .authSetToken: "claude.auth.setToken"
-        case .authLogout: "claude.auth.logout"
-        case .stop: "claude.stop"
-        case .proxySet: "claude.proxy.set"
-        case .proxyCheck: "claude.proxy.check"
-        }
-    }
-
-    /// True for a call that changes what the host keeps: it carries a `requestKey`.
-    package var changesState: Bool {
-        switch self {
-        case .instructionsSync, .settingsSync, .authSetToken, .authLogout, .proxySet: true
-        case .status, .install, .instructionsList, .authStatus, .authLogin, .authSubmitCode, .stop, .proxyCheck: false
-        }
-    }
-}
-
 /// The Claude Code a host has installed.
 package struct ClaudeSetupStatus: Codable, Hashable, Sendable {
     /// The versions installed, oldest first.
@@ -83,7 +18,7 @@ package struct ClaudeSetupStatus: Codable, Hashable, Sendable {
     }
 }
 
-/// A line of `claude.install`.
+/// A line of `agentSetup.install`.
 package enum ClaudeInstallLine: Codable, Hashable, Sendable {
     /// The binary of `version` comes: `received` of `total` bytes.
     case downloading(version: ClaudeVersion, received: Int, total: Int)
@@ -93,7 +28,7 @@ package enum ClaudeInstallLine: Codable, Hashable, Sendable {
     case failed(ClaudeSetupFailure)
 }
 
-/// Why the host could not do what a `claude.*` call asked.
+/// Why the host could not do what an `agentSetup.*` call asked of Claude Code.
 package enum ClaudeSetupFailure: Error, Codable, Hashable, Sendable {
     /// The machine lacks a program the step runs, such as `curl`.
     case missingProgram(String)
@@ -140,7 +75,7 @@ package struct ClaudeInstructionsList: Codable, Hashable, Sendable {
     }
 }
 
-/// What `claude.instructions.sync` did.
+/// What `agentSetup.instructions.sync` did.
 package struct ClaudeInstructionsSyncResult: Codable, Hashable, Sendable {
     /// Files written.
     package var written: Int
@@ -159,7 +94,7 @@ package struct ClaudeInstructionsSyncResult: Codable, Hashable, Sendable {
     }
 }
 
-/// What `claude.settings.sync` left on the Mac.
+/// What `agentSetup.settings.sync` left on the Mac.
 package struct ClaudeSettingsSyncResult: Codable, Hashable, Sendable {
     package var skipped: [ClaudeSettingsSkip]
 
@@ -168,7 +103,7 @@ package struct ClaudeSettingsSyncResult: Codable, Hashable, Sendable {
     }
 }
 
-/// What kind of secret `claude.auth.setToken` keeps.
+/// What kind of secret `agentSetup.auth.setToken` keeps.
 package enum ClaudeTokenKind: String, Codable, Hashable, Sendable {
     /// A token of `claude setup-token`, a year of a subscription: `CLAUDE_CODE_OAUTH_TOKEN`.
     case oauthToken
@@ -206,7 +141,7 @@ package struct ClaudeAuthStatus: Codable, Hashable, Sendable {
     }
 }
 
-/// A line of `claude.auth.login`.
+/// A line of `agentSetup.auth.login`.
 package enum ClaudeLoginLine: Codable, Hashable, Sendable {
     /// The page the user signs in on, opened by a click on the client.
     case signInPage(String)

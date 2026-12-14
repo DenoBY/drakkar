@@ -41,8 +41,8 @@ package enum HostError: Error, Hashable, Sendable {
     case worktree(WorktreeError)
     /// A carry of a copy's synced files did not run on the host, as `AgentFilesError` tells.
     case agentFiles(AgentFilesError)
-    /// Installing, setting up or signing in the host's Claude Code failed, as `ClaudeSetupFailure` tells.
-    case claude(ClaudeSetupFailure)
+    /// Installing, setting up or signing in the host's agent of the kind failed, as `ClaudeSetupFailure` tells.
+    case agentSetup(AgentKind, ClaudeSetupFailure)
     /// A step of moving a workspace between machines was refused, as `MoveRefusal` tells.
     case move(MoveRefusal)
     /// The automations' store refused a change or a read, as `AutomationStoreError` tells.
@@ -73,7 +73,7 @@ package enum HostError: Error, Hashable, Sendable {
         case .workspaceFiles: "workspaceFiles"
         case .worktree: "worktree"
         case .agentFiles: "agentFiles"
-        case .claude: "claude"
+        case .agentSetup: "agentSetup"
         case .move: "move"
         case .automation: "automation"
         case .place: "place"
@@ -102,7 +102,7 @@ package enum HostError: Error, Hashable, Sendable {
         case .workspaceFiles: -32015
         case .worktree: -32016
         case .agentFiles: -32017
-        case .claude: -32018
+        case .agentSetup: -32018
         case .move: -32019
         case .automation: -32020
         case .place: -32021
@@ -113,7 +113,11 @@ package enum HostError: Error, Hashable, Sendable {
 
 extension HostError: Codable {
     private enum CodingKeys: String, CodingKey {
-        case kind, reason, git, files, rollback, sessions, workspaceFiles, worktree, agentFiles, claude, move
+        case kind, reason, git, files, rollback, sessions, workspaceFiles, worktree, agentFiles, move
+        case agentSetup, agent
+        /// The failure of the kind `claude`, Claude Code's `agentSetup` by its old name: the protocol changes only
+        /// additively, so the old kind stays decoded.
+        case claude
         case automation
         case place
         case automationMove
@@ -153,7 +157,12 @@ extension HostError: Codable {
     /// The refusal of a step on the host's machine that `kind` names: a setup, a move, a place; `nil` for any other.
     private static func refusal(_ kind: String, in container: KeyedDecodingContainer<CodingKeys>) throws -> HostError? {
         switch kind {
-        case "claude": .claude(try container.decode(ClaudeSetupFailure.self, forKey: .claude))
+        case "agentSetup":
+            .agentSetup(
+                try container.decode(AgentKind.self, forKey: .agent),
+                try container.decode(ClaudeSetupFailure.self, forKey: .agentSetup)
+            )
+        case "claude": .agentSetup(.claude, try container.decode(ClaudeSetupFailure.self, forKey: .claude))
         case "move": .move(try container.decode(MoveRefusal.self, forKey: .move))
         case "automation": .automation(try container.decode(AutomationStoreError.self, forKey: .automation))
         case "place": .place(try container.decode(PlaceRefusal.self, forKey: .place))
@@ -195,7 +204,9 @@ extension HostError: Codable {
     /// Writes the refusal of a step on the host's machine that the case carries; nothing for any other case.
     private func encodeRefusal(into container: inout KeyedEncodingContainer<CodingKeys>) throws {
         switch self {
-        case .claude(let failure): try container.encode(failure, forKey: .claude)
+        case .agentSetup(let agent, let failure):
+            try container.encode(agent, forKey: .agent)
+            try container.encode(failure, forKey: .agentSetup)
         case .move(let refusal): try container.encode(refusal, forKey: .move)
         case .automation(let error): try container.encode(error, forKey: .automation)
         case .place(let refusal): try container.encode(refusal, forKey: .place)

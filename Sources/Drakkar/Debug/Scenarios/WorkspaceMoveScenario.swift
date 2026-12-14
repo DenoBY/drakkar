@@ -21,7 +21,7 @@ enum WorkspaceMoveScenario {
         covers: ScenarioPaths(
             "Sources/DrakkarMachineLink/PlaceSheets+Move.swift",
             "Sources/DrakkarMachineLink/WorkspaceMoveRunner.swift",
-            "Sources/DrakkarState/Machines/LocalClaude.swift",
+            "Sources/DrakkarState/Claude/LocalClaude.swift",
             "Sources/DrakkarState/Machines/MoveCleanupRunner.swift",
             "Sources/DrakkarState/Machines/ProjectStore+WorkspaceMove.swift",
             "Sources/DrakkarState/Sessions/SessionsStore.swift",
@@ -83,7 +83,7 @@ enum WorkspaceMoveScenario {
             )
         }
         let version = try await s.prepare("Claude Code on \(server.name) as on this Mac, signed in") {
-            let version = try s.found(try await store.thisMacMoveClaude?.version(), "this Mac's claude version")
+            let version = try s.found(try await store.thisMacMoveAgent(.claude)?.version(), "this Mac's claude version")
             _ = try await server.run(plantedClaude(version.description))
             return version
         }

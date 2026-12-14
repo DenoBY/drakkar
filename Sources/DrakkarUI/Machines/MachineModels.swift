@@ -269,8 +269,8 @@ package enum MachineAction: Hashable, Sendable {
     case fixSandbox(String)
     /// Change… of the server's proxy: Settings › Proxy with the server picked.
     case changeProxy(String)
-    /// Set up… of a server pane that did not start as its Claude Code is not installed: the setup at Install.
-    case installClaude(String)
+    /// Set up… of a server pane that did not start as its agent is not installed: the setup at Install.
+    case installAgent(String)
     case remove(String, RemoveMachineChoice)
     /// Remove machine… of a server's page: the sheet that asks what goes with it.
     case askToRemove(String)

@@ -475,6 +475,26 @@ struct ClaudeLauncherTests {
         )
     }
 
+    @Test("A session in a terminal refuses a model that could read as an option")
+    func sessionModel() async throws {
+        let adapter = ClaudeAdapter(
+            locator: LoginShellClaudeLocator(runner: FakeProcessRunner()),
+            writeHookFiles: { [settingsFile] _, _ in HookFiles(settings: settingsFile) }
+        )
+        let session = AgentSessionRequest(
+            folder: directory,
+            filesFolder: directory.appending(path: "run", directoryHint: .isDirectory),
+            mcpServers: [],
+            model: "--help"
+        )
+        do {
+            _ = try await adapter.writeSessionFiles(session)
+            Issue.record("A model that reads as an option must not start a session")
+        } catch {
+            #expect(error.cause == .unusableValue)
+        }
+    }
+
     @Test("Shell quoting keeps single quotes and leaves safe words alone")
     func shellQuote() {
         #expect(ShellQuote.word("plain-word_1.2") == "plain-word_1.2")

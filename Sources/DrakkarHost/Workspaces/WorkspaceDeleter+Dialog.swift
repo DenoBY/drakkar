@@ -39,7 +39,7 @@ extension WorkspaceDeleter {
         do {
             destination = try await self.destination(of: request)
         } catch {
-            return .failure(DeleteRefusal(reason: Self.removalMessage(error)))
+            return .failure(DeleteRefusal(reason: ErrorText.of(error)))
         }
         let target = destination.target.branch
         // A merged workspace's agent files go to its base before anything is read: only those left go with the folder.
@@ -68,7 +68,7 @@ extension WorkspaceDeleter {
                 in: request
             )
         } catch {
-            return .failure(DeleteRefusal(reason: Self.removalMessage(error)))
+            return .failure(DeleteRefusal(reason: ErrorText.of(error)))
         }
         // The branch Drakkar's hook made for an agent's copy is no branch of the user's: once merged it goes with the
         // copy (`-d`), whatever the setting for workspace branches says.

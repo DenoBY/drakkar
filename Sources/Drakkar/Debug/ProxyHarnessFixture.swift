@@ -22,7 +22,7 @@ import Observation
 final class SampleAgentProxy: AgentProxyEditing {
     var mac: MacProxySetting
     var macPassword = ""
-    var claudeSettingsProxy: AgentProxy?
+    var agentSettingsProxy: AgentProxy?
     private var servers: [String: ServerProxySetting] = [:]
     private var passwords: [String: String] = [:]
     private var checks: [ProxyMachine: AgentProxyCheckState] = [:]
@@ -43,7 +43,7 @@ final class SampleAgentProxy: AgentProxyEditing {
         switch state {
         case "settings-proxy-off", "machines-setup-req-proxy-cfg":
             mac = MacProxySetting(mode: .none, fields: mine)
-            claudeSettingsProxy = AgentProxy(address: "http://proxy.example.com:3128")
+            agentSettingsProxy = AgentProxy(address: "http://proxy.example.com:3128")
         case "settings-proxy-socks":
             mac.fields.address = "socks5://proxy.example.com:1080"
         case "settings-proxy-loop", "machines-setup-req-proxy-loop":
@@ -82,7 +82,7 @@ final class SampleAgentProxy: AgentProxyEditing {
     }
 
     var macAgentsProxy: AgentProxy? {
-        mac.mode == .none ? claudeSettingsProxy : AgentProxyResolution.mac(mode: mac.mode, custom: macCustom)
+        mac.mode == .none ? agentSettingsProxy : AgentProxyResolution.mac(mode: mac.mode, custom: macCustom)
     }
 
     private var macCustom: AgentProxy { mac.fields.proxy(password: macPassword) }
@@ -101,7 +101,7 @@ final class SampleAgentProxy: AgentProxyEditing {
             custom: setting(ofServer: name).fields.proxy(password: password(ofServer: name)),
             macMode: mac.mode,
             macCustom: macCustom,
-            agentSettings: claudeSettingsProxy
+            agentSettings: agentSettingsProxy
         )
     }
 

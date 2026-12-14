@@ -778,7 +778,7 @@ enum SiteShotsScenario {
     /// user's zsh the prompt of the Mac's shells.
     private static func setUpClaude(on server: ScenarioServer, s: ScenarioContext) async throws {
         let client = try s.found(s.app.store.machines.link(of: server.name)?.client, "the client of \(server.name)")
-        let claude = HostClaudeSetup(client: client)
+        let claude = HostAgentSetupClient(client: client, kind: .claude)
         try await s.prepare("The admin of \(server.name) installs \(serverPackages.joined(separator: " and "))") {
             try await server.addPackages(serverPackages)
             let startup = Data((PromoScenario.shellStartup + "export PAGER=cat GIT_PAGER=cat\n").utf8)

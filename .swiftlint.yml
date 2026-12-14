@@ -243,3 +243,29 @@ custom_rules:
       - doccomment
     message: "CMT-6: no task, bug or decision numbers in comments; describe the code"
     severity: error
+  claude_outside_adapter:
+    included: "Sources/.*\\.swift"
+    excluded:
+      # The agent's adapter in each layer.
+      - "Sources/Drakkar(Host|Model|Protocol|Services|State)/Claude/"
+      # Composition roots pick the agent: the app target only wires (ARCH-9), its Debug harnesses drive Claude
+      # as tests do; the server's host is wired in DrakkarHostCommand; AgentAdapters lists the adapters.
+      - "Sources/Drakkar/"
+      - "Sources/drakkar-host/DrakkarHostCommand\\.swift"
+      - "Sources/DrakkarServices/AgentAdapters\\.swift"
+      # The kinds and what each is: AgentKind, its mark and its colour.
+      - "Sources/DrakkarModel/Project/Project\\.swift"
+      - "Sources/DrakkarUI/(Components/AgentMark|Theme/Theme)\\.swift"
+      # The protocol only grows: agent setup carries Claude's setup values and answers its old `claude` names.
+      - "Sources/DrakkarProtocol/(Agents/(AgentSetupCall|HostAgentSetupClient)|RPC/HostError|Move/WorkspaceMove)\\.swift"
+      # The saved server's `claudeVersion` is a key on disk.
+      - "Sources/DrakkarCore/Machines/SavedServer\\.swift"
+      # Setting up a server and the machine cards install Claude Code, sign it in and read its version and its
+      # settings' proxy: one agent's screens until a second one sets up on a machine.
+      - "Sources/DrakkarMachineLink/(ServerSetter|ServerMachines(\\+(Actions|Cards|Known))?|MachineState)\\.swift"
+      - "Sources/DrakkarUI/Machines/(MachineSetupModel|MachineSetupView|MachineSetupTaskView|SetupStepParts|MachineModels|MachineDetail)\\.swift"
+      - "Sources/DrakkarState/Machines/AgentProxyStore\\.swift"
+    regex: "\\b[Cc]laude\\w*"
+    excluded_match_kinds: [comment, doccomment, string]
+    message: "ARCH-10: Claude's code lives in its adapter (a Claude folder); elsewhere speak of the agent of a kind: adapters[kind], kind.productName, AgentKind.defaultAgent"
+    severity: error

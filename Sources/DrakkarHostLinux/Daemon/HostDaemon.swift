@@ -204,7 +204,7 @@ package actor HostDaemon: HostDaemonControl {
         } catch {
             log.error("The hook endpoint cannot be kept", error: error)
         }
-        if let write = agentSupportWriter() {
+        if let write = agentSupportWriter(for: engine.adapters.defaultAgent) {
             do throws(AgentFileFailure) {
                 try await engine.useAgentFiles(writing: write)
             } catch {
@@ -268,11 +268,13 @@ package actor HostDaemon: HostDaemonControl {
         endProcess(0)
     }
 
-    /// What writes the files the agents start with for the hook endpoint now, the proxy the client gave in their
-    /// settings: the port is this machine's, so they are in its own folder, `machines/<key>/support/`.
+    /// Makes the writer of the files the sessions of `agent` start with, for the hook endpoint now.
+    ///
+    /// The files carry the proxy the client gave in their settings; the port is this machine's, so they are in its own
+    /// folder, `machines/<key>/support/`.
     ///
     /// - Returns: The writer; `nil` when the hooks do not listen or there is no support folder, which is logged.
-    private func agentSupportWriter() -> AgentFilesWriter? {
+    private func agentSupportWriter(for agent: any HostAgentAdapter) -> AgentFilesWriter? {
         guard let hooks else { return nil }
         let support: URL
         do {
@@ -282,21 +284,24 @@ package actor HostDaemon: HostDaemonControl {
             return nil
         }
         let endpoint = hooks.endpoint
-        let user = ClaudeFolders(environment: ProcessInfo.processInfo.environment, home: folder.home)
+        let folders = ServerAgentFolders(
+            support: support,
+            home: folder.home,
+            environment: ProcessInfo.processInfo.environment
+        )
         let log = log
         return { env throws(AgentFileFailure) in
-            let written = try ClaudeAgentSupport.write(hookURL: endpoint.hookURL, in: support, user: user, env: env)
+            let written = try agent.writeServerFiles(
+                hookURL: endpoint.hookURL,
+                token: endpoint.token,
+                in: folders,
+                env: env
+            )
             // The agents start without these, the shells without status.
             for failure in written.leftOut {
                 log.error("Not written: \(failure.reason)", detail: failure.path)
             }
-            return AgentLaunchFiles(
-                hookURL: endpoint.hookURL,
-                token: endpoint.token,
-                settings: written.settings,
-                mcpConfig: written.mcpConfig,
-                cleanSettings: written.cleanSettings
-            )
+            return written.files
         }
     }
 

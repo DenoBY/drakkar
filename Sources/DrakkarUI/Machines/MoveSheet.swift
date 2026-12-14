@@ -202,7 +202,7 @@ struct MoveSheetView<Model: MoveSheetModel>: View {
                 HStack(spacing: DesignTokens.Space.s10) {
                     Group {
                         if line.agentMark {
-                            Text.agentMark(.claude, font: DesignTokens.Text.body.nsFont)
+                            Text.agentMark(.defaultAgent, font: DesignTokens.Text.body.nsFont)
                         } else if let icon = line.icon {
                             MachineIcon(
                                 icon: icon,

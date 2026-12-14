@@ -334,6 +334,16 @@ package enum RemovalReadError: Error, Sendable, Hashable, Codable {
     case plan(WorktreeRemovalPlanError)
 }
 
+extension RemovalReadError: UserFacingError {
+    package var sentence: String {
+        switch self {
+        case .notListed: "git no longer lists it. Forget it from the sidebar instead."
+        case .unchecked: "Not connected — couldn't check what runs in it."
+        case .plan(let reason): RemovalSnapshot.reason(reason)
+        }
+    }
+}
+
 /// One worktree a Delete removes, with what removing it costs.
 package struct RemovedWorktree: Sendable, Hashable, Codable {
     package var path: URL

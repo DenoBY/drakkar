@@ -7,26 +7,21 @@ import DrakkarProtocol
     import Foundation
 #endif
 
-/// The `claude.*` group: the Claude Code a server's host installs, sets up and signs in for its agents.
-struct ClaudeService: CallService {
+/// The `agentSetup.*` calls for Claude Code: the Claude Code a server's host installs, sets up and signs in for its
+/// agents.
+struct ClaudeService: AgentSetupCalls {
     let setup: ClaudeSetup
     let watches: Watches
 
-    var group: String { "claude" }
-
-    func answer(_ call: HostCall) async throws -> CallReply {
-        let request = try call.params(ClaudeCall.self)
-        guard request.method == call.method else {
-            throw RPCErrorObject(code: RPCErrorObject.invalidParams, message: "params of another method")
-        }
+    func answer(_ request: AgentSetupCall) async throws -> CallReply {
         do throws(ClaudeSetupFailure) {
-            return try await answer(request)
+            return try await answering(request)
         } catch {
-            throw HostError.claude(error)
+            throw HostError.agentSetup(.claude, error)
         }
     }
 
-    private func answer(_ request: ClaudeCall) async throws(ClaudeSetupFailure) -> CallReply {
+    private func answering(_ request: AgentSetupCall) async throws(ClaudeSetupFailure) -> CallReply {
         switch request {
         case .status:
             return .value(ClaudeSetupStatus(installed: setup.installer.installed()))
@@ -56,7 +51,7 @@ struct ClaudeService: CallService {
     }
 
     /// Does what a call that answers nothing asks.
-    private func act(_ request: ClaudeCall) async throws(ClaudeSetupFailure) {
+    private func act(_ request: AgentSetupCall) async throws(ClaudeSetupFailure) {
         switch request {
         case .authSubmitCode(let id, let code): try await setup.auth.submit(code, to: id)
         case .authSetToken(let kind, let value): try await setup.auth.setToken(kind, value)
@@ -66,7 +61,7 @@ struct ClaudeService: CallService {
         }
     }
 
-    /// A live stream that `work` writes until `claude.stop` with `id` or the end of the connection.
+    /// A live stream that `work` writes until `agentSetup.stop` with `id` or the end of the connection.
     private func live(_ id: UUID, _ work: @escaping @Sendable (LiveStream) async -> Void) async -> CallReply {
         await watches.expect(id)
         let watches = watches
@@ -176,5 +171,42 @@ package struct ClaudeSetup: Sendable {
             signIn: auth.signInVariable(),
             language: language
         )
+    }
+}
+
+extension ClaudeSetup: HostAgentSetup {
+    package var scratch: URL { folders.scratch }
+
+    package func program() -> URL? {
+        installer.current()
+    }
+
+    package func keepCurrent(every interval: Duration) async {
+        await installer.keepCurrent(every: interval)
+    }
+
+    package func headlessRunner(processes: any ProcessRunner) -> any AgentHeadlessRunning & AgentAskRunning {
+        let installer = installer
+        let keeper = proxyKeeper
+        return ClaudeHeadlessRunner(
+            runner: processes,
+            proxy: { keeper.kept() },
+            sessionFolders: folders.claudeFolders,
+            locate: { _ in installer.current().map(AgentLocation.found) ?? .notFound(configuredPath: nil) }
+        )
+    }
+
+    package func liesByWorkspaceID(session: String, workspace id: UUID) -> Bool {
+        let byID = folders.claudeFolders.projects.appending(
+            path: ProjectFolderName.workspace(id),
+            directoryHint: .isDirectory
+        )
+        return FileManager.default.fileExists(
+            atPath: byID.appending(path: session + ".jsonl").path(percentEncoded: false)
+        )
+    }
+
+    package func service() -> AgentSetupService {
+        AgentSetupService(calls: ClaudeService(setup: self, watches: Watches()))
     }
 }

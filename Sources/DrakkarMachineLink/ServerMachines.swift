@@ -164,8 +164,8 @@ package final class ServerMachines {
     package var onShowWelcome: (() -> Void)?
     /// Cancel setup of a server Drakkar put something on: Settings comes forward on Machines, where Remove machine asks.
     package var onShowMachines: (() -> Void)?
-    /// The setup put Claude Code on the server named: its panes that did not start for want of it start again.
-    package var onClaudeInstalled: ((_ server: String) -> Void)?
+    /// The setup put the agent on the server named: its panes that did not start for want of it start again.
+    package var onAgentInstalled: ((_ server: String) -> Void)?
     /// The places of every known project on each server, open or not, by its name, as Settings › Machines lists them.
     package var projects: [String: [MachineProject]] = [:] {
         didSet { if projects != oldValue { refresh() } }
@@ -412,7 +412,7 @@ package final class ServerMachines {
         for notice in dismissed { known[notice.id] = nil }
         for notice in posted where notice.kind == .machine {
             if let trouble = notice.trouble { known[notice.id] = trouble }
-            if notice.trouble == .claudeLogin { signedOutAt[name] = notice.at.date }
+            if notice.trouble == .agentLogin { signedOutAt[name] = notice.at.date }
         }
         keepTroubles(known, of: name)
     }
@@ -750,7 +750,7 @@ package final class ServerMachines {
         var told = HostTold()
         if reads.contains(.claude) {
             told.claude = await Self.answer { () async throws(HostError) in
-                try await HostClaudeSetup(client: remote.client).authStatus()
+                try await HostAgentSetupClient(client: remote.client, kind: .claude).authStatus()
             }
         }
         if reads.contains(.check) {
@@ -810,7 +810,7 @@ package final class ServerMachines {
         var known: [UUID: MachineTrouble] = [:]
         for notice in standing.notices where notice.kind == .machine {
             if let trouble = notice.trouble { known[notice.id] = trouble }
-            if notice.trouble == .claudeLogin { signedOutAt[name] = notice.at.date }
+            if notice.trouble == .agentLogin { signedOutAt[name] = notice.at.date }
         }
         keepTroubles(known, of: name)
     }
@@ -904,7 +904,7 @@ package final class ServerMachines {
     func lookAtClaudeVersion(_ name: String) {
         guard let remote = remotes[name] else { return }
         Task {
-            let current = try? await HostClaudeSetup(client: remote.client).status().current
+            let current = try? await HostAgentSetupClient(client: remote.client, kind: .claude).status().current
             let mac = await kit.macClaudeVersion()
             // Re-check after await: the server may have gone, or been renamed.
             guard let name = currentName(of: remote) else { return }
@@ -1123,7 +1123,7 @@ package final class ServerMachines {
             continueSetup(name, resumed: resumeOfSetup(name))
         case .signIn(let name):
             continueSetup(name, resumed: .card(.signIn))
-        case .installClaude(let name):
+        case .installAgent(let name):
             continueSetup(name, resumed: .step(.requirements, installs: true))
         case .addTo(let project, let name):
             onAddTo?(project, name)

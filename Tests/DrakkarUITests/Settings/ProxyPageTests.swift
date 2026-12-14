@@ -10,7 +10,7 @@ import Testing
 private final class FakeProxy: AgentProxyEditing {
     var mac = MacProxySetting()
     var macPassword = ""
-    var claudeSettingsProxy: AgentProxy?
+    var agentSettingsProxy: AgentProxy?
     var servers: [String: ServerProxySetting] = [:]
     var passwords: [String: String] = [:]
     var states: [ProxyMachine: AgentProxyCheckState] = [:]
@@ -18,7 +18,7 @@ private final class FakeProxy: AgentProxyEditing {
 
     var macAgentsProxy: AgentProxy? {
         let custom = mac.fields.proxy(password: macPassword)
-        return mac.mode == .none ? claudeSettingsProxy : AgentProxyResolution.mac(mode: mac.mode, custom: custom)
+        return mac.mode == .none ? agentSettingsProxy : AgentProxyResolution.mac(mode: mac.mode, custom: custom)
     }
 
     func setting(ofServer name: String) -> ServerProxySetting { servers[name] ?? ServerProxySetting() }
@@ -30,7 +30,7 @@ private final class FakeProxy: AgentProxyEditing {
             custom: setting(ofServer: name).fields.proxy(password: password(ofServer: name)),
             macMode: mac.mode,
             macCustom: mac.fields.proxy(password: macPassword),
-            agentSettings: claudeSettingsProxy
+            agentSettings: agentSettingsProxy
         )
     }
 
@@ -89,12 +89,12 @@ struct ProxyPageTests {
         #expect(ProxyWords.listLine(server: ServerProxySetting(mode: .none), same: proxy.sameAsMac).text == "None")
         // This Mac on None hands its servers the proxy of its Claude Code settings.
         let none = FakeProxy()
-        none.claudeSettingsProxy = AgentProxy(address: "http://proxy.example.com:3128")
+        none.agentSettingsProxy = AgentProxy(address: "http://proxy.example.com:3128")
         #expect(
             ProxyWords.listLine(server: ServerProxySetting(), same: none.sameAsMac).text
                 == "Same as This Mac · from Claude Code settings: proxy.example.com:3128"
         )
-        none.claudeSettingsProxy = nil
+        none.agentSettingsProxy = nil
         let nothing = ProxyWords.listLine(server: ServerProxySetting(), same: none.sameAsMac)
         #expect(nothing.text == "Same as This Mac · no proxy")
     }
@@ -278,7 +278,7 @@ struct SetupProxyTests {
 
     @Test func theFromClaudeCodeSettingsProxyIsNamed() {
         let source = FakeProxy()
-        source.claudeSettingsProxy = AgentProxy(address: "http://proxy.example.com:3128")
+        source.agentSettingsProxy = AgentProxy(address: "http://proxy.example.com:3128")
         let setup = SetupProxy(source: source, server: "dev-4", isNew: true)
         #expect(setup.note.contains(" · from Claude Code settings · "))
     }

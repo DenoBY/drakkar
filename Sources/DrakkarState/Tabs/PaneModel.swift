@@ -552,7 +552,7 @@ package enum ServerStartFailure: Hashable, Sendable {
 
     /// The failure of a start the server answered with `error`.
     init(_ error: HostError) {
-        if case .claude(.notInstalled) = error {
+        if case .agentSetup(_, .notInstalled) = error {
             self = .agentNotInstalled
         } else {
             self = .refused(error.sentence)

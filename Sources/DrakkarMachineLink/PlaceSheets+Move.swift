@@ -151,7 +151,7 @@ extension PlaceSheets {
             facts.isPushed = counts.hasUpstream
         }
         facts.copyFiles = copied
-        facts.claudeTabs = sessions.inTabs
+        facts.agentTabs = sessions.inTabs
         facts.inHistory = sessions.inHistory
         // Only the review shows them: the steps already under way keep theirs.
         guard model.stage == .review else { return }

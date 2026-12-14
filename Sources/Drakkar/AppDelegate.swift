@@ -844,8 +844,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // A move to or from this Mac checks and updates the claude its agents start, in their environment, its
         // download through This Mac's proxy.
         let agentEnvironment = services.environment
-        services.thisMacClaude = { path, proxy in
-            LocalClaude(
+        services.thisMacMoveAgent = { kind, path, proxy in
+            guard kind == .claude else { return nil }
+            return LocalClaude(
                 ClaudeInstallation(
                     locator: claudeLocator,
                     configuredPath: path,
@@ -922,12 +923,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     ) -> (host: LocalHost, hooks: EngineHooks) {
         let identity = HostEngine.Identity(hostId: hostId, build: build)
         let platform = DarwinPlatform(processes: SystemProcessRunner(), trash: trash, lid: MacLidState())
+        let agent = ClaudeHostAdapter(folders: claude)
         let engine = HostEngine(
             identity: identity,
             platform: platform,
             storage: storage,
-            claude: claude,
-            agents: AgentAdapters.registry,
+            adapters: HostAgentAdapters([agent]),
             home: home,
             languageServers: languageServers,
             automations: automations,
@@ -938,7 +939,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             keepsFlows: false,
             // In the app's data folder, the projects' folders named by the app's FlowSlug, as its windows name them.
             flowPlugins: storage.folder.map {
-                FlowPluginSetup(root: ClaudeFlowPlugin.root(in: $0), name: ClaudeFlowPlugins.folderName)
+                FlowPluginSetup(root: agent.flowPluginRoot(in: $0), name: ClaudeFlowPlugins.folderName)
             },
             keepAwake: keepAwake
         )

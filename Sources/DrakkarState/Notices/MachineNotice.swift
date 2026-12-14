@@ -82,15 +82,15 @@ package struct MovedWorkspace: Sendable, Hashable {
     package var workspace: String
     /// The machine it went to, as the user names it.
     package var machine: String
-    /// How many Claude tabs opened again there.
-    package var claudeTabs: Int
+    /// How many agent tabs opened again there.
+    package var agentTabs: Int
     /// The setup that ran there after the move; `nil` when none ran through.
     package var setup: String?
 
-    package init(workspace: String, machine: String, claudeTabs: Int, setup: String?) {
+    package init(workspace: String, machine: String, agentTabs: Int, setup: String?) {
         self.workspace = workspace
         self.machine = machine
-        self.claudeTabs = claudeTabs
+        self.agentTabs = agentTabs
         self.setup = setup
     }
 
@@ -98,9 +98,9 @@ package struct MovedWorkspace: Sendable, Hashable {
     /// `nil` with neither.
     package var detail: String? {
         var parts: [String] = []
-        if claudeTabs > 0 {
+        if agentTabs > 0 {
             parts.append(
-                "\(claudeTabs) Claude tab\(claudeTabs == 1 ? "" : "s") reopened there; each continues its "
+                "\(agentTabs) Claude tab\(agentTabs == 1 ? "" : "s") reopened there; each continues its "
                     + "conversation with your next message."
             )
         }

@@ -65,11 +65,8 @@ extension ReviewStore {
                 return nil
             }
             return facts
-        } catch let refusal as GroupDeleteRefusal {
-            notice = .failure(title: "\(row.name) not deleted", detail: refusal.reason)
-            return nil
         } catch {
-            notice = .failure(title: "\(row.name) not deleted", detail: Self.removalMessage(error))
+            notice = .failure(title: "\(row.name) not deleted", detail: ErrorText.of(error))
             return nil
         }
     }
@@ -102,7 +99,7 @@ extension ReviewStore {
         do {
             request = try await groupDeleteRequest(of: row, group: facts.group, caller: "")
         } catch {
-            notice = .failure(title: "\(name) not deleted", detail: Self.removalMessage(error))
+            notice = .failure(title: "\(name) not deleted", detail: ErrorText.of(error))
             return
         }
         request.copy = folder

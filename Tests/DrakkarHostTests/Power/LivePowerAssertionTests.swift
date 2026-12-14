@@ -36,8 +36,10 @@
                 identity: HostEngine.Identity(hostId: HostID(rawValue: UUID().uuidString), build: "test-build"),
                 platform: HoldingPlatform(sleepHold: hold),
                 storage: .inMemory,
-                claude: InProcessHost.noClaude,
-                agents: AgentRegistry([]),
+                adapters: HostAgentAdapters(
+                    [ClaudeHostAdapter(folders: InProcessHost.noClaude)],
+                    registry: AgentRegistry([])
+                ),
                 keepAwake: true,
                 awakeReleaseDelay: .zero
             )

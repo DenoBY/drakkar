@@ -597,13 +597,11 @@ struct LiveClaudeTests {
     }
 
     private func headless(_ request: AgentHeadlessRequest) async throws -> (AgentHeadlessResult, [AgentHeadlessEvent]) {
-        let adapter = ClaudeAdapter(
-            locator: LoginShellClaudeLocator(runner: SystemProcessRunner()),
-            writeHookFiles: { _, _ in throw PersistenceError.writeFailed(path: "", reason: "not used") }
-        )
+        let locator = LoginShellClaudeLocator(runner: SystemProcessRunner())
+        let runner = ClaudeHeadlessRunner(runner: SystemProcessRunner()) { await locator.locate(configuredPath: $0) }
         var events: [AgentHeadlessEvent] = []
         var result: AgentHeadlessResult?
-        for try await event in adapter.runHeadless(request) {
+        for try await event in runner.runHeadless(request) {
             switch event {
             case .output: continue
             case .finished(let ending): result = ending

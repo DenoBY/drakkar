@@ -150,14 +150,14 @@ package struct HookReceipt: Sendable {
 }
 
 /// The file a hook of a file-editing tool edits, as the agent's tool named it.
-struct EditedFile: Sendable, Hashable {
+package struct EditedFile: Sendable, Hashable {
     var path: String
     /// The agent's working directory, a relative `path` is taken from; `nil` when the hook did not tell it.
     var cwd: String?
 }
 
 /// A hook's input one agent's reader parsed, outside the host's actor.
-struct ParsedHook: Sendable {
+package struct ParsedHook: Sendable {
     /// What the reply to the hook may hold.
     var reply: AgentHookReply
     /// The reader's own reading of the input, which only it opens.
@@ -169,7 +169,7 @@ struct ParsedHook: Sendable {
 /// How a host reads one agent's hooks: its adapter's dialect, kept for the life of the host.
 ///
 /// The input is parsed once, by the type, before the host's actor takes it: a large body costs the actor nothing.
-protocol AgentHookReader: Sendable {
+package protocol AgentHookReader: Sendable {
     init()
     /// Parses a hook's input.
     ///
@@ -183,8 +183,6 @@ protocol AgentHookReader: Sendable {
     static func editRefusal(_ reason: String) -> [UInt8]
     /// The agent's output to the hook of a starting session or subagent that adds `context` at `moment`.
     static func contextOutput(_ context: String, at moment: AgentContextMoment) -> [UInt8]
-    /// How soon the agent follows up its own events.
-    static var timings: AgentTimings { get }
     /// The event a parsed hook tells, `nil` for one Drakkar does not follow or another reader parsed.
     mutating func event(from hook: ParsedHook, at now: Date) -> AgentEvent?
     /// Forgets what it keeps of `session`.
@@ -200,10 +198,12 @@ protocol AgentHookReader: Sendable {
 struct HostAgents {
     /// The readers by agent; a kind none reads goes to the default agent's.
     private var readers: [AgentKind: any AgentHookReader]
+    private let adapters: HostAgentAdapters
     private(set) var records: [String: AgentRecord] = [:]
 
-    init() {
-        readers = Self.readerTypes.mapValues { $0.init() }
+    init(adapters: HostAgentAdapters) {
+        self.adapters = adapters
+        readers = Dictionary(adapters.all.map { ($0.kind, $0.hookReader.init()) }) { _, later in later }
     }
 
     /// The agents known, oldest heard of first: the topic's snapshot.
@@ -232,30 +232,25 @@ struct HostAgents {
     }
 
     /// The output of `agent` to a hook that refuses its file edit for `reason`.
-    static func editRefusal(_ reason: String, of agent: AgentKind) -> [UInt8] {
-        readerTypes[readerKind(of: agent)]?.editRefusal(reason) ?? []
+    static func editRefusal(_ reason: String, of agent: AgentKind, in adapters: HostAgentAdapters) -> [UInt8] {
+        adapters.reading(agent).hookReader.editRefusal(reason)
     }
 
     /// The output of `agent` to the hook of a starting session or subagent that adds `context` at `moment`.
-    static func contextOutput(_ context: String, at moment: AgentContextMoment, of agent: AgentKind) -> [UInt8] {
-        readerTypes[readerKind(of: agent)]?.contextOutput(context, at: moment) ?? []
-    }
-
-    /// How soon `agent` follows up its own events.
-    static func timings(of agent: AgentKind) -> AgentTimings {
-        // Every kind has a reader, the default agent's at least.
-        readerTypes[readerKind(of: agent)]?.timings ?? AgentTimings(wakeGrace: .zero, promptGrace: .zero)
-    }
-
-    /// The kind whose reader reads the hooks of `agent`; a kind none reads goes to the default agent's.
-    private static func readerKind(of agent: AgentKind) -> AgentKind {
-        readerTypes[agent] == nil ? .defaultAgent : agent
+    static func contextOutput(
+        _ context: String,
+        at moment: AgentContextMoment,
+        of agent: AgentKind,
+        in adapters: HostAgentAdapters
+    ) -> [UInt8] {
+        adapters.reading(agent).hookReader.contextOutput(context, at: moment)
     }
 
     /// Parses a request's body, `nil` when it is not one of its agent's or the route is no hook's.
-    static func parse(_ request: HookRequest) -> Input? {
-        let kind = readerKind(of: request.agent)
-        guard let reader = readerTypes[kind] else { return nil }
+    static func parse(_ request: HookRequest, in adapters: HostAgentAdapters) -> Input? {
+        let adapter = adapters.reading(request.agent)
+        let kind = adapter.kind
+        let reader = adapter.hookReader
         switch request.route {
         case .hook:
             return (try? reader.parse(hook: request.body, agentID: request.agentID)).map { .hook($0, agent: kind) }
@@ -268,7 +263,7 @@ struct HostAgents {
 
     /// Parses and reads a request, `nil` when its body is not one of its agent's or the route is no hook's.
     mutating func read(_ request: HookRequest, at now: Date) -> Reading? {
-        Self.parse(request).map { read($0, agentID: request.agentID, at: now) }
+        Self.parse(request, in: adapters).map { read($0, agentID: request.agentID, at: now) }
     }
 
     /// Reads a parsed request of the agent in the pane `agentID`.

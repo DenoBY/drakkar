@@ -43,7 +43,7 @@ enum ServerTabSwitchScenario {
     private static func switchProjects(on server: ScenarioServer, s: ScenarioContext) async throws {
         let store = s.app.store
         try await s.prepare("Claude Code on \(server.name) as on this Mac, signed in, answering what is typed") {
-            let version = try s.found(try await store.thisMacMoveClaude?.version(), "this Mac's claude version")
+            let version = try s.found(try await store.thisMacMoveAgent(.claude)?.version(), "this Mac's claude version")
             _ = try await server.run(ServerScratchScenario.plantedClaude(version.description))
         }
         let folder = try await s.prepare("A checkout of sundial on \(server.name)") {

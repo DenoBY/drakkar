@@ -166,7 +166,7 @@ extension HostEngine {
     ///
     /// - Throws: ``AgentFileFailure`` when the settings file cannot be written.
     package func useAgentFiles(writing write: @escaping AgentFilesWriter) throws(AgentFileFailure) {
-        let env = claudeSetup?.agentSettingsEnvironment() ?? [:]
+        let env = adapters.defaultAgent.setup?.agentSettingsEnvironment() ?? [:]
         agentFiles = try write(env)
         agentFilesEnvironment = env
         agentFilesWriter = write
@@ -176,8 +176,10 @@ extension HostEngine {
     /// another machine of the same home, which shares its secrets, too.
     ///
     /// - Throws: `internal` when they cannot be written: the files before would start the agent with the proxy before.
-    private func currentAgentFiles(_ files: AgentLaunchFiles, setup: ClaudeSetup) throws(HostError) -> AgentLaunchFiles
-    {
+    private func currentAgentFiles(
+        _ files: AgentLaunchFiles,
+        setup: any HostAgentSetup
+    ) throws(HostError) -> AgentLaunchFiles {
         let env = setup.agentSettingsEnvironment()
         guard let write = agentFilesWriter, env != agentFilesEnvironment else { return files }
         do {
@@ -193,18 +195,20 @@ extension HostEngine {
 
     /// The terminal of the agent `params` asks the host to launch.
     ///
-    /// A clean start in the Scratch folder (``ClaudeSetupFolders/scratch``) makes the folder first.
+    /// A clean start in the Scratch folder (``HostAgentSetup/scratch``) makes the folder first.
     ///
-    /// - Throws: `refused(.notOnThisMachine)` on a host that launches no agents of its own, such as this Mac's, or
-    ///   before its hooks listen; `claude(.notInstalled)` before its Claude Code is installed; `internal` for a clean
-    ///   start without its settings, which would bring the agent the regular ones, a Scratch folder the disk did
-    ///   not make, and settings that could not be written for a new proxy.
+    /// - Throws: `refused(.notOnThisMachine)` on a host that launches no agents of its own, such as this Mac's,
+    ///   before its hooks listen, and for an agent other than the default one, the only one whose files the host
+    ///   writes; `agentSetup(_, .notInstalled)` before its program is installed; `internal` for a clean start without
+    ///   its settings, which would bring the agent the regular ones, a Scratch folder the disk did not make, and
+    ///   settings that could not be written for a new proxy.
     func agentTerminal(for params: AgentRunParams) async throws(HostError) -> TerminalOpenParams {
-        guard let claudeSetup, let given = agentFiles, params.agent == .claude else {
+        let launched = adapters.defaultAgent
+        guard params.agent == launched.kind, let setup = launched.setup, let given = agentFiles else {
             throw .refused(.notOnThisMachine)
         }
-        guard let program = claudeSetup.installer.current() else { throw .claude(.notInstalled) }
-        let files = try currentAgentFiles(given, setup: claudeSetup)
+        guard let program = setup.program() else { throw .agentSetup(params.agent, .notInstalled) }
+        let files = try currentAgentFiles(given, setup: setup)
         if case .automationSession(let item) = params.profile {
             return try await automationTerminal(
                 for: params,
@@ -213,7 +217,7 @@ extension HostEngine {
                     program: program,
                     files: files,
                     pluginFolder: nil,
-                    environment: claudeSetup.agentEnvironment(),
+                    environment: setup.agentEnvironment(),
                     sessionByWorkspaceID: false
                 )
             )
@@ -222,7 +226,7 @@ extension HostEngine {
         var bound: ConnectionTarget?
         if case .clean = params.profile {
             guard files.cleanSettings != nil else { throw .internal }
-            let scratch = claudeSetup.folders.scratch
+            let scratch = setup.scratch
             if params.placement.workspace == nil, Self.samePath(params.cwd, scratch.path(percentEncoded: false)) {
                 bound = .scratch
                 do {
@@ -249,8 +253,8 @@ extension HostEngine {
                 files: files,
                 pluginFolder: pluginFolder,
                 environment: secrets.filter { !$0.key.hasPrefix("DRAKKAR_") }
-                    .merging(claudeSetup.agentEnvironment()) { _, setup in setup },
-                sessionByWorkspaceID: Self.liesByWorkspaceID(params, in: claudeSetup.folders.claudeFolders)
+                    .merging(setup.agentEnvironment()) { _, setup in setup },
+                sessionByWorkspaceID: Self.liesByWorkspaceID(params, setup: setup)
             )
         )
         if bound == .scratch { scratchAgents.insert(params.placement.agentID) }
@@ -282,16 +286,13 @@ extension HostEngine {
     }
 
     /// True when the session `params` resumes or forks is only in the folder named after its workspace's id.
-    private static func liesByWorkspaceID(_ params: AgentRunParams, in claude: ClaudeFolders) -> Bool {
+    private static func liesByWorkspaceID(_ params: AgentRunParams, setup: any HostAgentSetup) -> Bool {
         let session: String
         switch params.session {
         case .resume(let id), .fork(let id, _): session = id
         case .new, .request: return false
         }
         guard let id = params.placement.workspace?.id.flatMap(UUID.init(uuidString:)) else { return false }
-        let byID = claude.projects.appending(path: ProjectFolderName.workspace(id), directoryHint: .isDirectory)
-        return FileManager.default.fileExists(
-            atPath: byID.appending(path: session + ".jsonl").path(percentEncoded: false)
-        )
+        return setup.liesByWorkspaceID(session: session, workspace: id)
     }
 }

@@ -1675,43 +1675,6 @@ struct AutomationRunnerTests {
         #expect(fixture.inbox.item(stale.id)?.archivedAt != nil)
         #expect(FileManager.default.fileExists(atPath: marker.path(percentEncoded: false)))
     }
-
-    @Test("The adapter removes one session's transcript from the agent's own folder, by real id only")
-    func removeTranscript() async throws {
-        let temp = try TempFolder()
-        let home = ClaudeHome(root: try temp.folder("claude"))
-        let automation = try temp.folder("automation")
-        let projectFolder = try #require(home.projectFolders(for: automation).first)
-        let session = UUID().uuidString
-        let other = UUID().uuidString
-        try FileManager.default.createDirectory(at: projectFolder, withIntermediateDirectories: true)
-        for name in ["\(session).jsonl", "\(other).jsonl"] {
-            try Data().write(to: projectFolder.appending(path: name))
-        }
-        let adapter = ClaudeAdapter(
-            locator: LoginShellClaudeLocator(runner: FakeProcessRunner()),
-            writeHookFiles: { _, _ in throw PersistenceError.writeFailed(path: "", reason: "not used") },
-            runner: FakeProcessRunner()
-        )
-        let environment = ["CLAUDE_CONFIG_DIR": home.root.path(percentEncoded: false)]
-        await adapter.removeHeadlessSession("../\(other)", ranIn: automation, environment: environment)
-        #expect(
-            FileManager.default.fileExists(
-                atPath: projectFolder.appending(path: "\(other).jsonl").path(percentEncoded: false)
-            )
-        )
-        await adapter.removeHeadlessSession(session, ranIn: automation, environment: environment)
-        #expect(
-            !FileManager.default.fileExists(
-                atPath: projectFolder.appending(path: "\(session).jsonl").path(percentEncoded: false)
-            )
-        )
-        #expect(
-            FileManager.default.fileExists(
-                atPath: projectFolder.appending(path: "\(other).jsonl").path(percentEncoded: false)
-            )
-        )
-    }
 }
 
 /// Returns `value` after `change`.

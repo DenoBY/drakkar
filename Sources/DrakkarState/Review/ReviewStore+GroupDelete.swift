@@ -44,8 +44,10 @@ package struct GroupDeleteFacts {
 }
 
 /// Why Delete of a workspace of several repositories does not run.
-struct GroupDeleteRefusal: Error {
+struct GroupDeleteRefusal: Error, UserFacingError {
     let reason: String
+
+    var sentence: String { reason }
 }
 
 // A workspace of several repositories is deleted by this Mac's host: the dialog shows what the host reads, adding the
@@ -224,7 +226,7 @@ extension ReviewStore {
         do {
             request = try await groupDeleteRequest(of: workspace, group: group, caller: caller)
         } catch {
-            notice = .failure(title: "\(workspace.name) not deleted", detail: Self.removalMessage(error))
+            notice = .failure(title: "\(workspace.name) not deleted", detail: ErrorText.of(error))
             return .notAsked
         }
         // Re-check after await: the workspace may have gone meanwhile.
@@ -383,7 +385,7 @@ extension ReviewStore {
         do {
             return try await groupDeleteFacts(of: workspace)
         } catch {
-            notice = .failure(title: "\(workspace.name) not deleted", detail: Self.removalMessage(error))
+            notice = .failure(title: "\(workspace.name) not deleted", detail: ErrorText.of(error))
             return nil
         }
     }

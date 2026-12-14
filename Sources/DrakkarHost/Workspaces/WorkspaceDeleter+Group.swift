@@ -79,7 +79,7 @@ extension WorkspaceDeleter {
                 }
             }
         } catch {
-            return .failure(DeleteRefusal(reason: Self.removalMessage(error)))
+            return .failure(DeleteRefusal(reason: ErrorText.of(error)))
         }
         let keptFiles: [String]
         // A copy's folder holds only the projects' copies and links to the root's files.

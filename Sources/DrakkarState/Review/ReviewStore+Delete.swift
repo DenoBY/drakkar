@@ -356,19 +356,4 @@ extension ReviewStore {
             teardownMessage(outcome)
         }
     }
-
-    static func removalMessage(_ error: any Error) -> String {
-        switch error {
-        case RemovalReadError.notListed:
-            "git no longer lists it. Forget it from the sidebar instead."
-        case RemovalReadError.unchecked:
-            "Not connected — couldn't check what runs in it."
-        case RemovalReadError.plan(let reason):
-            RemovalSnapshot.reason(reason)
-        case let refusal as GroupDeleteRefusal:
-            refusal.reason
-        default:
-            ErrorText.of(error)
-        }
-    }
 }

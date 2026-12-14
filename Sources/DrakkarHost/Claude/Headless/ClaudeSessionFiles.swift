@@ -24,7 +24,7 @@ struct ClaudeSessionFiles {
     /// - Throws: ``AgentHeadlessRefusal``.
     init(servers: [AgentMCPServer], automation: URL, model: String?, into folder: URL) throws(AgentHeadlessRefusal) {
         if let model { _ = try ClaudeHeadlessCommand.checkedModel(model) }
-        let real = ClaudeFolders.realPath(of: automation)
+        let real = FolderPaths.realPath(of: automation)
         let written = try ClaudeRunFiles(servers: servers, automation: real, files: folder.path(percentEncoded: false))
         self.folder = real
         files = AgentSessionFiles(

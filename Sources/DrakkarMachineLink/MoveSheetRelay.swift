@@ -14,7 +14,7 @@ package final class MoveSheetRelay {
     /// The step running now.
     private var current: MoveStep?
 
-    /// The target's Claude Code version, which an update of it starts from; `nil` when it has none or did not tell.
+    /// The target's agent's version, which an update of it starts from; `nil` when it has none or did not tell.
     private let targetVersion: String?
 
     /// Creates the relay of one sheet.
@@ -23,7 +23,7 @@ package final class MoveSheetRelay {
     ///   - model: The sheet's model.
     ///   - from: The machine the workspace leaves, as the user names it.
     ///   - to: The machine it moves to.
-    ///   - targetVersion: The Claude Code version of the machine it moves to, as it told it.
+    ///   - targetVersion: The version of the agent of the machine it moves to, as it told it.
     package init(model: MoveWorkspaceModel, from: String, to: String, targetVersion: String? = nil) {
         self.model = model
         self.from = from
@@ -35,10 +35,10 @@ package final class MoveSheetRelay {
     package func report(_ progress: MoveProgress) {
         switch progress {
         case .checking: break
-        case .updatingClaude(let version):
+        case .updatingAgent(let version):
             // The step shows only on a move that needs it, with the versions it goes between.
-            change { $0.claudeUpdate = VersionChange(from: self.targetVersion ?? "", to: version.description) }
-            start(.updateClaude)
+            change { $0.agentUpdate = VersionChange(from: self.targetVersion ?? "", to: version.description) }
+            start(.updateAgent)
         case .packing: start(.send)
         case .sending(.workspace, let done, let total):
             change { $0.size = Self.sendLine(sent: done, total: total) }
@@ -65,21 +65,21 @@ package final class MoveSheetRelay {
             model.failed(step, reason: "\(from) stopped the move.", output: error.sentence)
         case .target(let error):
             model.failed(step, reason: "\(to) stopped the move.", output: error.sentence)
-        case .claudeNotUpdated(let version, let failure) where failure.failure == nil && failure.command != nil:
+        case .agentNotUpdated(let version, let failure) where failure.failure == nil && failure.command != nil:
             // An installer of the user's own keeps that Claude Code: the user runs its update, then Retry.
             model.failed(
-                .updateClaude,
+                .updateAgent,
                 reason: "Run this on \(to) to bring Claude Code to \(version), then Retry.",
                 output: failure.command
             )
-        case .claudeNotUpdated(let version, let failure):
+        case .agentNotUpdated(let version, let failure):
             let said = [failure.command, failure.failure?.sentence].compactMap(\.self).joined(separator: "\n")
             model.failed(
-                .updateClaude,
+                .updateAgent,
                 reason: "Claude Code \(version) could not be installed on \(to).",
                 output: said.isEmpty ? nil : said
             )
-        case .claudeSignedOut:
+        case .agentSignedOut:
             model.failed(step, reason: "Claude isn't signed in on \(to): the agent can't go on there.")
         case .noSpace(let needed, let free):
             model.failed(

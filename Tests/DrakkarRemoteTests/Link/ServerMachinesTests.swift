@@ -49,8 +49,8 @@ struct ServerMachinesTests {
     let seen = Seen()
 
     init() async throws {
-        try await host.answer("claude.auth.status", with: ClaudeAuthStatus(method: .account, signedIn: true))
-        try await host.answer("claude.status", with: ClaudeSetupStatus(installed: []))
+        try await host.answer("agentSetup.auth.status", with: ClaudeAuthStatus(method: .account, signedIn: true))
+        try await host.answer("agentSetup.status", with: ClaudeSetupStatus(installed: []))
     }
 
     func machines(
@@ -741,12 +741,12 @@ struct ServerMachinesTests {
     }
 
     @Test func quittingWithTheSetupOpenStopsTheSignInWaitingForItsCode() async throws {
-        try await host.answer("claude.auth.login", with: StreamedAnswer(streamId: 41))
+        try await host.answer("agentSetup.auth.login", with: StreamedAnswer(streamId: 41))
         let (machines, store) = try await onlineServer()
         machines.perform(.signIn("dev-1"))
         #expect(await eventually { machines.setup?.model.task == .signIn })
-        #expect(await eventually { await !host.params(of: "claude.auth.login").isEmpty })
-        let login = try #require(await host.params(of: "claude.auth.login").first ?? nil)
+        #expect(await eventually { await !host.params(of: "agentSetup.auth.login").isEmpty })
+        let login = try #require(await host.params(of: "agentSetup.auth.login").first ?? nil)
         let id = try #require(login.objectValue?["authLogin"]?.objectValue?["id"])
 
         await machines.closeCards()
@@ -754,7 +754,7 @@ struct ServerMachinesTests {
         #expect(machines.setup == nil)
         #expect(
             await eventually {
-                await host.params(of: "claude.stop").map { $0?.objectValue?["stop"]?.objectValue?["id"] } == [id]
+                await host.params(of: "agentSetup.stop").map { $0?.objectValue?["stop"]?.objectValue?["id"] } == [id]
             }
         )
         await store.stop()

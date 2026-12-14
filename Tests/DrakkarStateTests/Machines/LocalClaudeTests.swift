@@ -109,7 +109,7 @@ struct LocalClaudeTests {
 
         let none = Self.local(Claude(), found: false)
         #expect(try await none.version() == nil)
-        await #expect(throws: HostError.claude(.notInstalled)) { try await none.isSignedIn() }
+        await #expect(throws: HostError.agentSetup(.claude, .notInstalled)) { try await none.isSignedIn() }
     }
 
     @Test("A claude of the native installer is brought up with its own `claude install <version>`")

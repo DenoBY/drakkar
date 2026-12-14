@@ -33,7 +33,7 @@ extension ReviewStore {
             let request = try await deleteRequest(of: workspace, caller: "")
             answer = try await app.hostDeletes(of: project).facts(request)
         } catch {
-            notice = .failure(title: "\(workspace.name) not deleted", detail: Self.removalMessage(error))
+            notice = .failure(title: "\(workspace.name) not deleted", detail: ErrorText.of(error))
             return
         }
         // Re-check after await: the workspace may have been deleted meanwhile.
@@ -76,7 +76,7 @@ extension ReviewStore {
             request = try await deleteRequest(of: workspace, caller: "")
         } catch {
             _ = closeDialog(ifStill: generation)
-            notice = .failure(title: "\(workspace.name) not deleted", detail: Self.removalMessage(error))
+            notice = .failure(title: "\(workspace.name) not deleted", detail: ErrorText.of(error))
             return
         }
         // Re-check after await: the dialog may have been closed or the workspace deleted meanwhile.

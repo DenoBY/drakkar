@@ -83,7 +83,7 @@ package struct ClaudeProjects: Sendable {
 
     /// The path of `root` as given and resolved, each with a trailing slash: what a path inside it starts with.
     private static func spellings(of root: URL) -> [String] {
-        let spellings = [ClaudeFolders.plainPath(of: root), ClaudeFolders.realPath(of: root)]
+        let spellings = [FolderPaths.plainPath(of: root), FolderPaths.realPath(of: root)]
         return Array(Set(spellings.map { $0.hasSuffix("/") ? $0 : $0 + "/" }))
     }
 

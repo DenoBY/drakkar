@@ -179,7 +179,7 @@ struct LiveMachineSetupTests {
         setup.method = .token
         #expect(setup.signInURL == nil)
         setter.keepSync(instructions: true, connections: false)
-        let claude = HostClaudeSetup(client: remote.client)
+        let claude = HostAgentSetupClient(client: remote.client, kind: .claude)
         #expect(
             await eventually(looks: 600, every: .milliseconds(100)) {
                 (try? await claude.instructions().files["CLAUDE.md"]) != nil

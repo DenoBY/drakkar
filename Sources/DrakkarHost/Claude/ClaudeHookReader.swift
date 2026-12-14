@@ -11,8 +11,6 @@ import DrakkarModel
 struct ClaudeHookReader: AgentHookReader {
     private var translator = ClaudeHookTranslator()
 
-    static let timings = AgentTimings.claude
-
     static func parse(hook body: [UInt8], agentID: String?) throws -> ParsedHook {
         let hook = try ClaudeHookEvent(json: Data(body), agentID: agentID)
         return ParsedHook(reply: hook.reply, input: hook, edit: EditGuard.editedFile(of: hook))
@@ -43,9 +41,4 @@ struct ClaudeHookReader: AgentHookReader {
     mutating func takeLog() -> AgentHookLog? {
         translator.takeLog()
     }
-}
-
-extension HostAgents {
-    /// The agents a host reads the hooks of, by kind.
-    static let readerTypes: [AgentKind: any AgentHookReader.Type] = [.claude: ClaudeHookReader.self]
 }

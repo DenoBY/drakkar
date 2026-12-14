@@ -95,6 +95,7 @@ struct JSONRPCTests {
         .agentFiles(.elsewhere(base: "/repo")), .agentFiles(.busy),
         .automationMove(.exists(slug: "morning-logs")), .automationMove(.running),
         .automationMove(.invalidPackage("data/../x isn't a path inside the folder.")),
+        .agentSetup(.claude, .notInstalled), .agentSetup(.claude, .claudeFailed("Error: not signed in")),
     ]
 
     @Test(arguments: hostErrors)
@@ -119,6 +120,30 @@ struct JSONRPCTests {
         let json = try RPCCoding.encode(RPCErrorObject(.busy(.setupRunning)))
         let data = try #require(try RPCCoding.decode([String: JSONValue].self, from: json)["data"])
         #expect(data == .object(["kind": .string("busy"), "reason": .string("setupRunning")]))
+    }
+
+    @Test func agentSetupFailureNamesItsAgent() throws {
+        let json = try RPCCoding.encode(RPCErrorObject(.agentSetup(.claude, .unknownVersion("9.9.9"))))
+        let data = try #require(try RPCCoding.decode([String: JSONValue].self, from: json)["data"])
+        #expect(
+            data
+                == .object([
+                    "kind": .string("agentSetup"), "agent": .string("claude"),
+                    "agentSetup": .object(["unknownVersion": .object(["_0": .string("9.9.9")])]),
+                ])
+        )
+    }
+
+    @Test func claudeKindIsClaudesAgentSetup() throws {
+        let json = Array(
+            #"{"jsonrpc":"2.0","id":1,"error":{"code":-32018,"message":"claude","data":{"kind":"claude","claude":{"notInstalled":{}}}}}"#
+                .utf8
+        )
+        guard case .failure(_, let error) = try RPCEnvelope(json: json) else {
+            Issue.record("not a failure")
+            return
+        }
+        #expect(error.hostError == .agentSetup(.claude, .notInstalled))
     }
 
     @Test func errorOfANewerHostIsInternal() throws {

@@ -88,7 +88,7 @@ extension WorkspaceDeleter {
         do {
             destination = try await self.destination(of: request)
         } catch {
-            return keep(Self.removalMessage(error))
+            return keep(ErrorText.of(error))
         }
         let target = destination.target
         // The work was measured against the branch the merge went into: one the workspace merges into now is another.

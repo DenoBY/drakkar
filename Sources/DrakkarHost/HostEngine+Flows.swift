@@ -113,7 +113,7 @@ extension HostEngine {
     /// there, from the engine's copy of the flows; `nil` without a copy, when no line runs there, and for an agent that
     /// runs no flows.
     func flowRules(ofProject project: URL, agent: AgentKind) async -> String? {
-        guard let limit = FlowChecks.dialects[agent]?.rulesLimit, flows.copy != nil else { return nil }
+        guard let limit = adapters[agent]?.flowDialect?.rulesLimit, flows.copy != nil else { return nil }
         let assigned = await preferences.entry(for: project).flow
         // Re-read after await: a copy sent meanwhile is the one the session starts with.
         guard let context = flows.copy?.rulesContext(assigned: assigned, limit: limit) else { return nil }
@@ -141,7 +141,7 @@ extension HostEngine {
     /// - Returns: The agent's JSON output, `nil` for an empty answer: the line does not apply, may not run, or has
     ///   nothing to say.
     package nonisolated func flowCheckReply(_ request: HookRequest) async -> Data? {
-        guard let call = request.flow, let dialect = FlowChecks.dialects[request.agent] else { return nil }
+        guard let call = request.flow, let dialect = adapters[request.agent]?.flowDialect else { return nil }
         return await flowChecks.reply(to: Data(request.body), dialect: dialect) {
             await self.flowCheckTarget(ofAgent: request.agentID, call)
         }

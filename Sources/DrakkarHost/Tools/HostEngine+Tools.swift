@@ -87,37 +87,35 @@ extension HostEngine {
     ///
     /// - Returns: The HTTP answer: 202 for a notification, 400 for a body that is no request, else the JSON-RPC reply.
     nonisolated func mcpAnswer(_ request: HookRequest) async -> HookAnswer {
-        let agentID = request.agentID.flatMap { $0.isEmpty ? nil : $0 }
-        switch MCPProtocol.step(for: Data(request.body)) {
-        case .accepted:
-            return .accepted
-        case .reply(let body):
-            return .json([UInt8](body))
-        case .rejected(let body):
-            return HookAnswer(status: 400, body: [UInt8](body), contentType: "application/json")
-        case .initialize(let id, let version):
-            var instructions: String?
-            if let agentID { instructions = await self.instructions(forAgent: agentID) }
-            let body = MCPProtocol.initializeResponse(
-                id: id,
-                protocolVersion: version,
-                serverVersion: identity.build,
-                instructions: instructions
-            )
-            return .json([UInt8](body))
-        case .listTools(let id):
-            var tools: [MCPTool] = []
-            if let agentID { tools = await self.tools(forAgent: agentID) }
-            return .json([UInt8](MCPProtocol.toolsResponse(id: id, tools: tools)))
-        case .callTool(let id, let name, let arguments):
-            let result: MCPToolResult
-            if let agentID {
-                let params = AgentToolParams(agentID: agentID, tool: name, arguments: arguments)
-                result = await answerTool(params, agent: request.agent).result
-            } else {
-                result = .error(MCPProtocol.noAgent(request.agent))
-            }
-            return .json([UInt8](MCPProtocol.callResponse(id: id, result: result)))
+        let answer = await MCPHTTPResponder(serverVersion: identity.build).answer(
+            to: Data(request.body),
+            agentID: request.agentID,
+            agent: request.agent,
+            handler: EngineMCPTools(engine: self, agent: request.agent)
+        )
+        switch answer {
+        case .accepted: return .accepted
+        case .ok(let body): return .json([UInt8](body))
+        case .badRequest(let body): return HookAnswer(status: 400, body: [UInt8](body), contentType: "application/json")
         }
+    }
+}
+
+/// The engine's tools for one `/mcp` request of the agent `agent`.
+private struct EngineMCPTools: MCPToolHandler {
+    let engine: HostEngine
+    let agent: AgentKind
+
+    func tools(forAgent agentID: String) async -> [MCPTool] {
+        await engine.tools(forAgent: agentID)
+    }
+
+    func instructions(forAgent agentID: String) async -> String? {
+        await engine.instructions(forAgent: agentID)
+    }
+
+    func call(tool: String, arguments: [String: JSONValue], agentID: String) async -> MCPToolResult {
+        let params = AgentToolParams(agentID: agentID, tool: tool, arguments: arguments)
+        return await engine.answerTool(params, agent: agent).result
     }
 }

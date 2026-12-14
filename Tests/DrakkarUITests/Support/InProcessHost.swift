@@ -25,10 +25,13 @@ extension LocalHost {
             // Never the Mac's power state: the windows turn Keep awake on.
             platform: DarwinPlatform(processes: processes, trash: trash, sleepHold: NoSleepHold()),
             storage: .inMemory,
-            claude: ClaudeFolders(
-                root: FileManager.default.temporaryDirectory.appending(path: "no-claude-\(UUID().uuidString)")
-            ),
-            agents: AgentAdapters.registry,
+            adapters: HostAgentAdapters([
+                ClaudeHostAdapter(
+                    folders: ClaudeFolders(
+                        root: FileManager.default.temporaryDirectory.appending(path: "no-claude-\(UUID().uuidString)")
+                    )
+                )
+            ]),
             automations: automations
         )
         return LocalHost(

@@ -42,8 +42,8 @@ extension HostSuites.HostConformanceTests {
             let result = try await WorkspaceMove(
                 source: first.client,
                 target: second.client,
-                sourceClaude: nil,
-                targetClaude: nil
+                sourceAgent: nil,
+                targetAgent: nil
             )
             .run(plan) { _ in }
             let arrived = result.arrival.workspace.path
@@ -151,8 +151,8 @@ extension HostSuites.HostConformanceTests {
             let result = try await WorkspaceMove(
                 source: first.client,
                 target: second.client,
-                sourceClaude: nil,
-                targetClaude: nil
+                sourceAgent: nil,
+                targetAgent: nil
             )
             .run(plan) { _ in }
             func prompt(_ session: String) async throws -> String {
@@ -218,8 +218,8 @@ extension HostSuites.HostConformanceTests {
                 let result = try await WorkspaceMove(
                     source: source.client,
                     target: target.client,
-                    sourceClaude: nil,
-                    targetClaude: nil
+                    sourceAgent: nil,
+                    targetAgent: nil
                 )
                 .run(plan) { progress in
                     guard case .sending(.workspace, _, _) = progress else { return }

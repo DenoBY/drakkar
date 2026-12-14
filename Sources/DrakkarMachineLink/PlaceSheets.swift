@@ -37,9 +37,9 @@ package final class PlaceSheets {
         machines.onOpenLogs = { [weak self] server in self?.openLogs(on: server) ?? false }
         machines.onAddTo = { [weak self] root, server in self?.addTo(projectAt: root, on: server) }
         machines.onRemoveFrom = { [weak self] root, server in self?.removeFrom(projectAt: root, on: server) }
-        machines.onClaudeInstalled = { [weak self] server in
+        machines.onAgentInstalled = { [weak self] server in
             guard let app = self?.app, let hostId = app.machines.server(named: server)?.hostId else { return }
-            app.startAgentsThatLackedClaude(on: HostID(rawValue: hostId))
+            app.startAgentsThatLackedTheirProgram(on: HostID(rawValue: hostId))
         }
     }
 

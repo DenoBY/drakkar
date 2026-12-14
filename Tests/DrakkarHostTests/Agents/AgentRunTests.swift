@@ -24,7 +24,9 @@ struct AgentRunTests {
         let setup: ClaudeSetup
         let program: URL
 
-        init() throws {
+        /// - Parameter otherKind: Whether the host also holds Claude Code's adapter as an agent of another kind.
+        /// - Throws: When the folder or the fake program can't be made.
+        init(otherKind: Bool = false) throws {
             root = try LocalDisk().makeFolder(named: "drakkar-agent-run")
             let platform = RecordingPlatform()
             setup = ClaudeSetup(
@@ -44,9 +46,11 @@ struct AgentRunTests {
                 identity: HostEngine.Identity(hostId: HostID(rawValue: UUID().uuidString), build: "test-build"),
                 platform: platform,
                 storage: .inMemory,
-                claude: setup.folders.claudeFolders,
-                agents: AgentRegistry([ClaudeAgent.profile]),
-                claudeSetup: setup
+                adapters: HostAgentAdapters(
+                    [ClaudeHostAdapter(setup: setup)]
+                        + (otherKind ? [OtherKindAdapter(base: ClaudeHostAdapter(setup: setup))] : [])
+                ),
+                startsAgents: true
             )
         }
 
@@ -75,6 +79,45 @@ struct AgentRunTests {
                 mcpConfig: root.appending(path: "support/claude-mcp.json"),
                 cleanSettings: root.appending(path: "support/claude-hooks-clean.json")
             )
+        }
+    }
+
+    /// Claude Code's adapter as an agent of another kind: one with a setup whose files the host does not write.
+    private struct OtherKindAdapter: HostAgentAdapter {
+        let base: ClaudeHostAdapter
+
+        var kind: AgentKind { .shell }
+        var profile: AgentProfile { base.profile }
+        var hookReader: any AgentHookReader.Type { base.hookReader }
+        var flowDialect: (any FlowDialect)? { base.flowDialect }
+        var timings: AgentTimings { base.timings }
+        var alwaysWritable: [URL] { base.alwaysWritable }
+        var setup: (any HostAgentSetup)? { base.setup }
+        var sessionVariables: SessionVariables { base.sessionVariables }
+        var flowLoadCommands: any FlowLoadCommands { base.flowLoadCommands }
+
+        func copyProbe(on platform: any HostPlatform) -> any AgentCopyProbe { base.copyProbe(on: platform) }
+
+        func sessions(on machine: AgentSessionsMachine) -> AgentSessions { base.sessions(on: machine) }
+
+        func flowPluginRoot(in folder: URL) -> URL { base.flowPluginRoot(in: folder) }
+
+        func writeAutomationSessionFiles(
+            servers: [AgentMCPServer],
+            automation: URL,
+            model: String?,
+            into folder: URL
+        ) throws(AgentHeadlessRefusal) -> (folder: String, files: AgentSessionFiles) {
+            try base.writeAutomationSessionFiles(servers: servers, automation: automation, model: model, into: folder)
+        }
+
+        func writeServerFiles(
+            hookURL: String,
+            token: String,
+            in folders: ServerAgentFolders,
+            env: [String: String]
+        ) throws(AgentFileFailure) -> (files: AgentLaunchFiles, leftOut: [AgentFileFailure]) {
+            try base.writeServerFiles(hookURL: hookURL, token: token, in: folders, env: env)
         }
     }
 
@@ -347,6 +390,25 @@ struct AgentRunTests {
         #expect(await server.engine.scratchAgents.contains("pane-scratch"))
         await server.engine.agentGone("pane-scratch")
         #expect(await !server.engine.scratchAgents.contains("pane-scratch"))
+        await client.disconnect()
+    }
+
+    @Test("Only the default agent, whose files the host writes, launches: another kind with a setup is refused")
+    func otherKindRefused() async throws {
+        let server = try Server(otherKind: true)
+        defer { try? FileManager.default.removeItem(at: server.root) }
+        await server.engine.useAgentFiles(server.files)
+        let client = try await server.client()
+        var params = Self.params(.new(sessionID: Self.session))
+        params.agent = .shell
+        await #expect(throws: HostError.refused(.notOnThisMachine)) {
+            _ = try await client.call(.agentRun, params)
+        }
+        params.agent = .claude
+        guard case .direct = try await client.call(.agentRun, params) else {
+            Issue.record("Not a direct launch")
+            return
+        }
         await client.disconnect()
     }
 

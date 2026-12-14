@@ -140,8 +140,8 @@ package struct MachineTrouble: RawRepresentable, Codable, Hashable, Sendable {
         self.rawValue = rawValue
     }
 
-    /// Claude Code on the machine is not signed in, or its login ran out.
-    package static let claudeLogin = MachineTrouble(rawValue: "claudeLogin")
+    /// The machine's agent is not signed in, or its login ran out.
+    package static let agentLogin = MachineTrouble(rawValue: "claudeLogin")
     /// The machine's git cannot reach a project's remote.
     package static let gitAccess = MachineTrouble(rawValue: "gitAccess")
     /// The machine's disk is nearly full.

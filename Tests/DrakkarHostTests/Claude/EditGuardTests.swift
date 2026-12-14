@@ -89,7 +89,7 @@ struct EditGuardTests {
     @Test("The temporary folders stay open but for the read-only ones in them; other tools and broken input pass")
     func writableAndOthers() throws {
         let layout = try Layout()
-        let open = EditGuard.writable(in: ClaudeFolders(root: URL(filePath: "/drakkar-edit-guard-home/.claude")))
+        let open = EditScopeCheck.temporaryFolders
         let scratch = Self.write(layout.temp.url.appending(path: "scratch/notes.md").path(percentEncoded: false))
         #expect(Self.reply(to: scratch, scope: layout.scope, writable: open) == nil)
         #expect(Self.reply(to: scratch, scope: layout.scope, writable: []) != nil)

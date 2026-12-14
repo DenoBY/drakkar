@@ -20,12 +20,11 @@ import DrakkarModel
 /// The output shape, checked against https://code.claude.com/docs/en/hooks (Claude Code 2.1.301):
 /// `hookSpecificOutput.permissionDecision: "deny"` with `permissionDecisionReason`, which claude reads.
 enum EditGuard {
-    /// Returns the folders of `claude` Claude Code writes in its normal work, and the temporary folders.
+    /// Returns the folders of `claude` Claude Code writes in its normal work.
     ///
     /// `plans` holds the plan of plan mode, `projects` the memory of each project, `todos` the todo lists.
     static func writable(in claude: ClaudeFolders) -> [URL] {
         ["plans", "projects", "todos"].map { claude.root.appending(path: $0, directoryHint: .isDirectory) }
-            + EditScopeCheck.temporaryFolders
     }
 
     /// The file `hook` edits, `nil` for a hook that is no `PreToolUse` of a file-editing tool or names no file.

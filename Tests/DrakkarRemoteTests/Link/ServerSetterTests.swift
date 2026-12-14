@@ -7,7 +7,7 @@ import DrakkarUI
 import Foundation
 import Testing
 
-/// The setup of a server over a fake ssh and a host in memory that answers `claude.*` and `gitAccess.*`.
+/// The setup of a server over a fake ssh and a host in memory that answers `agentSetup.*` and `gitAccess.*`.
 @MainActor
 @Suite(.hangGuard)
 struct ServerSetterTests {
@@ -44,20 +44,23 @@ struct ServerSetterTests {
             configuration: configuration
         )
         let version = try #require(ClaudeVersion("2.1.90"))
-        try await host.answer("claude.status", with: ClaudeSetupStatus(installed: [version]))
+        try await host.answer("agentSetup.status", with: ClaudeSetupStatus(installed: [version]))
         try await host.answer(
-            "claude.auth.status",
+            "agentSetup.auth.status",
             with: ClaudeAuthStatus(method: .none, signedIn: false),
             ClaudeAuthStatus(method: .oauthToken, signedIn: true)
         )
-        try await host.answer("claude.auth.setToken", with: Empty())
-        try await host.answer("claude.instructions.list", with: ClaudeInstructionsList(files: ["agents/a.md": "same"]))
+        try await host.answer("agentSetup.auth.setToken", with: Empty())
         try await host.answer(
-            "claude.instructions.sync",
+            "agentSetup.instructions.list",
+            with: ClaudeInstructionsList(files: ["agents/a.md": "same"])
+        )
+        try await host.answer(
+            "agentSetup.instructions.sync",
             with: ClaudeInstructionsSyncResult(written: 1, removed: 0, missing: [], refused: [])
         )
-        try await host.answer("claude.settings.sync", with: ClaudeSettingsSyncResult(skipped: []))
-        try await host.answer("claude.proxy.set", with: Empty())
+        try await host.answer("agentSetup.settings.sync", with: ClaudeSettingsSyncResult(skipped: []))
+        try await host.answer("agentSetup.proxy.set", with: Empty())
         try await host.answer(
             "gitAccess.status",
             with: GitAccessStatus(key: nil, identity: GitIdentity(name: nil, email: "srv@example.com"), remote: nil),
@@ -82,7 +85,7 @@ struct ServerSetterTests {
             giveProxy: { name, client in
                 let proxy =
                     name == "dev-4" ? AgentProxy(address: "http://proxy.example:3128", user: "u", password: "p") : nil
-                try? await HostClaudeSetup(client: client).setProxy(proxy)
+                try? await HostAgentSetupClient(client: client, kind: .claude).setProxy(proxy)
             },
             origins: [
                 ProjectOrigin(project: "a", origin: "git@github.com:me/a.git"),
@@ -123,14 +126,14 @@ struct ServerSetterTests {
         #expect(model.commitName == "Me" && model.commitEmail == "srv@example.com")
         // The server's proxy goes before Claude Code: the download goes through it.
         let order = await host.calls.map(\.method)
-            .filter { ["claude.settings.sync", "claude.proxy.set", "claude.status"].contains($0) }
-        #expect(order == ["claude.settings.sync", "claude.proxy.set", "claude.status"])
-        let proxy = try #require(await host.params(of: "claude.proxy.set").first ?? nil)
+            .filter { ["agentSetup.settings.sync", "agentSetup.proxy.set", "agentSetup.status"].contains($0) }
+        #expect(order == ["agentSetup.settings.sync", "agentSetup.proxy.set", "agentSetup.status"])
+        let proxy = try #require(await host.params(of: "agentSetup.proxy.set").first ?? nil)
         #expect(
             proxy.objectValue?["proxySet"]?.objectValue?["proxy"]?.objectValue?["address"]
                 == .string("http://proxy.example:3128")
         )
-        let settings = try #require(await host.params(of: "claude.settings.sync").first ?? nil)
+        let settings = try #require(await host.params(of: "agentSetup.settings.sync").first ?? nil)
         #expect(settings.objectValue?["settingsSync"]?.objectValue?["settings"] == .object(["model": .string("opus")]))
 
         model.confirm()
@@ -143,10 +146,10 @@ struct ServerSetterTests {
         #expect(model.signedIn == ClaudeSignedIn(account: "Token from this Mac", method: .token))
         #expect(signedIn == .token)
         #expect(kept.map { [$0.0, $0.1] } == [true, false])
-        let token = try #require(await host.params(of: "claude.auth.setToken").first ?? nil)
+        let token = try #require(await host.params(of: "agentSetup.auth.setToken").first ?? nil)
         #expect(token.objectValue?["authSetToken"]?.objectValue?["value"] == .string("sk-ant-oat01-x"))
-        #expect(await eventually { await !host.params(of: "claude.instructions.sync").isEmpty })
-        let synced = try #require(await host.params(of: "claude.instructions.sync").first ?? nil)
+        #expect(await eventually { await !host.params(of: "agentSetup.instructions.sync").isEmpty })
+        let synced = try #require(await host.params(of: "agentSetup.instructions.sync").first ?? nil)
         let files = try #require(synced.objectValue?["instructionsSync"]?.objectValue?["files"]?.arrayValue)
         // The bytes go only where the server's hash differs.
         #expect(files.map { $0.objectValue?["content"] != nil } == [true, false])

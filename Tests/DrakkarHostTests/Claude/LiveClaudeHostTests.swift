@@ -62,7 +62,7 @@ struct LiveClaudeHostTests {
     @Test("The Mac's settings and instructions go over, the sign-in starts, and an install runs when asked")
     func setUpClaude() async throws {
         let client = try await connected()
-        let setup = HostClaudeSetup(client: client)
+        let setup = HostAgentSetupClient(client: client, kind: .claude)
         let settingsFile = FileManager.default.homeDirectoryForCurrentUser.appending(path: ".claude/settings.json")
         let mac = try JSONDecoder().decode(JSONValue.self, from: Data(contentsOf: settingsFile))
         let skipped = try await setup.syncSettings(mac).skipped
@@ -91,7 +91,7 @@ struct LiveClaudeHostTests {
     }
 
     /// Installs the newest Claude Code; false, with an issue, when it did not install.
-    private func install(with setup: HostClaudeSetup) async -> Bool {
+    private func install(with setup: HostAgentSetupClient) async -> Bool {
         var last: ClaudeInstallLine?
         var progress = 0
         for await line in setup.install(nil) {
@@ -107,7 +107,7 @@ struct LiveClaudeHostTests {
     }
 
     /// Starts a sign-in by account until it waits for the code, then gives it a wrong one.
-    private func startSignIn(with setup: HostClaudeSetup) async throws {
+    private func startSignIn(with setup: HostAgentSetupClient) async throws {
         let login = setup.login()
         var told: [String] = []
         for await line in login.lines {

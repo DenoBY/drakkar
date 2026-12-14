@@ -1,37 +1,21 @@
 import DrakkarModel
 import Foundation
 
-/// The files of a run without a terminal, in its `filesFolder`, as ``ClaudeHeadlessFileContents`` lays them out.
+/// The files of a session in a terminal that goes on from a run without a terminal, in its `filesFolder`, as
+/// ``ClaudeHeadlessFileContents`` lays them out.
 struct ClaudeHeadlessFiles: Sendable, Hashable {
     /// The file for `--mcp-config`.
     let mcpConfig: URL
     /// The folder for `--plugin-dir`, `nil` when there are no skills.
     let plugin: URL?
 
-    /// Writes the files of `request`.
-    ///
-    /// - Parameters:
-    ///   - request: What the agent gets.
-    ///   - place: The folders of `request`.
-    /// - Throws: ``AgentHeadlessRefusal``.
-    init(writing request: AgentHeadlessRequest, place: ClaudeHeadlessPlace) throws(AgentHeadlessRefusal) {
-        try self.init(servers: request.mcpServers, automation: place.folder, files: place.files)
-    }
-
     /// Writes the files of a session in a terminal.
     ///
     /// - Parameter session: What the session gets.
     /// - Throws: ``AgentHeadlessRefusal``.
     init(writing session: AgentSessionRequest) throws(AgentHeadlessRefusal) {
-        try self.init(
-            servers: session.mcpServers,
-            automation: FilePaths.realPath(of: session.folder),
-            files: FilePaths.realPath(of: session.filesFolder)
-        )
-    }
-
-    private init(servers: [AgentMCPServer], automation: String, files: String) throws(AgentHeadlessRefusal) {
-        let folder = URL(filePath: files, directoryHint: .isDirectory)
+        let automation = FilePaths.realPath(of: session.folder)
+        let folder = URL(filePath: FilePaths.realPath(of: session.filesFolder), directoryHint: .isDirectory)
         mcpConfig = folder.appending(path: ClaudeHeadlessFileContents.mcpConfigName, directoryHint: .notDirectory)
         do {
             try FileManager.default.createDirectory(
@@ -40,7 +24,7 @@ struct ClaudeHeadlessFiles: Sendable, Hashable {
                 attributes: [.posixPermissions: 0o700]
             )
             try JSONFile.write(
-                try ClaudeHeadlessFileContents.mcpConfigJSON(for: servers),
+                try ClaudeHeadlessFileContents.mcpConfigJSON(for: session.mcpServers),
                 to: mcpConfig,
                 permissions: 0o600
             )
