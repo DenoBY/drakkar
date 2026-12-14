@@ -109,7 +109,9 @@ struct BacklogService: CallService {
 /// setting.
 struct PreferencesService: CallService {
     let store: PreferencesStore
-    /// Told after the settings changed: the names of workspaces are among them, which the reports of agents' work use.
+    /// Told after the settings changed, and the change answered once it returns: the names of workspaces are among
+    /// them, which the reports of agents' work use, so a Delete the client asks next finds its workspace counted under
+    /// its new name.
     let changed: @Sendable () async -> Void
 
     var group: String { "preferences" }

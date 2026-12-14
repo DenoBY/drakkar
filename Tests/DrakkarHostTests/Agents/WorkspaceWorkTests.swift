@@ -81,6 +81,19 @@ struct WorkspaceWorkTests {
         #expect(work.message(keys, now: Date())?.contains("Added it.") == true)
     }
 
+    @Test("A report not delivered yet goes by the name the user renamed its child to")
+    func reportFollowsRename() {
+        var work = WorkspaceWork()
+        _ = count(&work, child(), ["creator": creator, "child": working], at: 2)
+        let done = turn([.turnEnded(lastMessage: "Added it.", work: nil)], session: "s2", from: 3)
+        _ = count(&work, child(), ["creator": creator, "child": done], at: 4)
+        var renamed = child()
+        renamed.name = "blocks-constructor"
+        _ = count(&work, renamed, ["creator": creator, "child": done], at: 5)
+        let keys = work.pending(for: "creator", among: ["creator": creator])
+        #expect(work.message(keys, now: Date())?.contains("Workspace blocks-constructor finished") == true)
+    }
+
     @Test("A child whose agent exits mid-work ends in error and tells the failure to its creator's release")
     func exitIsAFailure() {
         var work = WorkspaceWork()
