@@ -202,6 +202,35 @@ struct WorkspaceMakerTests {
         )
     }
 
+    @Test("A creation keeps a Location inside the repository and the agents' copies out of the main checkout's status")
+    func creationExcludesItsFolders() async throws {
+        let repo = try await repository()
+        let maker = DiskWorkspaceMaker(
+            platform: InProcessHost.systemPlatform,
+            agents: AgentRegistry([ClaudeAgent.profile]),
+            ports: PortLedger(probe: FreePorts())
+        )
+        let layout = try await maker.layout(
+            for: repo.url,
+            root: repo.url.appending(path: "wt/inner", directoryHint: .isDirectory),
+            legacyFolder: ".worktrees",
+            isRepository: true
+        )
+        for _ in 0..<2 {
+            _ = try await maker.create(
+                WorkspaceOptions(base: "main"),
+                in: repo.url,
+                layout: layout,
+                preferences: ProjectPreferences(root: repo.url),
+                events: { _ in }
+            )
+        }
+        let lines = (repo.read(".git/info/exclude") ?? "").split(separator: "\n")
+        #expect(lines.filter { $0 == "/wt/inner/" }.count == 1)
+        #expect(lines.contains("/.claude/worktrees/"))
+        #expect(try await repo.git("status", "--porcelain").isEmpty)
+    }
+
     @Test("A marker change through the maker writes only what it changes, as the app did")
     func markerChange() async throws {
         let repo = try await repository()

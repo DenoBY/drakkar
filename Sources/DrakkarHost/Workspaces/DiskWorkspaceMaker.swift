@@ -115,6 +115,7 @@ package struct DiskWorkspaceMaker: WorkspaceMaker {
         guard try await gitCall({ try await git.hasCommits(in: project) }) else {
             throw WorktreeError.needsFirstCommit
         }
+        try await excludeWorkspaceFolders(of: project, layout: layout)
         // Name, branch and the add in one turn: a creation alongside then sees this one's folder and branch.
         let (workspace, block) = try await addGate.run {
             try await addWorkspace(options, in: project, layout: layout)
