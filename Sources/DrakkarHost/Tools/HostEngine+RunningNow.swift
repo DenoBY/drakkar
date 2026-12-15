@@ -30,7 +30,8 @@ struct RunningNow: Sendable {
 }
 
 // What runs in each workspace now, from the calls the engine gets: its own setups, those its clients run
-// (`workspace.script.run`, counted as the call comes), the creations it makes and the Deletes it runs.
+// (`workspace.script.run`, counted as the call comes), the creations it makes, the Deletes it runs, and what each
+// client's window told it runs before the host hears of it and until the window saw it end (`workspace.dialogs`).
 extension HostEngine {
     /// What runs in the workspaces of the machine now.
     func runningNow() async -> RunningNow {
@@ -38,6 +39,9 @@ extension HostEngine {
         var now = RunningNow(removing: deletes.removing, creating: editScopes.creatingKeys())
         for (key, run) in settingsRuns.byClients { now.note(run.script == .fullSetup ? .fullSetup : .command, at: key) }
         for (key, run) in settingsRuns.running { now.note(run.isFull ? .fullSetup : .command, at: key) }
+        for told in settingsRuns.toldRunning.values {
+            for (key, running) in told { now.note(running, at: key) }
+        }
         // A workspace of several repositories runs its setups in its projects' worktrees, one after another.
         for group in groups {
             for member in group.members {

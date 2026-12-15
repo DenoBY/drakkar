@@ -7,7 +7,8 @@ import Testing
 @testable import DrakkarHost
 
 /// What runs in each workspace as the engine's tools tell it: the runs its clients ask for from the moment their call
-/// comes, its creations and Deletes, and a project's run in its workspace of several repositories.
+/// comes, its creations and Deletes, a project's run in its workspace of several repositories, and what a client's
+/// window tells it runs.
 @Suite("What runs in a workspace now, as the engine knows it")
 struct RunningNowTests {
     @Test("A client's setup or teardown runs from the moment its call came until the run ended")
@@ -114,6 +115,22 @@ struct RunningNowTests {
         #expect(await server.engine.runningNow().at(PathKey.normalized(removed)) == .command)
         let inside = removed.appending(path: "api", directoryHint: .isDirectory)
         #expect(await server.engine.runningNow().at(PathKey.normalized(inside)) == .command)
+        await server.finish()
+    }
+
+    @Test("What a client's window tells it runs counts until the window tells otherwise or leaves")
+    func toldByTheWindow() async throws {
+        let server = try await ToolServer()
+        let key = PathKey.normalized(server.root.appending(path: "workspaces/fix", directoryHint: .isDirectory))
+        let deletes = HostWorkspaceDeletes(client: server.client)
+        try await deletes.tell(dialogs: [:], running: [key: .fullSetup])
+        #expect(await server.engine.runningNow().at(key) == .fullSetup)
+        try await deletes.tell(dialogs: [:])
+        #expect(await server.engine.runningNow().at(key) == nil)
+        try await deletes.tell(dialogs: [:], running: [key: .command])
+        #expect(await server.engine.runningNow().at(key) == .command)
+        await server.client.disconnect()
+        #expect(await eventually { await server.engine.runningNow().at(key) == nil })
         await server.finish()
     }
 }

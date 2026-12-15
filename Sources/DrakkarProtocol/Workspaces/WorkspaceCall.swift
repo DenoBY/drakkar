@@ -113,8 +113,8 @@ package enum WorkspaceCall: Codable, Hashable, Sendable {
     /// Checks whether the agents' child workspaces the client names are merged into their parents and removes each
     /// that nothing there can be lost with, as Delete would, with Undo; the answer is a ``MergedChildrenAnswer``.
     case mergedChildren(request: MergedChildrenRequest)
-    /// The workspaces the client's Review dialogs are open about, in place of those it told before; the answer is
-    /// `Empty`.
+    /// The workspaces the client's Review dialogs are open about and what it runs in them, in place of those it told
+    /// before; the answer is `Empty`.
     case dialogs(params: WorkspaceDialogsParams)
     /// Moves trashed worktrees back; the answer is the ``RestoreFailure`` list on a stream.
     case restore(trashed: [TrashedWorktree])

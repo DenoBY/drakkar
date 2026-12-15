@@ -27,6 +27,8 @@ struct EngineSettingsRuns {
     /// The ids of the clients' runs that ended last, oldest first: a repeat of the call that comes after the end is
     /// no new run.
     var endedByClients: [UUID] = []
+    /// What each client's window told it runs in its workspaces (`workspace.dialogs`), by its connection.
+    var toldRunning: [String: [String: WorkspaceRunning]] = [:]
     /// The trials running, or ended with no call told the outcome yet, by the normalized root of their project.
     var trials: [String: EngineTrial] = [:]
     /// The saves sent to the clients, by id, until one answers.
@@ -858,6 +860,7 @@ extension HostEngine {
 
     /// Asks the next client of each save the client `origin`, gone, was asked to make.
     func settingsClientGone(_ origin: String) {
+        settingsRuns.toldRunning[origin] = nil
         for (id, var ask) in settingsRuns.saves where ask.left.contains(origin) {
             let wasAsked = ask.left.first == origin
             ask.left.removeAll { $0 == origin }
