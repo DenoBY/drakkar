@@ -336,7 +336,7 @@ struct AppStateFormatTests {
         try await FileAppStateStore(folder: support.folder).save(state)
         let loaded = try #require(try await FileAppStateStore(folder: support.folder).load())
         #expect(loaded.scratch == state.scratch)
-        #expect(loaded.version == 4)
+        #expect(try support.stateText.contains(#""version" : 4"#))
     }
 
     @Test("A place that does not read loses only itself; a second place on one machine is dropped")

@@ -3,28 +3,20 @@ import DrakkarModel
 import Foundation
 
 /// What Drakkar restores on the next launch: Welcome, windows, tabs, splits and agent sessions.
+///
+/// The window's part of `state.json`: the file also holds ``ThisMacHostState``, which this Mac's host keeps, and only
+/// ``FileAppStateStore`` puts the two together.
 package struct AppState: Sendable, Hashable, Codable {
-    /// Version of the file layout: 4 gave each project its `id` and its `places` on servers, and a Scratch session
-    /// its `machine`.
-    ///
-    /// A file of another version is not read and stays as it is (``FileAppStateStore``): no release wrote an older one.
-    package static let currentVersion = 4
-
-    package var version = Self.currentVersion
     /// Projects listed on Welcome, in order; `Project.group` puts a project in a group.
     package var projects: [Project]
     /// Welcome groups in display order, empty ones included.
     package var groups: [ProjectGroup]
     /// Open windows, front to back.
     package var windows: [WindowLayout]
-    /// What Drakkar keeps about each project, open or not.
-    package var projectPreferences: [ProjectPreferences]
     /// Tabs of projects that are not open in a window; they come back when the project opens.
     package var closedProjects: [ProjectLayout]
     /// Sizes the user dragged the sidebar, the Git log and the resizable dialogs to, shared by every window.
     package var panels: PanelSizes
-    /// Workspaces of folders of several repositories.
-    package var workspaceGroups: [WorkspaceGroup]
     /// The sessions of the Scratch agent; `nil` before its first.
     package var scratch: ScratchState?
     /// Projects moved to the Trash whose purge has not run yet: it runs at their time, on a later launch if need be.
@@ -33,46 +25,36 @@ package struct AppState: Sendable, Hashable, Codable {
     package var trashedProjects: [TrashedProjectRecord]
 
     private enum CodingKeys: String, CodingKey {
-        case version, projects, groups, windows, projectPreferences, closedProjects, panels, workspaceGroups
-        case scratch, trashedProjects
+        case projects, groups, windows, closedProjects, panels, scratch, trashedProjects
     }
 
     package init(
         projects: [Project] = [],
         groups: [ProjectGroup] = [],
         windows: [WindowLayout] = [],
-        projectPreferences: [ProjectPreferences] = [],
         closedProjects: [ProjectLayout] = [],
         panels: PanelSizes = PanelSizes(),
-        workspaceGroups: [WorkspaceGroup] = [],
         scratch: ScratchState? = nil,
         trashedProjects: [TrashedProjectRecord] = []
     ) {
         self.projects = projects
         self.groups = groups
         self.windows = windows
-        self.projectPreferences = projectPreferences
         self.closedProjects = closedProjects
         self.panels = panels
-        self.workspaceGroups = workspaceGroups
         self.scratch = scratch
         self.trashedProjects = trashedProjects
     }
 
     package init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        version = try container.decode(Int.self, forKey: .version)
         projects = try container.decodeEach(Project.self, forKey: .projects)
         groups = try container.decodeEach(ProjectGroup.self, forKey: .groups)
         windows = try container.decodeEach(WindowLayout.self, forKey: .windows)
-        projectPreferences =
-            try container.decodeEachIfPresent(ProjectPreferences.self, forKey: .projectPreferences) ?? []
         closedProjects = try container.decodeEachIfPresent(ProjectLayout.self, forKey: .closedProjects) ?? []
         // Only sizes: a value this Drakkar cannot read falls back to the defaults rather than
         // failing the whole file and losing the windows.
         panels = (try? container.decodeIfPresent(PanelSizes.self, forKey: .panels)) ?? PanelSizes()
-        // The members' markers keep the group id, so the root finds its workspaces again without the list.
-        workspaceGroups = (try? container.decodeIfPresent([WorkspaceGroup].self, forKey: .workspaceGroups)) ?? []
         // Only the list of its sessions: their transcripts stay with the agent.
         scratch = (try? container.decodeIfPresent(ScratchState.self, forKey: .scratch)) ?? nil
         trashedProjects = try container.decodeEachIfPresent(TrashedProjectRecord.self, forKey: .trashedProjects) ?? []
@@ -80,17 +62,39 @@ package struct AppState: Sendable, Hashable, Codable {
 
     package func encode(to encoder: any Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
-        try container.encode(version, forKey: .version)
         try container.encode(projects, forKey: .projects)
         try container.encode(groups, forKey: .groups)
         try container.encode(windows, forKey: .windows)
-        try container.encode(projectPreferences, forKey: .projectPreferences)
         try container.encode(closedProjects, forKey: .closedProjects)
         try container.encode(panels, forKey: .panels)
-        try container.encode(workspaceGroups, forKey: .workspaceGroups)
         try container.encodeIfPresent(scratch, forKey: .scratch)
         // Written only while a purge waits: the file reads as before the Trash otherwise.
         if !trashedProjects.isEmpty { try container.encode(trashedProjects, forKey: .trashedProjects) }
+    }
+}
+
+/// This Mac's host's part of `state.json`, beside the window's ``AppState``: on a server these are files of their own.
+package struct ThisMacHostState: Sendable, Hashable, Codable {
+    /// What Drakkar keeps about each project, open or not.
+    package var projectPreferences: [ProjectPreferences]
+    /// Workspaces of folders of several repositories.
+    package var workspaceGroups: [WorkspaceGroup]
+
+    private enum CodingKeys: String, CodingKey {
+        case projectPreferences, workspaceGroups
+    }
+
+    package init(projectPreferences: [ProjectPreferences] = [], workspaceGroups: [WorkspaceGroup] = []) {
+        self.projectPreferences = projectPreferences
+        self.workspaceGroups = workspaceGroups
+    }
+
+    package init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        projectPreferences =
+            try container.decodeEachIfPresent(ProjectPreferences.self, forKey: .projectPreferences) ?? []
+        // The members' markers keep the group id, so the root finds its workspaces again without the list.
+        workspaceGroups = (try? container.decodeIfPresent([WorkspaceGroup].self, forKey: .workspaceGroups)) ?? []
     }
 }
 
