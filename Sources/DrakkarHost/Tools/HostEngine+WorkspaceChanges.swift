@@ -258,6 +258,11 @@ extension HostEngine {
             report.outcome = .refused(AgentDelete.notWorkspace(workspace.name))
             return Self.answer(report)
         }
+        // As the window's: what runs there refuses before the Delete reads what it would stop.
+        if let running = await runningNow().keepingDelete(of: workspace.key) {
+            report.outcome = .refused(AgentDelete.refusal(of: workspace.name, while: running))
+            return Self.answer(report)
+        }
         guard let request = await deleteRequest(of: workspace, in: project, caller: agentID) else {
             report.outcome = .refused(Self.notLaidOut(project))
             return Self.answer(report)

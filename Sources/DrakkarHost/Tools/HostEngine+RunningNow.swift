@@ -23,6 +23,17 @@ struct RunningNow: Sendable {
         return nil
     }
 
+    /// What runs in the workspace at the normalized path `key` that keeps a Delete from it, `nil` for nothing.
+    func keepingDelete(of key: String) -> AgentDelete.Running? {
+        if creating.contains(key) { return .creation }
+        if removing.contains(where: { PathKey.isWithin(key, $0) }) { return .removal }
+        switch byPath[key] {
+        case .fullSetup?: return .fullSetup
+        case .command?: return .command
+        case nil: return nil
+        }
+    }
+
     /// Notes `running` at `key`; a full setup noted there stays.
     mutating func note(_ running: WorkspaceRunning, at key: String) {
         if byPath[key] != .fullSetup { byPath[key] = running }

@@ -41,17 +41,19 @@ extension ReviewStore {
 
     /// Why a setup, full setup or teardown that runs there keeps `workspace`, `nil` when none does.
     private static func commandRefusal(of workspace: WorkspaceModel, in project: ProjectStore) -> String? {
-        if project.isBeingCreated(workspace) { return "\(workspace.name) is still being created." }
-        if project.removingWorktrees.contains(PathKey.normalized(workspace.path)) {
-            return "\(workspace.name) is being deleted already."
+        let running: AgentDelete.Running
+        if project.isBeingCreated(workspace) {
+            running = .creation
+        } else if project.removingWorktrees.contains(PathKey.normalized(workspace.path)) {
+            running = .removal
+        } else if project.runsFullSetup(at: workspace.path) {
+            running = .fullSetup
+        } else if project.runsCommand(at: workspace.path) {
+            running = .command
+        } else {
+            return nil
         }
-        if project.runsFullSetup(at: workspace.path) {
-            return "\(workspace.name)'s full setup is running. Try again once it ends."
-        }
-        if project.runsCommand(at: workspace.path) {
-            return "\(workspace.name)'s setup or teardown is running. Try again once it ends."
-        }
-        return nil
+        return AgentDelete.refusal(of: workspace.name, while: running)
     }
 
     /// Reads, checks and deletes the workspace once it is claimed for the Delete.

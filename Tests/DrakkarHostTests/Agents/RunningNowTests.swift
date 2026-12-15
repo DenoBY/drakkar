@@ -53,6 +53,41 @@ struct RunningNowTests {
         await server.finish()
     }
 
+    @Test("delete_workspace refuses a workspace a client's setup or full setup runs in, in the window's words")
+    func deleteRefusedWhileAClientRuns() async throws {
+        let server = try await ToolServer()
+        try await server.tell()
+        _ = await server.create(#"[{"task":"Fix it.","name":"fix-it"}]"#)
+        let started = try #require(await eventuallyRead { await server.engine.childStarts.started.values.first })
+        let folder = URL(filePath: started.workspace.folder, directoryHint: .isDirectory)
+        #expect(
+            await eventually {
+                await server.call(WorkspaceSettingsMCPTools.workspaceSettings).text.contains(#""workspace":"fix-it""#)
+            }
+        )
+        for (script, running) in [(WorkspaceScript.setup, AgentDelete.Running.command), (.fullSetup, .fullSetup)] {
+            let request = ScriptRequest(
+                script: script,
+                workspace: folder,
+                project: server.repository,
+                preferences: ProjectPreferences(root: server.repository),
+                variables: .marker(projects: nil)
+            )
+            let run = WorkspaceCall.runScript(request: request)
+            await server.engine.noteScriptRun(
+                run.method,
+                try RPCCoding.encode(RPCRequest(id: RequestID(rawValue: 7), method: run.method, params: run))
+            )
+            let delete = await server.call(DrakkarMCPTools.deleteWorkspace, #"{"workspace":"fix-it"}"#)
+            #expect(delete.isError)
+            let refusal = AgentDelete.refusal(of: "fix-it", while: running)
+            #expect(delete.text == "Not deleted: \(refusal)", "\(delete.text)")
+            await server.engine.clientScript(request, running: false)
+        }
+        #expect(FileManager.default.fileExists(atPath: folder.path(percentEncoded: false)))
+        await server.finish()
+    }
+
     @Test("The setup a client's creation runs on the host counts as running until it ended")
     func clientCreationUntilItsSetupEnded() async throws {
         let server = try await ToolServer()

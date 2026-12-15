@@ -371,6 +371,25 @@ extension AgentDelete {
         "\(name) is not a workspace: only workspaces are deleted here."
     }
 
+    /// What runs in a workspace that keeps `delete_workspace` from it.
+    package enum Running: Sendable, Hashable {
+        case creation
+        case removal
+        case fullSetup
+        /// A setup or a teardown.
+        case command
+    }
+
+    /// Why workspace `name` is not deleted while `running` runs there.
+    package static func refusal(of name: String, while running: Running) -> String {
+        switch running {
+        case .creation: "\(name) is still being created."
+        case .removal: "\(name) is being deleted already."
+        case .fullSetup: "\(name)'s full setup is running. Try again once it ends."
+        case .command: "\(name)'s setup or teardown is running. Try again once it ends."
+        }
+    }
+
     /// A program a Delete stopped first, as answers and dialogs name it: `ugrep (pid 812)`.
     package static func label(of name: String, pid: Int32) -> String {
         "\(name) (pid \(pid))"
