@@ -168,7 +168,7 @@ final class GitLogPanel: FlippedView {
         tableScroll.documentView = table
         tree.onClickBranch = { [weak self] row, modifiers in self?.click(row, modifiers: modifiers) }
         tree.onDoubleClickBranch = { [weak self] row in self?.doubleClick(row) }
-        tree.onMenu = { [weak self] row in self?.showMenu(of: row) }
+        tree.onMenu = { [weak self] row, point in self?.showMenu(of: row, at: point) }
         tree.onToggleGroup = { [weak self] group in
             guard let self else { return }
             self.folds[group] = !self.isOpen(group)
@@ -176,7 +176,7 @@ final class GitLogPanel: FlippedView {
         }
         table.onSelect = { [weak self] commit in self?.store.select(commit) }
         table.onOpen = { [weak self] commit in self?.openInReview(commit) }
-        table.onMenu = { [weak self] commit in self?.showMenu(of: commit) }
+        table.onMenu = { [weak self] commit, point in self?.showMenu(of: commit, at: point) }
         setUpFiles()
         bar.dividers = [.bottom]
         search.field.delegate = self
@@ -720,11 +720,11 @@ final class GitLogPanel: FlippedView {
     }
 
     /// The right-click menu of a branch row, for every branch picked when the row is one of them, else for the
-    /// row alone, which it picks without touching the log.
+    /// row alone, which it picks without touching the log; at `point` of the window, where the click was.
     ///
     /// One branch: the branch's menu of its project's store, as the branch menu's `›` shows it, but for Show
     /// in Git log; several: Delete N branches alone. Delete goes through this panel's store either way.
-    private func showMenu(of row: BranchTree.Row) {
+    private func showMenu(of row: BranchTree.Row, at point: NSPoint) {
         guard let key = row.key, let branch = row.branch, let window, let feature else { return }
         if !selection.keys.contains(key) {
             selection.pick(key)
@@ -733,7 +733,7 @@ final class GitLogPanel: FlippedView {
         guard let owner = row.project == nil ? project : store.store(of: row.project) else { return }
         let entries = feature.logBranchEntries(store, keys: selection.keys, branch: branch, owner: owner)
         let menu = PopupMenu(entries, width: Metrics.rowMenuWidth)
-        menu.show(in: window, anchor: nil, placement: .at(window.mouseLocationOutsideOfEventStream))
+        menu.show(in: window, anchor: nil, placement: .at(point))
     }
 
     /// Picks the branch of a Branch filter set anywhere, as the Branch chip or Show in Git log, and drops the
@@ -1199,8 +1199,9 @@ final class GitLogPanel: FlippedView {
         feature?.openInReview(project, commit: commit)
     }
 
-    /// The right-click menu of a commit row, which the click selected: Open in Review and Copy hash.
-    private func showMenu(of commit: Commit) {
+    /// The right-click menu of a commit row, which the click selected, at `point` of the window: Open in Review and
+    /// Copy hash.
+    private func showMenu(of commit: Commit, at point: NSPoint) {
         guard let window else { return }
         let entries = Self.menuEntries(
             of: commit,
@@ -1213,7 +1214,7 @@ final class GitLogPanel: FlippedView {
             }
         )
         let menu = PopupMenu(entries, width: Metrics.rowMenuWidth)
-        menu.show(in: window, anchor: nil, placement: .at(window.mouseLocationOutsideOfEventStream))
+        menu.show(in: window, anchor: nil, placement: .at(point))
     }
 
     /// The menu of a commit row: `COMMIT a41c9e2`, Open in Review (↵), Copy hash (the whole hash).
@@ -1471,8 +1472,8 @@ package final class BranchTree: FlippedView {
     /// a click.
     var onDoubleClickBranch: ((Row) -> Void)?
     var onToggleGroup: ((String) -> Void)?
-    /// A right click on a branch row.
-    var onMenu: ((Row) -> Void)?
+    /// A right click on a branch row, at its point in the window.
+    var onMenu: ((Row, NSPoint) -> Void)?
     private var views: [TreeRowView] = []
     private var width: CGFloat = 0
     private var shown: (rows: [Row], selection: BranchTreeSelection)?
@@ -1522,7 +1523,7 @@ package final class BranchTree: FlippedView {
                 view.onDoubleClick = { [weak self] in self?.onDoubleClickBranch?(row) }
             }
             if row.branch != nil {
-                view.onMenu = { [weak self] in self?.onMenu?(row) }
+                view.onMenu = { [weak self] point in self?.onMenu?(row, point) }
             }
             addSubview(view)
             return view
@@ -1609,8 +1610,8 @@ private final class TreeRowView: ClickableSurface {
     }
     /// The second click of a double-click made without ⇧ and ⌘; without it, every click is a press.
     var onDoubleClick: (() -> Void)?
-    /// A right click, or a ⌃-click.
-    var onMenu: (() -> Void)?
+    /// A right click, or a ⌃-click, at its point in the window.
+    var onMenu: ((NSPoint) -> Void)?
     private let row: BranchTree.Row
     private let chevron: IconView?
     private let icon: GitIconView?
@@ -1710,7 +1711,7 @@ private final class TreeRowView: ClickableSurface {
     // ⌃-click is the Mac's right click: open the menu on the way down and swallow the mouse-up.
     override func mouseDown(with event: NSEvent) {
         isMenuClick = event.modifierFlags.contains(.control) && onMenu != nil
-        if isMenuClick { onMenu?() }
+        if isMenuClick { onMenu?(event.locationInWindow) }
     }
 
     override func mouseUp(with event: NSEvent) {
@@ -1727,7 +1728,7 @@ private final class TreeRowView: ClickableSurface {
     }
 
     override func rightMouseDown(with event: NSEvent) {
-        if let onMenu { onMenu() } else { super.rightMouseDown(with: event) }
+        if let onMenu { onMenu(event.locationInWindow) } else { super.rightMouseDown(with: event) }
     }
 
     override func layout() {
