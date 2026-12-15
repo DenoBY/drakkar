@@ -273,7 +273,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         services.machineCache = FileMachineCache(folder: folder)
         self.serverTerminals = serverTerminals
         let store = AppStore(services: services, thisMac: thisMac)
-        let git = GitFeature(services: GitScreenServices(details: thisMacGit, files: thisMacFiles))
+        let git = GitFeature(
+            services: GitScreenServices(details: thisMacGit, files: thisMacFiles),
+            dialogGrace: environment.dialogGrace
+        )
         git.install(in: hooks)
         self.git = git
         let pool = TerminalPool(app: terminalApp, store: store, files: LocalMacFiles())
