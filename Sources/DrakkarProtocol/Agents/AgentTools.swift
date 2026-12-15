@@ -93,18 +93,16 @@ package struct BacklogToolFacts: Codable, Hashable, Sendable {
 }
 
 /// What this Mac's window tells the engine of a flow tool's call that the engine does not know: whether the caller is
-/// the agent of its Scratch, which no host places, and the projects' flows as the window holds them now.
+/// the agent of its Scratch, which no host places, and the projects that chose each flow. Which flow the caller's
+/// project names the engine reads in the preferences the window sent it first.
 package struct FlowToolFacts: Codable, Hashable, Sendable {
     /// Whether the caller is the agent of the window's Scratch: it reaches every flow and names the one it means.
     package var inScratch: Bool
-    /// The flow the caller's project names, `nil` for the default flow and in Scratch.
-    package var assigned: String?
     /// The names of the projects that chose a flow, by its slug: only the agent of Scratch is told them.
     package var chosenBy: [String: [String]]?
 
-    package init(inScratch: Bool, assigned: String? = nil, chosenBy: [String: [String]]? = nil) {
+    package init(inScratch: Bool, chosenBy: [String: [String]]? = nil) {
         self.inScratch = inScratch
-        self.assigned = assigned
         self.chosenBy = chosenBy
     }
 }

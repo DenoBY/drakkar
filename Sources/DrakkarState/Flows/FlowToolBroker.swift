@@ -7,11 +7,11 @@ import Foundation
 ///
 /// The caller is only the pane named by `X-Drakkar-Agent` (``AppStore/toolCaller(ofAgent:)``); an unknown or retired
 /// pane gets an error result. The host reads and checks over its copy of the flows, which the window first waits to
-/// reach it, told what only the window knows (`FlowToolFacts`): whether the caller is the agent of Scratch, which
-/// reaches every flow, the flow its project names, and the projects that chose each flow. A change the host checked
-/// the window applies as its agent's (``FlowsStore/applyAgentChange(_:by:scope:)``), so a line that runs something
-/// waits for the user's Allow, and answers with what it did. Nothing here runs git or touches files outside the flows
-/// (SEC-5).
+/// reach it with the preferences that name each project's flow, told what only the window knows (`FlowToolFacts`):
+/// whether the caller is the agent of Scratch, which reaches every flow, and the projects that chose each flow. A
+/// change the host checked the window applies as its agent's (``FlowsStore/applyAgentChange(_:by:scope:)``), so a line
+/// that runs something waits for the user's Allow, and answers with what it did. Nothing here runs git or touches
+/// files outside the flows (SEC-5).
 @MainActor
 final class FlowToolBroker {
     weak var app: AppStore?
@@ -31,7 +31,6 @@ final class FlowToolBroker {
         let root = Self.root(of: caller)
         let facts = FlowToolFacts(
             inScratch: root == nil,
-            assigned: root.flatMap(flows.assignedFlow(forProject:)),
             chosenBy: root == nil ? Self.chosenBy(in: flows) : nil
         )
         let answer: AgentToolAnswer

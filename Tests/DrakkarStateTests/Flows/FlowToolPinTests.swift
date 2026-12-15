@@ -62,7 +62,7 @@ struct FlowToolPinTests {
             ],
             tracksApprovals: true
         )
-        let harness = Harness(flowStore: store)
+        let harness = Harness(flowStore: store, hostPreferences: true)
         let project = await harness.open()
         if let own { harness.store.flows.setFlow(own, forProject: project.project.root) }
         let zebra = harness.root.deletingLastPathComponent().appending(path: "zebra-billing")

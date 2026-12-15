@@ -46,7 +46,7 @@ struct FlowToolBrokerTests {
                 ],
                 tracksApprovals: true
             )
-        let harness = Harness(flowStore: store, transport: transport)
+        let harness = Harness(flowStore: store, hostPreferences: true, transport: transport)
         let project = await harness.open()
         if let own { harness.store.flows.setFlow(own, forProject: project.project.root) }
         let pane = try #require(project.newTab(.claude).orderedPanes.first)

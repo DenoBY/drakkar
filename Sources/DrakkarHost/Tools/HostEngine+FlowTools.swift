@@ -28,9 +28,7 @@ extension HostEngine {
         -> AgentToolAnswer
     {
         let assigned: String?
-        if let facts = params.flow {
-            assigned = facts.assigned
-        } else if let place {
+        if let place {
             assigned = await preferences.entry(for: URL(filePath: place.project, directoryHint: .isDirectory)).flow
             // Re-check after await: the pane may have been forgotten or retired meanwhile, and a copy the Mac sent
             // meanwhile is the one to check by.
