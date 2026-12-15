@@ -17,9 +17,15 @@ extension HostEngine {
         .union(automationToolNames).union(settingsToolNames)
 
     /// The tools the engine answers only for an agent's own call to `/mcp`: the Mac's window answers its agents' flow,
-    /// workspace, connection and workspace settings tools itself.
+    /// workspace and connection tools itself, and the workspace settings tools that save, run or try a setup.
     static let agentOnlyToolNames = FlowMCPTools.names.union(workspaceToolNames)
-        .union(AutomationMCPTools.connectionNames).union(settingsToolNames)
+        .union(AutomationMCPTools.connectionNames).union(settingsToolNames).subtracting(clientSettingsToolNames)
+
+    /// The workspace settings tools the engine answers for the Mac's window too: what only the window knows comes as
+    /// ``AgentToolParams/settings``.
+    static let clientSettingsToolNames: Set<String> = [
+        WorkspaceSettingsMCPTools.workspaceSettings, WorkspaceSettingsMCPTools.workspaceSetupGuide,
+    ]
 
     /// Runs one of the engine's tools for the agent of the pane `params` names.
     ///
@@ -29,8 +35,8 @@ extension HostEngine {
     ///   - agent: The caller's agent as its call names it, which a flow change names when the engine has not seen the
     ///     pane's agent start or speak.
     /// - Returns: The answer; an unknown pane, one outside every project or a tool the engine does not answer gets an
-    ///   error the agent reads. A client gets no flow, workspace, connection or settings tool: the Mac's window answers
-    ///   its agents' own.
+    ///   error the agent reads. A client gets no flow, workspace or connection tool and no settings tool that changes
+    ///   anything: the Mac's window answers its agents' own.
     func answerTool(_ params: AgentToolParams, origin: String? = nil, agent: AgentKind = .defaultAgent) async
         -> AgentToolAnswer
     {

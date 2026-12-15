@@ -23,9 +23,9 @@ import Foundation
 /// on its first level, and each one path there syncs at once. Each save is remembered for Undo and shown as a notice in
 /// the window of the caller's pane, unless Workspace settings show that project and the change.
 ///
-/// `workspace_settings` reads the settings and the last runs and changes nothing; in a folder of several
-/// repositories without `project` it sums up the folder and each project. `workspace_setup_guide` gives the
-/// rules of a good setup. `run_workspace_setup` runs a setup the user allowed again, as Run again on the
+/// `workspace_settings` and `workspace_setup_guide` this Mac's host answers, told what only the window holds
+/// (`SettingsToolFacts`): the preferences as they are now, the workspaces it lists and what runs in each.
+/// `run_workspace_setup` runs a setup the user allowed again, as Run again on the
 /// Setup failed strip does, or the full setup, as Run full setup does; in a workspace of several
 /// repositories each project's, through the folder's ``ProjectStore/runGroupSetup(at:projects:)``.
 /// `try_workspace_setup` makes a trial workspace, runs its setup and deletes it.
@@ -121,19 +121,12 @@ final class WorkspaceSettingsToolBroker {
         switch tool {
         case WorkspaceSettingsMCPTools.saveWorkspaceSettings:
             return await saveTool(arguments, app: app, for: caller)
-        case WorkspaceSettingsMCPTools.workspaceSettings:
-            return await readTool(arguments, app: app, for: caller)
+        case WorkspaceSettingsMCPTools.workspaceSettings, WorkspaceSettingsMCPTools.workspaceSetupGuide:
+            return await askHost(tool, arguments, agentID: agentID, place: place.project, app: app)
         case WorkspaceSettingsMCPTools.runWorkspaceSetup:
             return await runSetup(arguments, for: caller)
         case WorkspaceSettingsMCPTools.tryWorkspaceSetup:
             return await trySetup(arguments, for: caller, agentID: agentID)
-        case WorkspaceSettingsMCPTools.workspaceSetupGuide:
-            if let unknown = arguments.keys.sorted().first {
-                return .error("`\(unknown)` is not an argument: \(tool) takes none.")
-            }
-            let folderOfSeveral = AgentWorkspaceBroker.rootProjects(of: caller.place) != nil
-            let agents = caller.project.services.agents
-            return MCPToolResult(text: WorkspaceSetupGuide.guide(folderOfSeveral: folderOfSeveral, agents: agents))
         default:
             return .error("Drakkar has no tool \(tool).")
         }
@@ -148,27 +141,6 @@ final class WorkspaceSettingsToolBroker {
         }
         switch Self.settingsCaller(caller, project: parsed.project) {
         case .success(let target): return await save(parsed, app: app, for: target)
-        case .failure(let refusal): return .error(refusal.message)
-        }
-    }
-
-    /// `workspace_settings`: the project's settings, or the folder's summary without `project`.
-    private func readTool(_ arguments: [String: JSONValue], app: AppStore, for caller: Caller) async -> MCPToolResult {
-        if let unknown = arguments.keys.sorted().first(where: { $0 != "project" }) {
-            return .error(
-                "`\(unknown)` is not an argument: \(WorkspaceSettingsMCPTools.workspaceSettings) takes only project."
-            )
-        }
-        let named: String?
-        switch WorkspaceSettingsArguments.project(arguments["project"]) {
-        case .success(let name): named = name
-        case .failure(let error): return .error(error.message)
-        }
-        if named == nil, AgentWorkspaceBroker.rootProjects(of: caller.place) != nil {
-            return await readFolderSummary(app: app, for: caller)
-        }
-        switch Self.settingsCaller(caller, project: named) {
-        case .success(let target): return await readSettings(app: app, for: target)
         case .failure(let refusal): return .error(refusal.message)
         }
     }
@@ -198,7 +170,7 @@ final class WorkspaceSettingsToolBroker {
         }
         if found.isRoot { return .success(place) }
         guard let store = place.projectStore(at: found.path) else {
-            return .failure(Refusal(message: "Drakkar is still reading \(found.name); try again in a moment."))
+            return .failure(Refusal(message: WorkspaceSettingsWords.stillReading(found.name)))
         }
         return .success(store)
     }

@@ -1,5 +1,11 @@
 import DrakkarModel
 
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
+
 /// The params of `agent.tool`: a call of one of Drakkar's MCP tools by the agent of a pane, which the host answers.
 ///
 /// The caller is the pane only (SEC-5): nothing in `arguments` says who calls.
@@ -12,17 +18,88 @@ package struct AgentToolParams: Codable, Hashable, Sendable {
     /// What the asking window knows of an automation tool's call that the engine does not; `nil` from the agent's own
     /// call to `/mcp`.
     package var automation: AutomationToolFacts?
+    /// What this Mac's window knows of a `workspace_settings` call that the engine does not; `nil` from the agent's own
+    /// call to `/mcp`.
+    package var settings: SettingsToolFacts?
 
     package init(
         agentID: String,
         tool: String,
         arguments: [String: JSONValue],
-        automation: AutomationToolFacts? = nil
+        automation: AutomationToolFacts? = nil,
+        settings: SettingsToolFacts? = nil
     ) {
         self.agentID = agentID
         self.tool = tool
         self.arguments = arguments
         self.automation = automation
+        self.settings = settings
+    }
+}
+
+/// What this Mac's window tells the engine of a `workspace_settings` call that the engine does not know: the projects'
+/// preferences as the window holds them now, and the workspaces it lists with their last runs and what runs there.
+package struct SettingsToolFacts: Codable, Hashable, Sendable {
+    /// The caller's project and each project of its folder the window has read, by normalized root; one of the folder
+    /// left out is one the window still reads.
+    package var projects: [String: Project]
+
+    /// One project as the window holds it.
+    package struct Project: Codable, Hashable, Sendable {
+        package var preferences: ProjectPreferences
+        /// The machines that hold the project, when more than one does.
+        package var machines: [String]
+        /// Its workspaces, in the window's order.
+        package var workspaces: [Workspace]
+        /// Its worktrees in the folder's workspaces of several repositories, by the workspace's name.
+        package var worktrees: [Workspace]
+        /// The last teardown of a workspace of it that was deleted.
+        package var removed: RemovedWorkspaceRun?
+
+        package init(
+            preferences: ProjectPreferences,
+            machines: [String] = [],
+            workspaces: [Workspace] = [],
+            worktrees: [Workspace] = [],
+            removed: RemovedWorkspaceRun? = nil
+        ) {
+            self.preferences = preferences
+            self.machines = machines
+            self.workspaces = workspaces
+            self.worktrees = worktrees
+            self.removed = removed
+        }
+    }
+
+    /// A workspace, or a project's worktree in one, as the window shows it.
+    package struct Workspace: Codable, Hashable, Sendable {
+        /// Its name in Drakkar's tools.
+        package var name: String
+        package var runs: WorkspaceLastRuns?
+        /// What runs there now, `nil` for nothing.
+        package var now: Running?
+
+        package init(name: String, runs: WorkspaceLastRuns?, now: Running?) {
+            self.name = name
+            self.runs = runs
+            self.now = now
+        }
+    }
+
+    /// What runs in a workspace now.
+    package enum Running: String, Codable, Hashable, Sendable {
+        case fullSetup
+        /// A setup or teardown, a removal, or its creation.
+        case command
+    }
+
+    package init(projects: [String: Project]) {
+        self.projects = projects
+    }
+
+    /// The project at `root` as the window holds it, `nil` while it reads it.
+    package func project(at root: URL) -> Project? {
+        projects[PathKey.normalized(root)]
     }
 }
 

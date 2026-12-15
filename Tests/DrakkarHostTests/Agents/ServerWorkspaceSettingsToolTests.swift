@@ -44,6 +44,9 @@ struct ServerWorkspaceSettingsToolTests {
         #expect(wrong.isError && wrong.text.contains("takes none"))
         let untold = await server.call(WorkspaceSettingsMCPTools.workspaceSettings)
         #expect(untold.isError && untold.text == WorkspaceCreationWords.settingsNotTold)
+        // An argument it does not take is refused first, as the Mac's window refuses it.
+        let unknown = await server.call(WorkspaceSettingsMCPTools.workspaceSettings, #"{"x":1}"#)
+        #expect(unknown.isError && unknown.text == "`x` is not an argument: workspace_settings takes only project.")
         _ = try await server.client.call(
             .agentSettings,
             MacAgentSettings(canCreateWorkspaces: true, branchTypes: ["feature"], projects: [])
