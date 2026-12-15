@@ -251,8 +251,9 @@ package struct WorkspaceSettingsDisk: WorkspaceSettingsStore {
         }
     }
 
-    /// The layout of `file`: version 1, which it does not state, keys sorted, indented, slashes as they are. It is
-    /// written here, in place, only while it holds the bytes the caller read.
+    /// The layout of `file`: version 1, which it does not state, keys sorted, indented, slashes as they are.
+    ///
+    /// It is written here, in place, only while it holds the bytes the caller read.
     private static func stored<Content>(_ file: URL) -> VersionedFile<Content> {
         VersionedFile(url: file, version: 1, stamp: .implied)
     }
