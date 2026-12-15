@@ -1,3 +1,4 @@
+import DrakkarLocalFiles
 import DrakkarModel
 
 #if canImport(FoundationEssentials)
@@ -79,20 +80,18 @@ struct SessionIndexEntry: Sendable {
 }
 
 extension SessionIndexFile {
-    /// The start of the file, read first: one of another format may not decode as ``Document``.
-    private struct Header: Decodable {
-        var version: Int
-        var build: String?
+    /// The file, of ``version`` and owner-only from the start: it holds first prompts, which may hold keys.
+    private var stored: VersionedFile<Document> {
+        VersionedFile(url: url, version: Self.version, mode: 0o600, coding: .compact, replacesNewer: true)
     }
 
-    private struct Document: Codable {
-        var version: Int
+    private struct Document: Codable, Sendable {
         var build: String
         var folders: [String: Date]
         var transcripts: [Transcript]
     }
 
-    private struct Transcript: Codable {
+    private struct Transcript: Codable, Sendable {
         var path: String
         var size: UInt64
         var modified: Date
@@ -102,7 +101,7 @@ extension SessionIndexFile {
         var summary: Summary?
     }
 
-    private struct Summary: Codable {
+    private struct Summary: Codable, Sendable {
         var id: String
         var cwd: String
         var title: String
@@ -116,21 +115,17 @@ extension SessionIndexFile {
 
     /// Reads the index; a missing or unreadable file, or one of another format or build, gives an empty one.
     func load(log: DrakkarLog) -> SessionIndexContents {
-        let data: Data
-        do {
-            guard let read = try StoredFile.read(url) else { return SessionIndexContents() }
-            data = read
-        } catch {
-            log.error("Session index not read, reading transcripts anew", detail: error.reason)
-            return SessionIndexContents()
-        }
         let document: Document
-        do {
-            let header = try JSONDecoder().decode(Header.self, from: data)
+        switch stored.read() {
+        case .content(let read, _) where read.build == build:
+            document = read
+        case .missing, .content, .newer, .older:
             // An index of another format or build is dropped as a matter of course: not worth a line in the log.
-            guard header.version == Self.version, header.build == build else { return SessionIndexContents() }
-            document = try JSONDecoder().decode(Document.self, from: data)
-        } catch {
+            return SessionIndexContents()
+        case .unreadable(let reason):
+            log.error("Session index not read, reading transcripts anew", detail: reason)
+            return SessionIndexContents()
+        case .broken(let error):
             log.error("Broken session index, reading transcripts anew", detail: String(describing: error))
             return SessionIndexContents()
         }
@@ -168,8 +163,12 @@ extension SessionIndexFile {
         return SessionIndexContents(entries: entries, listedFolders: document.folders)
     }
 
-    /// The contents of the file for `contents`.
-    func encode(_ contents: SessionIndexContents) throws -> Data {
+    /// Replaces the file with `contents`, whatever build wrote it.
+    func write(_ contents: SessionIndexContents) throws(VersionedFileError) {
+        try stored.write(document(of: contents))
+    }
+
+    private func document(of contents: SessionIndexContents) -> Document {
         let transcripts = contents.entries.map { url, entry in
             Transcript(
                 path: url.path(percentEncoded: false),
@@ -193,9 +192,7 @@ extension SessionIndexFile {
                 }
             )
         }
-        return try JSONEncoder().encode(
-            Document(version: Self.version, build: build, folders: contents.listedFolders, transcripts: transcripts)
-        )
+        return Document(build: build, folders: contents.listedFolders, transcripts: transcripts)
     }
 
     private static func name(of source: SessionSummary.TitleSource) -> String {
@@ -239,18 +236,11 @@ actor SessionIndexWriter {
     ///   - snapshot: Grows with each snapshot the store takes.
     func write(_ contents: SessionIndexContents, snapshot: Int) {
         guard snapshot > written else { return }
-        let data: Data
-        do {
-            data = try file.encode(contents)
-        } catch {
-            return log.error("Session index not written: it does not encode")
-        }
-        do throws(StoredFile.Failure) {
-            // Owner-only from the start: it holds first prompts, which may hold keys.
-            try StoredFile.write(data, to: file.url)
+        do throws(VersionedFileError) {
+            try file.write(contents)
             written = snapshot
         } catch {
-            log.error("Session index not written", detail: error.reason)
+            log.error("Session index not written", detail: error.sentence)
         }
     }
 }

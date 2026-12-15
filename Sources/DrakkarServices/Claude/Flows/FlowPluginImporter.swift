@@ -1,5 +1,6 @@
 import CryptoKit
 import DrakkarCore
+import DrakkarLocalFiles
 import DrakkarModel
 import Foundation
 
@@ -369,7 +370,7 @@ package actor FlowPluginImporter: FlowPluginImports {
         } catch {
             // Moved aside, so the next import does not replace it with its one record.
             keepsCopies = true
-            let broken = JSONFile.setAside(sourcesFile)
+            let broken = BrokenFile.setAside(sourcesFile)
             Self.log.error(
                 "Unreadable list of imported plugins, moved aside",
                 error: error,

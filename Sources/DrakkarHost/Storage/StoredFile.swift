@@ -69,19 +69,6 @@ enum StoredFile {
         }
     }
 
-    /// Moves a file that cannot be read to `<name>.broken.<extension>` next to it, replacing an older one, so a
-    /// write does not erase what may still be fixed by hand.
-    ///
-    /// - Returns: False when it could not be moved.
-    static func setAside(_ file: URL) -> Bool {
-        let name = file.deletingPathExtension().lastPathComponent
-        let ext = file.pathExtension
-        let broken = file.deletingLastPathComponent().appending(
-            path: ext.isEmpty ? "\(name).broken" : "\(name).broken.\(ext)"
-        )
-        return rename(file.path(percentEncoded: false), broken.path(percentEncoded: false)) == 0
-    }
-
     /// Encodes `value` for a file people may open: stable key order, readable layout, as the app writes its own.
     static func encode(_ value: some Encodable) throws -> Data {
         let encoder = JSONEncoder()

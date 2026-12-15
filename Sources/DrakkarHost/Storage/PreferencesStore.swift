@@ -1,3 +1,4 @@
+import DrakkarLocalFiles
 import DrakkarModel
 
 #if canImport(FoundationEssentials)
@@ -88,7 +89,7 @@ package actor PreferencesFile: PreferencesBacking {
     /// - Returns: No entries: the projects start empty.
     private func setAside(_ file: URL) -> [ProjectPreferences] {
         log.error("Project preferences file is broken; set aside")
-        if !StoredFile.setAside(file) { keepsFile = true }
+        if BrokenFile.setAside(file) == nil { keepsFile = true }
         return []
     }
 

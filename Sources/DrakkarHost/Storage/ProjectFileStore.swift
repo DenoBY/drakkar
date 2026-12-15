@@ -1,3 +1,4 @@
+import DrakkarLocalFiles
 import DrakkarModel
 
 #if canImport(FoundationEssentials)
@@ -150,7 +151,7 @@ actor ProjectFileStore<Content: ProjectFileContent> {
     /// Moves a broken file aside, or keeps it in place when it cannot be moved.
     private func setAside(_ file: URL, of project: String) {
         log.error("\(Content.name) file is broken; set aside")
-        if !StoredFile.setAside(file) { keptFiles.insert(project) }
+        if BrokenFile.setAside(file) == nil { keptFiles.insert(project) }
     }
 }
 

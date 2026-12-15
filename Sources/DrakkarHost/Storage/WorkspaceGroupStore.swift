@@ -1,3 +1,4 @@
+import DrakkarLocalFiles
 import DrakkarModel
 import DrakkarProtocol
 
@@ -79,7 +80,7 @@ package actor WorkspaceGroupsFile: WorkspaceGroupsBacking {
 
     private func setAside(_ file: URL) -> [WorkspaceGroup] {
         log.error("Workspace groups file is broken; set aside")
-        if !StoredFile.setAside(file) { keepsFile = true }
+        if BrokenFile.setAside(file) == nil { keepsFile = true }
         return []
     }
 

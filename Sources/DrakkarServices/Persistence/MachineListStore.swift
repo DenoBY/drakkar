@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarLocalFiles
 import DrakkarModel
 import Foundation
 
@@ -121,7 +122,7 @@ package actor FileMachineList: MachineListStore {
 
     /// Moves a broken list aside, kept for a fix by hand: the next save would erase it.
     private static func setAside(_ url: URL) -> Read? {
-        JSONFile.setAside(url) != nil ? nil : .leftAsItIs(client: nil)
+        BrokenFile.setAside(url) != nil ? nil : .leftAsItIs(client: nil)
     }
 
     package func save(_ list: MachineList) throws(PersistenceError) {

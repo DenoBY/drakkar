@@ -634,9 +634,7 @@ package actor PlaceKeeper {
             return try JSONDecoder().decode(PlaceBookFile.self, from: data)
         } catch {
             platform.log.error("places.json does not read", detail: String(describing: error))
-            let broken = file.deletingLastPathComponent().appending(path: "places.broken.json")
-            try? FileManager.default.removeItem(at: broken)
-            if (try? FileManager.default.moveItem(at: file, to: broken)) == nil { keepsFile = true }
+            if BrokenFile.setAside(file) == nil { keepsFile = true }
             return nil
         }
     }

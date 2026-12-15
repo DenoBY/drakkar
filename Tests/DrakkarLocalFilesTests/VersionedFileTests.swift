@@ -1,0 +1,221 @@
+import DrakkarLocalFiles
+import DrakkarTestSupport
+import Foundation
+import Testing
+
+#if canImport(Darwin)
+    import Darwin
+#elseif canImport(Glibc)
+    import Glibc
+#elseif canImport(Musl)
+    import Musl
+#endif
+
+struct VersionedFileTests {
+    private struct Journal: Codable, Sendable, Equatable {
+        var head: Int
+        var path: String
+        var at: Date
+    }
+
+    /// The same file as its writers made it before ``VersionedFile``: the version a member of the content.
+    private struct JournalWithVersion: Codable {
+        var version: Int
+        var head: Int
+        var path: String
+        var at: Date
+    }
+
+    private static let journal = Journal(head: 7, path: "/Users/dev/a.json", at: Date(timeIntervalSince1970: 1_000))
+
+    private static func file(in temp: TempFolder, version: Int = 2) -> VersionedFile<Journal> {
+        VersionedFile(url: temp.url.appending(path: "journal.json"), version: version, mode: 0o600)
+    }
+
+    private static func mode(of file: URL) -> mode_t? {
+        var info = stat()
+        guard lstat(file.path(percentEncoded: false), &info) == 0 else { return nil }
+        return info.st_mode & 0o7777
+    }
+
+    @Test("No file reads as missing")
+    func missing() throws {
+        let temp = try TempFolder()
+        guard case .missing = Self.file(in: temp).read() else { Issue.record("read a file that is not there"); return }
+    }
+
+    @Test("A file with a version field reads back with its version, written 0600 with the version key")
+    func fieldVersion() throws {
+        let temp = try TempFolder()
+        let file = Self.file(in: temp)
+        try file.write(Self.journal)
+
+        guard case .content(let content, let version) = file.read() else { Issue.record("not read"); return }
+        #expect(content == Self.journal)
+        #expect(version == 2)
+        #expect(try String(contentsOf: file.url, encoding: .utf8).contains(#""version" : 2"#))
+        #expect(Self.mode(of: file.url) == 0o600)
+    }
+
+    @Test("A file without the version field it should have is broken")
+    func fieldMissing() throws {
+        let temp = try TempFolder()
+        _ = try temp.write(#"{"head": 7, "path": "/a", "at": 0}"#, to: "journal.json")
+        guard case .broken = Self.file(in: temp).read() else { Issue.record("read without a version"); return }
+    }
+
+    @Test("An implied version reads a file without the key as version 1 and writes none, whatever the root")
+    func impliedVersion() throws {
+        let temp = try TempFolder()
+        let names = VersionedFile<[String: String]>(
+            url: temp.url.appending(path: "names.json"),
+            version: 1,
+            stamp: .implied,
+            coding: .compact
+        )
+        try names.write(["a/b": "c"])
+        #expect(try Data(contentsOf: names.url) == Data(#"{"a\/b":"c"}"#.utf8))
+        guard case .content(let read, let version) = names.read() else { Issue.record("not read"); return }
+        #expect(read == ["a/b": "c"])
+        #expect(version == 1)
+
+        let list = VersionedFile<[String]>(url: temp.url.appending(path: "list.json"), version: 1, stamp: .implied)
+        try list.write(["x"])
+        #expect(list.read().content == ["x"])
+    }
+
+    @Test("An implied version still sees a newer file's version field, and a key of another type is content")
+    func impliedSeesNewer() throws {
+        let temp = try TempFolder()
+        let file = VersionedFile<[String: String]>(
+            url: temp.url.appending(path: "names.json"),
+            version: 1,
+            stamp: .implied
+        )
+        _ = try temp.write(#"{"version": 2, "a": "b"}"#, to: "names.json")
+        guard case .newer(2) = file.read() else { Issue.record("read a newer file"); return }
+
+        _ = try temp.write(#"{"version": "spring"}"#, to: "names.json")
+        #expect(file.read().content == ["version": "spring"])
+    }
+
+    @Test("A newer file is not read and not written over; an older one is not read")
+    func newerRefused() throws {
+        let temp = try TempFolder()
+        let newer = Self.file(in: temp, version: 3)
+        try newer.write(Self.journal)
+        let before = try Data(contentsOf: newer.url)
+
+        let file = Self.file(in: temp)
+        guard case .newer(3) = file.read() else { Issue.record("read a newer file"); return }
+        #expect(file.read().keepsFile)
+        #expect(throws: VersionedFileError.newer(version: 3)) { try file.write(Self.journal) }
+        #expect(try Data(contentsOf: file.url) == before)
+
+        let later = VersionedFile<Journal>(url: file.url, version: 4, oldestVersion: 4)
+        guard case .older(3) = later.read() else { Issue.record("read an older file"); return }
+        let reads = VersionedFile<Journal>(url: file.url, version: 4, oldestVersion: 3)
+        guard case .content(_, 3) = reads.read() else { Issue.record("did not read its oldest version"); return }
+    }
+
+    @Test("The write checks the disk again: a newer file another process wrote since the read stays")
+    func newerSinceRead() throws {
+        let temp = try TempFolder()
+        let file = Self.file(in: temp)
+        try file.write(Self.journal)
+        guard case .content = file.read() else { Issue.record("not read"); return }
+
+        try Self.file(in: temp, version: 5).write(Self.journal)
+        #expect(throws: VersionedFileError.newer(version: 5)) { try file.write(Self.journal) }
+    }
+
+    @Test("A cache replaces a newer build's file")
+    func cacheReplacesNewer() throws {
+        let temp = try TempFolder()
+        try Self.file(in: temp, version: 9).write(Self.journal)
+        let cache = VersionedFile<Journal>(
+            url: temp.url.appending(path: "journal.json"),
+            version: 2,
+            replacesNewer: true
+        )
+        guard case .newer(9) = cache.read() else { Issue.record("read a newer file"); return }
+        try cache.write(Self.journal)
+        guard case .content(_, 2) = cache.read() else { Issue.record("not replaced"); return }
+    }
+
+    @Test("A broken file is set aside beside it, replacing an older broken one; then the file writes anew")
+    func brokenSetAside() throws {
+        let temp = try TempFolder()
+        let file = Self.file(in: temp)
+        _ = try temp.write("older", to: "journal.broken.json")
+        _ = try temp.write(#"{"version": 2, "head": "seven"}"#, to: "journal.json")
+
+        guard case .broken = file.read() else { Issue.record("read a broken file"); return }
+        #expect(!file.read().keepsFile)
+        let aside = try #require(file.setAside())
+        #expect(aside.lastPathComponent == "journal.broken.json")
+        #expect(try String(contentsOf: aside, encoding: .utf8) == #"{"version": 2, "head": "seven"}"#)
+        guard case .missing = file.read() else { Issue.record("still there"); return }
+
+        _ = try temp.write("not json", to: "journal.json")
+        guard case .broken = file.read() else { Issue.record("read text"); return }
+        #expect(BrokenFile.setAside(temp.url.appending(path: "gone.json")) == nil)
+    }
+
+    @Test("A file that cannot be read is told apart from a broken one and is kept")
+    func unreadable() throws {
+        let temp = try TempFolder()
+        _ = try temp.folder("journal.json")
+        let found = Self.file(in: temp).read()
+        guard case .unreadable = found else { Issue.record("read a folder: \(found)"); return }
+        #expect(found.keepsFile)
+    }
+
+    @Test("A readable file keeps the bytes its writer made with the version a member of the content")
+    func readableBytes() throws {
+        let temp = try TempFolder()
+        let file = VersionedFile<Journal>(url: temp.url.appending(path: "journal.json"), version: 2)
+        try file.write(Self.journal)
+
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        let before = try encoder.encode(
+            JournalWithVersion(version: 2, head: 7, path: "/Users/dev/a.json", at: Self.journal.at)
+        )
+        #expect(try Data(contentsOf: file.url) == before)
+    }
+
+    @Test("A compact file keeps JSONEncoder's bytes as they come, its dates as their writer set")
+    func compactBytes() throws {
+        let temp = try TempFolder()
+        let file = VersionedFile<Journal>(
+            url: temp.url.appending(path: "journal.json"),
+            version: 2,
+            coding: .compact.dates(.iso8601)
+        )
+        try file.write(Self.journal)
+
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        let before = try encoder.encode(
+            JournalWithVersion(version: 2, head: 7, path: "/Users/dev/a.json", at: Self.journal.at)
+        )
+        let written = try Data(contentsOf: file.url)
+        let text = try String(contentsOf: file.url, encoding: .utf8)
+        // Without sorted keys JSONEncoder sets no order, so only the bytes' kind and the values are compared.
+        #expect(!text.contains("\n"))
+        #expect(text.contains(#""path":"\/Users\/dev\/a.json""#))
+        #expect(text.contains(#""at":"1970-01-01T00:16:40Z""#))
+        let object = try JSONSerialization.jsonObject(with: written) as? NSDictionary
+        #expect(object == (try JSONSerialization.jsonObject(with: before) as? NSDictionary))
+        #expect(file.read().content == Self.journal)
+    }
+
+    @Test("A file in its older layout is written with that version until it moves forward")
+    func olderVersionWritten() throws {
+        let temp = try TempFolder()
+        let file = VersionedFile<Journal>(url: temp.url.appending(path: "journal.json"), version: 2, oldestVersion: 1)
+        try file.write(Self.journal, version: 1)
+        guard case .content(_, 1) = file.read() else { Issue.record("not read as version 1"); return }
+    }
+}

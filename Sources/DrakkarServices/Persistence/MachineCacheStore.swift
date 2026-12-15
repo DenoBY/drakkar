@@ -254,7 +254,7 @@ package actor FileMachineCache: MachineCacheStoring {
         } catch {
             // The server's answer makes a new copy, but the notes it may hold have no other.
             Self.log.error("A server's cache does not read", error: error)
-            if JSONFile.setAside(url) == nil { keptFiles.insert(host) }
+            if BrokenFile.setAside(url) == nil { keptFiles.insert(host) }
             return nil
         }
     }

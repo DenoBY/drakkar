@@ -36,7 +36,6 @@ final class NoticeBook: Sendable {
     init(folder: URL?, log: DrakkarLog) {
         var files = StateFiles(folder: folder, version: NoticeJournalFile.currentVersion, log: log)
         var read = files.read(NoticeJournalFile.self, from: Self.fileName) ?? NoticeJournalFile()
-        read.version = NoticeJournalFile.currentVersion
         // An earlier build kept an ask whole.
         for index in read.notices.indices {
             read.notices[index].ask = read.notices[index].ask.map(HostNotice.limited)
@@ -146,7 +145,6 @@ struct NoticeJournalFile: Codable, Sendable {
 
     static let currentVersion = 1
 
-    var version = Self.currentVersion
     /// The journal, made with its file.
     var id = UUID()
     /// The last place taken.

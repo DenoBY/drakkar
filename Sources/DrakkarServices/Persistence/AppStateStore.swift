@@ -1,3 +1,4 @@
+import DrakkarLocalFiles
 import DrakkarModel
 import Foundation
 
@@ -158,7 +159,7 @@ package actor FileAppStateStore: AppStateStore {
 
     /// Moves the broken file aside, or keeps it in place when it cannot be moved.
     private func setAside(reason: String) -> PersistenceError {
-        if JSONFile.setAside(file) == nil { keepsFile = true }
+        if BrokenFile.setAside(file) == nil { keepsFile = true }
         return .invalidData(path: file.path(percentEncoded: false), reason: reason)
     }
 

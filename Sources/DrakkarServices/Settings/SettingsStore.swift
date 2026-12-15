@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarLocalFiles
 import DrakkarModel
 import Foundation
 
@@ -106,7 +107,7 @@ package actor FileSettingsStore: SettingsStore {
         do {
             return try SettingsFile(data: data)
         } catch {
-            let broken = JSONFile.setAside(file)
+            let broken = BrokenFile.setAside(file)
             keepsFile = broken == nil
             Self.log.error(
                 "Broken settings moved aside, using defaults",

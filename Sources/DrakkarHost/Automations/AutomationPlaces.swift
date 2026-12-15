@@ -1,3 +1,4 @@
+import DrakkarLocalFiles
 import DrakkarModel
 
 #if canImport(FoundationEssentials)
@@ -155,7 +156,7 @@ struct AutomationStateFile<Value: Codable & Sendable>: Sendable {
         if let stored = readStored(log: log) {
             value = stored
         } else if FileManager.default.fileExists(atPath: url.path(percentEncoded: false)) {
-            _ = StoredFile.setAside(url)
+            _ = BrokenFile.setAside(url)
         }
         change(&value)
         let encoder = JSONEncoder()

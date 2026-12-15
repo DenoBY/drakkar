@@ -1,3 +1,4 @@
+import DrakkarLocalFiles
 import DrakkarModel
 
 #if canImport(FoundationEssentials)
@@ -6,8 +7,8 @@ import DrakkarModel
     import Foundation
 #endif
 
-/// Small files of the engine's state in its data folder, 0600, each `{"version": N, …}`, or nothing kept without a
-/// folder.
+/// Small files of the engine's state in its data folder, 0600, each `{"version": N, …}` through ``VersionedFile``, or
+/// nothing kept without a folder.
 ///
 /// A file from a newer Drakkar is neither read nor written over; one that cannot be read is set aside, and when it cannot
 /// be set aside it is not written over either.
@@ -27,41 +28,47 @@ struct StateFiles {
     }
 
     /// The contents of the file `name`, `nil` when there is none or it cannot be read.
-    mutating func read<Content: Decodable>(_ type: Content.Type, from name: String) -> Content? {
-        guard let file = folder?.appending(path: name, directoryHint: .notDirectory) else { return nil }
-        let data: Data
-        do {
-            guard let read = try StoredFile.read(file) else { return nil }
-            data = read
-        } catch {
-            log.error("\(name) not read", detail: error.reason)
-            keptAsIs.insert(name)
+    mutating func read<Content: Codable & Sendable>(_ type: Content.Type, from name: String) -> Content? {
+        guard let file = file(Content.self, named: name) else { return nil }
+        let found = file.read()
+        switch found {
+        case .missing:
             return nil
-        }
-        // Reading a newer layout could drop what this version does not know, and the next write would erase it.
-        if let found = StoredFile.version(of: data), found > version {
-            log.error("\(name) comes from a newer Drakkar (version \(found)); left as it is")
-            keptAsIs.insert(name)
-            return nil
-        }
-        guard let content = try? JSONDecoder().decode(Content.self, from: data) else {
+        case .content(let content, _):
+            return content
+        case .unreadable(let reason):
+            log.error("\(name) not read", detail: reason)
+        case .newer(let version):
+            // Reading a newer layout could drop what this version does not know, and the next write would erase it.
+            log.error("\(name) comes from a newer Drakkar (version \(version)); left as it is")
+        case .older(let version):
+            log.error("\(name) is of version \(version), older than this Drakkar reads; left as it is")
+        case .broken:
             log.error("\(name) is broken; set aside")
-            if !StoredFile.setAside(file) { keptAsIs.insert(name) }
+            if file.setAside() == nil { keptAsIs.insert(name) }
             return nil
         }
-        return content
+        if found.keepsFile { keptAsIs.insert(name) }
+        return nil
     }
 
     /// Writes `content` to the file `name`, in place of what it held.
-    func write(_ content: some Encodable, to name: String) {
-        guard let file = folder?.appending(path: name, directoryHint: .notDirectory), !keptAsIs.contains(name) else {
-            return
-        }
-        do throws(StoredFile.Failure) {
-            guard let data = try? StoredFile.encode(content) else { return log.error("\(name) not written: no JSON") }
-            try StoredFile.write(data, to: file)
+    func write<Content: Codable & Sendable>(_ content: Content, to name: String) {
+        guard let file = file(Content.self, named: name), !keptAsIs.contains(name) else { return }
+        do throws(VersionedFileError) {
+            try file.write(content)
         } catch {
-            log.error("\(name) not written", detail: error.reason)
+            log.error("\(name) not written", detail: error.sentence)
         }
+    }
+
+    private func file<Content>(_ type: Content.Type, named name: String) -> VersionedFile<Content>? {
+        guard let folder else { return nil }
+        return VersionedFile(
+            url: folder.appending(path: name, directoryHint: .notDirectory),
+            version: version,
+            oldestVersion: 1,
+            mode: 0o600
+        )
     }
 }

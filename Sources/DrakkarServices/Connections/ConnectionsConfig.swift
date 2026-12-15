@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarLocalFiles
 import DrakkarModel
 import Foundation
 
@@ -839,9 +840,7 @@ package actor ConnectionsConfig {
     /// A copy from before connections had bindings of their own binds folders to one project each, which stays each
     /// folder's. `connections.json` of then bound them too, but agents write that file, and a binding now gives access.
     private func allowedBindings() -> ConnectionBindings {
-        guard let data = try? JSONFile.read(allowedFile),
-            let stored = try? JSONDecoder().decode(StoredConnections.self, from: data)
-        else { return ConnectionBindings() }
+        guard let stored = storedFile(allowedFile).read().content else { return ConnectionBindings() }
         if let bindings = stored.bindings { return bindings.keyed }
         var folders: [String: String] = [:]
         for (folder, project) in stored.projects {
@@ -855,9 +854,7 @@ package actor ConnectionsConfig {
     /// A folder bound to a project is bound to that project alone, one shared by every project is bound to nobody,
     /// and so is every connection outside folders. Automations keep what they had; agents get only what the user binds next.
     private func keepLegacyBindings() throws(ConnectionsConfigError) {
-        guard let data = try? JSONFile.read(allowedFile),
-            let stored = try? JSONDecoder().decode(StoredConnections.self, from: data), stored.bindings == nil
-        else { return }
+        guard let stored = storedFile(allowedFile).read().content, stored.bindings == nil else { return }
         // Written even when empty: from then on only `bound_to` counts.
         let legacy = allowedBindings()
         try write(try allowedForWriting(), to: allowedFile, bindings: legacy)
@@ -963,14 +960,14 @@ package actor ConnectionsConfig {
     package func moveFoldersIntoNames() async throws(ConnectionsConfigError) -> ConnectionsMigration? {
         await startMoving()
         defer { endMoving() }
-        guard let stored = pendingFolders() else { return nil }
+        guard let stored = pendingFolders()?.stored else { return nil }
         let plan = try migrationPlan(stored, live: try readableLive(), allowed: readableAllowed())
         try noteMoving(plan.migration.connections)
         for rename in plan.migration.connections {
             try await moveValues(rename, isPlainSecret: plan.kinds[rename.from] == .secret)
         }
         // Read again: the moves let other calls in, and what they wrote stays.
-        guard let fresh = pendingFolders() else {
+        guard let fresh = pendingFolders()?.stored else {
             forgetMoving()
             return nil
         }
@@ -1057,12 +1054,11 @@ package actor ConnectionsConfig {
     }
 
     /// The file of a Drakkar from before folders were in names, while it has folders still to move into them.
-    private func pendingFolders() -> StoredConnections? {
-        guard let data = try? JSONFile.read(liveFile),
-            let stored = try? JSONDecoder().decode(StoredConnections.self, from: data),
-            stored.version < Self.formatVersion, !stored.folders.isEmpty
+    private func pendingFolders() -> (stored: StoredConnections, version: Int)? {
+        guard case .content(let stored, let version) = storedFile(liveFile).read(),
+            version < Self.formatVersion, !stored.folders.isEmpty
         else { return nil }
-        return stored
+        return (stored, version)
     }
 
     /// Fails while folders are still to move into names: until then the list keeps the format its names have.
@@ -1079,9 +1075,7 @@ package actor ConnectionsConfig {
 
     /// The order and folders `connections.json` keeps; none while it can't be read, as they only sort what it holds.
     private func storedLayout() -> (order: [ConnectionListItem]?, folders: [ConnectionFolder]) {
-        guard let data = try? JSONFile.read(liveFile),
-            let stored = try? JSONDecoder().decode(StoredConnections.self, from: data)
-        else { return (nil, []) }
+        guard let stored = storedFile(liveFile).read().content else { return (nil, []) }
         return (stored.order, stored.folders)
     }
 
@@ -1180,7 +1174,7 @@ package actor ConnectionsConfig {
             return try read(allowedFile)
         } catch {
             if case .unsupportedVersion = error { throw .notSaved(error) }
-            _ = JSONFile.setAside(allowedFile)
+            _ = BrokenFile.setAside(allowedFile)
             return []
         }
     }
@@ -1191,7 +1185,7 @@ package actor ConnectionsConfig {
             return try read(liveFile)
         } catch {
             if case .unsupportedVersion = error { throw .notSaved(error) }
-            guard JSONFile.setAside(liveFile) != nil else { throw .notSaved(error) }
+            guard BrokenFile.setAside(liveFile) != nil else { throw .notSaved(error) }
             return allowed
         }
     }
@@ -1199,15 +1193,7 @@ package actor ConnectionsConfig {
     private func read(_ file: URL) throws(PersistenceError) -> [Connection] {
         guard let data = try JSONFile.read(file) else { return [] }
         let path = file.path(percentEncoded: false)
-        let stored: StoredConnections
-        do {
-            stored = try JSONDecoder().decode(StoredConnections.self, from: data)
-        } catch {
-            throw .invalidData(path: path, reason: Self.reason(of: error))
-        }
-        guard stored.version <= Self.formatVersion else {
-            throw .unsupportedVersion(path: path, version: stored.version)
-        }
+        let stored = try decoded(data, of: file)
         var seen = Set<String>()
         for connection in stored.connections {
             guard Self.isValidName(connection) else {
@@ -1230,6 +1216,17 @@ package actor ConnectionsConfig {
         return stored.connections
     }
 
+    private func decoded(_ data: Data, of file: URL) throws(PersistenceError) -> StoredConnections {
+        let path = file.path(percentEncoded: false)
+        switch storedFile(file).decode(data) {
+        case .content(let content, _): return content
+        case .missing: return StoredConnections(connections: [])
+        case .unreadable(let reason): throw .readFailed(path: path, reason: reason)
+        case .newer(let version), .older(let version): throw .unsupportedVersion(path: path, version: version)
+        case .broken(let error): throw .invalidData(path: path, reason: Self.reason(of: error))
+        }
+    }
+
     /// Writes a file; `connections.json` keeps the list's order unless `layout` gives a new one, the copy has none.
     ///
     /// `endingFoldersMove` is only for the move of folders into names, which writes the new format at last.
@@ -1250,28 +1247,35 @@ package actor ConnectionsConfig {
         let pending = file == liveFile && !endingFoldersMove ? pendingFolders() : nil
         // The copy keeps the bindings the user set unless this change sets them.
         let bound = file == allowedFile ? bindings ?? allowedBindings() : nil
-        do throws(PersistenceError) {
-            var stored = StoredConnections(
-                version: pending?.version ?? Self.formatVersion,
-                connections: connections,
-                folders: pending?.folders ?? kept?.folders ?? [],
-                order: pending.map(\.order) ?? kept?.order,
-                bindings: bound
-            )
-            stored.foreign = foreignConnections(in: file, besides: connections)
-            // Owner only: a value pasted as it is instead of `${NAME}` would otherwise be readable by anyone.
-            try JSONFile.write(JSONFile.encode(stored, for: file), to: file, permissions: 0o600)
+        var stored = StoredConnections(
+            connections: connections,
+            folders: pending?.stored.folders ?? kept?.folders ?? [],
+            order: pending.map(\.stored.order) ?? kept?.order,
+            bindings: bound
+        )
+        stored.foreign = foreignConnections(in: file, besides: connections)
+        do throws(VersionedFileError) {
+            try storedFile(file).write(stored, version: pending?.version)
         } catch {
-            throw .notSaved(error)
+            let path = file.path(percentEncoded: false)
+            switch error {
+            case .newer(let version): throw .notSaved(.unsupportedVersion(path: path, version: version))
+            case .encodeFailed(let reason), .writeFailed(let reason):
+                throw .notSaved(.writeFailed(path: path, reason: reason))
+            }
         }
+    }
+
+    /// `file` of ``formatVersion``, reading version 1 for the move of folders into names; owner only: a value pasted
+    /// as it is instead of `${NAME}` would otherwise be readable by anyone.
+    private func storedFile(_ file: URL) -> VersionedFile<StoredConnections> {
+        VersionedFile(url: file, version: Self.formatVersion, oldestVersion: 1, mode: 0o600)
     }
 
     /// The connections of a kind this Drakkar does not know that `file` holds, but those `connections` take the name
     /// of.
     private func foreignConnections(in file: URL, besides connections: [Connection]) -> [JSONValue] {
-        guard let data = (try? JSONFile.read(file)) ?? nil,
-            let stored = try? JSONDecoder().decode(StoredConnections.self, from: data)
-        else { return [] }
+        guard let stored = storedFile(file).read().content else { return [] }
         let names = Set(connections.map(\.name))
         return stored.foreign.filter { entry in entry["name"]?.stringValue.map { !names.contains($0) } ?? true }
     }
@@ -1306,8 +1310,7 @@ package actor ConnectionsConfig {
 ///
 /// A connection of a kind this Drakkar does not know, such as one a newer Drakkar added, is not read and is written back
 /// as it was.
-private struct StoredConnections: Codable {
-    var version: Int
+private struct StoredConnections: Codable, Sendable {
     var connections: [Connection]
     /// The connections of a kind this Drakkar does not know, as the file has them.
     var foreign: [JSONValue] = []
@@ -1321,18 +1324,16 @@ private struct StoredConnections: Codable {
     var projects: [String: String]
 
     private enum CodingKeys: String, CodingKey {
-        case version, connections, folders, order, projects
+        case connections, folders, order, projects
         case bindings = "bound_to"
     }
 
     init(
-        version: Int,
         connections: [Connection],
         folders: [ConnectionFolder] = [],
         order: [ConnectionListItem]? = nil,
         bindings: ConnectionBindings? = nil
     ) {
-        self.version = version
         self.connections = connections
         self.folders = folders
         self.order = order
@@ -1342,7 +1343,6 @@ private struct StoredConnections: Codable {
 
     init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        version = try container.decode(Int.self, forKey: .version)
         let entries = try container.decode([StoredConnection].self, forKey: .connections)
         connections = entries.compactMap(\.connection)
         foreign = entries.compactMap(\.foreign)
@@ -1358,7 +1358,6 @@ private struct StoredConnections: Codable {
 
     func encode(to encoder: any Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
-        try container.encode(version, forKey: .version)
         try container.encode(try connections.map { try JSONValue(encoding: $0) } + foreign, forKey: .connections)
         if !folders.isEmpty { try container.encode(folders, forKey: .folders) }
         try container.encodeIfPresent(order, forKey: .order)
