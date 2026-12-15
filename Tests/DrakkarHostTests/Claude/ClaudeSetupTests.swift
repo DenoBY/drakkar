@@ -103,14 +103,11 @@ struct ClaudeConfigSyncTests {
         #expect(written["skipDangerousModePermissionPrompt"] == true)
     }
 
-    @Test("The proxy the Mac gives is kept 0600, drops one an older sync carried, and goes to the agents' settings")
+    @Test("The proxy the Mac gives is kept 0600 and goes to the agents' settings")
     func proxy() async throws {
         let root = try LocalDisk().makeFolder(named: "drakkar-claude-proxy")
         defer { try? FileManager.default.removeItem(at: root) }
         let folders = folders(root)
-        try FileManager.default.createDirectory(at: folders.config, withIntermediateDirectories: true)
-        try Data(#"{"env":{"HTTPS_PROXY":"http://old:1","https_proxy":"http://old:1","DEBUG":"1"},"x":"y"}"#.utf8)
-            .write(to: folders.settings)
         let host = ["HTTPS_PROXY": "http://host:2", "no_proxy": "corp.host", "PATH": "/bin"]
         let setup = ClaudeSetup(folders: folders, platform: RecordingPlatform(), hostEnvironment: host)
         #expect(setup.proxy() == ["HTTPS_PROXY": "http://host:2", "no_proxy": "corp.host"])
@@ -126,8 +123,6 @@ struct ClaudeConfigSyncTests {
                 .posixPermissions
             ] as? Int
         #expect(mode == 0o600)
-        let settings = try JSONDecoder().decode(JSONValue.self, from: Data(contentsOf: folders.settings))
-        #expect(settings == ["env": ["DEBUG": "1"], "x": "y"])
         // Drakkar's own downloads and sign-in go through it by their environment.
         #expect(setup.proxy()["HTTPS_PROXY"] == "http://u:p%40ss@p.example:3128")
         // The agents get it only in their settings file; their environment keeps loopback out of any proxy.

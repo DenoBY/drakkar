@@ -173,7 +173,7 @@ struct HostClientTests {
         let deliveries = await client.events([.agents])
         #expect(await eventually { await host.subscribed == [.agents] })
         for _ in 0...configuration.subscriptionBacklog {
-            await host.publish(.agents)
+            try await host.publish(.agents)
         }
         // Read only once the client gave up on the subscriber: a reader started earlier would keep up.
         #expect(await eventually { await host.subscribed.isEmpty })
@@ -208,7 +208,7 @@ struct HostClientTests {
             return
         }
         let count = 20
-        for _ in 0..<count { await host.publish(.agents) }
+        for _ in 0..<count { try await host.publish(.agents) }
         #expect(await eventually { await host.subscribed.isEmpty })
         var seqs: [UInt64] = []
         while seqs.count < count, let delivery = await deliveries.next() {
@@ -278,18 +278,18 @@ struct HostClientTests {
         }
         #expect(position.seq == 0)
         #expect(snapshots.map(\.topic) == [.agents])
-        await host.publish(.inbox)
-        await host.publish(.agents)
+        try await host.publish(.inbox)
+        try await host.publish(.agents)
         #expect(try await deliveries.next()?.seq == 2)
         await host.drop()
         #expect(await eventually { await client.state == .disconnected })
-        await host.publish(.agents)
-        await host.publish(.agents)
+        try await host.publish(.agents)
+        try await host.publish(.agents)
         try await reconnect(client, to: host)
         #expect(try await deliveries.next()?.seq == 3)
         #expect(try await deliveries.next()?.seq == 4)
         #expect(await eventually { await host.subscribed == [.agents] })
-        await host.publish(.agents)
+        try await host.publish(.agents)
         #expect(try await deliveries.next()?.seq == 5)
     }
 
@@ -301,7 +301,7 @@ struct HostClientTests {
         await host.drop()
         #expect(await eventually { await client.state == .disconnected })
         for _ in 0..<5 {
-            await host.publish(.agents)
+            try await host.publish(.agents)
         }
         try await reconnect(client, to: host)
         guard case .snapshot(let position, _)? = try await deliveries.next() else {
@@ -317,7 +317,7 @@ struct HostClientTests {
         var deliveries = await client.events([.agents]).makeAsyncIterator()
         _ = try await deliveries.next()
         for _ in 0..<2 {
-            await host.publish(.agents)
+            try await host.publish(.agents)
         }
         #expect(try await deliveries.next()?.seq == 1)
         #expect(try await deliveries.next()?.seq == 2)
@@ -327,7 +327,7 @@ struct HostClientTests {
         // skip the run's first two events.
         await host.restart()
         for _ in 0..<4 {
-            await host.publish(.agents)
+            try await host.publish(.agents)
         }
         try await reconnect(client, to: host)
         guard case .snapshot(let position, _)? = try await deliveries.next() else {
@@ -336,7 +336,7 @@ struct HostClientTests {
         }
         #expect(position.seq == 4)
         #expect(position.runId == (await host.runId))
-        await host.publish(.agents)
+        try await host.publish(.agents)
         #expect(
             try await deliveries.next()?.position == EventPosition(hostId: host.hostId, runId: await host.runId, seq: 5)
         )

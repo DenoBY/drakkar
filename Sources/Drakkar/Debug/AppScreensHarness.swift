@@ -262,9 +262,7 @@ final class AppScreensHarness {
                 ])
             ]
         )
-        if let data = try? JSONEncoder().encode(appState) {
-            manager.createFile(atPath: folder.file("state.json").path(percentEncoded: false), contents: data)
-        }
+        try? FileAppStateStore.write(appState, in: folder)
     }
 
     private func writeAutomations() async {

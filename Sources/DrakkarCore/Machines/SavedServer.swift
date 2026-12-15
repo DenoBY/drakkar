@@ -113,16 +113,11 @@ package struct ServerFacts: Codable, Hashable, Sendable {
 
 /// This Mac's machine list: its servers and the id it goes by on their hosts.
 package struct MachineList: Codable, Hashable, Sendable {
-    /// The layout this Drakkar writes and reads: 2 keeps each server's consent to sync connections as the user gave it.
-    package static let currentVersion = 2
-
-    package var version: Int
     /// The id of this Mac as a client of the servers' hosts: the same on every launch.
     package var client: String
     package var servers: [SavedServer]
 
     package init(client: String = UUID().uuidString, servers: [SavedServer] = []) {
-        version = Self.currentVersion
         self.client = client
         self.servers = servers
     }

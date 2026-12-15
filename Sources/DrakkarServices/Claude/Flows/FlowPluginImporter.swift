@@ -1,5 +1,6 @@
 import CryptoKit
 import DrakkarCore
+import DrakkarLocalFiles
 import DrakkarModel
 import Foundation
 
@@ -28,7 +29,7 @@ package actor FlowPluginImporter: FlowPluginImports {
     private static let readLimit = 1 << 20
 
     private let root: URL
-    private let sourcesFile: URL
+    private let sourcesURL: URL
     private let support: AppSupportFolder
     private let git: any GitClient
     private let claudeHome: URL
@@ -36,7 +37,8 @@ package actor FlowPluginImporter: FlowPluginImports {
     private var approvals: FlowApprovals?
     private var records: [String: Record]?
     private var cleaned = false
-    /// `imported.json` could not be read this launch: no copy counts as unused, since no record says
+    /// `imported.json` could not be read this launch, or is a newer Drakkar's: no copy counts as unused, since no
+    /// record says
     /// which ones are kept.
     private var keepsCopies = false
 
@@ -50,7 +52,7 @@ package actor FlowPluginImporter: FlowPluginImports {
     package init(folder: AppSupportFolder, git: any GitClient, claudeHome: URL, limits: Limits = Limits()) {
         let plugins = ClaudeFlowPlugins.root(in: folder)
         root = plugins.appending(path: Self.folderName, directoryHint: .isDirectory)
-        sourcesFile = plugins.appending(path: "imported.json", directoryHint: .notDirectory)
+        sourcesURL = plugins.appending(path: "imported.json", directoryHint: .notDirectory)
         support = folder
         self.git = git
         self.claudeHome = claudeHome
@@ -72,9 +74,14 @@ package actor FlowPluginImporter: FlowPluginImports {
         package init() {}
     }
 
+    /// `imported.json`: `{"version": 2, …}`.
+    private var sourcesFile: VersionedFile<StoredRecords> {
+        VersionedFile(url: sourcesURL, version: 2)
+    }
+
     /// Where an unreadable `imported.json` is moved.
     private var brokenSourcesFile: URL {
-        sourcesFile.deletingLastPathComponent().appending(path: "imported.broken.json")
+        sourcesURL.deletingLastPathComponent().appending(path: "imported.broken.json")
     }
 
     /// The copy `name` (`<slug>@<version>`) in the imported folder.
@@ -94,7 +101,7 @@ package actor FlowPluginImporter: FlowPluginImports {
         var found = ImportedFlowPlugins()
         for slug in records.keys.sorted() {
             guard let record = records[slug] else { continue }
-            let current = folder(record.currentName(slug))
+            let current = folder(record.current)
             let problem: UnreadableFlowPlugin.Problem
             if exists(current) {
                 do {
@@ -116,20 +123,18 @@ package actor FlowPluginImporter: FlowPluginImports {
     }
 
     private func plugin(_ slug: String, record: Record) throws(FlowPluginError) -> ImportedFlowPlugin {
-        let current = folder(record.currentName(slug))
+        let current = folder(record.current)
         guard exists(current) else { throw .notImported(slug) }
         let contents = try Self.contents(of: current)
         let key = contents.needsAllow ? Self.allowKey(of: current) : nil
         let allowed = mayLoad(current, key: key)
-        // A record from before copies had versions has one folder, loaded only once allowed.
-        let loaded = record.loaded ?? (record.current == nil && allowed ? slug : nil)
         return ImportedFlowPlugin(
             slug: slug,
             source: record.source,
             contents: contents,
             allowKey: key,
             isAllowed: allowed,
-            loadedFolder: loaded.map(folder).flatMap { copy in
+            loadedFolder: record.loaded.map(folder).flatMap { copy in
                 // The copy as it is on disk now: one changed in place since its Allow waits again. The store
                 // reads again before it links and before an agent starts; a session running already keeps
                 // what it loaded.
@@ -213,7 +218,7 @@ package actor FlowPluginImporter: FlowPluginImports {
 
     package func stageCopy(of slug: String) throws(FlowPluginError) -> FlowPluginStage {
         guard let record = loadedRecords()[slug] else { throw .notImported(slug) }
-        let current = folder(record.currentName(slug))
+        let current = folder(record.current)
         guard exists(current) else { throw .notImported(slug) }
         let staging = try newStage()
         do {
@@ -292,11 +297,8 @@ package actor FlowPluginImporter: FlowPluginImports {
         if allowing, let key {
             try approve(key)
         }
-        var record = loadedRecords()[stage.slug] ?? Record(source: stage.source)
+        var record = loadedRecords()[stage.slug] ?? Record(source: stage.source, current: name)
         record.source = stage.source
-        if record.current == nil, record.loaded == nil, let legacy = try? plugin(stage.slug, record: record) {
-            record.loaded = legacy.loadedFolder?.lastPathComponent
-        }
         record.current = name
         if key.map(loadedApprovals().keys.contains) ?? true {
             record.loaded = name
@@ -329,9 +331,8 @@ package actor FlowPluginImporter: FlowPluginImports {
         let current = try plugin(slug, record: record)
         guard current.allowKey == shownKey else { throw .changedSince }
         // A copy with a link out never loads; its Allow goes through ``stageCopy(of:)`` and commit.
-        guard Self.outsideLinks(in: folder(record.currentName(slug))).isEmpty else { throw .changedSince }
+        guard Self.outsideLinks(in: folder(record.current)).isEmpty else { throw .changedSince }
         try approve(shownKey)
-        record.current = record.currentName(slug)
         record.loaded = record.current
         try save(slug, record)
         removeUnusedCopies(of: slug)
@@ -362,14 +363,23 @@ package actor FlowPluginImporter: FlowPluginImports {
         // launch reads a newer list without them.
         if exists(brokenSourcesFile) { keepsCopies = true }
         var read: [String: Record] = [:]
-        do {
-            if let data = try JSONFile.read(sourcesFile) {
-                read = try JSONDecoder().decode(StoredRecords.self, from: data).plugins
-            }
-        } catch {
+        switch sourcesFile.read() {
+        case .missing:
+            break
+        case .content(let stored, _):
+            read = stored.plugins
+        case .newer(let version), .older(let version):
+            // Never written over: an import fails until a Drakkar that reads it is back.
+            keepsCopies = true
+            Self.log.error("The list of imported plugins is of version \(version), not 2; left as it is")
+        case .unreadable(let reason):
+            keepsCopies = true
+            Self.log.error("Unreadable list of imported plugins, moved aside", detail: reason)
+            _ = sourcesFile.setAside()
+        case .broken(let error):
             // Moved aside, so the next import does not replace it with its one record.
             keepsCopies = true
-            let broken = JSONFile.setAside(sourcesFile)
+            let broken = sourcesFile.setAside()
             Self.log.error(
                 "Unreadable list of imported plugins, moved aside",
                 error: error,
@@ -387,10 +397,10 @@ package actor FlowPluginImporter: FlowPluginImports {
     }
 
     private func write(_ updated: [String: Record]) throws(FlowPluginError) {
-        do {
-            try JSONFile.write(JSONFile.encode(StoredRecords(plugins: updated), for: sourcesFile), to: sourcesFile)
+        do throws(VersionedFileError) {
+            try sourcesFile.write(StoredRecords(plugins: updated))
         } catch {
-            throw .writeFailed(Self.reason(error))
+            throw .writeFailed(error.sentence)
         }
         records = updated
     }
@@ -422,8 +432,8 @@ package actor FlowPluginImporter: FlowPluginImports {
             cleaned = true
         }
         var kept: Set<String> = []
-        for (name, record) in records {
-            kept.insert(record.currentName(name))
+        for record in records.values {
+            kept.insert(record.current)
             if let loaded = record.loaded { kept.insert(loaded) }
         }
         let items = (try? FileManager.default.contentsOfDirectory(atPath: root.path(percentEncoded: false))) ?? []
@@ -436,46 +446,15 @@ package actor FlowPluginImporter: FlowPluginImports {
     }
 
     /// What `imported.json` keeps of a plugin.
-    private struct Record: Codable, Equatable {
+    private struct Record: Codable, Sendable, Equatable {
         var source: FlowPluginSource
-        /// The newest copy's folder, `<slug>@<version>`; `nil` in a record from before versions,
-        /// whose one copy is the folder `<slug>`.
-        var current: String?
+        /// The newest copy's folder, `<slug>@<version>`.
+        var current: String
         /// The copy projects load; `nil` when none was allowed.
         var loaded: String?
-
-        init(source: FlowPluginSource, current: String? = nil, loaded: String? = nil) {
-            self.source = source
-            self.current = current
-            self.loaded = loaded
-        }
-
-        private enum CodingKeys: String, CodingKey {
-            case source, current, loaded
-        }
-
-        /// Also reads the record of a file from before versions: the source alone.
-        init(from decoder: any Decoder) throws {
-            let container = try decoder.container(keyedBy: CodingKeys.self)
-            guard container.contains(.source) else {
-                self.init(source: try FlowPluginSource(from: decoder))
-                return
-            }
-            self.init(
-                source: try container.decode(FlowPluginSource.self, forKey: .source),
-                current: try container.decodeIfPresent(String.self, forKey: .current),
-                loaded: try container.decodeIfPresent(String.self, forKey: .loaded)
-            )
-        }
-
-        func currentName(_ slug: String) -> String {
-            current ?? slug
-        }
     }
 
-    private struct StoredRecords: Codable {
-        /// Missing in a file written by hand.
-        var version: Int? = 2
+    private struct StoredRecords: Codable, Sendable {
         var plugins: [String: Record]
     }
 

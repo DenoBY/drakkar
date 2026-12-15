@@ -271,9 +271,9 @@ extension HostEngine {
         if setup == nil { settingsRuns.stopped.remove(key) }
         if let setup {
             let running = HostRunningSetup(workspace: key, isFull: setup.isFull, command: setup.command)
-            publish(.agentStarts, key: key, kind: AgentStartsEventKind.setupRunning, payload: Self.json(running))
+            publish(.agentStarts, key: key, .setupRunning(running))
         } else {
-            publish(.agentStarts, key: key, kind: AgentStartsEventKind.setupEnded)
+            publish(.agentStarts, key: key, .setupEnded)
         }
     }
 
@@ -712,7 +712,7 @@ extension HostEngine {
         settingsRuns.saves[id] = ask
         var save = ask.save
         save.client = client
-        publish(.agentStarts, key: save.agentID, kind: AgentStartsEventKind.settingsSave, payload: Self.json(save))
+        publish(.agentStarts, key: save.agentID, .settingsSave(save))
         let limit = settingsRuns.clientLimit
         Task {
             try? await Task.sleep(for: limit)
@@ -750,9 +750,5 @@ extension HostEngine {
         "Nothing was saved: Drakkar keeps the workspace settings of \(project.name) on the user's Mac, and no Drakkar "
             + "there showing this agent answered. Ask the user to open \(project.name) in Drakkar on the Mac, then "
             + "try again."
-    }
-
-    private static func json(_ value: some Encodable) -> JSONValue {
-        (try? JSONValue(encoding: value)) ?? .null
     }
 }

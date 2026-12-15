@@ -1,3 +1,4 @@
+import DrakkarLocalFiles
 import DrakkarModel
 
 #if canImport(FoundationEssentials)
@@ -80,31 +81,25 @@ actor ProjectFileStore<Content: ProjectFileContent> {
     /// - Returns: The content, `nil` when there is none to read.
     private func read(_ project: String) -> Content? {
         guard let file = file(of: project) else { return nil }
-        let data: Data
-        do {
-            guard let read = try StoredFile.read(file) else { return nil }
-            data = read
-        } catch {
-            log.error("\(Content.name) not read", detail: error.reason)
-            keptFiles.insert(project)
+        let found = file.read()
+        switch found {
+        case .missing:
             return nil
-        }
-        guard let version = StoredFile.version(of: data) else {
-            setAside(file, of: project)
-            return nil
-        }
-        // A newer layout could hold what this version does not know, and the next write would erase it; only the last
-        // release's layout is supported, so an older one is left too.
-        guard version == Content.currentVersion else {
+        case .content(let content, _):
+            return content
+        case .unreadable(let reason):
+            log.error("\(Content.name) not read", detail: reason)
+        case .newer(let version), .older(let version):
+            // A newer layout could hold what this version does not know, and the next write would erase it; only the
+            // last release's layout is supported, so an older one is left too.
             log.error("\(Content.name) is of version \(version), not \(Content.currentVersion); left as it is")
-            keptFiles.insert(project)
+        case .broken:
+            log.error("\(Content.name) file is broken; set aside")
+            if file.setAside() == nil { keptFiles.insert(project) }
             return nil
         }
-        guard let content = try? JSONDecoder().decode(Content.self, from: data) else {
-            setAside(file, of: project)
-            return nil
-        }
-        return content
+        if found.keepsFile { keptFiles.insert(project) }
+        return nil
     }
 
     /// Writes what is kept for `project` to its file; one that fails leaves the project ``unsaved`` until one goes
@@ -114,43 +109,33 @@ actor ProjectFileStore<Content: ProjectFileContent> {
     @discardableResult
     private func write(_ content: Content, of project: String) -> Bool {
         guard let file = file(of: project), !keptFiles.contains(project) else { return false }
-        do throws(StoredFile.Failure) {
+        do throws(VersionedFileError) {
             if content.isEmpty {
-                try StoredFile.remove(file)
+                try file.remove()
             } else {
-                let data: Data
-                do {
-                    data = try StoredFile.encode(content)
-                } catch {
-                    log.error("\(Content.name) not written: it does not encode")
-                    unsaved.insert(project)
-                    return false
-                }
-                try StoredFile.write(data, to: file)
+                try file.write(content)
             }
             unsaved.remove(project)
             return true
         } catch {
-            log.error("\(Content.name) not written", detail: error.reason)
+            log.error("\(Content.name) not written", detail: error.sentence)
             unsaved.insert(project)
             return false
         }
     }
 
-    private func file(of project: String) -> URL? {
+    private func file(of project: String) -> VersionedFile<Content>? {
         guard let folder else { return nil }
         let digest = SHA256Digest.digest(of: Data(project.utf8)).prefix(8)
         let name = digest.map { byte in
             let hex = String(byte, radix: 16)
             return hex.count == 1 ? "0" + hex : hex
         }.joined()
-        return folder.appending(path: "\(name).json", directoryHint: .notDirectory)
-    }
-
-    /// Moves a broken file aside, or keeps it in place when it cannot be moved.
-    private func setAside(_ file: URL, of project: String) {
-        log.error("\(Content.name) file is broken; set aside")
-        if !StoredFile.setAside(file) { keptFiles.insert(project) }
+        return VersionedFile(
+            url: folder.appending(path: "\(name).json", directoryHint: .notDirectory),
+            version: Content.currentVersion,
+            mode: 0o600
+        )
     }
 }
 
@@ -161,7 +146,6 @@ struct BacklogFile: ProjectFileContent {
     /// The folder the files go in, in the host's data folder.
     static let folderName = "backlog"
 
-    var version = Self.currentVersion
     /// The project's root, for whoever opens the file.
     var root: String
     var replica: BacklogReplica
@@ -188,13 +172,12 @@ struct ReviewNotesFile: ProjectFileContent {
     /// The folder the files go in, in the host's data folder.
     static let folderName = "review-notes"
 
-    var version = Self.currentVersion
     /// The project's root, for whoever opens the file.
     var root: String
     var copies: [String: CopyReviewNotes]
 
     private enum CodingKeys: String, CodingKey {
-        case version, root, copies
+        case root, copies
     }
 
     init(root: String) {
@@ -208,7 +191,6 @@ struct ReviewNotesFile: ProjectFileContent {
 
     init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        version = try container.decode(Int.self, forKey: .version)
         root = try container.decode(String.self, forKey: .root)
         copies = try container.decode([String: CopyReviewNotes].self, forKey: .copies).filter { !$0.value.isEmpty }
     }

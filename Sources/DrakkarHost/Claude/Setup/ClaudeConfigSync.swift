@@ -1,3 +1,4 @@
+import DrakkarLocalFiles
 import DrakkarModel
 import DrakkarProtocol
 
@@ -27,10 +28,15 @@ package actor ClaudeConfigSync {
 
     /// The instructions the client sent before, path → SHA-256.
     package func instructions() -> [String: String] {
-        guard let data = try? StoredFile.read(folders.instructionsList),
-            let list = try? JSONDecoder().decode([String: String].self, from: data)
-        else { return [:] }
-        return list
+        instructionsList.read().content ?? [:]
+    }
+
+    private var instructionsList: VersionedFile<[String: String]> {
+        folders.stored(folders.instructionsList)
+    }
+
+    private var carriedSettings: VersionedFile<[String]> {
+        folders.stored(folders.carriedSettings)
     }
 
     /// Makes the instructions the client's `files`.
@@ -71,10 +77,10 @@ package actor ClaudeConfigSync {
         }
         // A file missing now keeps its line: the client sends it again, and the host still knows it was its own.
         for path in result.missing where before[path] != nil { after[path] = before[path] }
-        do {
-            try StoredFile.write(try StoredFile.encode(after), to: folders.instructionsList)
+        do throws(VersionedFileError) {
+            try instructionsList.write(after)
         } catch {
-            throw .diskFailed(ErrorText.of(error))
+            throw .diskFailed(error.sentence)
         }
         return result
     }
@@ -118,40 +124,15 @@ package actor ClaudeConfigSync {
         } catch {
             throw .claudeFailed("The settings.json of the agents does not read as JSON.")
         }
-        let before =
-            (try? StoredFile.read(folders.carriedSettings))
-            .flatMap { $0 }
-            .flatMap { try? JSONDecoder().decode(Set<String>.self, from: $0) } ?? []
+        let before = Set(carriedSettings.read().content ?? [])
         let merged = ClaudeSettingsTransfer.merged(server, carrying: carried.settings, carriedBefore: before)
         do {
-            try StoredFile.write(try StoredFile.encode(JSONValue.object(merged)), to: folders.settings)
-            try StoredFile.write(
-                try StoredFile.encode(Set(carried.settings.keys).sorted()),
-                to: folders.carriedSettings
-            )
+            try writeAgentsSettings(merged)
+            try carriedSettings.write(Set(carried.settings.keys).sorted())
         } catch {
             throw .diskFailed(ErrorText.of(error))
         }
         return ClaudeSettingsSyncResult(skipped: carried.skipped)
-    }
-
-    /// Removes the proxy variables from `env` of the agents' `settings.json`: Claude Code puts its settings' `env` over
-    /// its environment, and those an older Drakkar carried there would win over the host's own on None.
-    ///
-    /// A file that is not a JSON object stays as it is: Claude Code reads no `env` from it either.
-    ///
-    /// - Throws: `ClaudeSetupFailure.diskFailed` when the file cannot be written.
-    package func dropProxyVariables() throws(ClaudeSetupFailure) {
-        guard case var settings = (try? settings()) ?? [:], case .object(var env) = settings["env"],
-            env.keys.contains(where: ClaudeSettingsTransfer.proxyVariables.contains)
-        else { return }
-        env = env.filter { !ClaudeSettingsTransfer.proxyVariables.contains($0.key) }
-        settings["env"] = .object(env)
-        do {
-            try StoredFile.write(try StoredFile.encode(JSONValue.object(settings)), to: folders.settings)
-        } catch {
-            throw .diskFailed(ErrorText.of(error))
-        }
     }
 
     /// The agents' `settings.json`, empty when there is none.
@@ -163,6 +144,14 @@ package actor ClaudeConfigSync {
             throw StoredFile.Failure(reason: "not a JSON object")
         }
         return object
+    }
+
+    /// Replaces the agents' `settings.json`, Claude Code's own format, which is not versioned: indented, keys sorted.
+    private func writeAgentsSettings(_ settings: [String: JSONValue]) throws {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        let data = try encoder.encode(JSONValue.object(settings))
+        try StoredFile.write(data, to: folders.settings)
     }
 
     private static func sha256(of file: URL) -> String? {

@@ -305,10 +305,7 @@ struct AwakeTests {
             Issue.record("No event of the work")
             return
         }
-        #expect(
-            try working.payload.decode(AwakeStatus.self)
-                == AwakeStatus(enabled: true, canHold: true, holding: true, agents: 1, runs: 0)
-        )
+        #expect(working.body == .awake(AwakeStatus(enabled: true, canHold: true, holding: true, agents: 1, runs: 0)))
         #expect(try await power.status().holding)
     }
 

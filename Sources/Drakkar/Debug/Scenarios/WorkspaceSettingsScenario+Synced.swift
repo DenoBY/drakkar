@@ -504,8 +504,8 @@ extension WorkspaceSettingsScenario {
     /// The preferences of shop that `state.json` of the scenario's data folder holds.
     static func storedPreferences(_ s: ScenarioContext) async throws -> ProjectPreferences {
         let support = AppSupportFolder(url: s.root.url.appending(path: "support", directoryHint: .isDirectory))
-        let state = try await FileAppStateStore(folder: support).load()
-        let shop = state?.projectPreferences.first { $0.root.lastPathComponent == "shop" }
+        let preferences = await FileAppStateStore(folder: support).loadPreferences()
+        let shop = preferences.first { $0.root.lastPathComponent == "shop" }
         return try s.found(shop, "shop's preferences in state.json")
     }
 }

@@ -284,17 +284,6 @@ package enum DeleteNews: Codable, Hashable, Sendable {
     case retiring(DeleteRetiring)
     /// How the Delete ended.
     case ended(DeleteEnded)
-
-    /// The kind of the event that tells it.
-    package var kind: String {
-        switch self {
-        case .retiring: Self.retiringKind
-        case .ended: Self.endedKind
-        }
-    }
-
-    package static let retiringKind = "workspace.delete.retiring"
-    package static let endedKind = "workspace.delete.ended"
 }
 
 /// The folders a Delete is about to remove.
@@ -438,7 +427,7 @@ package struct DeleteRetiredParams: Codable, Hashable, Sendable {
     }
 }
 
-/// What a purge of the trash the host keeps for its own Deletes did, told on the topic `workspaces` (kind ``kind``).
+/// What a purge of the trash the host keeps for its own Deletes did, told on the topic `workspaces` (``HostEventBody/trashPurged(_:)``).
 package struct TrashPurge: Codable, Hashable, Sendable {
     /// The Deletes whose Undo is over.
     package var batches: [UUID]
@@ -448,8 +437,6 @@ package struct TrashPurge: Codable, Hashable, Sendable {
         self.batches = batches
         self.result = result
     }
-
-    package static let kind = "workspace.trash.purged"
 }
 
 /// The params of `workspace.trash.keep`: what one Delete a client ran put in the trash, which the host keeps while its

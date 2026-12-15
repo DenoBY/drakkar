@@ -115,8 +115,8 @@ package struct HostPower: Sendable {
             }
             return try? fields[AwakeStatus.eventKey]?.decode(AwakeStatus.self)
         case .event(let event):
-            guard event.topic == .machine, event.key == AwakeStatus.eventKey else { return nil }
-            return try? event.payload.decode(AwakeStatus.self)
+            guard event.key == AwakeStatus.eventKey, case .awake(let status) = event.body else { return nil }
+            return status
         }
     }
 

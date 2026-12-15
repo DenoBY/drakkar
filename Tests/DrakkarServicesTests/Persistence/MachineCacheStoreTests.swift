@@ -80,7 +80,10 @@ struct MachineCacheStoreTests {
         let store = FileMachineCache(folder: AppSupportFolder(url: folder.url))
         let read = try #require(await store.load(host))
         #expect(read.places.first?.root == "/srv/sundial")
-        #expect(read.version == MachineCache.currentVersion)
+        await store.save(read, for: host)
+        let written =
+            #"{"places":[{"additions":0,"deletions":0,"home":"\/home\/dev","root":"\/srv\/sundial","workspaces":[]}],"version":6}"#
+        #expect(try String(contentsOf: file, encoding: .utf8) == written)
     }
 
     @Test func heldNotesWrittenBeforeNotesWaitedInPanesReadWithTheirQueue() throws {
@@ -121,7 +124,6 @@ struct MachineCacheStoreTests {
         await store.save(cache, for: host)
         let read = try #require(await store.load(host))
         #expect(read == cache)
-        #expect(read.version == MachineCache.currentVersion)
     }
 
     @Test func eachPlacesSessionsReadBack() async throws {
@@ -149,7 +151,6 @@ struct MachineCacheStoreTests {
         )
         await store.save(MachineCache(places: [place]), for: host)
         let read = try #require(await store.load(host))
-        #expect(read.version == MachineCache.currentVersion)
         #expect(read.places == [place])
     }
 
@@ -162,7 +163,6 @@ struct MachineCacheStoreTests {
         await store.save(cache, for: host)
         let read = try #require(await store.load(host))
         #expect(read == cache)
-        #expect(read.version == MachineCache.currentVersion)
 
         // A cache of another layout reads as nothing and is not written over: it may hold notes for the server.
         let file = folder.url.appending(path: "machines/6f1c/cache.json")

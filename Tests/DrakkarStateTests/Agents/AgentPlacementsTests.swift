@@ -98,8 +98,7 @@ private final class HeardTurnFacts: Sendable {
             case .snapshot:
                 heard.withLock { $0.isSubscribed = true }
             case .event(let event):
-                let notice = try? event.payload.decode(DrakkarProtocol.AgentNotice.self)
-                guard case .turn(let agentID, let fact, _) = notice else { continue }
+                guard case .agentNotice(.turn(let agentID, let fact, _), _) = event.body else { continue }
                 heard.withLock { $0.facts[agentID, default: []].append(fact) }
             }
         }

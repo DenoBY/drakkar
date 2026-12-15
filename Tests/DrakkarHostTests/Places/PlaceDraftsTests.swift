@@ -81,7 +81,7 @@ struct PlaceDraftsTests {
 
     @Test func aListOfAnEarlierHostWithoutDraftsReads() throws {
         let sample = Data(#"{"places":[],"removed":[],"version":1}"#.utf8)
-        let book = try JSONDecoder().decode(PlaceBookFile.self, from: sample)
+        let book = PlaceBookFile.file(in: URL(filePath: "/nowhere")).decode(sample).content
         #expect(book == PlaceBookFile())
     }
 
@@ -97,11 +97,10 @@ struct PlaceDraftsTests {
     private static func writeBook(drafts: [URL], in folder: URL) throws {
         var book = PlaceBookFile()
         book.drafts = drafts.map(path)
-        try JSONEncoder().encode(book).write(to: folder.appending(path: PlaceKeeper.fileName))
+        try PlaceBookFile.file(in: folder).write(book)
     }
 
     private static func readBook(in folder: URL) throws -> PlaceBookFile {
-        let file = folder.appending(path: PlaceKeeper.fileName)
-        return try JSONDecoder().decode(PlaceBookFile.self, from: Data(contentsOf: file))
+        try #require(PlaceBookFile.file(in: folder).read().content)
     }
 }

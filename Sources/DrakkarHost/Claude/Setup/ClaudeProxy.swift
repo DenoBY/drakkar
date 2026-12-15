@@ -1,3 +1,4 @@
+import DrakkarLocalFiles
 import DrakkarModel
 import DrakkarProtocol
 
@@ -20,22 +21,25 @@ package struct ClaudeProxy: Sendable {
 
     /// The proxy kept, `nil` when the client gave none.
     package func kept() -> AgentProxy? {
-        guard let data = try? StoredFile.read(folders.proxy) else { return nil }
-        return try? JSONDecoder().decode(AgentProxy.self, from: data)
+        stored.read().content
+    }
+
+    private var stored: VersionedFile<AgentProxy> {
+        folders.stored(folders.proxy)
     }
 
     /// Keeps `proxy` for the agents' next starts; `nil` forgets the one kept.
     ///
     /// - Throws: `ClaudeSetupFailure.diskFailed` when it can't be written or removed.
     package func keep(_ proxy: AgentProxy?) throws(ClaudeSetupFailure) {
-        do {
+        do throws(VersionedFileError) {
             if let proxy {
-                try StoredFile.write(try StoredFile.encode(proxy), to: folders.proxy)
+                try stored.write(proxy)
             } else {
-                try StoredFile.remove(folders.proxy)
+                try stored.remove()
             }
         } catch {
-            throw .diskFailed(ErrorText.of(error))
+            throw .diskFailed(error.sentence)
         }
     }
 

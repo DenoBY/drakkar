@@ -84,13 +84,15 @@ struct LiveClaudeAgentTests {
         var usage: AgentUsage?
         while usage == nil || !statuses.contains(.done), let delivery = try? await deliveries.next() {
             guard case .event(let event) = delivery else { continue }
-            kinds.append(event.kind)
-            switch try event.payload.decode(AgentNotice.self) {
-            case .event(let told):
+            let body = event.body
+            kinds.append(body.kind)
+            switch body {
+            case .agentNotice(.event(let told), _):
                 #expect(told.paneID == "pane-live" && told.sessionID == session)
                 if let status = told.status { statuses.append(status) }
-            case .usage(_, let told): usage = told
-            case .turn: break
+            case .agentNotice(.usage(_, let told), _): usage = told
+            case .agentNotice(.turn, _): break
+            default: Issue.record("An agent's notice \(body.kind) does not read")
             }
         }
         watchdog.cancel()

@@ -100,7 +100,7 @@ struct AppStateStoreTests {
         #expect(project.lastOpened == nil)
     }
 
-    @Test("Project preferences the host saves survive a load; the app's save keeps them and does not save its own")
+    @Test("Project preferences the host saves survive a load; the app's save keeps them")
     func preferences() async throws {
         let folder = try TempFolder()
         let app = AppSupportFolder(url: folder.url)
@@ -114,12 +114,9 @@ struct AppStateStoreTests {
         let store = FileAppStateStore(folder: app)
         try await store.save(Self.state)
         try await store.savePreferences(entries)
-        var state = Self.state
-        state.projectPreferences = [ProjectPreferences(root: Self.root, setupCommand: "not the host's")]
-        try await store.save(state)
+        try await store.save(Self.state)
         let next = FileAppStateStore(folder: app)
-        state.projectPreferences = entries
-        #expect(try await next.load() == state)
+        #expect(try await next.load() == Self.state)
         #expect(await next.loadPreferences() == entries)
     }
 
@@ -540,11 +537,8 @@ struct AppStateStoreTests {
         // The host's to write: the app's save keeps what the host wrote.
         let store = FileAppStateStore(folder: app)
         try await store.saveGroups([group])
-        var state = Self.state
-        state.workspaceGroups = []
-        try await store.save(state)
-        let loaded = try #require(try await FileAppStateStore(folder: app).load())
-        #expect(loaded.workspaceGroups == [group])
+        try await store.save(Self.state)
+        #expect(try await FileAppStateStore(folder: app).load() == Self.state)
         #expect(await FileAppStateStore(folder: app).loadGroups() == [group])
         let old = try folder.write(
             #"""
@@ -552,7 +546,7 @@ struct AppStateStoreTests {
             """#,
             to: "old.json"
         )
-        #expect(try #require(try await FileAppStateStore(file: old).load()).workspaceGroups.isEmpty)
+        #expect(await FileAppStateStore(file: old).loadGroups().isEmpty)
     }
 
     @Test("The mode and the Review position of a project survive a save and load")

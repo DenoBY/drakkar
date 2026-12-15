@@ -87,14 +87,9 @@ struct SettingsDecodingTests {
         #expect(try decode(#"{"shell": "/bin/zsh"}"#).shell == "/bin/zsh")
     }
 
-    @Test("The old .worktrees default moves to the new root; a custom relative folder stays in the repository")
+    @Test("A relative workspaces folder stays in the repository; an absolute one is the root")
     func worktreesFolderMapping() throws {
         let home = URL(filePath: "/Users/me", directoryHint: .isDirectory)
-        let old = try decode(#"{"worktreesFolder": ".worktrees"}"#)
-        #expect(old.worktreesFolder == WorktreeLocation.defaultRoot)
-        #expect(old.worktreesRoot(home: home)?.path(percentEncoded: false) == "/Users/me/.drakkar/worktrees/")
-        #expect(old.inRepositoryWorktreesFolder == ".worktrees")
-
         let custom = try decode(#"{"worktreesFolder": "wt/"}"#)
         #expect(custom.worktreesRoot(home: home) == nil)
         #expect(custom.inRepositoryWorktreesFolder == "wt")
@@ -112,58 +107,23 @@ struct SettingsDecodingTests {
         #expect(try decode(#"{"deleteBranchWhenMerged": false}"#).defaultBranchChoice == .keep)
     }
 
-    @Test("A saved old default list of branch types becomes the current default; an edited one stays")
-    func oldDefaultBranchTypes() throws {
-        #expect(BranchName.defaultTypes == ["feature", "fix", "chore", "refactor", "docs", "test"])
-        let old = try decode(#"{"branchTypes": ["feature", "fix", "chore", "refactor", "docs"]}"#)
-        #expect(old.branchTypes == BranchName.defaultTypes)
-        let reordered = try decode(#"{"branchTypes": ["fix", "feature", "chore", "refactor", "docs"]}"#)
-        #expect(reordered.branchTypes == ["fix", "feature", "chore", "refactor", "docs"])
-        let trimmed = try decode(#"{"branchTypes": ["feature", "fix"]}"#)
-        #expect(trimmed.branchTypes == ["feature", "fix"])
-    }
-
     @Test("Interface font size is 13 unless the file says otherwise")
     func interfaceFontSizeDefault() throws {
         #expect(try decode("{}").interfaceFontSize == 13)
         #expect(try decode(#"{"interfaceFontSize": 15}"#).interfaceFontSize == 15)
     }
 
-    @Test("An older file's one closing switch goes to Close tab; Close pane starts on once")
-    func closingSwitchesFromOldFile() throws {
-        let off = try decode(#"{"askBeforeClosingRunningPane": false}"#)
-        #expect(off.askBeforeClosingRunningPane)
-        #expect(!off.askBeforeClosingWorkingAgent)
-        #expect(off.closingSwitchesSplit)
-        let on = try decode(#"{"askBeforeClosingRunningPane": true}"#)
-        #expect(on.askBeforeClosingRunningPane && on.askBeforeClosingWorkingAgent)
-        let none = try decode("{}")
-        #expect(none.askBeforeClosingRunningPane && none.askBeforeClosingWorkingAgent)
-        let badMarker = try decode(#"{"askBeforeClosingRunningPane": false, "closingSwitchesSplit": "yes"}"#)
-        #expect(badMarker.askBeforeClosingRunningPane)
-        #expect(!badMarker.askBeforeClosingWorkingAgent)
-    }
-
-    @Test("Once the closing switches are apart, each keeps what the user chose")
-    func closingSwitchesApart() throws {
-        let paneOff = try decode(
-            #"{"askBeforeClosingRunningPane": false, "askBeforeClosingWorkingAgent": true, "closingSwitchesSplit": true}"#
-        )
+    @Test("The closing switches each keep what the user chose, and the file says they are apart")
+    func closingSwitches() throws {
+        let paneOff = try decode(#"{"askBeforeClosingRunningPane": false, "askBeforeClosingWorkingAgent": true}"#)
         #expect(!paneOff.askBeforeClosingRunningPane)
         #expect(paneOff.askBeforeClosingWorkingAgent)
-        let brokenTab = try decode(
-            #"{"askBeforeClosingRunningPane": false, "askBeforeClosingWorkingAgent": 3, "closingSwitchesSplit": true}"#
-        )
+        let brokenTab = try decode(#"{"askBeforeClosingRunningPane": false, "askBeforeClosingWorkingAgent": 3}"#)
         #expect(!brokenTab.askBeforeClosingRunningPane)
         #expect(brokenTab.askBeforeClosingWorkingAgent)
 
-        // The migrated file is saved with the marker: a later "Don't ask again" sticks.
-        var migrated = try decode(#"{"askBeforeClosingRunningPane": false}"#)
-        migrated.askBeforeClosingRunningPane = false
-        let saved = try JSONDecoder().decode(Settings.self, from: JSONEncoder().encode(migrated))
-        #expect(!saved.askBeforeClosingRunningPane)
-        #expect(!saved.askBeforeClosingWorkingAgent)
-        #expect(saved == migrated)
+        let saved = try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(paneOff))
+        #expect(saved["closingSwitchesSplit"] == .bool(true))
     }
 
     @Test("The agents' proxy: none before the first start took it, then kept without its password; bad values default")

@@ -147,13 +147,11 @@ package struct ClaudeSetup: Sendable {
         return NoProxy.keepingLoopback(settings: [:], environment: hostEnvironment)
     }
 
-    /// Keeps `proxy` for the agents and the downloads, `nil` forgetting it, and takes out of the agents'
-    /// `settings.json` the proxy variables an older Drakkar carried there.
+    /// Keeps `proxy` for the agents and the downloads, `nil` forgetting it.
     ///
-    /// - Throws: `ClaudeSetupFailure.diskFailed` when either file cannot be written.
+    /// - Throws: `ClaudeSetupFailure.diskFailed` when the file cannot be written.
     package func setProxy(_ proxy: AgentProxy?) async throws(ClaudeSetupFailure) {
         try proxyKeeper.keep(proxy)
-        try await sync.dropProxyVariables()
     }
 
     /// Asks the Anthropic API through the proxy the agents get, as they would.

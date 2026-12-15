@@ -4,15 +4,9 @@
     import Foundation
 #endif
 
-/// What git prints about a project's place: its worktrees, its objects, the progress of a clone; a line it does not
+/// What git prints about a project's place: its objects, the progress of a clone; a line it does not
 /// know is skipped.
 package enum PlaceGitOutput {
-    /// The worktrees `git worktree list --porcelain` lists, the checkout itself included: a `worktree <path>` line
-    /// starts each.
-    package static func worktreeCount(ofPorcelain list: String) -> Int {
-        list.split(whereSeparator: \.isNewline).count { $0.hasPrefix("worktree ") }
-    }
-
     /// The bytes of loose and packed objects `git count-objects -v` tells, each in KiB.
     package static func objectBytes(ofCounts counts: String) -> Int64 {
         var kib: Int64 = 0

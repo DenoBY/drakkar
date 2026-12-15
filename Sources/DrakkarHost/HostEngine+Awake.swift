@@ -95,9 +95,9 @@ extension HostEngine {
 
     private func tellAwake() {
         let status = awakeStatus
-        guard status != toldAwake, let payload = try? JSONValue(encoding: status) else { return }
+        guard status != toldAwake else { return }
         toldAwake = status
-        publish(.machine, key: AwakeStatus.eventKey, kind: PowerCall.status.method, payload: payload)
+        publish(.machine, key: AwakeStatus.eventKey, .awake(status))
     }
 
     // MARK: - Calls

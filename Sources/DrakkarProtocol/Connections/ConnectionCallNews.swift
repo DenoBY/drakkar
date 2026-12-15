@@ -11,9 +11,6 @@ import DrakkarModel
 ///
 /// Its words hold no secret's value: the host hides each value the connection was called with, as in its log.
 package struct ConnectionCallNews: Hashable, Sendable {
-    /// The kind of the topic's event.
-    package static let kind = "connection.call"
-
     /// The connection's full name.
     package var connection: String
     /// When the call ended, by the host's clock.
@@ -108,9 +105,7 @@ extension HostConnections {
             }
             return items.compactMap { try? $0.decode(ConnectionCallNews.self) }
         case .event(let event):
-            guard event.topic == .connections, event.kind == ConnectionCallNews.kind,
-                let news = try? event.payload.decode(ConnectionCallNews.self)
-            else { return [] }
+            guard case .connectionCall(let news) = event.body else { return [] }
             return [news]
         }
     }

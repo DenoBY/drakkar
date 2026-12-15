@@ -587,7 +587,7 @@ extension HostEngine {
             origin: origin
         )
         childStarts.waiting[key] = WaitingChild(wait: wait, start: start)
-        publish(.agentStarts, key: wait.workspace, kind: AgentStartsEventKind.waiting, payload: Self.json(wait))
+        publish(.agentStarts, key: wait.workspace, .setupWaiting(wait))
     }
 
     /// Keeps the Mac's settings a client told in place of the last ones (`agent.settings`), and goes on with the
@@ -610,7 +610,7 @@ extension HostEngine {
             else { continue }
             // Out of the wait at once: settings told again while its setup runs start nothing more.
             childStarts.waiting[key] = nil
-            publish(.agentStarts, key: child.wait.workspace, kind: AgentStartsEventKind.settled)
+            publish(.agentStarts, key: child.wait.workspace, .setupSettled)
             // A workspace of several repositories goes on once none of its projects waits.
             let folder = child.start.workspace.path
             if child.start.group != nil,
@@ -642,7 +642,7 @@ extension HostEngine {
         }
         for (waiting, child) in gone {
             childStarts.waiting[waiting] = nil
-            publish(.agentStarts, key: child.wait.workspace, kind: AgentStartsEventKind.settled)
+            publish(.agentStarts, key: child.wait.workspace, .setupSettled)
         }
     }
 
@@ -698,7 +698,7 @@ extension HostEngine {
             requester: start.requester
         )
         childStarts.started[agentID] = started
-        publish(.agentStarts, key: agentID, kind: AgentStartsEventKind.started, payload: Self.json(started))
+        publish(.agentStarts, key: agentID, .agentStarted(started))
     }
 
     /// Hands the launch of the agent of `agentID` to its turn, and waits until it is queued after the hooks read so
@@ -713,7 +713,7 @@ extension HostEngine {
     /// Forgets the agent the engine started in the pane `agentID`, whose pane a client closed.
     func forgetStartedAgent(_ agentID: String) {
         guard childStarts.started.removeValue(forKey: agentID) != nil else { return }
-        publish(.agentStarts, key: agentID, kind: AgentStartsEventKind.forgotten)
+        publish(.agentStarts, key: agentID, .agentForgotten)
     }
 
     /// The topic's state.

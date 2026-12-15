@@ -50,13 +50,7 @@ struct HostCall: Sendable {
     ///   - key: What changed, such as a repository's path.
     ///   - naming: Whether the event names the client that made the change, so the others read it again.
     func changed(_ topic: EventTopic, key: String, naming: Bool = false) {
-        let payload: JSONValue =
-            if naming {
-                .object(["origin": .string(self.origin)])
-            } else {
-                .null
-            }
-        notices.post(ChangeNotice(topic: topic, key: key, payload: payload))
+        notices.post(ChangeNotice(topic: topic, key: key, origin: naming ? origin : nil))
     }
 
     /// Decodes the call's params.
@@ -176,7 +170,8 @@ final class LiveStream: Sendable {
 struct ChangeNotice: Sendable {
     let topic: EventTopic
     let key: String
-    let payload: JSONValue
+    /// The connection of the client that made the change, `nil` for an event that does not name it.
+    let origin: String?
 }
 
 /// The events a call posts while it runs, which the engine publishes once it has run: once for all its repeats,

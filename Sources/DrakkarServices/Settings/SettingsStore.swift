@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarLocalFiles
 import DrakkarModel
 import Foundation
 
@@ -26,7 +27,8 @@ package actor FileSettingsStore: SettingsStore {
     /// Name of the settings file in the Application Support folder.
     package static let fileName = "settings.json"
 
-    private let file: URL
+    /// Version 1, which the file does not state: a key it does not know is a newer Drakkar's setting.
+    private let file: VersionedFile<JSONValue>
     private var current: Settings?
     /// The file as this run read it, whose settings of newer versions a save keeps.
     private var fileAsRead = SettingsFile()
@@ -36,7 +38,7 @@ package actor FileSettingsStore: SettingsStore {
 
     /// Creates a store on `file`; nothing is read until the first `load()`.
     package init(file: URL) {
-        self.file = file
+        self.file = VersionedFile(url: file, version: 1, stamp: .implied)
     }
 
     /// Creates a store on `settings.json` in `folder`.
@@ -60,13 +62,18 @@ package actor FileSettingsStore: SettingsStore {
             listener.yield(settings)
         }
         guard !keepsFile else { return }
+        let path = file.url.path(percentEncoded: false)
         let content: JSONValue
         do {
             content = try fileAsRead.content(for: settings)
         } catch {
-            throw .writeFailed(path: file.path(percentEncoded: false), reason: error.localizedDescription)
+            throw .writeFailed(path: path, reason: error.localizedDescription)
         }
-        try JSONFile.write(JSONFile.encode(content, for: file), to: file)
+        do throws(VersionedFileError) {
+            try file.write(content)
+        } catch {
+            throw PersistenceError(writing: file.url, error)
+        }
     }
 
     package func changes() -> AsyncStream<Settings> {
@@ -87,34 +94,39 @@ package actor FileSettingsStore: SettingsStore {
     /// The saved settings file; defaults when it is missing or unreadable.
     ///
     /// A file that is not settings JSON moves to `settings.broken.json`, so the next save does not
-    /// erase what may still be fixed by hand; one that cannot be read, or moved, stays, and this run
-    /// saves nothing over it.
+    /// erase what may still be fixed by hand; one that cannot be read, or moved, stays, and so does a
+    /// newer Drakkar's, and this run saves nothing over it.
     private func readFile() -> SettingsFile {
-        let data: Data
-        do {
-            guard let read = try JSONFile.read(file) else { return SettingsFile() }
-            data = read
-        } catch {
-            keepsFile = FileManager.default.fileExists(atPath: file.path(percentEncoded: false))
-            Self.log.error(
-                "Unreadable settings, using defaults",
-                error: error,
-                context: self.file.path(percentEncoded: false)
-            )
+        let path = file.url.path(percentEncoded: false)
+        let found = file.read()
+        let failure: any Error
+        switch found {
+        case .missing:
             return SettingsFile()
-        }
-        do {
-            return try SettingsFile(data: data)
-        } catch {
-            let broken = JSONFile.setAside(file)
-            keepsFile = broken == nil
-            Self.log.error(
-                "Broken settings moved aside, using defaults",
-                error: error,
-                context:
-                    "\(self.file.path(percentEncoded: false)) moved to \(broken?.path(percentEncoded: false) ?? "nowhere")"
-            )
+        case .content(let json, _):
+            do {
+                return try SettingsFile(json: json)
+            } catch {
+                failure = error
+            }
+        case .newer(let version), .older(let version):
+            keepsFile = true
+            Self.log.error("Settings of another version, using defaults", detail: "\(path): \(version)")
             return SettingsFile()
+        case .unreadable(let reason):
+            keepsFile = FileManager.default.fileExists(atPath: path)
+            Self.log.error("Unreadable settings, using defaults", detail: "\(path): \(reason)")
+            return SettingsFile()
+        case .broken(let error):
+            failure = error
         }
+        let broken = file.setAside()
+        keepsFile = broken == nil
+        Self.log.error(
+            "Broken settings moved aside, using defaults",
+            error: failure,
+            context: "\(path) moved to \(broken?.path(percentEncoded: false) ?? "nowhere")"
+        )
+        return SettingsFile()
     }
 }

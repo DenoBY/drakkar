@@ -14,8 +14,10 @@ import DrakkarModel
     import Musl
 #endif
 
-/// A JSON file of the host's own data, read whole and written in one step, 0600: what these files hold quotes
-/// code, which may hold keys.
+/// A file of the host's, read whole and written in one step, 0600: what these files hold quotes code, which may hold
+/// keys.
+///
+/// Drakkar's own JSON data goes through ``VersionedFile``; this writes the bytes of the rest.
 enum StoredFile {
     /// Why a file could not be read or written, in the C library's words.
     struct Failure: Error {
@@ -67,35 +69,6 @@ enum StoredFile {
         guard unlink(file.path(percentEncoded: false)) == 0 || errno == ENOENT else {
             throw Failure(reason: ErrorText.of(errno: errno))
         }
-    }
-
-    /// Moves a file that cannot be read to `<name>.broken.<extension>` next to it, replacing an older one, so a
-    /// write does not erase what may still be fixed by hand.
-    ///
-    /// - Returns: False when it could not be moved.
-    static func setAside(_ file: URL) -> Bool {
-        let name = file.deletingPathExtension().lastPathComponent
-        let ext = file.pathExtension
-        let broken = file.deletingLastPathComponent().appending(
-            path: ext.isEmpty ? "\(name).broken" : "\(name).broken.\(ext)"
-        )
-        return rename(file.path(percentEncoded: false), broken.path(percentEncoded: false)) == 0
-    }
-
-    /// Encodes `value` for a file people may open: stable key order, readable layout, as the app writes its own.
-    static func encode(_ value: some Encodable) throws -> Data {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-        return try encoder.encode(value)
-    }
-
-    /// The version a file's layout states, `nil` when it is not JSON with one.
-    static func version(of data: Data) -> Int? {
-        try? JSONDecoder().decode(Header.self, from: data).version
-    }
-
-    private struct Header: Decodable {
-        var version: Int
     }
 }
 

@@ -101,16 +101,6 @@ package struct FlowsTopicSnapshot: Codable, Hashable, Sendable {
     }
 }
 
-/// The kinds of the events of the `flows` topic.
-package enum FlowsEventKind {
-    /// A client sent a copy of the flows; the payload is its version as a string.
-    package static let synced = "synced"
-    /// An agent asked for a change; the payload is the ``FlowProposal``, the key its id.
-    package static let proposed = "proposed"
-    /// A client took proposals; the payload is ``FlowProposalsTakeParams``.
-    package static let taken = "taken"
-}
-
 extension EventTopic {
     /// The host's copy of the Mac's flows and the changes its agents ask for (``FlowsTopicSnapshot``).
     package static let flows = EventTopic(rawValue: "flows")
@@ -197,8 +187,8 @@ package struct HostFlows: Sendable {
             else { return nil }
             return snapshot.proposals
         case .event(let event):
-            guard event.kind == FlowsEventKind.proposed else { return nil }
-            return (try? event.payload.decode(FlowProposal.self)).map { [$0] }
+            guard case .flowProposed(let proposal) = event.body else { return nil }
+            return [proposal]
         }
     }
 }

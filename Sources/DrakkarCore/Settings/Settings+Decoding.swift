@@ -9,8 +9,6 @@ extension Settings {
         case interfaceFontSize, terminalFont, terminalFontSize
         case shell, scrollbackLines, cursor, optionKey, copyOnSelect
         case notifications, dockBadge
-        // Read from files of older versions, never written.
-        case notifyWhenNeedsYou, notifyWhenFinished
         // The status bar's parts keep the key of the status line they were the parts of.
         case statusBarParts = "statusLineSegments"
         case defaultFlow, scratch
@@ -44,16 +42,7 @@ extension Settings {
         values.update(&onStart, .onStart)
         values.update(&askBeforeQuitWhileWorking, .askBeforeQuitWhileWorking)
         values.update(&askBeforeClosingRunningPane, .askBeforeClosingRunningPane)
-        var split = false
-        values.update(&split, .closingSwitchesSplit)
-        if split {
-            values.update(&askBeforeClosingWorkingAgent, .askBeforeClosingWorkingAgent)
-        } else {
-            // Older versions had one switch, and only the agent's question used it: Close tab
-            // keeps its value, and Close pane, whose question never showed, starts on once.
-            askBeforeClosingWorkingAgent = askBeforeClosingRunningPane
-            askBeforeClosingRunningPane = true
-        }
+        values.update(&askBeforeClosingWorkingAgent, .askBeforeClosingWorkingAgent)
         values.update(&checkForUpdates, .checkForUpdates)
         values.update(&keepAwakeWhileWorking, .keepAwakeWhileWorking)
         values.update(&interfaceFontSize, .interfaceFontSize)
@@ -64,32 +53,14 @@ extension Settings {
         values.update(&cursor, .cursor)
         values.update(&optionKey, .optionKey)
         values.update(&copyOnSelect, .copyOnSelect)
-        if values.contains(.notifications) {
-            values.updateWhole(&notifications, .notifications)
-        } else {
-            // Older versions had one switch per category for the window and macOS together.
-            var needsYou = true
-            values.update(&needsYou, .notifyWhenNeedsYou)
-            notifications.setShown(needsYou, for: .needsYou)
-            var finished = true
-            values.update(&finished, .notifyWhenFinished)
-            notifications.setShown(finished, for: .finished)
-        }
+        values.updateWhole(&notifications, .notifications)
         values.update(&dockBadge, .dockBadge)
         values.update(&statusBarParts, .statusBarParts)
         values.update(&defaultFlow, .defaultFlow)
         values.updateWhole(&scratch, .scratch)
         values.update(&worktreesFolder, .worktreesFolder)
-        // The old default moves to the new root; workspaces already in it stay and keep working.
-        if worktreesFolder.trimmingCharacters(in: CharacterSet(charactersIn: "/ ")) == Self.oldDefaultWorktreesFolder {
-            worktreesFolder = WorktreeLocation.defaultRoot
-        }
         values.update(&branchPrefix, .branchPrefix)
         values.update(&branchTypes, .branchTypes)
-        // A list the user never edited follows the current default; an edited one is kept as is.
-        if branchTypes == BranchName.oldDefaultTypes {
-            branchTypes = BranchName.defaultTypes
-        }
         values.update(&deleteBranchWhenMerged, .deleteBranchWhenMerged)
         values.update(&fetchIntervalMinutes, .fetchIntervalMinutes)
         values.update(&agentsCanCreateWorkspaces, .agentsCanCreateWorkspaces)
@@ -117,7 +88,8 @@ extension Settings {
         try values.encode(askBeforeQuitWhileWorking, forKey: .askBeforeQuitWhileWorking)
         try values.encode(askBeforeClosingRunningPane, forKey: .askBeforeClosingRunningPane)
         try values.encode(askBeforeClosingWorkingAgent, forKey: .askBeforeClosingWorkingAgent)
-        try values.encode(closingSwitchesSplit, forKey: .closingSwitchesSplit)
+        // An older Drakkar reads a file without it as one with a single switch for Close pane and Close tab.
+        try values.encode(true, forKey: .closingSwitchesSplit)
         try values.encode(checkForUpdates, forKey: .checkForUpdates)
         try values.encode(keepAwakeWhileWorking, forKey: .keepAwakeWhileWorking)
         try values.encode(interfaceFontSize, forKey: .interfaceFontSize)

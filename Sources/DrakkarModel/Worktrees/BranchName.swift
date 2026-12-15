@@ -8,8 +8,6 @@
 package enum BranchName {
     /// The branch types offered before the user edits the list in Settings.
     package static let defaultTypes = ["feature", "fix", "chore", "refactor", "docs", "test"]
-    /// The default types of older versions; a saved list equal to it is the default, not a choice.
-    package static let oldDefaultTypes = ["feature", "fix", "chore", "refactor", "docs"]
     /// Returns whether git accepts the name as a branch (`git check-ref-format --branch`).
     package static func isValid(_ name: String) -> Bool {
         let forbiddenNames: Set<String> = ["", "@", "HEAD"]

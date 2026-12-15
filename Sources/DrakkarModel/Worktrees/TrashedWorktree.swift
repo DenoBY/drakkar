@@ -45,8 +45,7 @@ package struct TrashedWorktree: Sendable, Hashable, Codable {
     }
 
     package var version: Int
-    /// The entry's name in the trash: `<short id>`, the folder that holds the worktree's folder; in records
-    /// of version 1, `<short id>-<worktree name>`, the moved folder itself.
+    /// The entry's name in the trash: `<short id>`, the folder that holds the worktree's folder.
     package var entry: String
     /// Where the worktree was, as git spells it.
     package var originalPath: String
@@ -128,15 +127,14 @@ package struct TrashedWorktree: Sendable, Hashable, Codable {
         self.sequence = sequence
     }
 
-    /// What the entry takes in the trash folder: the folder holding the moved one, or the moved folder itself
-    /// in records of version 1.
+    /// What the entry takes in the trash folder: the folder holding the moved one.
     package var trashEntry: URL {
         URL(filePath: trashFolder, directoryHint: .isDirectory).appending(path: entry, directoryHint: .isDirectory)
     }
 
     /// The moved folder, under its own name so a teardown that reads it finds the workspace's.
     package var trashedFolder: URL {
-        version < 2 ? trashEntry : trashEntry.appending(path: name, directoryHint: .isDirectory)
+        trashEntry.appending(path: name, directoryHint: .isDirectory)
     }
 
     /// The record next to the moved folder.

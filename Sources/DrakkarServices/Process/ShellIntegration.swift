@@ -145,7 +145,7 @@ package struct ShellIntegration: Sendable, Hashable {
         for command in commands {
             try? FileManager.default.removeItem(at: shim(of: command))
         }
-        try JSONFile.write(Data(zshenv.utf8), to: zshDirectory.appending(path: ".zshenv"), permissions: 0o644)
+        try WholeFile.write(Data(zshenv.utf8), to: zshDirectory.appending(path: ".zshenv"), permissions: 0o644)
     }
 
     /// zsh startup file in `ZDOTDIR`: defines a function per command and `ssh`, then goes on as zsh would have; the

@@ -58,7 +58,7 @@ enum StripScroll {
     /// The most important status among the hidden tabs, `nil` when none of them shows a status.
     static func hiddenStatus(_ statuses: [AgentStatus]) -> AgentStatus? {
         let top = AgentStatus.rollup(statuses)
-        return top.rollupRank > 0 ? top : nil
+        return top.category > .idle ? top : nil
     }
 
     /// The tooltip of the ▾: `All tabs: 5 out of sight, 1 working`.
@@ -71,8 +71,8 @@ enum StripScroll {
     static func hint(noun: String, hidden: Int, statuses: [AgentStatus]) -> String {
         var text = "All \(noun): \(hidden) out of sight"
         if let top = hiddenStatus(statuses) {
-            let count = statuses.count(where: { $0.rollupRank == top.rollupRank })
-            // Error, exited and not found share a rank; several of them read as errors, as in the
+            let count = statuses.count(where: { $0.category == top.category })
+            // Error, exited and not found are one category; several of them read as errors, as in the
             // status bar. Agents waiting for theirs read as the status bar counts them.
             let word =
                 top.isFailure && count > 1 ? "errors" : top.isWaiting ? "waiting" : top.word

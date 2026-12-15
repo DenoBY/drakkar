@@ -1,3 +1,4 @@
+import DrakkarLocalFiles
 import DrakkarModel
 
 #if canImport(FoundationEssentials)
@@ -129,63 +130,102 @@ struct AutomationPlaces: Sendable {
     }
 }
 
-/// One small JSON file of the host's automation state, with a single writer.
+/// One small JSON file of the host's automation state, with a single writer, `{"version": 1, …}`.
 ///
 /// Each file is read fresh on every use and written by one process only, so a write from one process has nothing of
 /// another's to lose.
 struct AutomationStateFile<Value: Codable & Sendable>: Sendable {
+    /// Version of the files' layout; a file from a newer Drakkar is not read nor written over.
+    static var currentVersion: Int { 1 }
+
     let url: URL
     /// What the file holds before anything was written to it.
     let empty: Value
 
-    /// The file's value; a missing or unreadable file gives the empty one.
+    // The process's umask decides its mode: these files hold no secret.
+    private var stored: VersionedFile<Value> {
+        VersionedFile(url: url, version: Self.currentVersion, coding: VersionedFileCoding.readable.dates(.iso8601))
+    }
+
+    /// The file's value; a missing, unreadable or newer file gives the empty one.
     ///
     /// Losing any of this only asks again: nothing is allowed or ticked, and the schedule counts from now.
     func read(log: DrakkarLog = .silent) -> Value {
-        readStored(log: log) ?? empty
+        let found = stored.read()
+        self.log(found, to: log)
+        return found.content ?? empty
     }
 
     /// Changes the value and writes it in one step.
     ///
-    /// An unreadable file is set aside first, so it can still be fixed by hand.
+    /// A broken file is set aside first, so it can still be fixed by hand; a newer or unreadable one is left as it is.
     ///
     /// - Throws: `AutomationStoreError.writeFailed`.
     func update(log: DrakkarLog = .silent, _ change: (inout Value) -> Void) throws(AutomationStoreError) {
+        let file = stored
+        let found = file.read()
+        self.log(found, to: log)
+        let path = url.path(percentEncoded: false)
         var value = empty
-        if let stored = readStored(log: log) {
-            value = stored
-        } else if FileManager.default.fileExists(atPath: url.path(percentEncoded: false)) {
-            _ = StoredFile.setAside(url)
+        switch found {
+        case .content(let content, _):
+            value = content
+        case .missing:
+            break
+        case .broken:
+            _ = file.setAside()
+        case .newer(let version), .older(let version):
+            throw .writeFailed(path: path, reason: "It is of version \(version), not \(Self.currentVersion).")
+        case .unreadable(let reason):
+            throw .writeFailed(path: path, reason: reason)
         }
         change(&value)
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-        encoder.dateEncodingStrategy = .iso8601
-        let data: Data
-        do {
-            data = try encoder.encode(value)
+        do throws(VersionedFileError) {
+            try file.write(value)
         } catch {
-            throw .writeFailed(path: url.path(percentEncoded: false), reason: ErrorText.of(error))
+            throw .writeFailed(path: path, reason: error.sentence)
         }
-        // The process's umask decides its mode: these files hold no secret.
-        try AutomationDisk.write(data, to: url, mode: nil)
     }
 
-    private func readStored(log: DrakkarLog) -> Value? {
-        do {
-            guard let data = try StoredFile.read(url) else { return nil }
-            let decoder = JSONDecoder()
-            decoder.dateDecodingStrategy = .iso8601
-            return try decoder.decode(Value.self, from: data)
-        } catch {
+    private func log(_ found: VersionedFile<Value>.Found, to log: DrakkarLog) {
+        switch found {
+        case .missing, .content:
+            return
+        case .newer(let version), .older(let version):
+            log.error("Automation state of another version", detail: "\(url.lastPathComponent): \(version)")
+        case .unreadable(let reason):
+            log.error("Unreadable automation state", detail: "\(url.lastPathComponent): \(reason)")
+        case .broken(let error):
             log.error("Unreadable automation state", detail: "\(url.lastPathComponent): \(error)")
-            return nil
         }
+    }
+}
+
+/// The record files of automations and their runs, in the layout they have always had: version 1, which none of them
+/// states, 0600.
+enum AutomationRecordFile {
+    /// The file at `url`, indented with ISO 8601 dates unless `coding` says otherwise.
+    static func at<Content>(
+        _ url: URL,
+        coding: VersionedFileCoding = VersionedFileCoding.readable.dates(.iso8601)
+    ) -> VersionedFile<Content> {
+        VersionedFile(url: url, version: 1, stamp: .implied, mode: 0o600, coding: coding)
     }
 }
 
 /// The disk operations of automations, with their failures in the store's words.
 enum AutomationDisk {
+    /// Replaces `file` with `content` in one step; a file of a newer Drakkar is not written over.
+    ///
+    /// - Throws: `AutomationStoreError.writeFailed`.
+    static func write<Content>(_ content: Content, to file: VersionedFile<Content>) throws(AutomationStoreError) {
+        do throws(VersionedFileError) {
+            try file.write(content)
+        } catch {
+            throw .writeFailed(path: file.url.path(percentEncoded: false), reason: error.sentence)
+        }
+    }
+
     /// Replaces `file` with `data` in one step.
     ///
     /// - Parameters:

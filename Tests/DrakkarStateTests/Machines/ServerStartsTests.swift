@@ -11,17 +11,14 @@ import Testing
 @MainActor
 @Suite(.hangGuard)
 struct ServerStartsTests {
-    private static func event(_ kind: String, key: String, payload: some Encodable, on host: HostID) throws
-        -> EventDelivery
-    {
+    private static func event(_ body: HostEventBody, key: String, on host: HostID) throws -> EventDelivery {
         .event(
-            HostEvent(
+            try HostEvent(
                 hostId: host,
                 seq: 1,
                 topic: .agentStarts,
                 key: key,
-                kind: kind,
-                payload: try JSONValue(encoding: payload),
+                body: body,
                 at: Timestamp(Date()),
                 runId: UUID()
             )
@@ -67,7 +64,7 @@ struct ServerStartsTests {
         let tabs = place.tabs.count
         // As a place that lists its workspaces does: the window follows the server's starts.
         harness.store.followServerStarts(of: host, client: server.client)
-        harness.store.takeStarts(try Self.event("started", key: agentID, payload: started, on: host), from: host)
+        harness.store.takeStarts(try Self.event(.agentStarted(started), key: agentID, on: host), from: host)
         let tab = try #require(place.tabs.last)
         #expect(place.tabs.count == tabs + 1)
         #expect(tab.panes[try #require(UUID(uuidString: agentID))] != nil)
@@ -104,7 +101,7 @@ struct ServerStartsTests {
             commands: commands,
             origin: .repository
         )
-        harness.store.takeStarts(try Self.event("waiting", key: wait.workspace, payload: wait, on: host), from: host)
+        harness.store.takeStarts(try Self.event(.setupWaiting(wait), key: wait.workspace, on: host), from: host)
         let question = try #require(place.setupApproval)
         #expect(question.startsOnHost)
         #expect(place.waitsForApproval(workspace.path))
@@ -114,10 +111,10 @@ struct ServerStartsTests {
         #expect(harness.store.preferences(for: place.project.root).skippedCommands == [commands])
         #expect(place.tabs.count == tabs)
         // A wait the server settled leaves the place's questions.
-        harness.store.takeStarts(try Self.event("waiting", key: wait.workspace, payload: wait, on: host), from: host)
+        harness.store.takeStarts(try Self.event(.setupWaiting(wait), key: wait.workspace, on: host), from: host)
         #expect(place.setupApproval != nil)
         harness.store.takeStarts(
-            try Self.event("settled", key: wait.workspace, payload: JSONValue.null, on: host),
+            try Self.event(.setupSettled, key: wait.workspace, on: host),
             from: host
         )
         #expect(place.setupApproval == nil)
@@ -125,12 +122,12 @@ struct ServerStartsTests {
         harness.store.followServerStarts(of: host, client: server.client)
         let key = PathKey.normalized(workspace.path)
         let running = HostRunningSetup(workspace: key, isFull: false, command: "npm ci")
-        harness.store.takeStarts(try Self.event("setupRunning", key: key, payload: running, on: host), from: host)
+        harness.store.takeStarts(try Self.event(.setupRunning(running), key: key, on: host), from: host)
         #expect(harness.store.serverSetup(at: workspace.path, on: host) == running)
         // Its row reads as setting up, with Stop setup, as one the window runs.
         #expect(place.runningSetup(at: workspace.path) == "npm ci")
         #expect(place.note(for: workspace) == "setting up · npm ci")
-        harness.store.takeStarts(try Self.event("setupEnded", key: key, payload: JSONValue.null, on: host), from: host)
+        harness.store.takeStarts(try Self.event(.setupEnded, key: key, on: host), from: host)
         #expect(harness.store.serverSetup(at: workspace.path, on: host) == nil)
         #expect(place.runningSetup(at: workspace.path) == nil)
         await server.client.disconnect()
@@ -160,7 +157,7 @@ struct ServerStartsTests {
             client: own
         )
         harness.store.takeStarts(
-            try Self.event("settingsSave", key: local.agentID, payload: foreign, on: host),
+            try Self.event(.settingsSave(foreign), key: local.agentID, on: host),
             from: host
         )
         // A pane of the server's place: its project's settings are saved, the commands waiting for Allow.
@@ -176,18 +173,18 @@ struct ServerStartsTests {
             client: UUID().uuidString
         )
         harness.store.takeStarts(
-            try Self.event("settingsSave", key: pane.agentID, payload: elsewhere, on: host),
+            try Self.event(.settingsSave(elsewhere), key: pane.agentID, on: host),
             from: host
         )
         let save = AgentSettingsSave(id: UUID(), agentID: pane.agentID, arguments: ["setup": "npm ci"], client: own)
-        harness.store.takeStarts(try Self.event("settingsSave", key: pane.agentID, payload: save, on: host), from: host)
+        harness.store.takeStarts(try Self.event(.settingsSave(save), key: pane.agentID, on: host), from: host)
         #expect(
             await eventually { harness.store.preferences(for: place.project.root).pendingCommands != nil },
             "\(harness.store.preferences(for: place.project.root))"
         )
         #expect(harness.store.preferences(for: project.project.root).pendingCommands == nil)
         // The same save told again, as after a reconnect, is taken once.
-        harness.store.takeStarts(try Self.event("settingsSave", key: pane.agentID, payload: save, on: host), from: host)
+        harness.store.takeStarts(try Self.event(.settingsSave(save), key: pane.agentID, on: host), from: host)
         #expect(harness.store.startsFollowing[host]?.saves == [foreign.id, save.id])
         await server.client.disconnect()
     }

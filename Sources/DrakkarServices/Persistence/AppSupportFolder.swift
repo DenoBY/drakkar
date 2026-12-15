@@ -44,6 +44,17 @@ package enum PersistenceError: Error, Sendable, Hashable {
     case unsupportedVersion(path: String, version: Int)
 }
 
+extension PersistenceError {
+    /// Why the data file `file` was not written, from ``VersionedFile/write(_:)``.
+    init(writing file: URL, _ error: VersionedFileError) {
+        let path = file.path(percentEncoded: false)
+        switch error {
+        case .newer(let version): self = .unsupportedVersion(path: path, version: version)
+        case .encodeFailed(let reason), .writeFailed(let reason): self = .writeFailed(path: path, reason: reason)
+        }
+    }
+}
+
 extension PersistenceError: UserFacingError {
     package var sentence: String {
         switch self {
@@ -54,8 +65,11 @@ extension PersistenceError: UserFacingError {
     }
 }
 
-/// Whole-file reads and atomic writes of small JSON files.
-enum JSONFile {
+/// Whole-file reads and atomic writes of bytes the caller lays out: scripts, keys, a plist, Claude Code's own files,
+/// a file put back as it was.
+///
+/// Drakkar's own JSON data goes through ``VersionedFile``.
+enum WholeFile {
     /// The contents of `url`, `nil` when the file does not exist.
     static func read(_ url: URL) throws(PersistenceError) -> Data? {
         do {
@@ -83,36 +97,6 @@ enum JSONFile {
             try AtomicFile.write(data, to: url, mode: permissions)
         } catch {
             throw .writeFailed(path: url.path(percentEncoded: false), reason: ErrorText.of(error))
-        }
-    }
-
-    /// Moves a file that cannot be read to `<name>.broken.<extension>` next to it, replacing an
-    /// older one, so a save does not erase what may still be fixed by hand.
-    ///
-    /// - Returns: Where the file went; `nil` when it could not be moved.
-    static func setAside(_ url: URL) -> URL? {
-        let name = url.deletingPathExtension().lastPathComponent
-        let ext = url.pathExtension
-        let broken = url.deletingLastPathComponent().appending(
-            path: ext.isEmpty ? "\(name).broken" : "\(name).broken.\(ext)"
-        )
-        do {
-            try? FileManager.default.removeItem(at: broken)
-            try FileManager.default.moveItem(at: url, to: broken)
-            return broken
-        } catch {
-            return nil
-        }
-    }
-
-    /// Encodes `value` for a file people may open: stable key order, readable layout.
-    static func encode(_ value: some Encodable, for url: URL) throws(PersistenceError) -> Data {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-        do {
-            return try encoder.encode(value)
-        } catch {
-            throw .writeFailed(path: url.path(percentEncoded: false), reason: error.localizedDescription)
         }
     }
 }

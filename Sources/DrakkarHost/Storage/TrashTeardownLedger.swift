@@ -1,3 +1,4 @@
+import DrakkarLocalFiles
 import DrakkarModel
 import Synchronization
 
@@ -20,6 +21,8 @@ package final class TrashTeardownLedger: Sendable {
     private struct Kept {
         var digests: [String: String] = [:]
         var isLoaded = false
+        /// The file on disk is one this run must not replace: unreadable, or from a newer Drakkar.
+        var keepsFile = false
     }
 
     /// What the digest covers.
@@ -30,13 +33,13 @@ package final class TrashTeardownLedger: Sendable {
         let teardown: TrashedWorktree.Teardown
     }
 
-    private let file: URL?
+    private let file: VersionedFile<[String: String]>?
     private let log: DrakkarLog
     private let kept = Mutex(Kept())
 
     /// Creates a ledger kept in `file`; `nil` keeps it in memory only.
     package init(file: URL?, log: DrakkarLog) {
-        self.file = file
+        self.file = file.map { VersionedFile(url: $0, version: 1, stamp: .implied, mode: 0o600) }
         self.log = log
     }
 
@@ -75,7 +78,7 @@ package final class TrashTeardownLedger: Sendable {
             load(&kept)
             let before = kept.digests
             body(&kept.digests)
-            guard kept.digests != before else { return }
+            guard kept.digests != before, !kept.keepsFile else { return }
             save(kept.digests)
         }
     }
@@ -84,23 +87,30 @@ package final class TrashTeardownLedger: Sendable {
         guard !kept.isLoaded else { return }
         kept.isLoaded = true
         guard let file else { return }
-        do {
-            guard let data = try StoredFile.read(file) else { return }
-            kept.digests = try JSONDecoder().decode([String: String].self, from: data)
-        } catch {
-            // Without the ledger no readied teardown runs: they stay in the trash, which loses nothing.
-            log.error("Trash teardowns not read", detail: String(describing: error))
+        // Without the ledger no readied teardown runs: they stay in the trash, which loses nothing.
+        let found = file.read()
+        switch found {
+        case .missing:
+            return
+        case .content(let digests, _):
+            kept.digests = digests
+        case .unreadable(let reason):
+            log.error("Trash teardowns not read", detail: reason)
+        case .newer(let version), .older(let version):
+            log.error("Trash teardowns are of version \(version), not 1; left as they are")
+        case .broken(let error):
+            log.error("Trash teardowns are broken; set aside", detail: String(describing: error))
+            kept.keepsFile = file.setAside() == nil
         }
+        if found.keepsFile { kept.keepsFile = true }
     }
 
     private func save(_ digests: [String: String]) {
         guard let file else { return }
-        do {
-            let encoder = JSONEncoder()
-            encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-            try StoredFile.write(try encoder.encode(digests), to: file)
+        do throws(VersionedFileError) {
+            try file.write(digests)
         } catch {
-            log.error("Trash teardowns not saved", error: error)
+            log.error("Trash teardowns not saved", detail: error.sentence)
         }
     }
 

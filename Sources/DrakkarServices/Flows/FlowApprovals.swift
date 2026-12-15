@@ -1,3 +1,4 @@
+import DrakkarLocalFiles
 import DrakkarModel
 import Foundation
 
@@ -17,7 +18,7 @@ package struct FlowApprovals: Sendable {
     /// and then read as changed outside Drakkar.
     static let changeLimit = 200
 
-    private let file: URL
+    private let url: URL
     /// Approval keys, see ``key(for:inFlow:loading:)``.
     package private(set) var keys: Set<String>
     /// Who wrote each text still waiting for Allow, a ``FlowChange/mark`` (an agent, `imported`,
@@ -32,18 +33,27 @@ package struct FlowApprovals: Sendable {
     ///   - folder: Drakkar's Application Support folder.
     ///   - name: The file: ``fileName`` for flow lines, another for the imported plugins, whose keys
     ///     their own store keeps.
-    /// - Returns: The approvals, empty when the file is missing or unreadable.
+    /// - Returns: The approvals, empty when the file is missing, unreadable or a newer Drakkar's.
     package static func read(folder: AppSupportFolder, name: String = fileName) -> FlowApprovals {
-        let file = folder.file(name)
-        do {
-            guard let data = try JSONFile.read(file) else { return FlowApprovals(file: file, keys: [], changedBy: [:]) }
-            let stored = try JSONDecoder().decode(Stored.self, from: data)
-            return FlowApprovals(file: file, keys: Set(stored.approved), changedBy: stored.changedBy ?? [:])
-        } catch {
-            // Losing approvals only asks again; it never lets a command run unapproved.
-            log.error("Unreadable flow approvals, nothing is approved: ", error: error)
-            return FlowApprovals(file: file, keys: [], changedBy: [:])
+        let url = folder.file(name)
+        let found = file(url).read()
+        // Losing approvals only asks again; it never lets a command run unapproved.
+        switch found {
+        case .missing, .content:
+            break
+        case .newer(let version), .older(let version):
+            log.error("Flow approvals of version \(version), nothing is approved", detail: name)
+        case .unreadable(let reason):
+            log.error("Unreadable flow approvals, nothing is approved", detail: "\(name): \(reason)")
+        case .broken(let error):
+            log.error("Unreadable flow approvals, nothing is approved", error: error, context: name)
         }
+        let stored = found.content
+        return FlowApprovals(
+            url: url,
+            keys: Set(stored?.approved ?? []),
+            changedBy: stored?.changedBy ?? [:]
+        )
     }
 
     /// The ``FlowChange/mark`` of the current text of `line`, when it waits for Allow and has one.
@@ -109,13 +119,21 @@ package struct FlowApprovals: Sendable {
 
     private mutating func save(_ updated: Set<String>, _ changes: [String: String]) throws(PersistenceError) {
         let stored = Stored(approved: updated.sorted(), changedBy: changes.isEmpty ? nil : changes)
-        try JSONFile.write(JSONFile.encode(stored, for: file), to: file)
+        do throws(VersionedFileError) {
+            try Self.file(url).write(stored)
+        } catch {
+            throw PersistenceError(writing: url, error)
+        }
         keys = updated
         changedBy = changes
     }
 
-    private struct Stored: Codable {
-        var version = 1
+    private static func file(_ url: URL) -> VersionedFile<Stored> {
+        VersionedFile(url: url, version: 1)
+    }
+
+    /// The file: `{"version": 1, …}`.
+    private struct Stored: Codable, Sendable {
         var approved: [String]
         /// Missing in files written before agents were named.
         var changedBy: [String: String]?

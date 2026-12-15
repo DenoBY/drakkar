@@ -178,33 +178,39 @@ package struct DiskWorktreeInventory: WorktreeInventory {
     }
 
     /// What `drakkar-parent.json` holds.
-    private struct LearnedParent: Codable {
+    private struct LearnedParent: Codable, Sendable {
         var parent: String
         var learnedAt: Date
     }
 
+    /// The file, version 1 which it does not state.
+    private static func learnedParent(gitdir: URL) -> VersionedFile<LearnedParent> {
+        VersionedFile(
+            url: gitdir.appending(path: learnedParentFileName),
+            version: 1,
+            stamp: .implied,
+            coding: VersionedFileCoding.readable.dates(.iso8601)
+        )
+    }
+
     private func readLearnedParent(gitdir: URL) -> URL? {
-        let file = gitdir.appending(path: Self.learnedParentFileName)
-        guard let data = FileManager.default.contents(atPath: file.path(percentEncoded: false)) else {
+        let file = Self.learnedParent(gitdir: gitdir)
+        let found = file.read()
+        switch found {
+        case .missing:
+            return nil
+        case .content(let learned, _):
+            return URL(filePath: learned.parent, directoryHint: .isDirectory)
+        case .newer, .older, .unreadable, .broken:
+            log.error("Ignoring an unreadable learned parent", detail: file.url.path(percentEncoded: false))
             return nil
         }
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        guard let learned = try? decoder.decode(LearnedParent.self, from: data) else {
-            log.error("Ignoring an unreadable learned parent", detail: file.path(percentEncoded: false))
-            return nil
-        }
-        return URL(filePath: learned.parent, directoryHint: .isDirectory)
     }
 
     private func writeLearnedParent(_ parent: URL, gitdir: URL) {
-        let file = gitdir.appending(path: Self.learnedParentFileName)
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-        do {
+        do throws(VersionedFileError) {
             let learned = LearnedParent(parent: parent.path(percentEncoded: false), learnedAt: Date())
-            try AtomicFile.write(encoder.encode(learned), to: file)
+            try Self.learnedParent(gitdir: gitdir).write(learned)
         } catch {
             // Only the memory is lost: the next scan while the agent runs learns the parent again.
             log.error("Cannot remember the parent of an agent copy", error: error)

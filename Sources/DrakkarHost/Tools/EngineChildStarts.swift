@@ -161,8 +161,7 @@ struct EngineChildStarts {
 
     private var files: StateFiles
 
-    private struct File: Codable {
-        var version = EngineChildStarts.currentVersion
+    private struct File: Codable, Sendable {
         var started: [HostStartedAgent]
         var waiting: [WaitingChild]
     }

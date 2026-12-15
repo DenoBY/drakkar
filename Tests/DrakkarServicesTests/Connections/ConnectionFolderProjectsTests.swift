@@ -94,45 +94,6 @@ struct ConnectionFolderProjectsTests {
         )
     }
 
-    @Test("A copy from before own bindings: its folders' projects stay, once; connections.json's bind nothing")
-    func legacyCopy() async throws {
-        let live = #"""
-            {"version":2,"connections":[{"name":"primrose.API_KEY","kind":"secret"},{"name":"tracker","kind":"secret"},
-            {"name":"shop.KEY","kind":"secret"}],
-            "folders":[{"name":"primrose","connections":["primrose.API_KEY"],"project":"/Users/dev/Projects/drakkar"},
-            {"name":"shop","connections":["shop.KEY"],"project":"/Users/dev/Projects/shop/"}]}
-            """#
-        try live.write(to: liveFile, atomically: true, encoding: .utf8)
-        let allowed = #"""
-            {"version":2,"connections":[{"name":"primrose.API_KEY","kind":"secret"},{"name":"tracker","kind":"secret"},
-            {"name":"shop.KEY","kind":"secret"}],"projects":{"primrose":"/Users/dev/Projects/primrose"}}
-            """#
-        try allowed.write(to: allowedFile, atomically: true, encoding: .utf8)
-
-        var shown = await config.snapshot()
-        #expect(shown.fileProblem == nil)
-        // The copy's project stays; one only connections.json had binds nothing: agents write that file.
-        #expect(shown.bindings.folder("primrose") == ConnectionBinding(projects: [Self.primrose]))
-        #expect(shown.bindings.folder("shop").isEmpty)
-        #expect(shown.binding(of: "tracker").isEmpty)
-        // The copy's project still reaches its folder; a project's agents and automations get nothing unbound.
-        #expect(shown.reaches("primrose.API_KEY", as: .project(Self.primrose)))
-        #expect(!shown.reaches("primrose.API_KEY", as: .project(Self.drakkar)))
-        #expect(!shown.reaches("tracker", as: .project(Self.drakkar)))
-        #expect(shown.reaches("tracker", as: .project(nil)))
-        #expect(!shown.reaches("tracker", as: .agent(.project(Self.drakkar))))
-        #expect(shown.reaches("tracker", as: .agent(.scratch)))
-
-        // The next write of connections.json drops the old projects there, the copy keeping them first.
-        _ = try await config.saveFromForm(ssh("jira"), replacing: nil)
-        #expect(!(try String(contentsOf: liveFile, encoding: .utf8)).contains("\"project\""))
-        #expect(try json(allowedFile)["projects"] == nil)
-        shown = await config.snapshot()
-        #expect(shown.bindings.folder("shop").isEmpty)
-        #expect(try json(allowedFile)["bound_to"] != nil)
-        #expect(shown.bindings.folder("primrose") == ConnectionBinding(projects: [Self.primrose]))
-    }
-
     @Test("connections.json can't bind anything: an agent's edit there gives no access")
     func editsOutside() async throws {
         try await makeFolder()

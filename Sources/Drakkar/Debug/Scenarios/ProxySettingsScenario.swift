@@ -2,6 +2,7 @@
 import AppKit
 import DrakkarCore
 import DrakkarModel
+import DrakkarServices
 import DrakkarState
 import DrakkarUI
 import Foundation
@@ -107,7 +108,7 @@ enum ProxySettingsScenario {
         await s.shot("mac-custom", of: window)
 
         try await s.prepare("Put \(server) in the machine list for the next launch, as Connect a server left it") {
-            try addServer(s)
+            try await addServer(s)
         }
         try await s.quitForNextLaunch(from: projectWindow)
     }
@@ -238,15 +239,12 @@ enum ProxySettingsScenario {
     }
 
     /// Adds the server to `machines.json` as a setup that never reached it leaves it: the next launch lists it.
-    private static func addServer(_ s: ScenarioContext) throws {
-        let file = s.root.url.appending(path: "support/machines.json")
-        var list = try SavedMachines.read(in: s.root)
-        if list.client.isEmpty { list = MachineList() }
+    private static func addServer(_ s: ScenarioContext) async throws {
+        let store = FileMachineList(folder: AppSupportFolder(url: s.root.url.appending(path: "support")))
+        var list = await store.load()
         // Port 9 of this Mac: nothing answers, so the server stays offline.
         list.servers.append(SavedServer(name: server, address: "deploy@127.0.0.1", port: 9, setupFinished: true))
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
-        try encoder.encode(list).write(to: file)
+        try await store.save(list)
     }
 }
 #endif
