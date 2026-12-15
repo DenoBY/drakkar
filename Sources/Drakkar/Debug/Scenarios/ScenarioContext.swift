@@ -31,7 +31,8 @@ struct Scenario {
     /// How long each launch may take, ``ScenarioRun/timeLimit`` when `nil`; `Scripts/scenarios.sh` reads it from the
     /// listing and stops a launch that hangs a minute past it.
     ///
-    /// Only a tool that films for minutes (``Scenarios/tools``) takes longer.
+    /// A scenario whose launch waits out a server's timeouts takes longer, and so does a tool that films for minutes
+    /// (``Scenarios/tools``).
     let timeLimit: Duration?
     let body: @MainActor (ScenarioContext) async throws -> Void
 

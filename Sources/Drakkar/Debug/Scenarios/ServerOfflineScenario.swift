@@ -42,7 +42,9 @@ enum ServerOfflineScenario {
             + "a launch while it does not answer shows the place's saved tab waiting for it, and Remove machine with "
             + "Stop drakkar-host keeps it with why after 20 s until Remove without stopping",
         launches: 3,
-        needsServer: true
+        needsServer: true,
+        // The second launch's own steps take about a minute on an idle Mac, half of it waits on the server.
+        timeLimit: .seconds(240)
     ) { s in
         let server = try await s.prepare("Find the run's server") { try ScenarioServer.ofThisRun() }
         s.ui.exposeSwiftUIAccessibility()
