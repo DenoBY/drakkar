@@ -24,6 +24,7 @@ if [ "$(uname -s)" = Darwin ] || [ "${1:-}" = --docker ]; then
         arm64 | aarch64) arch=aarch64 ;;
         *) arch=x86_64 ;;
     esac
+    sweep_checkout_volumes
     sh Scripts/build_ghostty_vt.sh "$arch" gnu >&2
     swift_docker --init -e DRAKKAR_SHARED_WORK=/work -e DRAKKAR_GHOSTTY_VT=/ghostty-vt \
         -v "$PWD":/repo:ro -v "$(checkout_volume drakkar-shared-linux)":/work \
