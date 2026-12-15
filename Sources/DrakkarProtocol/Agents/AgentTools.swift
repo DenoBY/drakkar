@@ -24,6 +24,8 @@ package struct AgentToolParams: Codable, Hashable, Sendable {
     /// What this Mac's window knows of a flow tool's call that the engine does not; `nil` from the agent's own call to
     /// `/mcp`.
     package var flow: FlowToolFacts?
+    /// What this Mac's window knows of a backlog tool's call by the agent of its Scratch; `nil` from any other caller.
+    package var backlog: BacklogToolFacts?
 
     package init(
         agentID: String,
@@ -31,7 +33,8 @@ package struct AgentToolParams: Codable, Hashable, Sendable {
         arguments: [String: JSONValue],
         automation: AutomationToolFacts? = nil,
         settings: SettingsToolFacts? = nil,
-        flow: FlowToolFacts? = nil
+        flow: FlowToolFacts? = nil,
+        backlog: BacklogToolFacts? = nil
     ) {
         self.agentID = agentID
         self.tool = tool
@@ -39,6 +42,52 @@ package struct AgentToolParams: Codable, Hashable, Sendable {
         self.automation = automation
         self.settings = settings
         self.flow = flow
+        self.backlog = backlog
+    }
+}
+
+/// What this Mac's window tells the engine of a backlog tool's call by the agent of its Scratch, which no host places
+/// and which names the project: the projects on its list, and the one the call names as the window holds it open.
+package struct BacklogToolFacts: Codable, Hashable, Sendable {
+    /// The projects on the window's list, in its order.
+    package var projects: [ListedProject]
+    /// The project the call names, while the window has it open; `nil` for a closed one, whose workspaces it does not
+    /// know.
+    package var open: OpenProject?
+
+    /// An open project as the window holds it.
+    package struct OpenProject: Codable, Hashable, Sendable {
+        /// Its main checkout.
+        package var root: String
+        /// The tools' name of each of its workspaces on this Mac, by normalized path.
+        package var workspaces: [String: String]
+        /// The workspaces of the project on any of its machines, normalized: each holds its task.
+        package var listed: [String]
+        /// The repositories of a folder of several, its own left out, in the folder's order; empty for any other
+        /// project.
+        package var projectNames: [String]
+
+        package init(root: String, workspaces: [String: String], listed: [String], projectNames: [String]) {
+            self.root = root
+            self.workspaces = workspaces
+            self.listed = listed
+            self.projectNames = projectNames
+        }
+    }
+
+    package init(projects: [ListedProject], open: OpenProject?) {
+        self.projects = projects
+        self.open = open
+    }
+
+    /// The open project at `root`, `nil` while the window has it closed.
+    package func open(at root: String) -> OpenProject? {
+        guard let open, Self.key(open.root) == Self.key(root) else { return nil }
+        return open
+    }
+
+    private static func key(_ path: String) -> String {
+        PathKey.normalized(URL(filePath: path, directoryHint: .isDirectory))
     }
 }
 

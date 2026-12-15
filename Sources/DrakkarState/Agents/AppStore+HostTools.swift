@@ -16,6 +16,7 @@ extension AppStore {
     ///   - automation: What the window knows of an automation tool's call that the host does not.
     ///   - settings: What the window knows of a `workspace_settings` call that the host does not.
     ///   - flow: What the window knows of a flow tool's call that the host does not.
+    ///   - backlog: What the window knows of a backlog tool's call by the agent of its Scratch.
     /// - Returns: The host's answer, or why there is none: `outcomeUnknown` when it may have run.
     func runInHost(
         _ tool: String,
@@ -23,7 +24,8 @@ extension AppStore {
         agentID: String,
         automation: AutomationToolFacts? = nil,
         settings: SettingsToolFacts? = nil,
-        flow: FlowToolFacts? = nil
+        flow: FlowToolFacts? = nil,
+        backlog: BacklogToolFacts? = nil
     ) async -> Result<AgentToolAnswer, HostError> {
         placeAgents()
         let params = AgentToolParams(
@@ -32,7 +34,8 @@ extension AppStore {
             arguments: arguments,
             automation: automation,
             settings: settings,
-            flow: flow
+            flow: flow,
+            backlog: backlog
         )
         do {
             return .success(try await agentPlacements.tool(params))
