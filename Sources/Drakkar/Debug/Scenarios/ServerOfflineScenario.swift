@@ -421,6 +421,11 @@ enum ServerOfflineScenario {
         try await s.prepare("\(server.name) refuses the app's key again") {
             try await server.goOffline()
         }
+        // ⌘Q while the app still takes it for online waits for its calls until the link is found dead.
+        try await s.step("Wait for \(server.name) to go offline", within: .seconds(60)) {
+        } expect: {
+            try s.check(store.machines.reached[server.name] == nil, "\(server.name) not answering", got: "answering")
+        }
         try await s.quitForNextLaunch(from: window)
     }
 
