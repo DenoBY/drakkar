@@ -523,7 +523,7 @@ struct WorkspaceService: CallService {
                     switch event {
                     case .added(let workspace):
                         // Known as a child of the agent that asked before the answer reaches it, and so before its
-                        // end of turn: the project's list has it only once it is read again.
+                        // end of turn.
                         let creation = EditScopes.Creation(
                             project: project,
                             folder: workspace.path,

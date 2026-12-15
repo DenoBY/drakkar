@@ -17,11 +17,21 @@ import Testing
     .hangGuard
 )
 struct CreationOverHostTests {
-    /// The engine, which the test keeps while it calls, and a manager whose machine it is.
-    private static func connected(home: URL) async throws -> (engine: HostEngine, manager: GitWorktreeManager) {
+    /// The engine, which the test keeps while it calls, a manager whose machine it is and the client both reach it by.
+    private struct Connection {
+        let engine: HostEngine
+        let manager: GitWorktreeManager
+        let client: HostClient
+    }
+
+    /// A new engine of this process, whose watches tell what `watcher` does, with a manager connected to it.
+    private static func connected(
+        home: URL,
+        watcher: any FolderWatcher = FSEventsWatcher()
+    ) async throws -> Connection {
         let engine = HostEngine(
             identity: HostEngine.Identity(hostId: HostID(rawValue: "mac"), build: "test"),
-            platform: DarwinPlatform(processes: TempRepository.appRunner, shell: "/bin/sh"),
+            platform: DarwinPlatform(processes: TempRepository.appRunner, watcher: watcher, shell: "/bin/sh"),
             storage: .inMemory,
             adapters: HostAgentAdapters([
                 ClaudeHostAdapter(
@@ -49,7 +59,7 @@ struct CreationOverHostTests {
             remover: maker,
             home: home
         )
-        return (engine, manager)
+        return Connection(engine: engine, manager: manager, client: client)
     }
 
     private static func repository() async throws -> TempRepository {
@@ -62,8 +72,9 @@ struct CreationOverHostTests {
     @Test("The host runs a new workspace's setup once, and the window hears when it starts")
     func setupRunsOnTheHostOnce() async throws {
         let repo = try await Self.repository()
-        let (engine, manager) = try await Self.connected(home: repo.sibling("home"))
-        defer { withExtendedLifetime(engine) {} }
+        let connection = try await Self.connected(home: repo.sibling("home"))
+        let manager = connection.manager
+        defer { withExtendedLifetime(connection.engine) {} }
         var settings = Settings()
         settings.worktreesFolder = repo.sibling("location").path(percentEncoded: false)
         let layout = try await manager.layout(for: repo.url, settings: settings)
@@ -87,8 +98,9 @@ struct CreationOverHostTests {
     @Test("Stop setup stops the host's run of it; the workspace stays")
     func stopSetupOnTheHost() async throws {
         let repo = try await Self.repository()
-        let (engine, manager) = try await Self.connected(home: repo.sibling("home"))
-        defer { withExtendedLifetime(engine) {} }
+        let connection = try await Self.connected(home: repo.sibling("home"))
+        let manager = connection.manager
+        defer { withExtendedLifetime(connection.engine) {} }
         var settings = Settings()
         settings.worktreesFolder = repo.sibling("location").path(percentEncoded: false)
         let layout = try await manager.layout(for: repo.url, settings: settings)
@@ -116,11 +128,77 @@ struct CreationOverHostTests {
         #expect(FileManager.default.fileExists(atPath: created.workspace.path.path(percentEncoded: false)))
     }
 
+    @Test("A child the window made is in the host's list with its marker once made, however late the watches tell")
+    func childListedWithItsMarker() async throws {
+        let repo = try await Self.repository()
+        let connection = try await Self.connected(home: repo.sibling("home"), watcher: UntellingWatcher())
+        let (manager, client) = (connection.manager, connection.client)
+        defer { withExtendedLifetime(connection.engine) {} }
+        var settings = Settings()
+        settings.worktreesFolder = repo.sibling("location").path(percentEncoded: false)
+        let layout = try await manager.layout(for: repo.url, settings: settings)
+        let preferences = ProjectPreferences(root: repo.url)
+        let parent = try await manager.create(
+            WorkspaceOptions(base: "main"),
+            in: repo.url,
+            layout: layout,
+            preferences: preferences,
+            reports: CreationReports()
+        ).workspace
+        let branch = try #require(parent.branch)
+        let lists = HostWorktrees(client: client)
+        // Followed from here on, its folders there already: no new watch reads the list again by itself.
+        _ = try await lists.list(of: repo.url, layout: layout)
+        // git lists the child's worktree while its post-checkout hook waits, before Drakkar writes its marker.
+        let signals = repo.sibling("signals")
+        try FileManager.default.createDirectory(at: signals, withIntermediateDirectories: true)
+        let (reached, go) = (signals.appending(path: "reached"), signals.appending(path: "go"))
+        defer { FileManager.default.createFile(atPath: go.path(percentEncoded: false), contents: nil) }
+        let waits = "while [ ! -e '\(go.path(percentEncoded: false))' ]; do sleep 0.05; done"
+        try repo.writeProgram(
+            ".git/hooks/post-checkout",
+            "#!/bin/sh\ntouch '\(reached.path(percentEncoded: false))'\n\(waits)\n"
+        )
+        let creating = Task {
+            try await manager.create(
+                WorkspaceOptions(base: branch, parent: parent.path, parentBranch: branch),
+                in: repo.url,
+                layout: layout,
+                preferences: preferences,
+                reports: CreationReports()
+            )
+        }
+        #expect(await eventually { FileManager.default.fileExists(atPath: reached.path(percentEncoded: false)) })
+        let midway = try await lists.list(of: repo.url, layout: layout).inventory.entries
+        #expect(midway.count == 3 && midway.contains { $0.kind != .main && $0.marker == nil }, "\(midway)")
+        FileManager.default.createFile(atPath: go.path(percentEncoded: false), contents: nil)
+        let child = try await creating.value
+
+        let project = repo.url.path(percentEncoded: false)
+        let folder = child.workspace.path.path(percentEncoded: false)
+        _ = try await client.call(
+            .agentPlace,
+            AgentPlacement(agentID: "pane-child", workspace: AgentWorkspace(project: project, folder: folder))
+        )
+        let info = try await client.agentTool(
+            AgentToolParams(
+                agentID: "pane-child",
+                tool: DrakkarMCPTools.workspaceInfo,
+                arguments: [:],
+                workspaceInfo: WorkspaceInfoFacts(syncsFiles: false)
+            )
+        )
+        let ports = try #require(child.ports)
+        #expect(info.text.contains(#""parent_branch":"\#(branch)""#), "\(info.text)")
+        #expect(info.text.contains(#""ports":{"base":\#(ports.base),"count":\#(ports.count)}"#), "\(info.text)")
+    }
+
     @Test("A project added to a workspace of several repositories is set up on the host with the workspace's projects")
     func addedProjectSetUpOnTheHost() async throws {
         let folder = try await TempRepository(initialise: false)
-        let (engine, manager) = try await Self.connected(home: folder.sibling("home"))
-        defer { withExtendedLifetime(engine) {} }
+        let connection = try await Self.connected(home: folder.sibling("home"))
+        let manager = connection.manager
+        defer { withExtendedLifetime(connection.engine) {} }
         var projects: [URL] = []
         for name in ["api", "web"] {
             let project = folder.url.appending(path: name, directoryHint: .isDirectory)
@@ -172,5 +250,16 @@ struct CreationOverHostTests {
         #expect(added.setup?.succeeded == true)
         #expect(added.setupRun?.result == .succeeded)
         #expect(folder.read("env.txt", in: added.workspace.path) == "api\nweb")
+    }
+}
+
+/// A watcher whose streams never tell anything: only the host's own reading finds a change.
+private struct UntellingWatcher: FolderWatcher {
+    func changes(under root: URL, latency: Duration) -> AsyncStream<[FileEvent]> {
+        AsyncStream { _ in }
+    }
+
+    func changes(under root: URL, latency: Duration, depth: WatchDepth) -> AsyncStream<[FileEvent]> {
+        AsyncStream { _ in }
     }
 }

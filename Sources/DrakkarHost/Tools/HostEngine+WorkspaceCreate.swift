@@ -448,8 +448,6 @@ extension HostEngine {
             sessionID: creation.session
         )
         let made = MadeFolders(scopes: editScopes)
-        let listed = ListedAnswer()
-        let lists = lists
         let tell: @Sendable (WorkspaceCreationEvent) -> Void = { [weak self] event in
             guard case .added(let workspace) = event else { return }
             // Known as a child of the agent that asked before the answer reaches it, and so before its end of turn.
@@ -474,7 +472,7 @@ extension HostEngine {
                 path: workspace.path,
                 waits: creation.waits
             )
-            listed.tell(after: { await lists.readAgain(creation.project) }, then: { added(entry) })
+            added(entry)
         }
         let prepared: PreparedWorkspace
         do {
@@ -487,11 +485,9 @@ extension HostEngine {
             )
         } catch {
             made.end()
-            await listed.wait()
             added(ChildEntry.failed(Self.creationFailure(DiskWorkspaceMaker.worktreeError(error))))
             return
         }
-        await listed.wait()
         childStarts.made[rootKey + "\n" + plan.name.lowercased()] = prepared.workspace.path.path(percentEncoded: false)
         made.end()
         let key = PathKey.normalized(prepared.workspace.path)

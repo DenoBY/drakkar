@@ -300,7 +300,8 @@ package actor HostEngine {
             platform: platform,
             agents: agents,
             teardowns: TrashTeardownLedger(folder: storage.folder, log: platform.log),
-            languageServerIndexes: indexes
+            languageServerIndexes: indexes,
+            worktreesAdded: { await lists.readAgain($0) }
         )
         self.maker = maker
         let moves = MoveFolders(

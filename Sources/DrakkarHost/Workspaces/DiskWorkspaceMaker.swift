@@ -43,6 +43,8 @@ package struct DiskWorkspaceMaker: WorkspaceMaker {
     /// The indexes of the host's language servers, which go with the folders they index; `nil` for a host that
     /// runs none.
     let languageServerIndexes: LanguageServerIndexes?
+    /// Told of a project whose new worktrees and their markers are on the disk, before their creation tells of them.
+    let worktreesAdded: @Sendable (_ project: URL) async -> Void
 
     /// Makes workspaces on the host's disk.
     ///
@@ -54,13 +56,17 @@ package struct DiskWorkspaceMaker: WorkspaceMaker {
     ///   - teardowns: Keeps the teardowns Delete readied for the purge, in the host's data folder; `nil` keeps them
     ///     in memory only.
     ///   - languageServerIndexes: The indexes of the host's language servers, removed with the folders they index.
+    ///   - worktreesAdded: Told of a project whose new worktrees and their markers are on the disk, before their
+    ///     creation tells of them: the host's lists read them now, so whoever learns of a new workspace finds it
+    ///     listed with its marker, however late the watches tell of the marker.
     package init(
         platform: any HostPlatform,
         agents: AgentRegistry,
         ports: PortLedger = PortLedger(),
         trash: WorktreeTrash = WorktreeTrash(),
         teardowns: TrashTeardownLedger? = nil,
-        languageServerIndexes: LanguageServerIndexes? = nil
+        languageServerIndexes: LanguageServerIndexes? = nil,
+        worktreesAdded: @escaping @Sendable (_ project: URL) async -> Void = { _ in }
     ) {
         let git = CLIGitClient(runner: platform.processes, trash: { try platform.trash($0) }, log: platform.log)
         self.git = git
@@ -73,6 +79,7 @@ package struct DiskWorkspaceMaker: WorkspaceMaker {
         markers = WorktreeMarkers(log: platform.log)
         numbers = WorkspaceNumbers(log: platform.log)
         self.languageServerIndexes = languageServerIndexes
+        self.worktreesAdded = worktreesAdded
     }
 
     package func layout(for project: URL, root: URL?, legacyFolder: String, isRepository: Bool) async throws
@@ -120,6 +127,7 @@ package struct DiskWorkspaceMaker: WorkspaceMaker {
         let (workspace, block) = try await addGate.run {
             try await addWorkspace(options, in: project, layout: layout)
         }
+        await worktreesAdded(project)
         events(.added(workspace))
         return await prepare(
             workspace,
