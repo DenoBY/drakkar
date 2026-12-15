@@ -35,16 +35,19 @@ struct EngineSettingsRuns {
     var stopped: Set<String> = []
 }
 
-/// The preferences the settings tools read: those this Mac's window holds when it asks, else those the Mac last told.
+/// The preferences the settings tools read: when this Mac's window asks, those its host keeps of each project the
+/// window has read; else those the Mac last told.
 struct ToldSettings {
     let mac: MacAgentSettings?
     /// What this Mac's window told of its call, `nil` for an agent's own call to `/mcp`.
     let window: SettingsToolFacts?
+    /// The preferences the machine keeps of each project of ``window``, by normalized root.
+    var kept: [String: ProjectPreferences] = [:]
 
     /// The preferences of the project at `root`, `nil` when they are not known.
     func preferences(of root: URL) -> ProjectPreferences? {
-        guard let window else { return mac?.preferences(of: root) }
-        return window.project(at: root)?.preferences
+        guard window != nil else { return mac?.preferences(of: root) }
+        return kept[PathKey.normalized(root)]
     }
 
     /// Why the settings of the project `name` are not known: the window still reads them, or the Mac told none.
@@ -128,7 +131,13 @@ extension HostEngine {
             let tool = WorkspaceSettingsMCPTools.workspaceSettings
             return refuse("`\(unknown)` is not an argument: \(tool) takes only project.")
         }
-        let told = ToldSettings(mac: flows.macSettings, window: params.settings)
+        var kept: [String: ProjectPreferences] = [:]
+        for root in params.settings?.projects.keys.sorted() ?? [] {
+            kept[root] = await self.preferences.entry(for: URL(filePath: root, directoryHint: .isDirectory))
+        }
+        // Re-check after await: the pane may have been forgotten or retired meanwhile.
+        guard toolPlace(of: params.agentID) == place else { return refuse(Self.unknownPane(params.agentID)) }
+        let told = ToldSettings(mac: flows.macSettings, window: params.settings, kept: kept)
         let (preferences, named): (ProjectPreferences, String?)
         switch Self.asked(params.arguments, of: project, told: told) {
         case .success(let found): (preferences, named) = found
@@ -257,13 +266,16 @@ extension HostEngine {
                 object["machines"] = .array(machines.map(JSONValue.string))
                 object["machines_note"] = .string(WorkspaceSettingsWords.machinesNote)
             }
+            let runs = await runLog.load()
             var json: [String: JSONValue] = [
                 "settings": .object(object),
                 "workspaces": .array(
-                    (held?.workspaces ?? []).map { Self.lastRuns(of: $0.name, $0.runs, now: $0.now) }
+                    (held?.workspaces ?? []).map { Self.lastRuns(of: $0.name, runs.workspaces[$0.path], now: $0.now) }
                 ),
             ]
-            if let removed = held?.removed { json["last_teardown_of_a_deleted_workspace"] = Self.teardown(of: removed) }
+            if let removed = runs.removed[PathKey.normalized(target.root)] {
+                json["last_teardown_of_a_deleted_workspace"] = Self.teardown(of: removed)
+            }
             return .object(json)
         }
         // A project of a folder lists its own workspaces, as its window does.

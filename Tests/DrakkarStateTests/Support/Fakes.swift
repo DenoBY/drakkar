@@ -1192,6 +1192,8 @@ struct Harness {
     ///   - flowCommands: Runs the commands of flow checks on this Mac's host.
     ///   - hostPreferences: Keeps the projects' preferences on this Mac's host, as the app does, in place of
     ///     ``preferences``: the host then reads them, such as the flow each project follows.
+    ///   - hostRunLog: Keeps the workspaces' last runs on this Mac's host, as the app does, in place of memory: the
+    ///     host then reads them, such as for `workspace_settings`.
     ///   - fileWatcher: Follows the disk; nothing ever changes by default.
     ///   - hookServer: Takes the agents' hooks; one that never loses its port by default.
     ///   - writeHookSettings: Writes the hook files for an endpoint; writes nothing by default.
@@ -1220,6 +1222,7 @@ struct Harness {
         flowPlugins: TestFlowPlugins? = nil,
         flowCommands: any ProcessRunner = SystemProcessRunner(environment: TestEnvironment.inherited),
         hostPreferences: Bool = false,
+        hostRunLog: Bool = false,
         fileWatcher: any FileWatcher = FakeWatcher(),
         hookServer: any HookServer = FakeHookServer(),
         writeHookSettings: @escaping @Sendable (HookEndpoint) throws -> HookFiles = { _ in
@@ -1310,6 +1313,8 @@ struct Harness {
                     )
                 ),
             asksFirstWorkspaceSetup: asksFirstWorkspaceSetup,
+            workspaceRuns: hostRunLog
+                ? HostWorkspaceRunLog(client: thisMac.client, failed: { _, _ in }) : WorkspaceRunCache(send: nil),
             supportFolder: supportFolder,
             createFolder: { files.add($0, .folder) },
             automations: automations

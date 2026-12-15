@@ -77,7 +77,9 @@ extension HostEngine {
             if isRoot { object["note"] = .string(WorkspaceSettingsWords.folderItselfNote) }
             if let window = told.window {
                 let worktrees = window.project(at: root.path)?.worktrees ?? []
-                object["workspaces"] = .array(worktrees.map { Self.memberRun(of: $0.name, $0.runs?.setup, $0.now) })
+                object["workspaces"] = .array(
+                    worktrees.map { Self.memberRun(of: $0.name, runs.workspaces[$0.path]?.setup, $0.now) }
+                )
             } else {
                 object["workspaces"] = .array(memberRuns(of: root.path, in: project, runs: runs))
             }

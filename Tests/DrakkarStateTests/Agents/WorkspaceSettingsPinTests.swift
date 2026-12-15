@@ -32,7 +32,7 @@ struct WorkspaceSettingsPinTests {
         folder: String = "repo",
         prepare: (DiskWorkspaces) async throws -> Void = { _ in }
     ) async throws -> Fixture {
-        let disk = try await DiskWorkspaces(repositories: repositories)
+        let disk = try await DiskWorkspaces(repositories: repositories, hostPreferences: true, hostRunLog: true)
         try await prepare(disk)
         await disk.app.start(launchDirectory: nil)
         let project = await disk.open(disk.repo(folder))

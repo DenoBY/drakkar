@@ -23,8 +23,9 @@ import Foundation
 /// on its first level, and each one path there syncs at once. Each save is remembered for Undo and shown as a notice in
 /// the window of the caller's pane, unless Workspace settings show that project and the change.
 ///
-/// `workspace_settings` and `workspace_setup_guide` this Mac's host answers, told what only the window holds
-/// (`SettingsToolFacts`): the preferences as they are now, the workspaces it lists and what runs in each.
+/// `workspace_settings` and `workspace_setup_guide` this Mac's host answers, reading the files, the preferences and the
+/// last runs itself, told what only the window holds (`SettingsToolFacts`): the workspaces it lists and what runs in
+/// each.
 /// `run_workspace_setup` runs a setup the user allowed again, as Run again on the
 /// Setup failed strip does, or the full setup, as Run full setup does; in a workspace of several
 /// repositories each project's, through the folder's ``ProjectStore/runGroupSetup(at:projects:)``.
@@ -111,6 +112,9 @@ final class WorkspaceSettingsToolBroker {
         guard let app, let found = app.place(ofAgent: agentID) else {
             return AgentWorkspaceBroker.noPane(agentID)
         }
+        if tool == WorkspaceSettingsMCPTools.workspaceSettings || tool == WorkspaceSettingsMCPTools.workspaceSetupGuide {
+            return await askHost(tool, arguments, agentID: agentID, place: found.project, app: app)
+        }
         // The agent may have just edited the files: what the tools read and compare is how they are now.
         for project in [found.project] + found.project.members { await project.reloadWorkspaceSettings() }
         // Re-check after await: the pane may have closed meanwhile, or moved to another workspace's tab.
@@ -121,8 +125,6 @@ final class WorkspaceSettingsToolBroker {
         switch tool {
         case WorkspaceSettingsMCPTools.saveWorkspaceSettings:
             return await saveTool(arguments, app: app, for: caller)
-        case WorkspaceSettingsMCPTools.workspaceSettings, WorkspaceSettingsMCPTools.workspaceSetupGuide:
-            return await askHost(tool, arguments, agentID: agentID, place: place.project, app: app)
         case WorkspaceSettingsMCPTools.runWorkspaceSetup:
             return await runSetup(arguments, for: caller)
         case WorkspaceSettingsMCPTools.tryWorkspaceSetup:

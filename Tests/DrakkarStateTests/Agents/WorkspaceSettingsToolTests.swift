@@ -29,7 +29,7 @@ struct WorkspaceSettingsToolTests {
     }
 
     private func fixture(root: URL) async throws -> Fixture {
-        let harness = Harness(root: root)
+        let harness = Harness(root: root, hostPreferences: true, hostRunLog: true)
         let project = await harness.open()
         let pane = try #require(project.newTab(.claude).orderedPanes.first)
         return Fixture(harness: harness, project: project, tools: DrakkarTools(app: harness.store), agent: pane.agentID)
@@ -994,7 +994,11 @@ struct WorkspaceSettingsToolTests {
     /// `ivroshe` without git holding `api` and `web`, opened, with a shell pane in its main checkout standing
     /// for its agent.
     private func folderOnDisk() async throws -> Folder {
-        let disk = try await DiskWorkspaces(repositories: ["ivroshe/api", "ivroshe/web"])
+        let disk = try await DiskWorkspaces(
+            repositories: ["ivroshe/api", "ivroshe/web"],
+            hostPreferences: true,
+            hostRunLog: true
+        )
         await disk.app.start(launchDirectory: nil)
         let root = await disk.open(disk.repo("ivroshe"))
         let pane = try #require(root.addTab(in: root.main.path, kind: .shell, start: nil).orderedPanes.first)

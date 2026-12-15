@@ -109,8 +109,9 @@ package struct FlowToolFacts: Codable, Hashable, Sendable {
     }
 }
 
-/// What this Mac's window tells the engine of a `workspace_settings` call that the engine does not know: the projects'
-/// preferences as the window holds them now, and the workspaces it lists with their last runs and what runs there.
+/// What this Mac's window tells the engine of a `workspace_settings` call that the engine does not know: the projects
+/// it has read, the machines that hold each, and the workspaces it lists with what runs there now. The preferences and
+/// the last runs the window sent this Mac's host before it asks.
 package struct SettingsToolFacts: Codable, Hashable, Sendable {
     /// The caller's project and each project of its folder the window has read, by normalized root; one of the folder
     /// left out is one the window still reads.
@@ -118,28 +119,17 @@ package struct SettingsToolFacts: Codable, Hashable, Sendable {
 
     /// One project as the window holds it.
     package struct Project: Codable, Hashable, Sendable {
-        package var preferences: ProjectPreferences
         /// The machines that hold the project, when more than one does.
         package var machines: [String]
         /// Its workspaces, in the window's order.
         package var workspaces: [Workspace]
         /// Its worktrees in the folder's workspaces of several repositories, by the workspace's name.
         package var worktrees: [Workspace]
-        /// The last teardown of a workspace of it that was deleted.
-        package var removed: RemovedWorkspaceRun?
 
-        package init(
-            preferences: ProjectPreferences,
-            machines: [String] = [],
-            workspaces: [Workspace] = [],
-            worktrees: [Workspace] = [],
-            removed: RemovedWorkspaceRun? = nil
-        ) {
-            self.preferences = preferences
+        package init(machines: [String] = [], workspaces: [Workspace] = [], worktrees: [Workspace] = []) {
             self.machines = machines
             self.workspaces = workspaces
             self.worktrees = worktrees
-            self.removed = removed
         }
     }
 
@@ -147,13 +137,14 @@ package struct SettingsToolFacts: Codable, Hashable, Sendable {
     package struct Workspace: Codable, Hashable, Sendable {
         /// Its name in Drakkar's tools.
         package var name: String
-        package var runs: WorkspaceLastRuns?
+        /// Its folder, normalized: the run log keeps its last runs by it.
+        package var path: String
         /// What runs there now, `nil` for nothing.
         package var now: Running?
 
-        package init(name: String, runs: WorkspaceLastRuns?, now: Running?) {
+        package init(name: String, path: String, now: Running?) {
             self.name = name
-            self.runs = runs
+            self.path = path
             self.now = now
         }
     }

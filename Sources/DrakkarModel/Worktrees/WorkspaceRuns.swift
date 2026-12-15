@@ -22,6 +22,13 @@ package protocol WorkspaceRunRecording: Sendable {
     func lastRuns(in workspace: String) -> WorkspaceLastRuns?
     /// The last teardown of a workspace `project` deleted, `nil` when none is known.
     func lastRemoved(in project: String) -> RemovedWorkspaceRun?
+    /// Returns once every change made before reached where the log is kept.
+    func saved() async
+}
+
+extension WorkspaceRunRecording {
+    /// A log kept where it is recorded has nothing to wait for.
+    package func saved() async {}
 }
 
 /// A change of the workspace run log.

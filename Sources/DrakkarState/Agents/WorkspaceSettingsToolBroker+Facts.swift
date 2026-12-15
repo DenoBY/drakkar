@@ -5,28 +5,34 @@ import Foundation
 
 extension WorkspaceSettingsToolBroker {
     /// Has this Mac's host answer `workspace_settings` or `workspace_setup_guide` for the agent of `agentID`, which
-    /// works in `place`, with what only the window knows of the settings.
+    /// works in `place`, with what only the window knows of the settings: the preferences and the last runs go to the
+    /// host first, which reads them itself.
     func askHost(_ tool: String, _ arguments: [String: JSONValue], agentID: String, place: ProjectStore, app: AppStore)
         async -> MCPToolResult
     {
-        let facts = tool == WorkspaceSettingsMCPTools.workspaceSettings ? settingsFacts(of: place, app: app) : nil
+        var facts: SettingsToolFacts?
+        if tool == WorkspaceSettingsMCPTools.workspaceSettings {
+            await app.services.preferences?.flush()
+            for store in [place] + place.members { await store.services.workspaceRuns.saved() }
+            // Re-check after await: the pane may have closed meanwhile, or moved to another workspace's tab.
+            guard app.place(ofAgent: agentID)?.project === place else { return AgentWorkspaceBroker.noPane(agentID) }
+            facts = settingsFacts(of: place, app: app)
+        }
         switch await app.runInHost(tool, arguments: arguments, agentID: agentID, settings: facts) {
         case .success(let answer): return answer.result
         case .failure(let error): return .error(AppStore.hostToolFailure(tool, error, check: tool))
         }
     }
 
-    /// What the window holds of the project `place` and of each project of its folder it has read: preferences,
-    /// machines, the workspaces it lists with their last runs and what runs in each now.
+    /// What the window holds of the project `place` and of each project of its folder it has read: the machines, the
+    /// workspaces it lists and what runs in each now.
     private func settingsFacts(of place: ProjectStore, app: AppStore) -> SettingsToolFacts {
         let members = place.repository.projects.filter { !$0.isRoot }.compactMap { place.projectStore(at: $0.path) }
         var projects: [String: SettingsToolFacts.Project] = [:]
         for store in [place] + members {
             let root = store.project.root
             let machines = app.sharedFiles.machines(holding: store)
-            let runs = store.services.workspaceRuns
             projects[PathKey.normalized(root)] = SettingsToolFacts.Project(
-                preferences: app.preferences(for: root),
                 machines: machines.count > 1 ? machines.map(\.name) : [],
                 workspaces: store.workspaces.map { workspace in
                     let now: SettingsToolFacts.Running? =
@@ -39,12 +45,11 @@ extension WorkspaceSettingsToolBroker {
                         }
                     return SettingsToolFacts.Workspace(
                         name: store.toolName(of: workspace),
-                        runs: runs.lastRuns(in: PathKey.normalized(workspace.path)),
+                        path: PathKey.normalized(workspace.path),
                         now: now
                     )
                 },
-                worktrees: worktrees(of: root, store: store, in: place),
-                removed: runs.lastRemoved(in: PathKey.normalized(root))
+                worktrees: worktrees(of: root, store: store, in: place)
             )
         }
         return SettingsToolFacts(projects: projects)
@@ -61,7 +66,7 @@ extension WorkspaceSettingsToolBroker {
             let name = folder.workspaces.first { PathKey.normalized($0.path) == folderKey }.map(folder.toolName(of:))
             return SettingsToolFacts.Workspace(
                 name: name ?? group.name,
-                runs: store.services.workspaceRuns.lastRuns(in: PathKey.normalized(member.worktree)),
+                path: PathKey.normalized(member.worktree),
                 now: store.runsCommand(at: member.worktree) ? .command : nil
             )
         }

@@ -122,6 +122,10 @@ final class DiskWorkspaces {
     ///     the app's for the reports of workspaces too. Its clock is ``clock``.
     ///   - hostWatchesFolders: Whether this Mac's host watches the projects' lists of workspaces on disk and tells the
     ///     app of their changes; without, only what the test does refreshes the app, as with `fileWatcher`.
+    ///   - hostPreferences: Keeps the projects' preferences on this Mac's host, as the app does, in place of
+    ///     ``preferences``: the host then reads them, such as for `workspace_settings`.
+    ///   - hostRunLog: Keeps the workspaces' last runs on this Mac's host, as the app does, in place of memory: the
+    ///     host then reads them, such as for `workspace_settings`.
     /// - Throws: When a folder or a git command fails.
     init(
         repositories: [String] = ["repo"],
@@ -139,7 +143,9 @@ final class DiskWorkspaces {
         hooks: EngineHookRelay? = nil,
         transport: (@Sendable (any HostTransport) -> any HostTransport)? = nil,
         turns: AgentTurnTimings = AgentTurnTimings(),
-        hostWatchesFolders: Bool = true
+        hostWatchesFolders: Bool = true,
+        hostPreferences: Bool = false,
+        hostRunLog: Bool = false
     ) async throws {
         let clock = TaskClock()
         self.clock = clock
@@ -215,9 +221,12 @@ final class DiskWorkspaces {
                 claude: claude,
                 settings: settings,
                 appState: appState,
-                preferences: hooks == nil ? preferences : HostProjectPreferences(client: thisMac.client, delay: .zero),
+                preferences: hooks == nil && !hostPreferences
+                    ? preferences : HostProjectPreferences(client: thisMac.client, delay: .zero),
                 // This Mac's host keeps the backlogs: its agents' backlog tools change them there.
                 backlog: HostBacklogStorage(client: thisMac.client, delay: .zero),
+                workspaceRuns: hostRunLog
+                    ? HostWorkspaceRunLog(client: thisMac.client, failed: { _, _ in }) : WorkspaceRunCache(send: nil),
                 thisMac: gitThroughHost ? thisMac : nil
             )
             .watching(with: fileWatcher)
@@ -259,6 +268,7 @@ final class DiskWorkspaces {
         appState: FakeAppState,
         preferences: any ProjectPreferencesStorage,
         backlog: any BacklogStorage,
+        workspaceRuns: any WorkspaceRunRecording,
         thisMac: LocalHost?
     ) -> StoreServices {
         let client: any GitClient = thisMac.map { HostGitClient(client: $0.client) } ?? CLIGitClient(runner: runner)
@@ -297,6 +307,7 @@ final class DiskWorkspaces {
             preferences: preferences,
             commandLines: DarwinProcessTable(),
             leftBehind: MachineProcesses.onThisMac(claude: claudeHome),
+            workspaceRuns: workspaceRuns,
             supportFolder: base.appending(path: "support", directoryHint: .isDirectory)
         )
     }
@@ -396,6 +407,7 @@ final class DiskWorkspaces {
                 appState: appState,
                 preferences: preferences,
                 backlog: HostBacklogStorage(client: thisMac.client, delay: .zero),
+                workspaceRuns: WorkspaceRunCache(send: nil),
                 thisMac: gitThroughHost ? thisMac : nil
             )
             .watching(with: fileWatcher)
