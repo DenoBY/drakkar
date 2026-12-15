@@ -150,7 +150,7 @@ enum LanguageServerScenario {
             "Sources/DrakkarServices/LSP/LanguageServer.swift",
             "Sources/DrakkarState/Files/FilesStore+Caret.swift",
             "Sources/DrakkarState/Files/DefinitionLink.swift",
-            "Sources/DrakkarState/Files/ServerCrashes.swift",
+            "Sources/DrakkarServices/Process/RestartPolicy.swift",
             "Sources/DrakkarState/Files/FilesServices.swift",
             "Sources/DrakkarState/Project/ProjectStore+LanguageServers.swift",
         ),
