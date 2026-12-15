@@ -23,7 +23,7 @@ actor WorkspaceRunFile {
         var removed: [String: RemovedWorkspaceRun]
     }
 
-    private let file: VersionedFile<Content>?
+    private let url: URL?
     private let log: DrakkarLog
     private var runs: WorkspaceRuns?
     /// The file on disk is one this run must not replace: unreadable, or of another version.
@@ -31,14 +31,12 @@ actor WorkspaceRunFile {
 
     /// Keeps the log in `folder`, `nil` for memory only.
     init(folder: URL?, log: DrakkarLog) {
-        file = folder.map {
-            VersionedFile(
-                url: $0.appending(path: Self.fileName, directoryHint: .notDirectory),
-                version: Self.currentVersion,
-                mode: 0o600
-            )
-        }
+        url = folder?.appending(path: Self.fileName, directoryHint: .notDirectory)
         self.log = log
+    }
+
+    private var file: VersionedFile<Content>? {
+        url.map { VersionedFile(url: $0, version: Self.currentVersion, mode: 0o600) }
     }
 
     /// What the log holds; the file is read on the first call.

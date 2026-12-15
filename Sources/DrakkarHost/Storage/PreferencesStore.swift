@@ -47,7 +47,7 @@ package actor PreferencesFile: PreferencesBacking {
         }
     }
 
-    private let file: VersionedFile<Content>?
+    private let url: URL?
     private let log: DrakkarLog
     private var entries: [ProjectPreferences] = []
     /// The file on disk is one this run must not replace: unreadable, or from a newer Drakkar.
@@ -55,15 +55,12 @@ package actor PreferencesFile: PreferencesBacking {
 
     /// Creates the entries in the data folder `folder`; `nil` keeps them only while the host runs.
     package init(folder: URL?, log: DrakkarLog) {
-        file = folder.map {
-            VersionedFile(
-                url: $0.appending(path: Self.fileName, directoryHint: .notDirectory),
-                version: Self.currentVersion,
-                oldestVersion: 1,
-                mode: 0o600
-            )
-        }
+        url = folder?.appending(path: Self.fileName, directoryHint: .notDirectory)
         self.log = log
+    }
+
+    private var file: VersionedFile<Content>? {
+        url.map { VersionedFile(url: $0, version: Self.currentVersion, oldestVersion: 1, mode: 0o600) }
     }
 
     package func loadPreferences() -> [ProjectPreferences] {

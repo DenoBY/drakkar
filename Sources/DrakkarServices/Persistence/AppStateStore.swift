@@ -35,7 +35,7 @@ package actor FileAppStateStore: AppStateStore {
     /// A file of another version is not read and stays as it is: no release wrote an older one.
     package static let version = 4
 
-    private let file: VersionedFile<StateFile>
+    private let url: URL
     /// The file on disk is one this run must not replace: unreadable, or of another version.
     private var keepsFile = false
     /// What the file holds, as last read or written; `nil` before it is read.
@@ -47,12 +47,20 @@ package actor FileAppStateStore: AppStateStore {
 
     /// Creates a store on `file`.
     package init(file: URL) {
-        self.file = VersionedFile(url: file, version: Self.version)
+        url = file
     }
 
     /// Creates a store on `state.json` in `folder`.
     package init(folder: AppSupportFolder) {
         self.init(file: folder.file("state.json"))
+    }
+
+    private var file: VersionedFile<StateFile> {
+        Self.file(at: url)
+    }
+
+    private static func file(at url: URL) -> VersionedFile<StateFile> {
+        VersionedFile(url: url, version: version)
     }
 
     /// Writes a `state.json` that holds `state` and `host` into `folder` before any store runs on it, for a harness
@@ -62,8 +70,7 @@ package actor FileAppStateStore: AppStateStore {
         host: ThisMacHostState = ThisMacHostState(),
         in folder: AppSupportFolder
     ) throws(VersionedFileError) {
-        try VersionedFile<StateFile>(url: folder.file("state.json"), version: version)
-            .write(StateFile(window: state, host: host))
+        try file(at: folder.file("state.json")).write(StateFile(window: state, host: host))
     }
 
     package func load() throws(PersistenceError) -> AppState? {

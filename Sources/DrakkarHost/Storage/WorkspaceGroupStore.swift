@@ -42,7 +42,7 @@ package actor WorkspaceGroupsFile: WorkspaceGroupsBacking {
         }
     }
 
-    private let file: VersionedFile<Content>?
+    private let url: URL?
     private let log: DrakkarLog
     private var groups: [WorkspaceGroup] = []
     /// True once the file could not be read and must not be written over.
@@ -50,15 +50,12 @@ package actor WorkspaceGroupsFile: WorkspaceGroupsBacking {
 
     /// Keeps them in `folder`; `nil` keeps them only while the host runs.
     package init(folder: URL?, log: DrakkarLog) {
-        file = folder.map {
-            VersionedFile(
-                url: $0.appending(path: Self.fileName, directoryHint: .notDirectory),
-                version: Self.currentVersion,
-                oldestVersion: 1,
-                mode: 0o600
-            )
-        }
+        url = folder?.appending(path: Self.fileName, directoryHint: .notDirectory)
         self.log = log
+    }
+
+    private var file: VersionedFile<Content>? {
+        url.map { VersionedFile(url: $0, version: Self.currentVersion, oldestVersion: 1, mode: 0o600) }
     }
 
     package func loadGroups() -> [WorkspaceGroup] {
