@@ -49,7 +49,7 @@ struct IndexCopy {
     /// Git trusts an entry's stat data only for a file older than the index it reads; one written as late as the
     /// index, as by `git add` and an edit within the same second, it compares by content. A copy dated now would
     /// pass such an edited file for clean, and `git diff --cached` would read its bytes for the staged blob.
-    private static func copy(_ index: URL, to file: URL) -> Bool {
+    static func copy(_ index: URL, to file: URL) -> Bool {
         let input = open(index.path(percentEncoded: false), O_RDONLY | O_CLOEXEC)
         guard input >= 0 else { return false }
         let reader = Descriptor(input)

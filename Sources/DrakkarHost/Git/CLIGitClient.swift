@@ -1082,13 +1082,13 @@ package struct CLIGitClient: GitClient {
         let store = scratch.appending(path: "objects", directoryHint: .isDirectory)
         do {
             try FileManager.default.createDirectory(at: store, withIntermediateDirectories: true)
-            // A copy keeps the index's stat cache, so only files changed since it was written are hashed.
-            // Without an index (no commit yet) git starts an empty one at the path.
-            if FileManager.default.fileExists(atPath: index.path(percentEncoded: false)) {
-                try FileManager.default.copyItem(at: index, to: copy)
-            }
         } catch {
             throw GitError.commandFailed(command: "write-tree", status: -1, message: ErrorText.of(error))
+        }
+        // A copy keeps the index's stat cache, so only files changed since it was written are hashed.
+        // Without an index (no commit yet) git starts an empty one at the path.
+        if FileManager.default.fileExists(atPath: index.path(percentEncoded: false)), !IndexCopy.copy(index, to: copy) {
+            throw GitError.commandFailed(command: "write-tree", status: -1, message: "The index could not be copied.")
         }
         // New objects go to the scratch store; the repository's own are read through the alternate,
         // so nothing is added to `.git/objects`.
