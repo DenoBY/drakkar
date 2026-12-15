@@ -111,6 +111,82 @@ struct RunningNowTests {
         await server.finish()
     }
 
+    @Test("A client's call the engine refuses before it runs counts no run")
+    func refusedCallCountsNoRun() async throws {
+        let server = try await ToolServer()
+        let workspace = server.root.appending(path: "workspaces/fix", directoryHint: .isDirectory)
+        let request = ScriptRequest(
+            script: .setup,
+            workspace: workspace,
+            project: server.repository,
+            preferences: ProjectPreferences(root: server.repository),
+            variables: .marker(projects: nil)
+        )
+        let connection = FrameConnection(
+            transport: await server.engine.connectInMemory(),
+            role: .client,
+            configuration: HostClient.Configuration().connection
+        )
+        await connection.start()
+        var replies = connection.rpcMessages.makeAsyncIterator()
+        let hello = InitializeParams(
+            protocolVersion: ProtocolVersion.current,
+            build: "test-build",
+            client: ClientInfo(kind: .mac, id: "raw", name: "Raw"),
+            capabilities: Capability.current
+        )
+        try connection.sendRPC(
+            try RPCCoding.encode(RPCRequest(id: RequestID(rawValue: 1), method: "host.initialize", params: hello))
+        )
+        _ = await replies.next()
+        let run = WorkspaceCall.runScript(request: request)
+        let key = UUID()
+        let frame = try RPCCoding.encode(
+            RPCRequest(id: RequestID(rawValue: 2), method: run.method, params: run, requestKey: key)
+        )
+        let unreadableKey = String(decoding: frame, as: UTF8.self)
+            .replacingOccurrences(of: key.uuidString, with: "not-a-key")
+        try connection.sendRPC(Array(unreadableKey.utf8))
+        let answer = try #require(await replies.next())
+        #expect(try RPCCoding.decode(RPCFailure.self, from: answer).id == RequestID(rawValue: 2))
+        #expect(await server.engine.runningNow().at(PathKey.normalized(workspace)) == nil)
+        await connection.close()
+        await server.finish()
+    }
+
+    @Test("A repeat of a client's call the engine answers from its first run counts no run, however many ended since")
+    func repeatAnsweredFromItsRunCountsNoRun() async throws {
+        let server = try await ToolServer()
+        let workspace = server.root.appending(path: "workspaces/fix", directoryHint: .isDirectory)
+        let key = PathKey.normalized(workspace)
+        let request = ScriptRequest(
+            script: .teardown,
+            workspace: workspace,
+            project: server.repository,
+            preferences: ProjectPreferences(root: server.repository),
+            variables: .marker(projects: nil)
+        )
+        let run = WorkspaceCall.runScript(request: request)
+        let method = RPCMethod<WorkspaceCall, StreamedAnswer>(run.method, changesState: run.changesState)
+        let requestKey = UUID()
+        _ = try await server.client.open(method, run, requestKey: requestKey)
+        #expect(await eventually { await server.engine.runningNow().at(key) == nil })
+        let elsewhere = server.root.appending(path: "workspaces/other", directoryHint: .isDirectory)
+        for _ in 0..<100 {
+            let other = ScriptRequest(
+                script: .setup,
+                workspace: elsewhere,
+                project: server.repository,
+                preferences: ProjectPreferences(root: server.repository),
+                variables: .marker(projects: nil)
+            )
+            await server.engine.clientScript(other, running: false)
+        }
+        _ = try await server.client.open(method, run, requestKey: requestKey)
+        #expect(await server.engine.runningNow().at(key) == nil)
+        await server.finish()
+    }
+
     @Test("A project's run in a workspace of several repositories runs in its folder too; a repeat after its end, not")
     func memberRunInItsFolder() async throws {
         let server = try await ToolServer()

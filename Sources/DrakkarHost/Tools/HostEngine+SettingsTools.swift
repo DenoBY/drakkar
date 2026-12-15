@@ -24,9 +24,10 @@ struct EngineSettingsRuns {
     /// their workspace, from the moment the call came until the run ended: the Mac's window runs a server's setups
     /// there, and this Mac's.
     var byClients: [String: ClientScriptRun] = [:]
-    /// The ids of the clients' runs that ended last, oldest first: a repeat of the call that comes after the end is
-    /// no new run.
-    var endedByClients: [UUID] = []
+    /// When each of the clients' runs ended, by its id: a repeat of the call that comes after the end is no new run.
+    /// Kept ``RequestKeyMemory/lifetime`` past the end, no shorter than the engine keeps the call's outcome, which was
+    /// ready as the run started: a repeat the engine answers from that outcome never counts.
+    var endedByClients: [UUID: ContinuousClock.Instant] = [:]
     /// What each client's window told it runs in its workspaces (`workspace.dialogs`), by its connection.
     var toldRunning: [String: [String: WorkspaceRunning]] = [:]
     /// The trials running, or ended with no call told the outcome yet, by the normalized root of their project.
@@ -384,7 +385,7 @@ extension HostEngine {
     /// Counts the setup, full setup or teardown of `request`, which a client runs, as running from now until its run
     /// ended (``clientScript(_:running:)``), unless it ended already.
     func clientScriptCame(_ request: ScriptRequest) {
-        guard !settingsRuns.endedByClients.contains(request.id) else { return }
+        guard settingsRuns.endedByClients[request.id] == nil else { return }
         let key = PathKey.normalized(request.workspace)
         guard settingsRuns.byClients[key]?.id != request.id else { return }
         settingsRuns.byClients[key] = ClientScriptRun(id: request.id, script: request.script)
@@ -396,10 +397,15 @@ extension HostEngine {
         let key = PathKey.normalized(request.workspace)
         guard running else {
             if settingsRuns.byClients[key]?.id == request.id { settingsRuns.byClients[key] = nil }
-            settingsRuns.endedByClients.append(request.id)
-            if settingsRuns.endedByClients.count > Self.endedRunsKept { settingsRuns.endedByClients.removeFirst() }
+            let now = ContinuousClock.now
+            settingsRuns.endedByClients = settingsRuns.endedByClients.filter { _, ended in
+                now - ended < RequestKeyMemory.lifetime
+            }
+            settingsRuns.endedByClients[request.id] = now
             return
         }
+        // A repeat that came once the engine forgot the call's outcome runs again.
+        settingsRuns.endedByClients[request.id] = nil
         clientScriptCame(request)
         let settings = await maker.settings(of: request.project, preferences: request.preferences)
         let command =
@@ -412,9 +418,6 @@ extension HostEngine {
         guard settingsRuns.byClients[key]?.id == request.id else { return }
         settingsRuns.byClients[key]?.command = RunningSetup.firstLine(of: command ?? "")
     }
-
-    /// How many ended runs of clients are kept, against a repeat of their call.
-    static let endedRunsKept = 64
 
     /// `run_workspace_setup`: the setup, or the full setup with `full: true`, of a workspace.
     ///

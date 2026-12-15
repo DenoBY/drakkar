@@ -55,6 +55,8 @@ extension HostEngine {
 
     /// Counts the setup, full setup or teardown a client asks to run with `workspace.script.run` as running as its
     /// call comes, before the call's task starts: a tool call the client sends after it is answered with it running.
+    ///
+    /// The engine calls it only for a call it runs: one it refuses never ran.
     func noteScriptRun(_ method: String, _ message: [UInt8]) {
         guard method == Self.scriptRunMethod,
             let call = try? RPCCoding.decode(RPCRequest<WorkspaceCall>.self, from: message).params,
