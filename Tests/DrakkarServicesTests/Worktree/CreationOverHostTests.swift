@@ -243,7 +243,10 @@ struct CreationOverHostTests {
             project: projects[1],
             layout: try await manager.layout(for: projects[1], settings: settings),
             base: "main",
-            preferences: ProjectPreferences(root: projects[1], setupCommand: #"printf '%s' "$DRAKKAR_PROJECTS" > env.txt"#)
+            preferences: ProjectPreferences(
+                root: projects[1],
+                setupCommand: #"printf '%s' "$DRAKKAR_PROJECTS" > env.txt"#
+            )
         )
 
         let added = try await manager.addGroupProject(web, to: group, place: 1, projects: ["api", "web"])
