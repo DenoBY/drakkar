@@ -9,7 +9,8 @@ import Synchronization
 /// An agent's start carries its pane's placement itself; ``update(_:)`` places the rest, such as a shell pane whose
 /// claude the shim starts, moves a pane that went to another workspace's tab and forgets one that closed. It tells the
 /// host what only the window knows of an agent's turn too (``tell(_:of:)``), of the workspaces agents created
-/// (``tell(setups:)``), and starts the agents (``start(_:)``). The calls go out one by one in the order they were made:
+/// (``tell(setups:)``), of its dialogs and what it runs in its workspaces (``tell(dialogs:)``, ``tell(running:)``), and
+/// starts the agents (``start(_:)``). The calls go out one by one in the order they were made:
 /// a forget never overtakes the place before it, nor an exit the start after it, nor the end of a workspace's setup the
 /// start of its agent.
 final class AgentPlacements {
@@ -20,7 +21,7 @@ final class AgentPlacements {
         case start(AgentStartParams, CheckedContinuation<TerminalLaunch, any Error>)
         case tool(AgentToolParams, CheckedContinuation<AgentToolAnswer, any Error>)
         case childSetup(AgentChildSetupParams)
-        case dialogs([String: String])
+        case workspaces(WorkspaceDialogsParams)
         case sent(SentMark)
     }
 
@@ -30,8 +31,8 @@ final class AgentPlacements {
     private var toldSetups: [String: ChildSetupState] = [:]
     /// The workspaces whose setup the host did not take: told again, ready included.
     private var untoldSetups: Set<String> = []
-    /// The workspaces the Review dialogs are open about that the host was told of, `nil` before the first telling.
-    private var toldDialogs: [String: String]?
+    /// The dialogs and what runs in the workspaces the host was told of, `nil` before the first telling.
+    private var toldWorkspaces: WorkspaceDialogsParams?
     /// What the window last gave to tell: a call the host did not take is told again from it.
     private var latest = Latest()
     /// The next telling again of what the host did not take, while one waits.
@@ -43,9 +44,11 @@ final class AgentPlacements {
 
     private static let log = DrakkarLog(.agents)
 
-    /// The setups the window last gave.
+    /// What the window last gave.
     private struct Latest {
         var setups: [String: ChildSetupState]?
+        var dialogs: [String: String] = [:]
+        var running: [String: WorkspaceRunning] = [:]
     }
 
     init(client: HostClient, retryDelay: Duration = .seconds(1)) {
@@ -94,7 +97,8 @@ final class AgentPlacements {
         case .forget(let agentID): _ = try await client.call(.agentForget, AgentForgetParams(agentID: agentID))
         case .turn(let told): _ = try await client.call(.agentTurn, told)
         case .childSetup(let told): _ = try await client.call(.agentChildSetup, told)
-        case .dialogs(let told): try await HostWorkspaceDeletes(client: client).tell(dialogs: told)
+        case .workspaces(let told):
+            try await HostWorkspaceDeletes(client: client).tell(dialogs: told.dialogs, running: told.running ?? [:])
         case .start, .tool, .sent: break
         }
     }
@@ -193,9 +197,23 @@ final class AgentPlacements {
     /// Tells the host the workspaces the Review dialogs are open about, by normalized path with the dialog's name, when
     /// they changed since: a Delete it runs at an agent's end of turn keeps such a workspace.
     func tell(dialogs: [String: String]) {
-        guard toldDialogs != dialogs else { return }
-        toldDialogs = dialogs
-        calls.yield(.dialogs(dialogs))
+        latest.dialogs = dialogs
+        tellWorkspaces()
+    }
+
+    /// Tells the host what the window runs in its workspaces, by normalized path, when it changed since: the host's
+    /// tools tell it as running, before the host hears of it and until the window saw it end.
+    func tell(running: [String: WorkspaceRunning]) {
+        latest.running = running
+        tellWorkspaces()
+    }
+
+    /// Tells the host the dialogs and what runs in the workspaces as the window last gave them, when they changed.
+    private func tellWorkspaces() {
+        let workspaces = WorkspaceDialogsParams(dialogs: latest.dialogs, running: latest.running)
+        guard toldWorkspaces != workspaces else { return }
+        toldWorkspaces = workspaces
+        calls.yield(.workspaces(workspaces))
     }
 
     /// Forgets what `call` told, which the host did not take: a placement goes out again with the next update, a setup
@@ -208,8 +226,8 @@ final class AgentPlacements {
         case .childSetup(let params):
             toldSetups[params.workspace] = nil
             untoldSetups.insert(params.workspace)
-        case .dialogs:
-            toldDialogs = nil
+        case .workspaces:
+            toldWorkspaces = nil
             return
         case .forget, .turn, .start, .tool, .sent: return
         }

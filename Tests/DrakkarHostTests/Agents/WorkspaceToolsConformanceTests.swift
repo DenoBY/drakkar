@@ -52,11 +52,20 @@ extension HostSuites.HostConformanceTests {
                     AgentPlacement(agentID: agentID, workspace: AgentWorkspace(project: project, folder: place))
                 )
             }
-            // The Mac's window answers its own agents' workspace tools: a client gets none from the engine.
+            // The Mac's window answers its own agents' workspace tools but workspace_info, which it tells facts of.
             let asked = try await client.agentTool(
                 AgentToolParams(agentID: "pane-ws", tool: DrakkarMCPTools.listWorkspaces, arguments: [:])
             )
             #expect(asked.isError && asked.text == "Drakkar has no tool \(DrakkarMCPTools.listWorkspaces).")
+            let told = try await client.agentTool(
+                AgentToolParams(
+                    agentID: "pane-ws",
+                    tool: DrakkarMCPTools.workspaceInfo,
+                    arguments: [:],
+                    workspaceInfo: WorkspaceInfoFacts(syncsFiles: false)
+                )
+            )
+            #expect(!told.isError && told.text.contains(#""parent":"main""#), "\(told.text)")
             await client.disconnect()
             try await host.disk.write("work\n", to: made.path.appending(path: "work.txt"))
             try await fixture.git("-C", folder, "add", "work.txt")
@@ -88,6 +97,10 @@ extension HostSuites.HostConformanceTests {
             let info = try await call(DrakkarMCPTools.workspaceInfo, "{}", "pane-ws")
             #expect(info.text.contains(#""parent":"main""#), "\(info.text)")
             #expect(info.text.contains(#""workspace":"\#(name)""#), "\(info.text)")
+            #expect(info.text.contains(#""workspace_key":"#), "\(info.text)")
+            let copyInfo = try await call(DrakkarMCPTools.workspaceInfo, "{}", "pane-copy")
+            #expect(copyInfo.text.contains(#""workspace":"copy""#), "\(copyInfo.text)")
+            #expect(!copyInfo.text.contains("workspace_key"), "\(copyInfo.text)")
             let workspaces = try await call(DrakkarMCPTools.listWorkspaces, "{}", "pane-main")
             #expect(workspaces.text.contains(#""relation":"child""#), "\(workspaces.text)")
             #expect(workspaces.text.contains(#""commits_ahead":1"#), "\(workspaces.text)")

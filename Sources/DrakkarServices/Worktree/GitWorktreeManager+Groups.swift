@@ -45,15 +45,15 @@ extension GitWorktreeManager {
         place: Int,
         projects: [String]
     ) async throws -> CreatedWorkspace {
-        let prepared = try await maker.addGroupProject(project, to: group, place: place)
+        let made = try await maker.addGroupProjectAndSetUp(project, to: group, place: place, projects: projects)
         return await setUp(
-            CreatedWorkspace(prepared),
+            made,
             in: project.project,
             preferences: project.preferences,
             variables: .given(
                 name: group.name,
-                ports: prepared.ports,
-                groupPorts: prepared.groupPorts,
+                ports: made.prepared.ports,
+                groupPorts: made.prepared.groupPorts,
                 projects: projects
             )
         )

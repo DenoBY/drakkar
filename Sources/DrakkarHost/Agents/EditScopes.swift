@@ -113,6 +113,11 @@ final class EditScopes: Sendable {
         return creating.withLock { $0.keys.contains { EditScopeFacts.key($0) == key } }
     }
 
+    /// The normalized paths of the workspaces creations are still making.
+    func creatingKeys() -> Set<String> {
+        Set(creating.withLock { $0.keys.map(PathKey.normalized) })
+    }
+
     /// The names the user gave the workspaces of `project`, by path.
     func names(of project: URL) async -> [String: String] {
         await preferences.entry(for: project).workspaceNames

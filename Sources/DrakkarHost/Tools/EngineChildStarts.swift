@@ -201,8 +201,8 @@ struct EngineChildStarts {
     }
 }
 
-/// The answer of a child whose worktrees are added, told once the engine's own lists have the workspace: the agent's
-/// next call finds it, however late the watches tell of it.
+/// The answer of a child of several repositories whose worktrees are added, told once the engine keeps its record: the
+/// agent's next call finds it.
 final class ListedAnswer: Sendable {
     private let told = Mutex<Task<Void, Never>?>(nil)
 

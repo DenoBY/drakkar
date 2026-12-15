@@ -85,7 +85,7 @@ extension ReviewStore {
             folder: workspace.path
         )
         guard let project, canMerge(workspace) else {
-            return refuse(&report, "\(workspace.name) is not a workspace: only workspaces merge.")
+            return refuse(&report, AgentMerge.notWorkspace(workspace.name))
         }
         // Its projects merge together through ``mergeGroupForAgent(_:deleteAfter:caller:)``.
         if isGroup(workspace) {
@@ -236,9 +236,13 @@ extension ReviewStore {
             takeDeferred(done, asked: asked, caller: caller, report: &report)
         }
         // An agent's workspace goes once merged and idle (``ProjectStore/scheduleMergeChecks(after:)``).
-        report.deletesByItself =
-            !deleteAfter && workspace.createdBy == .agent && report.outcome.isMerged && !report.deleted
-            && !workspace.cameBackFromTrash
+        report.deletesByItself = AgentMerge.deletesByItself(
+            deleteAsked: deleteAfter,
+            createdBy: workspace.createdBy,
+            merged: report.outcome.isMerged,
+            deleted: report.deleted,
+            cameBackFromTrash: workspace.cameBackFromTrash
+        )
         return report
     }
 
@@ -254,22 +258,22 @@ extension ReviewStore {
         var report = report
         switch done.outcome {
         case .stopped(let stop):
-            let reason = stop.git.map(ErrorText.of) ?? stop.reason
+            let reason = stop.sentence
             guard stop.rightBeforeGit else { return refuse(&report, reason) }
             // The merge's own checks said why: nothing merged.
             notice = .failure(title: "Nothing merged", detail: reason)
             report.outcome = .refused(reason)
         case .failed(let failure):
-            let detail = failure.git.map(ErrorText.of) ?? failure.reason
+            let detail = failure.sentence
             notice = .failure(title: "Merge failed", detail: detail)
             await project?.refreshGit()
             report.outcome = .refused(detail)
         case .syncedChanged:
             // An agent's merge writes no choices.
-            report.outcome = .refused("\(workspace.name) changed while the merge started. Try again.")
+            report.outcome = .refused(AgentMerge.changedMeanwhile(workspace.name))
         case .notCarried(let reason):
             project?.notice = .failure(title: "Synced files of \(workspace.name) not carried", detail: reason)
-            report.outcome = .refused("Its synced files were not carried: \(reason)")
+            report.outcome = .refused(AgentMerge.notCarried(reason))
         case .conflicted(let files, let withUncommitted, let markers, _):
             report.outcome = .conflict(files, withUncommittedChanges: withUncommitted)
             report.markers = marked(markers, of: workspace)

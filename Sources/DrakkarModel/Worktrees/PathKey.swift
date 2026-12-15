@@ -34,4 +34,13 @@ package enum PathKey {
         defer { free(resolved) }
         return String(cString: resolved)
     }
+
+    /// The path `url` leads to with every link followed, as ``canonical(_:)`` spells it, for the part of it that
+    /// exists; the rest, a broken link included, as it is.
+    package static func canonicalOfExistingPart(_ url: URL) -> String {
+        if let real = canonical(url) { return real }
+        guard url.pathComponents.count > 1 else { return url.path(percentEncoded: false) }
+        let parent = canonicalOfExistingPart(url.deletingLastPathComponent())
+        return (parent.hasSuffix("/") ? parent : parent + "/") + url.lastPathComponent
+    }
 }

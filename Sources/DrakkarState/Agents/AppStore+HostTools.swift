@@ -7,7 +7,7 @@ import Foundation
 // what the agent changed.
 extension AppStore {
     /// Asks this Mac's host to run `tool` for the agent of the pane `agentID`, after the host learned where every pane
-    /// is now: it knows the caller only by where it placed its pane.
+    /// is now and what the window runs in its workspaces: it knows the caller only by where it placed its pane.
     ///
     /// - Parameters:
     ///   - tool: The tool.
@@ -17,6 +17,7 @@ extension AppStore {
     ///   - settings: What the window knows of a `workspace_settings` call that the host does not.
     ///   - flow: What the window knows of a flow tool's call that the host does not.
     ///   - backlog: What the window knows of a backlog tool's call by the agent of its Scratch.
+    ///   - workspaceInfo: What the window knows of a `workspace_info` call that the host does not.
     /// - Returns: The host's answer, or why there is none: `outcomeUnknown` when it may have run.
     func runInHost(
         _ tool: String,
@@ -25,9 +26,11 @@ extension AppStore {
         automation: AutomationToolFacts? = nil,
         settings: SettingsToolFacts? = nil,
         flow: FlowToolFacts? = nil,
-        backlog: BacklogToolFacts? = nil
+        backlog: BacklogToolFacts? = nil,
+        workspaceInfo: WorkspaceInfoFacts? = nil
     ) async -> Result<AgentToolAnswer, HostError> {
         placeAgents()
+        agentPlacements.tell(running: workspacesRunning())
         let params = AgentToolParams(
             agentID: agentID,
             tool: tool,
@@ -35,7 +38,8 @@ extension AppStore {
             automation: automation,
             settings: settings,
             flow: flow,
-            backlog: backlog
+            backlog: backlog,
+            workspaceInfo: workspaceInfo
         )
         do {
             return .success(try await agentPlacements.tool(params))
@@ -45,6 +49,31 @@ extension AppStore {
             // The window's calls ended: the call never went out.
             return .failure(.cancelled)
         }
+    }
+
+    /// What the window runs in each workspace of this Mac's projects, and in each project's worktree of their
+    /// workspaces of several repositories, by normalized path: from before this Mac's host hears of a run until the
+    /// window saw it end, and the creations and removals the window shows.
+    func workspacesRunning() -> [String: WorkspaceRunning] {
+        var running: [String: WorkspaceRunning] = [:]
+        for store in allStores where store.services.server == nil {
+            for workspace in store.workspaces {
+                let key = PathKey.normalized(workspace.path)
+                if store.runsFullSetup(at: workspace.path) {
+                    running[key] = .fullSetup
+                } else if store.runsCommand(at: workspace.path), running[key] == nil {
+                    running[key] = .command
+                }
+            }
+            for member in store.workspaceGroups.flatMap(\.members) {
+                guard let owner = store.projectStore(at: member.project), owner.runsCommand(at: member.worktree) else {
+                    continue
+                }
+                let key = PathKey.normalized(member.worktree)
+                if running[key] == nil { running[key] = .command }
+            }
+        }
+        return running
     }
 
     /// What the agent reads when this Mac's host did not answer its tool: a lost answer is no refusal, as the tool may

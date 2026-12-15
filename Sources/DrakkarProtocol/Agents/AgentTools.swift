@@ -27,6 +27,9 @@ package struct AgentToolParams: Codable, Hashable, Sendable {
     package var flow: FlowToolFacts?
     /// What this Mac's window knows of a backlog tool's call by the agent of its Scratch; `nil` from any other caller.
     package var backlog: BacklogToolFacts?
+    /// What this Mac's window knows of a `workspace_info` call that the engine does not; `nil` from the agent's own call
+    /// to `/mcp`.
+    package var workspaceInfo: WorkspaceInfoFacts?
 
     package init(
         agentID: String,
@@ -35,7 +38,8 @@ package struct AgentToolParams: Codable, Hashable, Sendable {
         automation: AutomationToolFacts? = nil,
         settings: SettingsToolFacts? = nil,
         flow: FlowToolFacts? = nil,
-        backlog: BacklogToolFacts? = nil
+        backlog: BacklogToolFacts? = nil,
+        workspaceInfo: WorkspaceInfoFacts? = nil
     ) {
         self.agentID = agentID
         self.tool = tool
@@ -44,6 +48,20 @@ package struct AgentToolParams: Codable, Hashable, Sendable {
         self.settings = settings
         self.flow = flow
         self.backlog = backlog
+        self.workspaceInfo = workspaceInfo
+    }
+}
+
+/// What this Mac's window tells the engine of a `workspace_info` call that the engine does not know.
+///
+/// What it last found in the caller's workspace. The preferences and the last runs the window sent this Mac's host before it asks, and
+/// what it runs there with its dialogs (`workspace.dialogs`).
+package struct WorkspaceInfoFacts: Codable, Hashable, Sendable {
+    /// Whether the window's last check found synced files of the caller's workspace's own.
+    package var syncsFiles: Bool
+
+    package init(syncsFiles: Bool) {
+        self.syncsFiles = syncsFiles
     }
 }
 
@@ -110,8 +128,9 @@ package struct FlowToolFacts: Codable, Hashable, Sendable {
 
 /// What this Mac's window tells the engine of a `workspace_settings` call that the engine does not know.
 ///
-/// The projects it has read, the machines that hold each, and the workspaces it lists with what runs there now. The
-/// preferences and the last runs the window sent this Mac's host before it asks.
+/// The projects it has read, the machines that hold each, and the workspaces it lists. The preferences and the last
+/// runs the window sent this Mac's host before it asks, and what it runs in its workspaces with its dialogs
+/// (`workspace.dialogs`).
 package struct SettingsToolFacts: Codable, Hashable, Sendable {
     /// The caller's project and each project of its folder the window has read, by normalized root; one of the folder
     /// left out is one the window still reads.
@@ -139,21 +158,11 @@ package struct SettingsToolFacts: Codable, Hashable, Sendable {
         package var name: String
         /// Its folder, normalized: the run log keeps its last runs by it.
         package var path: String
-        /// What runs there now, `nil` for nothing.
-        package var now: Running?
 
-        package init(name: String, path: String, now: Running?) {
+        package init(name: String, path: String) {
             self.name = name
             self.path = path
-            self.now = now
         }
-    }
-
-    /// What runs in a workspace now.
-    package enum Running: String, Codable, Hashable, Sendable {
-        case fullSetup
-        /// A setup or teardown, a removal, or its creation.
-        case command
     }
 
     package init(projects: [String: Project]) {

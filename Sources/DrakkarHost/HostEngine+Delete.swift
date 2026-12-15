@@ -318,9 +318,11 @@ extension HostEngine {
         if ask.waiting.isEmpty || ask.kept != nil { endAsk(params.id) }
     }
 
-    /// Takes the workspaces a client's Review dialogs are open about, in place of those it told before.
-    func tell(_ dialogs: [String: String], by origin: String) {
-        deletes.dialogs[origin] = dialogs.isEmpty ? nil : dialogs
+    /// Takes the workspaces a client's Review dialogs are open about and what its window runs in them, in place of
+    /// those it told before.
+    func tell(_ params: WorkspaceDialogsParams, by origin: String) {
+        deletes.dialogs[origin] = params.dialogs.isEmpty ? nil : params.dialogs
+        settingsRuns.toldRunning[origin] = params.running
     }
 
     /// Answers what a client tells of its Deletes — its answer to an ask, the dialogs it has open — on the engine as the
@@ -338,7 +340,7 @@ extension HostEngine {
         do throws(RPCErrorObject) {
             switch try RPCCoding.decode(RPCRequest<WorkspaceCall>.self, from: message).params {
             case .deleteRetired(let params): retired(params, by: origin)
-            case .dialogs(let params): tell(params.dialogs, by: origin)
+            case .dialogs(let params): tell(params, by: origin)
             default: throw RPCErrorObject(code: RPCErrorObject.invalidParams, message: "params of another method")
             }
             reply(id, Empty(), on: connection)

@@ -42,6 +42,24 @@ package struct WorktreeLayout: Sendable, Hashable, Codable {
         }
         return root.appending(path: repoKey, directoryHint: .isDirectory)
     }
+
+    /// Returns the folder of `project` the root is, or lies in, when the Location points inside the repository; `nil`
+    /// when the root is elsewhere or `nil`.
+    ///
+    /// Both paths are compared with their links followed, as far as they exist: the root may not be made yet.
+    ///
+    /// - Parameter project: The main checkout's root.
+    /// - Returns: The root relative to `project`, such as `wt`.
+    package func rootFolder(inside project: URL) -> String? {
+        guard let root else { return nil }
+        let projectPath = PathKey.canonicalOfExistingPart(project.standardizedFileURL)
+        let rootPath = PathKey.canonicalOfExistingPart(root.standardizedFileURL)
+        guard PathKey.isStrictlyInside(rootPath, projectPath),
+            var folder = PathKey.relative(rootPath, to: projectPath)
+        else { return nil }
+        while folder.hasSuffix("/") { folder.removeLast() }
+        return folder
+    }
 }
 
 /// What a new workspace starts from.
@@ -202,6 +220,51 @@ package enum WorkspaceCreationEvent: Sendable, Hashable, Codable {
     case added(Workspace)
     /// How far the copy has got, at most every 100 ms.
     case copied(CopyProgress)
+    /// The setup command is about to start, once nothing keeps it from running; told only by a creation that sets the
+    /// workspace up too (``WorkspaceMaker/createAndSetUp(_:in:layout:preferences:events:)``).
+    case setupStarted(command: String)
+}
+
+/// A workspace its machine made and, when asked to, set up right after.
+///
+/// Coded as a ``PreparedWorkspace`` with a `setup` key beside its own: the answer of a machine that sets nothing up
+/// reads as one without it.
+package struct MadeWorkspace: Sendable, Hashable {
+    package var prepared: PreparedWorkspace
+    /// The setup the machine ran, `nil` when it ran none: the caller then runs it.
+    package var setup: MadeSetup?
+
+    package init(prepared: PreparedWorkspace, setup: MadeSetup? = nil) {
+        self.prepared = prepared
+        self.setup = setup
+    }
+}
+
+extension MadeWorkspace: Codable {
+    private enum CodingKeys: String, CodingKey {
+        case setup
+    }
+
+    package init(from decoder: any Decoder) throws {
+        prepared = try PreparedWorkspace(from: decoder)
+        setup = try decoder.container(keyedBy: CodingKeys.self).decodeIfPresent(MadeSetup.self, forKey: .setup)
+    }
+
+    package func encode(to encoder: any Encoder) throws {
+        try prepared.encode(to: encoder)
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encodeIfPresent(setup, forKey: .setup)
+    }
+}
+
+/// The setup a machine ran right after it made a workspace.
+package struct MadeSetup: Sendable, Hashable, Codable {
+    /// How it ended and its run, `nil` when the project has no setup.
+    package var ran: RanScript?
+
+    package init(ran: RanScript?) {
+        self.ran = ran
+    }
 }
 
 /// One project of a workspace of a folder of several repositories.
@@ -453,6 +516,23 @@ package protocol WorkspaceMaker: Sendable {
         events: @escaping @Sendable (WorkspaceCreationEvent) -> Void
     ) async throws -> PreparedWorkspace
 
+    /// Adds a workspace as ``create(_:in:layout:preferences:events:)`` does, then runs its setup with the variables of
+    /// a workspace just made, as one change on the machine: a caller that loses the machine midway still learns how
+    /// the setup went.
+    ///
+    /// Cancelling the caller stops only the setup, which then ends `.cancelled`; the creation goes on. `events` also
+    /// gets `.setupStarted` right before the setup command starts.
+    ///
+    /// - Returns: The workspace, with its setup unless the machine ran none: the caller then runs it.
+    /// - Throws: As `create`.
+    func createAndSetUp(
+        _ options: WorkspaceOptions,
+        in project: URL,
+        layout: WorktreeLayout,
+        preferences: ProjectPreferences,
+        events: @escaping @Sendable (WorkspaceCreationEvent) -> Void
+    ) async throws -> MadeWorkspace
+
     /// Adds the worktrees of a workspace of a folder of several repositories, the root's own first, and gives
     /// its folder the root's files; runs no setup.
     ///
@@ -474,6 +554,22 @@ package protocol WorkspaceMaker: Sendable {
     /// - Throws: `WorktreeError` when no worktree was made.
     func addGroupProject(_ project: GroupProjectOptions, to group: WorkspaceGroup, place: Int) async throws
         -> PreparedWorkspace
+
+    /// Adds a project's worktree as ``addGroupProject(_:to:place:)`` does, then runs its setup with the variables of
+    /// a project just added, as one change on the machine: a caller that loses the machine midway still learns how the
+    /// setup went.
+    ///
+    /// Cancelling the caller stops only the setup, which then ends `.cancelled`; the add goes on. `projects` are the
+    /// workspace's projects with this one, for `$DRAKKAR_PROJECTS`.
+    ///
+    /// - Returns: The project's worktree, with its setup unless the machine ran none: the caller then runs it.
+    /// - Throws: As `addGroupProject`.
+    func addGroupProjectAndSetUp(
+        _ project: GroupProjectOptions,
+        to group: WorkspaceGroup,
+        place: Int,
+        projects: [String]
+    ) async throws -> MadeWorkspace
 
     /// Gives a block of ports to each of `worktrees` whose marker has none, in order, until none is free.
     ///
@@ -513,6 +609,31 @@ package protocol WorkspaceMaker: Sendable {
     /// - Throws: When the folder or the root cannot be read.
     func linkRootFiles(_ root: URL, into folder: URL, leaving: [URL], preferences: ProjectPreferences) async throws
         -> [FailedCopy]
+}
+
+extension WorkspaceMaker {
+    /// Adds the workspace and runs no setup: the caller runs it.
+    package func createAndSetUp(
+        _ options: WorkspaceOptions,
+        in project: URL,
+        layout: WorktreeLayout,
+        preferences: ProjectPreferences,
+        events: @escaping @Sendable (WorkspaceCreationEvent) -> Void
+    ) async throws -> MadeWorkspace {
+        MadeWorkspace(
+            prepared: try await create(options, in: project, layout: layout, preferences: preferences, events: events)
+        )
+    }
+
+    /// Adds the project's worktree and runs no setup: the caller runs it.
+    package func addGroupProjectAndSetUp(
+        _ project: GroupProjectOptions,
+        to group: WorkspaceGroup,
+        place: Int,
+        projects: [String]
+    ) async throws -> MadeWorkspace {
+        MadeWorkspace(prepared: try await addGroupProject(project, to: group, place: place))
+    }
 }
 
 extension GroupCreationError: UserFacingError {

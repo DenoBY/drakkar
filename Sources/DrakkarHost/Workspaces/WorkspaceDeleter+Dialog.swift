@@ -113,7 +113,7 @@ extension WorkspaceDeleter {
         // what the dialog showed, not against what the client may have changed of it.
         guard let key = DeleteDialogFacts.key(snapshot: confirmed.snapshot, lostAgentFiles: confirmed.lostAgentFiles),
             key == confirmed.key
-        else { return keep(Self.changedMeanwhile) }
+        else { return keep(RemovalSnapshot.changedMeanwhile) }
         var carried: CarriedAgentFiles?
         var done: DeleteDone
         switch await dialogFacts(request, agents: agents, carried: &carried) {
@@ -203,7 +203,4 @@ extension WorkspaceDeleter {
 
     /// Why a confirmed Delete waits when the choice does not agree to what the dialog shows.
     static let confirmFirst = "Confirm the work that would be lost and the worktrees in use first."
-
-    /// Why a Delete stops when what the client says it showed is not what the engine read for it.
-    static let changedMeanwhile = "It changed while the Delete started. Try again."
 }

@@ -20,9 +20,17 @@ struct EngineSettingsRuns {
     var clientLimit: Duration = .seconds(30)
     /// The setups and full setups the engine runs, by the normalized path of their workspace.
     var running: [String: RunningSetup] = [:]
-    /// The setups and full setups clients run through `workspace.script.run`, by the normalized path of their
-    /// workspace: the Mac's window runs a server's setups there.
-    var byClients: [String: RunningSetup] = [:]
+    /// The setups, full setups and teardowns clients run through `workspace.script.run`, by the normalized path of
+    /// their workspace, from the moment the call came until the run ended: the Mac's window runs a server's setups
+    /// there, and this Mac's.
+    var byClients: [String: ClientScriptRun] = [:]
+    /// When each of the clients' runs ended, by its id: a repeat of the call that comes after the end is no new run.
+    ///
+    /// Kept ``RequestKeyMemory/lifetime`` past the end, no shorter than the engine keeps the call's outcome, which was
+    /// ready as the run started: a repeat the engine answers from that outcome never counts.
+    var endedByClients: [UUID: ContinuousClock.Instant] = [:]
+    /// What each client's window told it runs in its workspaces (`workspace.dialogs`), by its connection.
+    var toldRunning: [String: [String: WorkspaceRunning]] = [:]
     /// The trials running, or ended with no call told the outcome yet, by the normalized root of their project.
     var trials: [String: EngineTrial] = [:]
     /// The saves sent to the clients, by id, until one answers.
@@ -79,8 +87,21 @@ struct RunningSetup: Sendable {
 
     init(isFull: Bool, command: String) {
         self.isFull = isFull
-        self.command = String(command.split(whereSeparator: \.isNewline).first ?? "")
+        self.command = Self.firstLine(of: command)
     }
+
+    static func firstLine(of command: String) -> String {
+        String(command.split(whereSeparator: \.isNewline).first ?? "")
+    }
+}
+
+/// A setup, full setup or teardown a client runs in a workspace.
+struct ClientScriptRun: Sendable {
+    /// The run, as `workspace.script.stop` names it.
+    let id: UUID
+    let script: WorkspaceScript
+    /// Its command's first line, as a Delete's refusal names it; empty until the settings were read.
+    var command = ""
 }
 
 /// A continuation resumed once, by whichever of its resumers comes first.
@@ -272,10 +293,13 @@ extension HostEngine {
                 object["machines_note"] = .string(WorkspaceSettingsWords.machinesNote)
             }
             let runs = await runLog.load()
+            let now = await runningNow()
             var json: [String: JSONValue] = [
                 "settings": .object(object),
                 "workspaces": .array(
-                    (held?.workspaces ?? []).map { Self.lastRuns(of: $0.name, runs.workspaces[$0.path], now: $0.now) }
+                    (held?.workspaces ?? []).map {
+                        Self.lastRuns(of: $0.name, runs.workspaces[$0.path], now: now.at($0.path))
+                    }
                 ),
             ]
             if let removed = runs.removed[PathKey.normalized(target.root)] {
@@ -295,13 +319,12 @@ extension HostEngine {
                 )
             )
         let runs = await runLog.load()
-        let running = runningSetups()
+        let now = await runningNow()
         var json: [String: JSONValue] = [
             "settings": .object(object),
             "workspaces": .array(
                 listed.workspaces.map { workspace in
-                    let now = running[workspace.key].map { $0.isFull ? SettingsToolFacts.Running.fullSetup : .command }
-                    return Self.lastRuns(of: workspace.name, runs.workspaces[workspace.key], now: now)
+                    Self.lastRuns(of: workspace.name, runs.workspaces[workspace.key], now: now.at(workspace.key))
                 }
             ),
         ]
@@ -312,7 +335,7 @@ extension HostEngine {
     }
 
     /// What the last setup, full setup and teardown of the workspace `name` came to, and what of them runs now.
-    private static func lastRuns(of name: String, _ runs: WorkspaceLastRuns?, now: SettingsToolFacts.Running?)
+    private static func lastRuns(of name: String, _ runs: WorkspaceLastRuns?, now: WorkspaceRunning?)
         -> JSONValue
     {
         var object: [String: JSONValue] = [
@@ -341,7 +364,10 @@ extension HostEngine {
     /// The setups and full setups running on the machine, by the normalized path of their workspace: the engine's own
     /// and those its clients run.
     func runningSetups() -> [String: RunningSetup] {
-        settingsRuns.byClients.merging(settingsRuns.running) { _, own in own }
+        let byClients = settingsRuns.byClients.compactMapValues { run in
+            run.script == .teardown ? nil : RunningSetup(isFull: run.script == .fullSetup, command: run.command)
+        }
+        return byClients.merging(settingsRuns.running) { _, own in own }
     }
 
     /// Counts the setup or full setup the engine runs in the workspace whose normalized path is `key` as running, or
@@ -357,18 +383,41 @@ extension HostEngine {
         }
     }
 
-    /// Counts the setup or full setup of `request`, which a client runs, as running until `running` is false; a
-    /// teardown does not count.
-    func clientSetup(_ request: ScriptRequest, running: Bool) async {
-        guard request.script != .teardown else { return }
+    /// Counts the setup, full setup or teardown of `request`, which a client runs, as running from now until its run
+    /// ended (``clientScript(_:running:)``), unless it ended already.
+    func clientScriptCame(_ request: ScriptRequest) {
+        guard settingsRuns.endedByClients[request.id] == nil else { return }
+        let key = PathKey.normalized(request.workspace)
+        guard settingsRuns.byClients[key]?.id != request.id else { return }
+        settingsRuns.byClients[key] = ClientScriptRun(id: request.id, script: request.script)
+    }
+
+    /// Counts the setup, full setup or teardown of `request`, which a client runs, as running with its command, or
+    /// with `running` false as ended.
+    func clientScript(_ request: ScriptRequest, running: Bool) async {
         let key = PathKey.normalized(request.workspace)
         guard running else {
-            settingsRuns.byClients[key] = nil
+            if settingsRuns.byClients[key]?.id == request.id { settingsRuns.byClients[key] = nil }
+            let now = ContinuousClock.now
+            settingsRuns.endedByClients = settingsRuns.endedByClients.filter { _, ended in
+                now - ended < RequestKeyMemory.lifetime
+            }
+            settingsRuns.endedByClients[request.id] = now
             return
         }
+        // A repeat that came once the engine forgot the call's outcome runs again.
+        settingsRuns.endedByClients[request.id] = nil
+        clientScriptCame(request)
         let settings = await maker.settings(of: request.project, preferences: request.preferences)
-        let command = (request.script == .fullSetup ? settings.fullSetup : settings.setup) ?? ""
-        settingsRuns.byClients[key] = RunningSetup(isFull: request.script == .fullSetup, command: command)
+        let command =
+            switch request.script {
+            case .setup: settings.setup
+            case .fullSetup: settings.fullSetup
+            case .teardown: settings.teardown
+            }
+        // Re-check after await: the run may have ended meanwhile, and another taken the workspace.
+        guard settingsRuns.byClients[key]?.id == request.id else { return }
+        settingsRuns.byClients[key]?.command = RunningSetup.firstLine(of: command ?? "")
     }
 
     /// `run_workspace_setup`: the setup, or the full setup with `full: true`, of a workspace.
@@ -501,7 +550,7 @@ extension HostEngine {
             }
             target = caller
         } else {
-            switch lookUp(name, in: project) {
+            switch WorkspaceToolAction.lookUp(name, in: project.places) {
             case .success(let found): target = found
             case .failure(let refusal): return .failure(refusal)
             }
@@ -817,6 +866,7 @@ extension HostEngine {
 
     /// Asks the next client of each save the client `origin`, gone, was asked to make.
     func settingsClientGone(_ origin: String) {
+        settingsRuns.toldRunning[origin] = nil
         for (id, var ask) in settingsRuns.saves where ask.left.contains(origin) {
             let wasAsked = ask.left.first == origin
             ask.left.removeAll { $0 == origin }

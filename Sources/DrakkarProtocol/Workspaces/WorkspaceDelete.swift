@@ -455,12 +455,33 @@ package struct TrashKeepParams: Codable, Hashable, Sendable {
     }
 }
 
-/// The params of `workspace.dialogs`: the workspaces a client's Review dialog is open about, by normalized path, with
-/// the dialog's name (`Merge`, `Delete`): a Delete the host runs at the end of an agent's turn keeps such a workspace.
+/// The params of `workspace.dialogs`: what a client's window holds of its workspaces now, by normalized path.
 package struct WorkspaceDialogsParams: Codable, Hashable, Sendable {
+    /// The workspaces its Review dialog is open about, with the dialog's name (`Merge`, `Delete`): a Delete the host
+    /// runs at the end of an agent's turn keeps such a workspace.
     package var dialogs: [String: String]
+    /// What it runs in its workspaces, and in the worktrees of its workspaces of several repositories, before the
+    /// host hears of it and until it saw it end: the host's tools tell it as running; `nil` for nothing.
+    package var running: [String: WorkspaceRunning]?
 
-    package init(dialogs: [String: String]) {
+    package init(dialogs: [String: String], running: [String: WorkspaceRunning] = [:]) {
         self.dialogs = dialogs
+        self.running = running.isEmpty ? nil : running
+    }
+}
+
+/// What runs in a workspace now.
+package enum WorkspaceRunning: String, Codable, Hashable, Sendable {
+    case fullSetup
+    /// A setup or teardown, a removal, or its creation.
+    case command
+}
+
+extension AgentDelete {
+    /// Takes the programs agents left running that the Delete stopped first, those still running apart.
+    package mutating func note(_ processes: [StoppedProcess]) {
+        let label = { (process: StoppedProcess) in Self.label(of: process.name, pid: process.pid) }
+        stopped = processes.filter { !$0.stillRunning }.map(label)
+        stillRunning = processes.filter(\.stillRunning).map(label)
     }
 }

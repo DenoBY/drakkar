@@ -354,7 +354,12 @@ struct DeleteWorkspaceToolTests {
         )
         #expect(fixture.disk.exists(other.path))
         let unnamed = await delete(fixture, [:])
-        #expect(unnamed.text.hasPrefix("`workspace` is required in the main checkout"))
+        #expect(
+            unnamed.text
+                == "`workspace` is required in the main checkout: a workspace's name as list_workspaces gives it."
+        )
+        let unknown = await delete(fixture, ["workspace": "ws-99"])
+        #expect(unknown.text == "No workspace ws-99 in repo; list_workspaces shows the workspaces by name.")
         let main = await delete(fixture, ["workspace": "main"])
         #expect(main.text == "main is the project's main checkout: it cannot be deleted. Name a workspace.")
         #expect(fixture.disk.exists(fixture.workspace.path))

@@ -227,13 +227,13 @@ extension AppStore {
         if let own, own.copy {
             // A subagent's copy: its row is current while it stands for the copy; the record stays, so an Add goes on.
             if !project.isGroupCopy(own.workspace) {
-                kept = ReviewStore.changedMeanwhile
+                kept = RemovalSnapshot.changedMeanwhile
             } else if retiring.folders.contains(where: { folder in stores.all.contains { $0.runsCommand(at: folder) } })
             {
                 kept = ReviewStore.copySetupRuns
             }
         } else if let own, !review.isCurrent(own.workspace) {
-            kept = ReviewStore.changedMeanwhile
+            kept = RemovalSnapshot.changedMeanwhile
         } else if retiring.group.map(project.isAddingProject(to:)) == true {
             // The Add would keep the record of a workspace gone.
             kept = "A project is being added to it. Try again once that is done."
@@ -290,7 +290,7 @@ extension AppStore {
         review: ReviewStore
     ) -> String? {
         // It went from the list meanwhile: nothing is removed under the window's feet.
-        if !review.isCurrent(own.workspace) { return ReviewStore.changedMeanwhile }
+        if !review.isCurrent(own.workspace) { return RemovalSnapshot.changedMeanwhile }
         // Once the dialog closed or changed meanwhile, the Delete is not the one the user agreed to.
         if let generation = own.dialog, review.dialogGeneration != generation { return ReviewStore.dialogClosed }
         // The host reads the tabs from where it placed the panes: one opened in a copy since may be missing there. The

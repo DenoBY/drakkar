@@ -171,6 +171,10 @@ package struct RemovalSnapshot: Sendable, Hashable, Codable {
         merged ? "Merged; \(name) kept" : "\(name) not deleted"
     }
 
+    /// Why a Delete stopped when the workspace changed under it without a reason of its own, such as going from the
+    /// list.
+    package static let changedMeanwhile = "It changed while the Delete started. Try again."
+
     /// Why a Delete deferred to the end of its agent's turn does not run: the turn ended otherwise.
     package static func turnEndedUnfinished(agent: AgentKind) -> String {
         "Its \(agent.name)'s turn ended without finishing. Delete it from Review."

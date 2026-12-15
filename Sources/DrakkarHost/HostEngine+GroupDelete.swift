@@ -118,7 +118,7 @@ extension HostEngine {
     ) -> Result<RemovalChoice, ConfirmedStop> {
         // What the client says it showed agrees with the key it was given under.
         guard GroupDeleteDialogFacts.key(of: confirmed.read) == confirmed.key else {
-            let refusal = DeleteRefusal(reason: WorkspaceDeleter.changedMeanwhile)
+            let refusal = DeleteRefusal(reason: RemovalSnapshot.changedMeanwhile)
             return .failure(ConfirmedStop(done: GroupDeleteDone(outcome: .kept(refusal))))
         }
         guard let change = read.change(since: confirmed.read, choice: confirmed.choice) else {

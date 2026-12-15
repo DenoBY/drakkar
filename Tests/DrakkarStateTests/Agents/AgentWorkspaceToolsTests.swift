@@ -546,6 +546,48 @@ struct AgentWorkspaceToolsTests {
         #expect(!disk.exists(disk.repo().appending(path: "form.txt")))
     }
 
+    @Test("Another's child and the workspace a subagent's copy is in are not the caller's to merge or delete")
+    func changeRefusedOutsideOwn() async throws {
+        let fixture = try await parentOnDisk()
+        let (disk, project) = (fixture.disk, fixture.project)
+        let child = try await child(fixture)
+        let childAgent = try #require(project.tabs(for: child).first?.agentPane).agentID
+        let other = try await disk.newWorkspace(in: project)
+        let otherName = project.toolName(of: other)
+        let otherAgent = try #require(project.addTab(in: other.path, kind: .shell, start: nil).orderedPanes.first)
+        let branch = try #require(fixture.parent.branch)
+        let copy = try await disk.addClaudeCopy("agent-a1", base: branch, in: fixture.parent.path)
+        try disk.write("draft.txt", "draft\n", in: copy)
+        await project.refreshGit()
+        let copyModel = try #require(project.copies.first { PathKey.normalized($0.path) == PathKey.normalized(copy) })
+        let copyAgent = try #require(project.addTab(in: copyModel.path, kind: .shell, start: nil).orderedPanes.first)
+
+        for (tool, verbs, verb) in [
+            (DrakkarMCPTools.mergeWorkspace, "merges", "merge"), (DrakkarMCPTools.deleteWorkspace, "deletes", "delete"),
+        ] {
+            let notYours = { (own: String) in
+                "Only the agent in the main checkout \(verbs) other workspaces; from \(own) you may \(verb) only "
+                    + "\(own) itself and its child workspaces."
+            }
+            let othersChild = await call(fixture, tool, ["workspace": "form"], agent: otherAgent.agentID)
+            #expect(othersChild.isError)
+            #expect(othersChild.text == notYours(otherName))
+            let parent = await call(fixture, tool, ["workspace": "login-redirect"], agent: childAgent)
+            #expect(parent.isError)
+            #expect(parent.text == notYours("form"))
+            let fromCopy = await call(fixture, tool, ["workspace": "login-redirect"], agent: copyAgent.agentID)
+            #expect(fromCopy.isError)
+            #expect(fromCopy.text == notYours("agent-a1"))
+        }
+        let copyMerge = await call(fixture, DrakkarMCPTools.mergeWorkspace, agent: copyAgent.agentID)
+        #expect(copyMerge.isError)
+        #expect(copyMerge.text == "Not merged: agent-a1 is not a workspace: only workspaces merge.")
+        let copyDelete = await call(fixture, DrakkarMCPTools.deleteWorkspace, agent: copyAgent.agentID)
+        #expect(copyDelete.isError)
+        #expect(copyDelete.text == "Not deleted: agent-a1 is not a workspace: only workspaces are deleted here.")
+        for kept in [child.path, other.path, copy, fixture.parent.path] { #expect(disk.exists(kept)) }
+    }
+
     // MARK: - Merged children
 
     @Test("A merged, clean child whose agent stopped is removed with Undo, its agent kept; Undo brings it back")

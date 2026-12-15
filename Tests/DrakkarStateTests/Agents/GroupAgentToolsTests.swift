@@ -529,11 +529,38 @@ struct GroupAgentToolsTests {
 
         let deleted = await fixture.call(DrakkarMCPTools.deleteWorkspace, ["workspace": "form"])
         #expect(!deleted.isError, "\(deleted.text)")
-        #expect(deleted.text.hasPrefix("Deleted form with its branch in each of its projects, api and web;"))
+        #expect(
+            deleted.text
+                == "Deleted form with its branch in each of its projects, api and web; the user can undo it in "
+                + "Drakkar for 2 minutes."
+        )
         #expect(!fixture.disk.exists(group.folder))
         for member in group.members { #expect(!fixture.disk.exists(member.worktree)) }
         #expect(fixture.disk.app.workspaceGroups.isEmpty)
         #expect(fixture.root.workspaces.isEmpty)
+    }
+
+    @Test("A project whose worktree cannot go keeps the workspace with it; the answer names what went and what stays")
+    func deletesGroupPartly() async throws {
+        let fixture = try await rootOnDisk()
+        let (model, group) = try await group(fixture, "form", projects: ["api", "web"])
+        let agent = try #require(fixture.root.tabs(for: model).first?.agentPane)
+        #expect(await eventually { agent.command != nil })
+        fixture.disk.app.handle(ClaudeHookEvent(name: .stop, sessionID: agent.hookSession, agentID: agent.agentID))
+        let web = try #require(group.member(of: fixture.disk.repo("ivroshe/web")))
+        let locked = web.worktree.path(percentEncoded: false)
+        try FileManager.default.setAttributes([.immutable: true], ofItemAtPath: locked)
+        defer {
+            try? FileManager.default.setAttributes([.immutable: false], ofItemAtPath: locked)
+            withExtendedLifetime(fixture) {}
+        }
+
+        let deleted = await fixture.call(DrakkarMCPTools.deleteWorkspace, ["workspace": "form"])
+
+        #expect(deleted.isError)
+        #expect(deleted.text.hasPrefix("Deleted form in api only; it stays with web: "), "\(deleted.text)")
+        #expect(deleted.text.hasSuffix("\nFor what went, the user can undo it in Drakkar for 2 minutes."))
+        #expect(fixture.disk.exists(web.worktree))
     }
 
     /// Commits `file` in the worktree of `project` in `group`, and lets every store read it.

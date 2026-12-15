@@ -154,7 +154,7 @@ struct ServerWorkspaceSettingsToolTests {
             preferences: ProjectPreferences(root: server.repository),
             variables: .marker(projects: nil)
         )
-        await server.engine.clientSetup(request, running: true)
+        await server.engine.clientScript(request, running: true)
         let busy = await server.call(WorkspaceSettingsMCPTools.runWorkspaceSetup, #"{"workspace":"fix-it"}"#)
         #expect(
             busy.isError && busy.text == WorkspaceSettingsWords.alreadyRunning("fix-it", full: false),
@@ -162,7 +162,7 @@ struct ServerWorkspaceSettingsToolTests {
         )
         let delete = await server.call(DrakkarMCPTools.deleteWorkspace, #"{"workspace":"fix-it"}"#)
         #expect(delete.isError, "\(delete.text)")
-        await server.engine.clientSetup(request, running: false)
+        await server.engine.clientScript(request, running: false)
         #expect(await server.engine.runningSetups().isEmpty)
         following.cancel()
         await server.finish()

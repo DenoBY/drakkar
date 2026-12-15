@@ -183,7 +183,7 @@ struct WorkspaceMerger: Sendable {
     /// The dialog's: `main or ws-3 changed since the dialog opened. Open it again.`; an agent's merge, which read them
     /// a moment before: `… changed while the merge started. Try again.`
     static func changedMeanwhile(_ subject: String, byUser: Bool) -> String {
-        guard byUser else { return "\(subject) changed while the merge started. Try again." }
+        guard byUser else { return AgentMerge.changedMeanwhile(subject) }
         return "\(subject) changed since the dialog opened. Open it again."
     }
 

@@ -162,11 +162,11 @@ package struct HostWorkspaceDeletes: Sendable {
         _ = try? await client.call(method, call)
     }
 
-    /// Tells the host the workspaces this client's Review dialogs are open about.
+    /// Tells the host the workspaces this client's Review dialogs are open about and what it runs in them.
     ///
     /// - Throws: `HostError` when the host did not take them.
-    package func tell(dialogs: [String: String]) async throws {
-        let call = WorkspaceCall.dialogs(params: WorkspaceDialogsParams(dialogs: dialogs))
+    package func tell(dialogs: [String: String], running: [String: WorkspaceRunning] = [:]) async throws {
+        let call = WorkspaceCall.dialogs(params: WorkspaceDialogsParams(dialogs: dialogs, running: running))
         let method = RPCMethod<WorkspaceCall, Empty>(call.method, changesState: call.changesState)
         _ = try await client.call(method, call)
     }

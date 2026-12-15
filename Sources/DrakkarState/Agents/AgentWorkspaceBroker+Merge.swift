@@ -53,33 +53,25 @@ extension AgentWorkspaceBroker {
     }
 
     /// Finds the workspace `arguments` name, the caller's own when they name none, and checks that the
-    /// caller may `action` it: an agent in a workspace its own and its child workspaces, the main checkout's
-    /// agent any workspace of the project.
+    /// caller may `action` it, by the rule the engine goes by too.
     func target(of arguments: [String: JSONValue], for info: AgentInfo, to action: WorkspaceToolAction) -> ToolTarget {
-        let project = info.project
-        let name = arguments["workspace"]?.stringValue?.trimmingCharacters(in: .whitespaces) ?? ""
-        let workspace: WorkspaceModel
-        if name.isEmpty {
-            guard !info.workspace.isMain else {
-                return .refused(.error(WorkspaceToolAction.requiredInMain))
-            }
-            workspace = info.workspace
-        } else {
-            switch lookUp(name, in: project) {
-            case .found(let found): workspace = found
-            case .ambiguous(let named): return .refused(.error(Self.ambiguity(of: name, among: named, in: project)))
-            case .missing: return .refused(.error(Self.notFound(name, in: project)))
-            }
+        switch action.target(of: arguments, from: info.workspace, in: Self.places(of: info.project)) {
+        case .success(let found): .workspace(found)
+        case .failure(let refusal): .refused(.error(refusal.message))
         }
-        guard !workspace.isMain else { return .refused(.error(action.mainRefusal)) }
-        // A workspace's agent acts on itself and the children that merge into it.
-        guard
-            info.workspace.isMain || workspace === info.workspace
-                || project.mergeParent(of: workspace) === info.workspace
-        else {
-            return .refused(.error(action.notYours(from: info.workspaceName)))
-        }
-        return .workspace(workspace)
+    }
+
+    /// The workspaces of `project` as the rule of who may act on which reads them: a worktree that is no workspace,
+    /// such as an agent's copy, merges into none.
+    static func places(of project: ProjectStore) -> WorkspaceToolAction.Places<WorkspaceModel> {
+        WorkspaceToolAction.Places(
+            project: project.project.name,
+            find: { project.workspaces(toolNamed: $0) },
+            named: { WorkspaceToolAction.Named(name: project.toolName(of: $0), branch: $0.branch, path: $0.path) },
+            isMain: \.isMain,
+            isSame: { $0 === $1 },
+            parent: { project.mergeParent(of: $0) }
+        )
     }
 
     /// Merges the workspace found and allowed for `merge_workspace` as its other arguments ask.
@@ -101,12 +93,7 @@ extension AgentWorkspaceBroker {
             title: title,
             caller: agentID
         )
-        let isError: Bool =
-            switch merge.outcome {
-            case .merged, .alreadyMerged: false
-            case .conflict, .refused, .unknown: true
-            }
-        return MCPToolResult(text: Self.text(of: merge), isError: isError)
+        return MCPToolResult(text: Self.text(of: merge), isError: merge.isError)
     }
 
     /// The answer to `merge_workspace`: what happened, then what the agent can do next.

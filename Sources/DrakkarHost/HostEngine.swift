@@ -300,7 +300,8 @@ package actor HostEngine {
             platform: platform,
             agents: agents,
             teardowns: TrashTeardownLedger(folder: storage.folder, log: platform.log),
-            languageServerIndexes: indexes
+            languageServerIndexes: indexes,
+            worktreesAdded: { await lists.readAgain($0) }
         )
         self.maker = maker
         let moves = MoveFolders(
@@ -720,6 +721,7 @@ package actor HostEngine {
             send(RPCFailure(id: id, error: error), on: client.connection)
             return
         }
+        noteScriptRun(method, incoming.message)
         let call = HostCall(
             method: method,
             message: incoming.message,

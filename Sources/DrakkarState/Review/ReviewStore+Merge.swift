@@ -274,7 +274,7 @@ extension ReviewStore {
         case .failed(let failure):
             await asked.synced?.written()
             dismiss(generation)
-            let detail = failure.git.map(ErrorText.of) ?? failure.reason
+            let detail = failure.sentence
             notice = .failure(title: "Merge failed", detail: detail)
             await project?.refreshGit()
             return .stopped(detail)
@@ -314,7 +314,7 @@ extension ReviewStore {
     /// Shows why the host's merge the dialog asked for did not run: the dialog closes when what it showed changed, and
     /// shows the refusal from now on.
     private func show(_ stop: MergeStop, of asked: DialogMerge) -> MergeEnd {
-        let detail = stop.git.map(ErrorText.of) ?? stop.reason
+        let detail = stop.sentence
         if stop.closesDialog { dismiss(asked.generation) }
         if let refusal = stop.refusal, dialogGeneration == asked.generation {
             var refused = asked.facts

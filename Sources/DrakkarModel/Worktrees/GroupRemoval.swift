@@ -161,10 +161,15 @@ extension RemovalResult {
     /// True when a step the rest depends on failed, so the worktree stayed: the Delete's notice says it was not
     /// deleted.
     package var failedToRemove: Bool {
-        steps.contains { done in
-            guard case .failed = done.outcome else { return false }
-            return !done.step.continuesOnFailure
+        stopReason != nil
+    }
+
+    /// What the step that failed and stopped the rest said; `nil` when none did.
+    package var stopReason: String? {
+        for done in steps {
+            if case .failed(let reason) = done.outcome, !done.step.continuesOnFailure { return reason }
         }
+        return nil
     }
 
     /// The folders the removal took or skipped, in order: those that stay get their retired agents back.

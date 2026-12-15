@@ -21,20 +21,10 @@ extension AgentWorkspaceBroker {
         }
         if info.project.workspaceGroup(of: workspace) != nil {
             let deletion = await review.deleteGroupForAgent(workspace, caller: agentID)
-            let isError =
-                switch deletion.outcome {
-                case .deleted, .deletesAfterTurn: false
-                case .partly, .refused, .unknown: true
-                }
-            return MCPToolResult(text: Self.text(of: deletion), isError: isError)
+            return MCPToolResult(text: Self.text(of: deletion), isError: deletion.isError)
         }
         let deletion = await review.deleteForAgent(workspace, caller: agentID)
-        let isError =
-            switch deletion.outcome {
-            case .deleted, .deletesAfterTurn: false
-            case .refused, .unknown: true
-            }
-        return MCPToolResult(text: Self.text(of: deletion), isError: isError)
+        return MCPToolResult(text: Self.text(of: deletion), isError: deletion.isError)
     }
 
     /// The answer to `delete_workspace` for a workspace of several repositories, project by project.

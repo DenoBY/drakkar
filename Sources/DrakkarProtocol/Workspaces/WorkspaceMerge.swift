@@ -152,6 +152,11 @@ package struct MergeFailure: Codable, Hashable, Sendable {
         self.reason = reason
         self.git = git
     }
+
+    /// The failure in the client's words: git's error as ``ErrorText`` words it, else the host's sentence.
+    package var sentence: String {
+        git.map(ErrorText.of) ?? reason
+    }
 }
 
 /// The params of `workspace.merge`: the user's Merge from the Merge dialog (``confirmed``), or an agent's
@@ -287,6 +292,11 @@ package struct MergeStop: Codable, Hashable, Sendable {
         self.closesDialog = closesDialog
         self.rightBeforeGit = rightBeforeGit
         self.byAsker = byAsker
+    }
+
+    /// Why it did not run in the client's words: git's error as ``ErrorText`` words it, else the host's sentence.
+    package var sentence: String {
+        git.map(ErrorText.of) ?? reason
     }
 }
 

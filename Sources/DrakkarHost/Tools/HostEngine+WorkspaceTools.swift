@@ -19,8 +19,17 @@ struct ToolWorkspace: Sendable {
     var entry: ClassifiedWorktree?
     /// The record of a workspace of several repositories.
     var group: WorkspaceGroup?
+    /// The block of ports of a workspace of several repositories, as its projects' markers keep it.
+    var groupPorts: PortBlock?
+    /// The workspace an agent's copy is shown under; `nil` for one of the main checkout and any other worktree.
+    var copyParent: URL?
 
     var key: String { PathKey.normalized(path) }
+
+    /// True for a workspace Drakkar made, of one repository or of several.
+    var isWorkspace: Bool {
+        group != nil || entry?.kind.isWorkspace == true
+    }
 
     var createdBy: WorkspaceCreator {
         group?.createdBy ?? entry?.marker?.createdBy ?? .user
@@ -28,16 +37,19 @@ struct ToolWorkspace: Sendable {
 
     var task: String? { group?.task ?? entry?.marker?.task }
 
-    /// The normalized path of the worktree it was made from; `nil` for one made from the main checkout.
+    /// The normalized path of the worktree it was made from, or an agent's copy is shown under; `nil` for one made
+    /// from the main checkout.
     var parentKey: String? {
         if let group { return group.parent.map(PathKey.normalized) }
+        guard isWorkspace else { return copyParent.map(PathKey.normalized) }
         return entry?.parent.map(PathKey.normalized)
     }
 
-    /// Its block of ports.
+    /// Its block of ports: a workspace of several repositories has its whole block, as its folder's panes get it.
     var ports: PortBlock? {
-        guard let marker = entry?.marker, let base = marker.portBase, let count = marker.portCount else { return nil }
-        return PortBlock(base: base, count: count)
+        if group != nil { return groupPorts }
+        guard let marker = entry?.marker else { return nil }
+        return marker.groupPorts ?? marker.ports
     }
 }
 
@@ -83,6 +95,21 @@ struct ToolProject: Sendable {
         return ToolWorkspace(name: folder.lastPathComponent, path: folder, isMain: false)
     }
 
+    /// True when `folder` is in a worktree the project lists, or in the main checkout outside the folders its layout
+    /// makes workspaces in: there a worktree made a moment ago may not be listed yet.
+    func lists(_ folder: URL) -> Bool {
+        let workspace = workspace(holding: folder)
+        guard workspace.isMain else { return workspace.entry != nil || workspace.group != nil }
+        let key = PathKey.normalized(folder)
+        guard key != main.key else { return true }
+        guard let layout else { return false }
+        let made = [
+            layout.workspacesFolder(project: root),
+            root.appending(path: layout.legacyFolder, directoryHint: .isDirectory),
+        ]
+        return !made.contains { PathKey.isWithin(key, PathKey.normalized($0)) }
+    }
+
     /// The main checkout and the workspaces that go by `name` in the tools, ignoring case.
     func workspaces(named name: String) -> [ToolWorkspace] {
         ([main] + workspaces).filter { $0.name.lowercased() == name.lowercased() }
@@ -98,11 +125,26 @@ struct ToolProject: Sendable {
     func children(of workspace: ToolWorkspace) -> [ToolWorkspace] {
         workspaces.filter { parent(of: $0).key == workspace.key }
     }
+
+    /// Its workspaces as the rule of who may act on which reads them: a worktree that is no workspace, such as an
+    /// agent's copy, merges into none.
+    var places: WorkspaceToolAction.Places<ToolWorkspace> {
+        WorkspaceToolAction.Places(
+            project: name,
+            find: workspaces(named:),
+            named: { WorkspaceToolAction.Named(name: $0.name, branch: $0.branch, path: $0.path) },
+            isMain: \.isMain,
+            isSame: { $0.key == $1.key },
+            parent: { $0.isWorkspace ? parent(of: $0) : nil }
+        )
+    }
 }
 
 // The workspace tools that read, answered by the engine for a server's agents (`/mcp`): what the engine keeps of the
-// project's worktrees, records, preferences, agents and runs, and what git reads now. The Mac's window answers its own
-// agents from its models (`AgentWorkspaceBroker`); both give the same facts in the same words.
+// project's worktrees, records, preferences, agents and runs, and what git reads now. `workspace_info` it answers this
+// Mac's agents too, through the window (`agent.tool`), which tells what it last found in the caller's workspace
+// (`WorkspaceInfoFacts`); the window answers the other tools of its own agents from its models
+// (`AgentWorkspaceBroker`), in the same words.
 extension HostEngine {
     /// The workspace tools the engine answers.
     static let workspaceToolNames: Set<String> = [
@@ -120,15 +162,22 @@ extension HostEngine {
 
     /// Runs workspace tool `params.tool` for the agent placed in `place`.
     func answerWorkspaceTool(_ params: AgentToolParams, at place: AgentWorkspace) async -> AgentToolAnswer {
-        let project = await toolProject(of: place)
+        let folder = URL(filePath: place.folder, directoryHint: .isDirectory)
+        var project = await toolProject(of: place)
+        if !project.lists(folder) {
+            // A worktree made a moment ago is in the folder before the watches tell the list of it.
+            await lists.readAgain(project.root)
+            project = await toolProject(of: place)
+        }
         // Re-check after await: the pane may have been forgotten or retired meanwhile.
         guard toolPlace(of: params.agentID) == place else {
             return AgentToolAnswer(text: Self.unknownPane(params.agentID), isError: true)
         }
-        let caller = project.workspace(holding: URL(filePath: place.folder, directoryHint: .isDirectory))
+        let caller = project.workspace(holding: folder)
         switch params.tool {
         case DrakkarMCPTools.workspaceInfo:
-            return AgentToolAnswer(text: BacklogToolAnswers.text(of: await workspaceInfo(caller, in: project)))
+            let info = await workspaceInfo(caller, in: project, at: place, told: params.workspaceInfo)
+            return AgentToolAnswer(text: BacklogToolAnswers.text(of: info))
         case DrakkarMCPTools.listWorkspaces:
             return await listWorkspaces(for: caller, in: project, agentID: params.agentID)
         case DrakkarMCPTools.workspaceStatus:
@@ -165,7 +214,7 @@ extension HostEngine {
         let names = await preferences.entry(for: root).workspaceNames
         let listed = await lists.current(of: root)
         var workspaces: [ToolWorkspace] = []
-        var others: [ToolWorkspace] = []
+        var otherEntries: [ClassifiedWorktree] = []
         var main = ToolWorkspace(name: Self.mainToolName, path: root, isMain: true)
         for entry in listed?.entries ?? [] {
             if entry.kind == .main {
@@ -174,24 +223,14 @@ extension HostEngine {
             }
             // A project's worktree of a workspace of several repositories is listed by its record.
             guard entry.kind.isWorkspace else {
-                if entry.kind != .main {
-                    others.append(
-                        ToolWorkspace(
-                            name: entry.worktree.path.lastPathComponent,
-                            path: entry.worktree.path,
-                            isMain: false,
-                            branch: entry.worktree.branch,
-                            entry: entry
-                        )
-                    )
-                }
+                if entry.kind != .main { otherEntries.append(entry) }
                 continue
             }
             guard entry.marker?.groupID == nil else { continue }
             let key = PathKey.normalized(entry.worktree.path)
             let name = WorkspaceTitle.shown(
                 renamed: names[key],
-                branch: entry.kind == .workspace ? entry.worktree.branch : nil,
+                branch: entry.kind == .workspace ? await workingBranch(of: entry) : nil,
                 folderName: entry.marker?.name ?? entry.worktree.path.lastPathComponent
             )
             workspaces.append(
@@ -211,7 +250,29 @@ extension HostEngine {
                 folderName: group.name
             )
             workspaces.append(
-                ToolWorkspace(name: name, path: group.folder, isMain: false, branch: group.branch, group: group)
+                ToolWorkspace(
+                    name: name,
+                    path: group.folder,
+                    isMain: false,
+                    branch: group.branch,
+                    group: group,
+                    groupPorts: await ports(of: group, listed: listed)
+                )
+            )
+        }
+        let workspaceKeys = Set(workspaces.map(\.key))
+        let others = otherEntries.map { entry in
+            var copyParent: URL?
+            if case .agent = entry.kind {
+                copyParent = listed?.copyParent(of: entry, root: root, workspaces: workspaceKeys)
+            }
+            return ToolWorkspace(
+                name: entry.marker?.name ?? entry.worktree.path.lastPathComponent,
+                path: entry.worktree.path,
+                isMain: false,
+                branch: entry.worktree.branch,
+                entry: entry,
+                copyParent: copyParent
             )
         }
         return ToolProject(
@@ -229,6 +290,30 @@ extension HostEngine {
 
     /// The name of the main checkout in Drakkar's tools.
     static let mainToolName = "main"
+
+    /// The branch the workspace of `entry` works on: the one checked out, or while a rebase stopped in it the one that
+    /// rebase replays, which git has no longer checked out.
+    private func workingBranch(of entry: ClassifiedWorktree) async -> String? {
+        if let branch = entry.worktree.branch { return branch }
+        guard let stopped = try? await deleter.git.operationInProgress(in: entry.worktree.path), stopped.isRebase
+        else { return nil }
+        return stopped.branch
+    }
+
+    /// The block of ports of the workspace of several repositories `group`, as the markers of its projects' worktrees
+    /// keep it, the root's own first; `nil` until one has it.
+    private func ports(of group: WorkspaceGroup, listed: Inventory?) async -> PortBlock? {
+        let inGroup = { (entry: ClassifiedWorktree) in
+            entry.marker?.groupID == group.id ? entry.marker?.groupPorts : nil
+        }
+        if let own = listed?.entries.lazy.compactMap(inGroup).first { return own }
+        for member in group.members {
+            if let ports = await lists.current(of: member.project)?.entries.lazy.compactMap(inGroup).first {
+                return ports
+            }
+        }
+        return nil
+    }
 
     // MARK: - Instructions
 
@@ -305,8 +390,21 @@ extension HostEngine {
 
     // MARK: - Reading
 
-    /// `workspace_info`: the caller's workspace, its project, parent, ports and projects.
-    private func workspaceInfo(_ workspace: ToolWorkspace, in project: ToolProject) async -> JSONValue {
+    /// `workspace_info`: the caller's workspace, its project, parent, ports and projects, its full setup and the synced
+    /// files a side could not read.
+    ///
+    /// - Parameters:
+    ///   - workspace: The caller's workspace.
+    ///   - project: Its project.
+    ///   - place: Where the engine placed the caller's pane.
+    ///   - told: What this Mac's window told of the call, `nil` for the agent's own call to `/mcp`.
+    /// - Returns: The answer's object.
+    private func workspaceInfo(
+        _ workspace: ToolWorkspace,
+        in project: ToolProject,
+        at place: AgentWorkspace,
+        told: WorkspaceInfoFacts?
+    ) async -> JSONValue {
         var object: [String: JSONValue] = [
             "workspace": .string(workspace.name),
             "project": .string(project.name),
@@ -314,45 +412,109 @@ extension HostEngine {
             "path": .string(WorkspaceEnvironment.path(of: workspace.path)),
         ]
         if workspace.isMain, let roots = project.rootProjects {
-            var projects: [JSONValue] = []
-            for root in roots {
-                var entry: [String: JSONValue] = [
-                    "project": .string(root.name), "path": .string(WorkspaceEnvironment.path(of: root.path)),
-                ]
-                if let branch = try? await deleter.git.status(in: root.path).branch {
-                    entry["branch"] = .string(branch)
-                }
-                projects.append(.object(entry))
-            }
-            object["projects"] = .array(projects)
+            object["projects"] = .array(await mainProjectFacts(roots))
         } else if let group = workspace.group {
-            let own = group.members.map { member -> JSONValue in
-                [
-                    "project": .string(member.project.lastPathComponent),
-                    "path": .string(WorkspaceEnvironment.path(of: member.worktree)),
-                    "base": .string(member.base),
-                    "branch": .string(group.branch),
-                ]
-            }
-            let readOnly = Self.instructionsGroup(group, in: project).readOnly.map { root -> JSONValue in
-                ["project": .string(root.name), "path": .string(WorkspaceEnvironment.path(of: root.path))]
-            }
-            object["projects"] = .array(own)
-            object["read_only"] = .array(readOnly)
+            object.merge(await groupFacts(of: group, in: project)) { _, group in group }
         }
         if let branch = workspace.branch { object["branch"] = .string(branch) }
-        if !workspace.isMain, let key = WorkspaceEnvironment.variables(for: workspace.path)[WorkspaceEnvironment.key] {
+        // Only a pane at a workspace's own folder gets its key, as its variables.
+        if !workspace.isMain, workspace.isWorkspace,
+            PathKey.normalized(URL(filePath: place.folder, directoryHint: .isDirectory)) == workspace.key,
+            let key = WorkspaceEnvironment.variables(for: workspace.path)[WorkspaceEnvironment.key]
+        {
             object["workspace_key"] = .string(key)
         }
         if let ports = workspace.ports {
             object["ports"] = ["base": .number(Double(ports.base)), "count": .number(Double(ports.count))]
         }
-        if !workspace.isMain {
-            let parent = project.parent(of: workspace)
-            object["parent"] = .string(parent.name)
-            if let branch = parent.branch { object["parent_branch"] = .string(branch) }
+        guard !workspace.isMain else { return .object(object) }
+        let parent = project.parent(of: workspace)
+        object["parent"] = .string(parent.name)
+        if let branch = parent.branch { object["parent_branch"] = .string(branch) }
+        if let full = await fullSetupFacts(of: workspace, in: project, told: told) {
+            object["full_setup"] = .object(full)
+        }
+        if told?.syncsFiles != false {
+            object.merge(await syncedFilesFacts(of: workspace)) { _, read in read }
         }
         return .object(object)
+    }
+
+    /// What `workspace_info` says of each project of the main checkout of a folder of several repositories: its name,
+    /// folder and branch.
+    private func mainProjectFacts(_ roots: [WorkspaceToolInstructions.Project]) async -> [JSONValue] {
+        var projects: [JSONValue] = []
+        for root in roots {
+            var entry: [String: JSONValue] = [
+                "project": .string(root.name), "path": .string(WorkspaceEnvironment.path(of: root.path)),
+            ]
+            if let branch = try? await deleter.git.status(in: root.path).branch { entry["branch"] = .string(branch) }
+            projects.append(.object(entry))
+        }
+        return projects
+    }
+
+    /// What `workspace_info` says of a workspace of several repositories: the projects its agent may change, each with
+    /// its worktree, base and the branch checked out there, and the others at their original folders, read-only.
+    private func groupFacts(of group: WorkspaceGroup, in project: ToolProject) async -> [String: JSONValue] {
+        var own: [JSONValue] = []
+        for member in group.members {
+            let key = PathKey.normalized(member.worktree)
+            let listed = await lists.current(of: member.project)?.entries.first {
+                PathKey.normalized($0.worktree.path) == key
+            }
+            own.append(
+                [
+                    "project": .string(member.project.lastPathComponent),
+                    "path": .string(WorkspaceEnvironment.path(of: member.worktree)),
+                    "base": .string(member.base),
+                    "branch": .string(listed?.worktree.branch ?? group.branch),
+                ]
+            )
+        }
+        let readOnly = Self.instructionsGroup(group, in: project).readOnly.map { root -> JSONValue in
+            ["project": .string(root.name), "path": .string(WorkspaceEnvironment.path(of: root.path))]
+        }
+        return ["projects": .array(own), "read_only": .array(readOnly)]
+    }
+
+    /// The project's full setup command, its last run in `workspace` and whether it runs there now; `nil` without one,
+    /// or while the preferences are not known.
+    private func fullSetupFacts(of workspace: ToolWorkspace, in project: ToolProject, told: WorkspaceInfoFacts?) async
+        -> [String: JSONValue]?
+    {
+        let known =
+            told == nil
+            ? flows.macSettings?.preferences(of: project.root) : await preferences.entry(for: project.root)
+        guard let known, let command = await maker.settings(of: project.root, preferences: known).fullSetup else {
+            return nil
+        }
+        var object: [String: JSONValue] = ["command": .string(command)]
+        if let run = await runLog.load().workspaces[workspace.key]?.fullSetup {
+            object["last_run"] = .object(WorkspaceSettingsWords.setupRun(run))
+        }
+        if await runningNow().at(workspace.key) == .fullSetup { object["now"] = "running" }
+        return object
+    }
+
+    /// The synced files of `workspace` a side could not read, each with its side, absolute path and why, or why none
+    /// were compared; nothing for a workspace that does not sync them, or one whose files were all read.
+    private func syncedFilesFacts(of workspace: ToolWorkspace) async -> [String: JSONValue] {
+        switch await deleter.agentFiles.summary(of: workspace.path) {
+        case .read(let summary) where !summary.unreadable.isEmpty:
+            let files = summary.unreadable.map { file -> JSONValue in
+                [
+                    "side": .string(file.side.rawValue),
+                    "path": .string(WorkspaceEnvironment.path(of: file.folder.appending(path: file.path))),
+                    "reason": .string(file.reason),
+                ]
+            }
+            return ["synced_files_unreadable": .array(files)]
+        case .failed(let reason):
+            return ["synced_files": .string("could not be read — \(reason)")]
+        case .notSynced, .read:
+            return [:]
+        }
     }
 
     /// How a listed workspace stands to the caller's.
@@ -393,7 +555,7 @@ extension HostEngine {
         guard let name = arguments["workspace"]?.stringValue?.trimming(.whitespaces), !name.isEmpty
         else { return AgentToolAnswer(text: WorkspaceToolAction.requiredName, isError: true) }
         let workspace: ToolWorkspace
-        switch Self.lookUp(name, in: project) {
+        switch WorkspaceToolAction.lookUp(name, in: project.places) {
         case .success(let found): workspace = found
         case .failure(let refusal): return AgentToolAnswer(text: refusal.message, isError: true)
         }
@@ -407,24 +569,8 @@ extension HostEngine {
         return AgentToolAnswer(text: BacklogToolAnswers.text(of: .object(object)))
     }
 
-    /// Why a call's workspace name finds none, or several.
-    struct WorkspaceRefusal: Error {
-        let message: String
-    }
-
-    /// The workspace of `project`, the main checkout included, that goes by `name` in the tools.
-    static func lookUp(_ name: String, in project: ToolProject) -> Result<ToolWorkspace, WorkspaceRefusal> {
-        let named = project.workspaces(named: name)
-        switch named.count {
-        case 0: return .failure(WorkspaceRefusal(message: WorkspaceToolAction.notFound(name, in: project.name)))
-        case 1: return .success(named[0])
-        default:
-            let listed = named.map { WorkspaceToolAction.Named(name: $0.name, branch: $0.branch, path: $0.path) }
-            return .failure(
-                WorkspaceRefusal(message: WorkspaceToolAction.ambiguity(of: name, among: listed, in: project.name))
-            )
-        }
-    }
+    /// Why a workspace tool does not act.
+    typealias WorkspaceRefusal = WorkspaceToolRefusal
 
     /// What the engine knows of a workspace: branch, task, who made it, its agent and when its usage limit starts
     /// over, commits, changes, setup, whether it is merged and, once its work ended, its agent's last report; shown to

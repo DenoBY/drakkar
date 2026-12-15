@@ -161,7 +161,7 @@ extension ReviewStore {
         if !running.isEmpty {
             Self.log.error("\(running.count) processes left behind did not stop before Delete")
         }
-        let label = { (process: (pid: Int32, name: String)) in "\(process.name) (pid \(process.pid))" }
+        let label = { (process: (pid: Int32, name: String)) in AgentDelete.label(of: process.name, pid: process.pid) }
         return (
             found.filter { !running.contains($0.pid) }.map(label),
             found.filter { running.contains($0.pid) }.map(label)

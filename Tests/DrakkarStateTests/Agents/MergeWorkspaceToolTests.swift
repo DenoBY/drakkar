@@ -107,7 +107,7 @@ struct MergeWorkspaceToolTests {
         let fixture = try await fixture()
         let result = await merge(fixture, ["workspace": .string(fixture.name)])
         #expect(!result.isError, "\(result.text)")
-        #expect(result.text.hasPrefix("Merged \(fixture.workspace.name) into main: 1 commit, 1 file."))
+        #expect(result.text == "Merged \(fixture.workspace.name) into main: 1 commit, 1 file.")
         #expect(read("work.txt", in: fixture.repo) == "work\n")
         let parents = try await fixture.disk.git("rev-list", "--parents", "-n", "1", "HEAD", in: fixture.repo)
         #expect(parents.split(separator: " ").count == 3)
@@ -118,6 +118,26 @@ struct MergeWorkspaceToolTests {
             return
         }
         #expect(target == "main")
+    }
+
+    @Test("A merge commit git refuses merges nothing; the answer is git's own words")
+    func gitRefusedMerge() async throws {
+        let fixture = try await fixture()
+        let hook = fixture.repo.appending(path: ".git/hooks/pre-merge-commit")
+        try FileManager.default.createDirectory(at: hook.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try "#!/bin/sh\necho 'no merges today' >&2\nexit 1\n".write(to: hook, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes(
+            [.posixPermissions: 0o755],
+            ofItemAtPath: hook.path(percentEncoded: false)
+        )
+        let mainHead = try await head(fixture.repo, fixture.disk)
+
+        let result = await merge(fixture, ["workspace": .string(fixture.name), "delete": true])
+
+        #expect(result.isError)
+        #expect(result.text == "Not merged: no merges today", "\(result.text)")
+        #expect(try await head(fixture.repo, fixture.disk) == mainHead)
+        #expect(fixture.disk.exists(fixture.workspace.path))
     }
 
     @Test("The merge commit is titled with the branch's first commit, not a later fix; a blank title keeps it")
@@ -158,7 +178,11 @@ struct MergeWorkspaceToolTests {
         let shell = fixture.project.addTab(in: fixture.workspace.path, kind: .shell, start: nil)
         let result = await merge(fixture, ["workspace": .string(fixture.name), "delete": true])
         #expect(!result.isError, "\(result.text)")
-        #expect(result.text.contains("Deleted \(fixture.workspace.name) with its branch."))
+        #expect(
+            result.text
+                == "Merged \(fixture.workspace.name) into main: 1 commit, 1 file.\n"
+                + "Deleted \(fixture.workspace.name) with its branch."
+        )
         #expect(!fixture.disk.exists(fixture.workspace.path))
         #expect(!fixture.project.tabs.contains { $0.workspacePath == fixture.workspace.path })
         #expect(!fixture.project.tabs.contains { $0 === shell })
@@ -933,13 +957,15 @@ struct MergeWorkspaceToolTests {
         let fixture = try await fixture()
         let unknown = await merge(fixture, ["workspace": "ws-99"])
         #expect(unknown.isError)
-        #expect(unknown.text.hasPrefix("No workspace ws-99"))
+        #expect(unknown.text == "No workspace ws-99 in repo; list_workspaces shows the workspaces by name.")
         let main = await merge(fixture, ["workspace": "main"])
         #expect(main.isError)
-        #expect(main.text.hasPrefix("main is the project's main checkout"))
+        #expect(main.text == "main is the project's main checkout: it has nothing to merge into. Name a workspace.")
         let none = await merge(fixture, [:])
         #expect(none.isError)
-        #expect(none.text.hasPrefix("`workspace` is required in the main checkout"))
+        #expect(
+            none.text == "`workspace` is required in the main checkout: a workspace's name as list_workspaces gives it."
+        )
         let stranger = await fixture.broker.call(
             tool: DrakkarMCPTools.mergeWorkspace,
             arguments: [:],
@@ -992,16 +1018,16 @@ struct MergeWorkspaceToolTests {
 
         let result = await merge(fixture, ["workspace": "login", "delete": true])
         #expect(result.isError)
-        #expect(result.text.hasPrefix("login names 3 workspaces of repo: "), "\(result.text)")
-        for workspace in [fixture.workspace, feature, fix] {
-            #expect(
-                result.text.contains(
-                    "on branch \(workspace.branch ?? "") in \(WorkspaceEnvironment.path(of: workspace.path))"
-                )
-            )
-            #expect(disk.exists(workspace.path))
+        let listed = [fixture.workspace, feature, fix].map {
+            "login on branch \($0.branch ?? "") in \(WorkspaceEnvironment.path(of: $0.path))"
         }
-        #expect(result.text.hasSuffix("ask the user to rename all but one in Drakkar's sidebar, then call again."))
+        #expect(
+            result.text
+                == "login names 3 workspaces of repo: \(listed.joined(separator: "; ")). Drakkar's tools take a "
+                + "workspace only by its name: ask the user to rename all but one in Drakkar's sidebar, then call "
+                + "again."
+        )
+        for workspace in [fixture.workspace, feature, fix] { #expect(disk.exists(workspace.path)) }
         #expect(try await head(fixture.repo, disk) == mainHead)
         #expect(fixture.review.notice == nil)
     }
@@ -1013,10 +1039,19 @@ struct MergeWorkspaceToolTests {
         let otherName = fixture.project.toolName(of: other)
         let refused = await merge(fixture, ["workspace": .string(otherName)], by: fixture.ownAgent)
         #expect(refused.isError)
-        #expect(refused.text.hasPrefix("Only the agent in the main checkout merges other workspaces"))
+        #expect(
+            refused.text
+                == "Only the agent in the main checkout merges other workspaces; from \(fixture.name) you may merge "
+                + "only \(fixture.name) itself and its child workspaces."
+        )
         let fromOther = try #require(fixture.project.tabs(for: other).first?.orderedPanes.first?.agentID)
         let alsoRefused = await merge(fixture, ["workspace": .string(fixture.name)], by: fromOther)
         #expect(alsoRefused.isError)
+        #expect(
+            alsoRefused.text
+                == "Only the agent in the main checkout merges other workspaces; from \(otherName) you may merge "
+                + "only \(otherName) itself and its child workspaces."
+        )
         #expect(read("work.txt", in: fixture.repo) == nil)
 
         let own = await merge(fixture, [:], by: fixture.ownAgent)

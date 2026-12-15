@@ -96,19 +96,6 @@ extension AgentWorkspaceBroker {
         }
     }
 
-    /// What `workspace_info` says of each project of the main checkout of a folder of several repositories:
-    /// its name, folder and branch.
-    static func mainProjectFacts(of project: ProjectStore) -> [JSONValue] {
-        projectStores(of: project).map { root, store in
-            var object: [String: JSONValue] = [
-                "project": .string(root.name),
-                "path": .string(WorkspaceEnvironment.path(of: root.path)),
-            ]
-            if let branch = store?.main.branch { object["branch"] = .string(branch) }
-            return .object(object)
-        }
-    }
-
     /// What `list_workspaces` and `workspace_status` say of each project of the main checkout of a folder of
     /// several repositories: its name, branch and uncommitted files.
     static func mainProjectCounts(of project: ProjectStore) -> [JSONValue] {
@@ -137,26 +124,6 @@ extension AgentWorkspaceBroker {
                 model: model
             )
         }
-    }
-
-    /// What `workspace_info` says of a workspace of several repositories: the projects its agent may change,
-    /// each with its worktree, base and branch, and the others at their original folders, read-only.
-    static func groupFacts(of group: WorkspaceGroup, in project: ProjectStore) -> [String: JSONValue] {
-        let projects = memberModels(of: group, in: project).map { entry -> JSONValue in
-            [
-                "project": .string(entry.name),
-                "path": .string(WorkspaceEnvironment.path(of: entry.member.worktree)),
-                "base": .string(entry.member.base),
-                "branch": .string(entry.model?.branch ?? group.branch),
-            ]
-        }
-        let readOnly = project.projectsLeftOut(of: group).map { root -> JSONValue in
-            [
-                "project": .string(root.standardizedFileURL.lastPathComponent),
-                "path": .string(WorkspaceEnvironment.path(of: root)),
-            ]
-        }
-        return ["projects": .array(projects), "read_only": .array(readOnly)]
     }
 
     /// What `list_workspaces` and `workspace_status` say of each project of a workspace of several

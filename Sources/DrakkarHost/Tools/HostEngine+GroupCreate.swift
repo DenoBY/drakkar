@@ -647,7 +647,7 @@ extension HostEngine {
         }
         let named: [String: JSONValue] = asked.workspace.map { ["workspace": .string($0)] } ?? [:]
         let workspace: ToolWorkspace
-        switch Self.target(of: named, from: caller, in: project, to: .addProject) {
+        switch WorkspaceToolAction.addProject.target(of: named, from: caller, in: project.places) {
         case .success(let found): workspace = found
         case .failure(let refusal): return refuse(refusal.message)
         }
