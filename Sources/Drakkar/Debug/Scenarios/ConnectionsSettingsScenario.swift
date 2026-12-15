@@ -23,7 +23,8 @@ import Foundation
 /// in a folder shows the folder before its name and in its tools; a move, a drag or a folder's delete that would clash
 /// names is refused; a plain secret that an automation takes asks before a move gives it another env name, which its
 /// panel shows; rows on one line, their environment's short name and binding at the right, `also` in a bound folder,
-/// nothing for no one, the address on hover, on a list like the user's.
+/// nothing for no one, the address on hover, on a list like the user's; a connection of a kind this Drakkar doesn't know
+/// is said to be skipped above the list, has no row, and stays in the file when another one is saved.
 ///
 /// The scenario's Keychain is in memory, and every server address here refuses at once.
 enum ConnectionsSettingsScenario {
@@ -91,7 +92,7 @@ enum ConnectionsSettingsScenario {
             + "move into a bound folder asks the same and has Undo; BOUND TO under Change offers a closed project of "
             + "a Welcome group, its filter narrows it, ↵ ticks and the menu stays, Esc empties the filter, then closes; "
             + "one-line rows with the environment and the binding at the right and the address on hover, on a list "
-            + "like the user's"
+            + "like the user's; a connection of an unknown kind said to be skipped, with no row, kept in the file"
     ) { s in
         let support = s.root.url.appending(path: "support", directoryHint: .isDirectory)
         let live = support.appending(path: "connections.json", directoryHint: .notDirectory)
@@ -116,6 +117,7 @@ enum ConnectionsSettingsScenario {
         try await bindFolder(s, settings: settings, connections: connections, live: live)
         try await boundToFilter(s, settings: settings, connections: connections)
         try await userList(s, settings: settings, connections: connections)
+        try await skippedKind(s, settings: settings, connections: connections, live: live)
     }
 
     private static func openPage(_ s: ScenarioContext) async throws -> NSWindow {

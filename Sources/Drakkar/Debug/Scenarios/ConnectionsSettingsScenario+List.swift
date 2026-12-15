@@ -131,6 +131,59 @@ extension ConnectionsSettingsScenario {
         await s.shot("list-staging", of: settings)
     }
 
+    /// Says above the list that a connection of a kind this Drakkar doesn't know, as a newer one writes, is skipped;
+    /// it has no row to pick or change, and a change of another connection leaves it in the file.
+    static func skippedKind(
+        _ s: ScenarioContext,
+        settings: NSWindow,
+        connections: ConnectionsStore,
+        live: URL
+    ) async throws {
+        let skipped = SkippedConnection(name: "pigeon-post", kind: "carrier-pigeon")
+        try await s.prepare("A newer Drakkar added pigeon-post of the kind carrier-pigeon to connections.json") {
+            let data = try Data(contentsOf: live)
+            var file = try s.found(try JSONSerialization.jsonObject(with: data) as? [String: Any], "connections.json")
+            var list = file["connections"] as? [Any] ?? []
+            list.append(["name": "pigeon-post", "kind": "carrier-pigeon", "loft": "roof"])
+            file["connections"] = list
+            try JSONSerialization.data(withJSONObject: file).write(to: live)
+            await connections.refresh()
+        }
+        try await s.step("Look at the top of the page") {
+        } expect: {
+            try s.check(
+                s.ui.showsText(skipped.sentence, in: settings),
+                "pigeon-post said to be skipped",
+                got: s.ui.accessibilityDump(of: settings)
+            )
+            try s.check(
+                s.ui.accessibleButtons("pigeon-post", in: settings).isEmpty,
+                "no row of pigeon-post",
+                got: "one"
+            )
+        }
+        await s.shot("list-skipped", of: settings)
+        try await s.step("Click server1") {
+            try s.user.press(try s.ui.accessibleButton("xyz.server1", in: settings))
+        } expect: {
+            try s.check(try connectionRow("xyz.server1", s, in: settings).isSelected, "server1 picked", got: "not")
+        }
+        try await s.step("Open Environment in its card") {
+            try s.user.press(try s.ui.accessibleButton("Environment", in: settings))
+        } expect: {
+            _ = try s.ui.menuItem("staging", in: settings)
+        }
+        try await s.step("Choose staging") {
+            try s.user.press(try s.ui.menuItem("staging", in: settings))
+        } expect: {
+            let environment = connections.entry(named: "xyz.server1")?.allowed?.environment
+            try s.check(environment == .staging, "server1 in staging", got: "\(String(describing: environment))")
+            let text = try String(contentsOf: live, encoding: .utf8)
+            try s.check(text.contains("carrier-pigeon"), "pigeon-post still in connections.json", got: text)
+            try s.check(s.ui.showsText(skipped.sentence, in: settings), "still said to be skipped", got: "gone")
+        }
+    }
+
     /// The row of the connection `name`, not a folder's header that reads the same.
     static func connectionRow(_ name: String, _ s: ScenarioContext, in window: NSWindow) throws -> AccessibleElement {
         try s.found(

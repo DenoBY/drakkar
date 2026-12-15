@@ -165,8 +165,21 @@ package actor ConnectionsConfig {
             fileChanged: fileChanged(),
             folders: layout.folders,
             order: layout.order,
-            bindings: allowedBindings()
+            bindings: allowedBindings(),
+            skipped: skippedConnections()
         )
+    }
+
+    /// The connections of a kind this Drakkar does not know in either file, each name once.
+    private func skippedConnections() -> [SkippedConnection] {
+        var names = Set<String>()
+        var skipped: [SkippedConnection] = []
+        for entry in foreignConnections(in: liveFile, besides: []) + foreignConnections(in: allowedFile, besides: []) {
+            let name = entry["name"]?.stringValue
+            if let name, !names.insert(name).inserted { continue }
+            skipped.append(SkippedConnection(name: name, kind: entry["kind"]?.stringValue ?? ""))
+        }
+        return skipped.sorted { ($0.name ?? "") < ($1.name ?? "") }
     }
 
     private func fileChanged() -> Date? {
@@ -1125,7 +1138,11 @@ package actor ConnectionsConfig {
     ) throws(ConnectionsConfigError) {
         let names = Set(live.map(\.name))
         let others = (live + allowed.filter { !names.contains($0.name) }).filter { $0.name != connection.name }
-        if live.named(connection.name) != nil || allowed.named(connection.name) != nil {
+        // A skipped connection would go with the file's next write under a new one of its name.
+        let skipped = skippedConnections().compactMap(\.name)
+        if live.named(connection.name) != nil || allowed.named(connection.name) != nil
+            || skipped.contains(connection.name)
+        {
             throw .nameTaken(connection.name)
         }
         let folders = layout(live: live, allowed: allowed).folders.map(\.name)
