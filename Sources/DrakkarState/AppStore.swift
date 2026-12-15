@@ -515,8 +515,8 @@ package final class AppStore {
         await inbox.start()
     }
 
-    /// Stops background work and saves the state, the review notes and the backlogs, before the app quits.
-    package func shutdown() async {
+    /// Stops the app's background work in one turn of the main actor, first of what quitting stops.
+    func stopBackgroundWork() {
         tasks.forEach { $0.cancel() }
         fetchTask?.cancel()
         saveTask?.cancel()
@@ -534,17 +534,6 @@ package final class AppStore {
         replicas.stop()
         inbox.stop()
         inboxPanes.endAll()
-        await save()
-        await keepPlaceCaches()
-        await endServerShells()
-        await purgeRemovedPlaces()
-        await services.preferences?.flush()
-        // Before the servers' clients stop: a change of a server's place waits a moment to go there.
-        await flushServerPreferences()
-        await reviews?.saveNotes()
-        await saveBacklogs()
-        await services.sessions.saveIndex()
-        await machines.stop()
     }
 
     /// Starts the hook server, or takes its endpoint, and writes the hook files and flow plugins for it.
@@ -1710,7 +1699,7 @@ package final class AppStore {
         }
     }
 
-    private func save() async {
+    func save() async {
         // Until the restore ends the windows hold only part of the saved state; the file still
         // has all of it.
         guard isReady else { return }

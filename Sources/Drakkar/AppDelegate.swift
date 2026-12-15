@@ -508,22 +508,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Saves editor tabs and the state, then lets the app quit.
     private func finish(_ sender: NSApplication) {
-        Task { [store, filesProvider, updates, channel, servers, serverTerminals, quitFinished, runMarker] in
+        let services = quitServices()
+        Task { [filesProvider, updates, services, quitFinished, runMarker] in
             // Editor tabs first: unsaved edits are saved, or the user says what to do with them.
             if let files = filesProvider, !(await files.prepareToQuit()) {
                 updates?.restartRefused()
                 sender.reply(toApplicationShouldTerminate: false)
                 return
             }
-            // A launch from now on must not hand its folders to a Drakkar that is going away;
-            // it waits for the folder instead.
-            channel?.stop()
-            updates?.stop()
-            await servers?.stop()
-            await store?.shutdown()
-            await store?.connections.gateway?.stopAll()
-            await serverTerminals?.stop()
-            await servers?.leave()
+            await services.stop()
             if let quitFinished {
                 // Saved and stopped as at a quit: the run ended cleanly, though the process goes on.
                 runMarker?.end()
@@ -532,6 +525,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             sender.reply(toApplicationShouldTerminate: true)
         }
+    }
+
+    /// What quitting stops, in order: the app's own services around the store's part.
+    private func quitServices() -> ServiceGroup {
+        let (store, updates, channel, servers, serverTerminals) = (store, updates, channel, servers, serverTerminals)
+        let stop = AppStore.quitStopLimit
+        let wait = AppStore.quitWaitLimit
+        return ServiceGroup(
+            [
+                // A launch from now on must not hand its folders to a Drakkar that is going away; it waits for the
+                // folder instead.
+                ServiceGroup.Entry("the launch channel", within: stop) { channel?.stop() },
+                ServiceGroup.Entry("updates", within: stop) { await updates?.stop() },
+                ServiceGroup.Entry("the machine screens", within: wait) { await servers?.stop() },
+            ]
+                + (store?.quitServices ?? [])
+                + [
+                    ServiceGroup.Entry("the connections' servers", within: wait) {
+                        await store?.connections.gateway?.stopAll()
+                    },
+                    ServiceGroup.Entry("the servers' terminals", within: wait) { await serverTerminals?.stop() },
+                    ServiceGroup.Entry("the servers' ssh", within: wait) { await servers?.leave() },
+                ]
+        )
     }
 
     func application(_ sender: NSApplication, open urls: [URL]) {

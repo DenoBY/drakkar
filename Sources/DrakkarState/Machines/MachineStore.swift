@@ -28,7 +28,7 @@ nonisolated package protocol ServerLink: Sendable {
 /// machine list.
 @MainActor
 @Observable
-package final class MachineStore {
+package final class MachineStore: Service {
     /// This Mac: its host's engine runs in the app, behind the same client as a server's.
     package let thisMac: Machine
     /// The servers, in the order they were added.
