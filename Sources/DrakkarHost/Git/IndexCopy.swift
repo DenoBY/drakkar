@@ -32,9 +32,7 @@ struct IndexCopy {
         let file = folder.appending(path: "index", directoryHint: .notDirectory)
         // The index names the user's files: a folder of this call's own, 0700.
         guard mkdir(folder.path(percentEncoded: false), 0o700) == 0 else { return nil }
-        do {
-            try FileManager.default.copyItem(at: index, to: file)
-        } catch {
+        guard Self.copy(index, to: file) else {
             try? FileManager.default.removeItem(at: folder)
             return nil
         }
@@ -44,6 +42,33 @@ struct IndexCopy {
 
     func remove() {
         try? FileManager.default.removeItem(at: folder)
+    }
+
+    /// Copies the index at `index` to `file` with the index's own modification time.
+    ///
+    /// Git trusts an entry's stat data only for a file older than the index it reads; one written as late as the
+    /// index, as by `git add` and an edit within the same second, it compares by content. A copy dated now would
+    /// pass such an edited file for clean, and `git diff --cached` would read its bytes for the staged blob.
+    private static func copy(_ index: URL, to file: URL) -> Bool {
+        let input = open(index.path(percentEncoded: false), O_RDONLY | O_CLOEXEC)
+        guard input >= 0 else { return false }
+        let reader = Descriptor(input)
+        var info = stat()
+        guard fstat(input, &info) == 0 else { return false }
+        let output = open(file.path(percentEncoded: false), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0o600)
+        guard output >= 0 else { return false }
+        let writer = Descriptor(output)
+        do {
+            try writer.writeAll(try reader.rest())
+        } catch {
+            return false
+        }
+        #if canImport(Darwin)
+            let times = [info.st_atimespec, info.st_mtimespec]
+        #else
+            let times = [info.st_atim, info.st_mtim]
+        #endif
+        return futimens(writer.descriptor, times) == 0
     }
 
     /// The index of the work tree at `root`: in `.git` of the main checkout, in the gitdir a linked worktree's or

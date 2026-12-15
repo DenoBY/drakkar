@@ -163,6 +163,33 @@ struct GitClientTests {
         }
     }
 
+    @Test("Diff of the index tells the staged blob of a file edited in place as late as the index was written")
+    func diffOfIndexTellsStagedBlobOfRacyEdit() async throws {
+        let repo = try await TempRepository()
+        try repo.write("a.txt", "one\ntwo\n")
+        try await repo.commitAll("init")
+        // Its stat data matches the entry's but for the change time, which git then ignores.
+        try await repo.git("config", "core.trustctime", "false")
+        let file = repo.url.appending(path: "a.txt")
+        let filePath = file.path(percentEncoded: false)
+        let index = try await repo.git("rev-parse", "--path-format=absolute", "--git-path", "index")
+        let written = Date(timeIntervalSince1970: (Date.now.timeIntervalSince1970 - 3600).rounded(.down))
+        try repo.write("a.txt", "one\ntwo\nthree\n")
+        try FileManager.default.setAttributes([.modificationDate: written], ofItemAtPath: filePath)
+        try await repo.git("add", "a.txt")
+        let handle = try FileHandle(forWritingTo: file)
+        try handle.write(contentsOf: Data("one\nTWO\nthree\n".utf8))
+        try handle.close()
+        for path in [filePath, index] {
+            try FileManager.default.setAttributes([.modificationDate: written], ofItemAtPath: path)
+        }
+
+        let staged = try await git.git(["diff", "--cached"], in: repo.url).stdoutText
+        #expect(staged.contains("\n+three\n") && !staged.contains("TWO"), "\(staged)")
+        let unstaged = try await git.git(["diff"], in: repo.url).stdoutText
+        #expect(unstaged.contains("\n-two\n+TWO\n"), "\(unstaged)")
+    }
+
     /// The file `path` is and when it was written: git replaces the index by a rename.
     private static func identity(of path: String) throws -> [String] {
         let attributes = try FileManager.default.attributesOfItem(atPath: path)
