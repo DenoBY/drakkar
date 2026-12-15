@@ -18,15 +18,17 @@ extension HostEngine {
 
     /// The tools the engine answers only for an agent's own call to `/mcp`: the Mac's window answers its agents'
     /// connection tools itself, the workspace tools that create, change or end a workspace, and the workspace settings
-    /// tools that save, run or try a setup.
+    /// tools that save or try a setup.
     static let agentOnlyToolNames = workspaceToolNames.union(AutomationMCPTools.connectionNames)
         .union(settingsToolNames).subtracting(clientToolNames)
 
     /// The workspace and workspace settings tools the engine answers for the Mac's window too: what only the window
-    /// knows comes as ``AgentToolParams/workspaceInfo``, ``AgentToolParams/rows`` and ``AgentToolParams/settings``.
+    /// knows comes as ``AgentToolParams/workspaceInfo``, ``AgentToolParams/rows`` and ``AgentToolParams/settings``, and
+    /// what only it can do it applies (``AgentToolAnswer/apply``).
     static let clientToolNames: Set<String> = [
         DrakkarMCPTools.workspaceInfo, DrakkarMCPTools.listWorkspaces, DrakkarMCPTools.workspaceStatus,
         WorkspaceSettingsMCPTools.workspaceSettings, WorkspaceSettingsMCPTools.workspaceSetupGuide,
+        WorkspaceSettingsMCPTools.runWorkspaceSetup,
     ]
 
     /// Runs one of the engine's tools for the agent of the pane `params` names.
@@ -38,8 +40,8 @@ extension HostEngine {
     ///     pane's agent start or speak.
     /// - Returns: The answer; an unknown pane, one outside every project or a tool the engine does not answer gets an
     ///   error the agent reads. A client gets no connection tool, no workspace tool that creates, changes or ends a
-    ///   workspace and no settings tool that changes anything, as the Mac's window answers its agents' own, and a flow
-    ///   tool only with ``AgentToolParams/flow``: the window applies the change itself.
+    ///   workspace and no settings tool that saves or tries a setup, as the Mac's window answers its agents' own, and a
+    ///   flow tool only with ``AgentToolParams/flow``: the window applies the change itself.
     func answerTool(_ params: AgentToolParams, origin: String? = nil, agent: AgentKind = .defaultAgent) async
         -> AgentToolAnswer
     {
@@ -55,13 +57,16 @@ extension HostEngine {
         else {
             return AgentToolAnswer(text: "Drakkar has no tool \(params.tool).", isError: true)
         }
+        if let applied = params.applied { return await answerApplied(applied, origin: origin, agentID: params.agentID) }
         if FlowMCPTools.names.contains(params.tool) {
             // The pane's agent as the engine saw it start or speak.
             return await answerFlowTool(params, at: place, agent: turns[params.agentID]?.kind ?? agent)
         }
         if Self.workspaceToolNames.contains(params.tool) { return await answerWorkspaceTool(params, at: place) }
         if Self.automationToolNames.contains(params.tool) { return await answerAutomationTool(params, at: place) }
-        if Self.settingsToolNames.contains(params.tool) { return await answerSettingsTool(params, at: place) }
+        if Self.settingsToolNames.contains(params.tool) {
+            return await answerSettingsTool(params, at: place, origin: origin)
+        }
         return await answerBacklogTool(params, at: place, origin: origin)
     }
 

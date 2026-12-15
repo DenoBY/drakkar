@@ -23,20 +23,19 @@ import Foundation
 /// on its first level, and each one path there syncs at once. Each save is remembered for Undo and shown as a notice in
 /// the window of the caller's pane, unless Workspace settings show that project and the change.
 ///
-/// `workspace_settings` and `workspace_setup_guide` this Mac's host answers, reading the files, the preferences and the
-/// last runs itself, told what only the window holds (`SettingsToolFacts`): the workspaces it lists and what runs in
-/// each.
-/// `run_workspace_setup` runs a setup the user allowed again, as Run again on the
-/// Setup failed strip does, or the full setup, as Run full setup does; in a workspace of several
-/// repositories each project's, through the folder's ``ProjectStore/runGroupSetup(at:projects:)``.
+/// `workspace_settings`, `workspace_setup_guide` and `run_workspace_setup` this Mac's host answers, reading the files,
+/// the preferences and the last runs itself, told what only the window holds (`SettingsToolFacts`,
+/// `WorkspaceRowsFacts`): the workspaces it lists and what runs in each. The setup the host decides `run_workspace_setup`
+/// runs the window starts, as Run again on the Setup failed strip does, or the full setup, as Run full setup does; in a
+/// workspace of several repositories each project's, through the folder's ``ProjectStore/runGroupSetup(at:projects:)``.
 /// `try_workspace_setup` makes a trial workspace, runs its setup and deletes it.
 @MainActor
 final class WorkspaceSettingsToolBroker {
     weak var app: AppStore?
     /// Names and finds workspaces as the workspace tools do.
     let workspaces: AgentWorkspaceBroker
-    /// How long `run_workspace_setup` and `try_workspace_setup` wait for the setup before they answer that
-    /// it still runs: within the MCP request's two minutes.
+    /// How long `try_workspace_setup` waits for the setup before it answers that it still runs: within the MCP
+    /// request's two minutes.
     var setupAnswerLimit: Duration = .seconds(100)
     /// The trials `try_workspace_setup` started, by the normalized root of the project tried: running, or
     /// ended with no call told the outcome yet.
@@ -128,7 +127,7 @@ final class WorkspaceSettingsToolBroker {
         case WorkspaceSettingsMCPTools.saveWorkspaceSettings:
             return await saveTool(arguments, app: app, for: caller)
         case WorkspaceSettingsMCPTools.runWorkspaceSetup:
-            return await runSetup(arguments, for: caller)
+            return await runSetup(arguments, for: caller, agentID: agentID, app: app)
         case WorkspaceSettingsMCPTools.tryWorkspaceSetup:
             return await trySetup(arguments, for: caller, agentID: agentID)
         default:

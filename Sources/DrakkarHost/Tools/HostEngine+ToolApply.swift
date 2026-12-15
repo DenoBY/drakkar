@@ -1,0 +1,105 @@
+import DrakkarModel
+import DrakkarProtocol
+
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
+
+/// What the engine had clients' windows apply for their agents' tools, until each window reports what came of it, and
+/// the answers to those reports.
+struct EngineApplies {
+    /// How long an apply waits for its window's report, and an answer is kept for a repeat of the report.
+    var lifetime: Duration = .seconds(600)
+    /// What the engine decided of each apply whose window has not reported yet, by the apply's id.
+    var pending: [UUID: PendingApply] = [:]
+    /// The answers to the windows' reports, by the apply's id.
+    var answered: [UUID: AnsweredApply] = [:]
+}
+
+/// An apply whose window has not reported yet.
+struct PendingApply: Sendable {
+    /// The client whose window applies it.
+    let origin: String
+    /// The pane of the agent whose call it is.
+    let agentID: String
+    let words: ApplyWords
+    let since: ContinuousClock.Instant
+}
+
+/// What the engine words a window's report of an apply by.
+enum ApplyWords: Sendable {
+    case runSetup(RunSetupWords)
+}
+
+/// The answer to a window's report of an apply.
+struct AnsweredApply: Sendable {
+    let origin: String
+    let answer: Task<AgentToolAnswer, Never>
+    let since: ContinuousClock.Instant
+}
+
+/// What this Mac's window tells of an agent's call whose answer it may apply: what only the window shows of the
+/// caller's project, and which client it is.
+struct WindowCall: Sendable {
+    let origin: String
+    let agentID: String
+    let rows: WorkspaceRowsFacts
+}
+
+// Agents' tools whose effect only this Mac's window can apply, such as a setup on a workspace's row with its strip,
+// Stop and log: the engine decides and answers with what to apply (`AgentToolAnswer.apply`); the window applies it
+// once, on the answer it got, and reports what came of it under the apply's id (`AgentToolParams.applied`), which the
+// engine words for the agent. A repeated report, as after a lost answer, gets the same answer; a report of an apply the
+// engine no longer keeps, after its lifetime or once its client went, gets `callForgotten`.
+extension HostEngine {
+    /// The answer that has the window of `window` apply `apply`, kept with `words` until the window reports.
+    func applying(_ apply: WorkspaceToolApply, words: ApplyWords, for window: WindowCall) -> AgentToolAnswer {
+        forgetOldApplies()
+        applies.pending[apply.id] = PendingApply(
+            origin: window.origin,
+            agentID: window.agentID,
+            words: words,
+            since: .now
+        )
+        return AgentToolAnswer(text: "", apply: apply)
+    }
+
+    /// Answers the report `applied` of the client `origin` for the agent of the pane `agentID`.
+    func answerApplied(_ applied: WorkspaceToolApplied, origin: String?, agentID: String) async -> AgentToolAnswer {
+        forgetOldApplies()
+        let forgotten = AgentToolAnswer(text: WorkspaceToolAction.callForgotten, isError: true)
+        if let answered = applies.answered[applied.id] {
+            guard answered.origin == origin else { return forgotten }
+            return await answered.answer.value
+        }
+        guard let pending = applies.pending[applied.id], pending.origin == origin, pending.agentID == agentID else {
+            return forgotten
+        }
+        applies.pending[applied.id] = nil
+        let answer = Task { await self.answer(pending.words, applied.outcome) }
+        applies.answered[applied.id] = AnsweredApply(origin: pending.origin, answer: answer, since: .now)
+        return await answer.value
+    }
+
+    /// The answer the agent gets for what came of an apply.
+    private func answer(_ words: ApplyWords, _ outcome: WorkspaceToolApplied.Outcome) async -> AgentToolAnswer {
+        switch words {
+        case .runSetup(let run): await runSetupAnswer(run, outcome)
+        }
+    }
+
+    /// Forgets the applies and answers of the client `origin`, gone: none of its windows reports any more.
+    func appliesClientGone(_ origin: String) {
+        applies.pending = applies.pending.filter { $0.value.origin != origin }
+        applies.answered = applies.answered.filter { $0.value.origin != origin }
+    }
+
+    private func forgetOldApplies() {
+        let now = ContinuousClock.now
+        let lifetime = applies.lifetime
+        applies.pending = applies.pending.filter { now - $0.value.since < lifetime }
+        applies.answered = applies.answered.filter { now - $0.value.since < lifetime }
+    }
+}

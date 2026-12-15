@@ -100,6 +100,8 @@ package actor HostEngine {
     var childStarts: EngineChildStarts
     /// The setups, trials and saves of the agents' workspace settings tools (`HostEngine+SettingsTools`).
     var settingsRuns = EngineSettingsRuns()
+    /// What clients' windows apply for their agents' tools, and the answers to their reports (`HostEngine+ToolApply`).
+    var applies = EngineApplies()
     /// The merges whose askers no longer wait for them.
     nonisolated let mergeStops = MergeStops()
     /// The last runs of the projects' setup and teardown.
@@ -1261,6 +1263,7 @@ package actor HostEngine {
         if !clients.values.contains(where: { $0.origin == client.origin }) {
             deleteClientGone(client.origin)
             settingsClientGone(client.origin)
+            appliesClientGone(client.origin)
         }
         for task in client.running.values {
             task.cancel()

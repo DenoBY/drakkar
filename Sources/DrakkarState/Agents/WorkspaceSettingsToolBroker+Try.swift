@@ -79,7 +79,7 @@ extension WorkspaceSettingsToolBroker {
 
     /// Waits for `trial` at most ``setupAnswerLimit``; the outcome, once told, is forgotten.
     private func answer(_ trial: SetupTrial, key: String) async -> MCPToolResult {
-        switch await wait(for: trial.task) {
+        switch await wait(for: trial.task, within: setupAnswerLimit) {
         case .ended(let result):
             if trials[key]?.task == trial.task { trials[key] = nil }
             return result

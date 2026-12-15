@@ -5,7 +5,8 @@ import DrakkarModel
 ///
 /// The engine's answers about a workspace the window shows take these over what it knows itself.
 package struct WorkspaceRowsFacts: Codable, Hashable, Sendable {
-    /// The main checkout, the workspaces, the agents' copies and the other worktrees, in the order of the sidebar.
+    /// The main checkout, the workspaces, the agents' copies and the other worktrees, in the order of the sidebar, then
+    /// the worktrees of the projects of a folder of several repositories.
     package var rows: [Row]
     /// The workspaces the window is still creating, in the order of the sidebar.
     package var creating: [Creating]
@@ -26,6 +27,8 @@ package struct WorkspaceRowsFacts: Codable, Hashable, Sendable {
         package var fullSetup: WorkspaceToolFacts.FullSetup?
         /// Whether Review marked it merged.
         package var merged: Bool
+        /// What the window does to the folder beside which no setup runs; `nil` for neither.
+        package var busy: Busy?
 
         package init(
             path: String,
@@ -35,7 +38,8 @@ package struct WorkspaceRowsFacts: Codable, Hashable, Sendable {
             setup: WorkspaceToolFacts.Setup,
             setupError: String?,
             fullSetup: WorkspaceToolFacts.FullSetup?,
-            merged: Bool
+            merged: Bool,
+            busy: Busy? = nil
         ) {
             self.path = path
             self.note = note
@@ -45,7 +49,15 @@ package struct WorkspaceRowsFacts: Codable, Hashable, Sendable {
             self.setupError = setupError
             self.fullSetup = fullSetup
             self.merged = merged
+            self.busy = busy
         }
+    }
+
+    /// What the window does to a folder beside which no setup runs.
+    package enum Busy: String, Codable, Hashable, Sendable {
+        /// It still makes it: files are copied or its first setup runs.
+        case creating
+        case deleting
     }
 
     /// A workspace the window is still creating: its files are copied or its setup runs.

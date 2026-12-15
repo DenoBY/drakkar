@@ -33,8 +33,8 @@ struct RunSetupPinTests {
         }
 
         /// Has a setup that outlasts this long answer that it still runs.
-        func answerWithin(_ limit: Duration) {
-            tools.workspaceSettings.setupAnswerLimit = limit
+        func answerWithin(_ limit: Duration) async throws {
+            try await #require(disk.played.engine.withLock { $0 }).setSetupAnswerLimit(limit)
         }
     }
 
@@ -348,7 +348,7 @@ struct RunSetupPinTests {
         let search = try await disk.newWorkspace(in: project, type: "feature", name: "search")
         let key = PathKey.normalized(search.path)
         Self.allow(project, setup: "sleep 1", full: "sleep 1")
-        fixture.answerWithin(.milliseconds(100))
+        try await fixture.answerWithin(.milliseconds(100))
 
         #expect(
             await fixture.run(["workspace": "search"]).text
@@ -387,11 +387,12 @@ struct RunSetupPinTests {
     }
 
     private func groupFixture() async throws -> Fixture {
-        let fixture = try await fixture(repositories: ["shop", "shop/api", "shop/web", "shop/docs"], folder: "shop") {
-            disk in
+        let ignoreProjects = { (disk: DiskWorkspaces) in
             try disk.write(".gitignore", "api/\nweb/\ndocs/\n", in: disk.repo("shop"))
-            try await disk.commitAll("Ignore the projects", in: disk.repo("shop"))
+            _ = try await disk.commitAll("Ignore the projects", in: disk.repo("shop"))
         }
+        let repositories = ["shop", "shop/api", "shop/web", "shop/docs"]
+        let fixture = try await fixture(repositories: repositories, folder: "shop", prepare: ignoreProjects)
         for name in ["api", "web"] {
             let store = try #require(fixture.project.members.first { $0.project.name == name })
             Self.allow(store, setup: "echo \(name)", full: name == "api" ? "echo full" : nil)
@@ -495,7 +496,7 @@ struct RunSetupPinTests {
         )
 
         api.updatePreferences { $0.setupCommand = "sleep 1" }
-        fixture.answerWithin(.milliseconds(100))
+        try await fixture.answerWithin(.milliseconds(100))
         #expect(
             await fixture.run(["workspace": "form", "project": "api"]).text
                 == "The setup of api in form still runs after 0 s; Drakkar shows it on the workspace's row. Call "

@@ -26,7 +26,7 @@ extension WorkspaceSettingsToolBroker {
 
     /// What the window holds of the project `place` and of each project of its folder it has read: the machines and
     /// the workspaces it lists.
-    private func settingsFacts(of place: ProjectStore, app: AppStore) -> SettingsToolFacts {
+    func settingsFacts(of place: ProjectStore, app: AppStore) -> SettingsToolFacts {
         let members = place.repository.projects.filter { !$0.isRoot }.compactMap { place.projectStore(at: $0.path) }
         var projects: [String: SettingsToolFacts.Project] = [:]
         for store in [place] + members {

@@ -18,8 +18,9 @@ extension AppStore {
     ///   - flow: What the window knows of a flow tool's call that the host does not.
     ///   - backlog: What the window knows of a backlog tool's call by the agent of its Scratch.
     ///   - workspaceInfo: What the window knows of a `workspace_info` call that the host does not.
-    ///   - rows: What the window shows of the workspaces of the caller's project, for `list_workspaces` and
-    ///     `workspace_status`.
+    ///   - rows: What the window shows of the workspaces of the caller's project, for `list_workspaces`,
+    ///     `workspace_status` and `run_workspace_setup`.
+    ///   - applied: What came of what the host's answer to the same call had the window apply.
     /// - Returns: The host's answer, or why there is none: `outcomeUnknown` when it may have run.
     func runInHost(
         _ tool: String,
@@ -30,7 +31,8 @@ extension AppStore {
         flow: FlowToolFacts? = nil,
         backlog: BacklogToolFacts? = nil,
         workspaceInfo: WorkspaceInfoFacts? = nil,
-        rows: WorkspaceRowsFacts? = nil
+        rows: WorkspaceRowsFacts? = nil,
+        applied: WorkspaceToolApplied? = nil
     ) async -> Result<AgentToolAnswer, HostError> {
         placeAgents()
         agentPlacements.tell(running: workspacesRunning())
@@ -43,7 +45,8 @@ extension AppStore {
             flow: flow,
             backlog: backlog,
             workspaceInfo: workspaceInfo,
-            rows: rows
+            rows: rows,
+            applied: applied
         )
         do {
             return .success(try await agentPlacements.tool(params))
@@ -81,10 +84,13 @@ extension AppStore {
     }
 
     /// What the window shows of the main checkout, the workspaces and the other worktrees of `project`, in the order of
-    /// its sidebar, and of the workspaces it is still creating there: the rows' notes, the agents of their tabs, their
-    /// setup strips and questions, and Review's merged marks.
+    /// its sidebar, then of the worktrees of the projects of its folder, and of the workspaces it is still creating
+    /// there: the rows' notes, the agents of their tabs, their setup strips and questions, whether they are being made or
+    /// deleted, and Review's merged marks.
     func workspaceRowsFacts(of project: ProjectStore) -> WorkspaceRowsFacts {
-        let rows = ([project.main] + project.copies).map { workspace in
+        let shown = ([project.main] + project.copies).map { (project, $0) }
+        let members = project.members.flatMap { member in member.workspaces.map { (member, $0) } }
+        let rows = (shown + members).map { project, workspace in
             let tabs = project.tabs(for: workspace)
             let panes = tabs.flatMap(\.orderedPanes).filter { $0.kind.isAgent }
             var setupError: String?
@@ -100,7 +106,8 @@ extension AppStore {
                 setup: Self.shownSetup(of: workspace, in: project),
                 setupError: setupError,
                 fullSetup: Self.shownFullSetup(of: workspace, in: project),
-                merged: workspace.isMerged
+                merged: workspace.isMerged,
+                busy: Self.busy(workspace, in: project)
             )
         }
         let creating = project.creatingWorkspaces.map { pending in
@@ -111,6 +118,13 @@ extension AppStore {
             )
         }
         return WorkspaceRowsFacts(rows: rows, creating: creating)
+    }
+
+    /// Whether the window still makes `workspace` or deletes it.
+    private static func busy(_ workspace: WorkspaceModel, in project: ProjectStore) -> WorkspaceRowsFacts.Busy? {
+        if project.isBeingCreated(workspace) { return .creating }
+        if project.removingWorktrees.contains(PathKey.normalized(workspace.path)) { return .deleting }
+        return nil
     }
 
     /// Where the setup of `workspace` stands as the window shows it: "Run this setup?", a running setup, its strip.

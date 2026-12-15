@@ -1,255 +1,94 @@
 import DrakkarModel
+import DrakkarProtocol
 import DrakkarServices
 import Foundation
 
 extension WorkspaceSettingsToolBroker {
-    /// `run_workspace_setup`: Run again for an agent, in one workspace of the caller's project; with
-    /// `full: true`, Run full setup.
+    /// `run_workspace_setup`, which this Mac's host answers: the window starts the setup the host decided on, on the
+    /// workspace's row as Run again and Run full setup do, waits for it as long as the host says, and has the host word
+    /// how it went.
     ///
-    /// An agent in a workspace runs its own workspace's setup, the main checkout's agent that of any
-    /// workspace of the project. Only a setup the user allowed runs: one waiting for Allow, skipped, not
-    /// yet approved or whose `.drakkar/workspace/` scripts changed since is refused, not asked about (unless the
-    /// scripts change between the check and the run: then "Run this setup?" asks, as on any run; a full
-    /// setup is then only refused). The full setup runs only in a workspace whose setup ended well
-    /// (``ProjectStore/fullSetupBlock(at:)``). The answer comes when the command ends, or after
-    /// ``setupAnswerLimit`` with a line that it still runs.
-    func runSetup(_ arguments: [String: JSONValue], for caller: Caller) async -> MCPToolResult {
-        let asked: (full: Bool, project: String?)
-        switch Self.runArguments(in: arguments) {
-        case .success(let value): asked = value
-        case .failure(let refusal): return .error(refusal.message)
-        }
-        let full = asked.full
-        let project = caller.place
-        let target: WorkspaceModel
-        switch self.target(arguments["workspace"]?.stringValue, for: caller) {
-        case .success(let found): target = found
-        case .failure(let refusal): return .error(refusal.message)
-        }
-        if let group = project.workspaceGroup(of: target) {
-            return await runGroupSetup(group, in: target, only: asked.project, full: full, of: project)
-        }
-        if case .failure(let refusal) = Self.projectStore(named: asked.project, in: project) {
-            return .error(refusal.message)
-        }
-        return await runSetup(in: target, of: project, full: full)
-    }
-
-    /// Runs the setup, or the full setup with `full`, of `target`, a workspace of one repository.
-    private func runSetup(in target: WorkspaceModel, of project: ProjectStore, full: Bool) async -> MCPToolResult {
-        let id = project.toolName(of: target)
-        if let refusal = Self.refusal(toRun: target, named: id, in: project, full: full) {
-            return .error(refusal)
-        }
-        let started = full ? project.startFullSetup(in: target.path) : project.startSetupAgain(in: target.path)
-        let name = full ? "full setup" : "setup"
-        switch await wait(for: started) {
-        case .ended(nil):
-            return .error("\(id) went away while its \(name) ran.")
-        case .ended(let run?) where full && run.result == .notApproved:
-            return .error(Self.notAllowed(in: project))
-        case .ended(let run?):
-            var object = Self.facts(ofSetup: run)
-            object["workspace"] = .string(id)
-            if full { object["full_setup"] = true }
-            return MCPToolResult(text: AgentWorkspaceBroker.text(of: .object(object)))
-        case .stillRunning:
-            return MCPToolResult(text: stillRunsNote(of: "\(id)'s \(name)"))
-        }
-    }
-
-    /// The answer when a setup outlasted ``setupAnswerLimit``.
-    private func stillRunsNote(of subject: String) -> String {
-        WorkspaceSettingsWords.stillRuns(subject, seconds: Int(setupAnswerLimit.components.seconds))
-    }
-
-    /// Runs `run_workspace_setup` in a workspace of several repositories.
-    ///
-    /// The setup, or the full setup, of each of its projects that has one, or only of the project `name`, each in its
-    /// own folder by its own store, in the folder's order. The folder's own settings never run there: a root that is a
-    /// repository is the workspace's folder, and a root without git has none.
-    private func runGroupSetup(
-        _ group: WorkspaceGroup,
-        in workspace: WorkspaceModel,
-        only name: String?,
-        full: Bool,
-        of folder: ProjectStore
-    ) async -> MCPToolResult {
-        let id = folder.toolName(of: workspace)
-        let command = full ? "full setup" : "setup"
-        let targets: [(target: GroupSetupTarget, model: WorkspaceModel)]
-        switch Self.groupTargets(of: group, named: id, only: name, full: full, in: folder) {
-        case .success(let found): targets = found
-        case .failure(let refusal): return .error(refusal.message)
-        }
-        if let refusal = Self.groupRefusal(toRun: targets, in: workspace, named: id, of: folder, full: full) {
-            return .error(refusal)
-        }
-        let projects = targets.map(\.target)
-        let started =
-            full
-            ? folder.runGroupFullSetup(at: workspace.path, projects: projects)
-            : folder.runGroupSetup(at: workspace.path, projects: projects)
-        guard let runs = started else {
-            return .error("\(id)'s setup or teardown is already running; call workspace_settings once it ends.")
-        }
-        switch await wait(for: runs) {
-        case .ended(let runs):
-            var object: [String: JSONValue] = [
-                "workspace": .string(id), "projects": .array(runs.map { Self.facts(of: $0, full: full) }),
-            ]
-            if full { object["full_setup"] = true }
-            return MCPToolResult(text: AgentWorkspaceBroker.text(of: .object(object)))
-        case .stillRunning:
-            let names = WorkspaceTaskArguments.list(targets.map(\.target.name))
-            return MCPToolResult(text: stillRunsNote(of: "The \(command) of \(names) in \(id)"))
-        }
-    }
-
-    /// Why the setups of `targets` in the workspace of several repositories `workspace` must not run now,
-    /// `nil` when they may.
-    private static func groupRefusal(
-        toRun targets: [(target: GroupSetupTarget, model: WorkspaceModel)],
-        in workspace: WorkspaceModel,
-        named id: String,
-        of folder: ProjectStore,
-        full: Bool
-    ) -> String? {
-        if folder.isBeingCreated(workspace) { return "\(id) is still being created; its setup runs as part of that." }
-        if folder.removingWorktrees.contains(PathKey.normalized(workspace.path)) {
-            return "\(id) is being deleted, so its setup does not run."
-        }
-        if folder.groupSetup(at: workspace.path)?.phase == .running {
-            return "\(id)'s setup is already running; call workspace_settings once it ends."
-        }
-        if folder.runsFullSetup(at: workspace.path) {
-            return "\(id)'s full setup is already running; call workspace_settings once it ends."
-        }
-        if folder.waitsForApproval(workspace.path) {
-            return "Not run: \(id)'s setup is waiting for the user's answer to Run this setup? in Drakkar."
-        }
-        for (target, model) in targets {
-            let named = "\(target.name) in \(id)"
-            if let refusal = refusal(toRun: model, named: named, in: target.store, full: full) { return refusal }
-        }
-        return nil
-    }
-
-    /// One project's run of a workspace of several repositories, for the agent.
-    private static func facts(of entry: GroupSetupRun, full: Bool) -> JSONValue {
-        guard let run = entry.run else {
-            return WorkspaceSettingsWords.groupRunNotRun(entry.project, notAllowed: false)
-        }
-        if full, run.result == .notApproved {
-            return WorkspaceSettingsWords.groupRunNotRun(entry.project, notAllowed: true)
-        }
-        var object = facts(ofSetup: run)
-        object["project"] = .string(entry.project)
-        return .object(object)
-    }
-
-    /// The projects of `group` whose setup, or full setup with `full`, runs: each with its store, worktree and
-    /// row, in the folder's order; only the project `name` with one.
-    private static func groupTargets(
-        of group: WorkspaceGroup,
-        named id: String,
-        only name: String?,
-        full: Bool,
-        in folder: ProjectStore
-    ) -> Result<[(target: GroupSetupTarget, model: WorkspaceModel)], Refusal> {
-        let command = full ? "full setup" : "setup"
-        let projects = folder.repository.projects.filter { !$0.isRoot && group.member(of: $0.path) != nil }
-        var chosen = projects
-        if let name {
-            guard
-                let root = folder.repository.projects.first(where: {
-                    $0.name.caseInsensitiveCompare(name) == .orderedSame
-                })
-            else { return .failure(Refusal(message: unknownProject(name, in: folder))) }
-            let names = projects.map(\.name)
-            if root.isRoot {
-                return .failure(
-                    Refusal(
-                        message: WorkspaceSettingsWords.folderItselfRuns(
-                            root.name,
-                            in: id,
-                            command: command,
-                            projects: names
-                        )
-                    )
-                )
-            }
-            guard group.member(of: root.path) != nil else {
-                return .failure(
-                    Refusal(message: WorkspaceSettingsWords.notInWorkspace(root.name, of: id, projects: names))
-                )
-            }
-            chosen = [root]
-        }
-        var targets: [(target: GroupSetupTarget, model: WorkspaceModel)] = []
-        for root in chosen {
-            guard let store = folder.projectStore(at: root.path), let member = group.member(of: root.path),
-                let model = store.workspace(at: member.worktree)
-            else {
-                return .failure(
-                    Refusal(message: "Drakkar is still reading \(root.name) in \(id); try again in a moment.")
-                )
-            }
-            let settings = store.workspaceSettings()
-            // Without a name, a project with nothing to run is left out; named, its refusal says so.
-            if name == nil, (full ? settings.fullSetup : settings.setup) == nil { continue }
-            targets.append((GroupSetupTarget(name: root.name, store: store, worktree: member.worktree), model))
-        }
-        guard !targets.isEmpty else {
-            return .failure(Refusal(message: WorkspaceSettingsWords.nothingToRunInGroup(id, command: command)))
-        }
-        return .success(targets)
-    }
-
-    /// Why the full setup must not run in `workspace` now, beyond what stops any setup there; `nil` when
-    /// it may.
-    private static func refusal(toRunFull workspace: WorkspaceModel, named id: String, in project: ProjectStore)
-        -> String?
+    /// Every start marks the workspace running before any await (``ProjectStore/startSetupAgain(in:)``,
+    /// ``ProjectStore/runGroupSetup(at:projects:)``): a second call or a Delete alongside is refused. A lost answer
+    /// of the host before the start starts nothing; a lost report is sent once more under the same id, which the host
+    /// answers as the first.
+    func runSetup(_ arguments: [String: JSONValue], for caller: Caller, agentID: String, app: AppStore) async
+        -> MCPToolResult
     {
-        switch project.fullSetupBlock(at: workspace.path) {
-        case .setupRunning: WorkspaceSettingsWords.fullSetupRefusal(id, .setupRunning)
-        case .setupFailed: WorkspaceSettingsWords.fullSetupRefusal(id, .setupFailed)
-        case .setupStopped: WorkspaceSettingsWords.fullSetupRefusal(id, .setupStopped)
-        case .setupSkipped: WorkspaceSettingsWords.fullSetupRefusal(id, .setupSkipped)
-        // Refused as for any setup, in the same words.
-        case .creating, .deleting, .running, nil:
-            nil
+        let tool = WorkspaceSettingsMCPTools.runWorkspaceSetup
+        let check = WorkspaceSettingsMCPTools.workspaceSettings
+        if let refusal = Self.unlisted(caller, cannot: "run a workspace's setup") { return .error(refusal.message) }
+        let place = caller.place
+        await app.services.preferences?.flush()
+        for store in [place] + place.members { await store.services.workspaceRuns.saved() }
+        // Re-check after await: the pane may have closed meanwhile, or moved to another workspace's tab.
+        guard app.place(ofAgent: agentID)?.project === place else { return AgentWorkspaceBroker.noPane(agentID) }
+        let asked = await app.runInHost(
+            tool,
+            arguments: arguments,
+            agentID: agentID,
+            settings: settingsFacts(of: place, app: app),
+            rows: app.workspaceRowsFacts(of: place)
+        )
+        let answer: AgentToolAnswer
+        switch asked {
+        case .success(let got): answer = got
+        case .failure(let error): return .error(AppStore.hostToolFailure(tool, error, check: check))
         }
+        guard case .runSetup(let run)? = answer.apply else { return answer.result }
+        // Re-check after await: an agent that is gone is answered by no one.
+        guard app.place(ofAgent: agentID)?.project === place else { return AgentWorkspaceBroker.noPane(agentID) }
+        let outcome = await apply(run, in: place)
+        await app.services.preferences?.flush()
+        let applied = WorkspaceToolApplied(id: run.id, outcome: outcome)
+        var lost = HostError.internal
+        for _ in 0..<2 {
+            switch await app.runInHost(tool, arguments: arguments, agentID: agentID, applied: applied) {
+            case .success(let answer): return answer.result
+            case .failure(let error): lost = error
+            }
+        }
+        return .error(AppStore.hostToolFailure(tool, lost, check: check))
     }
 
-    /// Whether `arguments` ask for the full setup, and the project they name, or what is wrong with them.
-    private static func runArguments(
-        in arguments: [String: JSONValue]
-    ) -> Result<(full: Bool, project: String?), Refusal> {
-        let known: Set = ["workspace", "full", "project"]
-        if let unknown = arguments.keys.sorted().first(where: { !known.contains($0) }) {
-            return .failure(
-                Refusal(
-                    message: "`\(unknown)` is not an argument: pass workspace, or nothing for your own workspace, "
-                        + "full and project."
-                )
-            )
+    /// Starts the setups `run` names in the workspace of `place` it names, and waits for them at most as long as it
+    /// says.
+    private func apply(_ run: WorkspaceToolApply.RunSetup, in place: ProjectStore) async
+        -> WorkspaceToolApplied.Outcome
+    {
+        guard let workspace = place.workspaces.first(where: { PathKey.normalized($0.path) == run.workspace }) else {
+            return .setupRan(nil)
         }
-        if let value = arguments["workspace"], !value.isNull, value.stringValue == nil {
-            return .failure(
-                Refusal(message: "`workspace` must be a string: a workspace's name as list_workspaces gives it.")
-            )
+        // Checked with the start, in one turn: another call may have started a setup there since the host decided.
+        if place.runsFullSetup(at: workspace.path) { return .alreadyRunning(full: true) }
+        if place.runsCommand(at: workspace.path) { return .alreadyRunning(full: false) }
+        guard let names = run.projects else {
+            let started =
+                run.full ? place.startFullSetup(in: workspace.path) : place.startSetupAgain(in: workspace.path)
+            switch await wait(for: started, within: run.wait) {
+            case .ended(let ran): return .setupRan(ran)
+            case .stillRunning: return .stillRuns
+            }
         }
-        let project: String?
-        switch WorkspaceSettingsArguments.project(arguments["project"]) {
-        case .success(let name): project = name
-        case .failure(let error): return .failure(Refusal(message: error.message))
+        guard let group = place.workspaceGroup(of: workspace) else { return .setupRan(nil) }
+        let targets = names.compactMap { name -> GroupSetupTarget? in
+            guard let root = place.repository.projects.first(where: { $0.name == name }),
+                let store = place.projectStore(at: root.path), let member = group.member(of: root.path)
+            else { return nil }
+            return GroupSetupTarget(name: name, store: store, worktree: member.worktree)
         }
-        guard let value = arguments["full"], !value.isNull else { return .success((false, project)) }
-        guard case .bool(let full) = value else {
-            return .failure(Refusal(message: "`full` must be true or false: true runs the project's full setup."))
+        guard !targets.isEmpty else { return .setupRan(nil) }
+        let started =
+            run.full
+            ? place.runGroupFullSetup(at: workspace.path, projects: targets)
+            : place.runGroupSetup(at: workspace.path, projects: targets)
+        guard let started else { return .alreadyRunning(full: false) }
+        switch await wait(for: started, within: run.wait) {
+        case .ended(let runs):
+            return .groupRan(runs.map { WorkspaceToolApplied.ProjectRun(project: $0.project, run: $0.run) })
+        case .stillRunning:
+            return .stillRuns
         }
-        return .success((full, project))
     }
 
     /// Why an agent cannot use a workspace, in one sentence.
@@ -276,82 +115,6 @@ extension WorkspaceSettingsToolBroker {
         )
     }
 
-    /// The workspace `name` names, the caller's own without one, if the caller may run its setup.
-    private func target(_ name: String?, for caller: Caller) -> Result<WorkspaceModel, Refusal> {
-        let project = caller.place
-        let own = project.workspace(of: caller.tab)
-        if let refusal = Self.unlisted(caller, cannot: "run a workspace's setup") { return .failure(refusal) }
-        let name = name?.trimmingCharacters(in: .whitespaces) ?? ""
-        let target: WorkspaceModel
-        if name.isEmpty {
-            guard !own.isMain else {
-                return .failure(Refusal(message: WorkspaceSettingsWords.workspaceRequired))
-            }
-            target = own
-        } else {
-            switch workspaces.lookUp(name, in: project) {
-            case .found(let found): target = found
-            case .ambiguous(let named):
-                return .failure(Refusal(message: AgentWorkspaceBroker.ambiguity(of: name, among: named, in: project)))
-            case .missing: return .failure(Refusal(message: Self.notFound(name, in: project)))
-            }
-        }
-        guard !target.isMain else {
-            return .failure(Refusal(message: WorkspaceSettingsWords.mainRunsNoSetup))
-        }
-        guard project.workspaces.contains(where: { $0 === target }) else {
-            return .failure(Refusal(message: Self.notFound(name, in: project)))
-        }
-        guard own.isMain || target === own else {
-            return .failure(Refusal(message: WorkspaceSettingsWords.onlyOwn(project.toolName(of: own))))
-        }
-        return .success(target)
-    }
-
-    private static func notFound(_ name: String, in project: ProjectStore) -> String {
-        let copies = project.agentWorktrees.values.joined()
-        if copies.contains(where: { $0.folderName.caseInsensitiveCompare(name) == .orderedSame }) {
-            return "\(name) is an agent's copy: agent copies get the copy list but never run setup."
-        }
-        if project.creatingWorkspaces.contains(where: {
-            ProjectStore.toolName(of: $0).caseInsensitiveCompare(name) == .orderedSame
-        }) {
-            return "\(name) is still being created; its setup runs as part of that."
-        }
-        return AgentWorkspaceBroker.notFound(name, in: project)
-    }
-
-    /// Why the setup, or the full setup with `full`, must not run in `workspace` now, `nil` when it may.
-    static func refusal(
-        toRun workspace: WorkspaceModel,
-        named id: String,
-        in project: ProjectStore,
-        full: Bool
-    ) -> String? {
-        if project.isBeingCreated(workspace) {
-            return "\(id) is still being created; its setup runs as part of that."
-        }
-        if project.removingWorktrees.contains(PathKey.normalized(workspace.path)) {
-            return "\(id) is being deleted, so its setup does not run."
-        }
-        if project.runsFullSetup(at: workspace.path) { return WorkspaceSettingsWords.alreadyRunning(id, full: true) }
-        if project.runsCommand(at: workspace.path) { return WorkspaceSettingsWords.alreadyRunning(id, full: false) }
-        if project.waitsForApproval(workspace.path) { return WorkspaceSettingsWords.waitsForAnswer(id) }
-        let settings = project.workspaceSettings()
-        guard (full ? settings.fullSetup : settings.setup) != nil else {
-            return WorkspaceSettingsWords.nothingToRun(project.project.name, full: full)
-        }
-        if full, let refusal = refusal(toRunFull: workspace, named: id, in: project) { return refusal }
-        // Only commands the user allowed run; asking is the user's to do, in Drakkar.
-        if !settings.runsWithoutAsking { return notAllowed(in: project) }
-        return nil
-    }
-
-    /// The refusal of commands of `project` that do not run without asking, with how the user allows them.
-    static func notAllowed(in project: ProjectStore) -> String {
-        WorkspaceSettingsWords.notRun(commands(of: project.workspaceSettings()))
-    }
-
     /// How waiting for a setup ended.
     enum SetupWait<Value: Sendable> {
         /// The setup ended with this value.
@@ -360,9 +123,8 @@ extension WorkspaceSettingsToolBroker {
     }
 
     /// Waits for `setup`, started before the first await so the workspace counts as running from the
-    /// check on, at most ``setupAnswerLimit``; the setup goes on after that, as Run again's would.
-    func wait<Value: Sendable>(for setup: Task<Value, Never>) async -> SetupWait<Value> {
-        let limit = setupAnswerLimit
+    /// check on, at most `limit`; the setup goes on after that, as Run again's would.
+    func wait<Value: Sendable>(for setup: Task<Value, Never>, within limit: Duration) async -> SetupWait<Value> {
         let waiter = OnceWaiter<SetupWait<Value>>()
         return await withCheckedContinuation { continuation in
             waiter.continuation = continuation

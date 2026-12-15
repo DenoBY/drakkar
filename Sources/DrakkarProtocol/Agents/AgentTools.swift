@@ -30,9 +30,11 @@ package struct AgentToolParams: Codable, Hashable, Sendable {
     /// What this Mac's window knows of a `workspace_info` call that the engine does not; `nil` from the agent's own call
     /// to `/mcp`.
     package var workspaceInfo: WorkspaceInfoFacts?
-    /// What this Mac's window shows of the workspaces of the caller's project, for `list_workspaces` and
-    /// `workspace_status`; `nil` from the agent's own call to `/mcp`.
+    /// What this Mac's window shows of the workspaces of the caller's project, for `list_workspaces`,
+    /// `workspace_status` and `run_workspace_setup`; `nil` from the agent's own call to `/mcp`.
     package var rows: WorkspaceRowsFacts?
+    /// What came of what the engine's answer to the same call had this Mac's window apply; `nil` for the call itself.
+    package var applied: WorkspaceToolApplied?
 
     package init(
         agentID: String,
@@ -43,7 +45,8 @@ package struct AgentToolParams: Codable, Hashable, Sendable {
         flow: FlowToolFacts? = nil,
         backlog: BacklogToolFacts? = nil,
         workspaceInfo: WorkspaceInfoFacts? = nil,
-        rows: WorkspaceRowsFacts? = nil
+        rows: WorkspaceRowsFacts? = nil,
+        applied: WorkspaceToolApplied? = nil
     ) {
         self.agentID = agentID
         self.tool = tool
@@ -54,6 +57,7 @@ package struct AgentToolParams: Codable, Hashable, Sendable {
         self.backlog = backlog
         self.workspaceInfo = workspaceInfo
         self.rows = rows
+        self.applied = applied
     }
 }
 
@@ -230,17 +234,23 @@ package struct AgentToolAnswer: Codable, Hashable, Sendable {
     /// The change of the flows the engine checked for this Mac's window, which applies it as its agent's change and
     /// answers the agent with what it did in place of ``text``; `nil` for none.
     package var flow: FlowProposalChange?
+    /// What this Mac's window applies before the agent gets its answer, which the window asks for with
+    /// ``AgentToolParams/applied``; ``text`` says what the agent reads should the window not get that far. `nil` for
+    /// none.
+    package var apply: WorkspaceToolApply?
 
     package init(
         text: String,
         isError: Bool = false,
         backlog: BacklogAgentChange? = nil,
-        flow: FlowProposalChange? = nil
+        flow: FlowProposalChange? = nil,
+        apply: WorkspaceToolApply? = nil
     ) {
         self.text = text
         self.isError = isError
         self.backlog = backlog
         self.flow = flow
+        self.apply = apply
     }
 
     /// The result the agent gets.

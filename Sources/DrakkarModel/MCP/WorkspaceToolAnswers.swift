@@ -74,6 +74,11 @@ package enum WorkspaceToolAction: Sendable, Hashable {
             + "sidebar, then call again."
     }
 
+    /// The answer to what Drakkar's window did for a call when the host no longer knows the call, as after a restart.
+    package static let callForgotten =
+        "Drakkar's host no longer knows this call, so what it did is unknown. Check it with list_workspaces and "
+        + "workspace_settings."
+
     /// The refusal of a name no workspace of the project goes by.
     package static func notFound(_ name: String, in project: String) -> String {
         "No workspace \(name) in \(project); list_workspaces shows the workspaces by name."
