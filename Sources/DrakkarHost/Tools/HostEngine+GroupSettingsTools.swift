@@ -18,10 +18,11 @@ struct GroupRunTarget: Sendable {
     let settings: ProjectWorkspaceSettings
 }
 
-// The workspace settings tools of a server's agent in a folder of several repositories, as the Mac's window answers
-// its own (`WorkspaceSettingsToolBroker+Read`, `+Run`, `+Try`): the folder's summary of each project's setup, ports and
-// runs; the setups of a workspace's projects, each in its worktree in the folder's order; a trial workspace of the
-// projects with a setup. Each project runs by the Mac's settings of it, and only what the user allowed.
+// The workspace settings tools of an agent in a folder of several repositories: the folder's summary of each project's
+// setup, ports and runs, for this Mac's agents too; for a server's agent, the setups of a workspace's projects, each in
+// its worktree in the folder's order, and a trial workspace of the projects with a setup, as the Mac's window runs its
+// own (`WorkspaceSettingsToolBroker+Run`, `+Try`). Each project runs by the Mac's settings of it, and only what the
+// user allowed.
 extension HostEngine {
     // MARK: - Reading
 
