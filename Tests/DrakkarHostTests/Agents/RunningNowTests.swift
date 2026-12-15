@@ -1,0 +1,119 @@
+import DrakkarModel
+import DrakkarProtocol
+import DrakkarTestSupport
+import Foundation
+import Testing
+
+@testable import DrakkarHost
+
+/// What runs in each workspace as the engine's tools tell it: the runs its clients ask for from the moment their call
+/// comes, its creations and Deletes, and a project's run in its workspace of several repositories.
+@Suite("What runs in a workspace now, as the engine knows it")
+struct RunningNowTests {
+    @Test("A client's setup or teardown runs from the moment its call came until the run ended")
+    func clientRunFromItsCall() async throws {
+        let server = try await ToolServer()
+        try await server.tell()
+        _ = await server.create(#"[{"task":"Fix it.","name":"fix-it"}]"#)
+        let started = try #require(await eventuallyRead { await server.engine.childStarts.started.values.first })
+        let folder = URL(filePath: started.workspace.folder, directoryHint: .isDirectory)
+        let key = PathKey.normalized(folder)
+        #expect(
+            await eventually {
+                await server.call(WorkspaceSettingsMCPTools.workspaceSettings).text.contains(#""workspace":"fix-it""#)
+            }
+        )
+        var preferences = ProjectPreferences(root: server.repository)
+        preferences.setupCommand = "sleep 30"
+        preferences.teardownCommand = "sleep 30"
+        preferences.workspaceSetupAnswered = true
+        for script in [WorkspaceScript.setup, .teardown] {
+            let request = ScriptRequest(
+                script: script,
+                workspace: folder,
+                project: server.repository,
+                preferences: preferences,
+                variables: .marker(projects: nil)
+            )
+            let run = WorkspaceCall.runScript(request: request)
+            let method = RPCMethod<WorkspaceCall, StreamedAnswer>(run.method, changesState: run.changesState)
+            _ = try await server.client.open(method, run)
+            #expect(await server.engine.runningNow().at(key) == .command, "\(script)")
+            let answer = await server.call(WorkspaceSettingsMCPTools.workspaceSettings)
+            #expect(answer.text.contains(#""now":"a setup or teardown is running""#), "\(answer.text)")
+            let stop = WorkspaceCall.stopScript(id: request.id)
+            let _: Empty = try await server.client.call(
+                RPCMethod<WorkspaceCall, Empty>(stop.method, changesState: stop.changesState),
+                stop
+            )
+            #expect(await eventually { await server.engine.runningNow().at(key) == nil }, "\(script)")
+        }
+        await server.finish()
+    }
+
+    @Test("A client's run counts as the frame of its call comes, before any task of the call runs")
+    func clientRunAsItsFrameComes() async throws {
+        let server = try await ToolServer()
+        let workspace = server.root.appending(path: "workspaces/fix", directoryHint: .isDirectory)
+        let request = ScriptRequest(
+            script: .teardown,
+            workspace: workspace,
+            project: server.repository,
+            preferences: ProjectPreferences(root: server.repository),
+            variables: .marker(projects: nil)
+        )
+        let run = WorkspaceCall.runScript(request: request)
+        let frame = try RPCCoding.encode(RPCRequest(id: RequestID(rawValue: 7), method: run.method, params: run))
+        await server.engine.noteScriptRun(WorkspaceCall.runsLoad.method, frame)
+        #expect(await server.engine.runningNow().at(PathKey.normalized(workspace)) == nil)
+        await server.engine.noteScriptRun(run.method, frame)
+        #expect(await server.engine.runningNow().at(PathKey.normalized(workspace)) == .command)
+        #expect(await server.engine.runningSetups().isEmpty)
+        await server.finish()
+    }
+
+    @Test("A project's run in a workspace of several repositories runs in its folder too; a repeat after its end, not")
+    func memberRunInItsFolder() async throws {
+        let server = try await ToolServer()
+        let folder = server.root.appending(path: "workspaces/ws-1", directoryHint: .isDirectory)
+        let worktree = folder.appending(path: "shop", directoryHint: .isDirectory)
+        let group = WorkspaceGroup(
+            name: "ws-1",
+            branch: "ws-1",
+            root: server.repository,
+            folder: folder,
+            members: [WorkspaceGroup.Member(project: server.repository, worktree: worktree, base: "main")]
+        )
+        await server.engine.groups.apply(WorkspaceGroupsChange(put: [group]))
+        let request = ScriptRequest(
+            script: .fullSetup,
+            workspace: worktree,
+            project: server.repository,
+            preferences: ProjectPreferences(root: server.repository),
+            variables: .marker(projects: ["shop"])
+        )
+        await server.engine.clientScriptCame(request)
+        #expect(await server.engine.runningNow().at(PathKey.normalized(folder)) == .fullSetup)
+        await server.engine.clientScript(request, running: false)
+        #expect(await server.engine.runningNow().at(PathKey.normalized(folder)) == nil)
+        await server.engine.clientScriptCame(request)
+        #expect(await server.engine.runningNow().at(PathKey.normalized(worktree)) == nil)
+        await server.finish()
+    }
+
+    @Test("A workspace a creation still makes, or a Delete removes with what is inside it, runs a command")
+    func creationsAndRemovals() async throws {
+        let server = try await ToolServer()
+        let made = server.root.appending(path: "workspaces/made", directoryHint: .isDirectory)
+        server.engine.editScopes.creating(made)
+        #expect(await server.engine.runningNow().at(PathKey.normalized(made)) == .command)
+        server.engine.editScopes.created(made)
+        #expect(await server.engine.runningNow().at(PathKey.normalized(made)) == nil)
+        let removed = server.root.appending(path: "workspaces/ws-2", directoryHint: .isDirectory)
+        #expect(await server.engine.claimRemoval(of: PathKey.normalized(removed)))
+        #expect(await server.engine.runningNow().at(PathKey.normalized(removed)) == .command)
+        let inside = removed.appending(path: "api", directoryHint: .isDirectory)
+        #expect(await server.engine.runningNow().at(PathKey.normalized(inside)) == .command)
+        await server.finish()
+    }
+}

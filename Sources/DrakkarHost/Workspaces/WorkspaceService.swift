@@ -347,10 +347,11 @@ struct WorkspaceService: CallService {
         case .runScript(let script):
             let engine = try? deletes.engine()
             return run(script.id) { job in
-                // The engine's tools and Delete know the setups a client runs, as the window knows its own.
-                await engine?.clientSetup(script, running: true)
+                // The engine counted the run as its call came (``HostEngine/noteScriptRun(_:_:)``); its tools and
+                // Delete know it, as the window knows its own.
+                await engine?.clientScript(script, running: true)
                 let ran = await maker.run(script) { job.keep(.event(.started(command: $0))) }
-                await engine?.clientSetup(script, running: false)
+                await engine?.clientScript(script, running: false)
                 return ran
             }
         case .runReadiedTeardown(let id, let teardown, let folder, let limit):

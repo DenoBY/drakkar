@@ -688,6 +688,7 @@ package actor HostEngine {
             answerReport(id, incoming.message, on: client.connection)
             return
         }
+        noteScriptRun(method, incoming.message)
         if answersDeleteWord(id, method, incoming.message, of: client.origin, on: client.connection) { return }
         switch method.prefix(while: { $0 != "." }) {
         case "events": answerEvents(id, method, incoming.message, from: key)

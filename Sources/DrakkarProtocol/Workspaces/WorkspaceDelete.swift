@@ -464,3 +464,10 @@ package struct WorkspaceDialogsParams: Codable, Hashable, Sendable {
         self.dialogs = dialogs
     }
 }
+
+/// What runs in a workspace now.
+package enum WorkspaceRunning: String, Codable, Hashable, Sendable {
+    case fullSetup
+    /// A setup or teardown, a removal, or its creation.
+    case command
+}
