@@ -52,8 +52,9 @@ package struct AgentToolParams: Codable, Hashable, Sendable {
     }
 }
 
-/// What this Mac's window tells the engine of a `workspace_info` call that the engine does not know: what it last found
-/// in the caller's workspace. The preferences and the last runs the window sent this Mac's host before it asks, and
+/// What this Mac's window tells the engine of a `workspace_info` call that the engine does not know.
+///
+/// What it last found in the caller's workspace. The preferences and the last runs the window sent this Mac's host before it asks, and
 /// what it runs there with its dialogs (`workspace.dialogs`).
 package struct WorkspaceInfoFacts: Codable, Hashable, Sendable {
     /// Whether the window's last check found synced files of the caller's workspace's own.

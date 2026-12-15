@@ -520,9 +520,9 @@ package protocol WorkspaceMaker: Sendable {
     /// a workspace just made, as one change on the machine: a caller that loses the machine midway still learns how
     /// the setup went.
     ///
-    /// Cancelling the caller stops only the setup, which then ends `.cancelled`; the creation goes on.
+    /// Cancelling the caller stops only the setup, which then ends `.cancelled`; the creation goes on. `events` also
+    /// gets `.setupStarted` right before the setup command starts.
     ///
-    /// - Parameter events: As for `create`, and `.setupStarted` right before the setup command starts.
     /// - Returns: The workspace, with its setup unless the machine ran none: the caller then runs it.
     /// - Throws: As `create`.
     func createAndSetUp(
@@ -559,9 +559,9 @@ package protocol WorkspaceMaker: Sendable {
     /// a project just added, as one change on the machine: a caller that loses the machine midway still learns how the
     /// setup went.
     ///
-    /// Cancelling the caller stops only the setup, which then ends `.cancelled`; the add goes on.
+    /// Cancelling the caller stops only the setup, which then ends `.cancelled`; the add goes on. `projects` are the
+    /// workspace's projects with this one, for `$DRAKKAR_PROJECTS`.
     ///
-    /// - Parameter projects: The workspace's projects with this one, for `$DRAKKAR_PROJECTS`.
     /// - Returns: The project's worktree, with its setup unless the machine ran none: the caller then runs it.
     /// - Throws: As `addGroupProject`.
     func addGroupProjectAndSetUp(

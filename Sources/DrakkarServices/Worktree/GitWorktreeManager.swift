@@ -79,7 +79,12 @@ package struct GitWorktreeManager: WorktreeManager {
         preferences: ProjectPreferences,
         reports: CreationReports
     ) async throws -> CreatedWorkspace {
-        let made = try await maker.createAndSetUp(options, in: project, layout: layout, preferences: preferences) { event in
+        let made = try await maker.createAndSetUp(
+            options,
+            in: project,
+            layout: layout,
+            preferences: preferences
+        ) { event in
             switch event {
             case .added(let workspace): reports.added?(workspace)
             case .copied(let copied): reports.progress?(copied)

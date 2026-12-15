@@ -25,6 +25,7 @@ struct EngineSettingsRuns {
     /// there, and this Mac's.
     var byClients: [String: ClientScriptRun] = [:]
     /// When each of the clients' runs ended, by its id: a repeat of the call that comes after the end is no new run.
+    ///
     /// Kept ``RequestKeyMemory/lifetime`` past the end, no shorter than the engine keeps the call's outcome, which was
     /// ready as the run started: a repeat the engine answers from that outcome never counts.
     var endedByClients: [UUID: ContinuousClock.Instant] = [:]

@@ -179,7 +179,7 @@ struct RunningNowTests {
         let frame = try RPCCoding.encode(
             RPCRequest(id: RequestID(rawValue: 2), method: run.method, params: run, requestKey: key)
         )
-        let unreadableKey = String(decoding: frame, as: UTF8.self)
+        let unreadableKey = try #require(String(bytes: frame, encoding: .utf8))
             .replacingOccurrences(of: key.uuidString, with: "not-a-key")
         try connection.sendRPC(Array(unreadableKey.utf8))
         let answer = try #require(await replies.next())

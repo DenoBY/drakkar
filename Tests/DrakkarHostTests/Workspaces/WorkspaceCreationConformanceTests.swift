@@ -197,7 +197,7 @@ extension HostSuites.HostConformanceTests {
                 in: project.repository,
                 layout: project.layout,
                 preferences: preferences,
-                    events: { _ in }
+                events: { _ in }
             )
         }
         let disk = project.fixture.disk
@@ -231,7 +231,7 @@ extension HostSuites.HostConformanceTests {
                 in: project.repository,
                 layout: project.layout,
                 preferences: preferences,
-                    events: { event in
+                events: { event in
                     if case .setupStarted = event { started.withLock { $0 = true } }
                 }
             )
