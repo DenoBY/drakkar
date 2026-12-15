@@ -119,6 +119,7 @@ extension HostEngine {
     func answerSettingsTool(_ params: AgentToolParams, at place: AgentWorkspace) async -> AgentToolAnswer {
         let refuse = { (text: String) in AgentToolAnswer(text: text, isError: true) }
         let project = await toolProject(of: place)
+        let kept = await keptPreferences(of: params.settings)
         // Re-check after await: the pane may have been forgotten or retired meanwhile.
         guard toolPlace(of: params.agentID) == place else { return refuse(Self.unknownPane(params.agentID)) }
         if params.tool == WorkspaceSettingsMCPTools.workspaceSetupGuide { return guide(params.arguments, of: project) }
@@ -131,12 +132,6 @@ extension HostEngine {
             let tool = WorkspaceSettingsMCPTools.workspaceSettings
             return refuse("`\(unknown)` is not an argument: \(tool) takes only project.")
         }
-        var kept: [String: ProjectPreferences] = [:]
-        for root in params.settings?.projects.keys.sorted() ?? [] {
-            kept[root] = await self.preferences.entry(for: URL(filePath: root, directoryHint: .isDirectory))
-        }
-        // Re-check after await: the pane may have been forgotten or retired meanwhile.
-        guard toolPlace(of: params.agentID) == place else { return refuse(Self.unknownPane(params.agentID)) }
         let told = ToldSettings(mac: flows.macSettings, window: params.settings, kept: kept)
         let (preferences, named): (ProjectPreferences, String?)
         switch Self.asked(params.arguments, of: project, told: told) {
@@ -161,6 +156,16 @@ extension HostEngine {
         default:
             return refuse("Drakkar has no tool \(params.tool).")
         }
+    }
+
+    /// The preferences the machine keeps of each project `window` names, by normalized root; none for an agent's own
+    /// call to `/mcp`.
+    private func keptPreferences(of window: SettingsToolFacts?) async -> [String: ProjectPreferences] {
+        var kept: [String: ProjectPreferences] = [:]
+        for root in window?.projects.keys.sorted() ?? [] {
+            kept[root] = await preferences.entry(for: URL(filePath: root, directoryHint: .isDirectory))
+        }
+        return kept
     }
 
     /// The preferences of `project` the Mac told and the project the call names; why the call is refused when the

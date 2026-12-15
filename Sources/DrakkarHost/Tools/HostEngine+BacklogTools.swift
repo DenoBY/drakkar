@@ -251,6 +251,12 @@ extension HostEngine {
         }
     }
 
+    /// The HEAD of the main checkout an agent there puts a task in Done at; `nil` for any other update.
+    private func doneHead(of update: BacklogToolArguments.Update, for caller: BacklogToolCaller) async -> String? {
+        guard update.status == .done, caller.isMain, let folder = caller.folder else { return nil }
+        return try? await deleter.git.status(in: folder).head
+    }
+
     private func updateTask(_ arguments: [String: JSONValue], for caller: BacklogToolCaller) async
         -> AgentToolAnswer
     {
@@ -273,10 +279,7 @@ extension HostEngine {
             return AgentToolAnswer(text: BacklogToolAnswers.notTakenInScratch, isError: true)
         }
         // Read before any change: the call changes all it asks for or nothing.
-        var head: String?
-        if update.status == .done, caller.isMain, let folder = caller.folder {
-            head = try? await deleter.git.status(in: folder).head
-        }
+        let head = await doneHead(of: update, for: caller)
         let change = BacklogAgentUpdate(update: update, projects: projects, link: caller.link, head: head)
         let now = Date()
         let number = update.number
