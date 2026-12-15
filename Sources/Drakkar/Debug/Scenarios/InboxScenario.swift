@@ -1526,7 +1526,7 @@ struct InboxRun {
     /// Opens the project, Drakkar in front, with the stand-in as the program the background program runs.
     static func start(_ s: ScenarioContext) async throws -> InboxRun {
         let repo = try await s.prepare("Make the repository billing on main") {
-            try await s.disk.makeRepository("billing")
+            try await s.disk.makeGitRepository("billing")
         }
         let window = try await s.openProject(repo)
         let project = try s.ui.project(at: repo)
