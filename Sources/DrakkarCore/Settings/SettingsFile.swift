@@ -43,8 +43,20 @@ package struct SettingsFile: Sendable {
     ///
     /// - Throws: `DecodingError` when the data is not a JSON object.
     package init(data: Data) throws {
-        let readout = try JSONDecoder().decode(Readout.self, from: data)
-        let file = try JSONDecoder().decode([String: JSONValue].self, from: data)
+        try self.init(json: JSONDecoder().decode(JSONValue.self, from: data))
+    }
+
+    /// Reads the file's value `json`.
+    ///
+    /// - Throws: `DecodingError` when it is not a JSON object.
+    package init(json: JSONValue) throws {
+        guard let file = json.objectValue else {
+            throw DecodingError.typeMismatch(
+                [String: JSONValue].self,
+                DecodingError.Context(codingPath: [], debugDescription: "The settings file is not a JSON object")
+            )
+        }
+        let readout = try json.decode(Readout.self)
         let written = try Self.object(of: readout.settings)
         settings = readout.settings
         unknownKeys = file.filter { !Self.knownKeys.contains($0.key) }

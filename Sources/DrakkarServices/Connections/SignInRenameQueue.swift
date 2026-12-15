@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarLocalFiles
 import DrakkarModel
 import Foundation
 
@@ -22,13 +23,17 @@ package struct SignInRenameQueue: Sendable {
 
     /// The renames each server waits for, by its name, in order; empty when the file is missing or unreadable.
     package func load() -> [String: [ConnectionRename]] {
-        guard let data = try? JSONFile.read(file) else { return [:] }
-        do {
-            return try JSONDecoder().decode([String: [ConnectionRename]].self, from: data)
-        } catch {
-            Self.log.error("The renames waiting for servers can't be read", error: error)
+        switch stored.read() {
+        case .missing, .unreadable:
             return [:]
+        case .content(let renames, _):
+            return renames
+        case .newer(let version), .older(let version):
+            Self.log.error("The renames waiting for servers are of version \(version), not 1")
+        case .broken(let error):
+            Self.log.error("The renames waiting for servers can't be read", error: error)
         }
+        return [:]
     }
 
     /// Keeps `renames` in place of what the file held; none removes it.
@@ -37,10 +42,15 @@ package struct SignInRenameQueue: Sendable {
             try? FileManager.default.removeItem(at: file)
             return
         }
-        do {
-            try JSONFile.write(JSONFile.encode(renames, for: file), to: file, permissions: 0o600)
+        do throws(VersionedFileError) {
+            try stored.write(renames)
         } catch {
-            Self.log.error("The renames waiting for servers were not kept", error: error)
+            Self.log.error("The renames waiting for servers were not kept", detail: error.sentence)
         }
+    }
+
+    /// The file: version 1, which it does not state, owner only.
+    private var stored: VersionedFile<[String: [ConnectionRename]]> {
+        VersionedFile(url: file, version: 1, stamp: .implied, mode: 0o600)
     }
 }

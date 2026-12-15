@@ -217,7 +217,7 @@ enum FlowsHarnessFixture {
             copy == .updated
             ? #"{"source": {\#(source)}, "current": "team-conventions@1.1.0", "loaded": "team-conventions@1.0.0"}"#
             : "{\(source)}"
-        write(["imported.json": #"{"plugins": {"team-conventions": \#(record)}}"#], into: plugins)
+        write(["imported.json": #"{"version": 2, "plugins": {"team-conventions": \#(record)}}"#], into: plugins)
         guard copy == .updated else {
             write(pluginFiles(broken: copy == .broken, hooks: true), into: imported.appending(path: "team-conventions"))
             return

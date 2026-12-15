@@ -111,9 +111,9 @@ package actor ConnectionsConfig {
     /// Drakkar's Application Support folder, where the confirmed keys of SSH hosts are.
     private let supportFolder: AppSupportFolder
     /// The renames whose values are on their way in Keychain; it is there only until both files hold the new names.
-    private let movingFile: URL
+    private let movingFile: VersionedFile<[ConnectionRename]>
     /// The renames the move of folders into names made, which automations are still to follow.
-    private let followFile: URL
+    private let followFile: VersionedFile<[ConnectionRename]>
     /// True while values move in Keychain for a rename; another one waits in ``waitingToMove``.
     private var isMoving = false
     /// The names ``add(_:)`` writes values under, before the file has them.
@@ -129,8 +129,8 @@ package actor ConnectionsConfig {
         supportFolder = folder
         liveFile = folder.file(Self.fileName)
         allowedFile = folder.file(Self.allowedFileName)
-        movingFile = folder.file("connections-moving.json")
-        followFile = folder.file("connections-to-follow.json")
+        movingFile = Self.renamesFile(folder.file("connections-moving.json"))
+        followFile = Self.renamesFile(folder.file("connections-to-follow.json"))
         secrets = ConnectionSecrets(keychain: keychain)
         signIns = ConnectionSignIns(secrets: secrets, folder: folder)
     }
@@ -458,7 +458,7 @@ package actor ConnectionsConfig {
         init(_ file: URL) throws(ConnectionsConfigError) {
             self.file = file
             do throws(PersistenceError) {
-                data = try JSONFile.read(file)
+                data = try WholeFile.read(file)
             } catch {
                 throw .notSaved(error)
             }
@@ -468,7 +468,7 @@ package actor ConnectionsConfig {
         func putBack() -> Bool {
             guard let data else { return (try? FileManager.default.removeItem(at: file)) != nil }
             do throws(PersistenceError) {
-                try JSONFile.write(data, to: file, permissions: 0o600)
+                try WholeFile.write(data, to: file, permissions: 0o600)
                 return true
             } catch {
                 return false
@@ -553,20 +553,23 @@ package actor ConnectionsConfig {
 
     /// Notes renames whose values are about to move, so that a crash halfway costs no value (``recoverMoves()``).
     private func noteMoving(_ renames: [ConnectionRename]) throws(ConnectionsConfigError) {
-        do throws(PersistenceError) {
-            try JSONFile.write(JSONFile.encode(renames, for: movingFile), to: movingFile, permissions: 0o600)
+        do throws(VersionedFileError) {
+            try movingFile.write(renames)
         } catch {
-            throw .notSaved(error)
+            throw .notSaved(PersistenceError(writing: movingFile.url, error))
         }
     }
 
     private func forgetMoving() {
-        try? FileManager.default.removeItem(at: movingFile)
+        try? movingFile.remove()
     }
 
     private func movingRenames() -> [ConnectionRename]? {
-        guard let data = try? JSONFile.read(movingFile) else { return nil }
-        return (try? JSONDecoder().decode([ConnectionRename].self, from: data)) ?? []
+        switch movingFile.read() {
+        case .missing, .unreadable: nil
+        case .content(let renames, _): renames
+        case .newer, .older, .broken: []
+        }
     }
 
     /// Puts the values of renames a crash stopped halfway under the names the files hold.
@@ -597,15 +600,13 @@ package actor ConnectionsConfig {
 
     /// The renames automations are still to follow once folders moved into names; none while they haven't.
     package func renamesToFollow() -> [ConnectionRename] {
-        guard movingRenames() == nil, pendingFolders() == nil, let data = try? JSONFile.read(followFile) else {
-            return []
-        }
-        return (try? JSONDecoder().decode([ConnectionRename].self, from: data)) ?? []
+        guard movingRenames() == nil, pendingFolders() == nil else { return [] }
+        return followFile.read().content ?? []
     }
 
     /// Forgets the renames automations followed.
     package func followed() {
-        try? FileManager.default.removeItem(at: followFile)
+        try? followFile.remove()
     }
 
     /// Adds what the user chose in Import: values go to Keychain first, so the config never names a lost value.
@@ -992,11 +993,10 @@ package actor ConnectionsConfig {
             connections: live + allowed.filter { !liveNames.contains($0.name) }
         )
         if !plan.migration.connections.isEmpty {
-            do throws(PersistenceError) {
-                let data = try JSONFile.encode(plan.migration.connections, for: followFile)
-                try JSONFile.write(data, to: followFile, permissions: 0o600)
+            do throws(VersionedFileError) {
+                try followFile.write(plan.migration.connections)
             } catch {
-                throw .notSaved(error)
+                throw .notSaved(PersistenceError(writing: followFile.url, error))
             }
         }
         // The copy first: `connections.json` in the new format is what ends the tries, so an earlier failure leaves
@@ -1191,7 +1191,7 @@ package actor ConnectionsConfig {
     }
 
     private func read(_ file: URL) throws(PersistenceError) -> [Connection] {
-        guard let data = try JSONFile.read(file) else { return [] }
+        guard let data = try WholeFile.read(file) else { return [] }
         let path = file.path(percentEncoded: false)
         let stored = try decoded(data, of: file)
         var seen = Set<String>()
@@ -1257,12 +1257,7 @@ package actor ConnectionsConfig {
         do throws(VersionedFileError) {
             try storedFile(file).write(stored, version: pending?.version)
         } catch {
-            let path = file.path(percentEncoded: false)
-            switch error {
-            case .newer(let version): throw .notSaved(.unsupportedVersion(path: path, version: version))
-            case .encodeFailed(let reason), .writeFailed(let reason):
-                throw .notSaved(.writeFailed(path: path, reason: reason))
-            }
+            throw .notSaved(PersistenceError(writing: file, error))
         }
     }
 
@@ -1270,6 +1265,11 @@ package actor ConnectionsConfig {
     /// as it is instead of `${NAME}` would otherwise be readable by anyone.
     private func storedFile(_ file: URL) -> VersionedFile<StoredConnections> {
         VersionedFile(url: file, version: Self.formatVersion, oldestVersion: 1, mode: 0o600)
+    }
+
+    /// A list of renames in `file`, version 1, which it does not state; owner only, as the connections' files.
+    private static func renamesFile(_ file: URL) -> VersionedFile<[ConnectionRename]> {
+        VersionedFile(url: file, version: 1, stamp: .implied, mode: 0o600)
     }
 
     /// The connections of a kind this Drakkar does not know that `file` holds, but those `connections` take the name

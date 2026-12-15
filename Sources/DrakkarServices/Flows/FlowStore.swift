@@ -641,6 +641,8 @@ package actor FileFlowStore: FlowStore {
 
     /// The flow's `flow.json` as it is on disk, `nil` when there is none; `skipped` gets the sets
     /// left out of it.
+    ///
+    /// It is version 1, which it does not state: one that states another is not read.
     private func readManifest(_ flow: String, skipped: inout [FlowFileError]) throws(FlowFileError) -> FlowManifest? {
         let file = manifestFile(flow)
         let data: Data
@@ -651,7 +653,15 @@ package actor FileFlowStore: FlowStore {
         } catch {
             throw FlowFileError(file: FlowFile.manifestName, problem: .unreadable(error.localizedDescription))
         }
-        return try FlowFile.parseManifest(data, skipped: &skipped, reserved: reservedNames)
+        switch VersionedFile<JSONValue>(url: file, version: 1, stamp: .implied).decode(data) {
+        case .newer(let version), .older(let version):
+            throw FlowFileError(
+                file: FlowFile.manifestName,
+                problem: .invalidManifest("it is of version \(version), which this Drakkar does not read")
+            )
+        case .missing, .content, .unreadable, .broken:
+            return try FlowFile.parseManifest(data, skipped: &skipped, reserved: reservedNames)
+        }
     }
 
     /// The manifest a change to `flow` starts from, read from disk just before the change.

@@ -184,7 +184,7 @@ package struct AutomationLaunchAgent: Sendable {
         let isCurrent = (try? Data(contentsOf: plist)) == wanted
         if !isCurrent {
             do throws(PersistenceError) {
-                try JSONFile.write(wanted, to: plist, permissions: 0o644)
+                try WholeFile.write(wanted, to: plist, permissions: 0o644)
             } catch {
                 return .failed(reason: error.sentence)
             }

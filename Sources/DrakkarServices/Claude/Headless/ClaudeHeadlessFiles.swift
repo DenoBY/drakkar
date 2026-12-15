@@ -23,7 +23,7 @@ struct ClaudeHeadlessFiles: Sendable, Hashable {
                 withIntermediateDirectories: true,
                 attributes: [.posixPermissions: 0o700]
             )
-            try JSONFile.write(
+            try WholeFile.write(
                 try ClaudeHeadlessFileContents.mcpConfigJSON(for: session.mcpServers),
                 to: mcpConfig,
                 permissions: 0o600
@@ -52,7 +52,7 @@ struct ClaudeHeadlessFiles: Sendable, Hashable {
             try fileManager.createDirectory(at: target, withIntermediateDirectories: true)
             try copyFolder(skills, to: target)
             let manifest = plugin.appending(path: ClaudeHeadlessFileContents.manifestPath, directoryHint: .notDirectory)
-            try JSONFile.write(try ClaudeHeadlessFileContents.manifestJSON(), to: manifest)
+            try WholeFile.write(try ClaudeHeadlessFileContents.manifestJSON(), to: manifest)
         } catch let refusal as AgentHeadlessRefusal {
             throw refusal
         } catch {

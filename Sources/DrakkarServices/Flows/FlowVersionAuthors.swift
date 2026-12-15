@@ -1,34 +1,31 @@
+import DrakkarLocalFiles
 import DrakkarModel
 import Foundation
 
-/// Who wrote the versions in one history folder, kept in its hidden `.authors.json`, and who wrote
-/// the text now on disk, by its SHA-256, so the version it becomes is named too.
+/// Who wrote the versions in one history folder, kept in its hidden `.authors.json` (`{"version": 1, …}`), and who
+/// wrote the text now on disk, by its SHA-256, so the version it becomes is named too.
 ///
-/// It only names versions in History; a missing or unreadable file names none.
-struct FlowVersionAuthors: Codable, Equatable {
+/// It only names versions in History; a missing, unreadable or newer file names none.
+struct FlowVersionAuthors: Codable, Sendable, Equatable {
     private static let log = DrakkarLog(.flows)
 
     /// Name of the file in a history folder.
     static let fileName = ".authors.json"
 
     /// The text on disk as this store last wrote it.
-    struct Current: Codable, Equatable {
+    struct Current: Codable, Sendable, Equatable {
         var digest: String
         /// A ``FlowVersionAuthor/mark``.
         var by: String
     }
 
-    var version = 1
     var current: Current?
     /// The ``FlowVersionAuthor/mark`` of each version, by its stamp.
     var versions: [String: String] = [:]
 
     /// The authors of the history folder `folder`; empty when it has none or it does not read.
     static func read(in folder: URL) -> FlowVersionAuthors {
-        guard let data = try? Data(contentsOf: file(in: folder)),
-            let read = try? JSONDecoder().decode(FlowVersionAuthors.self, from: data)
-        else { return FlowVersionAuthors() }
-        return read
+        file(in: folder).read().content ?? FlowVersionAuthors()
     }
 
     /// Who wrote `data`, about to become a version: whoever this store last wrote it for, outside
@@ -40,14 +37,14 @@ struct FlowVersionAuthors: Codable, Equatable {
 
     /// Saves the authors into the history folder `folder`; a failure only loses names.
     func write(in folder: URL) {
-        do {
-            try JSONFile.write(JSONFile.encode(self, for: Self.file(in: folder)), to: Self.file(in: folder))
+        do throws(VersionedFileError) {
+            try Self.file(in: folder).write(self)
         } catch {
-            Self.log.error("Keeping who wrote a version failed", error: error)
+            Self.log.error("Keeping who wrote a version failed", detail: error.sentence)
         }
     }
 
-    private static func file(in folder: URL) -> URL {
-        folder.appending(path: fileName, directoryHint: .notDirectory)
+    private static func file(in folder: URL) -> VersionedFile<FlowVersionAuthors> {
+        VersionedFile(url: folder.appending(path: fileName, directoryHint: .notDirectory), version: 1)
     }
 }

@@ -22,6 +22,9 @@ package protocol MachineListStore: Sendable {
 /// names, without servers. A server that does not read costs only itself, and a save keeps it with the keys this
 /// Drakkar does not know: a newer one may have written them.
 package actor FileMachineList: MachineListStore {
+    /// The layout this Drakkar writes and reads: 2 keeps each server's consent to sync connections as the user gave it.
+    package static let currentVersion = 2
+
     private let url: URL
     /// The file on disk is of another layout or cannot be read: this run must not replace it.
     private var keepsFile = false
@@ -85,44 +88,35 @@ package actor FileMachineList: MachineListStore {
     private static func read(_ url: URL) -> Read? {
         let data: Data
         do {
-            guard let read = try JSONFile.read(url) else { return nil }
+            guard let read = try WholeFile.read(url) else { return nil }
             data = read
         } catch {
             log.error("machines.json cannot be read; left as it is", error: error)
             return .leftAsItIs(client: nil)
         }
-        let header: Header
-        do {
-            header = try JSONDecoder().decode(Header.self, from: data)
-        } catch {
-            log.error("machines.json does not read", error: error)
-            return setAside(url)
-        }
-        guard header.version == MachineList.currentVersion else {
-            log.error("machines.json is of layout \(header.version ?? 1); left as it is")
-            return .leftAsItIs(client: header.client)
-        }
-        do {
-            let decoder = JSONDecoder()
-            decoder.dateDecodingStrategy = .iso8601
-            let body = try decoder.decode(Body.self, from: data)
-            let file = try JSONDecoder().decode([String: JSONValue].self, from: data)
-            let servers = body.servers.compactMap(\.value)
-            if servers.count < body.servers.count {
-                log.error("machines.json has \(body.servers.count - servers.count) servers that do not read")
+        // The id it names is this Mac's on the servers' hosts: a new one would make it a stranger there.
+        let client = (try? JSONDecoder().decode(Header.self, from: data))?.client
+        switch stored(url).decode(data) {
+        case .content(let stored, _):
+            if stored.unreadServers > 0 {
+                log.error("machines.json has \(stored.unreadServers) servers that do not read")
             }
-            return .list(MachineList(client: body.client, servers: servers), file: file)
-        } catch {
+            return .list(stored.list, file: stored.object)
+        case .newer(let version), .older(let version):
+            log.error("machines.json is of layout \(version); left as it is")
+            return .leftAsItIs(client: client)
+        case .broken(let error):
             log.error("machines.json does not read", error: error)
-            // The id it names is this Mac's on the servers' hosts: a new one would make it a stranger there.
-            guard let client = header.client else { return setAside(url) }
+            guard let client else { return setAside(url) }
+            return .leftAsItIs(client: client)
+        case .missing, .unreadable:
             return .leftAsItIs(client: client)
         }
     }
 
     /// Moves a broken list aside, kept for a fix by hand: the next save would erase it.
     private static func setAside(_ url: URL) -> Read? {
-        BrokenFile.setAside(url) != nil ? nil : .leftAsItIs(client: nil)
+        stored(url).setAside() != nil ? nil : .leftAsItIs(client: nil)
     }
 
     package func save(_ list: MachineList) throws(PersistenceError) {
@@ -132,7 +126,7 @@ package actor FileMachineList: MachineListStore {
 
     /// Writes `list` over the `file` it replaces.
     ///
-    /// - Returns: The object written.
+    /// - Returns: The object written, without its version.
     @discardableResult
     private static func write(
         _ list: MachineList,
@@ -140,20 +134,26 @@ package actor FileMachineList: MachineListStore {
         to url: URL
     ) throws(PersistenceError) -> [String: JSONValue] {
         let written: [String: JSONValue]
-        let data: Data
         do {
             written = try object(of: list, over: file)
-            data = try encoder().encode(written)
         } catch {
             throw .writeFailed(path: url.path(percentEncoded: false), reason: error.localizedDescription)
         }
-        try JSONFile.write(data, to: url)
+        do throws(VersionedFileError) {
+            try stored(url).write(Stored(object: written))
+        } catch {
+            throw PersistenceError(writing: url, error)
+        }
         return written
+    }
+
+    /// The file: `{"version": 2, …}`, indented, keys sorted, ISO 8601 dates.
+    private static func stored(_ url: URL) -> VersionedFile<Stored> {
+        VersionedFile(url: url, version: currentVersion, coding: VersionedFileCoding.readable.dates(.iso8601))
     }
 
     private static func encoder() -> JSONEncoder {
         let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
         encoder.dateEncodingStrategy = .iso8601
         return encoder
     }
@@ -195,10 +195,35 @@ package actor FileMachineList: MachineListStore {
         return object
     }
 
-    /// What every layout of the list has.
+    /// The id every layout of the list names.
     private struct Header: Decodable {
-        var version: Int?
         var client: String?
+    }
+
+    /// The list of this layout, each server read apart, with the file's object it was read from, which a save
+    /// writes over.
+    private struct Stored: Codable, Sendable {
+        var list = MachineList()
+        /// The file's object without its version.
+        var object: [String: JSONValue]
+        var unreadServers = 0
+
+        init(object: [String: JSONValue]) {
+            self.object = object
+        }
+
+        init(from decoder: any Decoder) throws {
+            let body = try Body(from: decoder)
+            object = try [String: JSONValue](from: decoder)
+            object["version"] = nil
+            let servers = body.servers.compactMap(\.value)
+            list = MachineList(client: body.client, servers: servers)
+            unreadServers = body.servers.count - servers.count
+        }
+
+        func encode(to encoder: any Encoder) throws {
+            try object.encode(to: encoder)
+        }
     }
 
     /// The list of this layout, each server read apart.

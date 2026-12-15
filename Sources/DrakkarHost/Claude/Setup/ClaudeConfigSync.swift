@@ -127,7 +127,7 @@ package actor ClaudeConfigSync {
         let before = Set(carriedSettings.read().content ?? [])
         let merged = ClaudeSettingsTransfer.merged(server, carrying: carried.settings, carriedBefore: before)
         do {
-            try StoredFile.write(try StoredFile.encode(JSONValue.object(merged)), to: folders.settings)
+            try writeAgentsSettings(merged)
             try carriedSettings.write(Set(carried.settings.keys).sorted())
         } catch {
             throw .diskFailed(ErrorText.of(error))
@@ -148,7 +148,7 @@ package actor ClaudeConfigSync {
         env = env.filter { !ClaudeSettingsTransfer.proxyVariables.contains($0.key) }
         settings["env"] = .object(env)
         do {
-            try StoredFile.write(try StoredFile.encode(JSONValue.object(settings)), to: folders.settings)
+            try writeAgentsSettings(settings)
         } catch {
             throw .diskFailed(ErrorText.of(error))
         }
@@ -163,6 +163,14 @@ package actor ClaudeConfigSync {
             throw StoredFile.Failure(reason: "not a JSON object")
         }
         return object
+    }
+
+    /// Replaces the agents' `settings.json`, Claude Code's own format, which is not versioned: indented, keys sorted.
+    private func writeAgentsSettings(_ settings: [String: JSONValue]) throws {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        let data = try encoder.encode(JSONValue.object(settings))
+        try StoredFile.write(data, to: folders.settings)
     }
 
     private static func sha256(of file: URL) -> String? {
