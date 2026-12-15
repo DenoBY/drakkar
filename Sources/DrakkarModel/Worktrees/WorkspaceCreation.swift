@@ -42,6 +42,24 @@ package struct WorktreeLayout: Sendable, Hashable, Codable {
         }
         return root.appending(path: repoKey, directoryHint: .isDirectory)
     }
+
+    /// Returns the folder of `project` the root is, or lies in, when the Location points inside the repository; `nil`
+    /// when the root is elsewhere or `nil`.
+    ///
+    /// Both paths are compared with their links followed, as far as they exist: the root may not be made yet.
+    ///
+    /// - Parameter project: The main checkout's root.
+    /// - Returns: The root relative to `project`, such as `wt`.
+    package func rootFolder(inside project: URL) -> String? {
+        guard let root else { return nil }
+        let projectPath = PathKey.canonicalOfExistingPart(project.standardizedFileURL)
+        let rootPath = PathKey.canonicalOfExistingPart(root.standardizedFileURL)
+        guard PathKey.isStrictlyInside(rootPath, projectPath),
+            var folder = PathKey.relative(rootPath, to: projectPath)
+        else { return nil }
+        while folder.hasSuffix("/") { folder.removeLast() }
+        return folder
+    }
 }
 
 /// What a new workspace starts from.

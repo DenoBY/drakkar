@@ -1,4 +1,5 @@
 import DrakkarModel
+import DrakkarTestSupport
 import Foundation
 import Testing
 
@@ -49,4 +50,38 @@ struct WorktreeLocationTests {
         #expect(FNV1a.hex64("") == "cbf29ce484222325")
         #expect(FNV1a.hex64("a") == "af63dc4c8601ec8c")
     }
+
+    @Test("A Location inside the repository is its folder there, with links followed as far as they exist")
+    func rootFolderInside() throws {
+        let temp = try TempFolder()
+        let project = temp.url.appending(path: "shop", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: project, withIntermediateDirectories: true)
+        let layout = { (root: URL?) in WorktreeLayout(root: root, repoKey: "shop-1a2b") }
+        #expect(layout(nil).rootFolder(inside: project) == nil)
+        #expect(layout(project.appending(path: "wt")).rootFolder(inside: project) == "wt")
+        #expect(layout(project.appending(path: "wt/inner")).rootFolder(inside: project) == "wt/inner")
+        #expect(layout(project.appending(path: "wt/../other")).rootFolder(inside: project) == "other")
+        #expect(layout(project).rootFolder(inside: project) == nil)
+        #expect(layout(temp.url.appending(path: "shopping/wt")).rootFolder(inside: project) == nil)
+        #expect(layout(project.appending(path: "../shop2/wt")).rootFolder(inside: project) == nil)
+
+        let link = temp.url.appending(path: "linked")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: project)
+        let throughLink = URL(filePath: link.path(percentEncoded: false), directoryHint: .isDirectory)
+        #expect(layout(project.appending(path: "wt")).rootFolder(inside: throughLink) == "wt")
+        #expect(layout(throughLink.appending(path: "wt")).rootFolder(inside: project) == "wt")
+    }
+
+    #if canImport(Darwin)
+        @Test("/var and /private/var name the same folder")
+        func rootFolderUnderPrivate() throws {
+            let temp = try TempFolder()
+            let real = temp.url.path(percentEncoded: false)
+            try #require(real.hasPrefix("/private/var/"))
+            let project = URL(filePath: real, directoryHint: .isDirectory)
+            let spelledShort = URL(filePath: String(real.dropFirst("/private".count)), directoryHint: .isDirectory)
+            let layout = WorktreeLayout(root: spelledShort.appending(path: "wt"), repoKey: "shop-1a2b")
+            #expect(layout.rootFolder(inside: project) == "wt")
+        }
+    #endif
 }

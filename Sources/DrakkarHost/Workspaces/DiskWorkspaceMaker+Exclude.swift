@@ -15,7 +15,7 @@ extension DiskWorkspaceMaker {
     func excludeWorkspaceFolders(of project: URL, layout: WorktreeLayout) async throws {
         let exclude = try await gitCall { try await git.gitPath("info/exclude", in: project) }
         if layout.root != nil {
-            if let folder = Self.rootFolder(of: layout, inside: project) {
+            if let folder = layout.rootFolder(inside: project) {
                 try await excludeFromStatus(folder, in: exclude)
             }
         } else {
@@ -29,19 +29,6 @@ extension DiskWorkspaceMaker {
                 platform.log.error("Excluding the agents' copies failed", error: error)
             }
         }
-    }
-
-    /// Returns the folder of `project` the layout's root is, or lies in, relative to it, such as `wt`; `nil` when the
-    /// root is elsewhere or `nil`.
-    static func rootFolder(of layout: WorktreeLayout, inside project: URL) -> String? {
-        guard let root = layout.root else { return nil }
-        let projectPath = DiskFiles.realPathOfExistingPart(project.standardizedFileURL)
-        let rootPath = DiskFiles.realPathOfExistingPart(root.standardizedFileURL)
-        guard PathKey.isStrictlyInside(rootPath, projectPath),
-            var folder = PathKey.relative(rootPath, to: projectPath)
-        else { return nil }
-        while folder.hasSuffix("/") { folder.removeLast() }
-        return folder
     }
 
     private func excludeFromStatus(_ folder: String, in exclude: URL) async throws {
