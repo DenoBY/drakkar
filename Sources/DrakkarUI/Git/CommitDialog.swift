@@ -123,7 +123,7 @@ enum CommitDialog {
             sizeKey: .commit
         )
         dialog.requiresCommandForDefault = true
-        if !store.isFirstCommit, !store.project.workspaces.isEmpty {
+        if !store.isFirstCommit, store.project?.workspaces.isEmpty == false {
             title.onPick = { [weak title] in
                 guard let title else { return }
                 showCopyMenu(store: store, from: title)
@@ -243,8 +243,7 @@ enum CommitDialog {
 
     /// The copies to commit in, under the branch in the title; picking one reads its changes.
     private static func showCopyMenu(store: CommitStore, from title: BranchTitle) {
-        guard let window = title.window else { return }
-        let project = store.project
+        guard let window = title.window, let project = store.project else { return }
         let entries: [MenuEntry] = store.copies.map { copy in
             var item = MenuItem(copy.isMain ? project.mainName : copy.name, icon: .branch) { [weak store] in
                 guard let store else { return }

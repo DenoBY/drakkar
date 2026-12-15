@@ -133,7 +133,7 @@ struct CommitConflictChoiceTests {
         await store.resolveConflict(pick, choosing: .accept(.incoming))
         #expect(store.error == nil)
         #expect(
-            store.project.notice
+            store.project?.notice
                 == .done(
                     title: "assets/Drakkar.icns records feature/pty’s commit",
                     detail: "Its folder holds changes or new files, so it stays at the commit it was on."

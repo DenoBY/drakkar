@@ -57,7 +57,8 @@ package struct CheckoutGroup: Sendable, Hashable {
 /// Checkout tag or revision…: one field over tags, branches and commits.
 @Observable
 package final class CheckoutStore {
-    package let project: ProjectStore
+    /// The project; weak, so a closed project is freed while its window is still kept.
+    package private(set) weak var project: ProjectStore?
     package var query = "" {
         didSet { refilter() }
     }
@@ -106,6 +107,10 @@ package final class CheckoutStore {
 
     /// Reads tags, branches and recent commits.
     package func load() async {
+        guard let project else {
+            isLoading = false
+            return
+        }
         let root = project.project.root
         let git = project.services.git
         do {
@@ -217,7 +222,7 @@ package final class CheckoutStore {
     /// or switches to the local one of the same name when there is one.
     /// - Returns: The notice to show, `nil` when git refused and ``error`` says why.
     package func checkout() async -> GitActionReport? {
-        guard let target = selected, target.isAvailable, !isCheckingOut else { return nil }
+        guard let project, let target = selected, target.isAvailable, !isCheckingOut else { return nil }
         isCheckingOut = true
         error = nil
         let report: GitActionReport

@@ -25,7 +25,7 @@ enum UpdateDialog {
     static func make(store: UpdateStore, onUpdate: @escaping () -> Void, onCancel: @escaping () -> Void) -> DialogView {
         let body = UpdateBody(store: store)
         let (dialog, update) = make(
-            title: store.project.repositoryName.map { "Update \($0)" } ?? "Update project",
+            title: store.project?.repositoryName.map { "Update \($0)" } ?? "Update project",
             body: body,
             onUpdate: onUpdate,
             onCancel: onCancel

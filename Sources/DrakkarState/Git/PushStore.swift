@@ -103,7 +103,8 @@ package final class PushStore {
         }
     }
 
-    package let project: ProjectStore
+    /// The project; weak, so a closed project is freed while its window or its push is still kept.
+    package private(set) weak var project: ProjectStore?
     /// The copy whose branch is pushed: the main checkout or a workspace.
     package let copy: WorkspaceModel
     package private(set) var phase = Phase.loading
@@ -145,6 +146,10 @@ package final class PushStore {
     /// push is refused when it moved since.
     @ObservationIgnored private var leaseTip: String?
     @ObservationIgnored private let details: any GitDetails
+    /// The project's main checkout, which every fetch goes by.
+    @ObservationIgnored private let mainRoot: URL
+    @ObservationIgnored private let git: any GitClient
+    @ObservationIgnored private let fetcher: RepositoryFetcher
     /// Commits whose files are being read or were read.
     @ObservationIgnored private var requestedFiles: Set<String> = []
     /// Diffs over the spans of files that several selected commits touch, by span: those files' line counts.
@@ -176,6 +181,9 @@ package final class PushStore {
     ) {
         self.project = project
         self.copy = copy ?? project.main
+        mainRoot = project.project.root
+        git = project.services.git
+        fetcher = project.services.fetcher
         self.details = details
         self.force = force
         self.updateMode = updateMode
@@ -239,7 +247,6 @@ package final class PushStore {
     /// Reads the branch, its target on the remote and the commits that would go there.
     package func load() async {
         let root = copy.path
-        let git = project.services.git
         do {
             let status = try await git.status(in: root)
             guard let branch = status.branch else {
@@ -437,7 +444,7 @@ package final class PushStore {
     /// The commit of the remote-tracking branch pushed to, `nil` when there is none yet.
     private func remoteTip() async throws -> String? {
         let ref = "refs/remotes/\(remote)/\(remoteBranch)"
-        return try await project.services.git.refs(in: copy.path).first { $0.fullName == ref }?.target
+        return try await git.refs(in: copy.path).first { $0.fullName == ref }?.target
     }
 
     /// The files from the fork point when there is an upstream; a new branch's from where its unpushed commits
@@ -446,7 +453,7 @@ package final class PushStore {
     /// merges of pushed commits among them brought in too.
     private func outgoingFiles(root: URL) async throws -> [GitFileEntry] {
         if hasUpstream, let target {
-            let changes = try await project.services.git.changedFiles(.committedSinceMergeBase(base: target), in: root)
+            let changes = try await git.changedFiles(.committedSinceMergeBase(base: target), in: root)
             return changes.map(GitFileEntry.init(change:))
         }
         if let changes = try await details.unpushedChangedFiles(of: "HEAD", in: root) {
@@ -605,7 +612,7 @@ package final class PushStore {
             phase = .ready
             return nil
         }
-        await project.refreshGit()
+        await project?.refreshGit()
         return GitActionReport(
             title: "Pushed \(branch) to \(target ?? remote)",
             detail: force
@@ -625,11 +632,11 @@ package final class PushStore {
         let source = hasUpstream ? nil : UpstreamRef(remote: remote, branch: remoteBranch)
         let uncommitted: UncommittedRestore
         do {
-            uncommitted = try await project.services.git.pull(updateMode.pullMode, from: source, in: root)
+            uncommitted = try await git.pull(updateMode.pullMode, from: source, in: root)
         } catch {
             self.error = ErrorText.of(error)
             phase = .rejected
-            await project.refreshGit()
+            await project?.refreshGit()
             return nil
         }
         let how = updateMode == .merge ? "Merged" : "Rebased"
@@ -637,11 +644,11 @@ package final class PushStore {
         if case .keptInStash(let stash) = uncommitted {
             // The branch is updated, but the changes are not back: no push, and the notice says where they are.
             phase = .rejected
-            await project.refreshGit()
+            await project?.refreshGit()
             return GitActionReport.keptInStash(stash, updated: branch, pushSkipped: andPush)
         }
         guard andPush else {
-            await project.refreshGit()
+            await project?.refreshGit()
             return GitActionReport(
                 title: "Updated \(branch): \(GitText.count(incoming.count, "commit"))",
                 detail: done,
@@ -649,14 +656,14 @@ package final class PushStore {
             )
         }
         do {
-            let sent = try await project.services.git.log(
+            let sent = try await git.log(
                 LogQuery(scope: .revisions(["\(target ?? "")..HEAD"]), limit: Self.outgoingLimit),
                 in: root
             )
             // The pull took in what it fetched, so that tip is the one a force push may now replace.
             leaseTip = try await remoteTip()
             try await sendBranch(branch)
-            await project.refreshGit()
+            await project?.refreshGit()
             return GitActionReport(
                 title: "Updated and pushed \(branch)",
                 detail: "\(how) · pushed \(GitText.count(sent.count, "commit"))",
@@ -671,7 +678,7 @@ package final class PushStore {
             default:
                 phase = .rejected
             }
-            await project.refreshGit()
+            await project?.refreshGit()
             return nil
         }
     }
@@ -679,7 +686,7 @@ package final class PushStore {
     private func sendBranch(_ branch: String) async throws {
         // A force push replaces only the remote commit the window showed; a fetch since may have brought more.
         if force, try await remoteTip() != leaseTip { throw GitError.pushRejected(.staleLease) }
-        try await project.services.git.push(
+        try await git.push(
             PushRequest(
                 remote: remote,
                 branch: branch,
@@ -693,11 +700,10 @@ package final class PushStore {
 
     private func loadIncoming() async {
         let root = copy.path
-        let git = project.services.git
         do {
             // By the main checkout, as every other fetch: a workspace shares its refs, and the fetcher joins a
             // fetch already running for it only under that key.
-            try await project.services.fetcher.fetch(project.project.root)
+            try await fetcher.fetch(mainRoot)
             incoming = try await git.log(
                 LogQuery(scope: .revisions(["HEAD..\(target ?? "")"]), limit: Self.outgoingLimit),
                 in: root

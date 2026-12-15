@@ -50,7 +50,7 @@ enum PushDialogs {
         let run = ChromeButton("Push", style: .primary)
         run.onPress = onPush
         let dialog = DialogView(
-            title: store.project.gitTitle("Push"),
+            title: store.project?.gitTitle("Push") ?? "Push",
             accessory: title,
             width: PushMetrics.width,
             body: body,
@@ -89,7 +89,7 @@ enum PushDialogs {
         let updateAndPush = ChromeButton("Update and push", style: .primary)
         updateAndPush.onPress = { onUpdate(true) }
         let dialog = DialogView(
-            title: store.project.gitTitle("Push rejected"),
+            title: store.project?.gitTitle("Push rejected") ?? "Push rejected",
             accessory: title,
             width: PushMetrics.rejectedWidth,
             body: body,
@@ -159,7 +159,7 @@ private final class PushBody: FlippedView, DialogBody {
     init(store: PushStore) {
         self.store = store
         super.init(frame: .zero)
-        wantedListWidth = store.project.app?.pushCommitsWidth
+        wantedListWidth = store.project?.app?.pushCommitsWidth
         redirect.dividers = [.bottom]
         redirect.addSubview(redirectText)
         redirect.isHidden = true
@@ -210,12 +210,12 @@ private final class PushBody: FlippedView, DialogBody {
             guard let self else { return }
             let width = Double(listWidth)
             wantedListWidth = width
-            store.project.app?.resizePushCommits(to: width)
+            store.project?.app?.resizePushCommits(to: width)
         }
         handle.onReset = { [weak self] in
             guard let self else { return }
             wantedListWidth = nil
-            store.project.app?.resizePushCommits(to: nil)
+            store.project?.app?.resizePushCommits(to: nil)
             needsLayout = true
         }
     }

@@ -584,7 +584,7 @@ package final class GitFeature {
 
     /// Loads New branch and shows it over the window of the store's project.
     private func presentNewBranch(_ store: NewBranchStore) async -> NewBranchStore? {
-        let project = store.project
+        guard let project = store.project else { return nil }
         await store.load()
         weak var shown: DialogView?
         let close = { [weak self, weak project] in
