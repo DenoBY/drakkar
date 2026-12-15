@@ -112,6 +112,7 @@ enum Scenarios {
         ("multi-repo-mcp", MultiRepoMCPScenario.scenario),
         ("multi-repo-git", MultiRepoGitScenario.scenario),
         ("multi-repo-workspace", MultiRepoWorkspaceScenario.scenario),
+        ("multi-repo-left-behind", MultiRepoLeftBehindScenario.scenario),
         ("workspace-name-reuse", WorkspaceNameReuseScenario.scenario),
         ("workspace-numbers", WorkspaceNumbersScenario.scenario),
         ("workspace-numbers-group-undo", WorkspaceNumbersScenario.groupUndo),
