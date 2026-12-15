@@ -214,9 +214,10 @@ extension HostEngine {
     ///
     /// Only these, as with the tools `AutomationToolAnswers.settings` checks, unless the call moves it to another
     /// project: then all it takes. One saved earlier stands with its reason in Settings.
-    private func checkReach(of automation: Automation, given arguments: [String: JSONValue]) async
-        throws(AutomationToolRefusal)
-    {
+    private func checkReach(
+        of automation: Automation,
+        given arguments: [String: JSONValue]
+    ) async throws(AutomationToolRefusal) {
         guard let connections = automationParts?.connections else { return }
         let isMoved = arguments[AutomationMCPTools.projectKey] != nil
         // An old `secret_from` comes in among the tools.

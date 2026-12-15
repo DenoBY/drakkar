@@ -261,6 +261,17 @@ struct HoldingAutomationStore: AutomationStore {
     }
 }
 
+/// Folders nothing ever changes in.
+private struct UnchangingFolders: FolderWatcher {
+    func changes(under root: URL, latency: Duration) -> AsyncStream<[FileEvent]> {
+        AsyncStream { $0.finish() }
+    }
+
+    func changes(under root: URL, latency: Duration, depth: WatchDepth) -> AsyncStream<[FileEvent]> {
+        AsyncStream { $0.finish() }
+    }
+}
+
 /// The hosts of the automations' services, kept for the test process: the services keep only their clients.
 enum KeptHosts {
     private static let hosts = Mutex<[LocalHost]>([])
@@ -321,8 +332,10 @@ struct AutomationsFixture {
         services.store = HoldingAutomationStore(store: services.store, heldCheck: heldCheck, host: host)
         self.base = base
         self.support = support
-        // This Mac's host answers the agents' automation tools on the same folder, as the app's one host does.
+        // This Mac's host answers the agents' automation tools on the same folder, as the app's one host does; it watches
+        // nothing there, as the host of the services: a test reads again by hand, and each watch would outlive its test.
         var hostAutomations = AutomationRunnerParts.serving(support) { _ in throw CocoaError(.featureUnsupported) }
+        hostAutomations.watcher = UnchangingFolders()
         hostAutomations.connections = MacAutomationConnections(
             folder: support,
             connections: services.connections,

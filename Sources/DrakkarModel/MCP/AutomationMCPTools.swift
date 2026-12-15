@@ -32,7 +32,9 @@ package enum AutomationMCPTools {
     ]
 
     /// The connection tools: the Mac's window answers its agents' about the Mac's connections.
-    package static let connectionNames: Set<String> = [connectionSave, connectionList, connectionDelete, connectionCall]
+    package static let connectionNames: Set<String> = [
+        connectionSave, connectionList, connectionDelete, connectionCall,
+    ]
 
     /// How many runs `automation_runs` lists without `limit`.
     package static let runsListed = 20
