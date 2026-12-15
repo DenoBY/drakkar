@@ -25,7 +25,7 @@ package actor PlaceKeeper {
     private let platform: any HostPlatform
     /// The user's home on the machine, where a path with `~/` starts.
     private let home: URL
-    private let file: URL?
+    private let file: VersionedFile<PlaceBookFile>?
     private let bundles: URL
     /// What git runs with to reach an origin: on a server, its own key and no prompt.
     private let remoteEnvironment: @Sendable () async -> [String: String]
@@ -65,7 +65,7 @@ package actor PlaceKeeper {
         self.git = git
         self.platform = platform
         self.home = home
-        file = folder?.appending(path: Self.fileName, directoryHint: .notDirectory)
+        file = folder.map { PlaceBookFile.file(in: $0) }
         bundles =
             folder?.appending(path: Self.bundlesFolderName, directoryHint: .isDirectory)
             ?? FileManager.default.temporaryDirectory.appending(
@@ -615,28 +615,25 @@ package actor PlaceKeeper {
 
     private func read() -> PlaceBookFile? {
         guard let file else { return nil }
-        let data: Data
-        do {
-            data = try Data(contentsOf: file)
-        } catch {
-            guard FileManager.default.fileExists(atPath: file.path(percentEncoded: false)) else { return nil }
+        let found = file.read()
+        switch found {
+        case .missing:
+            return nil
+        case .content(let book, _):
+            return book
+        case .unreadable(let reason):
+            platform.log.error("places.json does not read", detail: reason)
+        case .newer(let version), .older(let version):
+            platform.log.error(
+                "places.json is of version \(version), not \(PlaceBookFile.currentVersion); left as it is"
+            )
+        case .broken(let error):
             platform.log.error("places.json does not read", detail: String(describing: error))
-            keepsFile = true
+            if file.setAside() == nil { keepsFile = true }
             return nil
         }
-        if let header = try? JSONDecoder().decode(PlaceBookFile.Header.self, from: data),
-            header.version > PlaceBookFile.currentVersion
-        {
-            keepsFile = true
-            return nil
-        }
-        do {
-            return try JSONDecoder().decode(PlaceBookFile.self, from: data)
-        } catch {
-            platform.log.error("places.json does not read", detail: String(describing: error))
-            if BrokenFile.setAside(file) == nil { keepsFile = true }
-            return nil
-        }
+        if found.keepsFile { keepsFile = true }
+        return nil
     }
 
     private func save(_ book: PlaceBookFile) throws {
@@ -645,18 +642,12 @@ package actor PlaceKeeper {
             return
         }
         guard !keepsFile else { throw PlaceRefusal.failed("places.json is kept as it is: it does not read here") }
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-        do {
-            try FileManager.default.createDirectory(
-                at: file.deletingLastPathComponent(),
-                withIntermediateDirectories: true
-            )
-            try AtomicFile.write(encoder.encode(book), to: file)
+        do throws(VersionedFileError) {
+            try file.write(book)
             self.book = book
         } catch {
-            platform.log.error("places.json not written", detail: String(describing: error))
-            throw PlaceRefusal.failed(ErrorText.of(error))
+            platform.log.error("places.json not written", detail: error.sentence)
+            throw PlaceRefusal.failed(error.sentence)
         }
     }
 
@@ -717,8 +708,14 @@ struct PlaceBookFile: Codable, Hashable, Sendable {
     /// The layout of the file this host writes; a newer one is not written over.
     static let currentVersion = 1
 
-    struct Header: Decodable {
-        var version: Int
+    /// The file in the host's data folder `folder`, 0600: origins may carry a token.
+    static func file(in folder: URL) -> VersionedFile<Self> {
+        VersionedFile(
+            url: folder.appending(path: PlaceKeeper.fileName, directoryHint: .notDirectory),
+            version: currentVersion,
+            oldestVersion: 1,
+            mode: 0o600
+        )
     }
 
     /// A place taken away, held aside in `folder`.
@@ -728,21 +725,19 @@ struct PlaceBookFile: Codable, Hashable, Sendable {
         var folder: URL
     }
 
-    var version = Self.currentVersion
     var places: [HostPlace] = []
     var removed: [Held] = []
     /// The paths of the hidden folders of makings begun and not settled, which a host that stopped mid-making left.
     var drafts: [String] = []
 
     enum CodingKeys: String, CodingKey {
-        case version, places, removed, drafts
+        case places, removed, drafts
     }
 }
 
 extension PlaceBookFile {
     init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        version = try container.decode(Int.self, forKey: .version)
         places = try container.decode([HostPlace].self, forKey: .places)
         removed = try container.decode([Held].self, forKey: .removed)
         // A file of an earlier host has none.

@@ -1,3 +1,4 @@
+import DrakkarLocalFiles
 import DrakkarModel
 import DrakkarProtocol
 
@@ -27,10 +28,15 @@ package actor ClaudeConfigSync {
 
     /// The instructions the client sent before, path → SHA-256.
     package func instructions() -> [String: String] {
-        guard let data = try? StoredFile.read(folders.instructionsList),
-            let list = try? JSONDecoder().decode([String: String].self, from: data)
-        else { return [:] }
-        return list
+        instructionsList.read().content ?? [:]
+    }
+
+    private var instructionsList: VersionedFile<[String: String]> {
+        folders.stored(folders.instructionsList)
+    }
+
+    private var carriedSettings: VersionedFile<[String]> {
+        folders.stored(folders.carriedSettings)
     }
 
     /// Makes the instructions the client's `files`.
@@ -71,10 +77,10 @@ package actor ClaudeConfigSync {
         }
         // A file missing now keeps its line: the client sends it again, and the host still knows it was its own.
         for path in result.missing where before[path] != nil { after[path] = before[path] }
-        do {
-            try StoredFile.write(try StoredFile.encode(after), to: folders.instructionsList)
+        do throws(VersionedFileError) {
+            try instructionsList.write(after)
         } catch {
-            throw .diskFailed(ErrorText.of(error))
+            throw .diskFailed(error.sentence)
         }
         return result
     }
@@ -118,17 +124,11 @@ package actor ClaudeConfigSync {
         } catch {
             throw .claudeFailed("The settings.json of the agents does not read as JSON.")
         }
-        let before =
-            (try? StoredFile.read(folders.carriedSettings))
-            .flatMap { $0 }
-            .flatMap { try? JSONDecoder().decode(Set<String>.self, from: $0) } ?? []
+        let before = Set(carriedSettings.read().content ?? [])
         let merged = ClaudeSettingsTransfer.merged(server, carrying: carried.settings, carriedBefore: before)
         do {
             try StoredFile.write(try StoredFile.encode(JSONValue.object(merged)), to: folders.settings)
-            try StoredFile.write(
-                try StoredFile.encode(Set(carried.settings.keys).sorted()),
-                to: folders.carriedSettings
-            )
+            try carriedSettings.write(Set(carried.settings.keys).sorted())
         } catch {
             throw .diskFailed(ErrorText.of(error))
         }

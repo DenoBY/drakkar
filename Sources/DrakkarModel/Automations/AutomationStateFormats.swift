@@ -37,7 +37,6 @@ package struct AutomationApprovals: Codable, Sendable {
         }
     }
 
-    package var version = 1
     /// By the automation's id in lowercase.
     ///
     /// One version each: an older one does not become allowed by coming back.
@@ -53,14 +52,13 @@ package struct AutomationApprovals: Codable, Sendable {
 
 /// What `automation-enabled.json` holds: the ticks in the list.
 package struct AutomationTicks: Codable, Sendable {
-    package var version = 1
     /// The ticked automations by id in lowercase, sorted; one not listed, a new one included, is unticked.
     package var enabled: [String] = []
     /// When each ticked automation got its tick, by id in lowercase: a schedule counts firings from no earlier.
     package var tickedAt: [String: Date]?
 
     private enum CodingKeys: String, CodingKey {
-        case version, enabled
+        case enabled
         case tickedAt = "ticked_at"
     }
 
@@ -107,7 +105,6 @@ package struct AutomationScheduleTimes: Codable, Sendable {
         }
     }
 
-    package var version = 1
     /// By the automation's id in lowercase.
     package var automations: [String: Times] = [:]
 
@@ -121,7 +118,6 @@ package struct AutomationScheduleTimes: Codable, Sendable {
 
 /// What `automation-mode.json` holds, written only by the window's side.
 package struct AutomationModeContents: Codable, Sendable {
-    package var version = 1
     package var mode = AutomationRunMode.always
     /// The Mac's clock a server's schedules read their times of day in; `nil` on a Mac, and on a server no Mac told
     /// yet, whose schedules read its own.
@@ -133,7 +129,6 @@ package struct AutomationModeContents: Codable, Sendable {
 /// What `automation-trashed.json` holds: where the trash holds each automation folder and Inbox item the host deleted,
 /// which only a restore of it takes back.
 package struct AutomationTrashedFiles: Codable, Sendable {
-    package var version = 1
     /// The path in the trash, by `automations/<slug>` or `inbox/<item id>`.
     package var files: [String: String] = [:]
     /// The keys, oldest first: past the limit the oldest go.
@@ -145,7 +140,6 @@ package struct AutomationTrashedFiles: Codable, Sendable {
 /// What `automation-change-notices.json` and `automation-app-change-notices.json` hold: the version of each
 /// automation a banner already told of, so that one change gives one banner.
 package struct AutomationChangeNotices: Codable, Sendable {
-    package var version = 1
     /// The hash told of, by the automation's id in lowercase.
     package var hashes: [String: String] = [:]
 
@@ -174,7 +168,6 @@ package struct AgentChanges: Codable, Sendable {
         }
     }
 
-    package var version = 1
     /// By the automation's id in lowercase; one version each, the last one an agent saved.
     package var automations: [String: Saved] = [:]
     /// By the connection's name.

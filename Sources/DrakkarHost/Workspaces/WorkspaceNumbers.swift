@@ -1,3 +1,4 @@
+import DrakkarLocalFiles
 import DrakkarModel
 
 #if canImport(FoundationEssentials)
@@ -14,10 +15,9 @@ import DrakkarModel
 struct WorkspaceNumbers: Sendable {
     static let fileName = ".drakkar-workspace-numbers.json"
 
-    private struct Saved: Codable {
+    private struct Saved: Codable, Sendable {
         static let currentVersion = 1
 
-        var version = currentVersion
         var highest: Int
     }
 
@@ -45,12 +45,12 @@ struct WorkspaceNumbers: Sendable {
         guard kept.writable else {
             log.error(
                 "The workspace numbers come from a newer Drakkar; left as they are",
-                detail: Self.file(in: folder).path(percentEncoded: false)
+                detail: Self.file(in: folder).url.path(percentEncoded: false)
             )
             return
         }
-        do {
-            try StoredFile.write(try StoredFile.encode(Saved(highest: number)), to: Self.file(in: folder))
+        do throws(VersionedFileError) {
+            try Self.file(in: folder).write(Saved(highest: number))
         } catch {
             log.error("The workspace numbers were not kept", error: error, context: folder.path(percentEncoded: false))
         }
@@ -63,24 +63,32 @@ struct WorkspaceNumbers: Sendable {
 
     private func kept(in folder: URL) -> Kept {
         let file = Self.file(in: folder)
-        let path = file.path(percentEncoded: false)
-        let data: Data?
-        do {
-            data = try StoredFile.read(file)
-        } catch {
-            log.error("The workspace numbers were not read", error: error, context: path)
+        let path = file.url.path(percentEncoded: false)
+        switch file.read() {
+        case .missing:
+            return Kept()
+        case .content(let saved, _):
+            return Kept(highest: saved.highest)
+        case .newer, .older:
+            // A newer layout's number still counts while it still says one.
+            let highest = (try? Data(contentsOf: file.url))
+                .flatMap { try? JSONDecoder().decode(Saved.self, from: $0) }?.highest
+            return Kept(highest: highest ?? 0, writable: false)
+        case .unreadable(let reason):
+            log.error("The workspace numbers were not read", detail: "\(path): \(reason)")
+            return Kept()
+        case .broken:
+            log.error("The workspace numbers were not read", detail: path)
             return Kept()
         }
-        guard let data else { return Kept() }
-        let writable = (StoredFile.version(of: data) ?? 0) <= Saved.currentVersion
-        guard let saved = try? JSONDecoder().decode(Saved.self, from: data) else {
-            log.error("The workspace numbers were not read", detail: path)
-            return Kept(writable: writable)
-        }
-        return Kept(highest: saved.highest, writable: writable)
     }
 
-    private static func file(in folder: URL) -> URL {
-        folder.appending(path: fileName)
+    private static func file(in folder: URL) -> VersionedFile<Saved> {
+        VersionedFile(
+            url: folder.appending(path: fileName),
+            version: Saved.currentVersion,
+            oldestVersion: 1,
+            mode: 0o600
+        )
     }
 }

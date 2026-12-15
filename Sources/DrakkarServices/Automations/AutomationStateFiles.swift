@@ -4,56 +4,73 @@ import Foundation
 
 private let stateLog = DrakkarLog(.automations)
 
-/// One small JSON file of this Mac's automation state, with a single writer.
+/// One small JSON file of this Mac's automation state, with a single writer, `{"version": 1, …}`: the same files and
+/// layout as the host's `AutomationStateFile`.
 ///
 /// Each file is read fresh on every use and written by one process only, so a write from one process has
 /// nothing of the other's to lose.
 struct AutomationStateFile<Value: Codable & Sendable>: Sendable {
+    /// Version of the files' layout; a file from a newer Drakkar is not read nor written over.
+    static var currentVersion: Int { 1 }
+
     let url: URL
     /// What the file holds before anything was written to it.
     let empty: Value
 
-    /// The file's value; a missing or unreadable file gives the empty one.
+    private var stored: VersionedFile<Value> {
+        VersionedFile(url: url, version: Self.currentVersion, coding: VersionedFileCoding.readable.dates(.iso8601))
+    }
+
+    /// The file's value; a missing, unreadable or newer file gives the empty one.
     ///
     /// Losing any of this only asks again: nothing is allowed or ticked, and the schedule counts from now.
     func read() -> Value {
-        readStored() ?? empty
+        let found = stored.read()
+        log(found)
+        return found.content ?? empty
     }
 
     /// Changes the value and writes it atomically.
     ///
-    /// An unreadable file is set aside first, so it can still be fixed by hand.
+    /// A broken file is set aside first, so it can still be fixed by hand; a newer or unreadable one is left as it is.
     ///
-    /// - Throws: `PersistenceError.writeFailed`.
+    /// - Throws: `PersistenceError.writeFailed`, `.unsupportedVersion`, `.readFailed`.
     func update(_ change: (inout Value) -> Void) throws(PersistenceError) {
+        let file = stored
+        let found = file.read()
+        log(found)
+        let path = url.path(percentEncoded: false)
         var value = empty
-        if let stored = readStored() {
-            value = stored
-        } else if FileManager.default.fileExists(atPath: url.path(percentEncoded: false)) {
-            _ = BrokenFile.setAside(url)
+        switch found {
+        case .content(let content, _):
+            value = content
+        case .missing:
+            break
+        case .broken:
+            _ = file.setAside()
+        case .newer(let version), .older(let version):
+            throw .unsupportedVersion(path: path, version: version)
+        case .unreadable(let reason):
+            throw .readFailed(path: path, reason: reason)
         }
         change(&value)
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-        encoder.dateEncodingStrategy = .iso8601
-        let data: Data
-        do {
-            data = try encoder.encode(value)
+        do throws(VersionedFileError) {
+            try file.write(value)
         } catch {
-            throw .writeFailed(path: url.path(percentEncoded: false), reason: error.localizedDescription)
+            throw .writeFailed(path: path, reason: error.sentence)
         }
-        try JSONFile.write(data, to: url)
     }
 
-    private func readStored() -> Value? {
-        do {
-            guard let data = try JSONFile.read(url) else { return nil }
-            let decoder = JSONDecoder()
-            decoder.dateDecodingStrategy = .iso8601
-            return try decoder.decode(Value.self, from: data)
-        } catch {
-            stateLog.error("Unreadable automation state: ", error: error)
-            return nil
+    private func log(_ found: VersionedFile<Value>.Found) {
+        switch found {
+        case .missing, .content:
+            return
+        case .newer(let version), .older(let version):
+            stateLog.error("Automation state of another version", detail: "\(url.lastPathComponent): \(version)")
+        case .unreadable(let reason):
+            stateLog.error("Unreadable automation state", detail: "\(url.lastPathComponent): \(reason)")
+        case .broken(let error):
+            stateLog.error("Unreadable automation state", detail: "\(url.lastPathComponent): \(error)")
         }
     }
 }

@@ -1,3 +1,4 @@
+import DrakkarLocalFiles
 import DrakkarModel
 
 #if canImport(FoundationEssentials)
@@ -49,21 +50,17 @@ package struct AutomationRequestFolder: Sendable {
         -> AutomationRequest
     {
         let request = AutomationRequest(createdAt: now, action: action)
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
-        let file = file(of: request.id)
-        let data: Data
+        let file = stored(file(of: request.id))
         do {
             try FileManager.default.createDirectory(
                 at: url,
                 withIntermediateDirectories: true,
                 attributes: [.posixPermissions: 0o700]
             )
-            data = try encoder.encode(request)
         } catch {
-            throw .writeFailed(path: file.path(percentEncoded: false), reason: ErrorText.of(error))
+            throw .writeFailed(path: file.url.path(percentEncoded: false), reason: ErrorText.of(error))
         }
-        try AutomationDisk.write(data, to: file, mode: 0o600)
+        try AutomationDisk.write(request, to: file)
         return request
     }
 
@@ -101,12 +98,11 @@ package struct AutomationRequestFolder: Sendable {
     }
 
     private func read(name: String) -> AutomationRequest? {
-        let path = url.appending(path: name, directoryHint: .notDirectory).path(percentEncoded: false)
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
+        let file = url.appending(path: name, directoryHint: .notDirectory)
+        let path = file.path(percentEncoded: false)
         guard let data = AutomationDisk.readRegularFile(atPath: path, limit: Self.byteLimit),
-            let request = try? decoder.decode(AutomationRequest.self, from: data),
-            name == file(of: request.id).lastPathComponent
+            let request = stored(file).decode(data).content,
+            name == self.file(of: request.id).lastPathComponent
         else {
             log.info("An unreadable automation request was removed")
             unlink(path)
@@ -117,6 +113,11 @@ package struct AutomationRequestFolder: Sendable {
 
     private func file(of id: UUID) -> URL {
         url.appending(path: "\(id.uuidString.lowercased()).json", directoryHint: .notDirectory)
+    }
+
+    /// A request's file, one line as `JSONEncoder` writes it.
+    private func stored(_ file: URL) -> VersionedFile<AutomationRequest> {
+        AutomationRecordFile.at(file, coding: VersionedFileCoding.compact.dates(.iso8601))
     }
 }
 

@@ -1,3 +1,4 @@
+import DrakkarLocalFiles
 import DrakkarModel
 
 #if canImport(FoundationEssentials)
@@ -69,27 +70,19 @@ package enum AutomationRunProcessFiles {
 /// build as the process it starts.
 enum AutomationRunStart {
     static func write(_ context: AutomationRunContext, to file: URL) throws(AutomationStoreError) {
-        let data: Data
-        do {
-            data = try coder.encoder.encode(context)
-        } catch {
-            throw .writeFailed(path: file.path(percentEncoded: false), reason: ErrorText.of(error))
-        }
-        try AutomationDisk.write(data, to: file, mode: 0o600)
+        try AutomationDisk.write(context, to: AutomationRecordFile.at(file, coding: runFileCoding))
     }
 
     /// - Returns: The context, `nil` when the file is gone or does not read.
     static func read(_ file: URL) -> AutomationRunContext? {
         guard let data = AutomationDisk.readRegularFile(atPath: file.path(percentEncoded: false), limit: 16 << 20)
         else { return nil }
-        return try? coder.decoder.decode(AutomationRunContext.self, from: data)
+        let stored: VersionedFile<AutomationRunContext> = AutomationRecordFile.at(file, coding: runFileCoding)
+        return stored.decode(data).content
     }
-
-    /// Dates as they are, to the fraction: the process counts its limit from the run's start.
-    private static let coder = AutomationRunFileCoder()
 }
 
-/// The Inbox items a run's process wrote and left for a scheduler to tell of, version 1:
+/// The Inbox items a run's process wrote and left for a scheduler to tell of, version 1 which the file does not state:
 /// `{"items": ["<item id>", …]}` in `automation-run-notices/<run>.json`.
 ///
 /// One process writes each file once; the scheduler that tells of it removes it, at the process's end or at its own
@@ -98,32 +91,18 @@ struct AutomationRunNotices: Codable, Sendable, Hashable {
     var items: [UUID]
 
     static func write(_ notices: AutomationRunNotices, to file: URL) throws(AutomationStoreError) {
-        let data: Data
-        do {
-            data = try coder.encoder.encode(notices)
-        } catch {
-            throw .writeFailed(path: file.path(percentEncoded: false), reason: ErrorText.of(error))
-        }
-        try AutomationDisk.write(data, to: file, mode: 0o600)
+        try AutomationDisk.write(notices, to: AutomationRecordFile.at(file, coding: runFileCoding))
     }
 
     /// - Returns: The notices, `nil` when the file is gone or does not read.
     static func read(_ file: URL) -> AutomationRunNotices? {
         guard let data = AutomationDisk.readRegularFile(atPath: file.path(percentEncoded: false), limit: 1 << 20)
         else { return nil }
-        return try? coder.decoder.decode(AutomationRunNotices.self, from: data)
+        let stored: VersionedFile<AutomationRunNotices> = AutomationRecordFile.at(file, coding: runFileCoding)
+        return stored.decode(data).content
     }
-
-    private static let coder = AutomationRunFileCoder()
 }
 
-/// The JSON of the files of runs' processes.
-private struct AutomationRunFileCoder: Sendable {
-    var encoder: JSONEncoder {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
-        return encoder
-    }
-
-    var decoder: JSONDecoder { JSONDecoder() }
-}
+/// The layout of the files of runs' processes: one line, keys sorted, dates as they are, to the fraction: the process
+/// counts its limit from the run's start.
+private let runFileCoding = VersionedFileCoding(pretty: false, sortedKeys: true, escapesSlashes: false)

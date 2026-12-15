@@ -51,7 +51,7 @@ actor WorktreeMarkers {
     ///
     /// - Throws: When the note cannot be written.
     func noteCopiedFolder(_ contents: [String: String], at file: URL) throws {
-        try AtomicFile.write(JSONEncoder().encode(contents), to: file)
+        try Self.copiedFolderNote(at: file).write(contents)
     }
 
     /// Returns the marker in `file`; `nil` when there is none or it does not decode.
@@ -72,14 +72,18 @@ actor WorktreeMarkers {
 
     /// Returns what Drakkar noted it copied into a workspace's `.drakkar/workspace/`; `nil` without a note that reads.
     static func copiedFolder(at file: URL, log: DrakkarLog) -> [String: String]? {
-        guard let data = FileManager.default.contents(atPath: file.path(percentEncoded: false)) else { return nil }
-        do {
-            return try JSONDecoder().decode([String: String].self, from: data)
-        } catch {
-            // A note that does not read is no proof the folder is Drakkar's: git decides.
-            log.error("Ignoring an unreadable \(copiedFolderFile)")
-            return nil
+        let found = copiedFolderNote(at: file).read()
+        switch found {
+        case .missing, .content: break
+        // A note that does not read is no proof the folder is Drakkar's: git decides.
+        case .newer, .older, .unreadable, .broken: log.error("Ignoring an unreadable \(copiedFolderFile)")
         }
+        return found.content
+    }
+
+    /// The note of what Drakkar copied, version 1 which it does not state, one line as `JSONEncoder` writes it.
+    private static func copiedFolderNote(at file: URL) -> VersionedFile<[String: String]> {
+        VersionedFile(url: file, version: 1, stamp: .implied, coding: .compact)
     }
 
     private static func write(_ marker: DrakkarWorktreeMarker, to file: URL) throws(WorktreeError) {

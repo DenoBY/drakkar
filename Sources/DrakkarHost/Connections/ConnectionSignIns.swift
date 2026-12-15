@@ -1,3 +1,4 @@
+import DrakkarLocalFiles
 import DrakkarModel
 import DrakkarProtocol
 
@@ -242,8 +243,7 @@ package actor ConnectionSignIns {
 
     // MARK: - Files
 
-    private struct SignInFile: Codable {
-        var version = ConnectionSignIns.currentVersion
+    private struct SignInFile: Codable, Sendable {
         var signIn: MCPSignIn
 
         init(signIn: MCPSignIn) {
@@ -258,23 +258,29 @@ package actor ConnectionSignIns {
         case unreadable
     }
 
-    private func file(of connection: String) -> URL? {
-        folder?.appending(path: "\(connection).json", directoryHint: .notDirectory)
+    private func file(of connection: String) -> VersionedFile<SignInFile>? {
+        folder.map {
+            VersionedFile(
+                url: $0.appending(path: "\(connection).json", directoryHint: .notDirectory),
+                version: Self.currentVersion,
+                oldestVersion: 1,
+                mode: 0o600
+            )
+        }
     }
 
-    private func read(_ file: URL) -> Read {
-        let data: Data?
-        do throws(StoredFile.Failure) {
-            data = try StoredFile.read(file)
-        } catch {
-            log.error("A sign-in not read", detail: error.reason)
+    private func read(_ file: VersionedFile<SignInFile>) -> Read {
+        switch file.read() {
+        case .missing:
+            return .none
+        case .content(let stored, _):
+            return .record(stored.signIn)
+        case .unreadable(let reason):
+            log.error("A sign-in not read", detail: reason)
+            return .unreadable
+        case .newer, .older, .broken:
             return .unreadable
         }
-        guard let data else { return .none }
-        guard let version = StoredFile.version(of: data), version <= Self.currentVersion,
-            let stored = try? JSONDecoder().decode(SignInFile.self, from: data)
-        else { return .unreadable }
-        return .record(stored.signIn)
     }
 
     /// Writes the record of `connection`, or removes it for `nil`; a file of a newer Drakkar is not written over.
@@ -284,26 +290,15 @@ package actor ConnectionSignIns {
             changed?.yield()
             return
         }
-        var data: Data?
-        if let record {
-            if let kept = try? StoredFile.read(file), let version = StoredFile.version(of: kept),
-                version > Self.currentVersion
-            {
-                log.error("A sign-in not kept: its file is of a newer Drakkar")
-                throw .internal
-            }
-            guard let encoded = try? StoredFile.encode(SignInFile(signIn: record)) else { throw .internal }
-            data = encoded
-        }
-        do throws(StoredFile.Failure) {
-            if let data {
+        do {
+            if let record {
                 try Self.makePrivateFolder(folder)
-                try StoredFile.write(data, to: file, mode: 0o600)
+                try file.write(SignInFile(signIn: record))
             } else {
-                try StoredFile.remove(file)
+                try file.remove()
             }
         } catch {
-            log.error("A sign-in not kept", detail: error.reason)
+            log.error("A sign-in not kept", detail: ErrorText.of(error))
             throw .internal
         }
         changed?.yield()

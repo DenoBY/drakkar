@@ -254,7 +254,7 @@ package enum WorktreeHooks {
             if [ -n "$session" ]; then
               printf '  "sessionID" : %s,\n' "$(json "$session")"
             fi
-            printf '  "version" : 1\n'
+            printf '  "version" : \#(DrakkarWorktreeMarker.currentVersion)\n'
             printf '}\n'
           } >"$gitdir/drakkar.json.tmp" && mv -f "$gitdir/drakkar.json.tmp" "$gitdir/drakkar.json"
         }

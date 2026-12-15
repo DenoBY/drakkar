@@ -24,12 +24,11 @@ package actor WorkspaceGroupsFile: WorkspaceGroupsBacking {
     static let currentVersion = 1
     static let fileName = "workspace-groups.json"
 
-    private struct Content: Codable {
-        var version = WorkspaceGroupsFile.currentVersion
+    private struct Content: Codable, Sendable {
         var workspaceGroups: [WorkspaceGroup]
 
         private enum CodingKeys: String, CodingKey {
-            case version, workspaceGroups
+            case workspaceGroups
         }
 
         init(workspaceGroups: [WorkspaceGroup]) {
@@ -38,13 +37,12 @@ package actor WorkspaceGroupsFile: WorkspaceGroupsBacking {
 
         init(from decoder: any Decoder) throws {
             let container = try decoder.container(keyedBy: CodingKeys.self)
-            version = try container.decode(Int.self, forKey: .version)
             // A record this Drakkar cannot read costs only itself.
             workspaceGroups = try container.decodeEach(WorkspaceGroup.self, forKey: .workspaceGroups)
         }
     }
 
-    private let file: URL?
+    private let file: VersionedFile<Content>?
     private let log: DrakkarLog
     private var groups: [WorkspaceGroup] = []
     /// True once the file could not be read and must not be written over.
@@ -52,49 +50,47 @@ package actor WorkspaceGroupsFile: WorkspaceGroupsBacking {
 
     /// Keeps them in `folder`; `nil` keeps them only while the host runs.
     package init(folder: URL?, log: DrakkarLog) {
-        file = folder?.appending(path: Self.fileName, directoryHint: .notDirectory)
+        file = folder.map {
+            VersionedFile(
+                url: $0.appending(path: Self.fileName, directoryHint: .notDirectory),
+                version: Self.currentVersion,
+                oldestVersion: 1,
+                mode: 0o600
+            )
+        }
         self.log = log
     }
 
     package func loadGroups() -> [WorkspaceGroup] {
         guard let file else { return groups }
-        let data: Data
-        do {
-            guard let read = try StoredFile.read(file) else { return [] }
-            data = read
-        } catch {
-            log.error("Workspace groups not read", detail: error.reason)
-            keepsFile = true
+        let found = file.read()
+        switch found {
+        case .missing:
+            return []
+        case .content(let content, _):
+            return content.workspaceGroups
+        case .unreadable(let reason):
+            log.error("Workspace groups not read", detail: reason)
+        case .newer(let version), .older(let version):
+            // Reading a newer layout could drop what this version does not know, and the next write would erase it.
+            log.error("Workspace groups are of version \(version), not \(Self.currentVersion); left as they are")
+        case .broken:
+            log.error("Workspace groups file is broken; set aside")
+            if file.setAside() == nil { keepsFile = true }
             return []
         }
-        guard let version = StoredFile.version(of: data) else { return setAside(file) }
-        // Reading a newer layout could drop what this version does not know, and the next write would erase it.
-        guard version <= Self.currentVersion else {
-            log.error("Workspace groups come from a newer Drakkar (version \(version)); left as they are")
-            keepsFile = true
-            return []
-        }
-        guard let content = try? JSONDecoder().decode(Content.self, from: data) else { return setAside(file) }
-        return content.workspaceGroups
-    }
-
-    private func setAside(_ file: URL) -> [WorkspaceGroup] {
-        log.error("Workspace groups file is broken; set aside")
-        if BrokenFile.setAside(file) == nil { keepsFile = true }
+        keepsFile = true
         return []
     }
 
     package func saveGroups(_ groups: [WorkspaceGroup]) {
         self.groups = groups
         guard let file, !keepsFile else { return }
-        do throws(StoredFile.Failure) {
-            guard !groups.isEmpty else { return try StoredFile.remove(file) }
-            guard let data = try? StoredFile.encode(Content(workspaceGroups: groups)) else {
-                return log.error("Workspace groups not written: they do not encode")
-            }
-            try StoredFile.write(data, to: file)
+        do throws(VersionedFileError) {
+            guard !groups.isEmpty else { return try file.remove() }
+            try file.write(Content(workspaceGroups: groups))
         } catch {
-            log.error("Workspace groups not written", detail: error.reason)
+            log.error("Workspace groups not written", detail: error.sentence)
         }
     }
 }

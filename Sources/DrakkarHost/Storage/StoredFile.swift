@@ -75,15 +75,6 @@ enum StoredFile {
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
         return try encoder.encode(value)
     }
-
-    /// The version a file's layout states, `nil` when it is not JSON with one.
-    static func version(of data: Data) -> Int? {
-        try? JSONDecoder().decode(Header.self, from: data).version
-    }
-
-    private struct Header: Decodable {
-        var version: Int
-    }
 }
 
 extension StoredFile.Failure: UserFacingError {

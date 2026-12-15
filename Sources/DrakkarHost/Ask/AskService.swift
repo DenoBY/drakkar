@@ -277,13 +277,12 @@ struct AskConversationsFile: ProjectFileContent {
     /// The folder the files go in, in the host's data folder.
     static let folderName = "ask-conversations"
 
-    var version = Self.currentVersion
     /// The project's root, for whoever opens the file.
     var root: String
     var conversations: [AskConversation]
 
     private enum CodingKeys: String, CodingKey {
-        case version, root, conversations
+        case root, conversations
     }
 
     init(root: String) {
@@ -293,7 +292,6 @@ struct AskConversationsFile: ProjectFileContent {
 
     init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        version = try container.decode(Int.self, forKey: .version)
         root = try container.decode(String.self, forKey: .root)
         conversations = try container.decodeEachIfPresent(AskConversation.self, forKey: .conversations) ?? []
     }
