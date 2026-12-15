@@ -39,6 +39,6 @@ struct SpawnRunnerScriptTests {
         }
         let file = path.trimmingCharacters(in: .whitespacesAndNewlines)
         #expect(!file.isEmpty)
-        #expect(await eventually { !FileManager.default.fileExists(atPath: file) })
+        #expect(!FileManager.default.fileExists(atPath: file))
     }
 }
