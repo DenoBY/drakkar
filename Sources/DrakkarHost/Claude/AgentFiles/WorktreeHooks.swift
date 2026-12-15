@@ -532,7 +532,8 @@ package enum WorktreeHooks {
     ///
     /// A detached HEAD keeps the copy unless it is still at the copy's base: `worktree remove` takes
     /// the reflog, the only thing that holds its commits. A branch the agent checked out in the copy
-    /// keeps it too, so a branch the hook did not make is never deleted (SEC-5).
+    /// keeps it too, so a branch the hook did not make is never deleted (SEC-5). A HEAD that moved
+    /// between the checks and the removal keeps it as well.
     ///
     /// A copy whose agent files differ from their snapshot stays as well: git ignores them, so `worktree
     /// remove` would take edits Drakkar has not carried yet. Only a copy an earlier Drakkar gave its own
@@ -680,8 +681,15 @@ package enum WorktreeHooks {
           fi
         }
 
-        # Removes the copy check read last, then the branch the hook made for it.
+        # Removes the copy check read last, then the branch the hook made for it; keeps it when its HEAD moved
+        # since check read it: a commit made meanwhile may hold work its parent lacks.
         remove_checked() {
+          now=$(git -C "$copy" rev-parse --verify --quiet 'HEAD^{commit}') || now=
+          now_branch=$(git -C "$copy" symbolic-ref --short --quiet HEAD) || now_branch=
+          [ "$now" = "$head" ] && [ "$now_branch" = "$branch" ] || {
+            say "kept $copy: its HEAD moved since it was checked"
+            return 1
+          }
           git -C "$main" worktree remove "$copy" >&2 || {
             say "kept $copy: it has changes"
             return 1

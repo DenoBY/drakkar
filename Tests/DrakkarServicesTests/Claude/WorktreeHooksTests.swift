@@ -100,8 +100,8 @@ struct WorktreeHooksTests {
             )
         }
 
-        /// Runs `worktree-remove` for `path`.
-        func remove(_ path: String) async throws -> ProcessResult {
+        /// Runs `worktree-remove` for `path`, with `environment` over the runner's.
+        func remove(_ path: String, environment: [String: String] = [:]) async throws -> ProcessResult {
             let input = TranscriptLines.json([
                 "session_id": "s", "hook_event_name": "WorktreeRemove", "cwd": path, "worktree_path": path,
             ])
@@ -109,6 +109,7 @@ struct WorktreeHooksTests {
                 ProcessRequest(
                     executable: "/bin/sh",
                     arguments: ["-c", WorktreeHooks.command(scripts.remove)],
+                    environment: environment,
                     input: Data(input.utf8)
                 )
             )
@@ -393,6 +394,40 @@ struct WorktreeHooksTests {
         #expect(try await setup.remove(atBase).succeeded)
         #expect(!setup.exists(atBase))
         #expect(try await setup.git("branch", "--list", "drakkar/at-base") == "")
+    }
+
+    @Test("Remove keeps a copy whose HEAD got a commit while the script checked it")
+    func keepsCopyMovedDuringCheck() async throws {
+        let setup = try await Setup()
+        let folder = setup.temp.url.appending(path: "agents/main", directoryHint: .isDirectory)
+        let path = Self.lastLine(try await setup.create(name: "moved", agentWorktrees: folder))
+        let copy = URL(filePath: path)
+        try await setup.git("checkout", "--quiet", "--detach", in: copy)
+        // The first `symbolic-ref` comes after the check read HEAD: the agent commits right then.
+        let wrapper = try setup.temp.writeProgram(
+            """
+            #!/bin/sh
+            PATH=${PATH#*:}
+            if [ "$3" = symbolic-ref ] && [ ! -e "$0.done" ]; then
+              : > "$0.done"
+              git "$@"
+              status=$?
+              git -C "$2" commit --quiet --allow-empty -m meanwhile >/dev/null 2>&1
+              exit $status
+            fi
+            exec git "$@"
+            """,
+            to: "wrapped/git"
+        )
+        let searchPath = TestEnvironment.inherited["PATH"] ?? "/usr/bin:/bin"
+        let result = try await setup.remove(
+            path,
+            environment: ["PATH": "\(wrapper.deletingLastPathComponent().path(percentEncoded: false)):\(searchPath)"]
+        )
+        #expect(result.succeeded)
+        #expect(result.stderrText.contains("HEAD moved"))
+        #expect(setup.exists(path))
+        #expect(try await setup.git("log", "-1", "--format=%s", in: copy) == "meanwhile")
     }
 
     @Test("Remove keeps a copy on a branch the hook did not make, and never deletes that branch")
