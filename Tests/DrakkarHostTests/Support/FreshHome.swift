@@ -13,7 +13,10 @@ struct FreshHome: Sendable {
     /// A folder of programs that come first on `PATH`, standing in for the machine's.
     private(set) var programs: String?
     /// Variables of what runs in the home, the daemon a proxy starts among them.
-    private(set) var environment: [String: String] = [:]
+    ///
+    /// Its disk is never low: the homes are on the disk of Docker's machine, which other containers fill, and the
+    /// machine's notice of it would come among the ones a test expects.
+    private(set) var environment: [String: String] = ["DRAKKAR_HOST_LOW_DISK_MIB": "0"]
 
     init(on machine: LinuxMachine) {
         self.machine = machine

@@ -115,7 +115,7 @@ package final class FilesStore {
     @ObservationIgnored var languageServers: (any LanguageServerProvider)?
     @ObservationIgnored var languageEventsTask: Task<Void, Never>?
     /// Recent crashes of the language servers, for the restart after a crash.
-    @ObservationIgnored var serverCrashes = ServerCrashes()
+    @ObservationIgnored var serverCrashes = RestartPolicy.Crashes<LanguageServerKey>()
     /// Restarts of crashed servers waiting out their pause, by server.
     @ObservationIgnored var serverRestarts: [LanguageServerKey: Task<Void, Never>] = [:]
     /// The serial of the server whose crash was counted last, by key: a process that reports its

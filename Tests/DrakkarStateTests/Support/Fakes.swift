@@ -87,6 +87,8 @@ final class FakeGit: GitClient, Sendable {
     let failsStatus = Mutex(false)
     /// Holds `deleteBranch` while closed, as a slow git would.
     let branchDeletion = Latch(isOpen: true)
+    /// Holds `push` while closed, as a slow remote would.
+    let pushes = Latch(isOpen: true)
 
     init(root: URL, repository: FakeRepository = FakeRepository()) {
         self.root = root
@@ -198,7 +200,7 @@ final class FakeGit: GitClient, Sendable {
     func update(_ mode: PullMode, onto upstream: String, in repository: URL) async throws -> UncommittedRestore {
         .nothingToRestore
     }
-    func push(_ request: PushRequest, in repository: URL) async throws {}
+    func push(_ request: PushRequest, in repository: URL) async throws { await pushes.wait() }
     func deleteRemoteBranch(_ name: String, remote: String, at tip: String, in repository: URL) async throws {}
 
     func checkMerge(_ branch: String, into target: String, in repository: URL) async throws -> MergeTreeResult {

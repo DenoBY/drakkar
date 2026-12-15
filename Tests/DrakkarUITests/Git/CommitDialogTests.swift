@@ -63,7 +63,7 @@ struct CommitDialogTests {
         let store = CommitStore(project: project.store, services: services, allFiles: true, message: "Add notes")
         await store.load()
         let git = ProjectGit(project: project.store, services: services)
-        git.commit = store
+        git.actions.commit = store
         var outcomes: [Bool] = []
         let (dialog, _) = CommitDialog.make(store: store) { committed, _ in outcomes.append(committed) }
         let buttons = descendants(of: dialog).compactMap { $0 as? ChromeButton }

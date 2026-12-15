@@ -273,7 +273,7 @@ package final class ProjectView: FlippedView {
         }
         if isAskPanelShown, askPanel == nil {
             let panel = AskPanelView(project: project)
-            panel.files = { [weak self] place in self?.hooks.filesStore?(place) }
+            panel.files = { [weak self] place in self?.hooks.files?.store(for: place) }
             panel.onOpen = { [weak self] reference, copy in self?.openAskReference(reference, in: copy) }
             panel.onEscape = { [weak self] in self?.focusCode() }
             addSubview(panel, positioned: .below, relativeTo: panelRail)
@@ -352,9 +352,9 @@ package final class ProjectView: FlippedView {
         {
             return
         }
-        guard let open = hooks.openFileReference else { return }
+        guard let files = hooks.files else { return }
         let place = project.shownStore
-        Task { _ = await open(place, reference, [copy]) }
+        Task { _ = await files.open(reference, in: place, inFirstOf: [copy]) }
     }
 
     /// Tells the conversations of the place shown which copy the Ask panel is about, and those shown before that it
@@ -435,7 +435,9 @@ package final class ProjectView: FlippedView {
     private func updateGitLog() {
         let open = project.isGitLogOpen && project.repository.hasRepositories
         if open, gitLog == nil {
-            let slot = GitLogSlot(body: hooks.gitLogPanel?(project)) { [weak project] in project?.toggleGitLog() }
+            let slot = GitLogSlot(body: hooks.git?.gitLogPanel(for: project)) { [weak project] in
+                project?.toggleGitLog()
+            }
             addSubview(slot, positioned: .below, relativeTo: sidebar)
             gitLog = slot
         } else if !open, let gitLog {

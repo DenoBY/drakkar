@@ -96,19 +96,3 @@ struct AutomationFileEditor: View {
             .background(Theme.Color.surfaceTerminal.color)
     }
 }
-
-/// A file of an automation as its editor saves it.
-struct AutomationEditedFile: Hashable {
-    /// The automation's folder.
-    var slug: String
-    /// Its path in the folder.
-    var path: String
-    /// The skill whose `SKILL.md` it is, its editor showing the text under the header; `nil` for a file shown whole.
-    var skill: String?
-
-    /// The file's key among ``AutomationsPageState/texts``.
-    var key: String { AutomationsPageState.textKey(slug, path) }
-
-    /// The file's name, which its sentences use.
-    var name: String { path.split(separator: "/").last.map(String.init) ?? path }
-}

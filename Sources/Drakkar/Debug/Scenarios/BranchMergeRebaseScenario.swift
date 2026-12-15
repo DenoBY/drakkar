@@ -16,6 +16,7 @@ enum BranchMergeRebaseScenario {
         covers: ScenarioPaths(
             "Sources/DrakkarUI/Git/GitFeature+Integration.swift",
             "Sources/DrakkarUI/Git/GitFeature.swift",
+            "Sources/DrakkarState/Git/GitActions.swift",
             "Sources/DrakkarState/Git/BranchIntegration.swift",
             "Sources/DrakkarState/Git/OperationText.swift",
             "Sources/DrakkarHost/Git/CLIGitClient+Integrate.swift",

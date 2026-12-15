@@ -342,12 +342,12 @@ final class BacklogController {
     }
 
     private func openFile(_ reference: FileReference, of task: BacklogTask, in window: NSWindow?) {
-        guard let project, let open = hooks?.openFileReference else { return }
+        guard let project, let files = hooks?.files else { return }
         // A file of a task worked on on a server is in that place.
         let place = project.backlogPlace(of: task) ?? project
         let roots = [project.backlogWorkspace(of: task)?.path, place.main.path].compactMap(\.self)
         Task { [weak self, weak window] in
-            guard !(await open(place, reference, roots)) else { return }
+            guard !(await files.open(reference, in: place, inFirstOf: roots)) else { return }
             let message = NoticeMessage(.error, title: "File not found", detail: reference.path)
             NoticeStack.of(window)?.post(.message(message), category: nil, from: self?.noticeSource)
         }
@@ -356,7 +356,7 @@ final class BacklogController {
     /// Opens the Git log on the commit that finished a task.
     func showCommit(_ hash: String) {
         guard let project else { return }
-        hooks?.showGitLog?(project, .commit(hash, project: nil))
+        hooks?.perform(.showGitLog(project, .commit(hash, project: nil)))
     }
 }
 

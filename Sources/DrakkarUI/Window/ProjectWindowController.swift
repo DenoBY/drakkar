@@ -94,16 +94,16 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
         presenter.openWorkspaceSettings = { [weak self] project in
             guard let self else { return }
             // The coordinator also brings the project forward in its window.
-            if let open = self.hooks.openWorkspaceSettings {
-                open(project)
+            if let windows = self.hooks.windows {
+                windows.perform(.openWorkspaceSettings(project))
             } else {
                 self.showWorkspaceSettings(for: project)
             }
         }
         presenter.chooseSharedVersion = { [weak self] project, line in
             guard let self else { return }
-            if let choose = self.hooks.chooseSharedVersion {
-                choose(project, line)
+            if let windows = self.hooks.windows {
+                windows.perform(.chooseSharedVersion(project, line: line))
             } else {
                 self.showWorkspaceSettings(for: project, choosing: line)
             }
@@ -336,9 +336,11 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
     /// Opens Commit: a first commit in the main checkout, else in the copy of the current context.
     private func commit(_ project: ProjectStore, allFiles: Bool) {
         let copy = allFiles ? project.main : hooks.currentCopy(of: project)
-        hooks.commit?(
-            project,
-            CommitRequest(copy: copy, allFiles: allFiles, message: allFiles ? "Initial commit" : nil) { _ in }
+        hooks.perform(
+            .commit(
+                project,
+                CommitRequest(copy: copy, allFiles: allFiles, message: allFiles ? "Initial commit" : nil) { _ in }
+            )
         )
     }
 
@@ -369,7 +371,7 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
                 guard let self, let project else { return }
                 self.showWorkspaceSettings(for: project)
             }
-            dialog.onEditBranchTypes = { [weak self] in self?.hooks.openSettings?("git") }
+            dialog.onEditBranchTypes = { [weak self] in self?.hooks.perform(.openSettings(page: "git")) }
             dialog.onAskAgent = { [weak project] in
                 guard let project else { return }
                 SetupAssistant.ask(in: project)
@@ -395,7 +397,7 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
                 else { return }
                 self.showWorkspaceSettings(for: member.store)
             }
-            dialog.onEditBranchTypes = { [weak self] in self?.hooks.openSettings?("git") }
+            dialog.onEditBranchTypes = { [weak self] in self?.hooks.perform(.openSettings(page: "git")) }
             dialog.show(in: window)
         }
     }
@@ -435,8 +437,8 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
 
     package func windowShouldClose(_ sender: NSWindow) -> Bool {
         let settings = workspaceSettingsSheet
-        let beforeClose = hooks.beforeClose
-        guard !closeConfirmed, settings != nil || beforeClose != nil else { return true }
+        let files = hooks.files
+        guard !closeConfirmed, settings != nil || files != nil else { return true }
         guard !isAskingToClose else { return false }
         isAskingToClose = true
         let projects = model.projects
@@ -445,7 +447,7 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
             // Edits in Workspace settings first: Keep editing keeps the window and the card.
             if let settings, !(await settings.mayCloseWindow()) { return }
             // One answer for the whole window: a Cancel keeps every project of it open.
-            if let beforeClose, !(await beforeClose(projects)) { return }
+            if let files, !(await files.beforeClose(projects)) { return }
             // Re-check after await: the window may have closed meanwhile.
             guard let self, let window = self.window, window.isVisible else { return }
             self.closeConfirmed = true
@@ -590,7 +592,7 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
         if project.mode == .review {
             project.pick(.review)
         } else {
-            hooks.review?(project, hooks.currentCopy(of: project))
+            hooks.perform(.review(project, hooks.currentCopy(of: project)))
         }
     }
 
@@ -699,9 +701,9 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
     @objc package func pushBranch(_ sender: Any?) {
         guard let project else { return }
         if project.repository.isMultiRepo {
-            hooks.pushAllProjects?(project)
+            hooks.perform(.pushAllProjects(project))
         } else if project.repository.isGit {
-            hooks.push?(project)
+            hooks.perform(.push(project))
         }
     }
 
@@ -709,9 +711,9 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
     @objc package func updateProject(_ sender: Any?) {
         guard let project else { return }
         if project.repository.isMultiRepo {
-            hooks.updateAllProjects?(project)
+            hooks.perform(.updateAllProjects(project))
         } else if project.repository.isGit {
-            hooks.updateProject?(project)
+            hooks.perform(.updateProject(project))
         }
     }
 
@@ -719,22 +721,22 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
     @objc package func newBranch(_ sender: Any?) {
         guard let project else { return }
         if project.repository.isMultiRepo {
-            hooks.newBranchInAllProjects?(project)
+            hooks.perform(.newBranchInAllProjects(project))
         } else if project.repository.isGit {
-            hooks.newBranch?(project)
+            hooks.perform(.newBranch(project))
         }
     }
 
     /// Opens a file by name or path (⇧⌘O).
     @objc package func openFileQuickly(_ sender: Any?) {
         guard let project else { return }
-        hooks.openFile?(project)
+        hooks.perform(.openFile(project))
     }
 
     /// Searches all files (⇧⌘F).
     @objc package func findInFiles(_ sender: Any?) {
         guard let project else { return }
-        hooks.findInFiles?(project)
+        hooks.perform(.findInFiles(project))
     }
 
     /// Shows the tab `offset` places from the active one along the strip, which holds the tabs of every place of the

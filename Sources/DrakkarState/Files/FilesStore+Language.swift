@@ -39,7 +39,7 @@ extension FilesStore {
     package static var maximumServers: Int { LanguageServerPool.maximumServers }
 
     /// Crashes within three minutes after which a server is no longer started by itself.
-    package static var crashLimit: Int { ServerCrashes.limit }
+    package static var crashLimit: Int { RestartPolicy.limit }
 
     var servers: any LanguageServerProvider {
         if let languageServers { return languageServers }
@@ -358,7 +358,7 @@ extension FilesStore {
         serverRestarts = [:]
         countedCrashes = [:]
         // Crashes before Revoke do not count toward the limit after the next Start.
-        serverCrashes = ServerCrashes()
+        serverCrashes = RestartPolicy.Crashes()
         renameWait?.finish()
         endServerStarts { _ in true }
         reviewedServersRevoked()

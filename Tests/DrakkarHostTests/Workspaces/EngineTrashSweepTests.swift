@@ -31,6 +31,9 @@ extension HostSuites.HostConformanceTests {
             events: { _ in }
         ).workspace
         let batch = UUID()
+        // When the run that deletes started: before the Delete however long it takes, and a minute earlier still, as
+        // the host's machine keeps its own clock.
+        let deleting = Date().addingTimeInterval(-60)
         let removed = await maker.remove(
             plan: [.remove(workspace.path, force: .none), .deleteBranch(try #require(workspace.branch), force: false)],
             in: fixture.repository,
@@ -43,7 +46,7 @@ extension HostSuites.HostConformanceTests {
         let told: @Sendable (TrashPurge) async -> Void = { purge in purges.withLock { $0.append(purge) } }
 
         // The run that trashed it, still within its Undo: its own purge comes.
-        let current = EngineTrash(remover: maker, undo: .zero, launched: Date().addingTimeInterval(-60), told: told)
+        let current = EngineTrash(remover: maker, undo: .zero, launched: deleting, told: told)
         await current.sweep(root: location, projects: [fixture.repository])
         #expect(await maker.trashedWorktrees(root: location, projects: [fixture.repository]).count == 1)
         #expect(purges.withLock { $0.isEmpty })

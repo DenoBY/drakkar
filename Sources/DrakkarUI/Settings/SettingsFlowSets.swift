@@ -54,7 +54,7 @@ struct FlowSetPane: View {
     }
 
     private func change(_ edit: @escaping (inout FlowSet) -> Void) {
-        ui.changeSet(set.id, in: flow.slug, edit)
+        ui.actions.changeSet(set.id, in: flow.slug, edit)
     }
 
     private func takeRename() {
@@ -95,7 +95,7 @@ struct FlowPluginPane: View {
                     head: FlowsPage.pluginAllowHead(plugin),
                     rows: FlowsPage.pluginRuns(plugin.contents, before: before, isUpdate: plugin.loadedFolder != nil)
                 ) {
-                    ui.allowPlugin(plugin, line: line.id, in: flow.slug)
+                    ui.actions.allowPlugin(plugin, line: line.id, in: flow.slug)
                 }
             }
             VStack(alignment: .leading, spacing: FlowsSettingsMetrics.propRowGap) {
@@ -135,7 +135,7 @@ struct FlowPluginPane: View {
             FlowFooter {
                 if case .plugin(let slug) = line.kind, isGit {
                     FlowBorderedButton {
-                        ui.updatePlugin(slug, line: line.id)
+                        ui.actions.updatePlugin(slug, line: line.id)
                     } label: {
                         Text("Update").font(fonts.field).foregroundStyle(Theme.Color.textBody.color)
                     }

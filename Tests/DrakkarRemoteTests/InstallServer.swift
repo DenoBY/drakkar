@@ -44,7 +44,7 @@ struct InstallFixture: Sendable {
         let folder = FileManager.default.temporaryDirectory.path + "/dri-" + UUID().uuidString.prefix(8)
         try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
         try await DockerSSHServer.run("/usr/bin/ssh-keygen", ["-q", "-t", "ed25519", "-N", "", "-f", folder + "/id"])
-        try await DockerSSHServer.run(docker, ["build", "-q", "-t", image, fixtures.path])
+        try await DockerSSHServer.buildImage(image, from: fixtures.path, docker: docker)
         let current = try await binaries(given: "DRAKKAR_HOST_PROGRAM", into: folder + "/current", build: nil)
         let next = try await binaries(
             given: "DRAKKAR_HOST_NEXT_PROGRAM",

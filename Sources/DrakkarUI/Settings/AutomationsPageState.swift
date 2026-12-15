@@ -700,6 +700,6 @@ package final class AutomationsPageState {
 
     /// The key of a file among ``texts``.
     package static func textKey(_ slug: String, _ path: String) -> String {
-        "\(slug)/\(path)"
+        AutomationEditedFile(slug: slug, path: path).key
     }
 }

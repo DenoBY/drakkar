@@ -90,11 +90,13 @@ extension NoticePresenter {
             title: "Initialized git in \(notice.source.projectName ?? "the project")",
             text: "Branch \(branch) · nothing committed yet"
         )
-        guard let project, hooks?.commit != nil else { return face }
+        guard let project, hooks?.git != nil else { return face }
         let commit = open("Commit…", of: notice) { [weak hooks] in
-            hooks?.commit?(
-                project,
-                CommitRequest(copy: project.main, allFiles: true, message: "Initial commit") { _ in }
+            hooks?.perform(
+                .commit(
+                    project,
+                    CommitRequest(copy: project.main, allFiles: true, message: "Initial commit") { _ in }
+                )
             )
         }
         face.links = links([commit], of: notice, inHistory)
@@ -110,10 +112,10 @@ extension NoticePresenter {
             title: OperationText.stopTitle(operation),
             text: OperationText.sentence(operation)
         )
-        guard let project, hooks?.commit != nil else { return face }
+        guard let project, hooks?.git != nil else { return face }
         let title = Keymap.tip("Resolve in Commit", command: "commit", in: store.settings.keymap)
         let resolve = open(title, of: notice) { [weak hooks] in
-            hooks?.commit?(project, CommitRequest(copy: project.main, allFiles: false, message: nil) { _ in })
+            hooks?.perform(.commit(project, CommitRequest(copy: project.main, allFiles: false, message: nil) { _ in }))
         }
         face.links = links([resolve], of: notice, inHistory)
         return face
@@ -141,7 +143,7 @@ extension NoticePresenter {
         if store.window(of: tab)?.selectedProject !== tab { store.select(tab) }
         tab.showPlace(place)
         place.showFilesPanel()
-        hooks?.revealInFiles?(place, item)
+        hooks?.perform(.revealInFiles(place, item))
     }
 
     /// Shows `project` in its window again, once another project of the window is in front: a click on its
@@ -173,7 +175,7 @@ extension NoticePresenter {
             let copy = project.workspace(at: shown.copy)
         {
             let review = open("Show in Review", of: notice) { [weak hooks] in
-                hooks?.reviewFile?(project, copy, conflict.path)
+                hooks?.perform(.reviewFile(project, copy, path: conflict.path))
             }
             face.links = links([review], of: notice, inHistory)
         }
@@ -283,7 +285,7 @@ extension NoticePresenter {
 
     private func viewInGitLog(_ project: ProjectStore, at commit: String?, of notice: Notice) -> NoticeAction {
         open("View in Git log", of: notice) { [weak hooks] in
-            hooks?.showGitLog?(project, commit.map { .commit($0) })
+            hooks?.perform(.showGitLog(project, commit.map { .commit($0) }))
         }
     }
 
@@ -428,7 +430,7 @@ extension NoticePresenter {
     }
 
     private func viewCommits(_ project: ProjectStore, of notice: Notice) -> NoticeAction {
-        open("View commits", of: notice) { [weak hooks] in hooks?.showGitLog?(project, nil) }
+        open("View commits", of: notice) { [weak hooks] in hooks?.perform(.showGitLog(project, nil)) }
     }
 
     /// What an action across the projects of a folder of several did, a line per project; a project that
@@ -456,12 +458,12 @@ extension NoticePresenter {
         let report = BranchDeletionReport(result: result)
         var face = NoticeFace(mark: .dot(report.dot), title: report.title, text: report.detail)
         face.alert = report.alert
-        if let undo = result.undo, let project = project(of: notice), hooks?.undoBranchDeletion != nil {
+        if let undo = result.undo, let project = project(of: notice), hooks?.git != nil {
             // The notice stays while an Undo is ignored, as another deletion runs, so it can be clicked again;
             // the Undo closes it once the branches came back.
             let id = notice.id
             let link = NoticeAction("Undo", role: .undo) { [weak hooks] in
-                hooks?.undoBranchDeletion?(project, undo, id)
+                hooks?.perform(.undoBranchDeletion(project, undo, notice: id))
             }
             face.links = links([link], of: notice, inHistory)
         }
@@ -477,9 +479,9 @@ extension NoticePresenter {
             text: result.detail
         )
         face.alert = result.alert
-        if let retry = result.retry, let project = project(of: notice), hooks?.retryBranchRename != nil {
+        if let retry = result.retry, let project = project(of: notice), hooks?.git != nil {
             let link = action("Retry on origin", running: "Retrying…", .undo, of: notice) { [weak hooks] in
-                await hooks?.retryBranchRename?(project, retry) ?? false
+                await hooks?.git?.retryBranchRename(retry, in: project) ?? false
             }
             face.links = links([link], of: notice, inHistory)
         }

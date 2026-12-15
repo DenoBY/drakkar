@@ -196,13 +196,13 @@ final class FilesHarness {
             files.filter = .changes
         case "quick", "quickexcluded":
             files.setQuickOpenIncludesExcluded(state == "quickexcluded", in: files.active?.copy ?? files.copyPath)
-            hooks.openFile?(project)
+            hooks.perform(.openFile(project))
             await settle(0.3)
             type("conn", in: window)
         case "find", "findempty":
             let none = "n  func zzqx no such thing in any file at all"
             files.search.query = TextQuery(state == "find" ? "reconnect" : none)
-            hooks.findInFiles?(project)
+            hooks.perform(.findInFiles(project))
         case "findbar", "replace", "findclose":
             await openFindBar(replace: state == "replace", in: window)
         case "savefailed":

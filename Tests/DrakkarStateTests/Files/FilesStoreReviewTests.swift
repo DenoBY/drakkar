@@ -161,7 +161,7 @@ struct FilesStoreReviewTests {
     func reviewCrashesCount() async {
         let (store, project) = await makeStore()
         await store.holdInReview(reviewed(project))
-        for crash in 1...ServerCrashes.limit {
+        for crash in 1...RestartPolicy.limit {
             #expect(await eventually { servers.sessions.withLock { $0.count } == crash })
             #expect(await eventually { store.reviewServerStatus == .ready("pyright") })
             await servers.crash()
@@ -169,6 +169,6 @@ struct FilesStoreReviewTests {
         let crashed = LanguageStatus.crashedRepeatedly("pyright", reason: "exited")
         #expect(await eventually { store.reviewServerStatus == crashed })
         #expect(await store.definition(in: reviewed(project), at: position, quietly: false) == nil)
-        #expect(servers.sessions.withLock { $0.count } == ServerCrashes.limit)
+        #expect(servers.sessions.withLock { $0.count } == RestartPolicy.limit)
     }
 }

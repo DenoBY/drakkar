@@ -8,6 +8,30 @@ checkout_volume() {
     printf '%s-%s' "$1" "$(printf '%s' "$PWD" | shasum -a 256 | cut -c1-12)"
 }
 
+# Removes the checkout volumes of drakkar-shared-linux and drakkar-host-build whose checkout git no longer lists:
+# each workspace makes its own, gigabytes each, and deleting the workspace leaves them. This checkout's stays
+# whatever path git gives it; Docker refuses a volume a running build holds. Quiet unless it removes one.
+sweep_checkout_volumes() (
+    command -v docker >/dev/null || exit 0
+    # Outside a git checkout no list says which volumes are dead: keep them all.
+    checkouts=$(git worktree list --porcelain 2>/dev/null | sed -n 's/^worktree //p') || exit 0
+    [ -n "$checkouts" ] || exit 0
+    live=$(printf '%s\n%s\n' "$checkouts" "$PWD" | while IFS= read -r path; do
+        printf '%s' "$path" | shasum -a 256 | cut -c1-12
+    done)
+    docker volume ls -q --filter name=drakkar-shared-linux- --filter name=drakkar-host-build- 2>/dev/null |
+        while IFS= read -r volume; do
+            case $volume in
+                drakkar-shared-linux-* | drakkar-host-build-*) ;;
+                *) continue ;;
+            esac
+            printf '%s\n' "$live" | grep -qxF -- "${volume##*-}" && continue
+            if docker volume rm "$volume" >/dev/null 2>&1; then
+                echo "Removed the Docker volume $volume of a deleted checkout." >&2
+            fi
+        done
+)
+
 # docker run --rm with the given options, image and command. A proxy of this Mac goes in by name only, its value
 # stays out of the command line: Docker Desktop's own proxy gives git ~10 KB/s. The Static Linux SDK lives in the
 # volume drakkar-host-sdk, shared by every checkout, at /sdk.

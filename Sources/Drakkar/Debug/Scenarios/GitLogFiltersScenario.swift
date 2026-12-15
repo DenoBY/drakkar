@@ -20,6 +20,7 @@ enum GitLogFiltersScenario {
             "Sources/DrakkarUI/Components/DrawnRowElement.swift",
             "Sources/DrakkarUI/Components/TextStamp.swift",
             "Sources/DrakkarState/Git/GitLogStore.swift",
+            "Sources/DrakkarState/Git/GitLogStore+BranchTree.swift",
             "Sources/DrakkarState/Git/GitLogStore+BranchFilter.swift",
             "Sources/Drakkar/Debug/Scenarios/GitLogFiltersScenario+BranchTree.swift",
         ),

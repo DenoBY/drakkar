@@ -586,7 +586,7 @@ final class ReviewHarness {
         guard let unnamed = project.workspaces.first(where: { $0.folderName == "ws-5" }) else { return }
         reviewStore.review(unnamed)
         await settle(0.6)
-        hooks.pushWorkspace?(project, unnamed)
+        hooks.perform(.pushWorkspace(project, unnamed))
     }
 
     /// Runs the keyboard navigation states on `daemon/conn.py`; false for any other state.

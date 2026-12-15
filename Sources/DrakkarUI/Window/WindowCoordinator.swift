@@ -4,7 +4,7 @@ import DrakkarState
 
 /// Keeps one project window per ``WindowModel`` and shows Welcome when none is open.
 @MainActor
-package final class WindowCoordinator {
+package final class WindowCoordinator: WindowPerformer {
     private static let log = DrakkarLog(.app)
     private let store: AppStore
     private let pool: TerminalPool
@@ -44,15 +44,18 @@ package final class WindowCoordinator {
         self.pool = pool
         self.hooks = hooks
         self.projectList = projectList
-        hooks.typeInAgent = { [weak pool] project, pane, text in
-            pool?.terminal(for: pane, in: project)?.sendText(text)
+        hooks.windows = self
+    }
+
+    package func perform(_ action: WindowAction) {
+        switch action {
+        case .typeInAgent(let project, let pane, let text):
+            pool.terminal(for: pane, in: project)?.sendText(text)
+        case .openWorkspaceSettings(let project):
+            openWorkspaceSettings(for: project)
+        case .chooseSharedVersion(let project, let line):
+            openWorkspaceSettings(for: project, choosing: line)
         }
-        hooks.openWorkspaceSettings = { [weak self] project in self?.openWorkspaceSettings(for: project) }
-        hooks.chooseSharedVersion = { [weak self] project, line in
-            self?.openWorkspaceSettings(for: project, choosing: line)
-        }
-        hooks.openHostLog = { [weak self] server in self?.openHostLog(on: server) ?? false }
-        hooks.openHostShell = { [weak self] server in self?.openHostShell(on: server) ?? false }
     }
 
     /// Logs of a server no open project has a place on: its host's log in a window of its own, the one open brought

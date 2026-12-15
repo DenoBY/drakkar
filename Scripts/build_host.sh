@@ -49,6 +49,7 @@ case $DRAKKAR_HOST_BUILD in
 esac
 
 if [ "$(uname -s)" = Darwin ]; then
+    sweep_checkout_volumes
     out=${DRAKKAR_HOST_OUT:-build/host}
     mkdir -p "$out"
     out=$(cd "$out" && pwd)

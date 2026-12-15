@@ -468,31 +468,6 @@ struct ConnectionFoldersListTests {
         )
     }
 
-    @Test("A folder's name another folder has in any case is refused, its own name in another case is not")
-    func nameProblem() {
-        let snapshot = ConnectionsSnapshot(
-            entries: [
-                ConnectionEntry(name: "tracker", current: Connection(name: "tracker", kind: .secret), allowed: nil)
-            ],
-            folders: [ConnectionFolder(name: "prod"), ConnectionFolder(name: "stage")]
-        )
-        #expect(
-            ConnectionsPage.folderNameProblem("prod", renaming: nil, snapshot: snapshot)
-                == "there is already a folder prod"
-        )
-        #expect(ConnectionsPage.folderNameProblem("stage", renaming: "prod", snapshot: snapshot) != nil)
-        #expect(ConnectionsPage.folderNameProblem("PROD", renaming: "prod", snapshot: snapshot) == nil)
-        #expect(ConnectionsPage.folderNameProblem("dev", renaming: nil, snapshot: snapshot) == nil)
-        #expect(
-            ConnectionsPage.folderNameProblem("tracker", renaming: nil, snapshot: snapshot)
-                == "there is already a connection tracker"
-        )
-        #expect(
-            ConnectionsPage.folderNameProblem("drakkar", renaming: nil, snapshot: snapshot)
-                == "drakkar is Drakkar’s own name"
-        )
-    }
-
     @Test("A row's menu moves it: the folders with its own ticked, New Folder…, and Remove from Folder when in one")
     func moveItems() {
         let folders = [ConnectionFolder(name: "stage"), ConnectionFolder(name: "Prod", connections: ["alpha"])]

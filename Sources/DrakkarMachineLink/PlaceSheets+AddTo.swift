@@ -57,7 +57,7 @@ extension PlaceSheets {
     /// Settings › Machines on `server`, where its key for the hostings and Check access are.
     private func showGitAccess(of server: String) {
         machines?.model.selected = server
-        hooks?.openSettings?(SettingsPage.machines.rawValue)
+        hooks?.perform(.openSettings(page: SettingsPage.machines.rawValue))
     }
 
     /// git init in the project's folder on this Mac, as YOUR FOLDER's git init does.

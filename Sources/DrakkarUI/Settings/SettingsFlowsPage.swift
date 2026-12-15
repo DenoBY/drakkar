@@ -94,7 +94,7 @@ struct SettingsFlowsPage: View {
 
     private func duplicateSelection() {
         guard let id = state.openLine, let slug = ui.shownFlow?.slug else { return }
-        ui.duplicate(id, in: slug)
+        ui.actions.duplicate(id, in: slug)
     }
 
     /// ⌫ deletes the row selected with Undo, as Delete in its menu does, unless a collapsed row is lit in its place;
@@ -288,7 +288,7 @@ struct SettingsFlowsPage: View {
         case "rename":
             state.select(.line(line))
             ui.renaming = .line(line)
-        case "duplicate": ui.duplicate(line, in: flow.slug)
+        case "duplicate": ui.actions.duplicate(line, in: flow.slug)
         case "reveal": ui.reveal(.line(line), in: flow)
         case "delete": ui.delete(.line(line), in: flow.slug)
         default: break
@@ -328,7 +328,7 @@ struct SettingsFlowsPage: View {
     /// Opens the earlier versions of a file where its menu stood; the row showed the file as its menu opened.
     private func openHistory(ofFile path: String, line: String, at point: CGPoint, in flow: Flow) {
         ui.endEditing()
-        ui.loadHistory(of: line, file: path == FlowFile.skillFileName ? nil : path, in: flow.slug)
+        ui.actions.loadHistory(of: line, file: path == FlowFile.skillFileName ? nil : path, in: flow.slug)
         ui.contextMenu = FlowContextMenu(target: .history(line: line, path: path), point: point)
         model.openMenu = FlowMenu.fileHistory
     }
@@ -554,7 +554,7 @@ private struct FlowsPageHead: View {
             state.renamingFlow = flow.slug
         case "duplicate":
             let name = FlowsPage.unusedName(flow.name + " copy", among: flows.flows)
-            model.performFlowChange("duplicate", noteIn: flow.slug) { [state, flows] in
+            model.flowDialogs.performFlowChange("duplicate", noteIn: flow.slug) { [state, flows] in
                 let slug = try await flows.duplicateFlow(flow.slug, named: name)
                 if let copy = flows.flow(slug) { state.showFlow(copy, flows: flows) }
             }
@@ -582,7 +582,7 @@ private struct FlowsPageHead: View {
     }
 
     private func newFlow() {
-        model.performFlowChange("create", noteIn: flow?.slug) { [state, flows] in
+        model.flowDialogs.performFlowChange("create", noteIn: flow?.slug) { [state, flows] in
             try await state.createFlow(flows: flows)
         }
     }
@@ -653,7 +653,7 @@ private struct FlowsPageHead: View {
             panel.prompt = "Import"
             panel.message = "A \(flows.dialect.pluginKind): a folder with \(flows.dialect.pluginManifest)"
             guard panel.runModal() == .OK, let folder = panel.url else { return }
-            model.stagePlugin(in: slug) { [flows] in try await flows.stagePlugin(folder: folder) }
+            model.flowDialogs.stagePlugin(in: slug) { [flows] in try await flows.stagePlugin(folder: folder) }
         case "git":
             state.gitSource = ""
             state.gitImportFlow = slug
