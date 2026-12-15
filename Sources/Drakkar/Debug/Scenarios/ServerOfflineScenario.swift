@@ -86,10 +86,13 @@ enum ServerOfflineScenario {
         try await s.step("Press ⌘, (Settings…)") {
             try s.user.press(",", .command, in: window)
         } expect: {
-            opened = try s.found(
+            let found = try s.found(
                 NSApp.windows.first { $0.isVisible && $0.windowController is SettingsWindowController },
                 "the Settings window"
             )
+            // Its pages are SwiftUI's, laid out after the window shows.
+            _ = try s.ui.accessibleButton("Machines", in: found)
+            opened = found
         }
         let settings = try s.found(opened, "the Settings window")
         try await s.step("Click Machines", within: .seconds(30)) {
@@ -121,6 +124,7 @@ enum ServerOfflineScenario {
             let saved = try SavedMachines.read(in: s.root).servers.map(\.name)
             try ScenarioCheckFailure.requireEqual(saved, [server.name], "\(server.name) kept in the list")
             _ = try s.ui.accessibleButton("Retry", in: settings)
+            _ = try s.ui.accessibleButton("Remove without stopping", in: settings)
         }
         await s.shot("stop-failed", of: settings)
         try await s.step("Click Remove without stopping", within: .seconds(30)) {
@@ -327,8 +331,11 @@ enum ServerOfflineScenario {
         try await s.step("Type “\(text)”") {
             s.user.type(text, in: window)
         } expect: {
-            let field = UIProbe.subtree(try editor(in: window, s: s)).lazy.compactMap { $0 as? NSTextView }.first
+            let editor = try editor(in: window, s: s)
+            let field = UIProbe.subtree(editor).lazy.compactMap { $0 as? NSTextView }.first
             try ScenarioCheckFailure.requireEqual(field?.string, text, "the note's text")
+            // The editor's buttons get their place on its first layout pass, which may come after the text.
+            _ = try s.ui.button("Save", in: window, inside: editor)
         }
         await s.shot("note-offline", of: window)
         try await s.step("Press Save") {
