@@ -856,6 +856,11 @@ package final class PopupMenu: Surface, OverlayMenu {
         return item.isCollapsed
     }
 
+    private func isCollapsible(_ index: Int) -> Bool {
+        guard case .item(let item) = entries[index] else { return false }
+        return item.isCollapsible
+    }
+
     private func isSearchOnly(_ index: Int) -> Bool {
         guard case .item(let item) = entries[index] else { return false }
         return item.isSearchOnly
@@ -878,19 +883,21 @@ package final class PopupMenu: Surface, OverlayMenu {
     /// Shows `newEntries` in place of the rows while the menu stays open, as when the state they were made
     /// from changed.
     ///
-    /// Folded groups, the search and the highlighted row stay, found again by their titles. An open submenu
+    /// Folded groups, the search and the highlighted row stay, found again by their titles; a group new to the
+    /// rows folds as `newEntries` say. An open submenu
     /// stays when its row is still there and is refreshed from the row's new submenu; when its row is gone
     /// or its own rows no longer fit its window, it closes.
     package func refresh(_ newEntries: [MenuEntry]) {
         guard isShown else { return }
         let oldKeys = entryKeys()
+        let foldable = Set(entries.indices.filter(isCollapsible).map { oldKeys[$0] })
         let folded = Set(entries.indices.filter(isCollapsed).map { oldKeys[$0] })
         let highlightedKey = highlighted.flatMap { $0 < rows.count ? oldKeys[rows[$0].entryIndex] : nil }
         let submenuKey = openSubmenu?.ownerRow.map { oldKeys[$0.entryIndex] }
         entries = newEntries
         let keys = entryKeys()
         for index in entries.indices {
-            guard case .item(var item) = entries[index], item.isCollapsible else { continue }
+            guard case .item(var item) = entries[index], foldable.contains(keys[index]) else { continue }
             item.isCollapsed = folded.contains(keys[index])
             entries[index] = .item(item)
         }

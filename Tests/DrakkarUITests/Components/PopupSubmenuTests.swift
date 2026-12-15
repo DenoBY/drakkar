@@ -125,7 +125,7 @@ struct PopupSubmenuTests {
     }
 
     @Test(
-        "Refreshed while open, a menu shows the new rows, keeps a folded group folded and its open submenu, refreshed"
+        "Refreshed while open, a menu shows the new rows, its folds and a new group's, and its open submenu, refreshed"
     )
     func refresh() throws {
         var children: [PopupMenu] = []
@@ -143,7 +143,13 @@ struct PopupSubmenuTests {
             local.isCollapsible = true
             var nested = MenuItem("feature/x")
             nested.indent = 12
-            return [.item(project), .item(local), .item(nested)]
+            guard branch == "main" else { return [.item(project), .item(local), .item(nested)] }
+            var remote = MenuItem("Remote")
+            remote.isCollapsible = true
+            remote.isCollapsed = true
+            var tracking = MenuItem("origin/main")
+            tracking.indent = 12
+            return [.item(project), .item(local), .item(nested), .item(remote), .item(tracking)]
         }
         let parent = PopupMenu(entries("feature/x"), width: 210)
         parent.show(in: window, anchor: nil, placement: .at(NSPoint(x: 600, y: 200)))
@@ -155,7 +161,7 @@ struct PopupSubmenuTests {
 
         parent.refresh(entries("main"))
 
-        #expect(rows(in: parent).map(\.item.title) == ["api", "Local"])
+        #expect(rows(in: parent).map(\.item.title) == ["api", "Local", "Remote"])
         let project = try #require(rows(in: parent).first)
         #expect(project.item.note == "main")
         #expect(project.isHighlighted)

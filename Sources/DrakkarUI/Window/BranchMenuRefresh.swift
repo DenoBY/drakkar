@@ -11,6 +11,8 @@ import Observation
 final class BranchMenuRefresh {
     /// The branches of one project, with the ``ProjectStore/refsRevision`` they were read at.
     struct Refs {
+        /// The project they were read for: another one may come to have its identifier once it is gone.
+        weak var store: ProjectStore?
         var revision: Int
         var refs: [BranchRef]
     }
@@ -55,7 +57,7 @@ final class BranchMenuRefresh {
         var read: [ObjectIdentifier: Refs] = [:]
         for store in stores {
             let revision = store.refsRevision
-            read[ObjectIdentifier(store)] = Refs(revision: revision, refs: await store.branchRefs())
+            read[ObjectIdentifier(store)] = Refs(store: store, revision: revision, refs: await store.branchRefs())
         }
         return read
     }
@@ -112,7 +114,10 @@ final class BranchMenuRefresh {
 
     /// The projects whose refs moved since their branches were read.
     private var staleStores: [ProjectStore] {
-        stores().filter { refs[ObjectIdentifier($0)]?.revision != $0.refsRevision }
+        stores().filter { store in
+            guard let read = refs[ObjectIdentifier(store)], read.store === store else { return true }
+            return read.revision != store.refsRevision
+        }
     }
 
     /// Reads the branches of the projects whose refs moved, then makes the rows again; one read at a time,
