@@ -394,7 +394,7 @@ extension WorkspacesSidebar {
         guard let project, let (tab, pane) = agentPane(in: parent, project: project) else { return }
         project.activate(tab)
         tab.focusedPaneID = pane.id
-        hooks.typeInAgent?(project, pane, Self.pickUpRequest(for: copy, parent: parent))
+        hooks.perform(.typeInAgent(project, pane, text: Self.pickUpRequest(for: copy, parent: parent)))
     }
 
     /// The request Send to claude types: `Pick up the work left in .claude/worktrees/agent-e9b1

@@ -803,7 +803,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
             guard let project else { return }
             // This Mac's settings first, from a place on a server too: its Machine select shows the others.
             let thisMac = project.isServerPlace ? project.placeGroup.first { !$0.isServerPlace } : nil
-            hooks.openWorkspaceSettings?(thisMac ?? project)
+            hooks.perform(.openWorkspaceSettings(thisMac ?? project))
         }
         let menu = PopupMenu(
             kinds + [.item(options), .divider, .item(settings)],

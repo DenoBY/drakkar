@@ -99,3 +99,31 @@ package protocol FilesPerformer: WorkAreaProvider {
     /// - Returns: False to keep the window open.
     func beforeClose(_ projects: [ProjectStore]) async -> Bool
 }
+
+/// What the coordinator of the windows does for a window: an agent's prompt, Workspace settings over a project's
+/// window.
+package enum WindowAction {
+    /// Types text at the prompt of an agent pane without Return: the user reads it and sends it.
+    case typeInAgent(ProjectStore, PaneModel, text: String)
+    /// Workspace settings of a project (setup, teardown, files to copy) over its window, which comes
+    /// forward: from Settings › Workspaces & Git, New workspace ▾, New workspace and the setup strips.
+    case openWorkspaceSettings(ProjectStore)
+    /// The same with the question of which version of a shared line (`docs/`) every machine keeps over it: Choose… of
+    /// the notice of a line changed on several machines.
+    case chooseSharedVersion(ProjectStore, line: String)
+}
+
+/// Performs every ``WindowAction`` and opens the windows of servers no open project has a place on.
+package protocol WindowPerformer: AnyObject {
+    func perform(_ action: WindowAction)
+    /// Logs of a server no open project has a place on: the host's log in a window of its own, that one brought
+    /// forward when it is open.
+    ///
+    /// - Returns: False while the server does not answer.
+    func openHostLog(on server: String) -> Bool
+    /// Open terminal on <server> of a move, for a server no open project has a place on: a shell in its home in a
+    /// window of its own.
+    ///
+    /// - Returns: False while the server does not answer.
+    func openHostShell(on server: String) -> Bool
+}

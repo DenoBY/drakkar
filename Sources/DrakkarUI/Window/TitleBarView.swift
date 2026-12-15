@@ -640,7 +640,7 @@ package final class TitleBarView: Surface {
                 guard let project = await projectList.projectForSettings(root) else { return }
                 // The window of a project that was just opened appears on the next observation pass.
                 await Task.yield()
-                hooks.openWorkspaceSettings?(project)
+                hooks.perform(.openWorkspaceSettings(project))
             }
         }
         rows.onListChanged = { [weak menu, weak model] in

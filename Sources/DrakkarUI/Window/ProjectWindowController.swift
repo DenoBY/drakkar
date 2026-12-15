@@ -94,16 +94,16 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
         presenter.openWorkspaceSettings = { [weak self] project in
             guard let self else { return }
             // The coordinator also brings the project forward in its window.
-            if let open = self.hooks.openWorkspaceSettings {
-                open(project)
+            if let windows = self.hooks.windows {
+                windows.perform(.openWorkspaceSettings(project))
             } else {
                 self.showWorkspaceSettings(for: project)
             }
         }
         presenter.chooseSharedVersion = { [weak self] project, line in
             guard let self else { return }
-            if let choose = self.hooks.chooseSharedVersion {
-                choose(project, line)
+            if let windows = self.hooks.windows {
+                windows.perform(.chooseSharedVersion(project, line: line))
             } else {
                 self.showWorkspaceSettings(for: project, choosing: line)
             }

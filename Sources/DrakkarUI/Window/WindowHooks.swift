@@ -78,6 +78,11 @@ package final class WindowHooks {
     /// Icons of custom tabs by ``CustomTabContent/kind``; a kind without one shows its text glyph.
     package var tabIcons: [String: Icon] = [:]
 
+    // MARK: - Windows
+
+    /// The coordinator of the windows, which performs the ``WindowAction``s; weak, as it holds these hooks.
+    package weak var windows: (any WindowPerformer)?
+
     // MARK: - App (U8)
 
     /// Settings ⌘,; the argument names a page such as `agents`, `nil` for the last one.
@@ -86,20 +91,6 @@ package final class WindowHooks {
     package var showFlow: ((String, String?) -> Void)?
     /// Install in terminal: types an install command, not run, in a new shell pane of the project.
     package var installInTerminal: ((ProjectStore, String) -> Void)?
-    /// Types text at the prompt of an agent pane without Return: the user reads it and sends it.
-    package var typeInAgent: ((ProjectStore, PaneModel, String) -> Void)?
-    /// Workspace settings of a project (setup, teardown, files to copy) over its window, which comes
-    /// forward: from Settings › Workspaces & Git, New workspace ▾, New workspace and the setup strips.
-    package var openWorkspaceSettings: ((ProjectStore) -> Void)?
-    /// The same with the question of which version of a shared line (`docs/`) every machine keeps over it: Choose… of
-    /// the notice of a line changed on several machines.
-    package var chooseSharedVersion: ((ProjectStore, String) -> Void)?
-    /// Logs of a server no open project has a place on: the host's log in a window of its own, that one brought
-    /// forward when it is open; false while the server does not answer.
-    package var openHostLog: ((_ server: String) -> Bool)?
-    /// Open terminal on <server> of a move, for a server no open project has a place on: a shell in its home in a
-    /// window of its own; false while the server does not answer.
-    package var openHostShell: ((_ server: String) -> Bool)?
     /// Asks macOS to bring the app in front of the user's other apps; a scenario's launch never asks.
     package var activateApp: () -> Void = { NSApp.activate() }
 
@@ -132,6 +123,11 @@ package final class WindowHooks {
     /// Has the files perform `action`; nothing without them.
     package func perform(_ action: FilesAction) {
         files?.perform(action)
+    }
+
+    /// Has the coordinator of the windows perform `action`; nothing without it.
+    package func perform(_ action: WindowAction) {
+        windows?.perform(action)
     }
 
     /// The provider of a mode another part of the app draws; `nil` for Workspaces, which the window

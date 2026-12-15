@@ -550,7 +550,7 @@ final class InboxScreen: FlippedView, InboxCardActions {
         guard let target = store.project(at: URL(filePath: path, directoryHint: .isDirectory)) else { return }
         project.closeInbox()
         store.select(target)
-        hooks.openWorkspaceSettings?(target)
+        hooks.perform(.openWorkspaceSettings(target))
     }
 
     func opens(_ target: MarkdownLinkTarget) {
