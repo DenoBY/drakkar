@@ -19,7 +19,6 @@ package struct AgentChangeLog: Sendable {
         )
     }
 
-
     /// Notes that an agent saved `connection` as it is.
     ///
     /// - Parameters:

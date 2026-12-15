@@ -1,4 +1,4 @@
-import Synchronization
+import DrakkarModel
 
 #if canImport(FoundationEssentials)
     import FoundationEssentials
@@ -13,47 +13,13 @@ import Synchronization
     import Musl
 #endif
 
-/// The user's data files of a version older than this Drakkar reads, moved aside under a name of their own, and the one
-/// listener who tells the user: the app on a Mac, the host on a server.
-///
-/// Files are read in many places of a process, the first of them before anyone listens; those set aside wait for the
-/// listener.
+/// The user's data files of a version older than this Drakkar reads, moved aside under a name of their own and told
+/// of in the log.
 package enum OlderFiles {
-    /// A file set aside.
-    package struct SetAside: Sendable, Hashable {
-        /// Where the file was.
-        package let file: URL
-        /// The version it states.
-        package let version: Int
-        /// Where it is now.
-        package let keptAs: URL
-
-        package init(file: URL, version: Int, keptAs: URL) {
-            self.file = file
-            self.version = version
-            self.keptAs = keptAs
-        }
-    }
-
-    private struct Listening {
-        var waiting: [SetAside] = []
-        var tell: (@Sendable (SetAside) -> Void)?
-    }
-
-    private static let listening = Mutex(Listening())
-
-    /// Hands `tell` every file set aside from now on, and those set aside before; a later call replaces it.
-    package static func listen(_ tell: @escaping @Sendable (SetAside) -> Void) {
-        let waiting = listening.withLock { listening in
-            listening.tell = tell
-            defer { listening.waiting = [] }
-            return listening.waiting
-        }
-        waiting.forEach(tell)
-    }
+    private static let log = DrakkarLog(.storage)
 
     /// Moves `file`, of `version`, to `<name>.v<version>.old.<extension>` beside it, or `.old-2`, `.old-3`… when
-    /// that is taken, and tells the listener.
+    /// that is taken, and logs it.
     ///
     /// - Returns: Where it went; `nil` when it could not be moved.
     static func setAside(_ file: URL, version: Int) -> URL? {
@@ -62,12 +28,11 @@ package enum OlderFiles {
             let target = sibling(of: file, marked: "v\(version).\(mark)")
             switch moveWithoutReplacing(file, to: target) {
             case 0:
-                let record = SetAside(file: file, version: version, keptAs: target)
-                let tell = listening.withLock { listening in
-                    if listening.tell == nil { listening.waiting.append(record) }
-                    return listening.tell
-                }
-                tell?(record)
+                log.notice(
+                    "A data file older than this Drakkar reads was set aside",
+                    detail:
+                        "\(file.path(percentEncoded: false)), version \(version), kept as \(target.lastPathComponent)"
+                )
                 return target
             case EEXIST: continue
             default: return nil

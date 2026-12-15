@@ -247,12 +247,10 @@ struct VersionedFileTests {
         #expect(try String(contentsOf: temp.url.appending(path: "journal.v3.json"), encoding: .utf8) == original)
     }
 
-    @Test("The user's file older than the oldest version read is moved aside, not over another, and told")
-    func olderUserFileSetAside() async throws {
+    @Test("The user's file older than the oldest version read is moved aside, not over another")
+    func olderUserFileSetAside() throws {
         let temp = try TempFolder()
         let file = Self.file(in: temp, FromFour.self)
-        let told = AsyncStream<OlderFiles.SetAside>.makeStream()
-        OlderFiles.listen { told.continuation.yield($0) }
         _ = try temp.write("an earlier one", to: "journal.v3.old.json")
         let original = #"{"version": 3, "head": 7, "path": "/a", "at": 0}"#
         _ = try temp.write(original, to: "journal.json")
@@ -262,9 +260,6 @@ struct VersionedFileTests {
         #expect(try String(contentsOf: aside, encoding: .utf8) == original)
         let earlier = temp.url.appending(path: "journal.v3.old.json")
         #expect(try String(contentsOf: earlier, encoding: .utf8) == "an earlier one")
-        let record = await told.stream.first { $0.file == file.url }
-        #expect(record?.version == 3)
-        #expect(record?.keptAs.lastPathComponent == "journal.v3.old-2.json")
 
         try file.write(Self.journal)
         guard case .content(_, 4) = file.read() else { Issue.record("not written anew"); return }

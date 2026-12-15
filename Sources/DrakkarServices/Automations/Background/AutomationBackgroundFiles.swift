@@ -32,8 +32,6 @@ extension MacAutomationFiles {
     }
 }
 
-
-
 /// Which version of each automation the user was already told changed.
 ///
 /// The program writes its own file and banners only while the app is closed; the app writes its own and tells while

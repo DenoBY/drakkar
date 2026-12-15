@@ -2,8 +2,8 @@ import DrakkarModel
 
 /// What a data file holds, which decides what becomes of one older than this Drakkar reads.
 package enum DataFileKind: Sendable, Hashable {
-    /// What the user made or chose: an older file is set aside, not written over, and the user is told
-    /// (``OlderFiles``); a write over a file of an older version keeps a copy of it first.
+    /// What the user made or chose: an older file is set aside, not written over, and logged (``OlderFiles``); a
+    /// write over a file of an older version keeps a copy of it first.
     case userData
     /// What Drakkar builds again on its own: an older file reads as missing and is written over, silently.
     case cache

@@ -653,7 +653,7 @@ package actor FileFlowStore: FlowStore {
         } catch {
             throw FlowFileError(file: FlowFile.manifestName, problem: .unreadable(error.localizedDescription))
         }
-        let manifest = VersionedFile<JSONValue>(url: file, versions: ManifestVersions.self, stamp: .implied)
+        let manifest = versionedManifest(flow)
         switch manifest.settlingOlder(manifest.decode(data)) {
         case .newer(let version), .older(let version):
             throw FlowFileError(
@@ -667,7 +667,7 @@ package actor FileFlowStore: FlowStore {
         }
     }
 
-    private enum ManifestVersions: Int, DataFileVersions {
+    enum ManifestVersions: Int, DataFileVersions {
         case v1 = 1
 
         static let kind = DataFileKind.userData
@@ -1756,7 +1756,17 @@ package actor FileFlowStore: FlowStore {
     }
 
     private func writeManifest(_ manifest: FlowManifest, flow: String) throws(FlowStoreError) {
-        try write(FlowFile.serialize(manifest), to: manifestFile(flow), key: key(flow, FlowFile.manifestName))
+        let file = manifestFile(flow)
+        do throws(VersionedFileError) {
+            try versionedManifest(flow).keepOlderCopy()
+        } catch {
+            throw .writeFailed(path: file.path(percentEncoded: false), reason: error.sentence)
+        }
+        try write(FlowFile.serialize(manifest), to: file, key: key(flow, FlowFile.manifestName))
+    }
+
+    private func versionedManifest(_ flow: String) -> VersionedFile<JSONValue> {
+        VersionedFile(url: manifestFile(flow), versions: ManifestVersions.self, stamp: .implied)
     }
 
     /// Reads the folder again and tells listeners when something changed.

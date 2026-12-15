@@ -155,9 +155,6 @@ struct AutomationPlaces: Sendable {
         }
     }
 
-
-
-
     private enum TrashedVersions: Int, DataFileVersions {
         case v1 = 1
 
@@ -232,7 +229,7 @@ struct AutomationStateFile<Value: Codable & Sendable>: Sendable {
     let empty: Value
 
     // The process's umask decides its mode: these files hold no secret.
-    private var stored: VersionedFile<Value> {
+    var stored: VersionedFile<Value> {
         VersionedFile(url: url, versions: versions, coding: VersionedFileCoding.readable.dates(.iso8601))
     }
 
