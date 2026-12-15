@@ -72,14 +72,10 @@ extension WorkspaceSettingsToolBroker {
         }
     }
 
-    /// One setup run for the agent, as ``facts(of:)`` gives it; a stopped setup says who stopped it.
+    /// One setup run for the agent: command, outcome, exit status, start, duration and the end of the output; a
+    /// stopped setup says who stopped it.
     static func facts(ofSetup run: WorkspaceCommandRun) -> [String: JSONValue] {
         WorkspaceSettingsWords.setupRun(run)
-    }
-
-    /// One run for the agent: command, outcome, exit status, start, duration and the end of the output.
-    static func facts(of run: WorkspaceCommandRun) -> [String: JSONValue] {
-        WorkspaceSettingsWords.run(run)
     }
 
     /// Whether the commands run, as the tools' words name it.

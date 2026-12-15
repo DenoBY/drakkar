@@ -63,4 +63,54 @@ extension FlowToolAnswers {
             "note": .string(created ? "Created. Put lines in it with flow_line_save `set`." : "Saved."),
         ]
     }
+
+    // MARK: - What the Mac did not change
+
+    /// A change the flow tools refuse once the Mac applies it: `reason` names what it would change.
+    package static func notChanged(_ reason: String) -> String {
+        "Drakkar did not change the flows: \(reason)."
+    }
+
+    /// A line or set the change names that the flow lacks now.
+    package static func noLine(flow: String, line: String) -> String {
+        "Flow \(flow) has no line \(line)."
+    }
+
+    /// An id of a line or set that is no kebab-case.
+    package static func invalidLineID(_ id: String) -> String {
+        "\(id) is not a valid line id: use kebab-case."
+    }
+
+    /// A flow's name that is empty.
+    package static let emptyName = "The name is empty."
+
+    /// A flow whose `flow.json` the Mac cannot read.
+    package static func brokenManifest(flow: String) -> String {
+        "flow.json of flow \(flow) cannot be read; the user has to fix it in Settings › Flows first."
+    }
+
+    /// A file of the flows the Mac could not write.
+    package static func writeFailed(path: String, reason: String) -> String {
+        "Could not write \(path): \(reason)"
+    }
+
+    /// A flow the user changed while the change was on its way.
+    package static func changedSince(flow: String) -> String {
+        "Flow \(flow) changed meanwhile; read it again with flow_get."
+    }
+
+    /// A path a file of a skill cannot have.
+    package static func invalidFilePath(_ path: String) -> String {
+        "\(path) cannot be a file of a skill."
+    }
+
+    /// A path a skill has already.
+    package static func fileTaken(_ path: String) -> String {
+        "The skill already has \(path)."
+    }
+
+    /// A file a skill lacks.
+    package static func noSuchFile(line: String, path: String) -> String {
+        "Skill \(line) has no file \(path)."
+    }
 }

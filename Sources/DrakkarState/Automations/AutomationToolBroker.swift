@@ -33,7 +33,7 @@ final class AutomationToolBroker {
         case .scratch:
             return await callInScratch(tool, arguments, agentID: agentID)
         case nil:
-            return .error("Drakkar has no pane \(agentID); this agent cannot use Drakkar's tools.")
+            return .error(DrakkarMCPTools.noPane(agentID))
         }
     }
 

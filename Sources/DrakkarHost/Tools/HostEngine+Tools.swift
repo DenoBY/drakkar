@@ -124,7 +124,7 @@ extension HostEngine {
 
     /// The error of a call from a pane the engine does not know.
     static func unknownPane(_ agentID: String) -> String {
-        "Drakkar has no pane \(agentID); this agent cannot use Drakkar's tools."
+        DrakkarMCPTools.noPane(agentID)
     }
 
     // MARK: - `/mcp`

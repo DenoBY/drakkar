@@ -54,24 +54,32 @@ extension FlowsStore {
     {
         switch change {
         case .saveLine(let slug, let line):
-            try scope.check(slug, shared: sharedFlows)
+            try check(slug, in: scope)
             return try await saveLine(line, in: slug, by: author)
         case .deleteLine(let slug, let id):
-            try scope.check(slug, shared: sharedFlows)
+            try check(slug, in: scope)
             return try await deleteLine(id, in: slug, by: author)
         case .saveSet(let slug, let set):
-            try scope.check(slug, shared: sharedFlows)
+            try check(slug, in: scope)
             return try await saveSet(set, in: slug, by: author)
         case .createFlow(let name):
-            if case .project(_, let own?) = scope { throw FlowProposalRefusal("a second flow of \(own)") }
+            if case .project(_, let own?) = scope {
+                let answer = FlowToolAnswers.hasOwnFlow(flow(own)?.name ?? own)
+                throw FlowProposalRefusal("a second flow of \(own)", answer: answer)
+            }
             return try await makeFlow(named: name, from: nil, by: author, scope: scope)
         case .duplicateFlow(let slug, let name):
-            try scope.check(slug, shared: sharedFlows)
+            try check(slug, in: scope)
             return try await makeFlow(named: name, from: slug, by: author, scope: .everything)
         case .renameFlow(let slug, let name):
-            try scope.check(slug, shared: sharedFlows)
+            try check(slug, in: scope)
             return try await renameFlow(slug, to: name, by: author)
         }
+    }
+
+    /// Refuses a change of the flow `slug` that `scope` does not let the agent make.
+    private func check(_ slug: String, in scope: ProposalScope) throws(FlowProposalRefusal) {
+        try scope.check(slug, named: flow(slug)?.name ?? slug, shared: sharedFlows)
     }
 
     private func saveLine(_ proposed: FlowLine, in slug: String, by author: FlowChangeAuthor)
@@ -314,12 +322,16 @@ enum ProposalScope {
     /// The own flow of the project at `root`, by its slug; `nil` while it has none.
     case project(root: URL, own: String?)
 
-    /// Refuses a change of the flow `slug` the agent may not make: another flow than its project's own, or one in
-    /// `shared`, which other projects have too.
-    func check(_ slug: String, shared: Set<String>) throws(FlowProposalRefusal) {
+    /// Refuses a change of the flow `slug`, named `name`, the agent may not make: another flow than its project's
+    /// own, which its agent does not see, or one in `shared`, which other projects have too.
+    func check(_ slug: String, named name: String, shared: Set<String>) throws(FlowProposalRefusal) {
         guard case .project(_, let own) = self else { return }
-        guard own == slug else { throw FlowProposalRefusal("a flow that is not its project's own") }
-        if shared.contains(slug) { throw FlowProposalRefusal("a flow other projects have too") }
+        guard own == slug else {
+            throw FlowProposalRefusal("a flow that is not its project's own", answer: FlowToolAnswers.noFlow(slug))
+        }
+        if shared.contains(slug) {
+            throw FlowProposalRefusal("a flow other projects have too", answer: FlowToolAnswers.sharedFlow(name))
+        }
     }
 }
 
@@ -328,10 +340,13 @@ struct FlowProposalRefusal: Error {
     let reason: String
     /// The flows' refusal, `nil` for one of the flow tools.
     let failure: FlowStoreError?
+    /// The flow tools' own refusal as the agent reads it, `nil` for one the tools leave to ``reason``.
+    let answer: String?
 
-    init(_ reason: String, failure: FlowStoreError? = nil) {
+    init(_ reason: String, failure: FlowStoreError? = nil, answer: String? = nil) {
         self.reason = reason
         self.failure = failure
+        self.answer = answer
     }
 }
 

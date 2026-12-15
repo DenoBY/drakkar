@@ -23,9 +23,6 @@ final class BacklogToolBroker {
     func call(tool: String, arguments: [String: JSONValue], agentID: String) async -> MCPToolResult {
         switch app?.toolCaller(ofAgent: agentID) {
         case .project:
-            guard arguments[BacklogMCPTools.backlogOfKey] == nil else {
-                return .error(BacklogToolAnswers.ownBacklogOnly)
-            }
             return await callForProject(tool: tool, arguments: arguments, agentID: agentID)
         case .scratch(let pane):
             return await callInScratch(tool: tool, arguments: arguments, pane: pane)
@@ -36,7 +33,7 @@ final class BacklogToolBroker {
 
     /// The error of a pane Drakkar does not know.
     private static func unknown(_ agentID: String) -> MCPToolResult {
-        .error("Drakkar has no pane \(agentID); this agent cannot use Drakkar's tools.")
+        .error(DrakkarMCPTools.noPane(agentID))
     }
 
     /// Runs the tool for the project's agent in pane `agentID` and tells the user what it did.

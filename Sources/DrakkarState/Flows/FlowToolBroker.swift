@@ -22,12 +22,12 @@ final class FlowToolBroker {
 
     /// Runs flow tool `tool` for the agent in pane `agentID`.
     func call(tool: String, arguments: [String: JSONValue], agentID: String) async -> MCPToolResult {
-        guard let app, app.toolCaller(ofAgent: agentID) != nil else { return .error(Self.unknownPane(agentID)) }
+        guard let app, app.toolCaller(ofAgent: agentID) != nil else { return .error(DrakkarMCPTools.noPane(agentID)) }
         guard app.flows.isLoaded else { return .error("Drakkar is still reading the flows. Try again in a moment.") }
         let flows = app.flows
         await flows.sentToThisMac()
         // Re-check after await: the pane may have gone meanwhile.
-        guard let caller = app.toolCaller(ofAgent: agentID) else { return .error(Self.unknownPane(agentID)) }
+        guard let caller = app.toolCaller(ofAgent: agentID) else { return .error(DrakkarMCPTools.noPane(agentID)) }
         let root = Self.root(of: caller)
         let facts = FlowToolFacts(
             inScratch: root == nil,
@@ -41,7 +41,7 @@ final class FlowToolBroker {
         guard let change = answer.flow else { return answer.result }
         // Re-check after await: the pane may have gone, or moved to another project, while the host checked the change.
         guard let caller = app.toolCaller(ofAgent: agentID), Self.root(of: caller) == root else {
-            return .error(Self.unknownPane(agentID))
+            return .error(DrakkarMCPTools.noPane(agentID))
         }
         let author = FlowChangeAuthor(agent: caller.agent, agentID: agentID, host: .thisMac)
         let scope =
@@ -50,7 +50,7 @@ final class FlowToolBroker {
             let applied = try await flows.applyAgentChange(change, by: author, scope: scope)
             return MCPToolResult(text: BacklogToolAnswers.text(of: applied.answer(inProject: root != nil)))
         } catch {
-            return .error(error.failure.map(Self.text(of:)) ?? "Drakkar did not change the flows: \(error.reason).")
+            return .error(error.answer ?? error.failure.map(Self.text(of:)) ?? FlowToolAnswers.notChanged(error.reason))
         }
     }
 
@@ -65,24 +65,19 @@ final class FlowToolBroker {
         Dictionary(flows.flows.map { ($0.slug, flows.projectNames(following: $0.slug)) }) { first, _ in first }
     }
 
-    private static func unknownPane(_ agentID: String) -> String {
-        "Drakkar has no pane \(agentID); this agent cannot use Drakkar's tools."
-    }
-
     private static func text(of error: FlowStoreError) -> String {
         switch error {
-        case .noSuchFlow(let flow): "Drakkar has no flow \(flow)."
-        case .noSuchLine(let flow, let line): "Flow \(flow) has no line \(line)."
-        case .invalidLineID(let id): "\(id) is not a valid line id: use kebab-case."
-        case .emptyName: "The name is empty."
-        case .brokenManifest(let flow):
-            "flow.json of flow \(flow) cannot be read; the user has to fix it in Settings › Flows first."
-        case .writeFailed(let path, let reason): "Could not write \(path): \(reason)"
-        case .changedSince(let flow, _): "Flow \(flow) changed meanwhile; read it again with flow_get."
+        case .noSuchFlow(let flow): FlowToolAnswers.noFlow(flow)
+        case .noSuchLine(let flow, let line): FlowToolAnswers.noLine(flow: flow, line: line)
+        case .invalidLineID(let id): FlowToolAnswers.invalidLineID(id)
+        case .emptyName: FlowToolAnswers.emptyName
+        case .brokenManifest(let flow): FlowToolAnswers.brokenManifest(flow: flow)
+        case .writeFailed(let path, let reason): FlowToolAnswers.writeFailed(path: path, reason: reason)
+        case .changedSince(let flow, _): FlowToolAnswers.changedSince(flow: flow)
         // The flow tools never change the files of a skill folder.
-        case .invalidFilePath(let path): "\(path) cannot be a file of a skill."
-        case .fileTaken(let path): "The skill already has \(path)."
-        case .noSuchFile(_, let line, let path): "Skill \(line) has no file \(path)."
+        case .invalidFilePath(let path): FlowToolAnswers.invalidFilePath(path)
+        case .fileTaken(let path): FlowToolAnswers.fileTaken(path)
+        case .noSuchFile(_, let line, let path): FlowToolAnswers.noSuchFile(line: line, path: path)
         }
     }
 }
