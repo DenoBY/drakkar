@@ -205,8 +205,13 @@ extension ProjectStore {
     /// of `.drakkar/workspace/` included, until they change; while a question about them is open again (Run
     /// setup now), a new workspace joins it instead.
     func skipsWithoutAsking(_ commands: WorkspaceCommands) -> Bool {
-        guard app?.preferences(for: project.root).skippedCommands.contains(commands) == true else { return false }
-        return !setupApprovals.contains(where: { $0.commands == commands })
+        setupGate(for: commands) == .skips
+    }
+
+    /// What a new workspace's setup with `commands` does under the user's answers, with the questions open here.
+    func setupGate(for commands: WorkspaceCommands?) -> SetupGate {
+        let preferences = app?.preferences(for: project.root) ?? ProjectPreferences(root: project.root)
+        return preferences.setupGate(for: commands, asked: setupApprovals.map(\.commands))
     }
 
     /// Puts a workspace in line for "Run this setup?": it joins the question already open for the same

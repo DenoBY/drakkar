@@ -222,6 +222,22 @@ struct WorkspaceCreateToolTests {
         await server.finish()
     }
 
+    @Test("Skipped commands wait while a child of the project waits for a question about them, as on the Mac")
+    func skippedJoinsOpenQuestion() async throws {
+        let config = #"{"setup":"echo ready > setup-ran.txt"}"#
+        let server = try await ToolServer(setupFile: config)
+        try await server.tell()
+        _ = await server.create(#"[{"task":"Fix it.","name":"fix-it"}]"#)
+        let wait = try #require(await eventuallyRead { await server.engine.childStarts.waiting.values.first?.wait })
+        var skipped = ProjectPreferences(root: server.repository)
+        skipped.skippedCommands = [wait.commands]
+        let gate = await server.engine.setupGate(of: wait.commands, for: server.repository, preferences: skipped)
+        #expect(gate == .waits)
+        let other = server.root.appending(path: "other", directoryHint: .isDirectory)
+        #expect(await server.engine.setupGate(of: wait.commands, for: other, preferences: skipped) == .skips)
+        await server.finish()
+    }
+
     @Test(
         "A setup the user approved, or skipped, as it is now: a new workspace does not wait for it",
         arguments: [true, false]
