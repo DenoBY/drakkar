@@ -762,9 +762,13 @@ extension ReviewStore {
         var answered = await finishGroupMerge(facts, asked: asked, deleteAfter: deleteAfter, caller: caller)
         answered.workspace = refused.workspace
         // An agent's workspace goes once merged and idle (``ProjectStore/scheduleMergeChecks(after:)``).
-        answered.deletesByItself =
-            !deleteAfter && workspace.createdBy == .agent && answered.isMerged && !answered.deleted
-            && project?.groupMembers(of: workspace).contains { $0.worktree.cameBackFromTrash } != true
+        answered.deletesByItself = AgentMerge.deletesByItself(
+            deleteAsked: deleteAfter,
+            createdBy: workspace.createdBy,
+            merged: answered.isMerged,
+            deleted: answered.deleted,
+            cameBackFromTrash: project?.groupMembers(of: workspace).contains { $0.worktree.cameBackFromTrash } == true
+        )
         return answered
     }
 

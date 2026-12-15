@@ -12,33 +12,6 @@ import DrakkarProtocol
 // go by, and the answers in the words of the Mac's window (`AgentMerge`, `AgentDelete`, `GroupMergeResult`,
 // `AgentGroupDelete`). A workspace of several repositories is merged and deleted as one.
 extension HostEngine {
-    /// The workspace `arguments` name, the caller's own when they name none, once the caller may `action` it: an agent
-    /// in a workspace its own and its child workspaces, the main checkout's agent any workspace of the project.
-    static func target(
-        of arguments: [String: JSONValue],
-        from caller: ToolWorkspace,
-        in project: ToolProject,
-        to action: WorkspaceToolAction
-    ) -> Result<ToolWorkspace, WorkspaceRefusal> {
-        let name = arguments["workspace"]?.stringValue?.trimming(.whitespaces) ?? ""
-        let workspace: ToolWorkspace
-        if name.isEmpty {
-            guard !caller.isMain else { return .failure(WorkspaceRefusal(message: WorkspaceToolAction.requiredInMain)) }
-            workspace = caller
-        } else {
-            switch lookUp(name, in: project) {
-            case .success(let found): workspace = found
-            case .failure(let refusal): return .failure(refusal)
-            }
-        }
-        guard !workspace.isMain else { return .failure(WorkspaceRefusal(message: action.mainRefusal)) }
-        // A workspace's agent acts on itself and the children that merge into it.
-        guard caller.isMain || workspace.key == caller.key || project.parent(of: workspace).key == caller.key else {
-            return .failure(WorkspaceRefusal(message: action.notYours(from: caller.name)))
-        }
-        return .success(workspace)
-    }
-
     /// The Delete of `workspace` as the engine tells it with no client: its name, the project's preferences.
     private func deleteRequest(of workspace: ToolWorkspace, in project: ToolProject, caller: String) async
         -> WorkspaceDeleteRequest?
@@ -75,7 +48,7 @@ extension HostEngine {
         agentID: String
     ) async -> AgentToolAnswer {
         let workspace: ToolWorkspace
-        switch Self.target(of: arguments, from: caller, in: project, to: .merge) {
+        switch WorkspaceToolAction.merge.target(of: arguments, from: caller, in: project.places) {
         case .success(let found): workspace = found
         case .failure(let refusal): return AgentToolAnswer(text: refusal.message, isError: true)
         }
@@ -104,7 +77,7 @@ extension HostEngine {
         }
         // As the window's: an agent's copy or another worktree that is no workspace has nothing to merge.
         guard workspace.entry?.kind.isWorkspace == true else {
-            report.outcome = .refused("\(workspace.name) is not a workspace: only workspaces merge.")
+            report.outcome = .refused(AgentMerge.notWorkspace(workspace.name))
             return Self.answer(report)
         }
         guard let delete = await deleteRequest(of: workspace, in: project, caller: agentID) else {
@@ -134,9 +107,13 @@ extension HostEngine {
         let done = await merge(params, origin: "")
         if let facts = done.facts { report.target = facts.into.branch }
         Self.take(done, into: &report)
-        report.deletesByItself =
-            !deleteAfter && workspace.createdBy == .agent && report.outcome.isMerged && !report.deleted
-            && workspace.entry?.marker?.cameBackFromTrash != true
+        report.deletesByItself = AgentMerge.deletesByItself(
+            deleteAsked: deleteAfter,
+            createdBy: workspace.createdBy,
+            merged: report.outcome.isMerged,
+            deleted: report.deleted,
+            cameBackFromTrash: workspace.entry?.marker?.cameBackFromTrash == true
+        )
         return Self.answer(report)
     }
 
@@ -194,8 +171,13 @@ extension HostEngine {
             if removal.group == nil { result.deleted = true } else { result.kept = Self.groupStays(removal) }
         case nil: break
         }
-        result.deletesByItself =
-            !deleteAfter && workspace.createdBy == .agent && result.isMerged && !result.deleted && !cameBack
+        result.deletesByItself = AgentMerge.deletesByItself(
+            deleteAsked: deleteAfter,
+            createdBy: workspace.createdBy,
+            merged: result.isMerged,
+            deleted: result.deleted,
+            cameBackFromTrash: cameBack
+        )
         return AgentToolAnswer(text: result.answer(undo: EngineTrash.undoWindow), isError: !result.isMerged)
     }
 
@@ -203,13 +185,13 @@ extension HostEngine {
     private static func take(_ done: MergeDone, into report: inout AgentMerge) {
         switch done.outcome {
         case .stopped(let stop):
-            report.outcome = .refused(stop.reason)
+            report.outcome = .refused(stop.sentence)
         case .failed(let failure):
-            report.outcome = .refused(failure.reason)
+            report.outcome = .refused(failure.sentence)
         case .syncedChanged:
-            report.outcome = .refused("\(report.workspace) changed while the merge started. Try again.")
+            report.outcome = .refused(AgentMerge.changedMeanwhile(report.workspace))
         case .notCarried(let reason):
-            report.outcome = .refused("Its synced files were not carried: \(reason)")
+            report.outcome = .refused(AgentMerge.notCarried(reason))
         case .conflicted(let files, let withUncommitted, let markers, _):
             report.outcome = .conflict(files, withUncommittedChanges: withUncommitted)
             report.markers = markers.paths
@@ -238,8 +220,8 @@ extension HostEngine {
         }
         switch went.deleted?.outcome {
         case .removed(let result, _)?:
-            if result.failedToRemove {
-                report.kept = Self.failedRemoval(result)
+            if let reason = result.stopReason {
+                report.kept = reason
             } else {
                 report.deleted = true
             }
@@ -249,12 +231,7 @@ extension HostEngine {
     }
 
     private static func answer(_ merge: AgentMerge) -> AgentToolAnswer {
-        let isError =
-            switch merge.outcome {
-            case .merged, .alreadyMerged: false
-            case .conflict, .refused, .unknown: true
-            }
-        return AgentToolAnswer(text: merge.answer(undo: EngineTrash.undoWindow), isError: isError)
+        AgentToolAnswer(text: merge.answer(undo: EngineTrash.undoWindow), isError: merge.isError)
     }
 
     // MARK: - Delete
@@ -269,7 +246,7 @@ extension HostEngine {
         agentID: String
     ) async -> AgentToolAnswer {
         let workspace: ToolWorkspace
-        switch Self.target(of: arguments, from: caller, in: project, to: .delete) {
+        switch WorkspaceToolAction.delete.target(of: arguments, from: caller, in: project.places) {
         case .success(let found): workspace = found
         case .failure(let refusal): return AgentToolAnswer(text: refusal.message, isError: true)
         }
@@ -278,7 +255,7 @@ extension HostEngine {
         }
         var report = AgentDelete(outcome: .refused(""), workspace: workspace.name)
         guard workspace.entry?.kind.isWorkspace == true else {
-            report.outcome = .refused("\(workspace.name) is not a workspace: only workspaces are deleted here.")
+            report.outcome = .refused(AgentDelete.notWorkspace(workspace.name))
             return Self.answer(report)
         }
         guard let request = await deleteRequest(of: workspace, in: project, caller: agentID) else {
@@ -318,12 +295,7 @@ extension HostEngine {
             return AgentToolAnswer(text: Self.unknownPane(agentID), isError: true)
         }
         let report = await deleteGroup(record, named: workspace.name, told: told, agentID: agentID)
-        let isError =
-            switch report.outcome {
-            case .deleted, .deletesAfterTurn: false
-            case .partly, .refused, .unknown: true
-            }
-        return AgentToolAnswer(text: report.answer(undo: EngineTrash.undoWindow), isError: isError)
+        return AgentToolAnswer(text: report.answer(undo: EngineTrash.undoWindow), isError: report.isError)
     }
 
     /// The engine's Delete of the workspace of several repositories `record`, named `name` in the tools, as the agent
@@ -344,18 +316,7 @@ extension HostEngine {
         case .kept(let refusal):
             report.outcome = .refused(refusal.reason)
         case .removed(let removal):
-            let names = removal.projects.map { $0.standardizedFileURL.lastPathComponent }
-            if let rest = removal.group {
-                let stayed = Set(rest.members.map { PathKey.normalized($0.project) })
-                report.kept = removal.projects.filter { stayed.contains(PathKey.normalized($0)) }
-                    .map { $0.standardizedFileURL.lastPathComponent }
-                report.deleted = names.filter { !report.kept.contains($0) }
-                let reason = Self.groupStays(removal)
-                report.outcome = report.deleted.isEmpty ? .refused(reason) : .partly(reason)
-            } else {
-                report.deleted = names
-                report.outcome = .deleted
-            }
+            report.take(removal, stays: Self.groupStays(removal))
         }
         return report
     }
@@ -373,12 +334,10 @@ extension HostEngine {
     /// Why a workspace of several repositories stays after its removal ran: the step that stopped a project's, in its
     /// own words, or why its folder stayed.
     private static func groupStays(_ removal: GroupRemoval) -> String {
-        if let stopped = removal.parts.first(where: { $0.result.failedToRemove }) {
-            return failedRemoval(stopped.result)
-        }
+        if let reason = removal.parts.lazy.compactMap(\.result.stopReason).first { return reason }
         switch removal.folder {
         case .notUnlinked(let reason), .failed(let reason): return reason
-        case .kept, .emptied, .root: return "It changed while the Delete started. Try again."
+        case .kept, .emptied, .root: return RemovalSnapshot.changedMeanwhile
         }
     }
 
@@ -399,34 +358,16 @@ extension HostEngine {
     /// Words what the engine's Delete of another workspace did as the window's answer does.
     private static func take(_ done: DeleteDone, into report: inout AgentDelete) {
         report.keptBranch = done.keptBranch
-        let label = { (process: StoppedProcess) in "\(process.name) (pid \(process.pid))" }
-        report.stopped = done.stopped.filter { !$0.stillRunning }.map(label)
-        report.stillRunning = done.stopped.filter(\.stillRunning).map(label)
-        let stoppedFirst =
-            report.stopped.isEmpty
-            ? "" : " What agents left running there was stopped first: " + report.stopped.joined(separator: ", ") + "."
+        report.note(done.stopped)
         switch done.outcome {
         case .kept(let refusal):
-            report.outcome = .refused(refusal.reason + stoppedFirst)
+            report.outcome = .refused(refusal.reason + report.stoppedFirst)
         case .removed(let result, _):
-            report.outcome = result.failedToRemove ? .refused(Self.failedRemoval(result) + stoppedFirst) : .deleted
+            report.outcome = result.stopReason.map { .refused($0 + report.stoppedFirst) } ?? .deleted
         }
-    }
-
-    /// Why a removal that stopped kept the workspace: the step that failed, in its own words.
-    private static func failedRemoval(_ result: RemovalResult) -> String {
-        for done in result.steps {
-            if case .failed(let reason) = done.outcome, !done.step.continuesOnFailure { return reason }
-        }
-        return "It changed while the Delete started. Try again."
     }
 
     private static func answer(_ deletion: AgentDelete) -> AgentToolAnswer {
-        let isError =
-            switch deletion.outcome {
-            case .deleted, .deletesAfterTurn: false
-            case .refused, .unknown: true
-            }
-        return AgentToolAnswer(text: deletion.answer(undo: EngineTrash.undoWindow), isError: isError)
+        AgentToolAnswer(text: deletion.answer(undo: EngineTrash.undoWindow), isError: deletion.isError)
     }
 }

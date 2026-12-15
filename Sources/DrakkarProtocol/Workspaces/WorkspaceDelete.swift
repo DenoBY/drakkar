@@ -476,3 +476,12 @@ package enum WorkspaceRunning: String, Codable, Hashable, Sendable {
     /// A setup or teardown, a removal, or its creation.
     case command
 }
+
+extension AgentDelete {
+    /// Takes the programs agents left running that the Delete stopped first, those still running apart.
+    package mutating func note(_ processes: [StoppedProcess]) {
+        let label = { (process: StoppedProcess) in Self.label(of: process.name, pid: process.pid) }
+        stopped = processes.filter { !$0.stillRunning }.map(label)
+        stillRunning = processes.filter(\.stillRunning).map(label)
+    }
+}

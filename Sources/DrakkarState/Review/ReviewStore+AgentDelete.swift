@@ -20,7 +20,7 @@ extension ReviewStore {
     func deleteForAgent(_ workspace: WorkspaceModel, caller: String) async -> AgentDelete {
         var report = AgentDelete(outcome: .refused(""), workspace: project?.toolName(of: workspace) ?? workspace.name)
         guard let project, canMerge(workspace) else {
-            return refuse(&report, "\(workspace.name) is not a workspace: only workspaces are deleted here.")
+            return refuse(&report, AgentDelete.notWorkspace(workspace.name))
         }
         if let reason = occupiedRefusal(of: workspace, besides: caller) { return refuse(&report, reason) }
         if let running = Self.commandRefusal(of: workspace, in: project) { return refuse(&report, running) }
@@ -104,7 +104,10 @@ extension ReviewStore {
         }
         let retired = answered(id)
         report.keptBranch = done.keptBranch
-        (report.stopped, report.stillRunning) = Self.labels(of: done.stopped)
+        report.note(done.stopped)
+        if !report.stillRunning.isEmpty {
+            Self.log.error("\(report.stillRunning.count) processes left behind did not stop before Delete")
+        }
         if let carried = done.carried {
             project.showCarry(carried.carry, of: workspace.path, name: workspace.name, base: carried.base)
         }
@@ -113,11 +116,11 @@ extension ReviewStore {
             if let retired { await app.restoreRetiredTabs(batch: retired.batch, in: retired.folders) }
             // Gone from the list meanwhile: no notice of its own, as nothing of it is shown any more.
             if isCurrent(workspace) { showKept(workspace.name, refusal) }
-            report.outcome = .refused(refusal.reason + stoppedFirst(report))
+            report.outcome = .refused(refusal.reason + report.stoppedFirst)
         case .removed(let result, let batch):
             let removed = HostRemoval(result: result, batch: batch, folders: done.folders, target: done.target ?? into)
             if let reason = await take(removed, of: workspace, retired: retired != nil) {
-                report.outcome = .refused(reason + stoppedFirst(report))
+                report.outcome = .refused(reason + report.stoppedFirst)
             } else {
                 report.outcome = .deleted
                 await project.refreshGit()
@@ -203,7 +206,7 @@ extension ReviewStore {
     /// - Returns: Why the workspace stays, `nil` once it is gone.
     @discardableResult
     func takeLate(_ ended: DeleteEnded, of late: DeletingInHost) async -> String? {
-        guard let project, let app = project.app else { return Self.changedMeanwhile }
+        guard let project, let app = project.app else { return RemovalSnapshot.changedMeanwhile }
         let workspace = late.workspace
         if let group = late.group, let removal = ended.group {
             return await takeLate(removal, of: late, group: group, folder: ended.workspace)
@@ -242,18 +245,7 @@ extension ReviewStore {
         }
         guard removal.folderStays else { return nil }
         if case .failure(_, let detail)? = notice { return detail }
-        return Self.changedMeanwhile
-    }
-
-    /// What the host stopped of what agents left running, each as `ugrep (pid 812)`: those that went and those that
-    /// still run.
-    private static func labels(of stopped: [StoppedProcess]) -> (stopped: [String], running: [String]) {
-        let label = { (process: StoppedProcess) in "\(process.name) (pid \(process.pid))" }
-        let running = stopped.filter(\.stillRunning).map(label)
-        if !running.isEmpty {
-            log.error("\(running.count) processes left behind did not stop before Delete")
-        }
-        return (stopped.filter { !$0.stillRunning }.map(label), running)
+        return RemovalSnapshot.changedMeanwhile
     }
 
     /// What this Mac's host removed for a Delete the window asked it to run now.
@@ -275,7 +267,7 @@ extension ReviewStore {
     ///   - retired: True when the window retired the tabs as the host asked before the folders went.
     /// - Returns: Why the removal stopped, `nil` once the workspace is gone.
     func take(_ removed: HostRemoval, of workspace: WorkspaceModel, retired: Bool) async -> String? {
-        guard let project, let app = project.app else { return Self.changedMeanwhile }
+        guard let project, let app = project.app else { return RemovalSnapshot.changedMeanwhile }
         let batch = removed.batch
         let result = removed.result
         // The host asked no one before the folders went: a window that follows no news retires the tabs now.
@@ -300,17 +292,7 @@ extension ReviewStore {
         guard !gone else { return nil }
         // The removal stopped and its notice says why.
         if case .failure(_, let detail)? = notice { return detail }
-        return Self.changedMeanwhile
-    }
-
-    /// Why an agent's Delete stopped when the workspace changed under it without a reason of its own, such as going
-    /// from the list.
-    static let changedMeanwhile = "It changed while the Delete started. Try again."
-
-    /// What the answer of a Delete that did not run adds of what agents left running there that it stopped first.
-    private func stoppedFirst(_ report: AgentDelete) -> String {
-        guard !report.stopped.isEmpty else { return "" }
-        return " What agents left running there was stopped first: " + report.stopped.joined(separator: ", ") + "."
+        return RemovalSnapshot.changedMeanwhile
     }
 
     /// Leaves the caller's own workspace to this Mac's host, which deletes it once the caller's turn ends: deleting it

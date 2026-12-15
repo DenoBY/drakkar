@@ -117,6 +117,19 @@ struct ToolProject: Sendable {
     func children(of workspace: ToolWorkspace) -> [ToolWorkspace] {
         workspaces.filter { parent(of: $0).key == workspace.key }
     }
+
+    /// Its workspaces as the rule of who may act on which reads them: a worktree that is no workspace, such as an
+    /// agent's copy, merges into none.
+    var places: WorkspaceToolAction.Places<ToolWorkspace> {
+        WorkspaceToolAction.Places(
+            project: name,
+            find: workspaces(named:),
+            named: { WorkspaceToolAction.Named(name: $0.name, branch: $0.branch, path: $0.path) },
+            isMain: \.isMain,
+            isSame: { $0.key == $1.key },
+            parent: { $0.isWorkspace ? parent(of: $0) : nil }
+        )
+    }
 }
 
 // The workspace tools that read, answered by the engine for a server's agents (`/mcp`): what the engine keeps of the
@@ -534,7 +547,7 @@ extension HostEngine {
         guard let name = arguments["workspace"]?.stringValue?.trimming(.whitespaces), !name.isEmpty
         else { return AgentToolAnswer(text: WorkspaceToolAction.requiredName, isError: true) }
         let workspace: ToolWorkspace
-        switch Self.lookUp(name, in: project) {
+        switch WorkspaceToolAction.lookUp(name, in: project.places) {
         case .success(let found): workspace = found
         case .failure(let refusal): return AgentToolAnswer(text: refusal.message, isError: true)
         }
@@ -548,24 +561,8 @@ extension HostEngine {
         return AgentToolAnswer(text: BacklogToolAnswers.text(of: .object(object)))
     }
 
-    /// Why a call's workspace name finds none, or several.
-    struct WorkspaceRefusal: Error {
-        let message: String
-    }
-
-    /// The workspace of `project`, the main checkout included, that goes by `name` in the tools.
-    static func lookUp(_ name: String, in project: ToolProject) -> Result<ToolWorkspace, WorkspaceRefusal> {
-        let named = project.workspaces(named: name)
-        switch named.count {
-        case 0: return .failure(WorkspaceRefusal(message: WorkspaceToolAction.notFound(name, in: project.name)))
-        case 1: return .success(named[0])
-        default:
-            let listed = named.map { WorkspaceToolAction.Named(name: $0.name, branch: $0.branch, path: $0.path) }
-            return .failure(
-                WorkspaceRefusal(message: WorkspaceToolAction.ambiguity(of: name, among: listed, in: project.name))
-            )
-        }
-    }
+    /// Why a workspace tool does not act.
+    typealias WorkspaceRefusal = WorkspaceToolRefusal
 
     /// What the engine knows of a workspace: branch, task, who made it, its agent and when its usage limit starts
     /// over, commits, changes, setup, whether it is merged and, once its work ended, its agent's last report; shown to

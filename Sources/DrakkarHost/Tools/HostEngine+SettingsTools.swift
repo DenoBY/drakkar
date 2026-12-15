@@ -546,7 +546,7 @@ extension HostEngine {
             }
             target = caller
         } else {
-            switch lookUp(name, in: project) {
+            switch WorkspaceToolAction.lookUp(name, in: project.places) {
             case .success(let found): target = found
             case .failure(let refusal): return .failure(refusal)
             }

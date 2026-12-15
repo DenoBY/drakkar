@@ -476,10 +476,6 @@ extension ProjectStore {
         )
         app.trash.keep(result.trashed, batch: batch)
         guard result.stopped else { return .removed }
-        let reason = result.steps.lazy.compactMap { done -> String? in
-            guard !done.step.continuesOnFailure, case .failed(let reason) = done.outcome else { return nil }
-            return reason
-        }.first
-        return .failed(reason ?? "git stopped the removal")
+        return .failed(result.stopReason ?? "git stopped the removal")
     }
 }

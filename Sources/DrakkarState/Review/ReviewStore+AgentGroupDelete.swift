@@ -124,19 +124,9 @@ extension ReviewStore {
     /// notice.
     private func outcome(of removal: GroupRemoval, report: AgentGroupDelete) -> AgentGroupDelete {
         var report = report
-        let names = removal.projects.map { $0.standardizedFileURL.lastPathComponent }
-        guard let rest = removal.group else {
-            report.deleted = names
-            report.outcome = .deleted
-            return report
-        }
-        var reason = Self.changedMeanwhile
+        var reason = RemovalSnapshot.changedMeanwhile
         if case .failure(_, let detail)? = notice { reason = detail }
-        let stayed = Set(rest.members.map { PathKey.normalized($0.project) })
-        report.kept = removal.projects.filter { stayed.contains(PathKey.normalized($0)) }
-            .map { $0.standardizedFileURL.lastPathComponent }
-        report.deleted = names.filter { !report.kept.contains($0) }
-        report.outcome = report.deleted.isEmpty ? .refused(reason) : .partly(reason)
+        report.take(removal, stays: reason)
         return report
     }
 

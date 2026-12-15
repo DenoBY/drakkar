@@ -228,13 +228,7 @@ final class AgentWorkspaceBroker: MCPToolHandler {
 
     /// The refusal of a name that several workspaces of `project` share, with each one's branch and folder.
     static func ambiguity(of name: String, among workspaces: [WorkspaceModel], in project: ProjectStore) -> String {
-        let named = workspaces.map { workspace in
-            WorkspaceToolAction.Named(
-                name: project.toolName(of: workspace),
-                branch: workspace.branch,
-                path: workspace.path
-            )
-        }
+        let named = workspaces.map(places(of: project).named)
         return WorkspaceToolAction.ambiguity(of: name, among: named, in: project.project.name)
     }
 
