@@ -1,4 +1,5 @@
 import DrakkarModel
+import DrakkarProtocol
 import DrakkarServices
 import Foundation
 
@@ -8,7 +9,8 @@ import Foundation
 /// an unknown pane gets an error result. `create_workspaces` goes through
 /// ``ProjectStore/newChildWorkspaces(parent:requests:)``; `merge_workspace` runs Review's Merge
 /// (``ReviewStore/mergeForAgent(_:deleteAfter:title:caller:)``) and `delete_workspace` its Delete
-/// (``ReviewStore/deleteForAgent(_:caller:)``); the other tools read the models and run no git. No tool
+/// (``ReviewStore/deleteForAgent(_:caller:)``); `workspace_info` this Mac's host answers (`agent.tool`), told what
+/// only the window knows (`WorkspaceInfoFacts`); the other tools read the models and run no git. No tool
 /// pushes, and none merges or deletes but those two, which the user asks for (SEC-5). In a folder of several
 /// repositories the workspaces are of several (``WorkspaceGroup``): `create_workspaces` takes each task's
 /// projects, `add_workspace_project` adds one, and `merge_workspace` merges them together, each into its own
@@ -137,7 +139,7 @@ final class AgentWorkspaceBroker: MCPToolHandler {
     {
         switch tool {
         case DrakkarMCPTools.workspaceInfo:
-            return MCPToolResult(text: Self.text(of: await workspaceInfo(info)))
+            return await askHost(tool, arguments, agentID: agentID)
         case DrakkarMCPTools.createWorkspaces:
             return await createWorkspaces(arguments, for: info, agentID: agentID)
         case DrakkarMCPTools.listWorkspaces:
@@ -184,7 +186,6 @@ final class AgentWorkspaceBroker: MCPToolHandler {
         let agent: AgentKind
         /// The name the tools give the caller's workspace, such as `login-form`; `main` for the main checkout.
         let workspaceName: String
-        let environment: [String: String]
     }
 
     private func info(forAgent agentID: String) -> AgentInfo? {
@@ -196,7 +197,6 @@ final class AgentWorkspaceBroker: MCPToolHandler {
         {
             return nil
         }
-        let environment = place.project.workspaceEnvironment(of: place.tab)
         let name = place.project.toolName(of: workspace)
         return AgentInfo(
             project: place.project,
@@ -204,8 +204,7 @@ final class AgentWorkspaceBroker: MCPToolHandler {
             tab: place.tab,
             pane: place.pane,
             agent: place.pane.kind,
-            workspaceName: name,
-            environment: environment
+            workspaceName: name
         )
     }
 
@@ -244,67 +243,21 @@ final class AgentWorkspaceBroker: MCPToolHandler {
         WorkspaceToolAction.notFound(name, in: project.project.name)
     }
 
-    private func workspaceInfo(_ info: AgentInfo) async -> JSONValue {
-        var object: [String: JSONValue] = [
-            "workspace": .string(info.workspaceName),
-            "project": .string(info.project.project.name),
-            "project_root": .string(WorkspaceEnvironment.path(of: info.project.project.root)),
-            "path": .string(WorkspaceEnvironment.path(of: info.workspace.path)),
-        ]
-        if info.workspace.isMain, Self.rootProjects(of: info.project) != nil {
-            object["projects"] = .array(Self.mainProjectFacts(of: info.project))
-        } else if let group = info.project.workspaceGroup(of: info.workspace) {
-            object.merge(Self.groupFacts(of: group, in: info.project), uniquingKeysWith: { _, group in group })
-        }
-        if let branch = info.workspace.branch {
-            object["branch"] = .string(branch)
-        }
-        if let key = info.environment[WorkspaceEnvironment.key] {
-            object["workspace_key"] = .string(key)
-        }
-        if let ports = info.workspace.ports {
-            object["ports"] = ["base": .number(Double(ports.base)), "count": .number(Double(ports.count))]
-        }
-        if !info.workspace.isMain {
-            let parent = info.project.parentWorkspace(of: info.workspace) ?? info.project.main
-            object["parent"] = .string(info.project.toolName(of: parent))
-            if let branch = parent.branch { object["parent_branch"] = .string(branch) }
-            if let full = fullSetupFacts(of: info) { object["full_setup"] = .object(full) }
-        }
-        object.merge(await agentFilesFacts(of: info), uniquingKeysWith: { _, read in read })
-        return .object(object)
-    }
-
-    /// The project's full setup command and its last run in the caller's workspace; `nil` without one.
-    private func fullSetupFacts(of info: AgentInfo) -> [String: JSONValue]? {
-        guard let command = info.project.workspaceSettings().fullSetup else { return nil }
-        var object: [String: JSONValue] = ["command": .string(command)]
-        let runs = info.project.services.workspaceRuns.lastRuns(in: PathKey.normalized(info.workspace.path))
-        if let run = runs?.fullSetup { object["last_run"] = .object(WorkspaceSettingsToolBroker.facts(ofSetup: run)) }
-        if info.project.runsFullSetup(at: info.workspace.path) { object["now"] = "running" }
-        return object
-    }
-
-    /// What `workspace_info` says of the caller's agent files: the unreadable ones, or why none were compared.
-    ///
-    /// Each unreadable file comes with its side, absolute path and why. Nothing for main, a workspace that
-    /// does not sync its agent files, or one whose files were all read.
-    private func agentFilesFacts(of info: AgentInfo) async -> [String: JSONValue] {
-        guard !info.workspace.isMain, info.workspace.syncsAgentFiles else { return [:] }
-        switch await info.project.agentFilesSummary(of: info.workspace) {
-        case .read(let summary) where !summary.unreadable.isEmpty:
-            let files = summary.unreadable.map { file -> JSONValue in
-                [
-                    "side": .string(file.side.rawValue),
-                    "path": .string(WorkspaceEnvironment.path(of: file.folder.appending(path: file.path))),
-                    "reason": .string(file.reason),
-                ]
-            }
-            return ["synced_files_unreadable": .array(files)]
-        case .failed(let reason):
-            return ["synced_files": .string("could not be read — \(reason)")]
-        case .notSynced, .read:
-            return [:]
+    /// Has this Mac's host answer `workspace_info` for the agent of `agentID`, with what only the window knows of its
+    /// workspace: the preferences and the last runs go to the host first, which reads them itself.
+    private func askHost(_ tool: String, _ arguments: [String: JSONValue], agentID: String) async -> MCPToolResult {
+        guard let app, let found = info(forAgent: agentID) else { return refusal(forAgent: agentID) }
+        await app.services.preferences?.flush()
+        for store in [found.project] + found.project.members { await store.services.workspaceRuns.saved() }
+        // Re-check after await: the pane may have closed or retired meanwhile, or moved to another workspace's tab.
+        guard let info = info(forAgent: agentID) else { return refusal(forAgent: agentID) }
+        let facts = WorkspaceInfoFacts(
+            runsFullSetup: info.project.runsFullSetup(at: info.workspace.path),
+            syncsFiles: info.workspace.syncsAgentFiles
+        )
+        switch await app.runInHost(tool, arguments: arguments, agentID: agentID, workspaceInfo: facts) {
+        case .success(let answer): return answer.result
+        case .failure(let error): return .error(AppStore.hostToolFailure(tool, error, check: tool))
         }
     }
 

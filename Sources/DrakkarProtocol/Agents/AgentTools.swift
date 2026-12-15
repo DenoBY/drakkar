@@ -27,6 +27,9 @@ package struct AgentToolParams: Codable, Hashable, Sendable {
     package var flow: FlowToolFacts?
     /// What this Mac's window knows of a backlog tool's call by the agent of its Scratch; `nil` from any other caller.
     package var backlog: BacklogToolFacts?
+    /// What this Mac's window knows of a `workspace_info` call that the engine does not; `nil` from the agent's own call
+    /// to `/mcp`.
+    package var workspaceInfo: WorkspaceInfoFacts?
 
     package init(
         agentID: String,
@@ -35,7 +38,8 @@ package struct AgentToolParams: Codable, Hashable, Sendable {
         automation: AutomationToolFacts? = nil,
         settings: SettingsToolFacts? = nil,
         flow: FlowToolFacts? = nil,
-        backlog: BacklogToolFacts? = nil
+        backlog: BacklogToolFacts? = nil,
+        workspaceInfo: WorkspaceInfoFacts? = nil
     ) {
         self.agentID = agentID
         self.tool = tool
@@ -44,6 +48,24 @@ package struct AgentToolParams: Codable, Hashable, Sendable {
         self.settings = settings
         self.flow = flow
         self.backlog = backlog
+        self.workspaceInfo = workspaceInfo
+    }
+}
+
+/// What this Mac's window tells the engine of a `workspace_info` call that the engine does not know.
+///
+/// What it runs in the caller's workspace and what it last found there. The preferences and the last runs the window
+/// sent this Mac's host before it asks.
+package struct WorkspaceInfoFacts: Codable, Hashable, Sendable {
+    /// Whether the window runs the full setup in the caller's workspace now: it counts it as running from before the
+    /// host hears of it until after it ended there.
+    package var runsFullSetup: Bool
+    /// Whether the window's last check found synced files of the caller's workspace's own.
+    package var syncsFiles: Bool
+
+    package init(runsFullSetup: Bool, syncsFiles: Bool) {
+        self.runsFullSetup = runsFullSetup
+        self.syncsFiles = syncsFiles
     }
 }
 
