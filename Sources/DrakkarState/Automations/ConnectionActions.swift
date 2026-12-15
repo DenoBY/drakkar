@@ -225,7 +225,7 @@ package struct ConnectionActions {
                 let told = ConnectionBoundMove(connection: moved, folder: folder, back: back, stopped: move.stopping)
                 notices.post(.automation(.movedIntoBound(told)), category: nil, in: .settings)
             } catch {
-                tell(error.description, name)
+                tell(ErrorText.of(error), name)
             }
         }
     }
@@ -245,8 +245,8 @@ package struct ConnectionActions {
                     follow(renames)
                 }
             } catch {
-                if case .connection(let name) = item { tell(error.description, name) }
-                Self.log.error("Move in the list failed", detail: error.description)
+                if case .connection(let name) = item { tell(ErrorText.of(error), name) }
+                Self.log.error("Move in the list failed", error: error)
             }
         }
         return nil
@@ -277,8 +277,8 @@ package struct ConnectionActions {
                 try await store.deleteFolder(name, whenRenamed: follow)
                 then()
             } catch {
-                Self.log.error("Folder delete failed", detail: error.description)
-                tellFolderStays(name, why: error.description)
+                Self.log.error("Folder delete failed", error: error)
+                tellFolderStays(name, why: ErrorText.of(error))
             }
         }
     }
@@ -348,14 +348,14 @@ package struct ConnectionActions {
                 case .connection(let name): try await store.bind(connection: name, to: binding)
                 }
             } catch {
-                Self.log.error("Binding failed", detail: error.description)
+                Self.log.error("Binding failed", error: error)
                 let name: String
                 switch target {
                 case .folder(let folder): name = folder
                 case .connection(let connection): name = ConnectionName.shown(connection)
                 }
                 notices.post(
-                    .message(NoticeMessage(.error, title: "Couldn’t bind \(name)", detail: error.description)),
+                    .message(NoticeMessage(.error, title: "Couldn’t bind \(name)", detail: ErrorText.of(error))),
                     category: nil,
                     in: .settings
                 )
