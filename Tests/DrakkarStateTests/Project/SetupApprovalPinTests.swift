@@ -9,10 +9,12 @@ import Testing
 /// Whether a workspace a project's agent of this Mac creates waits for "Run this setup?": the repository's setup not
 /// approved waits; approved, or skipped, it does not; skipped while a question about the same commands is open again,
 /// it joins that question.
-@Suite("Setup approval of a new workspace", .serialized)
+@Suite("Setup approval of a new workspace", .serialized, .hangGuard)
 @MainActor
 struct SetupApprovalPinTests {
     private struct Fixture {
+        /// Holds the project's folder while the test runs.
+        let folder: TempFolder
         let harness: Harness
         let project: ProjectStore
         let tools: DrakkarTools
@@ -35,17 +37,15 @@ struct SetupApprovalPinTests {
 
     /// A project whose repository's file holds `make up`, which the fake asks approval for.
     private func fixture() async throws -> Fixture {
-        let root = FileManager.default.temporaryDirectory
-            .appending(path: "drakkar-approval-\(UUID().uuidString)", directoryHint: .isDirectory)
-        let folder = root.appending(path: ".drakkar/workspace", directoryHint: .isDirectory)
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        try Data(#"{"setup": "make up"}"#.utf8).write(to: folder.appending(path: "workspace.json"))
-        let harness = Harness(root: root)
+        let folder = try TempFolder()
+        try folder.write(#"{"setup": "make up"}"#, to: ".drakkar/workspace/workspace.json")
+        let harness = Harness(root: folder.url)
         let project = await harness.open()
         let commands = try #require(project.workspaceSettings().repositoryCommands)
         harness.worktrees.createSetup.withLock { $0 = .needsApproval(command: "make up", commands: commands) }
         let pane = try #require(project.addTab(in: project.main.path, kind: .shell, start: nil).orderedPanes.first)
         return Fixture(
+            folder: folder,
             harness: harness,
             project: project,
             tools: DrakkarTools(app: harness.store),

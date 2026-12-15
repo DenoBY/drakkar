@@ -25,7 +25,10 @@ struct BacklogScratchPinTests {
 
     /// `repo` and the folder `ivroshe` of `api` and `web`, open; `closed` on the list only; the agent of Scratch.
     private func fixture() async throws -> Fixture {
-        let disk = try await DiskWorkspaces(repositories: ["repo", "ivroshe/api", "ivroshe/web"])
+        let disk = try await DiskWorkspaces(
+            repositories: ["repo", "ivroshe/api", "ivroshe/web"],
+            hostWatchesFolders: false
+        )
         await disk.app.start(launchDirectory: nil)
         let project = await disk.open(disk.repo())
         let folder = await disk.open(disk.repo("ivroshe"))
@@ -129,6 +132,7 @@ struct BacklogScratchPinTests {
         let app = fixture.disk.app
         let told = app.windows.flatMap { app.noticeCenter.stack(in: .project($0.id)) } + app.noticeCenter.history
         #expect(told.contains { $0.source.isScratch })
+        await fixture.disk.app.shutdown()
     }
 
     @Test("A closed project's backlog: changed, but its projects can't be checked")
@@ -158,6 +162,7 @@ struct BacklogScratchPinTests {
             "closed isn't open in Drakkar, so `projects` can't be checked: leave it out.",
             error: true
         )
+        await fixture.disk.app.shutdown()
     }
 
     @Test("A folder of several repositories: a task names its projects, in the folder's order")
@@ -191,6 +196,7 @@ struct BacklogScratchPinTests {
             #"{"project":"ivroshe","tasks":[{"number":1,"projects":["web"],"status":"todo","#
                 + #""title":"Form"}]}"#
         )
+        await fixture.disk.app.shutdown()
     }
 
     @Test("Updates: title, body, label, done; in progress refused; a task a workspace holds; delete")
@@ -272,5 +278,6 @@ struct BacklogScratchPinTests {
                 + "only when that workspace is merged into main (Done) or deleted (Todo).",
             error: true
         )
+        await fixture.disk.app.shutdown()
     }
 }

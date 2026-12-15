@@ -8,7 +8,7 @@ import Testing
 
 /// The exact answers of the flow tools to the agents of this Mac, a project's and Scratch's, and what the window does
 /// with each change: its notice, its Undo, the flow a project's agent creates becoming the project's own.
-@Suite("Flow tools' answers", .serialized)
+@Suite("Flow tools' answers", .serialized, .hangGuard)
 @MainActor
 struct FlowToolPinTests {
     private struct Fixture {
