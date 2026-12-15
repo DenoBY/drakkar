@@ -67,20 +67,23 @@ package enum DrakkarMCPTools {
                 name: listWorkspaces,
                 description: "List this workspace, its parent, its child workspaces and their siblings: branch, task, "
                     + "whether the agent is working or at the usage limit (agent: limit, with resets_at when known), "
-                    + "commits ahead, uncommitted files, setup, whether it is merged and, once its agent finished, hit "
-                    + "the usage limit, paused for its background work or was interrupted, its last report (result). In "
-                    + "a project of several repositories each one's projects too, with the branch, commits ahead and "
-                    + "uncommitted files of each (projects).",
+                    + agentStatusWords + "commits ahead, uncommitted files, " + setupWords
+                    + "whether it is merged and, once its agent finished, hit the usage limit, paused for its "
+                    + "background work or was interrupted, its last report (result). In a project of several "
+                    + "repositories each one's projects too, with the branch, commits ahead and uncommitted files of "
+                    + "each (projects).",
                 inputSchema: emptySchema
             ),
             MCPTool(
                 name: workspaceStatus,
                 description: "Get the status of one workspace: whether its agent is working, idle, waiting for "
-                    + "input or at the usage limit (agent: limit, with resets_at when known), commits, changed files, "
-                    + "setup errors, whether it is merged and, once its agent finished, hit the usage limit (outcome: "
-                    + "limit, with resets_at when known), paused for its background work or was interrupted, its last "
-                    + "report (result). In a project of several repositories its projects too, with the branch, "
-                    + "commits ahead and changed files of each (projects).",
+                    + "input or at the usage limit (agent: limit, with resets_at when known), " + agentStatusWords
+                    + "commits, changed files (diff), " + setupWords + "whether it is merged and, once its agent "
+                    + "finished, hit the usage limit (outcome: limit, with resets_at when known), paused for its "
+                    + "background work or was interrupted, its last report (result). In a project of several "
+                    + "repositories its projects too, with the branch, commits ahead and changed files of each "
+                    + "(projects). A workspace still being created is status setting_up, with the files copied so far "
+                    + "(copied_files).",
                 inputSchema: [
                     "type": "object",
                     "properties": [
@@ -106,6 +109,16 @@ package enum DrakkarMCPTools {
             addProjectDefinition,
         ]
     }
+
+    /// What `list_workspaces` and `workspace_status` say the words of the agent's state are.
+    private static let agentStatusWords =
+        "what Drakkar's sidebar row says of it (agent_status, such as needs you · 2 tabs or No tab open; on a machine "
+        + "no Drakkar window shows, the agent's state), what the agent asks or does (agent_detail), "
+
+    /// What `list_workspaces` and `workspace_status` say the words of a workspace's setup are.
+    private static let setupWords =
+        "setup (waiting_for_approval, running, failed with the end of its output as setup_error, stopped, skipped, "
+        + "not_run or ok), the full setup while it runs, failed or was stopped (full_setup), "
 
     /// `merge_workspace`: what Merge in Drakkar's Review does, for when the user asks the agent to merge.
     private static func mergeDefinition(agents: AgentRegistry) -> MCPTool {

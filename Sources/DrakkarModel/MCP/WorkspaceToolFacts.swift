@@ -44,4 +44,65 @@ package enum WorkspaceToolFacts {
     package static func diff(files: Int, additions: Int, deletions: Int) -> String {
         "\(files == 1 ? "1 file" : "\(files) files"), +\(additions) -\(deletions)"
     }
+
+    /// `setup`: where a workspace's setup stands.
+    package enum Setup: String, Codable, Sendable, Hashable {
+        /// It waits for the user's answer to "Run this setup?".
+        case waitingForApproval = "waiting_for_approval"
+        case running
+        case failed
+        /// The user stopped it.
+        case stopped
+        /// The user answered "Run this setup?" with Skip.
+        case skipped
+        /// A setup appeared after the workspace was made without one.
+        case notRun = "not_run"
+        case ok
+
+        /// How the run `run` of a workspace's setup ended.
+        package init(endOf run: WorkspaceCommandRun) {
+            switch run.result {
+            case .succeeded: self = .ok
+            case .failed, .couldNotStart, .keptChanges: self = .failed
+            case .cancelled: self = .stopped
+            case .notApproved: self = .skipped
+            }
+        }
+    }
+
+    /// `full_setup`: a workspace's full setup while it runs, or once it failed or the user stopped it.
+    package enum FullSetup: String, Codable, Sendable, Hashable {
+        case running
+        case failed
+        case stopped
+
+        /// How the run `run` of a workspace's full setup ended; `nil` for one that passed or was not run.
+        package init?(endOf run: WorkspaceCommandRun) {
+            switch run.result {
+            case .failed, .couldNotStart, .keptChanges: self = .failed
+            case .cancelled: self = .stopped
+            case .succeeded, .notApproved: return nil
+            }
+        }
+    }
+
+    /// What `workspace_status` says of a workspace still being made: its files are copied or its setup runs, and its
+    /// agent has not started.
+    ///
+    /// - Parameters:
+    ///   - name: Its name in Drakkar's tools.
+    ///   - createdBy: Who asked for it.
+    ///   - copiedFiles: The files copied into it so far; `nil` before the first count.
+    package static func creating(_ name: String, createdBy: WorkspaceCreator, copiedFiles: Int?) -> JSONValue {
+        var object: [String: JSONValue] = [
+            "workspace": .string(name),
+            "status": "setting_up",
+            "created_by": .string(createdBy.rawValue),
+            "agent": .string(agentState(nil)),
+            "setup": .string(Setup.running.rawValue),
+            "merged": false,
+        ]
+        if let copiedFiles { object["copied_files"] = .number(Double(copiedFiles)) }
+        return .object(object)
+    }
 }

@@ -96,69 +96,19 @@ extension AgentWorkspaceBroker {
         }
     }
 
-    /// What `list_workspaces` and `workspace_status` say of each project of the main checkout of a folder of
-    /// several repositories: its name, branch and uncommitted files.
-    static func mainProjectCounts(of project: ProjectStore) -> [JSONValue] {
-        projectStores(of: project).map { root, store in
-            var object: [String: JSONValue] = ["project": .string(root.name)]
-            if let store {
-                if let branch = store.main.branch { object["branch"] = .string(branch) }
-                object["uncommitted_files"] = .number(Double(store.uncommittedCount))
-            }
-            return .object(object)
-        }
-    }
-
-    /// Each project of a workspace of several repositories with its worktree's row as the project's store
-    /// lists it.
-    static func memberModels(of group: WorkspaceGroup, in project: ProjectStore) -> [GroupMemberModel] {
-        let rootKey = PathKey.normalized(project.project.root)
-        return group.members.map { member in
-            let key = PathKey.normalized(member.project)
-            let store = key == rootKey ? project : project.members.first { PathKey.normalized($0.project.root) == key }
-            let worktree = PathKey.normalized(member.worktree)
-            let model = store?.workspaces.first { PathKey.normalized($0.path) == worktree }
-            return GroupMemberModel(
-                name: member.project.standardizedFileURL.lastPathComponent,
-                member: member,
-                model: model
-            )
-        }
-    }
-
-    /// What `list_workspaces` and `workspace_status` say of each project of a workspace of several
-    /// repositories: its name, branch, commits ahead and uncommitted files, as its store last read them.
-    static func groupCounts(of group: WorkspaceGroup, in project: ProjectStore) -> [JSONValue] {
-        memberModels(of: group, in: project).map { entry in
-            let model = entry.model
-            var object: [String: JSONValue] = [
-                "project": .string(entry.name), "branch": .string(model?.branch ?? group.branch),
-            ]
-            if let ahead = model?.commitsAhead { object["commits_ahead"] = .number(Double(ahead)) }
-            if let uncommitted = model?.uncommittedCount { object["uncommitted_files"] = .number(Double(uncommitted)) }
-            return .object(object)
-        }
-    }
-
     /// The projects of a workspace of several repositories, as the instructions tell them: those it holds at their
     /// worktrees, the others at their main checkouts.
     static func groupProjects(of group: WorkspaceGroup, in project: ProjectStore) -> WorkspaceToolInstructions.Group {
         WorkspaceToolInstructions.Group(
-            own: memberModels(of: group, in: project).map { entry in
-                WorkspaceToolInstructions.Project(name: entry.name, path: entry.member.worktree)
+            own: group.members.map { member in
+                WorkspaceToolInstructions.Project(
+                    name: member.project.standardizedFileURL.lastPathComponent,
+                    path: member.worktree
+                )
             },
             readOnly: project.projectsLeftOut(of: group).map { root in
                 WorkspaceToolInstructions.Project(name: root.standardizedFileURL.lastPathComponent, path: root)
             }
         )
     }
-}
-
-/// A project of a workspace of several repositories: its worktree and the row its project's store lists for it.
-struct GroupMemberModel {
-    /// The project's folder name.
-    let name: String
-    let member: WorkspaceGroup.Member
-    /// `nil` before the project's store read the worktree.
-    let model: WorkspaceModel?
 }

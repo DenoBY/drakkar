@@ -18,6 +18,8 @@ extension AppStore {
     ///   - flow: What the window knows of a flow tool's call that the host does not.
     ///   - backlog: What the window knows of a backlog tool's call by the agent of its Scratch.
     ///   - workspaceInfo: What the window knows of a `workspace_info` call that the host does not.
+    ///   - rows: What the window shows of the workspaces of the caller's project, for `list_workspaces` and
+    ///     `workspace_status`.
     /// - Returns: The host's answer, or why there is none: `outcomeUnknown` when it may have run.
     func runInHost(
         _ tool: String,
@@ -27,7 +29,8 @@ extension AppStore {
         settings: SettingsToolFacts? = nil,
         flow: FlowToolFacts? = nil,
         backlog: BacklogToolFacts? = nil,
-        workspaceInfo: WorkspaceInfoFacts? = nil
+        workspaceInfo: WorkspaceInfoFacts? = nil,
+        rows: WorkspaceRowsFacts? = nil
     ) async -> Result<AgentToolAnswer, HostError> {
         placeAgents()
         agentPlacements.tell(running: workspacesRunning())
@@ -39,7 +42,8 @@ extension AppStore {
             settings: settings,
             flow: flow,
             backlog: backlog,
-            workspaceInfo: workspaceInfo
+            workspaceInfo: workspaceInfo,
+            rows: rows
         )
         do {
             return .success(try await agentPlacements.tool(params))
@@ -74,6 +78,66 @@ extension AppStore {
             }
         }
         return running
+    }
+
+    /// What the window shows of the main checkout, the workspaces and the other worktrees of `project`, in the order of
+    /// its sidebar, and of the workspaces it is still creating there: the rows' notes, the agents of their tabs, their
+    /// setup strips and questions, and Review's merged marks.
+    func workspaceRowsFacts(of project: ProjectStore) -> WorkspaceRowsFacts {
+        let rows = ([project.main] + project.copies).map { workspace in
+            let tabs = project.tabs(for: workspace)
+            let panes = tabs.flatMap(\.orderedPanes).filter { $0.kind.isAgent }
+            var setupError: String?
+            if case .failed(let failure) = project.setupStatus(at: workspace.path) {
+                setupError = WorkspaceToolFacts.lastLines(of: failure.output)
+            }
+            return WorkspaceRowsFacts.Row(
+                path: PathKey.normalized(workspace.path),
+                note: project.note(for: workspace),
+                // An agent that exited with code 0 shows an idle dot, yet nothing runs.
+                agent: panes.contains { $0.exit == nil } ? AgentStatus.rollup(panes.map(\.displayStatus)) : nil,
+                agentDetail: tabs.compactMap(\.statusPane).compactMap(\.activity).first,
+                setup: Self.shownSetup(of: workspace, in: project),
+                setupError: setupError,
+                fullSetup: Self.shownFullSetup(of: workspace, in: project),
+                merged: workspace.isMerged
+            )
+        }
+        let creating = project.creatingWorkspaces.map { pending in
+            WorkspaceRowsFacts.Creating(
+                name: ProjectStore.toolName(of: pending),
+                createdBy: pending.createdBy,
+                copiedFiles: pending.progress?.files
+            )
+        }
+        return WorkspaceRowsFacts(rows: rows, creating: creating)
+    }
+
+    /// Where the setup of `workspace` stands as the window shows it: "Run this setup?", a running setup, its strip.
+    private static func shownSetup(of workspace: WorkspaceModel, in project: ProjectStore) -> WorkspaceToolFacts.Setup {
+        if project.waitsForApproval(workspace.path) { return .waitingForApproval }
+        let key = PathKey.normalized(workspace.path)
+        if project.runningSetups[key] != nil || project.groupSetups[key]?.phase == .running { return .running }
+        switch project.setupStatus(at: workspace.path) {
+        case .failed(let failure): return failure.isRunning ? .running : .failed
+        case .stopped(let failure): return failure.isRunning ? .running : .stopped
+        case .skipped(let setup): return setup.isRunning ? .running : .skipped
+        case .setupReady: return .notRun
+        // The full setup's own state is `full_setup`.
+        case .fullSetupFailed, .fullSetupStopped, .sharedDatabase, nil: return .ok
+        }
+    }
+
+    /// The full setup of `workspace` while it runs or its strip shows it failed or stopped; `nil` otherwise.
+    private static func shownFullSetup(of workspace: WorkspaceModel, in project: ProjectStore)
+        -> WorkspaceToolFacts.FullSetup?
+    {
+        if project.runsFullSetup(at: workspace.path) { return .running }
+        switch project.setupStatus(at: workspace.path) {
+        case .fullSetupFailed(let failure): return failure.isRunning ? .running : .failed
+        case .fullSetupStopped(let failure): return failure.isRunning ? .running : .stopped
+        default: return nil
+        }
     }
 
     /// What the agent reads when this Mac's host did not answer its tool: a lost answer is no refusal, as the tool may

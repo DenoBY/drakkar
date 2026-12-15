@@ -30,6 +30,9 @@ package struct AgentToolParams: Codable, Hashable, Sendable {
     /// What this Mac's window knows of a `workspace_info` call that the engine does not; `nil` from the agent's own call
     /// to `/mcp`.
     package var workspaceInfo: WorkspaceInfoFacts?
+    /// What this Mac's window shows of the workspaces of the caller's project, for `list_workspaces` and
+    /// `workspace_status`; `nil` from the agent's own call to `/mcp`.
+    package var rows: WorkspaceRowsFacts?
 
     package init(
         agentID: String,
@@ -39,7 +42,8 @@ package struct AgentToolParams: Codable, Hashable, Sendable {
         settings: SettingsToolFacts? = nil,
         flow: FlowToolFacts? = nil,
         backlog: BacklogToolFacts? = nil,
-        workspaceInfo: WorkspaceInfoFacts? = nil
+        workspaceInfo: WorkspaceInfoFacts? = nil,
+        rows: WorkspaceRowsFacts? = nil
     ) {
         self.agentID = agentID
         self.tool = tool
@@ -49,6 +53,7 @@ package struct AgentToolParams: Codable, Hashable, Sendable {
         self.flow = flow
         self.backlog = backlog
         self.workspaceInfo = workspaceInfo
+        self.rows = rows
     }
 }
 

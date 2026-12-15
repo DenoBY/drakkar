@@ -20,8 +20,11 @@ struct AgentWorkspaceToolsTests {
         let agent: String
     }
 
-    private func parentOnDisk() async throws -> Fixture {
-        let disk = try await DiskWorkspaces()
+    /// - Parameter hostKeeps: Keeps the preferences and the last runs on this Mac's host, which reads the names the
+    ///   user gave workspaces from them, as the app does.
+    /// - Returns: The parent `login-redirect` with one commit, and the pane of its agent.
+    private func parentOnDisk(hostKeeps: Bool = false) async throws -> Fixture {
+        let disk = try await DiskWorkspaces(hostPreferences: hostKeeps, hostRunLog: hostKeeps)
         await disk.app.start(launchDirectory: nil)
         let project = await disk.open(disk.repo())
         let parent = try await disk.newWorkspace(in: project, type: "feature", name: "login-redirect")
@@ -496,7 +499,7 @@ struct AgentWorkspaceToolsTests {
 
     @Test("Two workspaces of one name, renamed or on two branch types: workspace_status refuses, naming each")
     func statusOfAmbiguousName() async throws {
-        let fixture = try await parentOnDisk()
+        let fixture = try await parentOnDisk(hostKeeps: true)
         let (disk, project) = (fixture.disk, fixture.project)
         let feature = try await disk.newWorkspace(in: project, type: "feature", name: "login")
         let fix = try await disk.newWorkspace(in: project, type: "fix", name: "login")

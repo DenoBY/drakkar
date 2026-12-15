@@ -92,8 +92,8 @@ struct WorkspaceListPinTests {
         BacklogToolAnswers.text(of: .string(value))
     }
 
-    /// What the answers say of the user's workspace `workspace` named `name` on `branch`, with no commits, no agent
-    /// running and no setup, with `changes` over it: an empty value leaves its key out.
+    /// What the answers say of the user's workspace `workspace` named `name` on `branch`, with no commits, one shell
+    /// tab and no setup, with `changes` over it: an empty value leaves its key out.
     private static func row(
         _ workspace: WorkspaceModel,
         _ name: String,
@@ -101,8 +101,9 @@ struct WorkspaceListPinTests {
         _ changes: [String: String] = [:]
     ) throws -> String {
         var fields = [
-            "agent": #""not running""#, "branch": string(branch), "commits_ahead": "0", "created_by": #""user""#,
-            "merged": "false", "path": string(path(workspace.path)), "ports": string(try ports(workspace)),
+            "agent": #""not running""#, "agent_status": #""shell""#, "branch": string(branch), "commits_ahead": "0",
+            "created_by": #""user""#, "merged": "false", "path": string(path(workspace.path)),
+            "ports": string(try ports(workspace)),
             "setup": #""ok""#, "uncommitted_files": "0", "workspace": string(name),
         ]
         fields.merge(changes) { _, new in new }
@@ -111,9 +112,7 @@ struct WorkspaceListPinTests {
 
     /// What `workspace_status` says of the user's workspace `search` with one shell tab, with `changes` over it.
     private static func search(_ workspace: WorkspaceModel, _ changes: [String: String] = [:]) throws -> String {
-        var fields = [
-            "agent_status": #""shell""#, "diff": #""0 files, +0 -0""#, "parent": #""main""#,
-        ]
+        var fields = ["diff": #""0 files, +0 -0""#, "parent": #""main""#]
         fields.merge(changes) { _, new in new }
         return try row(workspace, "search", branch: "feature/search", fields)
     }
@@ -145,8 +144,9 @@ struct WorkspaceListPinTests {
         await project.refreshGit()
         let main = { (relation: String) in
             Self.object([
-                "agent": #""not running""#, "branch": #""main""#, "created_by": #""user""#, "merged": "false",
-                "path": Self.string(Self.path(project.project.root)), "relation": Self.string(relation),
+                "agent": #""not running""#, "agent_status": #""shell""#, "branch": #""main""#,
+                "created_by": #""user""#, "merged": "false", "path": Self.string(Self.path(project.project.root)),
+                "relation": Self.string(relation),
                 "setup": #""ok""#, "uncommitted_files": "1", "workspace": #""main""#,
             ])
         }
@@ -159,8 +159,8 @@ struct WorkspaceListPinTests {
             "form",
             branch: "feature/form",
             [
-                "agent": #""working""#, "commits_ahead": "1", "created_by": #""agent""#, "relation": #""child""#,
-                "task": #""Do form""#, "uncommitted_files": "1",
+                "agent": #""working""#, "agent_status": #""starting""#, "commits_ahead": "1",
+                "created_by": #""agent""#, "relation": #""child""#, "task": #""Do form""#, "uncommitted_files": "1",
             ]
         )
 
@@ -183,7 +183,8 @@ struct WorkspaceListPinTests {
         let copy = try #require(project.agentWorktrees(of: search).first)
         let pane = try #require(project.addTab(in: copy.path, kind: .shell, start: nil).orderedPanes.first)
         let copyRow = Self.object([
-            "agent": #""not running""#, "branch": #""worktree-helper""#, "commits_ahead": "0",
+            "agent": #""not running""#, "agent_status": #""shell""#, "branch": #""worktree-helper""#,
+            "commits_ahead": "0",
             "created_by": #""user""#, "merged": "false", "path": Self.string(Self.path(copy.path)),
             "relation": #""self""#, "setup": #""ok""#, "uncommitted_files": "0", "workspace": #""helper""#,
         ])
@@ -246,15 +247,18 @@ struct WorkspaceListPinTests {
             )
         )
         let main = Self.object([
-            "agent": #""not running""#, "branch": #""main""#, "created_by": #""user""#, "merged": "false",
-            "path": Self.string(Self.path(project.project.root)), "relation": #""self""#, "setup": #""ok""#,
-            "uncommitted_files": "0", "workspace": #""main""#,
+            "agent": #""not running""#, "agent_status": #""shell""#, "branch": #""main""#, "created_by": #""user""#,
+            "merged": "false", "path": Self.string(Self.path(project.project.root)), "relation": #""self""#,
+            "setup": #""ok""#, "uncommitted_files": "0", "workspace": #""main""#,
         ])
         let row = try Self.row(
             workspace,
             "search",
             branch: "feature/search",
-            ["agent": #""working""#, "relation": #""child""#]
+            [
+                "agent": #""working""#, "agent_detail": #""Bash""#, "agent_status": #""working""#,
+                "relation": #""child""#,
+            ]
         )
         pin(await fixture.list(), "[\(main),\(row)]")
 
@@ -275,7 +279,7 @@ struct WorkspaceListPinTests {
 
     // MARK: - Setup
 
-    @Test("setup by the strip: failed with its error, running again, stopped, skipped, not_run, ok once dismissed")
+    @Test("setup: by the strip, failed with its error, running, stopped, skipped, not_run, ok once dismissed; a run")
     func setupStrip() async throws {
         let fixture = try await fixture()
         let (disk, project) = (fixture.disk, fixture.project)
@@ -308,6 +312,13 @@ struct WorkspaceListPinTests {
         pin(await fixture.status("search"), try Self.search(workspace, ["setup": #""not_run""#]))
         project.setSetupStatus(nil, at: path)
         pin(await fixture.status("search"), try Self.search(workspace))
+
+        project.runningSetups[PathKey.normalized(path)] = "make"
+        defer { project.runningSetups = [:] }
+        pin(
+            await fixture.status("search"),
+            try Self.search(workspace, ["agent_status": #""setting up · make""#, "setup": #""running""#])
+        )
     }
 
     @Test("A setup waiting for Run this setup?: waiting_for_approval, and the row reads creating…")
@@ -370,7 +381,7 @@ struct WorkspaceListPinTests {
             await fixture.status("main"),
             Self.object([
                 "agent": #""not running""#, "agent_status": #""shell""#, "branch": #""main""#,
-                "created_by": #""user""#, "diff": #""0 files, +1 -1""#, "merged": "false",
+                "created_by": #""user""#, "diff": #""1 file, +1 -1""#, "merged": "false",
                 "path": Self.string(Self.path(project.project.root)), "setup": #""ok""#, "uncommitted_files": "1",
                 "workspace": #""main""#,
             ])
@@ -400,14 +411,14 @@ struct WorkspaceListPinTests {
             #"[{"branch":"main","project":"api","uncommitted_files":1},"#
             + #"{"branch":"main","project":"web","uncommitted_files":0}]"#
         let fields = [
-            "agent": #""not running""#, "created_by": #""user""#, "merged": "false",
+            "agent": #""not running""#, "agent_status": #""shell""#, "created_by": #""user""#, "merged": "false",
             "path": Self.string(Self.path(fixture.project.project.root)), "projects": projects, "setup": #""ok""#,
-            "uncommitted_files": "0", "workspace": #""main""#,
+            "workspace": #""main""#,
         ]
         pin(await fixture.list(), "[" + Self.object(fields.merging(["relation": #""self""#]) { $1 }) + "]")
         pin(
             await fixture.status("main"),
-            Self.object(fields.merging(["agent_status": #""shell""#, "diff": #""0 files, +0 -0""#]) { $1 })
+            Self.object(fields.merging(["diff": #""0 files, +0 -0""#]) { $1 })
         )
     }
 
@@ -436,7 +447,7 @@ struct WorkspaceListPinTests {
             await fixture.status("form"),
             Self.object([
                 "agent": #""working""#, "agent_status": #""starting""#, "branch": #""feature/form""#,
-                "created_by": #""agent""#, "diff": #""0 files, +0 -0""#, "merged": "false", "parent": #""main""#,
+                "created_by": #""agent""#, "diff": #""1 file, +1 -0""#, "merged": "false", "parent": #""main""#,
                 "path": Self.string(Self.path(model.path)), "ports": Self.string(try Self.ports(model)),
                 "projects": projects, "setup": #""ok""#, "task": #""Do form""#, "workspace": #""form""#,
             ])
