@@ -371,7 +371,7 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
                 guard let self, let project else { return }
                 self.showWorkspaceSettings(for: project)
             }
-            dialog.onEditBranchTypes = { [weak self] in self?.hooks.openSettings?("git") }
+            dialog.onEditBranchTypes = { [weak self] in self?.hooks.perform(.openSettings(page: "git")) }
             dialog.onAskAgent = { [weak project] in
                 guard let project else { return }
                 SetupAssistant.ask(in: project)
@@ -397,7 +397,7 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
                 else { return }
                 self.showWorkspaceSettings(for: member.store)
             }
-            dialog.onEditBranchTypes = { [weak self] in self?.hooks.openSettings?("git") }
+            dialog.onEditBranchTypes = { [weak self] in self?.hooks.perform(.openSettings(page: "git")) }
             dialog.show(in: window)
         }
     }

@@ -511,7 +511,7 @@ private final class SettingsNote: FlippedView, DialogBody {
         self.tail = tail.map { TextLabel($0, style: DesignTokens.Text.small, color: Theme.Color.textMuted) }
         super.init(frame: .zero)
         self.link.textFont = DesignTokens.Text.small.nsFont
-        self.link.onPress = { hooks.openSettings?("general") }
+        self.link.onPress = { hooks.perform(.openSettings(page: "general")) }
         addSubview(self.lead)
         addSubview(self.link)
         if let tail = self.tail { addSubview(tail) }

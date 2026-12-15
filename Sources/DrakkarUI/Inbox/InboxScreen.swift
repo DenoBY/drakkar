@@ -193,7 +193,7 @@ final class InboxScreen: FlippedView, InboxCardActions {
             let state = InboxEmptyState(kind: kind)
             let inbox = store.inbox
             state.onClearFilter = { [weak inbox] in inbox?.setFilter(.any) }
-            state.onAutomations = { [weak hooks] in hooks?.openSettings?(InboxScreen.automationsPage) }
+            state.onAutomations = { [weak hooks] in hooks?.perform(.openSettings(page: InboxScreen.automationsPage)) }
             state.onArchive = { [weak self] in
                 guard let self else { return }
                 archive(list.selectedRows)

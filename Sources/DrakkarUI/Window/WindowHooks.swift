@@ -48,8 +48,9 @@ package struct CommitRequest {
 
 /// Places where later parts of the app plug into the project window.
 ///
-/// Every hook is optional: a menu item or button whose hook is `nil` does nothing. The composition
-/// root fills them when it builds the window.
+/// A window action is a case of ``ReviewAction``, ``GitAction``, ``FilesAction``, ``WindowAction`` or ``AppAction``,
+/// handled in one `perform(_:)` of the part of the app installed for it; while none is, as in a harness or test that
+/// leaves the part out, the action does nothing. The composition root installs the parts when it builds the window.
 @MainActor
 package final class WindowHooks {
     // MARK: - Review and workspace actions (U4)
@@ -85,14 +86,11 @@ package final class WindowHooks {
 
     // MARK: - App (U8)
 
-    /// Settings ⌘,; the argument names a page such as `agents`, `nil` for the last one.
-    package var openSettings: ((String?) -> Void)?
-    /// Settings › Flows on a flow (slug) with a line (id) open: Show on a flow notice.
-    package var showFlow: ((String, String?) -> Void)?
-    /// Install in terminal: types an install command, not run, in a new shell pane of the project.
-    package var installInTerminal: ((ProjectStore, String) -> Void)?
-    /// Asks macOS to bring the app in front of the user's other apps; a scenario's launch never asks.
-    package var activateApp: () -> Void = { NSApp.activate() }
+    /// The app, which performs the ``AppAction``s; weak, as it holds these hooks. `nil` in a harness or test.
+    package weak var app: (any AppPerformer)?
+    /// False while the app stays behind the user's other apps: in a scenario's launch, and in a launch for a task
+    /// until the user comes to it.
+    package var activatesApp = true
 
     // MARK: - Machines
 
@@ -107,7 +105,7 @@ package final class WindowHooks {
     /// The machines where a project lives, for the Machine row of New workspace; `nil` keeps this Mac alone.
     package var newWorkspaceMachines: ((ProjectStore) -> NewWorkspaceMachines?)?
 
-    /// Creates hooks that do nothing until they are set.
+    /// Creates hooks with no part installed: every action does nothing.
     package init() {}
 
     /// Has Review perform `action`; nothing without it.
@@ -128,6 +126,16 @@ package final class WindowHooks {
     /// Has the coordinator of the windows perform `action`; nothing without it.
     package func perform(_ action: WindowAction) {
         windows?.perform(action)
+    }
+
+    /// Has the app perform `action`; nothing without it.
+    package func perform(_ action: AppAction) {
+        app?.perform(action)
+    }
+
+    /// Asks macOS to bring the app in front of the user's other apps, unless ``activatesApp`` is off.
+    package func activateApp() {
+        if activatesApp { NSApp.activate() }
     }
 
     /// The provider of a mode another part of the app draws; `nil` for Workspaces, which the window

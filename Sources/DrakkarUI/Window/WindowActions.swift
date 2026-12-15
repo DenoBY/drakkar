@@ -127,3 +127,18 @@ package protocol WindowPerformer: AnyObject {
     /// - Returns: False while the server does not answer.
     func openHostShell(on server: String) -> Bool
 }
+
+/// What the app does for a window: Settings, and Install in terminal.
+package enum AppAction {
+    /// Settings ⌘, on a page such as `agents`; `nil` for the last one.
+    case openSettings(page: String?)
+    /// Settings › Flows on a flow (slug) with a line (id) open: Show on a flow notice.
+    case showFlow(String, line: String?)
+    /// Install in terminal: types an install command, not run, in a new shell pane of the project.
+    case installInTerminal(ProjectStore, command: String)
+}
+
+/// Performs every ``AppAction``.
+package protocol AppPerformer: AnyObject {
+    func perform(_ action: AppAction)
+}

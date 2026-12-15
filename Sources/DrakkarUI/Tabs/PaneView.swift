@@ -307,7 +307,7 @@ package final class PaneView: Surface {
                 guard let self, let window, let app = project?.app else { return }
                 AgentProgramPanel.ask(for: kind, over: window, app: app)
             },
-            openSettings: { [weak self] in self?.hooks.openSettings?("agents") }
+            openSettings: { [weak self] in self?.hooks.perform(.openSettings(page: "agents")) }
         )
     }
 

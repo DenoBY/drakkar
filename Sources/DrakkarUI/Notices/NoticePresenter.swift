@@ -426,7 +426,7 @@ package final class NoticePresenter {
             machines.perform(request)
         } else {
             machines.selected = machine
-            hooks?.openSettings?(SettingsPage.machines.rawValue)
+            hooks?.perform(.openSettings(page: SettingsPage.machines.rawValue))
         }
     }
 
@@ -488,7 +488,9 @@ package final class NoticePresenter {
             allow.needsWholeTitle = true
             actions.append(allow)
         }
-        actions.append(open("Show", of: notice) { [weak hooks] in hooks?.showFlow?(last.flow, last.line) })
+        actions.append(
+            open("Show", of: notice) { [weak hooks] in hooks?.perform(.showFlow(last.flow, line: last.line)) }
+        )
         if changes.contains(where: { $0.change != nil }) {
             actions.append(
                 action("Undo", .undo, of: notice, undone: true) { [store] in Task { await store.flows.undo(last) } }
@@ -660,9 +662,9 @@ package final class NoticePresenter {
                 ? "It ships with Xcode. Install the command line tools with \(command)"
                 : "Install it with \(command)"
             var actions: [NoticeAction] = []
-            if let project = project(of: notice), let hooks, hooks.installInTerminal != nil {
+            if let project = project(of: notice), hooks?.app != nil {
                 let install = open("Install in terminal", of: notice) { [weak hooks] in
-                    hooks?.installInTerminal?(project, command)
+                    hooks?.perform(.installInTerminal(project, command: command))
                 }
                 actions.append(install)
             }

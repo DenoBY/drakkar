@@ -704,7 +704,7 @@ package final class TitleBarView: Surface {
         guard history == nil, let nsWindow = window else { return }
         let hooks = hooks
         let menu = NoticeHistoryMenu(store: store, presenter: presenter, bell: hooks.machineBell) {
-            hooks.openSettings?("machines")
+            hooks.perform(.openSettings(page: "machines"))
         }
         history = menu
         bellButton.isOn = true

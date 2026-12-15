@@ -38,8 +38,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var handingOver: NSRunningApplication?
     /// Requested folders still opening: Welcome waits for them.
     private var openingRequests = 0
-    /// What activates the app once the user came to it, set while a launch for a task keeps it behind.
-    private var activateAppOnceActive: (() -> Void)?
+    /// Whether the app activates once the user came to it, set while a launch for a task keeps it behind.
+    private var activatesAppOnceActive: Bool?
     #if DEBUG
         /// Keeps a scenario run out of App Nap for as long as it runs.
         private var scenarioActivity: NSObjectProtocol?
@@ -169,7 +169,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 reason: "Scenario run"
             )
             if !run.environment.activatesApp {
-                hooks.activateApp = {}
+                hooks.activatesApp = false
                 ScenarioWindowLevels.keepBehind()
             }
             // The scenario's own log file, beside its data: the user's stays the user's.
@@ -335,9 +335,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         let thisMacServers = HostLanguageServers(client: thisMac.client)
         installFiles(locator: locator, files: thisMacFiles, machine: thisMacServers)
-        hooks.installInTerminal = { [weak coordinator] project, command in
-            coordinator?.installInTerminal(command, in: project)
-        }
         machines?.onOpenInTab = { [weak coordinator] command in coordinator?.typeInNewTab(command) }
         machines?.onShowWelcome = { [weak coordinator] in coordinator?.showWelcome() }
         let reviews = ReviewCenter(services: Self.makeReviewServices(thisMac: thisMac.client))
@@ -372,10 +369,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             directoryHint: .isDirectory
         )
         screens.settingsModel.automationsFolder = folder.url.appending(path: "automations", directoryHint: .isDirectory)
-        hooks.openSettings = { [weak screens] page in screens?.openSettings(page: page) }
-        hooks.showFlow = { [weak screens] flow, line in
-            screens?.openSettings(page: SettingsPage.flows.rawValue, flow: (flow, line))
-        }
+        hooks.app = self
         coordinator.welcome = WelcomeWindowController(
             welcome: welcome,
             version: version,
@@ -464,16 +458,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return false
         }
         guard wokenForTask else { return }
-        activateAppOnceActive = hooks.activateApp
-        hooks.activateApp = {}
+        activatesAppOnceActive = hooks.activatesApp
+        hooks.activatesApp = false
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {
         // Launch Services makes a launch from Finder or the Dock active only after it finished launching.
         if let handingOver { NSApp.yieldActivation(to: handingOver) }
-        if let activateAppOnceActive {
-            hooks.activateApp = activateAppOnceActive
-            self.activateAppOnceActive = nil
+        if let activatesAppOnceActive {
+            hooks.activatesApp = activatesAppOnceActive
+            self.activatesAppOnceActive = nil
         }
         store?.isActive = true
         store?.refreshNotifications()
@@ -563,7 +557,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc func openSettings(_ sender: Any?) {
-        hooks.openSettings?(nil)
+        hooks.perform(.openSettings(page: nil))
     }
 
     @objc func showAbout(_ sender: Any?) {
@@ -1069,5 +1063,18 @@ extension AppDelegate: NSMenuItemValidation {
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         guard menuItem.action == #selector(checkForUpdates(_:)) else { return true }
         return updates?.isAvailable == true
+    }
+}
+
+extension AppDelegate: AppPerformer {
+    func perform(_ action: AppAction) {
+        switch action {
+        case .openSettings(let page):
+            screens?.openSettings(page: page)
+        case .showFlow(let flow, let line):
+            screens?.openSettings(page: SettingsPage.flows.rawValue, flow: (flow, line))
+        case .installInTerminal(let project, let command):
+            coordinator?.installInTerminal(command, in: project)
+        }
     }
 }
