@@ -439,6 +439,34 @@ struct AskStoreTests {
         await server.client.disconnect()
     }
 
+    @Test("A change made just before quit is kept on the host once the quit returns")
+    func quitWaitsForKeeping() async throws {
+        let harness = harness()
+        let project = await harness.open()
+        let store = project.ask
+        await store.restored()
+        #expect(store.send("Why?", in: project.main.path))
+        let conversation = try #require(store.openConversation(of: project.main.path))
+        #expect(await answered(store, conversation.sessionID))
+        await store.kept()
+
+        store.finish(conversation.sessionID)
+        await harness.store.shutdown()
+
+        // The app's own client of this Mac's host is gone with the quit.
+        let client = HostClient(
+            identity: HostClient.Identity(
+                build: harness.thisMac.build,
+                client: ClientInfo(kind: .mac, id: "next-launch", name: "Next launch"),
+                requiresExactBuild: true
+            )
+        )
+        _ = try await client.connect(over: await harness.thisMac.connect())
+        let kept = try await HostAsk(client: client).conversations(of: PathKey.normalized(project.project.root))
+        #expect(kept.map(\.isFinished) == [true])
+        await client.disconnect()
+    }
+
     @Test("Finish and a copy that goes end conversations; Sessions still has them")
     func finishAndRemovedCopy() async throws {
         let harness = harness(workspaces: ["ws-1"])

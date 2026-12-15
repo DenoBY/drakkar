@@ -193,7 +193,7 @@ final class InboxScreen: FlippedView, InboxCardActions {
             let state = InboxEmptyState(kind: kind)
             let inbox = store.inbox
             state.onClearFilter = { [weak inbox] in inbox?.setFilter(.any) }
-            state.onAutomations = { [weak hooks] in hooks?.openSettings?(InboxScreen.automationsPage) }
+            state.onAutomations = { [weak hooks] in hooks?.perform(.openSettings(page: InboxScreen.automationsPage)) }
             state.onArchive = { [weak self] in
                 guard let self else { return }
                 archive(list.selectedRows)
@@ -550,7 +550,7 @@ final class InboxScreen: FlippedView, InboxCardActions {
         guard let target = store.project(at: URL(filePath: path, directoryHint: .isDirectory)) else { return }
         project.closeInbox()
         store.select(target)
-        hooks.openWorkspaceSettings?(target)
+        hooks.perform(.openWorkspaceSettings(target))
     }
 
     func opens(_ target: MarkdownLinkTarget) {

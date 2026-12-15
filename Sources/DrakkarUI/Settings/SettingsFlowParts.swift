@@ -188,11 +188,6 @@ enum FlowIcon {
     }
 }
 
-extension FlowProblem {
-    /// The ``line`` of a failed change of set `id`.
-    static func setLine(_ id: String) -> String { "set/" + id }
-}
-
 /// A checkbox of the tree and of the right side: on — accent with a dark tick; held — grey with a
 /// muted tick; waiting for Allow — an empty box that can't be clicked.
 struct FlowCheckbox: View {
@@ -645,19 +640,4 @@ package final class FlowRowMenuView: NSView {
 
     /// Where Show Menu opens the menu: this far from the row's leading and bottom edges.
     static let showMenuInset = CGSize(width: 40, height: 4)
-}
-
-/// Runs the page's writes one after another, so each builds on what the one before wrote: a name
-/// typed and then an About must not undo the name.
-@MainActor
-final class FlowSaveQueue {
-    private var last: Task<Void, Never>?
-
-    func run(_ work: @escaping @MainActor () async -> Void) {
-        let previous = last
-        last = Task {
-            await previous?.value
-            await work()
-        }
-    }
 }

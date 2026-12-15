@@ -78,7 +78,7 @@ enum AutomationCommands: Equatable {
 package enum AutomationsPage {
     /// The name of the prompt in the folder.
     package static let promptFile = Automation.promptFileName
-    static let skillsPrefix = "skills/"
+    static let skillsPrefix = AutomationFolderEdits.skillsPrefix
 
     /// Whether the file at `path` in the automation's folder must stay: the prompt, or a skill's own file.
     static func isFixedFile(_ path: String) -> Bool {

@@ -97,7 +97,7 @@ final class InboxTerminalPane: Surface {
                 guard let self, let window else { return }
                 AgentProgramPanel.ask(for: kind, over: window, app: store)
             },
-            openSettings: { [weak hooks] in hooks?.openSettings?("agents") }
+            openSettings: { [weak hooks] in hooks?.perform(.openSettings(page: "agents")) }
         )
     }
 

@@ -273,16 +273,18 @@ enum ProjectDialogs {
             buttons: [cancel, commit]
         )
         // The Commit window comes from another part of the app; without it nothing is committed.
-        commit.isEnabled = hooks.commit != nil
+        commit.isEnabled = hooks.git != nil
         let runCommit = { [weak project] in
-            guard let project, let commitHook = hooks.commit else { return }
-            commitHook(
-                project,
-                CommitRequest(copy: project.main, allFiles: true, message: "Initial commit") { committed in
-                    Task { @MainActor in
-                        if committed { await project.firstCommitDone() } else { project.cancelFirstCommit() }
+            guard let project else { return }
+            hooks.perform(
+                .commit(
+                    project,
+                    CommitRequest(copy: project.main, allFiles: true, message: "Initial commit") { committed in
+                        Task { @MainActor in
+                            if committed { await project.firstCommitDone() } else { project.cancelFirstCommit() }
+                        }
                     }
-                }
+                )
             )
         }
         cancel.onPress = { [weak project] in project?.cancelFirstCommit() }
@@ -509,7 +511,7 @@ private final class SettingsNote: FlippedView, DialogBody {
         self.tail = tail.map { TextLabel($0, style: DesignTokens.Text.small, color: Theme.Color.textMuted) }
         super.init(frame: .zero)
         self.link.textFont = DesignTokens.Text.small.nsFont
-        self.link.onPress = { hooks.openSettings?("general") }
+        self.link.onPress = { hooks.perform(.openSettings(page: "general")) }
         addSubview(self.lead)
         addSubview(self.link)
         if let tail = self.tail { addSubview(tail) }

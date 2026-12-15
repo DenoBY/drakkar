@@ -11,7 +11,7 @@ extension GitFeature {
     /// a Retry that does nothing says why in a red notice.
     ///
     /// - Returns: True once it told the outcome of the rename; false when the Retry did nothing.
-    func retryBranchRename(_ retry: BranchRenameRetry, in project: ProjectStore) async -> Bool {
+    package func retryBranchRename(_ retry: BranchRenameRetry, in project: ProjectStore) async -> Bool {
         do throws(BranchRenameError) {
             let result = try await log(of: project).retryRenameOnOrigin(retry)
             report(result, for: project)

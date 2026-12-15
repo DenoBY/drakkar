@@ -275,7 +275,7 @@ package final class PaneView: Surface {
                     failed = failure.projects.first
                 }
                 let shown = failed.flatMap { name in project.members.first { $0.project.name == name } }
-                self.hooks.openWorkspaceSettings?(shown ?? project)
+                self.hooks.perform(.openWorkspaceSettings(shown ?? project))
             },
             showOutput: { [weak self] failure, command in
                 guard let self, let window = self.window, let project = self.project, let path = path() else { return }
@@ -307,7 +307,7 @@ package final class PaneView: Surface {
                 guard let self, let window, let app = project?.app else { return }
                 AgentProgramPanel.ask(for: kind, over: window, app: app)
             },
-            openSettings: { [weak self] in self?.hooks.openSettings?("agents") }
+            openSettings: { [weak self] in self?.hooks.perform(.openSettings(page: "agents")) }
         )
     }
 

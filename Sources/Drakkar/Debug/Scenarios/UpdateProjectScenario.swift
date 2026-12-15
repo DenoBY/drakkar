@@ -18,6 +18,7 @@ enum UpdateProjectScenario {
         covers: ScenarioPaths(
             "Sources/DrakkarUI/Git/UpdateDialog.swift",
             "Sources/DrakkarUI/Git/GitFeature.swift",
+            "Sources/DrakkarState/Git/GitActions.swift",
             "Sources/DrakkarState/Git/UpdateStore.swift",
             "Sources/DrakkarHost/Git/CLIGitClient.swift",
         ),
