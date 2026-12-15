@@ -4,7 +4,6 @@ import Foundation
 extension Settings {
     enum CodingKeys: String, CodingKey, CaseIterable {
         case onStart, askBeforeQuitWhileWorking, askBeforeClosingRunningPane, askBeforeClosingWorkingAgent
-        case closingSwitchesSplit
         case checkForUpdates, keepAwakeWhileWorking
         case interfaceFontSize, terminalFont, terminalFontSize
         case shell, scrollbackLines, cursor, optionKey, copyOnSelect
@@ -88,8 +87,6 @@ extension Settings {
         try values.encode(askBeforeQuitWhileWorking, forKey: .askBeforeQuitWhileWorking)
         try values.encode(askBeforeClosingRunningPane, forKey: .askBeforeClosingRunningPane)
         try values.encode(askBeforeClosingWorkingAgent, forKey: .askBeforeClosingWorkingAgent)
-        // An older Drakkar reads a file without it as one with a single switch for Close pane and Close tab.
-        try values.encode(true, forKey: .closingSwitchesSplit)
         try values.encode(checkForUpdates, forKey: .checkForUpdates)
         try values.encode(keepAwakeWhileWorking, forKey: .keepAwakeWhileWorking)
         try values.encode(interfaceFontSize, forKey: .interfaceFontSize)
