@@ -2,6 +2,7 @@ import DrakkarModel
 import DrakkarProtocol
 import DrakkarTestSupport
 import Foundation
+import Synchronization
 import Testing
 
 @testable import DrakkarHost
@@ -49,6 +50,43 @@ struct RunningNowTests {
             )
             #expect(await eventually { await server.engine.runningNow().at(key) == nil }, "\(script)")
         }
+        await server.finish()
+    }
+
+    @Test("The setup a client's creation runs on the host counts as running until it ended")
+    func clientCreationUntilItsSetupEnded() async throws {
+        let server = try await ToolServer()
+        let maker = HostWorkspaceMaker(client: server.client)
+        let layout = try await maker.layout(
+            for: server.repository,
+            root: server.root.appending(path: "workspaces", directoryHint: .isDirectory),
+            legacyFolder: ".worktrees",
+            isRepository: true
+        )
+        var preferences = ProjectPreferences(root: server.repository)
+        preferences.setupCommand = "sleep 30"
+        let engine = server.engine
+        let started = Mutex(false)
+        let creating = Task {
+            try await maker.createAndSetUp(
+                WorkspaceOptions(base: "main"),
+                in: server.repository,
+                layout: layout,
+                preferences: preferences
+            ) { event in
+                if case .setupStarted = event { started.withLock { $0 = true } }
+            }
+        }
+        let key = try #require(
+            await eventuallyRead { started.withLock { $0 } ? await engine.runningSetups().keys.first : nil }
+        )
+        #expect(await engine.runningNow().at(key) == .command)
+        #expect(await engine.runningSetups()[key]?.command == "sleep 30")
+        creating.cancel()
+        let made = try await creating.value
+        #expect(PathKey.normalized(made.prepared.workspace.path) == key)
+        #expect(await engine.runningNow().at(key) == nil)
+        #expect(await engine.runningSetups().isEmpty)
         await server.finish()
     }
 

@@ -30,8 +30,9 @@ struct RunningNow: Sendable {
 }
 
 // What runs in each workspace now, from the calls the engine gets: its own setups, those its clients run
-// (`workspace.script.run`, counted as the call comes), the creations it makes, the Deletes it runs, and what each
-// client's window told it runs before the host hears of it and until the window saw it end (`workspace.dialogs`).
+// (`workspace.script.run`, counted as the call comes, and the setup of `workspace.create`, counted before the creation
+// ends), the creations it makes, the Deletes it runs, and what each client's window told it runs before the host hears
+// of it and until the window saw it end (`workspace.dialogs`).
 extension HostEngine {
     /// What runs in the workspaces of the machine now.
     func runningNow() async -> RunningNow {

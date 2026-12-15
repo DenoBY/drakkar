@@ -35,13 +35,21 @@ package enum WorkspaceCall: Codable, Hashable, Sendable {
     case nextFreeName(project: URL, layout: WorktreeLayout, excluding: [String])
     /// The next `ws-N` free in every project of a folder of several repositories.
     case nextFreeGroupName(options: GroupWorkspaceOptions, excluding: [String])
-    /// Makes a workspace's worktree and copies its files; the answer is a stream of ``WorkspaceCreationLine``.
-    case create(project: URL, layout: WorktreeLayout, options: WorkspaceOptions, preferences: ProjectPreferences)
+    /// Makes a workspace's worktree and copies its files, then runs its setup when `setup` asks for it; the answer is
+    /// a stream of ``WorkspaceCreationLine``.
+    case create(
+        project: URL,
+        layout: WorktreeLayout,
+        options: WorkspaceOptions,
+        preferences: ProjectPreferences,
+        setup: CreationSetup? = nil
+    )
     /// Makes the worktrees of a workspace of several repositories and copies their files; the answer is a stream of
     /// ``GroupCreationLine``.
     case createGroup(options: GroupWorkspaceOptions)
-    /// Adds a project to a workspace of several repositories; the answer is a ``PreparedWorkspace`` on a stream.
-    case addGroupProject(project: GroupProjectOptions, group: WorkspaceGroup, place: Int)
+    /// Adds a project to a workspace of several repositories, then runs its setup when `setup` asks for it; the answer
+    /// is a ``MadeWorkspace`` on a stream.
+    case addGroupProject(project: GroupProjectOptions, group: WorkspaceGroup, place: Int, setup: CreationSetup? = nil)
     /// Gives blocks of ports to the worktrees whose markers have none; the answer is ``AssignedPorts``.
     case assignPorts(worktrees: [URL], project: URL, layout: WorktreeLayout)
     /// Changes a worktree's marker.
@@ -312,7 +320,7 @@ package enum CreationLine<Event: Codable & Sendable, Outcome: Codable & Sendable
 }
 
 /// A line of the answer to `workspace.create`.
-package typealias WorkspaceCreationLine = CreationLine<WorkspaceCreationEvent, PreparedWorkspace, WorktreeError>
+package typealias WorkspaceCreationLine = CreationLine<WorkspaceCreationEvent, MadeWorkspace, WorktreeError>
 /// A line of the answer to `workspace.createGroup`.
 package typealias GroupCreationLine = CreationLine<GroupCreationEvent, PreparedGroup, GroupCreationError>
 
@@ -323,6 +331,21 @@ package typealias ScriptLine = CreationLine<ScriptEvent, ScriptAnswer, Never>
 package typealias RemovalLine = CreationLine<Never, RemovalResult, Never>
 /// A line of the answer to `workspace.trash.purge`.
 package typealias PurgeLine = CreationLine<Never, PurgeResult, Never>
+
+/// The setup `workspace.create` or `workspace.addGroupProject` runs once the worktree is made, with the variables of a
+/// workspace just made and the call's project and preferences.
+package struct CreationSetup: Codable, Hashable, Sendable {
+    /// Names the run, which `workspace.script.stop` stops, as ``ScriptRequest/id`` does.
+    package var id: UUID
+    /// The projects of the workspace of several repositories a project is added to, for `$DRAKKAR_PROJECTS`; `nil` for
+    /// a workspace of one.
+    package var projects: [String]?
+
+    package init(id: UUID, projects: [String]? = nil) {
+        self.id = id
+        self.projects = projects
+    }
+}
 
 /// What a run of a setup or teardown tells while it runs.
 package enum ScriptEvent: Codable, Hashable, Sendable {

@@ -44,8 +44,8 @@ struct WorkspaceService: CallService {
         case .settingsGet, .settingsSave, .excludeGet, .excludeEdit, .copyMatches, .drakkarFolderFiles, .notCopied,
             .visibleToGit:
             return try await files(request, call: call)
-        case .create(let project, let layout, let options, let preferences):
-            return create(options, in: project, layout: layout, preferences: preferences)
+        case .create(let project, let layout, let options, let preferences, let setup):
+            return create(options, in: project, layout: layout, preferences: preferences, setup: setup)
         case .runScript, .readyTeardown, .runReadiedTeardown, .stopScript, .holdsCopiedDrakkarFolder,
             .removeCopiedDrakkarFolder:
             return try await script(request)
@@ -347,12 +347,10 @@ struct WorkspaceService: CallService {
         case .runScript(let script):
             let engine = try? deletes.engine()
             return run(script.id) { job in
-                // The engine counted the run as its call came (``HostEngine/noteScriptRun(_:_:)``); its tools and
-                // Delete know it, as the window knows its own.
-                await engine?.clientScript(script, running: true)
-                let ran = await maker.run(script) { job.keep(.event(.started(command: $0))) }
-                await engine?.clientScript(script, running: false)
-                return ran
+                // The engine counted the run as its call came (``HostEngine/noteScriptRun(_:_:)``).
+                await Self.runClientScript(script, maker: maker, engine: engine) {
+                    job.keep(.event(.started(command: $0)))
+                }
             }
         case .runReadiedTeardown(let id, let teardown, let folder, let limit):
             return run(id) { _ in await maker.runReadied(teardown, in: folder, limit: limit) }
@@ -369,6 +367,20 @@ struct WorkspaceService: CallService {
         default:
             throw RPCErrorObject(code: RPCErrorObject.invalidParams, message: "not a call of the scripts")
         }
+    }
+
+    /// Runs a setup, full setup or teardown a client asked for, which the engine counts as running till it ends: its
+    /// tools and Delete know it, as the window knows its own.
+    private static func runClientScript(
+        _ request: ScriptRequest,
+        maker: DiskWorkspaceMaker,
+        engine: HostEngine?,
+        started: @escaping @Sendable (String) -> Void
+    ) async -> RanScript? {
+        await engine?.clientScript(request, running: true)
+        let ran = await maker.run(request, started: started)
+        await engine?.clientScript(request, running: false)
+        return ran
     }
 
     /// Starts the run `id` names and answers with the stream that follows it.
@@ -473,8 +485,8 @@ struct WorkspaceService: CallService {
             )
         case .nextFreeGroupName(let options, let excluding):
             return .value(try await made { try await maker.nextFreeGroupName(in: options, excluding: Set(excluding)) })
-        case .addGroupProject(let project, let group, let place):
-            return .streamed(try await made { try await maker.addGroupProject(project, to: group, place: place) })
+        case .addGroupProject(let project, let group, let place, let setup):
+            return .streamed(try await addGroupProject(project, to: group, place: place, setup: setup))
         case .assignPorts(let worktrees, let project, let layout):
             let given = await maker.assignPorts(to: worktrees, in: project, layout: layout)
             return .value(
@@ -487,19 +499,25 @@ struct WorkspaceService: CallService {
         }
     }
 
-    /// Starts a creation of one workspace and answers with the stream that follows it.
+    /// Starts a creation of one workspace, with its setup when `setup` asks for it, and answers with the stream that
+    /// follows it.
     ///
-    /// The creation runs to its end apart from the call: the reply a repeat of the call gets follows the same run.
+    /// The creation and its setup run to their end apart from the call: the reply a repeat of the call gets follows
+    /// the same run. `workspace.script.stop` with the setup's id stops only the setup.
     private func create(
         _ options: WorkspaceOptions,
         in project: URL,
         layout: WorktreeLayout,
-        preferences: ProjectPreferences
+        preferences: ProjectPreferences,
+        setup: CreationSetup?
     ) -> CallReply {
         let job = CreationJob<WorkspaceCreationLine>()
         let maker = maker
         let made = MadeFolders(scopes: scopes)
+        let engine = try? deletes.engine()
+        let runs = runs
         Task {
+            let prepared: PreparedWorkspace
             do {
                 let tell: @Sendable (WorkspaceCreationEvent) -> Void = { event in
                     switch event {
@@ -517,23 +535,79 @@ struct WorkspaceService: CallService {
                         made.add(workspace.path, as: creation)
                         job.keep(.event(event))
                     case .copied: job.progress(.event(event))
+                    case .setupStarted: job.keep(.event(event))
                     }
                 }
-                let prepared = try await maker.create(
+                prepared = try await maker.create(
                     options,
                     in: project,
                     layout: layout,
                     preferences: preferences,
                     events: tell
                 )
-                made.end()
-                job.end(with: .done(prepared))
             } catch {
                 made.end()
                 job.end(with: .failed(DiskWorkspaceMaker.worktreeError(error)))
+                return
             }
+            guard let setup else {
+                made.end()
+                job.end(with: .done(MadeWorkspace(prepared: prepared)))
+                return
+            }
+            let request = ScriptRequest(
+                id: setup.id,
+                script: .setup,
+                workspace: prepared.workspace.path,
+                project: project,
+                preferences: preferences,
+                variables: .given(name: prepared.workspace.name, ports: prepared.ports, groupPorts: nil, projects: nil)
+            )
+            // Counted as running before it stops being created: no call in between finds the workspace idle.
+            await engine?.clientScriptCame(request)
+            made.end()
+            let ran = await runs.part(of: setup.id) {
+                await Self.runClientScript(request, maker: maker, engine: engine) {
+                    job.keep(.event(.setupStarted(command: $0)))
+                }
+            }
+            runs.end(setup.id)
+            job.end(with: .done(MadeWorkspace(prepared: prepared, setup: MadeSetup(ran: ran))))
         }
         return .live { await job.follow(into: $0) }
+    }
+
+    /// Adds a project to a workspace of several repositories, then runs its setup when `setup` asks for it.
+    ///
+    /// `workspace.script.stop` with the setup's id stops only the setup.
+    private func addGroupProject(
+        _ project: GroupProjectOptions,
+        to group: WorkspaceGroup,
+        place: Int,
+        setup: CreationSetup?
+    ) async throws -> MadeWorkspace {
+        let maker = maker
+        let prepared = try await made { try await maker.addGroupProject(project, to: group, place: place) }
+        guard let setup else { return MadeWorkspace(prepared: prepared) }
+        let request = ScriptRequest(
+            id: setup.id,
+            script: .setup,
+            workspace: prepared.workspace.path,
+            project: project.project,
+            preferences: project.preferences,
+            variables: .given(
+                name: group.name,
+                ports: prepared.ports,
+                groupPorts: prepared.groupPorts,
+                projects: setup.projects
+            )
+        )
+        let engine = try? deletes.engine()
+        let ran = await runs.part(of: setup.id) {
+            await Self.runClientScript(request, maker: maker, engine: engine) { _ in }
+        }
+        runs.end(setup.id)
+        return MadeWorkspace(prepared: prepared, setup: MadeSetup(ran: ran))
     }
 
     /// Starts a creation of a workspace of several repositories and answers with the stream that follows it.

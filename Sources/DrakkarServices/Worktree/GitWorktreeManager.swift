@@ -79,19 +79,44 @@ package struct GitWorktreeManager: WorktreeManager {
         preferences: ProjectPreferences,
         reports: CreationReports
     ) async throws -> CreatedWorkspace {
-        let prepared = try await maker.create(options, in: project, layout: layout, preferences: preferences) { event in
+        let made = try await maker.createAndSetUp(options, in: project, layout: layout, preferences: preferences) { event in
             switch event {
             case .added(let workspace): reports.added?(workspace)
             case .copied(let copied): reports.progress?(copied)
+            case .setupStarted(let command): reports.setupStarted?(command)
             }
         }
+        let prepared = made.prepared
         return await setUp(
-            CreatedWorkspace(prepared),
+            made,
             in: project,
             preferences: preferences,
             variables: .given(name: prepared.workspace.name, ports: prepared.ports, groupPorts: nil, projects: nil),
             setupStarted: reports.setupStarted
         )
+    }
+
+    /// Returns the workspace `made` with the setup its machine ran; one whose machine ran none is set up now.
+    func setUp(
+        _ made: MadeWorkspace,
+        in project: URL,
+        preferences: ProjectPreferences,
+        variables: ScriptVariables,
+        setupStarted: (@Sendable (String) -> Void)? = nil
+    ) async -> CreatedWorkspace {
+        var created = CreatedWorkspace(made.prepared)
+        guard let onMachine = made.setup else {
+            return await setUp(
+                created,
+                in: project,
+                preferences: preferences,
+                variables: variables,
+                setupStarted: setupStarted
+            )
+        }
+        created.setup = onMachine.ran?.outcome
+        created.setupRun = onMachine.ran?.run
+        return created
     }
 
     /// Runs the setup command of a workspace that was just made, on its machine.
