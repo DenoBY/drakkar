@@ -45,7 +45,7 @@ package enum PersistenceError: Error, Sendable, Hashable {
 }
 
 extension PersistenceError {
-    /// Why the data file `file` was not written, from ``VersionedFile/write(_:version:)``.
+    /// Why the data file `file` was not written, from ``VersionedFile/write(_:)``.
     init(writing file: URL, _ error: VersionedFileError) {
         let path = file.path(percentEncoded: false)
         switch error {
