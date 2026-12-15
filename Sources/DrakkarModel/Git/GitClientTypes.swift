@@ -46,6 +46,8 @@ package enum GitError: Error, Codable, Sendable, Hashable {
     case checkedOutElsewhere(branch: String, folder: URL)
     /// A rebase was asked into `branch`, which is checked out nowhere: git rebases only where it is.
     case rebaseNeedsCheckout(branch: String)
+    /// The HEAD of the worktree at `folder` moved since it was read, so it was not removed.
+    case headMoved(folder: URL)
     /// Git exited with an error; `message` is its first line of stderr, `output` all of stderr.
     case commandFailed(command: String, status: Int32, message: String, output: String = "")
 }

@@ -85,6 +85,7 @@ package enum GitCall: Codable, Hashable, Sendable {
     case worktrees(repository: URL)
     case addWorktree(path: URL, branch: String, base: String, repository: URL)
     case removeWorktree(path: URL, force: WorktreeRemovalForce, repository: URL)
+    case removeWorktreeAtHead(path: URL, head: String, repository: URL)
     case unlockWorktree(path: URL, repository: URL)
     case repairWorktree(path: URL, repository: URL)
     case commonDir(repository: URL)
@@ -190,6 +191,7 @@ package enum GitCall: Codable, Hashable, Sendable {
         case .worktrees: "git.worktrees"
         case .addWorktree: "git.addWorktree"
         case .removeWorktree: "git.removeWorktree"
+        case .removeWorktreeAtHead: "git.removeWorktreeAtHead"
         case .unlockWorktree: "git.unlockWorktree"
         case .repairWorktree: "git.repairWorktree"
         case .commonDir: "git.commonDir"
@@ -297,6 +299,7 @@ package enum GitCall: Codable, Hashable, Sendable {
         case .worktrees(let url): url
         case .addWorktree(_, _, _, let url): url
         case .removeWorktree(_, _, let url): url
+        case .removeWorktreeAtHead(_, _, let url): url
         case .unlockWorktree(_, let url): url
         case .repairWorktree(_, let url): url
         case .commonDir(let url): url
@@ -334,7 +337,7 @@ package enum GitCall: Codable, Hashable, Sendable {
             .update, .push, .deleteRemoteBranchAtTip, .fetchRemoteBranch, .merge,
             .mergeWithoutCheckout, .restoreUncommitted, .undoMerge, .abort, .continueOperation, .skip, .startMerge,
             .startRebase, .integrate, .cherryPick, .accept, .resolveChoosing, .resolveWriting, .addWorktree,
-            .removeWorktree,
+            .removeWorktree, .removeWorktreeAtHead,
             .unlockWorktree, .repairWorktree, .ignore:
             true
         case .repositoryRoot, .hasCommits, .gitPath, .status, .diff, .numstat, .changedFiles, .mergeBase,
@@ -372,8 +375,8 @@ package enum GitCall: Codable, Hashable, Sendable {
             .fetch, .cloneWithoutCheckout, .treeSize, .checkoutHead, .pull, .update, .push, .deleteRemoteBranchAtTip,
             .fetchRemoteBranch, .isAncestor, .remoteURL, .holdsPatches,
             .restoreUncommitted, .abort, .accept, .resolveChoosing, .resolveWriting, .addWorktree, .removeWorktree,
-            .unlockWorktree, .repairWorktree, .commonDir, .worktreeTree, .userName, .userEmail, .upstream, .remotes,
-            .pushRemote, .pushDefault, .createdFrom, .ignoreRule, .ignore:
+            .removeWorktreeAtHead, .unlockWorktree, .repairWorktree, .commonDir, .worktreeTree, .userName, .userEmail,
+            .upstream, .remotes, .pushRemote, .pushDefault, .createdFrom, .ignoreRule, .ignore:
             false
         }
     }

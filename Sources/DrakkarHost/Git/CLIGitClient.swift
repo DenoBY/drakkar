@@ -1010,6 +1010,12 @@ package struct CLIGitClient: GitClient {
         try await git(["worktree", "remove"] + flags + [path.path(percentEncoded: false)], in: repository)
     }
 
+    package func removeWorktree(at path: URL, ifHeadIs head: String, in repository: URL) async throws {
+        // Read in the same call as the removal: a caller's own read leaves a call's time for a commit.
+        guard try await revision("HEAD", in: path) == head else { throw GitError.headMoved(folder: path) }
+        try await removeWorktree(at: path, force: .none, in: repository)
+    }
+
     package func unlockWorktree(at path: URL, in repository: URL) async throws {
         try await git(["worktree", "unlock", path.path(percentEncoded: false)], in: repository)
     }

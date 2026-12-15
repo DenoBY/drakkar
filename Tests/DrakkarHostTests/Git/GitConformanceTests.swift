@@ -105,6 +105,27 @@ extension HostSuites.HostConformanceTests {
     }
 
     @Test(arguments: HostKind.allCases)
+    func worktreeWhoseHeadMovedStays(kind: HostKind) async throws {
+        let host = try kind.start()
+        let git = try await git(of: host)
+        let fixture = try await repository(with: git, on: host)
+        let copy = fixture.root.appending(path: "copy", directoryHint: .isDirectory)
+        try await git.addWorktree(at: copy, newBranch: "copy", base: "HEAD", in: fixture.repository)
+        let seen = try #require(try await git.revision("HEAD", in: copy))
+        try await fixture.disk.write("late\n", to: copy.appending(path: "late.txt"))
+        try await git.add(paths: ["late.txt"], in: copy)
+        _ = try await git.commit(message: "Late work", paths: [], amend: false, in: copy)
+        do {
+            try await git.removeWorktree(at: copy, ifHeadIs: seen, in: fixture.repository)
+            Issue.record("a worktree whose HEAD moved was removed")
+        } catch GitError.headMoved {}
+        #expect(try await git.worktrees(in: fixture.repository).count == 2)
+        let moved = try #require(try await git.revision("HEAD", in: copy))
+        try await git.removeWorktree(at: copy, ifHeadIs: moved, in: fixture.repository)
+        #expect(try await git.worktrees(in: fixture.repository).count == 1)
+    }
+
+    @Test(arguments: HostKind.allCases)
     func refusalComesBackAsGitsOwn(kind: HostKind) async throws {
         let host = try kind.start()
         let git = try await git(of: host)

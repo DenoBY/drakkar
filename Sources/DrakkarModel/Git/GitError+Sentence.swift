@@ -24,6 +24,7 @@ extension GitError: UserFacingError {
         case .noCommits: "The repository has no commits yet"
         case .stagedChanges: "Changes were staged there meanwhile; nothing merged. Commit or unstage them first."
         case .notFastForward: "The branch has commits of its own now; nothing changed. Merge or rebase it."
+        case .headMoved(let folder): "\(folder.lastPathComponent) got new commits since it was checked; it stays."
         case .mergeInProgress, .rebaseInProgress, .cherryPickInProgress, .updateConflicted, .operationChanged,
             .unresolvedConflicts,
             .changedOnDisk, .checkedOutElsewhere, .rebaseNeedsCheckout, .holdsRepository, .trashFailed:

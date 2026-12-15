@@ -46,6 +46,22 @@ struct GitClientWorktreeTests {
         #expect(try await git.worktrees(in: repo.url).count == 1)
     }
 
+    @Test("A worktree is removed at the HEAD it was seen at, and stays once its HEAD moved")
+    func removeAtHead() async throws {
+        let (repo, path) = try await repositoryWithWorktree()
+        let seen = try #require(try await git.revision("HEAD", in: path))
+        try repo.write("late.txt", "late", in: path)
+        try await repo.commitAll("late work", in: path)
+        do {
+            try await git.removeWorktree(at: path, ifHeadIs: seen, in: repo.url)
+            Issue.record("a worktree whose HEAD moved was removed")
+        } catch GitError.headMoved {}
+        #expect(try await git.worktrees(in: repo.url).count == 2)
+        let moved = try #require(try await git.revision("HEAD", in: path))
+        try await git.removeWorktree(at: path, ifHeadIs: moved, in: repo.url)
+        #expect(try await git.worktrees(in: repo.url).count == 1)
+    }
+
     @Test("The common directory is the main one from a linked worktree")
     func commonDir() async throws {
         let (repo, path) = try await repositoryWithWorktree()
