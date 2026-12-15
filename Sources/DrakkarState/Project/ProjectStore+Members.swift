@@ -32,6 +32,20 @@ extension ProjectStore {
         }
     }
 
+    /// The merge or rebase stopped in the main checkout: the project's own, or in a folder of several
+    /// repositories the first stopped one in the folder's order; `nil` while none waits.
+    package var mainStop: MainStop? {
+        guard repository.isMultiRepo, owner == nil else {
+            return inProgress.map { MainStop(store: self, operation: $0, project: nil) }
+        }
+        for repository in rootRepositories {
+            guard let operation = repository.store.inProgress else { continue }
+            let name = repository.project.isRoot ? nil : repository.project.name
+            return MainStop(store: repository.store, operation: operation, project: name)
+        }
+        return nil
+    }
+
     /// True for a folder of several repositories that is no repository itself: nothing runs in it, and its
     /// workspaces take its copied and synced entries as their own.
     package var isPlainRoot: Bool {
@@ -265,6 +279,15 @@ extension ProjectStore {
         guard rootChanged || nested.map(PathKey.normalized) != shown else { return }
         await refreshRepository()
     }
+}
+
+/// A merge or rebase stopped in a main checkout, with the store of its repository.
+package struct MainStop {
+    /// The repository's store: the folder's own, or a member's.
+    package var store: ProjectStore
+    package var operation: GitOperation
+    /// The repository's name in a folder of several; `nil` for the folder's own.
+    package var project: String?
 }
 
 /// One repository of a folder of several, with the store that reads its git.

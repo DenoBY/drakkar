@@ -166,7 +166,7 @@ package final class TitleBarView: Surface {
                         behind: selected.behind,
                         branch: selected.main.branch
                     ),
-                operation: selected.inProgress
+                stop: selected.mainStop
             )
             branchButton.showMachine(hooks.machines?.machine(of: .branch(selected.project.root.path)))
         } else {
@@ -986,14 +986,15 @@ private final class BranchButton: ChromeButton {
 
     /// Shows the branch and its counts, or in their place what stopped halfway on it.
     ///
-    /// `upstreamHint` is the tooltip: the counts in words, or why there are none.
-    func show(branch: String, ahead: Int, behind: Int, upstreamHint: String?, operation: GitOperation?) {
+    /// `upstreamHint` is the tooltip: the counts in words, or why there are none; a stop's tooltip names
+    /// the project of a folder of several it waits in.
+    func show(branch: String, ahead: Int, behind: Int, upstreamHint: String?, stop: MainStop?) {
         name.stringValue = branch
         let hint: String?
-        if let operation {
-            counts.stringValue = OperationText.branchState(operation)
+        if let stop {
+            counts.stringValue = OperationText.branchState(stop.operation)
             counts.color = Theme.Color.statusWaiting
-            hint = OperationText.branchHint(operation)
+            hint = (stop.project.map { "\($0): " } ?? "") + OperationText.branchHint(stop.operation)
         } else {
             counts.attributedStringValue = Self.counts(ahead: ahead, behind: behind)
             hint = upstreamHint

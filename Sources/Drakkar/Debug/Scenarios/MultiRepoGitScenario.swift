@@ -12,7 +12,8 @@ import Foundation
 /// names it; a project's submenu acts on that project alone, so the button reads `release +1`; a file of a
 /// project's commit in the Git log opens in a tab of its diff, read from that project's repository; Push… ⇧⌘K opens
 /// Push of each project ahead in turn, the next as soon as the one before pushed; Checkout main in each project's
-/// submenu leaves the Projects menu open, and its row names main as soon as the checkout ends.
+/// submenu leaves the Projects menu open, and its row names main as soon as the checkout ends; a merge stopped in api
+/// shows in the title bar and the Git log's bar, naming api, whose Abort merge ends it in api.
 enum MultiRepoGitScenario {
     static let rootName = "ivroshe"
     static let projects = ["api", "infra", "web"]
@@ -40,6 +41,7 @@ enum MultiRepoGitScenario {
             "Sources/DrakkarUI/Components/PopupMenu.swift",
             "Sources/DrakkarUI/Components/SubmenuPanel.swift",
             "Sources/DrakkarUI/Window/BranchMenuRefresh.swift",
+            "Sources/DrakkarState/Project/ProjectStore+Members.swift",
             "Sources/DrakkarState/Git/CommitFileDiff.swift",
         ).adding(Scenarios.notices),
         summary:
@@ -50,7 +52,8 @@ enum MultiRepoGitScenario {
             + "\(allBranch) everywhere; web's submenu makes \(webBranch) in web alone and the button "
             + "reads \(allBranch) +1; the Git log opens a file of web's commit in a tab of its diff; ⇧⌘K with api "
             + "and infra ahead opens Push in api, then Push in infra once api's push is done; Checkout main in each "
-            + "project's submenu, the Projects menu open, and each project's row reads main"
+            + "project's submenu, the Projects menu open, and each project's row reads main; a merge stopped in api "
+            + "shows as main · merging and in the Git log's bar as api's, whose Abort merge ends it"
     ) { s in
         let (root, webOrigin, apiOrigin) = try await s.prepare(
             "Make \(rootName) without git, holding \(projects.joined(separator: ", ")), each with an origin, web with "
@@ -107,6 +110,7 @@ enum MultiRepoGitScenario {
         try await commitDiff(project: project, window: window, s: s)
         try await pushInTurn(root: root, window: window, s: s)
         try await checkoutEach(root: root, window: window, s: s)
+        try await stopInProject(root: root, window: window, s: s)
     }
 
     /// ⌥⌘T: Update project in each; web fast-forwards to the teammate's commit, infra is up to date, and api, whose
@@ -440,6 +444,52 @@ enum MultiRepoGitScenario {
                 "the button on main",
                 got: branch.text
             )
+        }
+    }
+
+    /// A merge stopped in api: the title bar and the Git log's bar tell it, naming api, and the bar's Abort merge
+    /// ends it in api.
+    private static func stopInProject(root: URL, window: NSWindow, s: ScenarioContext) async throws {
+        let api = root.appending(path: "api", directoryHint: .isDirectory)
+        let bar = "api · Merge of topic in progress · 1 file with conflicts"
+        try await s.prepare("api merges a branch topic that changed CHANGES.md as main did; git stops on it") {
+            try await s.disk.git(["switch", "-q", "-c", "topic"], in: api)
+            try await s.disk.commit("Topic changes", writing: ["CHANGES.md": "topic\n"], in: api)
+            try await s.disk.git(["switch", "-q", "main"], in: api)
+            try await s.disk.commit("Main changes", writing: ["CHANGES.md": "main\n"], in: api)
+            try await s.disk.stopOnConflict(["merge", "topic"], leaving: "MERGE_HEAD", in: api)
+        }
+        try await s.step("Look at the branch in the title bar and the Git log") {
+        } expect: {
+            let branch = try s.ui.titleBranch(in: window)
+            try ScenarioCheckFailure.requireEqual(branch.text, "main · merging", "the title bar")
+            try s.check(
+                branch.button.toolTip?.contains("api: Merge of topic") == true,
+                "the hint naming api",
+                got: branch.button.toolTip ?? "none"
+            )
+            _ = try s.ui.requireOperationBar(bar, in: window)
+        }
+        await s.shot("project-merge-bar", of: window)
+        try await s.step("Click Abort merge") {
+            try s.user.press(
+                try s.ui.button("Abort merge", in: window, inside: s.ui.requireOperationBar(bar, in: window))
+            )
+        } expect: {
+            _ = try s.ui.requireDialog("Abort the merge?", in: window)
+        }
+        try await s.step("Confirm Abort merge") {
+            let dialog = try s.ui.requireDialog("Abort the merge?", in: window)
+            try s.user.press(try s.ui.button("Abort merge", in: window, inside: dialog))
+        } expect: {
+            try s.check(
+                !(try await s.disk.hasGitPath("MERGE_HEAD", in: api)),
+                "no MERGE_HEAD in api",
+                got: "still there"
+            )
+            try s.check(s.ui.operationBar(in: window) == nil, "no bar", got: s.ui.operationBar(in: window)?.text ?? "")
+            let branch = try s.ui.titleBranch(in: window).text
+            try s.check(!branch.contains("merging"), "the title bar without the merge", got: branch)
         }
     }
 

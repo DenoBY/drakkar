@@ -213,7 +213,7 @@ final class GitLogPanel: FlippedView {
         operationBar.onAbort = { [weak self] in self?.countChangesThenAsk(.abort) }
         operationBar.onSkip = { [weak self] in self?.countChangesThenAsk(.skip) }
         operationBar.onContinue = { [weak self] in
-            guard let self, let operation = project?.inProgress else { return }
+            guard let self, let operation = project?.mainStop?.operation else { return }
             finishOperation(.continue, operation)
         }
         treeEdge.dividers = [.right]
@@ -290,12 +290,12 @@ final class GitLogPanel: FlippedView {
 
     /// Counts what Abort or Skip loses besides the resolutions, with the bar's buttons grey, then asks.
     private func countChangesThenAsk(_ exit: OperationExit) {
-        guard let operation = project?.inProgress else { return }
+        guard let operation = project?.mainStop?.operation else { return }
         let counting = store.countChanges(since: operation) { [weak self] changes in
             // Re-check after await: the panel may have gone, or the stop with it.
             guard let self else { return }
             render()
-            guard let window, project?.inProgress?.isSameStop(as: operation) == true else { return }
+            guard let window, project?.mainStop?.operation.isSameStop(as: operation) == true else { return }
             switch exit {
             case .abort:
                 OperationAbortQuestion.ask(operation, changes: changes, in: window) { [weak self] in
@@ -381,9 +381,9 @@ final class GitLogPanel: FlippedView {
         subviews.filter { $0.identifier != nil }.forEach { $0.isHidden = !hasCommits }
         treeScroll.isHidden = !hasCommits || isTreeClosed
         if isTreeClosed { treeEdge.isHidden = true }
-        let operation = hasCommits ? project?.inProgress : nil
-        if let operation { operationBar.show(operation, isBusy: store.isFinishingOperation) }
-        operationBar.isHidden = operation == nil
+        let stop = hasCommits ? project?.mainStop : nil
+        if let stop { operationBar.show(stop.operation, isBusy: store.isFinishingOperation, project: stop.project) }
+        operationBar.isHidden = stop == nil
         let filters = store.filters
         let isMultiRepo = store.isMultiRepo
         updateSelection()
