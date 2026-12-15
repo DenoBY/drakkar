@@ -100,12 +100,16 @@ run_tests() {
 }
 # The Mac stays busy for a while after the tests before (their programs, Docker's Linux machines), and an echo the
 # timed suites measure meanwhile takes twice its time: they start once the one-minute load is below the cores, three
-# minutes at most.
+# minutes at most. A load that no longer falls is other work on the Mac, which waiting does not end: they start then.
 settled() {
     waited=0
+    before=$(one_minute_load)
     while [ "$waited" -lt 180 ] && awk -v load="$(one_minute_load)" -v cores="$cores" 'BEGIN { exit !(load >= cores) }'; do
-        sleep 5
-        waited=$((waited + 5))
+        sleep 15
+        waited=$((waited + 15))
+        now=$(one_minute_load)
+        if awk -v now="$now" -v before="$before" 'BEGIN { exit !(now > before * 0.9) }'; then break; fi
+        before=$now
     done
     "$@"
 }
