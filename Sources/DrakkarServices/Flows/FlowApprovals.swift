@@ -129,7 +129,33 @@ package struct FlowApprovals: Sendable {
     }
 
     private static func file(_ url: URL) -> VersionedFile<Stored> {
-        VersionedFile(url: url, version: 1)
+        url.lastPathComponent == fileName
+            ? VersionedFile(url: url, versions: LineApprovalsVersions.self)
+            : VersionedFile(url: url, versions: PluginApprovalsVersions.self)
+    }
+
+    private enum LineApprovalsVersions: Int, DataFileVersions {
+        case v1 = 1
+
+        static let kind = DataFileKind.userData
+
+        func upgraded(_ file: JSONValue) -> JSONValue? {
+            switch self {
+            case .v1: nil
+            }
+        }
+    }
+
+    private enum PluginApprovalsVersions: Int, DataFileVersions {
+        case v1 = 1
+
+        static let kind = DataFileKind.userData
+
+        func upgraded(_ file: JSONValue) -> JSONValue? {
+            switch self {
+            case .v1: nil
+            }
+        }
     }
 
     /// The file: `{"version": 1, …}`.

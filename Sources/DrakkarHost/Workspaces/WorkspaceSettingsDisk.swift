@@ -255,14 +255,28 @@ package struct WorkspaceSettingsDisk: WorkspaceSettingsStore {
     ///
     /// It is written here, in place, only while it holds the bytes the caller read.
     private static func stored<Content>(_ file: URL) -> VersionedFile<Content> {
-        VersionedFile(url: file, version: 1, stamp: .implied)
+        VersionedFile(url: file, versions: ConfigVersions.self, stamp: .implied)
     }
 
-    /// `value` as `file` holds it, with a newline at the end.
+    private enum ConfigVersions: Int, DataFileVersions {
+        case v1 = 1
+
+        static let kind = DataFileKind.userData
+
+        func upgraded(_ file: JSONValue) -> JSONValue? {
+            switch self {
+            case .v1: nil
+            }
+        }
+    }
+
+    /// `value` as `file` holds it, with a newline at the end; an older version of the file is copied aside first.
     private static func encoded<Content: Codable & Sendable>(_ value: Content, file: URL) throws(VersionedFileError)
         -> Data
     {
-        var data = try stored(file).encode(value)
+        let layout: VersionedFile<Content> = stored(file)
+        try layout.keepOlderCopy()
+        var data = try layout.encode(value)
         data.append(Data("\n".utf8))
         return data
     }

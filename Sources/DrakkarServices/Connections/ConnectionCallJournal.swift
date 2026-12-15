@@ -141,10 +141,22 @@ package struct ConnectionCallJournal: Sendable {
     private var stored: VersionedFile<[String: ConnectionCallRecord]> {
         VersionedFile(
             url: file,
-            version: 1,
+            versions: Versions.self,
             stamp: .implied,
             mode: 0o600,
             coding: VersionedFileCoding(pretty: false, sortedKeys: true, escapesSlashes: true, dates: .iso8601)
         )
+    }
+
+    private enum Versions: Int, DataFileVersions {
+        case v1 = 1
+
+        static let kind = DataFileKind.cache
+
+        func upgraded(_ file: JSONValue) -> JSONValue? {
+            switch self {
+            case .v1: nil
+            }
+        }
     }
 }

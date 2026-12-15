@@ -13,8 +13,10 @@ import DrakkarModel
     import Musl
 #endif
 
-/// A JSON data file of the app or a host, of one explicit version: a newer Drakkar's file is neither read nor written
-/// over, an unreadable one is told apart from a broken one, and each file keeps the bytes it has always had.
+/// A JSON data file of the app or a host, of the versions its ``DataFileVersions`` list: a newer Drakkar's file is
+/// neither read nor written over, an older one is taken to the current version step by step, one older than the
+/// oldest is set aside or rebuilt (``DataFileKind``), an unreadable one is told apart from a broken one, and each file
+/// keeps the bytes it has always had.
 ///
 /// It keeps no state: a caller that must not write a file it found unreadable, older or broken and not set aside
 /// remembers that itself (``Found/keepsFile``). The write checks again that the file on disk is not newer, so files
@@ -40,7 +42,7 @@ package struct VersionedFile<Content: Codable & Sendable>: Sendable {
         case content(Content, version: Int)
         /// A newer Drakkar's file: reading it could drop what this one does not know, and a write would erase it.
         case newer(version: Int)
-        /// A file older than this Drakkar reads.
+        /// A file older than this Drakkar reads: from ``read()``, only the user's file that could not be set aside.
         case older(version: Int)
         /// The file is there but could not be read, in the C library's words.
         case unreadable(reason: String)
@@ -68,47 +70,68 @@ package struct VersionedFile<Content: Codable & Sendable>: Sendable {
     package let version: Int
     /// The oldest version read.
     package let oldestVersion: Int
+    package let kind: DataFileKind
     package let stamp: Stamp
     /// The file's mode; `nil` keeps the mode of the file it replaces, and a new file gets what the umask gives.
     package let mode: mode_t?
     /// Where the temporary file of a write goes instead of beside the file, on the same volume.
     package let temporaryFolder: URL?
     package let coding: Coding
-    /// True for a cache, which any build rebuilds: a write replaces a newer build's file too.
+    /// True for a cache any build rebuilds even when newer: a write replaces a newer build's file too.
     package let replacesNewer: Bool
+    private let upgrade: @Sendable (JSONValue, Int) throws -> JSONValue
 
-    /// A file of `version`, reading back to `oldestVersion`, by default `version` alone.
+    /// A file of the versions `versions` lists: written as the last, read back to the first.
     ///
-    /// An ``Stamp/implied`` version is 1.
-    package init(
+    /// An ``Stamp/implied`` file has the one version 1.
+    package init<Versions: DataFileVersions>(
         url: URL,
-        version: Int,
-        oldestVersion: Int? = nil,
+        versions: Versions.Type,
         stamp: Stamp = .field,
         mode: mode_t? = nil,
         temporaryFolder: URL? = nil,
         coding: Coding = .readable,
         replacesNewer: Bool = false
     ) {
-        precondition(stamp == .field || version == 1, "An implied version is 1")
-        precondition((oldestVersion ?? version) <= version, "The oldest version read is past the one written")
+        precondition(Versions.countsUpByOne, "\(Versions.self) skips a version")
+        precondition(stamp == .field || Versions.current.rawValue == 1, "An implied version is 1")
+        precondition(!replacesNewer || Versions.kind == .cache, "Only a cache replaces a newer file")
         self.url = url
-        self.version = version
-        self.oldestVersion = oldestVersion ?? version
+        version = Versions.current.rawValue
+        oldestVersion = Versions.oldest.rawValue
+        kind = Versions.kind
         self.stamp = stamp
         self.mode = mode
         self.temporaryFolder = temporaryFolder
         self.coding = coding
         self.replacesNewer = replacesNewer
+        upgrade = { try Versions.upgrade($0, from: $1) }
     }
 
-    /// Reads the file; a broken one stays where it is.
+    /// Reads the file; a broken one stays where it is, an older one is settled (``settlingOlder(_:)``).
     package func read() -> Found {
         do {
             guard let data = try Self.contents(of: url) else { return .missing }
-            return decode(data)
+            return settlingOlder(decode(data))
         } catch {
             return .unreadable(reason: ErrorText.of(error))
+        }
+    }
+
+    /// What `found`, decoded from the file's bytes on disk, leaves of a file older than ``oldestVersion``.
+    ///
+    /// Such a file reads as missing: the user's is first moved aside (``OlderFiles``) and stays
+    /// ``Found/older(version:)`` when it cannot be; a cache is written over by the next write. A caller that reads the
+    /// bytes itself passes ``decode(_:)`` through it.
+    package func settlingOlder(_ found: Found) -> Found {
+        guard case .older(let older) = found else { return found }
+        switch kind {
+        case .cache:
+            return .missing
+        case .userData:
+            if OlderFiles.setAside(url, version: older) != nil { return .missing }
+            let movedByAnother = access(url.path(percentEncoded: false), F_OK) != 0
+            return movedByAnother ? .missing : found
         }
     }
 
@@ -132,19 +155,28 @@ package struct VersionedFile<Content: Codable & Sendable>: Sendable {
         }
         if found > version { return .newer(version: found) }
         if found < oldestVersion { return .older(version: found) }
-        switch read.content {
-        case .success(let content): return .content(content, version: found)
-        case .failure(let error): return .broken(error)
+        guard found < version else {
+            switch read.content {
+            case .success(let content): return .content(content, version: found)
+            case .failure(let error): return .broken(error)
+            }
+        }
+        do {
+            let upgraded = try upgrade(try decoder.decode(JSONValue.self, from: data), found)
+            return .content(try decoder.decode(Content.self, from: try JSONEncoder().encode(upgraded)), version: found)
+        } catch {
+            return .broken(error)
         }
     }
 
-    /// Replaces the file with `content`, stamped ``version``, through ``AtomicFile``, making its folder when needed.
+    /// Replaces the file with `content`, stamped ``version``, through ``AtomicFile``, making its folder when needed;
+    /// the user's file of an older version is first copied aside (``keepOlderCopy()``).
     ///
     /// - Throws: ``VersionedFileError/newer(version:)`` when the file on disk is newer by now, unless
     ///   ``replacesNewer``.
     package func write(_ content: Content) throws(VersionedFileError) {
-        if !replacesNewer, let found = onDiskVersion(), found > version { throw .newer(version: found) }
         let data = try encode(content)
+        try keepOlderCopy()
         do {
             try FileManager.default.createDirectory(
                 at: url.deletingLastPathComponent(),
@@ -153,6 +185,30 @@ package struct VersionedFile<Content: Codable & Sendable>: Sendable {
             try AtomicFile.write(data, to: url, mode: mode, temporaryFolder: temporaryFolder)
         } catch {
             throw .writeFailed(reason: ErrorText.of(error))
+        }
+    }
+
+    /// Checks the file on disk before a write, and keeps a copy of the user's file of an older version.
+    ///
+    /// A newer file stops the write, unless ``replacesNewer``; an older one is copied to
+    /// `<name>.v<version>.<extension>` beside it, the copy of an earlier version removed. A caller that writes the
+    /// bytes of ``encode(_:)`` itself calls it first.
+    ///
+    /// - Throws: ``VersionedFileError/newer(version:)``, or ``VersionedFileError/writeFailed(reason:)`` when the copy
+    ///   could not be made.
+    package func keepOlderCopy() throws(VersionedFileError) {
+        if replacesNewer { return }
+        guard let data = try? Self.contents(of: url), let found = statedVersion(of: data) else { return }
+        if found > version { throw .newer(version: found) }
+        guard kind == .userData, found < version else { return }
+        let copy = OlderFiles.sibling(of: url, marked: "v\(found)")
+        do {
+            try AtomicFile.write(data, to: copy, mode: mode, temporaryFolder: temporaryFolder)
+        } catch {
+            throw .writeFailed(reason: ErrorText.of(error))
+        }
+        for earlier in 1..<found {
+            _ = unlink(OlderFiles.sibling(of: url, marked: "v\(earlier)").path(percentEncoded: false))
         }
     }
 
@@ -186,11 +242,9 @@ package struct VersionedFile<Content: Codable & Sendable>: Sendable {
         }
     }
 
-    /// The version the file on disk states, `nil` when there is none to tell.
-    private func onDiskVersion() -> Int? {
-        guard let data = try? Self.contents(of: url),
-            let header = try? JSONDecoder().decode(Header.self, from: data)
-        else { return nil }
+    /// The version `data` states, `nil` when there is none to tell.
+    private func statedVersion(of data: Data) -> Int? {
+        guard let header = try? JSONDecoder().decode(Header.self, from: data) else { return nil }
         return header.version ?? (stamp == .implied ? 1 : nil)
     }
 

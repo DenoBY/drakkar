@@ -648,22 +648,20 @@ struct AppStateStoreTests {
         #expect(try String(contentsOf: file, encoding: .utf8) == text)
     }
 
-    @Test("A file of an older version is refused and stays byte for byte: no save of this run, no preference")
+    @Test("A file of an older version is set aside byte for byte and reads as none; this run saves anew")
     func olderVersion() async throws {
         let folder = try TempFolder()
         let text = #"{"version": 3, "projects": [{"root": "file:///Users/dev/notes/", "name": "notes"}]}"#
         let file = try folder.write(text, to: "state.json")
         let store = FileAppStateStore(file: file)
         #expect(await store.loadPreferences().isEmpty)
-        await #expect(throws: PersistenceError.unsupportedVersion(path: file.path(percentEncoded: false), version: 3)) {
-            try await store.load()
-        }
+        #expect(try await store.load() == nil)
         try await store.save(Self.state)
-        try await store.savePreferences([ProjectPreferences(root: Self.root, setupCommand: "npm ci")])
-        try await store.saveGroups([])
-        #expect(try Data(contentsOf: file) == Data(text.utf8))
+        let aside = folder.url.appending(path: "state.v3.old.json")
+        #expect(try Data(contentsOf: aside) == Data(text.utf8))
+        #expect(try await FileAppStateStore(file: file).load() == Self.state)
         let siblings = try FileManager.default.contentsOfDirectory(atPath: folder.url.path(percentEncoded: false))
-        #expect(siblings == ["state.json"])
+        #expect(siblings.sorted() == ["state.json", "state.v3.old.json"])
     }
 
     @Test("A broken file is reported as invalid and moved aside before the next save replaces it")

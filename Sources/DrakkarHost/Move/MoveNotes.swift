@@ -18,13 +18,25 @@ struct MoveNotes: Sendable {
         var text: String
     }
 
+    private enum NoteVersions: Int, DataFileVersions {
+        case v1 = 1
+
+        static let kind = DataFileKind.userData
+
+        func upgraded(_ file: JSONValue) -> JSONValue? {
+            switch self {
+            case .v1: nil
+            }
+        }
+    }
+
     /// The file of the note of `session`, version 1 which it does not state, one line as `JSONEncoder` writes it;
     /// `nil` for a session id that is no UUID, which names no file here.
     private func file(of session: String) -> VersionedFile<Note>? {
         guard let id = UUID(uuidString: session) else { return nil }
         return VersionedFile(
             url: folder.appending(path: "\(id.uuidString.lowercased()).json", directoryHint: .notDirectory),
-            version: 1,
+            versions: NoteVersions.self,
             stamp: .implied,
             coding: .compact
         )

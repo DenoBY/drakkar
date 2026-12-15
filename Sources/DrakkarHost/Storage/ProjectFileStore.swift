@@ -9,8 +9,7 @@ import DrakkarModel
 
 /// The content of a project's file in a ``ProjectFileStore``.
 protocol ProjectFileContent: Codable, Sendable {
-    /// Version of the file layout; a file from a newer Drakkar is not read.
-    static var currentVersion: Int { get }
+    associatedtype Versions: DataFileVersions
     /// What the store logs, such as `Backlog`.
     static var name: String { get }
 
@@ -92,7 +91,7 @@ actor ProjectFileStore<Content: ProjectFileContent> {
         case .newer(let version), .older(let version):
             // A newer layout could hold what this version does not know, and the next write would erase it; only the
             // last release's layout is supported, so an older one is left too.
-            log.error("\(Content.name) is of version \(version), not \(Content.currentVersion); left as it is")
+            log.error("\(Content.name) is of version \(version), not \(file.version); left as it is")
         case .broken:
             log.error("\(Content.name) file is broken; set aside")
             if file.setAside() == nil { keptFiles.insert(project) }
@@ -133,7 +132,7 @@ actor ProjectFileStore<Content: ProjectFileContent> {
         }.joined()
         return VersionedFile(
             url: folder.appending(path: "\(name).json", directoryHint: .notDirectory),
-            version: Content.currentVersion,
+            versions: Content.Versions.self,
             mode: 0o600
         )
     }
@@ -141,7 +140,18 @@ actor ProjectFileStore<Content: ProjectFileContent> {
 
 /// What a project's file in `backlog/` holds: the machine's replica of the project's backlog.
 struct BacklogFile: ProjectFileContent {
-    static let currentVersion = 2
+    enum Versions: Int, DataFileVersions {
+        case v2 = 2
+
+        static let kind = DataFileKind.userData
+
+        func upgraded(_ file: JSONValue) -> JSONValue? {
+            switch self {
+            case .v2: nil
+            }
+        }
+    }
+
     static let name = "Backlog"
     /// The folder the files go in, in the host's data folder.
     static let folderName = "backlog"
@@ -167,7 +177,18 @@ struct BacklogFile: ProjectFileContent {
 
 /// What a project's file in `review-notes/` holds.
 struct ReviewNotesFile: ProjectFileContent {
-    static let currentVersion = 1
+    enum Versions: Int, DataFileVersions {
+        case v1 = 1
+
+        static let kind = DataFileKind.userData
+
+        func upgraded(_ file: JSONValue) -> JSONValue? {
+            switch self {
+            case .v1: nil
+            }
+        }
+    }
+
     static let name = "Review notes"
     /// The folder the files go in, in the host's data folder.
     static let folderName = "review-notes"

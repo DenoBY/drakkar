@@ -21,7 +21,6 @@ package protocol WorkspaceGroupsBacking: Sendable {
 /// A server's workspaces of several repositories in `workspace-groups.json` of its data folder, as `state.json` keeps
 /// this Mac's: the same records under `workspaceGroups`.
 package actor WorkspaceGroupsFile: WorkspaceGroupsBacking {
-    static let currentVersion = 1
     static let fileName = "workspace-groups.json"
 
     private struct Content: Codable, Sendable {
@@ -55,7 +54,19 @@ package actor WorkspaceGroupsFile: WorkspaceGroupsBacking {
     }
 
     private var file: VersionedFile<Content>? {
-        url.map { VersionedFile(url: $0, version: Self.currentVersion, oldestVersion: 1, mode: 0o600) }
+        url.map { VersionedFile(url: $0, versions: Versions.self, mode: 0o600) }
+    }
+
+    private enum Versions: Int, DataFileVersions {
+        case v1 = 1
+
+        static let kind = DataFileKind.userData
+
+        func upgraded(_ file: JSONValue) -> JSONValue? {
+            switch self {
+            case .v1: nil
+            }
+        }
     }
 
     package func loadGroups() -> [WorkspaceGroup] {
@@ -70,7 +81,7 @@ package actor WorkspaceGroupsFile: WorkspaceGroupsBacking {
             log.error("Workspace groups not read", detail: reason)
         case .newer(let version), .older(let version):
             // Reading a newer layout could drop what this version does not know, and the next write would erase it.
-            log.error("Workspace groups are of version \(version), not \(Self.currentVersion); left as they are")
+            log.error("Workspace groups are of version \(version), not \(file.version); left as they are")
         case .broken:
             log.error("Workspace groups file is broken; set aside")
             if file.setAside() == nil { keepsFile = true }

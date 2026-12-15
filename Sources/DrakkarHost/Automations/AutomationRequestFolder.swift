@@ -101,7 +101,7 @@ package struct AutomationRequestFolder: Sendable {
         let file = url.appending(path: name, directoryHint: .notDirectory)
         let path = file.path(percentEncoded: false)
         guard let data = AutomationDisk.readRegularFile(atPath: path, limit: Self.byteLimit),
-            let request = stored(file).decode(data).content,
+            let request = stored(file).settlingOlder(stored(file).decode(data)).content,
             name == self.file(of: request.id).lastPathComponent
         else {
             log.info("An unreadable automation request was removed")
@@ -117,7 +117,19 @@ package struct AutomationRequestFolder: Sendable {
 
     /// A request's file, one line as `JSONEncoder` writes it.
     private func stored(_ file: URL) -> VersionedFile<AutomationRequest> {
-        AutomationRecordFile.at(file, coding: VersionedFileCoding.compact.dates(.iso8601))
+        AutomationRecordFile.at(file, versions: Versions.self, coding: VersionedFileCoding.compact.dates(.iso8601))
+    }
+
+    private enum Versions: Int, DataFileVersions {
+        case v1 = 1
+
+        static let kind = DataFileKind.cache
+
+        func upgraded(_ file: JSONValue) -> JSONValue? {
+            switch self {
+            case .v1: nil
+            }
+        }
     }
 }
 

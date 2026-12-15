@@ -40,11 +40,23 @@ package struct ServerConnectionCalls: Sendable {
     private var file: VersionedFile<[String: ConnectionCallRecord]> {
         VersionedFile(
             url: folder.appending(path: Self.fileName, directoryHint: .notDirectory),
-            version: 1,
+            versions: Versions.self,
             stamp: .implied,
             mode: 0o600,
             coding: VersionedFileCoding(pretty: false, sortedKeys: true, escapesSlashes: true)
         )
+    }
+
+    private enum Versions: Int, DataFileVersions {
+        case v1 = 1
+
+        static let kind = DataFileKind.cache
+
+        func upgraded(_ file: JSONValue) -> JSONValue? {
+            switch self {
+            case .v1: nil
+            }
+        }
     }
 
     /// The last call of each connection, by name; empty when the file is missing or unreadable.

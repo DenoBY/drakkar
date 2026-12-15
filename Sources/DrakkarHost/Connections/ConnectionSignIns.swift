@@ -24,8 +24,6 @@ import DrakkarProtocol
 package actor ConnectionSignIns {
     /// The folder of the sign-ins in the store's folder.
     package static let folderName = "sign-ins"
-    /// Version of a record's file; a file of a newer Drakkar is not read nor written over.
-    static let currentVersion = 1
     /// How long a change waits for a record's lock before it goes on without it: longer than a renewal may take.
     static let lockWait = Duration.seconds(30)
     /// How long the server's answer to a renewal or a revocation may take.
@@ -262,10 +260,21 @@ package actor ConnectionSignIns {
         folder.map {
             VersionedFile(
                 url: $0.appending(path: "\(connection).json", directoryHint: .notDirectory),
-                version: Self.currentVersion,
-                oldestVersion: 1,
+                versions: Versions.self,
                 mode: 0o600
             )
+        }
+    }
+
+    private enum Versions: Int, DataFileVersions {
+        case v1 = 1
+
+        static let kind = DataFileKind.userData
+
+        func upgraded(_ file: JSONValue) -> JSONValue? {
+            switch self {
+            case .v1: nil
+            }
         }
     }
 

@@ -85,11 +85,7 @@ extension ReviewStore {
         notesByCopy = held.notes.mapValues(\.notes).filter { !$0.value.isEmpty }
         draftPlaces = held.notes.mapValues { $0.drafts.mapValues(\.place) }.filter { !$0.value.isEmpty }
         draftTexts = held.notes.mapValues { $0.drafts.mapValues(\.text) }.filter { !$0.value.isEmpty }
-        // A Drakkar before kept queued notes among the copy's own: they wait for the copy's agent now.
-        let queued = held.queued.compactMap { key in
-            notesByCopy.removeValue(forKey: key).map { WaitingReviewNotes(copy: key, pane: nil, notes: $0) }
-        }
-        waitingNotes = held.waiting + queued
+        waitingNotes = held.waiting
     }
 
     /// Starts holding the notes on this Mac: from now on a change waits here, from what the server last kept.

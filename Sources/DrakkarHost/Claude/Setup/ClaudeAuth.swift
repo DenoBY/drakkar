@@ -238,7 +238,19 @@ package actor ClaudeAuth {
     }
 
     private nonisolated var keptToken: VersionedFile<KeptToken> {
-        folders.stored(folders.token)
+        folders.stored(folders.token, versions: KeptTokenVersions.self)
+    }
+
+    private enum KeptTokenVersions: Int, DataFileVersions {
+        case v1 = 1
+
+        static let kind = DataFileKind.userData
+
+        func upgraded(_ file: JSONValue) -> JSONValue? {
+            switch self {
+            case .v1: nil
+            }
+        }
     }
 
     private nonisolated func kept() -> KeptToken? {

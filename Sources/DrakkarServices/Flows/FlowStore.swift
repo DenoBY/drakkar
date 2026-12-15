@@ -653,14 +653,29 @@ package actor FileFlowStore: FlowStore {
         } catch {
             throw FlowFileError(file: FlowFile.manifestName, problem: .unreadable(error.localizedDescription))
         }
-        switch VersionedFile<JSONValue>(url: file, version: 1, stamp: .implied).decode(data) {
+        let manifest = VersionedFile<JSONValue>(url: file, versions: ManifestVersions.self, stamp: .implied)
+        switch manifest.settlingOlder(manifest.decode(data)) {
         case .newer(let version), .older(let version):
             throw FlowFileError(
                 file: FlowFile.manifestName,
                 problem: .invalidManifest("it is of version \(version), which this Drakkar does not read")
             )
-        case .missing, .content, .unreadable, .broken:
+        case .missing:
+            return nil
+        case .content, .unreadable, .broken:
             return try FlowFile.parseManifest(data, skipped: &skipped, reserved: reservedNames)
+        }
+    }
+
+    private enum ManifestVersions: Int, DataFileVersions {
+        case v1 = 1
+
+        static let kind = DataFileKind.userData
+
+        func upgraded(_ file: JSONValue) -> JSONValue? {
+            switch self {
+            case .v1: nil
+            }
         }
     }
 

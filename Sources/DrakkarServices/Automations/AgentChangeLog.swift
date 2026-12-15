@@ -12,8 +12,13 @@ package struct AgentChangeLog: Sendable {
 
     /// Takes the file in `folder`.
     package init(folder: AppSupportFolder) {
-        file = AutomationStateFile(url: folder.file("agent-changes.json"), empty: AgentChanges())
+        file = AutomationStateFile(
+            url: folder.file("agent-changes.json"),
+            versions: AgentChangesVersions.self,
+            empty: AgentChanges()
+        )
     }
+
 
     /// Notes that an agent saved `connection` as it is.
     ///

@@ -25,8 +25,6 @@ package protocol PreferencesBacking: Sendable {
 /// The entries of a host's projects' preferences in `project-preferences.json` of its data folder, 0600, or in
 /// memory without a folder.
 package actor PreferencesFile: PreferencesBacking {
-    /// Version of the file layout; a file from a newer Drakkar is not read.
-    static let currentVersion = 1
     static let fileName = "project-preferences.json"
 
     private struct Content: Codable, Sendable {
@@ -60,7 +58,19 @@ package actor PreferencesFile: PreferencesBacking {
     }
 
     private var file: VersionedFile<Content>? {
-        url.map { VersionedFile(url: $0, version: Self.currentVersion, oldestVersion: 1, mode: 0o600) }
+        url.map { VersionedFile(url: $0, versions: Versions.self, mode: 0o600) }
+    }
+
+    private enum Versions: Int, DataFileVersions {
+        case v1 = 1
+
+        static let kind = DataFileKind.userData
+
+        func upgraded(_ file: JSONValue) -> JSONValue? {
+            switch self {
+            case .v1: nil
+            }
+        }
     }
 
     package func loadPreferences() -> [ProjectPreferences] {
@@ -76,7 +86,7 @@ package actor PreferencesFile: PreferencesBacking {
         case .newer(let version), .older(let version):
             // Reading a newer layout could drop what this version does not know, and the next write would erase it
             // for the newer Drakkar too.
-            log.error("Project preferences are of version \(version), not \(Self.currentVersion); left as they are")
+            log.error("Project preferences are of version \(version), not \(file.version); left as they are")
         case .broken:
             log.error("Project preferences file is broken; set aside")
             if file.setAside() == nil { keepsFile = true }
@@ -301,7 +311,18 @@ actor PreferencesStore {
 /// What a project's file in `shared-preferences/` holds: the machine's replica of the settings the project's
 /// machines share.
 struct PreferencesReplicaFile: ProjectFileContent {
-    static let currentVersion = 1
+    enum Versions: Int, DataFileVersions {
+        case v1 = 1
+
+        static let kind = DataFileKind.userData
+
+        func upgraded(_ file: JSONValue) -> JSONValue? {
+            switch self {
+            case .v1: nil
+            }
+        }
+    }
+
     static let name = "Shared settings"
     /// The folder the files go in, in the host's data folder.
     static let folderName = "shared-preferences"

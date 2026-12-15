@@ -83,7 +83,19 @@ actor WorktreeMarkers {
 
     /// The note of what Drakkar copied, version 1 which it does not state, one line as `JSONEncoder` writes it.
     private static func copiedFolderNote(at file: URL) -> VersionedFile<[String: String]> {
-        VersionedFile(url: file, version: 1, stamp: .implied, coding: .compact)
+        VersionedFile(url: file, versions: CopiedFolderNoteVersions.self, stamp: .implied, coding: .compact)
+    }
+
+    private enum CopiedFolderNoteVersions: Int, DataFileVersions {
+        case v1 = 1
+
+        static let kind = DataFileKind.userData
+
+        func upgraded(_ file: JSONValue) -> JSONValue? {
+            switch self {
+            case .v1: nil
+            }
+        }
     }
 
     private static func write(_ marker: DrakkarWorktreeMarker, to file: URL) throws(WorktreeError) {

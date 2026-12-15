@@ -76,7 +76,19 @@ package actor FlowPluginImporter: FlowPluginImports {
 
     /// `imported.json`: `{"version": 2, …}`.
     private var sourcesFile: VersionedFile<StoredRecords> {
-        VersionedFile(url: sourcesURL, version: 2)
+        VersionedFile(url: sourcesURL, versions: SourcesVersions.self)
+    }
+
+    private enum SourcesVersions: Int, DataFileVersions {
+        case v2 = 2
+
+        static let kind = DataFileKind.userData
+
+        func upgraded(_ file: JSONValue) -> JSONValue? {
+            switch self {
+            case .v2: nil
+            }
+        }
     }
 
     /// Where an unreadable `imported.json` is moved.

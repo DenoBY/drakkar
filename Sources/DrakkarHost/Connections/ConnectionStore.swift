@@ -25,8 +25,6 @@ import DrakkarProtocol
 ///
 /// Without a folder it keeps them only while the host runs.
 package actor ConnectionStore {
-    /// Version of the files' layout; a file from a newer Drakkar is not read nor written over.
-    static let currentVersion = 1
     /// The folder of the store in the host's data folder.
     package static let folderName = "connections"
 
@@ -190,7 +188,12 @@ package actor ConnectionStore {
     }
 
     private var connectionsFile: VersionedFile<ConnectionsFile>? {
-        folder.map { Self.file(at: $0.appending(path: "connections.json", directoryHint: .notDirectory)) }
+        folder.map {
+            Self.file(
+                at: $0.appending(path: "connections.json", directoryHint: .notDirectory),
+                versions: ConnectionsVersions.self
+            )
+        }
     }
 
     private var secretsFolder: URL? {
@@ -201,13 +204,40 @@ package actor ConnectionStore {
         secretsFolder.map {
             Self.file(
                 at: $0.appending(path: key.connection, directoryHint: .isDirectory)
-                    .appending(path: "\(key.name).json", directoryHint: .notDirectory)
+                    .appending(path: "\(key.name).json", directoryHint: .notDirectory),
+                versions: SecretVersions.self
             )
         }
     }
 
-    private static func file<Content>(at url: URL) -> VersionedFile<Content> {
-        VersionedFile(url: url, version: currentVersion, oldestVersion: 1, mode: 0o600)
+    private static func file<Content, Versions: DataFileVersions>(at url: URL, versions: Versions.Type)
+        -> VersionedFile<Content>
+    {
+        VersionedFile(url: url, versions: versions, mode: 0o600)
+    }
+
+    private enum ConnectionsVersions: Int, DataFileVersions {
+        case v1 = 1
+
+        static let kind = DataFileKind.cache
+
+        func upgraded(_ file: JSONValue) -> JSONValue? {
+            switch self {
+            case .v1: nil
+            }
+        }
+    }
+
+    private enum SecretVersions: Int, DataFileVersions {
+        case v1 = 1
+
+        static let kind = DataFileKind.cache
+
+        func upgraded(_ file: JSONValue) -> JSONValue? {
+            switch self {
+            case .v1: nil
+            }
+        }
     }
 
     private func loaded() throws(HostError) -> [String: SyncedConnection] {

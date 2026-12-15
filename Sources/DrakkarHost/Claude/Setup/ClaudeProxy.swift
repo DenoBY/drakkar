@@ -25,7 +25,19 @@ package struct ClaudeProxy: Sendable {
     }
 
     private var stored: VersionedFile<AgentProxy> {
-        folders.stored(folders.proxy)
+        folders.stored(folders.proxy, versions: Versions.self)
+    }
+
+    private enum Versions: Int, DataFileVersions {
+        case v1 = 1
+
+        static let kind = DataFileKind.userData
+
+        func upgraded(_ file: JSONValue) -> JSONValue? {
+            switch self {
+            case .v1: nil
+            }
+        }
     }
 
     /// Keeps `proxy` for the agents' next starts; `nil` forgets the one kept.

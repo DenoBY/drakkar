@@ -109,7 +109,19 @@ struct MoveFolders: Sendable {
 
     /// A move's journal, version 1 which it does not state, one line as `JSONEncoder` writes it.
     private func storedJournal(of id: UUID) -> VersionedFile<MoveJournal> {
-        VersionedFile(url: journalFile(of: id), version: 1, stamp: .implied, coding: .compact)
+        VersionedFile(url: journalFile(of: id), versions: JournalVersions.self, stamp: .implied, coding: .compact)
+    }
+
+    private enum JournalVersions: Int, DataFileVersions {
+        case v1 = 1
+
+        static let kind = DataFileKind.cache
+
+        func upgraded(_ file: JSONValue) -> JSONValue? {
+            switch self {
+            case .v1: nil
+            }
+        }
     }
 
     /// Forgets a move and every file of it.

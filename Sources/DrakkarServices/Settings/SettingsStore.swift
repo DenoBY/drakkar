@@ -38,7 +38,19 @@ package actor FileSettingsStore: SettingsStore {
 
     /// Creates a store on `file`; nothing is read until the first `load()`.
     package init(file: URL) {
-        self.file = VersionedFile(url: file, version: 1, stamp: .implied)
+        self.file = VersionedFile(url: file, versions: Versions.self, stamp: .implied)
+    }
+
+    private enum Versions: Int, DataFileVersions {
+        case v1 = 1
+
+        static let kind = DataFileKind.userData
+
+        func upgraded(_ file: JSONValue) -> JSONValue? {
+            switch self {
+            case .v1: nil
+            }
+        }
     }
 
     /// Creates a store on `settings.json` in `folder`.

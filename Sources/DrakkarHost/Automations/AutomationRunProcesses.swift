@@ -69,16 +69,35 @@ package enum AutomationRunProcessFiles {
 /// The start file of a run in a process of its own: what the run starts from, written by the scheduler of the same
 /// build as the process it starts.
 enum AutomationRunStart {
+    private enum Versions: Int, DataFileVersions {
+        case v1 = 1
+
+        static let kind = DataFileKind.cache
+
+        func upgraded(_ file: JSONValue) -> JSONValue? {
+            switch self {
+            case .v1: nil
+            }
+        }
+    }
+
     static func write(_ context: AutomationRunContext, to file: URL) throws(AutomationStoreError) {
-        try AutomationDisk.write(context, to: AutomationRecordFile.at(file, coding: runFileCoding))
+        try AutomationDisk.write(
+            context,
+            to: AutomationRecordFile.at(file, versions: Versions.self, coding: runFileCoding)
+        )
     }
 
     /// - Returns: The context, `nil` when the file is gone or does not read.
     static func read(_ file: URL) -> AutomationRunContext? {
         guard let data = AutomationDisk.readRegularFile(atPath: file.path(percentEncoded: false), limit: 16 << 20)
         else { return nil }
-        let stored: VersionedFile<AutomationRunContext> = AutomationRecordFile.at(file, coding: runFileCoding)
-        return stored.decode(data).content
+        let stored: VersionedFile<AutomationRunContext> = AutomationRecordFile.at(
+            file,
+            versions: Versions.self,
+            coding: runFileCoding
+        )
+        return stored.settlingOlder(stored.decode(data)).content
     }
 }
 
@@ -90,16 +109,35 @@ enum AutomationRunStart {
 struct AutomationRunNotices: Codable, Sendable, Hashable {
     var items: [UUID]
 
+    private enum Versions: Int, DataFileVersions {
+        case v1 = 1
+
+        static let kind = DataFileKind.cache
+
+        func upgraded(_ file: JSONValue) -> JSONValue? {
+            switch self {
+            case .v1: nil
+            }
+        }
+    }
+
     static func write(_ notices: AutomationRunNotices, to file: URL) throws(AutomationStoreError) {
-        try AutomationDisk.write(notices, to: AutomationRecordFile.at(file, coding: runFileCoding))
+        try AutomationDisk.write(
+            notices,
+            to: AutomationRecordFile.at(file, versions: Versions.self, coding: runFileCoding)
+        )
     }
 
     /// - Returns: The notices, `nil` when the file is gone or does not read.
     static func read(_ file: URL) -> AutomationRunNotices? {
         guard let data = AutomationDisk.readRegularFile(atPath: file.path(percentEncoded: false), limit: 1 << 20)
         else { return nil }
-        let stored: VersionedFile<AutomationRunNotices> = AutomationRecordFile.at(file, coding: runFileCoding)
-        return stored.decode(data).content
+        let stored: VersionedFile<AutomationRunNotices> = AutomationRecordFile.at(
+            file,
+            versions: Versions.self,
+            coding: runFileCoding
+        )
+        return stored.settlingOlder(stored.decode(data)).content
     }
 }
 
