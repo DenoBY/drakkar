@@ -437,8 +437,8 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
 
     package func windowShouldClose(_ sender: NSWindow) -> Bool {
         let settings = workspaceSettingsSheet
-        let beforeClose = hooks.beforeClose
-        guard !closeConfirmed, settings != nil || beforeClose != nil else { return true }
+        let files = hooks.files
+        guard !closeConfirmed, settings != nil || files != nil else { return true }
         guard !isAskingToClose else { return false }
         isAskingToClose = true
         let projects = model.projects
@@ -447,7 +447,7 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
             // Edits in Workspace settings first: Keep editing keeps the window and the card.
             if let settings, !(await settings.mayCloseWindow()) { return }
             // One answer for the whole window: a Cancel keeps every project of it open.
-            if let beforeClose, !(await beforeClose(projects)) { return }
+            if let files, !(await files.beforeClose(projects)) { return }
             // Re-check after await: the window may have closed meanwhile.
             guard let self, let window = self.window, window.isVisible else { return }
             self.closeConfirmed = true
@@ -730,13 +730,13 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
     /// Opens a file by name or path (⇧⌘O).
     @objc package func openFileQuickly(_ sender: Any?) {
         guard let project else { return }
-        hooks.openFile?(project)
+        hooks.perform(.openFile(project))
     }
 
     /// Searches all files (⇧⌘F).
     @objc package func findInFiles(_ sender: Any?) {
         guard let project else { return }
-        hooks.findInFiles?(project)
+        hooks.perform(.findInFiles(project))
     }
 
     /// Shows the tab `offset` places from the active one along the strip, which holds the tabs of every place of the

@@ -38,10 +38,8 @@ extension FilesActions {
 /// The files of every project window: the tree of the Files panel (⇧⌘E), the editor of the file tabs, Open file and
 /// Find in files.
 ///
-/// The composition root creates one and puts it into ``WindowHooks/files``, ``WindowHooks/openFile``,
-/// ``WindowHooks/findInFiles``, ``WindowHooks/openFileInEditor``, ``WindowHooks/filesStore`` and
-/// ``WindowHooks/openFileReference``.
-package final class FilesWorkAreaProvider: WorkAreaProvider, FilesActions {
+/// The composition root creates one and puts it into ``WindowHooks/files``.
+package final class FilesWorkAreaProvider: FilesPerformer, FilesActions {
     private let services: FilesServices
     private let videoCopies: any VideoCopies
     private weak var hooks: WindowHooks?
@@ -57,30 +55,35 @@ package final class FilesWorkAreaProvider: WorkAreaProvider, FilesActions {
         self.hooks = hooks
     }
 
-    /// Fills the window hooks of the files.
+    /// Puts the files into the window hooks.
     package func install() {
         hooks?.files = self
-        hooks?.openFile = { [weak self] project in self?.openQuickly(project) }
-        hooks?.findInFiles = { [weak self] project in self?.findInFiles(project, folder: nil) }
-        hooks?.revealInFiles = { [weak self] place, item in self?.store(for: place).reveal(item) }
-        hooks?.openFileInEditor = { [weak self] project, url, line in
-            guard let self else { return }
-            self.store(for: project).open(url: url, at: line.map { .line($0, column: 0, length: 0) })
+    }
+
+    package func perform(_ action: FilesAction) {
+        switch action {
+        case .openFile(let project):
+            openQuickly(project)
+        case .findInFiles(let project):
+            findInFiles(project, folder: nil)
+        case .revealInFiles(let place, let item):
+            store(for: place).reveal(item)
+        case .openFileInEditor(let project, let url, let line):
+            store(for: project).open(url: url, at: line.map { .line($0, column: 0, length: 0) })
         }
-        hooks?.filesStore = { [weak self] project in self?.store(for: project) }
-        hooks?.openFileReference = { [weak self] project, reference, copies in
-            guard let self else { return false }
-            return await self.store(for: project).open(reference, inFirstOf: copies)
-        }
-        hooks?.beforeClose = { [weak self] projects in
-            guard let self else { return true }
-            let closing = projects.compactMap { self.stores[$0.id] }
-            guard await self.finish(closing) else { return false }
-            // The window is going: its projects' Files state goes with it, so a later quit
-            // does not save tabs the user chose not to save.
-            for project in projects { self.stores[project.id] = nil }
-            return true
-        }
+    }
+
+    package func open(_ reference: FileReference, in project: ProjectStore, inFirstOf copies: [URL]) async -> Bool {
+        await store(for: project).open(reference, inFirstOf: copies)
+    }
+
+    package func beforeClose(_ projects: [ProjectStore]) async -> Bool {
+        let closing = projects.compactMap { stores[$0.id] }
+        guard await finish(closing) else { return false }
+        // The window is going: its projects' Files state goes with it, so a later quit
+        // does not save tabs the user chose not to save.
+        for project in projects { stores[project.id] = nil }
+        return true
     }
 
     /// Saves every open project's tabs before the app quits, asking about the ones that cannot

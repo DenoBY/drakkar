@@ -66,8 +66,9 @@ package final class WindowHooks {
 
     /// The Sessions mode (⌘2).
     package var sessions: (any WorkAreaProvider)?
-    /// The Files panel (⇧⌘E) and the file tabs of the Workspaces mode: the tree, the editor and its status bar.
-    package var files: (any WorkAreaProvider)?
+    /// The Files panel (⇧⌘E) and the file tabs of the Workspaces mode: the tree, the editor and its status bar; it
+    /// performs the ``FilesAction``s. `nil` in a harness or test that leaves the files out.
+    package var files: (any FilesPerformer)?
     /// The Review mode (View › Review).
     package var reviewMode: (any WorkAreaProvider)?
     /// The Backlog mode (⌘3).
@@ -76,21 +77,6 @@ package final class WindowHooks {
     package var tabContent: [String: (ProjectStore, TabModel) -> NSView] = [:]
     /// Icons of custom tabs by ``CustomTabContent/kind``; a kind without one shows its text glyph.
     package var tabIcons: [String: Icon] = [:]
-    /// Open file ⇧⌘O.
-    package var openFile: ((ProjectStore) -> Void)?
-    /// Opens an absolute file URL in a file tab, at a one-based line when given.
-    package var openFileInEditor: ((ProjectStore, URL, Int?) -> Void)?
-    /// The files of a project, made the first time they are asked for: Review asks their language servers.
-    package var filesStore: ((ProjectStore) -> FilesStore?)?
-    /// Opens the file a file-line link names, at its line, in the first of the copies (their roots) that has
-    /// it; false when none has it, for the caller to say "File not found".
-    package var openFileReference: ((ProjectStore, FileReference, [URL]) async -> Bool)?
-    /// Runs before a window closes with its projects, such as to save editor tabs; `false` keeps it open.
-    package var beforeClose: (([ProjectStore]) async -> Bool)?
-    /// Find in files ⇧⌘F.
-    package var findInFiles: ((ProjectStore) -> Void)?
-    /// Shows a file or folder in the Files tree of the place, on its main checkout: Show on <machine> of a send.
-    package var revealInFiles: ((ProjectStore, FileSendItem) -> Void)?
 
     // MARK: - App (U8)
 
@@ -141,6 +127,11 @@ package final class WindowHooks {
     /// Has the Git screens perform `action`; nothing without them.
     package func perform(_ action: GitAction) {
         git?.perform(action)
+    }
+
+    /// Has the files perform `action`; nothing without them.
+    package func perform(_ action: FilesAction) {
+        files?.perform(action)
     }
 
     /// The provider of a mode another part of the app draws; `nil` for Workspaces, which the window

@@ -143,7 +143,7 @@ extension NoticePresenter {
         if store.window(of: tab)?.selectedProject !== tab { store.select(tab) }
         tab.showPlace(place)
         place.showFilesPanel()
-        hooks?.revealInFiles?(place, item)
+        hooks?.perform(.revealInFiles(place, item))
     }
 
     /// Shows `project` in its window again, once another project of the window is in front: a click on its

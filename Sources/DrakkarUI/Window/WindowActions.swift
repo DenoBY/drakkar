@@ -1,4 +1,5 @@
 import AppKit
+import DrakkarCore
 import DrakkarModel
 import DrakkarState
 
@@ -70,4 +71,31 @@ package protocol GitPerformer: AnyObject {
     ///
     /// - Returns: True once it told the outcome of the rename; false when the Retry did nothing.
     func retryBranchRename(_ retry: BranchRenameRetry, in project: ProjectStore) async -> Bool
+}
+
+/// What the files do for the window: Open file, Find in files and a file opened or shown in the tree.
+package enum FilesAction {
+    /// Open file ⇧⌘O.
+    case openFile(ProjectStore)
+    /// Find in files ⇧⌘F.
+    case findInFiles(ProjectStore)
+    /// Shows a file or folder in the Files tree of the place, on its main checkout: Show on <machine> of a send.
+    case revealInFiles(ProjectStore, FileSendItem)
+    /// Opens an absolute file URL in a file tab, at a one-based line when given.
+    case openFileInEditor(ProjectStore, URL, line: Int?)
+}
+
+/// The files of the window: performs every ``FilesAction`` and answers for the projects' files.
+package protocol FilesPerformer: WorkAreaProvider {
+    func perform(_ action: FilesAction)
+    /// The files of a project, made the first time they are asked for: Review asks their language servers.
+    func store(for project: ProjectStore) -> FilesStore
+    /// Opens the file a file-line link names, at its line, in the first of the copies (their roots) that has it.
+    ///
+    /// - Returns: False when none has it, for the caller to say "File not found".
+    func open(_ reference: FileReference, in project: ProjectStore, inFirstOf copies: [URL]) async -> Bool
+    /// Runs before a window closes with its projects, such as to save editor tabs.
+    ///
+    /// - Returns: False to keep the window open.
+    func beforeClose(_ projects: [ProjectStore]) async -> Bool
 }

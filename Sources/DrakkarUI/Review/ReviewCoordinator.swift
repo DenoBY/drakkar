@@ -117,7 +117,7 @@ package final class ReviewCoordinator {
             },
             openFile: { [weak self, weak project] url, line in
                 guard let project else { return }
-                self?.hooks?.openFileInEditor?(project, url, line)
+                self?.hooks?.perform(.openFileInEditor(project, url, line: line))
             },
             showLog: { [weak self, weak project] branch in
                 guard let project else { return }
@@ -126,7 +126,7 @@ package final class ReviewCoordinator {
             machines: { [weak self] in self?.hooks?.machines },
             files: { [weak self, weak project] in
                 guard let project else { return nil }
-                return self?.hooks?.filesStore?(project)
+                return self?.hooks?.files?.store(for: project)
             }
         )
     }
