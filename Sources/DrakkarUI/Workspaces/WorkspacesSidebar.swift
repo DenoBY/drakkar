@@ -873,9 +873,11 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
                         key: Keymap.keys(ofCommand: "commit", in: project.app?.settings.keymap ?? [:]),
                         action: inPlace(of: project) { [weak project] in
                             guard let project else { return }
-                            hooks.commit?(
-                                project,
-                                CommitRequest(copy: project.main, allFiles: false, message: nil) { _ in }
+                            hooks.perform(
+                                .commit(
+                                    project,
+                                    CommitRequest(copy: project.main, allFiles: false, message: nil) { _ in }
+                                )
                             )
                         }
                     )

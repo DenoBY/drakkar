@@ -285,13 +285,15 @@ final class GitHarness {
     private func firstCommit(_ project: ProjectStore) async {
         await project.newWorkspace(agent: .shell)
         await settle()
-        hooks.commit?(
-            project,
-            CommitRequest(copy: project.main, allFiles: true, message: "Initial commit") { committed in
-                Task { @MainActor in
-                    if committed { await project.firstCommitDone() } else { project.cancelFirstCommit() }
+        hooks.perform(
+            .commit(
+                project,
+                CommitRequest(copy: project.main, allFiles: true, message: "Initial commit") { committed in
+                    Task { @MainActor in
+                        if committed { await project.firstCommitDone() } else { project.cancelFirstCommit() }
+                    }
                 }
-            }
+            )
         )
         guard state == "firstcommit-run" else { return }
         await settle()

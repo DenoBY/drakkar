@@ -262,7 +262,7 @@ struct NoticePresenterTests {
         defer { fixture.remove() }
         let hooks = WindowHooks()
         var retried: [BranchRenameRetry] = []
-        hooks.retryBranchRename = { _, retry in
+        hooks.git = RetrySpy { retry in
             retried.append(retry)
             return true
         }
@@ -295,7 +295,7 @@ struct NoticePresenterTests {
         defer { fixture.remove() }
         let hooks = WindowHooks()
         let gate = RetryGate()
-        hooks.retryBranchRename = { _, _ in await gate.wait() }
+        hooks.git = RetrySpy { _ in await gate.wait() }
         let presenter = NoticePresenter(store: fixture.app, hooks: hooks, window: nil)
         let result = Self.renamed(.failed(message: "Permission to drakkar.git denied.", pushed: false))
         let notice = try #require(fixture.post(.branchRenamed(result)))
@@ -415,6 +415,27 @@ struct NoticePresenterTests {
 
     private static func backlog(_ change: BacklogNotice.Change, root: URL) -> BacklogNotice {
         BacklogNotice(change: change, tabID: UUID(), projectRoot: root, place: "main", items: [], changedAt: .now)
+    }
+}
+
+/// Git screens that only answer Retry on origin.
+private final class RetrySpy: GitPerformer {
+    private let retry: (BranchRenameRetry) async -> Bool
+
+    init(_ retry: @escaping (BranchRenameRetry) async -> Bool) {
+        self.retry = retry
+    }
+
+    func perform(_ action: GitAction) {}
+
+    func branchMenu(_ project: ProjectStore, ref: BranchRef) -> PopupMenu {
+        PopupMenu([], width: Metrics.rowMenuWidth)
+    }
+
+    func gitLogPanel(for project: ProjectStore) -> NSView { NSView() }
+
+    func retryBranchRename(_ retry: BranchRenameRetry, in project: ProjectStore) async -> Bool {
+        await self.retry(retry)
     }
 }
 

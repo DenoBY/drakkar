@@ -34,3 +34,40 @@ package enum ReviewAction {
 package protocol ReviewPerformer: AnyObject {
     func perform(_ action: ReviewAction)
 }
+
+/// What the Git screens do for the window: Commit, Push, Update, the branch dialogs and the Git log.
+package enum GitAction {
+    /// Commit… ⌘K in the request's copy; also the first commit of a new repository.
+    case commit(ProjectStore, CommitRequest)
+    /// Push… ⇧⌘K.
+    case push(ProjectStore)
+    /// Update project ⌥⌘T.
+    case updateProject(ProjectStore)
+    /// New branch… ⌥⌘N.
+    case newBranch(ProjectStore)
+    /// Checkout tag or revision….
+    case checkoutRevision(ProjectStore)
+    /// Update all projects ⌥⌘T of a folder of several repositories.
+    case updateAllProjects(ProjectStore)
+    /// Push… ⇧⌘K of a folder of several repositories: Push in turn in each project with commits to push.
+    case pushAllProjects(ProjectStore)
+    /// New branch in all projects… ⌥⌘N of a folder of several repositories.
+    case newBranchInAllProjects(ProjectStore)
+    /// Opens the Git log panel, filtered to a branch or on a commit when one is given.
+    case showGitLog(ProjectStore, GitLogFocus?)
+    /// Undo on the notice of deleted branches: brings the local ones back, then closes the notice.
+    case undoBranchDeletion(ProjectStore, BranchDeletionUndo, notice: UUID)
+}
+
+/// Performs every ``GitAction`` of the window and makes the Git views it shows.
+package protocol GitPerformer: AnyObject {
+    func perform(_ action: GitAction)
+    /// The submenu of a branch row of the branch menu: its `›` actions.
+    func branchMenu(_ project: ProjectStore, ref: BranchRef) -> PopupMenu
+    /// The Git log panel at the bottom of the work area (⌘9), in every mode.
+    func gitLogPanel(for project: ProjectStore) -> NSView
+    /// Retry on origin on the notice of a renamed branch: does again what origin refused, then tells how it went.
+    ///
+    /// - Returns: True once it told the outcome of the rename; false when the Retry did nothing.
+    func retryBranchRename(_ retry: BranchRenameRetry, in project: ProjectStore) async -> Bool
+}

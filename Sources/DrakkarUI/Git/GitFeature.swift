@@ -20,46 +20,10 @@ package final class GitFeature {
         self.services = services
     }
 
-    /// Fills the Git hooks of the project window.
+    /// Performs the window's Git actions and draws the tabs of commits' files.
     package func install(in hooks: WindowHooks) {
         self.hooks = hooks
-        hooks.commit = { [weak self] project, request in
-            Task { await self?.showCommit(project, request: request) }
-        }
-        hooks.push = { [weak self] project in
-            Task { await self?.showPush(project) }
-        }
-        hooks.updateProject = { [weak self] project in
-            Task { await self?.showUpdate(project) }
-        }
-        hooks.newBranch = { [weak self] project in
-            Task { await self?.showNewBranch(project) }
-        }
-        hooks.checkoutRevision = { [weak self] project in
-            Task { await self?.showCheckout(project) }
-        }
-        hooks.updateAllProjects = { [weak self] project in
-            Task { await self?.updateAllProjects(project) }
-        }
-        hooks.pushAllProjects = { [weak self] project in
-            self?.pushAllProjects(project)
-        }
-        hooks.newBranchInAllProjects = { [weak self] project in
-            Task { await self?.showNewBranchInAllProjects(project) }
-        }
-        hooks.branchActions = { [weak self] project, ref in
-            self?.branchActions(project, ref: ref) ?? PopupMenu([], width: Metrics.rowMenuWidth)
-        }
-        hooks.gitLogPanel = { [weak self] project in
-            guard let self else { return NSView() }
-            let state = self.state(of: project)
-            let panel = GitLogPanel(store: state.log, project: project, feature: self)
-            state.logPanel = panel
-            return panel
-        }
-        hooks.showGitLog = { [weak self] project, focus in
-            self?.showLog(project, focus: focus)
-        }
+        hooks.git = self
         hooks.tabContent[CommitFileTab.kind] = { [weak self] project, tab in
             guard case .custom(let content) = tab.content, let file = CommitFileTab(content) else {
                 return NSView()
@@ -68,12 +32,6 @@ package final class GitFeature {
                 guard let project else { return }
                 self?.openInReview(project, commit: commit, path: file.path, parent: file.parent)
             }
-        }
-        hooks.undoBranchDeletion = { [weak self] project, undo, notice in
-            self?.undoBranchDeletion(undo, in: project, notice: notice)
-        }
-        hooks.retryBranchRename = { [weak self] project, retry in
-            await self?.retryBranchRename(retry, in: project) ?? false
         }
     }
 
@@ -901,5 +859,43 @@ final class DivergedAnswer {
         if let windowClose { NotificationCenter.default.removeObserver(windowClose) }
         onAnswer()
         continuation.resume(returning: mode)
+    }
+}
+
+extension GitFeature: GitPerformer {
+    package func perform(_ action: GitAction) {
+        switch action {
+        case .commit(let project, let request):
+            Task { [weak self] in await self?.showCommit(project, request: request) }
+        case .push(let project):
+            Task { [weak self] in await self?.showPush(project) }
+        case .updateProject(let project):
+            Task { [weak self] in await self?.showUpdate(project) }
+        case .newBranch(let project):
+            Task { [weak self] in await self?.showNewBranch(project) }
+        case .checkoutRevision(let project):
+            Task { [weak self] in await self?.showCheckout(project) }
+        case .updateAllProjects(let project):
+            Task { [weak self] in await self?.updateAllProjects(project) }
+        case .pushAllProjects(let project):
+            pushAllProjects(project)
+        case .newBranchInAllProjects(let project):
+            Task { [weak self] in await self?.showNewBranchInAllProjects(project) }
+        case .showGitLog(let project, let focus):
+            showLog(project, focus: focus)
+        case .undoBranchDeletion(let project, let undo, let notice):
+            undoBranchDeletion(undo, in: project, notice: notice)
+        }
+    }
+
+    package func branchMenu(_ project: ProjectStore, ref: BranchRef) -> PopupMenu {
+        branchActions(project, ref: ref)
+    }
+
+    package func gitLogPanel(for project: ProjectStore) -> NSView {
+        let state = state(of: project)
+        let panel = GitLogPanel(store: state.log, project: project, feature: self)
+        state.logPanel = panel
+        return panel
     }
 }

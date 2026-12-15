@@ -1120,20 +1120,22 @@ enum BranchMenu {
             }
         }
         let counts = counts(ahead: root.totalAhead, behind: root.totalBehind)
-        var update = action("Update all projects", .update, "update") { $0.updateAllProjects?($1) }
+        var update = action("Update all projects", .update, "update") { $0.perform(.updateAllProjects($1)) }
         update.titleCount = counts.behind
         entries.append(.item(update))
         // One message, a commit in each project with checked files.
         var commit = action("Commit…", .commit, "commit") { hooks, root in
-            hooks.commit?(
-                root,
-                CommitRequest(copy: hooks.currentCopy(of: root), allFiles: false, message: nil) { _ in }
+            hooks.perform(
+                .commit(
+                    root,
+                    CommitRequest(copy: hooks.currentCopy(of: root), allFiles: false, message: nil) { _ in }
+                )
             )
         }
         let changed = projects.filter { $0.repository.store.uncommittedCount > 0 }.map(\.repository.project.name)
         commit.detail = changed.isEmpty ? nil : "in " + changed.joined(separator: ", ")
         entries.append(.item(commit))
-        var push = action("Push…", .push, "push") { $0.pushAllProjects?($1) }
+        var push = action("Push…", .push, "push") { $0.perform(.pushAllProjects($1)) }
         let pushing = projects.filter { $0.repository.store.ahead > 0 }.map(\.repository.project.name)
         push.titleCount = counts.ahead
         push.detail = pushing.isEmpty ? nil : "in " + pushing.joined(separator: ", ")
@@ -1143,7 +1145,7 @@ enum BranchMenu {
         }
         entries.append(.item(push))
         entries.append(
-            .item(action("New branch in all projects…", .plus, "newBranch") { $0.newBranchInAllProjects?($1) })
+            .item(action("New branch in all projects…", .plus, "newBranch") { $0.perform(.newBranchInAllProjects($1)) })
         )
         entries.append(.divider)
         var group = MenuItem("Projects")
@@ -1218,30 +1220,34 @@ enum BranchMenu {
         let counts = counts(ahead: project.ahead, behind: project.behind)
         let name = asProject ? project.repositoryName : nil
         action(name.map { "Update \($0)" } ?? "Update project", .update, "update", count: counts.behind) {
-            $0.updateProject?($1)
+            $0.perform(.updateProject($1))
         }
         let nothingToCommit = asProject && project.uncommittedCount == 0
         action("Commit…", .commit, "commit", off: nothingToCommit ? "nothing to commit" : nil) { hooks, project in
-            hooks.commit?(
-                project,
-                CommitRequest(copy: hooks.currentCopy(of: project), allFiles: false, message: nil) { _ in }
+            hooks.perform(
+                .commit(
+                    project,
+                    CommitRequest(copy: hooks.currentCopy(of: project), allFiles: false, message: nil) { _ in }
+                )
             )
         }
         let upToDate = asProject && project.isUpToDateWithUpstream
-        action("Push…", .push, "push", count: counts.ahead, off: upToDate ? "up to date" : nil) { $0.push?($1) }
+        action("Push…", .push, "push", count: counts.ahead, off: upToDate ? "up to date" : nil) {
+            $0.perform(.push($1))
+        }
         entries.append(.divider)
-        action("New branch…", .plus, "newBranch") { $0.newBranch?($1) }
-        action("Checkout tag or revision…", .tag, nil) { $0.checkoutRevision?($1) }
+        action("New branch…", .plus, "newBranch") { $0.perform(.newBranch($1)) }
+        action("Checkout tag or revision…", .tag, nil) { $0.perform(.checkoutRevision($1)) }
         entries.append(.divider)
 
         let inWorkspace = project.branchHolders
         func branchRow(_ ref: BranchRef, depth: Int, title: String, inRecent: Bool) -> MenuEntry {
             var item = MenuItem(title, icon: .branch)
             item.submenu = { [weak project, weak hooks] in
-                guard let project, let actions = hooks?.branchActions else {
+                guard let project, let git = hooks?.git else {
                     return PopupMenu([], width: Metrics.rowMenuWidth)
                 }
-                return actions(project, ref)
+                return git.branchMenu(project, ref: ref)
             }
             item.searchText = ref.name
             item.indent = Self.indent(depth: depth)

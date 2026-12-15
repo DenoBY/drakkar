@@ -336,9 +336,11 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
     /// Opens Commit: a first commit in the main checkout, else in the copy of the current context.
     private func commit(_ project: ProjectStore, allFiles: Bool) {
         let copy = allFiles ? project.main : hooks.currentCopy(of: project)
-        hooks.commit?(
-            project,
-            CommitRequest(copy: copy, allFiles: allFiles, message: allFiles ? "Initial commit" : nil) { _ in }
+        hooks.perform(
+            .commit(
+                project,
+                CommitRequest(copy: copy, allFiles: allFiles, message: allFiles ? "Initial commit" : nil) { _ in }
+            )
         )
     }
 
@@ -699,9 +701,9 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
     @objc package func pushBranch(_ sender: Any?) {
         guard let project else { return }
         if project.repository.isMultiRepo {
-            hooks.pushAllProjects?(project)
+            hooks.perform(.pushAllProjects(project))
         } else if project.repository.isGit {
-            hooks.push?(project)
+            hooks.perform(.push(project))
         }
     }
 
@@ -709,9 +711,9 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
     @objc package func updateProject(_ sender: Any?) {
         guard let project else { return }
         if project.repository.isMultiRepo {
-            hooks.updateAllProjects?(project)
+            hooks.perform(.updateAllProjects(project))
         } else if project.repository.isGit {
-            hooks.updateProject?(project)
+            hooks.perform(.updateProject(project))
         }
     }
 
@@ -719,9 +721,9 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
     @objc package func newBranch(_ sender: Any?) {
         guard let project else { return }
         if project.repository.isMultiRepo {
-            hooks.newBranchInAllProjects?(project)
+            hooks.perform(.newBranchInAllProjects(project))
         } else if project.repository.isGit {
-            hooks.newBranch?(project)
+            hooks.perform(.newBranch(project))
         }
     }
 

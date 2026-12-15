@@ -121,7 +121,7 @@ package final class ReviewCoordinator {
             },
             showLog: { [weak self, weak project] branch in
                 guard let project else { return }
-                self?.hooks?.showGitLog?(project, branch.map(GitLogFocus.branch))
+                self?.hooks?.perform(.showGitLog(project, branch.map(GitLogFocus.branch)))
             },
             machines: { [weak self] in self?.hooks?.machines },
             files: { [weak self, weak project] in
@@ -135,8 +135,8 @@ package final class ReviewCoordinator {
     /// in (the main checkout's or a parent workspace's) or in the workspace Resolve myself starts in.
     fileprivate func commit(_ project: ProjectStore, folder: URL, completion: @escaping (Bool) -> Void) {
         let copy = project.workspace(at: folder) ?? project.main
-        guard let commit = hooks?.commit else { return completion(false) }
-        commit(project, CommitRequest(copy: copy, allFiles: false, message: nil, completion: completion))
+        guard let git = hooks?.git else { return completion(false) }
+        git.perform(.commit(project, CommitRequest(copy: copy, allFiles: false, message: nil, completion: completion)))
     }
 
     /// Merge into main… / Push branch, opening upward from the split button.

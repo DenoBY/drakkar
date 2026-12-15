@@ -356,7 +356,7 @@ final class BacklogController {
     /// Opens the Git log on the commit that finished a task.
     func showCommit(_ hash: String) {
         guard let project else { return }
-        hooks?.showGitLog?(project, .commit(hash, project: nil))
+        hooks?.perform(.showGitLog(project, .commit(hash, project: nil)))
     }
 }
 

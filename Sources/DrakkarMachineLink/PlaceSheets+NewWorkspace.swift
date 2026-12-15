@@ -77,7 +77,7 @@ extension PlaceSheets {
             if let workspace = ([store.main] + store.workspaces).first(where: { $0.branch == branch }) {
                 hooks?.perform(.pushWorkspace(store, workspace))
             } else {
-                hooks?.push?(store)
+                hooks?.perform(.push(store))
             }
         }
     }

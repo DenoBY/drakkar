@@ -59,33 +59,8 @@ package final class WindowHooks {
 
     // MARK: - Git (U5)
 
-    /// Commit… ⌘K in the request's copy; also the first commit of a new repository.
-    package var commit: ((ProjectStore, CommitRequest) -> Void)?
-    /// Push… ⇧⌘K.
-    package var push: ((ProjectStore) -> Void)?
-    /// Update project ⌥⌘T.
-    package var updateProject: ((ProjectStore) -> Void)?
-    /// New branch… ⌥⌘N.
-    package var newBranch: ((ProjectStore) -> Void)?
-    /// Checkout tag or revision….
-    package var checkoutRevision: ((ProjectStore) -> Void)?
-    /// Update all projects ⌥⌘T of a folder of several repositories.
-    package var updateAllProjects: ((ProjectStore) -> Void)?
-    /// Push… ⇧⌘K of a folder of several repositories: Push in turn in each project with commits to push.
-    package var pushAllProjects: ((ProjectStore) -> Void)?
-    /// New branch in all projects… ⌥⌘N of a folder of several repositories.
-    package var newBranchInAllProjects: ((ProjectStore) -> Void)?
-    /// Makes the submenu of a branch row of the branch menu: its `›` actions.
-    package var branchActions: ((ProjectStore, BranchRef) -> PopupMenu)?
-    /// The Git log panel at the bottom of the work area (⌘9), in every mode; `nil` leaves the slot empty.
-    package var gitLogPanel: ((ProjectStore) -> NSView)?
-    /// Opens the Git log panel, filtered to a branch or on a commit when one is given.
-    package var showGitLog: ((ProjectStore, GitLogFocus?) -> Void)?
-    /// Undo on the notice of deleted branches: brings the local ones back, then closes the notice, by id.
-    package var undoBranchDeletion: ((ProjectStore, BranchDeletionUndo, UUID) -> Void)?
-    /// Retry on origin on the notice of a renamed branch: does again what origin refused, then tells how it went;
-    /// true once it told the outcome of the rename, false when the Retry did nothing.
-    package var retryBranchRename: ((ProjectStore, BranchRenameRetry) async -> Bool)?
+    /// The Git screens, which perform the ``GitAction``s; `nil` in a harness or test that leaves them out.
+    package var git: (any GitPerformer)?
 
     // MARK: - Modes and tabs (U6, U7)
 
@@ -161,6 +136,11 @@ package final class WindowHooks {
     /// Has Review perform `action`; nothing without it.
     package func perform(_ action: ReviewAction) {
         review?.perform(action)
+    }
+
+    /// Has the Git screens perform `action`; nothing without them.
+    package func perform(_ action: GitAction) {
+        git?.perform(action)
     }
 
     /// The provider of a mode another part of the app draws; `nil` for Workspaces, which the window
