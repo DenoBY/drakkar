@@ -7,10 +7,22 @@ import Testing
 private final class Rig {
     var sent: [String] = []
     var delayed: [(delay: Duration, work: @MainActor () -> Void)] = []
+    /// Whether libghostty runs a search thread, which `search:` and `end_search` end, answering true.
+    var searching = false
     lazy var driver = TerminalSearchDriver(
-        perform: { [unowned self] in self.sent.append($0) },
+        perform: { [unowned self] in self.answer($0) },
         schedule: { [unowned self] delay, work in self.delayed.append((delay, work)) }
     )
+
+    private func answer(_ action: String) -> Bool {
+        sent.append(action)
+        if action == "search:" || action == "end_search" {
+            defer { searching = false }
+            return searching
+        }
+        if action.hasPrefix("search:") { searching = true }
+        return true
+    }
 
     /// Runs the delayed work waiting for `delay`, oldest first.
     func runDelayed(_ delay: Duration) {
@@ -18,15 +30,34 @@ private final class Rig {
         delayed.removeAll { $0.delay == delay }
         due.forEach { $0.work() }
     }
+
+    /// Runs all delayed work, whatever it waits for.
+    func runAllDelayed() {
+        let due = delayed
+        delayed = []
+        due.forEach { $0.work() }
+    }
+
+    /// What libghostty reports once the needle changed under a running search.
+    func reportReplaced() {
+        driver.received(total: 0)
+        driver.received(selectedFromNewest: nil)
+    }
+
+    /// What libghostty reports once its search thread ended.
+    func reportEnded() {
+        driver.received(total: nil)
+        driver.received(selectedFromNewest: nil)
+    }
 }
 
-@Test("A needle goes to libghostty with a move to its newest match behind it")
+@Test("A needle goes to libghostty alone; nothing is current before a match is found")
 @MainActor
-func needleSelectsNewest() {
+func needleSearched() {
     let rig = Rig()
     rig.driver.begin()
     rig.driver.setNeedle("conn")
-    #expect(rig.sent == ["search:conn", "navigate_search:next"])
+    #expect(rig.sent == ["search:conn"])
     #expect(rig.driver.state == TerminalSearch(needle: "conn"))
 }
 
@@ -40,7 +71,101 @@ func shortNeedleWaits() {
     #expect(rig.sent.isEmpty)
     rig.runDelayed(TerminalSearchDriver.shortNeedleDelay)
     // Only the needle typed last is searched for.
-    #expect(rig.sent == ["search:co", "navigate_search:next"])
+    #expect(rig.sent == ["search:co"])
+}
+
+@Test("A current match reported long after the total is not asked for again")
+@MainActor
+func lateSelectionKeepsNewest() {
+    let rig = Rig()
+    rig.driver.begin()
+    rig.driver.setNeedle("conn")
+    rig.driver.received(total: 20)
+    rig.runAllDelayed()
+    rig.driver.received(selectedFromNewest: 0)
+    #expect(rig.sent == ["search:conn", "navigate_search:next"])
+    #expect(rig.driver.state?.position == 20)
+}
+
+@Test("The first match found is made current once, however late or many the totals")
+@MainActor
+func selectsFirstFoundOnce() {
+    let rig = Rig()
+    rig.driver.begin()
+    rig.driver.setNeedle("conn")
+    // Matches only in the scrollback: the search reports none at first.
+    rig.driver.received(total: 0)
+    #expect(rig.sent == ["search:conn"])
+    rig.driver.received(total: 4)
+    #expect(rig.sent == ["search:conn", "navigate_search:next"])
+    rig.driver.received(total: 20)
+    rig.runAllDelayed()
+    rig.driver.received(total: 21)
+    #expect(rig.sent == ["search:conn", "navigate_search:next"])
+    #expect(rig.driver.state?.total == 21)
+    #expect(rig.delayed.isEmpty)
+}
+
+@Test("Reports of the needle before are dropped until libghostty says its search was replaced")
+@MainActor
+func dropsReportsOfReplacedNeedle() {
+    let rig = Rig()
+    rig.driver.begin()
+    rig.driver.setNeedle("connect")
+    rig.driver.received(total: 5)
+    rig.driver.received(selectedFromNewest: 0)
+    // Backspace to a needle with more matches, then on to one with fewer.
+    rig.driver.setNeedle("conn")
+    rig.driver.setNeedle("connection")
+    rig.sent = []
+    rig.driver.received(total: 6)
+    rig.driver.received(selectedFromNewest: 1)
+    rig.reportReplaced()
+    rig.driver.received(total: 40)
+    rig.driver.received(selectedFromNewest: 0)
+    #expect(rig.sent.isEmpty)
+    #expect(rig.driver.state == TerminalSearch(needle: "connection"))
+    rig.reportReplaced()
+    rig.driver.received(total: 0)
+    rig.driver.received(total: 2)
+    #expect(rig.sent == ["navigate_search:next"])
+    rig.driver.received(selectedFromNewest: 0)
+    #expect(rig.driver.state == TerminalSearch(needle: "connection", total: 2, selectedFromNewest: 0))
+}
+
+@Test("A needle changed only in case starts the search over: libghostty would keep the one it has")
+@MainActor
+func caseOnlyChangeRestarts() {
+    let rig = Rig()
+    rig.driver.begin()
+    rig.driver.setNeedle("conn")
+    rig.driver.received(total: 3)
+    rig.driver.setNeedle("CONN")
+    #expect(rig.sent == ["search:conn", "navigate_search:next", "search:", "search:CONN"])
+    rig.driver.received(selectedFromNewest: 0)
+    rig.reportEnded()
+    rig.driver.received(total: 3)
+    #expect(rig.sent.last == "navigate_search:next")
+    #expect(rig.driver.state?.total == 3)
+}
+
+@Test("Reports of a search are dropped while a short needle waits and after it is cleared")
+@MainActor
+func dropsReportsOfUnsentNeedle() {
+    let rig = Rig()
+    rig.driver.begin()
+    rig.driver.setNeedle("conn")
+    rig.driver.setNeedle("co")
+    rig.driver.received(total: 7)
+    #expect(rig.driver.state == TerminalSearch(needle: "co"))
+    rig.driver.setNeedle("")
+    #expect(rig.sent == ["search:conn", "search:"])
+    rig.driver.received(total: 7)
+    rig.reportEnded()
+    #expect(rig.driver.state == TerminalSearch(needle: ""))
+    rig.driver.setNeedle("session")
+    rig.driver.received(total: 1)
+    #expect(rig.sent == ["search:conn", "search:", "search:session", "navigate_search:next"])
 }
 
 @Test("Zero matches count only once the search had time to find some")
@@ -84,39 +209,15 @@ func moves() {
     rig.driver.begin()
     #expect(!rig.driver.move(.older))
     rig.driver.setNeedle("conn")
-    rig.sent = []
     rig.driver.received(total: 3)
     rig.driver.received(selectedFromNewest: 0)
+    rig.sent = []
     rig.driver.move(.older)
     rig.driver.move(.newer)
     #expect(rig.sent == ["navigate_search:next", "navigate_search:previous"])
 }
 
-@Test("Matches found after the first move are made current once, unless one already is")
-@MainActor
-func selectsFirstFoundLater() {
-    let rig = Rig()
-    rig.driver.begin()
-    rig.driver.setNeedle("conn")
-    rig.sent = []
-    rig.driver.received(total: 4)
-    rig.runDelayed(TerminalSearchDriver.selectionGrace)
-    #expect(rig.sent == ["navigate_search:next"])
-    rig.driver.received(selectedFromNewest: 0)
-    rig.driver.received(total: 6)
-    rig.runDelayed(TerminalSearchDriver.selectionGrace)
-    #expect(rig.sent == ["navigate_search:next"])
-
-    // The current match arriving in the same report as the total needs no second ask.
-    rig.driver.setNeedle("session")
-    rig.sent = []
-    rig.driver.received(total: 2)
-    rig.driver.received(selectedFromNewest: 0)
-    rig.runDelayed(TerminalSearchDriver.selectionGrace)
-    #expect(rig.sent.isEmpty)
-}
-
-@Test("Closing ends libghostty's search and ignores its late reports")
+@Test("Closing ends libghostty's search and ignores its late reports, also once find opens again")
 @MainActor
 func closing() {
     let rig = Rig()
@@ -129,6 +230,16 @@ func closing() {
     rig.driver.received(selectedFromNewest: 0)
     rig.runDelayed(TerminalSearchDriver.settleDelay)
     #expect(rig.driver.state == nil)
+
+    rig.driver.begin()
+    rig.driver.setNeedle("conn")
+    rig.driver.received(total: 5)
+    rig.driver.received(selectedFromNewest: 0)
+    #expect(rig.driver.state == TerminalSearch(needle: "conn"))
+    rig.reportEnded()
+    rig.driver.received(total: 4)
+    #expect(rig.driver.state?.total == 4)
+    #expect(rig.sent == ["search:conn", "end_search", "search:conn", "navigate_search:next"])
 }
 
 @Test("The needle reaches libghostty as typed: colons and spaces at either end stay")
