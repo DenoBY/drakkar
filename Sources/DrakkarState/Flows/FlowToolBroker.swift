@@ -28,8 +28,7 @@ final class FlowToolBroker {
         await flows.sentToThisMac()
         // Re-check after await: the pane may have gone meanwhile.
         guard let caller = app.toolCaller(ofAgent: agentID) else { return .error(Self.unknownPane(agentID)) }
-        var root: URL?
-        if case .project(let place) = caller { root = place.project.project.root }
+        let root = Self.root(of: caller)
         let facts = FlowToolFacts(
             inScratch: root == nil,
             assigned: root.flatMap(flows.assignedFlow(forProject:)),
@@ -41,6 +40,10 @@ final class FlowToolBroker {
         case .failure(let error): return .error(AppStore.hostToolFailure(tool, error, check: FlowMCPTools.flowGet))
         }
         guard let change = answer.flow else { return answer.result }
+        // Re-check after await: the pane may have gone, or moved to another project, while the host checked the change.
+        guard let caller = app.toolCaller(ofAgent: agentID), Self.root(of: caller) == root else {
+            return .error(Self.unknownPane(agentID))
+        }
         let author = FlowChangeAuthor(agent: caller.agent, agentID: agentID, host: .thisMac)
         let scope =
             root.map { ProposalScope.project(root: $0, own: flows.ownFlow(forProject: $0)?.slug) } ?? .everything
@@ -50,6 +53,12 @@ final class FlowToolBroker {
         } catch {
             return .error(error.failure.map(Self.text(of:)) ?? "Drakkar did not change the flows: \(error.reason).")
         }
+    }
+
+    /// The root of the caller's project, `nil` in Scratch.
+    private static func root(of caller: AgentToolCaller) -> URL? {
+        guard case .project(let place) = caller else { return nil }
+        return place.project.project.root
     }
 
     /// The names of the projects that chose each flow, by its slug.
