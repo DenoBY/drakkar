@@ -112,7 +112,9 @@ final class WorkspaceSettingsToolBroker {
         guard let app, let found = app.place(ofAgent: agentID) else {
             return AgentWorkspaceBroker.noPane(agentID)
         }
-        if tool == WorkspaceSettingsMCPTools.workspaceSettings || tool == WorkspaceSettingsMCPTools.workspaceSetupGuide {
+        if tool == WorkspaceSettingsMCPTools.workspaceSettings
+            || tool == WorkspaceSettingsMCPTools.workspaceSetupGuide
+        {
             return await askHost(tool, arguments, agentID: agentID, place: found.project, app: app)
         }
         // The agent may have just edited the files: what the tools read and compare is how they are now.

@@ -152,7 +152,8 @@ struct FlowToolBrokerTests {
         let fixture = try await fixture(transport: { held.wrap($0) })
         let place = try #require(fixture.harness.store.place(ofAgent: fixture.agent))
         held.arm(RPCMethod.agentTool.name)
-        let saving = Task { await fixture.call(FlowMCPTools.flowLineSave, ["kind": "rule", "title": "X", "text": "Y"]) }
+        let line: [String: JSONValue] = ["kind": "rule", "title": "X", "text": "Y"]
+        let saving = Task { await fixture.call(FlowMCPTools.flowLineSave, line) }
         #expect(await eventually { held.isHolding })
         place.project.removeTab(place.tab)
         held.release()

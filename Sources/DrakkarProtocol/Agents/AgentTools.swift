@@ -92,9 +92,10 @@ package struct BacklogToolFacts: Codable, Hashable, Sendable {
     }
 }
 
-/// What this Mac's window tells the engine of a flow tool's call that the engine does not know: whether the caller is
-/// the agent of its Scratch, which no host places, and the projects that chose each flow. Which flow the caller's
-/// project names the engine reads in the preferences the window sent it first.
+/// What this Mac's window tells the engine of a flow tool's call that the engine does not know.
+///
+/// Whether the caller is the agent of its Scratch, which no host places, and the projects that chose each flow. Which
+/// flow the caller's project names the engine reads in the preferences the window sent it first.
 package struct FlowToolFacts: Codable, Hashable, Sendable {
     /// Whether the caller is the agent of the window's Scratch: it reaches every flow and names the one it means.
     package var inScratch: Bool
@@ -107,9 +108,10 @@ package struct FlowToolFacts: Codable, Hashable, Sendable {
     }
 }
 
-/// What this Mac's window tells the engine of a `workspace_settings` call that the engine does not know: the projects
-/// it has read, the machines that hold each, and the workspaces it lists with what runs there now. The preferences and
-/// the last runs the window sent this Mac's host before it asks.
+/// What this Mac's window tells the engine of a `workspace_settings` call that the engine does not know.
+///
+/// The projects it has read, the machines that hold each, and the workspaces it lists with what runs there now. The
+/// preferences and the last runs the window sent this Mac's host before it asks.
 package struct SettingsToolFacts: Codable, Hashable, Sendable {
     /// The caller's project and each project of its folder the window has read, by normalized root; one of the folder
     /// left out is one the window still reads.
@@ -274,9 +276,10 @@ package struct BacklogAgentChange: Codable, Hashable, Sendable {
 }
 
 extension RPCMethod where Params == AgentToolParams, Result == StreamedAnswer {
-    /// Runs one of Drakkar's MCP tools for the agent of a pane, as the host's `/mcp` does: this Mac's window asks it for
-    /// the tools the host answers, and tells the user what changed. The ``AgentToolAnswer`` comes on the stream: a
-    /// backlog's list or a project's settings can outgrow an RPC frame.
+    /// Runs one of Drakkar's MCP tools for the agent of a pane, as the host's `/mcp` does.
+    ///
+    /// This Mac's window asks it for the tools the host answers, and tells the user what changed. The
+    /// ``AgentToolAnswer`` comes on the stream: a backlog's list or a project's settings can outgrow an RPC frame.
     package static var agentTool: Self { Self("agent.tool", changesState: true) }
 }
 
