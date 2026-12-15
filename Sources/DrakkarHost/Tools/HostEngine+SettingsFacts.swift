@@ -7,14 +7,15 @@ import DrakkarProtocol
     import Foundation
 #endif
 
-// What `workspace_settings` of a server's agent reads of a project on the server's own disk, as the Mac's window reads
-// it of its projects (`ProjectStore.copyListFacts`, `drakkarFolder`, `workspaceFileSharing`): which lines of the copy
-// list git ignores or sees, what of `.drakkar/workspace/` Drakkar brings, and whether the project's file is Kept local.
+// What `workspace_settings` reads of a project on the machine's own disk: which lines of the copy list git ignores or
+// sees, what of `.drakkar/workspace/` Drakkar brings, and whether the project's file is Kept local.
 extension HostEngine {
-    /// The project's machine as a server's agent knows it, in the tools' words.
-    static let toolMachine = "this server"
-    /// Where Drakkar's own settings of a server's project are kept, in the tools' words.
-    static let ownSettings = "The user's Mac"
+    /// The project's machine as its agent knows it, in the tools' words.
+    var toolMachine: String { startsAgents ? "this server" : "this Mac" }
+    /// Where Drakkar's own settings of the project are kept, in the tools' words: on the user's Mac, this one or not.
+    var ownSettings: String { startsAgents ? "The user's Mac" : "This Mac" }
+    /// Where the copy list of Drakkar's own settings is read from, in the tools' words.
+    var ownListPlace: String { startsAgents ? "the user's Mac" : "this Mac" }
 
     /// The project at `root` with its settings and preferences, for the settings tools.
     struct SettingsProject: Sendable {
@@ -43,7 +44,7 @@ extension HostEngine {
         let sharing = await fileSharing(of: project.root)
         var object: [String: JSONValue] = [
             "stored_in": .string(
-                WorkspaceSettingsWords.storedIn(inFile: inFile, sharing: sharing, ownSettings: Self.ownSettings)
+                WorkspaceSettingsWords.storedIn(inFile: inFile, sharing: sharing, ownSettings: ownSettings)
             ),
             "setup": settings.setup.map(JSONValue.string) ?? .null,
             "full_setup": settings.fullSetup.map(JSONValue.string) ?? .null,
@@ -53,14 +54,12 @@ extension HostEngine {
                     WorkspaceSettingsWords.copyEntry(
                         of: $0,
                         lines: lines,
-                        machine: Self.toolMachine,
+                        machine: toolMachine,
                         shared: settings.shared.contains($0.path)
                     )
                 }
             ),
-            "copy_read_from": .string(
-                inFile ? WorkspaceConfig.relativePath : settings.copyListFile ?? "the user's Mac"
-            ),
+            "copy_read_from": .string(inFile ? WorkspaceConfig.relativePath : settings.copyListFile ?? ownListPlace),
             "presets": .array(WorkspaceSettingsWords.presets(of: list)),
             "brought_by_drakkar": .array(
                 WorkspaceSettingsWords.brought(folder: folder, inFile: inFile, sharing: sharing)

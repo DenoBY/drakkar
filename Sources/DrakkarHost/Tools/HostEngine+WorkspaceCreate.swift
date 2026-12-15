@@ -348,12 +348,21 @@ extension HostEngine {
         return WorkspaceCreationWords.leftBehind(caller.name, paths: status.changes.map(\.path), head: head)
     }
 
-    /// True when a new workspace's setup will wait for "Run this setup?": one the user did not type, neither approved
-    /// as it is now nor skipped.
+    /// True when a new workspace's setup will wait for "Run this setup?" (``setupGate(of:for:preferences:)``).
     private func setupWaits(in project: URL, preferences: ProjectPreferences) async -> Bool {
         let settings = await maker.settings(of: project, preferences: preferences)
-        guard settings.setup != nil, let commands = settings.commandSource.approvable else { return false }
-        return !preferences.approvedCommands.contains(commands) && !preferences.skippedCommands.contains(commands)
+        guard settings.setup != nil else { return false }
+        return setupGate(of: settings.commandSource.approvable, for: project, preferences: preferences) == .waits
+    }
+
+    /// What a new workspace's setup with `commands` in `project` does: the open questions are the children of the
+    /// project that wait for an answer about them.
+    func setupGate(of commands: WorkspaceCommands?, for project: URL, preferences: ProjectPreferences) -> SetupGate {
+        let key = PathKey.normalized(project)
+        let asked = childStarts.waiting.values.filter {
+            PathKey.normalized(URL(filePath: $0.wait.project, directoryHint: .isDirectory)) == key
+        }
+        return preferences.setupGate(for: commands, asked: asked.map(\.wait.commands))
     }
 
     // MARK: - Making a child
@@ -519,16 +528,16 @@ extension HostEngine {
     // MARK: - Setup
 
     /// Runs the child's setup as the Mac allowed it, then starts its agent; a setup the user has not approved waits
-    /// for the answer, one the user skipped does not run.
+    /// for the answer, one the user skipped does not run unless a question about it is open, which it joins.
     func setUp(_ start: ChildStart) async {
         if start.group != nil { return await setUpGroup(start) }
         let key = PathKey.normalized(start.workspace.path)
         let preferences = flows.macSettings?.preferences(of: start.project) ?? ProjectPreferences(root: start.project)
         let settings = await maker.settings(of: start.project, preferences: preferences)
         if let commands = settings.commandSource.approvable, let setup = settings.setup,
-            !preferences.approvedCommands.contains(commands)
+            case let gate = setupGate(of: commands, for: start.project, preferences: preferences), gate != .runs
         {
-            guard preferences.skippedCommands.contains(commands) else {
+            guard gate == .skips else {
                 wait(start, commands: commands, origin: settings.commandSource.origin)
                 return
             }

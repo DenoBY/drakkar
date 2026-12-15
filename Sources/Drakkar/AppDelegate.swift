@@ -941,6 +941,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             flowPlugins: storage.folder.map {
                 FlowPluginSetup(root: agent.flowPluginRoot(in: $0), name: ClaudeFlowPlugins.folderName)
             },
+            // The ids of the lines and sets its windows' agents add, as the windows name them.
+            flowFold: FlowSlug.folded,
             keepAwake: keepAwake
         )
         Task { await engine.followLid() }

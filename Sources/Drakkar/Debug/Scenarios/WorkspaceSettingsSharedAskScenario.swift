@@ -19,7 +19,8 @@ enum WorkspaceSettingsSharedAskScenario {
         block: .machines,
         covers: ScenarioPaths(
             "Sources/DrakkarState/Agents/WorkspaceSettingsToolBroker.swift",
-            "Sources/DrakkarState/Agents/WorkspaceSettingsToolBroker+Read.swift",
+            "Sources/DrakkarState/Agents/WorkspaceSettingsToolBroker+Facts.swift",
+            "Sources/DrakkarHost/Tools/HostEngine+SettingsTools.swift",
             "Sources/DrakkarModel/MCP/WorkspaceSettingsMCPTools.swift",
             "Sources/DrakkarModel/MCP/WorkspaceSettingsWords+Shared.swift",
             "Sources/DrakkarState/Project/ProjectStore+WorkspaceSettings.swift",

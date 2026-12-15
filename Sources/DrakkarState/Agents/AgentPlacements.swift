@@ -70,7 +70,7 @@ final class AgentPlacements {
                 if case .tool(let params, let answered) = call {
                     Task {
                         do {
-                            answered.resume(returning: try await client.call(.agentTool, params))
+                            answered.resume(returning: try await client.agentTool(params))
                         } catch {
                             answered.resume(throwing: error)
                         }

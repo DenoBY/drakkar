@@ -18,17 +18,20 @@ struct GroupRunTarget: Sendable {
     let settings: ProjectWorkspaceSettings
 }
 
-// The workspace settings tools of a server's agent in a folder of several repositories, as the Mac's window answers
-// its own (`WorkspaceSettingsToolBroker+Read`, `+Run`, `+Try`): the folder's summary of each project's setup, ports and
-// runs; the setups of a workspace's projects, each in its worktree in the folder's order; a trial workspace of the
-// projects with a setup. Each project runs by the Mac's settings of it, and only what the user allowed.
+// The workspace settings tools of an agent in a folder of several repositories: the folder's summary of each project's
+// setup, ports and runs, for this Mac's agents too; for a server's agent, the setups of a workspace's projects, each in
+// its worktree in the folder's order, and a trial workspace of the projects with a setup, as the Mac's window runs its
+// own (`WorkspaceSettingsToolBroker+Run`, `+Try`). Each project runs by the Mac's settings of it, and only what the
+// user allowed.
 extension HostEngine {
     // MARK: - Reading
 
     /// `workspace_settings` in a folder of several repositories without `project`: the folder's own settings when it
     /// has no git, and each project's place in the folder, ports, setup, commands and the last setup of its worktree
     /// in each workspace.
-    func folderSummary(of project: ToolProject, _ preferences: ProjectPreferences) async -> JSONValue {
+    func folderSummary(of project: ToolProject, _ preferences: ProjectPreferences, told: ToldSettings) async
+        -> JSONValue
+    {
         var json: [String: JSONValue] = [:]
         if !project.rootIsRepository {
             var own = await settingsObject(
@@ -46,15 +49,15 @@ extension HostEngine {
                 "ports": .string(WorkspaceSettingsWords.portsLine(place: place)),
             ]
             let isRoot = PathKey.normalized(root.path) == project.key
-            guard let told = isRoot ? preferences : flows.macSettings?.preferences(of: root.path) else {
-                object["note"] = .string(WorkspaceCreationWords.projectSettingsNotTold(root.name))
+            guard let held = isRoot ? preferences : told.preferences(of: root.path) else {
+                object["note"] = .string(told.notKnownNote(root.name))
                 projects.append(.object(object))
                 continue
             }
-            let target = SettingsProject(root: root.path, name: root.name, preferences: told, isPlain: false)
-            let settings = await maker.settings(of: root.path, preferences: told)
+            let target = SettingsProject(root: root.path, name: root.name, preferences: held, isPlain: false)
+            let settings = await maker.settings(of: root.path, preferences: held)
             let inFile = if case .repository = settings.commandSource { true } else { false }
-            let marked = settings.copyList.rows(marked: told.pendingLines)
+            let marked = settings.copyList.rows(marked: held.pendingLines)
             let pendingCopy = marked.filter { $0.mode == .copy }.map(\.path)
             let lines = await copyListFacts(
                 of: target,
@@ -63,7 +66,7 @@ extension HostEngine {
                 marked: marked
             )
             object["setup"] = settings.setup.map(JSONValue.string) ?? .null
-            object["commands"] = .string(WorkspaceSettingsWords.Commands(settings: settings, preferences: told).text)
+            object["commands"] = .string(WorkspaceSettingsWords.Commands(settings: settings, preferences: held).text)
             let waiting = WorkspaceSettingsWords.waitingForAllow(
                 sync: settings.sync.filter { lines.awaitsAllow($0) },
                 copy: settings.copy.filter { lines.awaitsAllow(copyLine: $0) },
@@ -73,7 +76,14 @@ extension HostEngine {
             )
             if let waiting { object["waiting_for_allow"] = .object(waiting) }
             if isRoot { object["note"] = .string(WorkspaceSettingsWords.folderItselfNote) }
-            object["workspaces"] = .array(memberRuns(of: root.path, in: project, runs: runs))
+            if let window = told.window {
+                let worktrees = window.project(at: root.path)?.worktrees ?? []
+                object["workspaces"] = .array(
+                    worktrees.map { Self.memberRun(of: $0.name, runs.workspaces[$0.path]?.setup, $0.now) }
+                )
+            } else {
+                object["workspaces"] = .array(memberRuns(of: root.path, in: project, runs: runs))
+            }
             projects.append(.object(object))
         }
         json["projects"] = .array(projects)
@@ -86,14 +96,21 @@ extension HostEngine {
         project.workspaces.compactMap { workspace -> JSONValue? in
             guard let member = workspace.group?.member(of: root) else { return nil }
             let key = PathKey.normalized(member.worktree)
-            var object: [String: JSONValue] = [
-                "workspace": .string(workspace.name),
-                "setup": runs.workspaces[key]?.setup.map { .object(WorkspaceSettingsWords.setupRun($0)) }
-                    ?? "no run recorded",
-            ]
-            if runningSetups()[key] != nil { object["now"] = "a setup or teardown is running" }
-            return .object(object)
+            let now: SettingsToolFacts.Running? = runningSetups()[key] == nil ? nil : .command
+            return Self.memberRun(of: workspace.name, runs.workspaces[key]?.setup, now)
         }
+    }
+
+    /// The last setup of a project's worktree in the workspace `name`, and whether a setup or teardown runs there now.
+    private static func memberRun(of name: String, _ setup: WorkspaceCommandRun?, _ now: SettingsToolFacts.Running?)
+        -> JSONValue
+    {
+        var object: [String: JSONValue] = [
+            "workspace": .string(name),
+            "setup": setup.map { .object(WorkspaceSettingsWords.setupRun($0)) } ?? "no run recorded",
+        ]
+        if now != nil { object["now"] = "a setup or teardown is running" }
+        return .object(object)
     }
 
     // MARK: - Running

@@ -36,8 +36,7 @@ struct WorkspaceCreateToolTests {
         try await server.tell()
         let backlog = HostBacklogStorage(client: server.client)
         let project = PathKey.normalized(server.repository)
-        _ = try await server.client.call(
-            .agentTool,
+        _ = try await server.client.agentTool(
             AgentToolParams(agentID: "main", tool: BacklogMCPTools.backlogAdd, arguments: ["title": "Login"])
         )
         // Followed, as a window that shows the project does: the list is kept until its watches tell a change.
@@ -219,6 +218,50 @@ struct WorkspaceCreateToolTests {
         let started = try #require(await eventuallyRead { await server.engine.childStarts.started.values.first })
         let ran = URL(filePath: started.workspace.folder).appending(path: "setup-ran.txt")
         #expect(!FileManager.default.fileExists(atPath: ran.path(percentEncoded: false)))
+        await server.finish()
+    }
+
+    @Test("Skipped commands wait while a child of the project waits for a question about them, as on the Mac")
+    func skippedJoinsOpenQuestion() async throws {
+        let config = #"{"setup":"echo ready > setup-ran.txt"}"#
+        let server = try await ToolServer(setupFile: config)
+        try await server.tell()
+        _ = await server.create(#"[{"task":"Fix it.","name":"fix-it"}]"#)
+        let wait = try #require(await eventuallyRead { await server.engine.childStarts.waiting.values.first?.wait })
+        var skipped = ProjectPreferences(root: server.repository)
+        skipped.skippedCommands = [wait.commands]
+        let gate = await server.engine.setupGate(of: wait.commands, for: server.repository, preferences: skipped)
+        #expect(gate == .waits)
+        let other = server.root.appending(path: "other", directoryHint: .isDirectory)
+        #expect(await server.engine.setupGate(of: wait.commands, for: other, preferences: skipped) == .skips)
+        await server.finish()
+    }
+
+    @Test(
+        "A setup the user approved, or skipped, as it is now: a new workspace does not wait for it",
+        arguments: [true, false]
+    )
+    func answeredSetupDoesNotWait(approved: Bool) async throws {
+        let config = #"{"setup":"echo ready > setup-ran.txt"}"#
+        let server = try await ToolServer(setupFile: config)
+        try await server.tell()
+        let first = await server.create(#"[{"task":"Fix it.","name":"fix-it"}]"#)
+        #expect(first.text.contains(#""status":"waiting_for_setup_approval""#), "\(first.text)")
+        let wait = try #require(await eventuallyRead { await server.engine.childStarts.waiting.values.first?.wait })
+        var preferences = ProjectPreferences(root: server.repository)
+        if approved {
+            preferences.approvedCommands = [wait.commands]
+        } else {
+            preferences.skippedCommands = [wait.commands]
+        }
+        try await server.tell(preferences: preferences)
+        #expect(await eventually { await server.engine.childStarts.waiting.isEmpty })
+
+        let second = await server.create(#"[{"task":"Add a test.","name":"add-test"}]"#)
+        #expect(!second.isError, "\(second.text)")
+        #expect(second.text.contains(#""status":"setting_up""#), "\(second.text)")
+        #expect(await eventually { await server.engine.childStarts.started.count == 2 })
+        #expect(await server.engine.childStarts.waiting.isEmpty)
         await server.finish()
     }
 }

@@ -1,8 +1,15 @@
 import DrakkarModel
 
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
+
 /// The params of `agent.tool`: a call of one of Drakkar's MCP tools by the agent of a pane, which the host answers.
 ///
-/// The caller is the pane only (SEC-5): nothing in `arguments` says who calls.
+/// The caller is the pane only (SEC-5): nothing in `arguments` says who calls. The window's facts say only that the
+/// pane is its Scratch's agent, which the host believes of no pane it placed in a project.
 package struct AgentToolParams: Codable, Hashable, Sendable {
     /// The pane, as `X-Drakkar-Agent` named it.
     package var agentID: String
@@ -12,17 +19,150 @@ package struct AgentToolParams: Codable, Hashable, Sendable {
     /// What the asking window knows of an automation tool's call that the engine does not; `nil` from the agent's own
     /// call to `/mcp`.
     package var automation: AutomationToolFacts?
+    /// What this Mac's window knows of a `workspace_settings` call that the engine does not; `nil` from the agent's own
+    /// call to `/mcp`.
+    package var settings: SettingsToolFacts?
+    /// What this Mac's window knows of a flow tool's call that the engine does not; `nil` from the agent's own call to
+    /// `/mcp`.
+    package var flow: FlowToolFacts?
+    /// What this Mac's window knows of a backlog tool's call by the agent of its Scratch; `nil` from any other caller.
+    package var backlog: BacklogToolFacts?
 
     package init(
         agentID: String,
         tool: String,
         arguments: [String: JSONValue],
-        automation: AutomationToolFacts? = nil
+        automation: AutomationToolFacts? = nil,
+        settings: SettingsToolFacts? = nil,
+        flow: FlowToolFacts? = nil,
+        backlog: BacklogToolFacts? = nil
     ) {
         self.agentID = agentID
         self.tool = tool
         self.arguments = arguments
         self.automation = automation
+        self.settings = settings
+        self.flow = flow
+        self.backlog = backlog
+    }
+}
+
+/// What this Mac's window tells the engine of a backlog tool's call by the agent of its Scratch, which no host places
+/// and which names the project: the projects on its list, and the one the call names as the window holds it open.
+package struct BacklogToolFacts: Codable, Hashable, Sendable {
+    /// The projects on the window's list, in its order.
+    package var projects: [ListedProject]
+    /// The project the call names, while the window has it open; `nil` for a closed one, whose workspaces it does not
+    /// know.
+    package var open: OpenProject?
+
+    /// An open project as the window holds it.
+    package struct OpenProject: Codable, Hashable, Sendable {
+        /// Its main checkout.
+        package var root: String
+        /// The tools' name of each of its workspaces on this Mac, by normalized path.
+        package var workspaces: [String: String]
+        /// The workspaces of the project on any of its machines, normalized: each holds its task.
+        package var listed: [String]
+        /// The repositories of a folder of several, its own left out, in the folder's order; empty for any other
+        /// project.
+        package var projectNames: [String]
+
+        package init(root: String, workspaces: [String: String], listed: [String], projectNames: [String]) {
+            self.root = root
+            self.workspaces = workspaces
+            self.listed = listed
+            self.projectNames = projectNames
+        }
+    }
+
+    package init(projects: [ListedProject], open: OpenProject?) {
+        self.projects = projects
+        self.open = open
+    }
+
+    /// The open project at `root`, `nil` while the window has it closed.
+    package func open(at root: String) -> OpenProject? {
+        guard let open, Self.key(open.root) == Self.key(root) else { return nil }
+        return open
+    }
+
+    private static func key(_ path: String) -> String {
+        PathKey.normalized(URL(filePath: path, directoryHint: .isDirectory))
+    }
+}
+
+/// What this Mac's window tells the engine of a flow tool's call that the engine does not know.
+///
+/// Whether the caller is the agent of its Scratch, which no host places, and the projects that chose each flow. Which
+/// flow the caller's project names the engine reads in the preferences the window sent it first.
+package struct FlowToolFacts: Codable, Hashable, Sendable {
+    /// Whether the caller is the agent of the window's Scratch: it reaches every flow and names the one it means.
+    package var inScratch: Bool
+    /// The names of the projects that chose a flow, by its slug: only the agent of Scratch is told them.
+    package var chosenBy: [String: [String]]?
+
+    package init(inScratch: Bool, chosenBy: [String: [String]]? = nil) {
+        self.inScratch = inScratch
+        self.chosenBy = chosenBy
+    }
+}
+
+/// What this Mac's window tells the engine of a `workspace_settings` call that the engine does not know.
+///
+/// The projects it has read, the machines that hold each, and the workspaces it lists with what runs there now. The
+/// preferences and the last runs the window sent this Mac's host before it asks.
+package struct SettingsToolFacts: Codable, Hashable, Sendable {
+    /// The caller's project and each project of its folder the window has read, by normalized root; one of the folder
+    /// left out is one the window still reads.
+    package var projects: [String: Project]
+
+    /// One project as the window holds it.
+    package struct Project: Codable, Hashable, Sendable {
+        /// The machines that hold the project, when more than one does.
+        package var machines: [String]
+        /// Its workspaces, in the window's order.
+        package var workspaces: [Workspace]
+        /// Its worktrees in the folder's workspaces of several repositories, by the workspace's name.
+        package var worktrees: [Workspace]
+
+        package init(machines: [String] = [], workspaces: [Workspace] = [], worktrees: [Workspace] = []) {
+            self.machines = machines
+            self.workspaces = workspaces
+            self.worktrees = worktrees
+        }
+    }
+
+    /// A workspace, or a project's worktree in one, as the window shows it.
+    package struct Workspace: Codable, Hashable, Sendable {
+        /// Its name in Drakkar's tools.
+        package var name: String
+        /// Its folder, normalized: the run log keeps its last runs by it.
+        package var path: String
+        /// What runs there now, `nil` for nothing.
+        package var now: Running?
+
+        package init(name: String, path: String, now: Running?) {
+            self.name = name
+            self.path = path
+            self.now = now
+        }
+    }
+
+    /// What runs in a workspace now.
+    package enum Running: String, Codable, Hashable, Sendable {
+        case fullSetup
+        /// A setup or teardown, a removal, or its creation.
+        case command
+    }
+
+    package init(projects: [String: Project]) {
+        self.projects = projects
+    }
+
+    /// The project at `root` as the window holds it, `nil` while it reads it.
+    package func project(at root: URL) -> Project? {
+        projects[PathKey.normalized(root)]
     }
 }
 
@@ -73,11 +213,20 @@ package struct AgentToolAnswer: Codable, Hashable, Sendable {
     package var isError: Bool
     /// What the call did to a project's backlog that the user is told of; `nil` for none.
     package var backlog: BacklogAgentChange?
+    /// The change of the flows the engine checked for this Mac's window, which applies it as its agent's change and
+    /// answers the agent with what it did in place of ``text``; `nil` for none.
+    package var flow: FlowProposalChange?
 
-    package init(text: String, isError: Bool = false, backlog: BacklogAgentChange? = nil) {
+    package init(
+        text: String,
+        isError: Bool = false,
+        backlog: BacklogAgentChange? = nil,
+        flow: FlowProposalChange? = nil
+    ) {
         self.text = text
         self.isError = isError
         self.backlog = backlog
+        self.flow = flow
     }
 
     /// The result the agent gets.
@@ -126,8 +275,21 @@ package struct BacklogAgentChange: Codable, Hashable, Sendable {
     }
 }
 
-extension RPCMethod where Params == AgentToolParams, Result == AgentToolAnswer {
-    /// Runs one of Drakkar's MCP tools for the agent of a pane, as the host's `/mcp` does: this Mac's window asks it for
-    /// the tools the host answers, and tells the user what changed.
+extension RPCMethod where Params == AgentToolParams, Result == StreamedAnswer {
+    /// Runs one of Drakkar's MCP tools for the agent of a pane, as the host's `/mcp` does.
+    ///
+    /// This Mac's window asks it for the tools the host answers, and tells the user what changed. The
+    /// ``AgentToolAnswer`` comes on the stream: a backlog's list or a project's settings can outgrow an RPC frame.
     package static var agentTool: Self { Self("agent.tool", changesState: true) }
+}
+
+extension HostClient {
+    /// Runs one of Drakkar's MCP tools on the host for the agent of the pane `params` names (``RPCMethod/agentTool``).
+    ///
+    /// - Returns: The host's answer.
+    /// - Throws: As ``open(_:_:requestKey:)``; `outcomeUnknown` when the answer was cut short, as the tool may have run.
+    package func agentTool(_ params: AgentToolParams) async throws(HostError) -> AgentToolAnswer {
+        let opened = try await open(.agentTool, params)
+        return try await StreamedAnswer.readOutcome(AgentToolAnswer.self, from: opened.stream)
+    }
 }

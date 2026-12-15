@@ -7,10 +7,12 @@ import DrakkarProtocol
     import Foundation
 #endif
 
-// The flow tools for the agents of a machine with no Mac of its own: they read the engine's copy of the Mac's flows,
-// an agent reaching only its project's own flow, and a change is checked as the Mac checks it and then only proposed
-// (`HostEngine.propose`): the Mac takes it as its agent's change, so what runs something waits for Allow there.
-// Nothing changes in the copy meanwhile. This Mac's window answers its agents' flow tools itself.
+// The flow tools of the machine's agents, read over the engine's copy of the Mac's flows: an agent of a project reaches
+// only its project's own flow, the agent of this Mac's Scratch every flow. A change is checked as the Mac checks it.
+// For this Mac's window, which tells what only it knows (`FlowToolFacts`), the answer carries the change, which the
+// window applies as its agent's and answers with what it did. An agent's own call to `/mcp`, on a machine with no Mac
+// of its own, only proposes it (`HostEngine.propose`): the Mac takes it as its agent's change, so what runs something
+// waits for Allow there. Nothing changes in the copy meanwhile.
 extension HostEngine {
     /// What a flow tool that changes the flows asks for: nothing, as the flow is that way already, or a change.
     private enum FlowAsk {
@@ -20,31 +22,38 @@ extension HostEngine {
         case change(FlowProposalChange, [String: JSONValue])
     }
 
-    /// Runs flow tool `params.tool` for the agent `agent` placed in `place`.
-    func answerFlowTool(_ params: AgentToolParams, at place: AgentWorkspace, agent: AgentKind) async
+    /// Runs flow tool `params.tool` for the agent `agent` placed in `place`, `nil` for the agent of the Scratch of
+    /// this Mac's window.
+    func answerFlowTool(_ params: AgentToolParams, at place: AgentWorkspace?, agent: AgentKind) async
         -> AgentToolAnswer
     {
-        let root = URL(filePath: place.project, directoryHint: .isDirectory)
-        let assigned = await preferences.entry(for: root).flow
-        // Re-check after await: the pane may have been forgotten or retired meanwhile, and a copy the Mac sent meanwhile
-        // is the one to check by.
-        guard toolPlace(of: params.agentID) == place else {
-            return AgentToolAnswer(text: Self.unknownPane(params.agentID), isError: true)
+        let assigned: String?
+        if let place {
+            assigned = await preferences.entry(for: URL(filePath: place.project, directoryHint: .isDirectory)).flow
+            // Re-check after await: the pane may have been forgotten or retired meanwhile, and a copy the Mac sent
+            // meanwhile is the one to check by.
+            guard toolPlace(of: params.agentID) == place else {
+                return AgentToolAnswer(text: Self.unknownPane(params.agentID), isError: true)
+            }
+        } else {
+            assigned = nil
         }
         guard let copy = flows.copy else { return AgentToolAnswer(text: FlowToolAnswers.noCopyYet, isError: true) }
-        return runFlowTool(
-            params,
-            by: Self.flowToolAnswers(copy, assigned: assigned, reserved: adapters.reservedFlowNames),
-            at: place,
-            agent: agent
+        let answers = Self.flowToolAnswers(
+            copy,
+            assigned: assigned,
+            reserved: adapters.reservedFlowNames,
+            facts: params.flow,
+            fold: flowFold
         )
+        return runFlowTool(params, by: answers, at: place, agent: agent)
     }
 
     /// Runs flow tool `params.tool` by `answers` for the agent `agent` placed in `place`.
     private func runFlowTool(
         _ params: AgentToolParams,
         by answers: FlowToolAnswers,
-        at place: AgentWorkspace,
+        at place: AgentWorkspace?,
         agent: AgentKind
     ) -> AgentToolAnswer {
         let arguments = params.arguments
@@ -52,7 +61,7 @@ extension HostEngine {
             let ask: FlowAsk
             switch params.tool {
             case FlowMCPTools.flowsList:
-                return AgentToolAnswer(text: BacklogToolAnswers.text(of: answers.list(project: place.projectName)))
+                return AgentToolAnswer(text: BacklogToolAnswers.text(of: answers.list(project: place?.projectName)))
             case FlowMCPTools.flowGet:
                 let flow = try answers.resolve(try FlowToolArguments.flow(arguments))
                 return AgentToolAnswer(text: BacklogToolAnswers.text(of: answers.get(flow)))
@@ -62,36 +71,48 @@ extension HostEngine {
             case FlowMCPTools.flowSetSave: ask = try Self.setSave(arguments, answers)
             default: return AgentToolAnswer(text: "Drakkar has no tool \(params.tool).", isError: true)
             }
-            switch ask {
-            case .unchanged(let answer):
-                return AgentToolAnswer(text: BacklogToolAnswers.text(of: answer))
-            case .change(let change, var answer):
-                propose(change, by: agent, agentID: params.agentID)
-                answer["waiting_for_mac"] = true
-                answer["note"] = .string(FlowToolAnswers.waitsForMac)
-                return AgentToolAnswer(text: BacklogToolAnswers.text(of: .object(answer)))
-            }
+            return answer(of: ask, params, agent: agent)
         } catch {
             return AgentToolAnswer(text: error.message, isError: true)
         }
     }
 
+    /// The answer of `ask`: for this Mac's window the change it applies, else the change proposed to the Mac.
+    private func answer(of ask: FlowAsk, _ params: AgentToolParams, agent: AgentKind) -> AgentToolAnswer {
+        switch ask {
+        case .unchanged(let answer):
+            return AgentToolAnswer(text: BacklogToolAnswers.text(of: answer))
+        case .change(let change, let answer) where params.flow != nil:
+            return AgentToolAnswer(text: BacklogToolAnswers.text(of: .object(answer)), flow: change)
+        case .change(let change, var answer):
+            propose(change, by: agent, agentID: params.agentID)
+            answer["waiting_for_mac"] = true
+            answer["note"] = .string(FlowToolAnswers.waitsForMac)
+            return AgentToolAnswer(text: BacklogToolAnswers.text(of: .object(answer)))
+        }
+    }
+
     /// What the flow tools answer and check by: the engine's copy of the Mac's flows, the project's own flow being the
-    /// one it names, `assigned`, unless that is the default; no name of a line or set starts with a word of `reserved`.
-    private static func flowToolAnswers(_ copy: FlowsCopy, assigned: String?, reserved: [String]) -> FlowToolAnswers {
+    /// one it names, `assigned`, unless that is the default; no name of a line or set starts with a word of `reserved`,
+    /// and `fold` makes the id of a new one. `facts` tell of a call of this Mac's window.
+    private static func flowToolAnswers(
+        _ copy: FlowsCopy,
+        assigned: String?,
+        reserved: [String],
+        facts: FlowToolFacts?,
+        fold: @escaping @Sendable (String) -> String
+    ) -> FlowToolAnswers {
         FlowToolAnswers(
             flows: copy.flows,
             defaultFlow: copy.flow(assigned: nil),
             projectFlow: copy.ownFlow(assigned: assigned),
-            inScratch: false,
+            inScratch: facts?.inScratch ?? false,
             awaiting: Set(copy.awaiting),
             reserved: reserved,
-            // Only the agent of Scratch hears which projects chose a flow, and a server's has no flow tools.
-            chosenBy: nil,
+            // Only the agent of Scratch hears which projects chose a flow, and only this Mac's has one.
+            chosenBy: facts?.chosenBy,
             shared: Set(copy.shared ?? []),
-            // Without the transliteration of full Foundation, which a server's build lacks: the Mac's id of a title
-            // in another script may differ.
-            fold: { $0.lowercased() }
+            fold: fold
         )
     }
 

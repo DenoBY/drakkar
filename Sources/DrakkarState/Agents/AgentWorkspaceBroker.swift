@@ -157,7 +157,7 @@ final class AgentWorkspaceBroker: MCPToolHandler {
 
     /// The answer to a pane Drakkar does not have, or one retired.
     static func noPane(_ agentID: String) -> MCPToolResult {
-        .error("Drakkar has no pane \(agentID); this agent cannot use Drakkar's tools.")
+        .error(DrakkarMCPTools.noPane(agentID))
     }
 
     /// The answer to an agent ``info(forAgent:)`` finds no place for: its pane is gone, or its tab is in a folder

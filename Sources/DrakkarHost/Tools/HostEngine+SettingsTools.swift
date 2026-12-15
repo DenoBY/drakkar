@@ -35,6 +35,32 @@ struct EngineSettingsRuns {
     var stopped: Set<String> = []
 }
 
+/// The preferences the settings tools read: when this Mac's window asks, those its host keeps of each project the
+/// window has read; else those the Mac last told.
+struct ToldSettings {
+    let mac: MacAgentSettings?
+    /// What this Mac's window told of its call, `nil` for an agent's own call to `/mcp`.
+    let window: SettingsToolFacts?
+    /// The preferences the machine keeps of each project of ``window``, by normalized root.
+    var kept: [String: ProjectPreferences] = [:]
+
+    /// The preferences of the project at `root`, `nil` when they are not known.
+    func preferences(of root: URL) -> ProjectPreferences? {
+        guard window != nil else { return mac?.preferences(of: root) }
+        return kept[PathKey.normalized(root)]
+    }
+
+    /// Why the settings of the project `name` are not known: the window still reads them, or the Mac told none.
+    func notKnown(_ name: String) -> String {
+        window == nil ? WorkspaceCreationWords.projectSettingsNotTold(name) : WorkspaceSettingsWords.stillReading(name)
+    }
+
+    /// The summary's note on a project of the folder whose settings are not known.
+    func notKnownNote(_ name: String) -> String {
+        window == nil ? WorkspaceCreationWords.projectSettingsNotTold(name) : WorkspaceSettingsWords.stillReadingNote
+    }
+}
+
 /// A trial of `try_workspace_setup` while it runs, or ended with no call told its outcome yet.
 struct EngineTrial: Sendable {
     /// The trial, whose value is the answer.
@@ -83,7 +109,8 @@ struct SettingsSaveAsk {
 // user allowed, run by the engine in a workspace; a trial workspace's setup. In a folder of several repositories each
 // project's own settings, setups and trial (`+GroupSettingsTools`). The user keeps the project's settings on the Mac,
 // so a save goes to the Mac's window, which saves it as it saves its own agents' (`agentStarts`, `settingsSave`): with
-// no Mac connected it is refused.
+// no Mac connected it is refused. The guide and the settings answer this Mac's agents too, through its window
+// (`agent.tool`), which tells the preferences and the workspaces as it holds them (`SettingsToolFacts`).
 extension HostEngine {
     /// The workspace settings tools the engine answers.
     static let settingsToolNames = WorkspaceSettingsMCPTools.names
@@ -92,21 +119,29 @@ extension HostEngine {
     func answerSettingsTool(_ params: AgentToolParams, at place: AgentWorkspace) async -> AgentToolAnswer {
         let refuse = { (text: String) in AgentToolAnswer(text: text, isError: true) }
         let project = await toolProject(of: place)
+        let kept = await keptPreferences(of: params.settings)
         // Re-check after await: the pane may have been forgotten or retired meanwhile.
         guard toolPlace(of: params.agentID) == place else { return refuse(Self.unknownPane(params.agentID)) }
         if params.tool == WorkspaceSettingsMCPTools.workspaceSetupGuide { return guide(params.arguments, of: project) }
         if params.tool == WorkspaceSettingsMCPTools.saveWorkspaceSettings {
             return await saveSettings(params, in: project)
         }
+        if params.tool == WorkspaceSettingsMCPTools.workspaceSettings,
+            let unknown = params.arguments.keys.sorted().first(where: { $0 != "project" })
+        {
+            let tool = WorkspaceSettingsMCPTools.workspaceSettings
+            return refuse("`\(unknown)` is not an argument: \(tool) takes only project.")
+        }
+        let told = ToldSettings(mac: flows.macSettings, window: params.settings, kept: kept)
         let (preferences, named): (ProjectPreferences, String?)
-        switch Self.asked(params.arguments, of: project, told: flows.macSettings) {
+        switch Self.asked(params.arguments, of: project, told: told) {
         case .success(let found): (preferences, named) = found
         case .failure(let refusal): return refuse(refusal.message)
         }
         let caller = project.workspace(holding: URL(filePath: place.folder, directoryHint: .isDirectory))
         switch params.tool {
         case WorkspaceSettingsMCPTools.workspaceSettings:
-            return await readSettings(params.arguments, named: named, in: project, preferences)
+            return await readSettings(named: named, in: project, preferences, told: told)
         case WorkspaceSettingsMCPTools.runWorkspaceSetup:
             return await runSetup(params.arguments, named: named, from: caller, in: project, preferences)
         case WorkspaceSettingsMCPTools.tryWorkspaceSetup:
@@ -123,16 +158,28 @@ extension HostEngine {
         }
     }
 
+    /// The preferences the machine keeps of each project `window` names, by normalized root; none for an agent's own
+    /// call to `/mcp`.
+    private func keptPreferences(of window: SettingsToolFacts?) async -> [String: ProjectPreferences] {
+        var kept: [String: ProjectPreferences] = [:]
+        for root in window?.projects.keys.sorted() ?? [] {
+            kept[root] = await preferences.entry(for: URL(filePath: root, directoryHint: .isDirectory))
+        }
+        return kept
+    }
+
     /// The preferences of `project` the Mac told and the project the call names; why the call is refused when the
     /// Mac told none or `project` is no name.
     private static func asked(
         _ arguments: [String: JSONValue],
         of project: ToolProject,
-        told: MacAgentSettings?
+        told: ToldSettings
     ) -> Result<(ProjectPreferences, String?), WorkspaceRefusal> {
-        guard let told else { return .failure(WorkspaceRefusal(message: WorkspaceCreationWords.settingsNotTold)) }
+        if told.window == nil, told.mac == nil {
+            return .failure(WorkspaceRefusal(message: WorkspaceCreationWords.settingsNotTold))
+        }
         guard let preferences = told.preferences(of: project.root) else {
-            return .failure(WorkspaceRefusal(message: WorkspaceCreationWords.projectSettingsNotTold(project.name)))
+            return .failure(WorkspaceRefusal(message: told.notKnown(project.name)))
         }
         switch WorkspaceSettingsArguments.project(arguments["project"]) {
         case .success(let name): return .success((preferences, name))
@@ -155,7 +202,8 @@ extension HostEngine {
     func settingsProject(
         named: String?,
         in project: ToolProject,
-        _ preferences: ProjectPreferences
+        _ preferences: ProjectPreferences,
+        told: ToldSettings? = nil
     ) -> Result<SettingsProject, WorkspaceRefusal> {
         let own = SettingsProject(
             root: project.root,
@@ -178,8 +226,9 @@ extension HostEngine {
             )
         }
         if PathKey.normalized(found.path) == project.key { return .success(own) }
-        guard let member = flows.macSettings?.preferences(of: found.path) else {
-            return .failure(WorkspaceRefusal(message: WorkspaceCreationWords.projectSettingsNotTold(found.name)))
+        let told = told ?? ToldSettings(mac: flows.macSettings, window: nil)
+        guard let member = told.preferences(of: found.path) else {
+            return .failure(WorkspaceRefusal(message: told.notKnown(found.name)))
         }
         return .success(SettingsProject(root: found.path, name: found.name, preferences: member, isPlain: false))
     }
@@ -189,30 +238,51 @@ extension HostEngine {
     /// `workspace_settings`: the settings of the project `named` names, the folder's summary of its projects without
     /// one in a folder of several repositories.
     private func readSettings(
-        _ arguments: [String: JSONValue],
         named: String?,
         in project: ToolProject,
-        _ preferences: ProjectPreferences
+        _ preferences: ProjectPreferences,
+        told: ToldSettings
     ) async -> AgentToolAnswer {
-        if let unknown = arguments.keys.sorted().first(where: { $0 != "project" }) {
-            let tool = WorkspaceSettingsMCPTools.workspaceSettings
-            return AgentToolAnswer(text: "`\(unknown)` is not an argument: \(tool) takes only project.", isError: true)
-        }
         if named == nil, project.rootProjects != nil {
-            return AgentToolAnswer(text: BacklogToolAnswers.text(of: await folderSummary(of: project, preferences)))
+            let summary = await folderSummary(of: project, preferences, told: told)
+            return AgentToolAnswer(text: BacklogToolAnswers.text(of: summary))
         }
-        switch settingsProject(named: named, in: project, preferences) {
+        switch settingsProject(named: named, in: project, preferences, told: told) {
         case .success(let target):
-            return AgentToolAnswer(text: BacklogToolAnswers.text(of: await settingsFacts(of: target, in: project)))
+            let facts = await settingsFacts(of: target, in: project, window: told.window)
+            return AgentToolAnswer(text: BacklogToolAnswers.text(of: facts))
         case .failure(let refusal):
             return AgentToolAnswer(text: refusal.message, isError: true)
         }
     }
 
     /// `workspace_settings` of `target`, the folder `project` or one of its projects: the settings as Drakkar applies
-    /// them and the last runs of each of its workspaces.
-    private func settingsFacts(of target: SettingsProject, in project: ToolProject) async -> JSONValue {
-        let object = await settingsObject(of: target)
+    /// them, the machines that hold it, and the last runs of each of its workspaces, as `window` lists them when this
+    /// Mac's window asks.
+    private func settingsFacts(
+        of target: SettingsProject,
+        in project: ToolProject,
+        window: SettingsToolFacts?
+    ) async -> JSONValue {
+        var object = await settingsObject(of: target)
+        if let window {
+            let held = window.project(at: target.root)
+            if let machines = held?.machines, !machines.isEmpty {
+                object["machines"] = .array(machines.map(JSONValue.string))
+                object["machines_note"] = .string(WorkspaceSettingsWords.machinesNote)
+            }
+            let runs = await runLog.load()
+            var json: [String: JSONValue] = [
+                "settings": .object(object),
+                "workspaces": .array(
+                    (held?.workspaces ?? []).map { Self.lastRuns(of: $0.name, runs.workspaces[$0.path], now: $0.now) }
+                ),
+            ]
+            if let removed = runs.removed[PathKey.normalized(target.root)] {
+                json["last_teardown_of_a_deleted_workspace"] = Self.teardown(of: removed)
+            }
+            return .object(json)
+        }
         // A project of a folder lists its own workspaces, as its window does.
         let listed =
             target.root == project.root
@@ -225,35 +295,45 @@ extension HostEngine {
                 )
             )
         let runs = await runLog.load()
+        let running = runningSetups()
         var json: [String: JSONValue] = [
             "settings": .object(object),
             "workspaces": .array(
-                listed.workspaces.filter { $0.group == nil }.map { lastRuns(of: $0, in: runs) }
+                listed.workspaces.map { workspace in
+                    let now = running[workspace.key].map { $0.isFull ? SettingsToolFacts.Running.fullSetup : .command }
+                    return Self.lastRuns(of: workspace.name, runs.workspaces[workspace.key], now: now)
+                }
             ),
         ]
         if let removed = runs.removed[listed.key] {
-            var teardown = WorkspaceSettingsWords.run(removed.run)
-            teardown["workspace"] = .string(removed.workspace)
-            json["last_teardown_of_a_deleted_workspace"] = .object(teardown)
+            json["last_teardown_of_a_deleted_workspace"] = Self.teardown(of: removed)
         }
         return .object(json)
     }
 
-    /// What one workspace's last setup, full setup and teardown came to, and what of them runs now.
-    private func lastRuns(of workspace: ToolWorkspace, in log: WorkspaceRuns) -> JSONValue {
-        let runs = log.workspaces[workspace.key]
+    /// What the last setup, full setup and teardown of the workspace `name` came to, and what of them runs now.
+    private static func lastRuns(of name: String, _ runs: WorkspaceLastRuns?, now: SettingsToolFacts.Running?)
+        -> JSONValue
+    {
         var object: [String: JSONValue] = [
-            "workspace": .string(workspace.name),
+            "workspace": .string(name),
             "setup": runs?.setup.map { .object(WorkspaceSettingsWords.setupRun($0)) } ?? "no run recorded",
         ]
         if let full = runs?.fullSetup { object["full_setup"] = .object(WorkspaceSettingsWords.setupRun(full)) }
         if let teardown = runs?.teardown { object["teardown"] = .object(WorkspaceSettingsWords.run(teardown)) }
-        switch runningSetups()[workspace.key]?.isFull {
-        case true?: object["now"] = "the full setup is running"
-        case false?: object["now"] = "a setup or teardown is running"
+        switch now {
+        case .fullSetup?: object["now"] = "the full setup is running"
+        case .command?: object["now"] = "a setup or teardown is running"
         case nil: break
         }
         return .object(object)
+    }
+
+    /// The last teardown of a deleted workspace, with the workspace's name.
+    private static func teardown(of removed: RemovedWorkspaceRun) -> JSONValue {
+        var teardown = WorkspaceSettingsWords.run(removed.run)
+        teardown["workspace"] = .string(removed.workspace)
+        return .object(teardown)
     }
 
     // MARK: - Running

@@ -1,3 +1,4 @@
+import DrakkarCore
 import DrakkarHost
 import DrakkarHostDarwin
 import DrakkarModel
@@ -32,7 +33,8 @@ extension LocalHost {
                     )
                 )
             ]),
-            automations: automations
+            automations: automations,
+            flowFold: FlowSlug.folded
         )
         return LocalHost(
             hostId: identity.hostId,

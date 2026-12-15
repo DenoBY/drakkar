@@ -53,8 +53,7 @@ extension HostSuites.HostConformanceTests {
                 )
             }
             // The Mac's window answers its own agents' workspace tools: a client gets none from the engine.
-            let asked = try await client.call(
-                .agentTool,
+            let asked = try await client.agentTool(
                 AgentToolParams(agentID: "pane-ws", tool: DrakkarMCPTools.listWorkspaces, arguments: [:])
             )
             #expect(asked.isError && asked.text == "Drakkar has no tool \(DrakkarMCPTools.listWorkspaces).")

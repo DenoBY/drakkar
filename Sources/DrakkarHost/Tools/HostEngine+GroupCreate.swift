@@ -445,11 +445,9 @@ extension HostEngine {
     private func groupSetupWaits(_ projects: [GroupProjectOptions]) async -> Bool {
         for project in projects {
             let settings = await maker.settings(of: project.project, preferences: project.preferences)
-            guard settings.setup != nil, let commands = settings.commandSource.approvable else { continue }
-            let preferences = project.preferences
-            if !preferences.approvedCommands.contains(commands) && !preferences.skippedCommands.contains(commands) {
-                return true
-            }
+            guard settings.setup != nil else { continue }
+            let commands = settings.commandSource.approvable
+            if setupGate(of: commands, for: project.project, preferences: project.preferences) == .waits { return true }
         }
         return false
     }
@@ -515,13 +513,13 @@ extension HostEngine {
             let preferences = told?.preferences(of: member.project) ?? ProjectPreferences(root: member.project)
             let settings = await maker.settings(of: member.project, preferences: preferences)
             guard let setup = settings.setup else { continue }
-            guard let commands = settings.commandSource.approvable, !preferences.approvedCommands.contains(commands)
-            else {
+            let gate = setupGate(of: settings.commandSource.approvable, for: member.project, preferences: preferences)
+            guard let commands = settings.commandSource.approvable, gate != .runs else {
                 plan.runs.append(MemberSetup(member: member, preferences: preferences, command: setup))
                 continue
             }
             let origin = settings.commandSource.origin
-            guard preferences.skippedCommands.contains(commands) else {
+            guard gate == .skips else {
                 plan.waits.append(Self.wait(of: member, in: folder, commands, origin))
                 continue
             }

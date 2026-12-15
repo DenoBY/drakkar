@@ -4,8 +4,9 @@
     import Foundation
 #endif
 
-/// What the flow tools answer and check, the same wherever they run: the Mac's window over its flows, and a machine's
-/// engine over its copy of them, which only proposes a change for the Mac to take (``waitsForMac``).
+/// What the flow tools answer and check, the same on every machine: its engine checks over its copy of the Mac's flows,
+/// and this Mac's window applies the change and answers with what it did; with no Mac the engine only proposes the
+/// change for the Mac to take (``waitsForMac``).
 ///
 /// The agent of Scratch reaches every flow. An agent of a project reaches only its project's own flow, which Drakkar
 /// adds to the default flow: it never sees the default, another flow or another project, and changes its flow only

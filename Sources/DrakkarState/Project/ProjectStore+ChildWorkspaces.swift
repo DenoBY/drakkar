@@ -360,8 +360,7 @@ extension ProjectStore {
     /// nor skipped without a question about it open, so it waits for "Run this setup?".
     func setupNeedsApproval() -> Bool {
         let settings = workspaceSettings()
-        guard settings.setup != nil, !settings.isApproved, let commands = settings.approvable else { return false }
-        return !skipsWithoutAsking(commands)
+        return settings.setup != nil && setupGate(for: settings.approvable) == .waits
     }
 
     private func child(_ model: WorkspaceModel, request: NewWorkspaceRequest) -> ChildWorkspace {

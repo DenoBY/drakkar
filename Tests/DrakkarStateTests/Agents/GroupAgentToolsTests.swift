@@ -24,7 +24,11 @@ struct GroupAgentToolsTests {
     }
 
     private func rootOnDisk() async throws -> Fixture {
-        let disk = try await DiskWorkspaces(repositories: ["ivroshe/api", "ivroshe/web", "ivroshe/docs"])
+        let disk = try await DiskWorkspaces(
+            repositories: ["ivroshe/api", "ivroshe/web", "ivroshe/docs"],
+            hostPreferences: true,
+            hostRunLog: true
+        )
         try disk.write("compose.yml", "services: {}\n", in: disk.repo("ivroshe"))
         await disk.app.start(launchDirectory: nil)
         let root = await disk.open(disk.repo("ivroshe"))
@@ -104,7 +108,11 @@ struct GroupAgentToolsTests {
 
     @Test("In a root that is a repository the root's own is in every workspace; its branch taken refuses the name")
     func createsInRepositoryRoot() async throws {
-        let disk = try await DiskWorkspaces(repositories: ["shop", "shop/api", "shop/web"])
+        let disk = try await DiskWorkspaces(
+            repositories: ["shop", "shop/api", "shop/web"],
+            hostPreferences: true,
+            hostRunLog: true
+        )
         try disk.write(".gitignore", "api/\nweb/\n", in: disk.repo("shop"))
         try await disk.commitAll("Ignore the projects", in: disk.repo("shop"))
         await disk.app.start(launchDirectory: nil)

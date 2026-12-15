@@ -4,8 +4,8 @@
     import Foundation
 #endif
 
-/// What the backlog tools answer, the same wherever they run: a machine's host for the agents of its projects, the
-/// window for the agent of Scratch.
+/// What the backlog tools answer, the same for every agent: a machine's host answers the agents of its projects and
+/// this Mac's host the agent of Scratch.
 package enum BacklogToolAnswers {
     /// A task as the tools show it.
     ///
@@ -44,6 +44,25 @@ package enum BacklogToolAnswers {
     package static let ownBacklogOnly =
         "You, the agent, work with this project's backlog only: leave out `\(BacklogMCPTools.backlogOfKey)`. Other "
         + "projects' backlogs are for Scratch."
+
+    /// Why the agent of Scratch, which names no project, is refused.
+    ///
+    /// - Parameter projects: The projects on the window's list, in its order.
+    /// - Returns: The refusal, with the names of the projects.
+    package static func nameTheProject(among projects: [ListedProject]) -> String {
+        "Name the project in `\(BacklogMCPTools.backlogOfKey)`: you, the agent, are in Scratch, away from projects. "
+            + ListedProjects.line(of: projects)
+    }
+
+    /// Why the agent of Scratch can't put a task in progress.
+    package static let notTakenInScratch =
+        "You, the agent, are in Scratch and work in no project, so a task can't go in progress with you. An agent "
+        + "in that project can take it."
+
+    /// Why the agent of Scratch can't name the projects of a task in the project `name`, closed in Drakkar.
+    package static func projectsUnchecked(in name: String) -> String {
+        "\(name) isn't open in Drakkar, so `projects` can't be checked: leave it out."
+    }
 
     /// The JSON of a tool's answer, keys sorted.
     package static func text(of json: JSONValue) -> String {

@@ -55,7 +55,7 @@ final class ConnectionToolBroker {
 
     /// Runs tool `tool` for the agent in pane `agentID`.
     func call(tool: String, arguments: [String: JSONValue], agentID: String) async -> MCPToolResult {
-        let unknown = MCPToolResult.error("Drakkar has no pane \(agentID); this agent cannot use Drakkar's tools.")
+        let unknown = MCPToolResult.error(DrakkarMCPTools.noPane(agentID))
         guard let app, caller(ofAgent: agentID) != nil else { return unknown }
         // A connection in use is named by its automations.
         guard app.automations.isLoaded else {

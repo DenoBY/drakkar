@@ -122,8 +122,8 @@ struct ToolCallerRecheckTests {
         let broker = WorkspaceSettingsToolBroker(app: setup.harness.store, workspaces: workspaces)
         let result = await closingMidCall(setup) {
             await broker.call(
-                tool: WorkspaceSettingsMCPTools.workspaceSettings,
-                arguments: [:],
+                tool: WorkspaceSettingsMCPTools.saveWorkspaceSettings,
+                arguments: ["setup": "make up"],
                 agentID: setup.agent
             )
         }
