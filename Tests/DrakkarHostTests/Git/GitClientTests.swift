@@ -140,6 +140,35 @@ struct GitClientTests {
         #expect(stats == [DiffStat(path: "a.txt", additions: 1, deletions: 0)])
     }
 
+    @Test("Diff of a touched file leaves the index unwritten, in the main checkout and in a worktree")
+    func diffKeepsIndex() async throws {
+        let repo = try await TempRepository()
+        try repo.write("a.txt", "one\n")
+        try await repo.commitAll("init")
+        let worktree = repo.sibling("worktree")
+        try await repo.git("worktree", "add", "--quiet", "-b", "topic", worktree.path(percentEncoded: false))
+        for folder in [repo.url, worktree] {
+            let index = try await repo.git("rev-parse", "--path-format=absolute", "--git-path", "index", in: folder)
+            let touched = folder.appending(path: "a.txt").path(percentEncoded: false)
+            let hourAgo = Date(timeIntervalSinceNow: -3600)
+            try FileManager.default.setAttributes([.modificationDate: hourAgo], ofItemAtPath: touched)
+            let before = try Self.identity(of: index)
+
+            #expect(try await git.diff(.workingTree, paths: [], contextLines: 3, in: folder).isEmpty)
+            #expect(try await git.numstat(.workingTree, paths: [], in: folder).isEmpty)
+            #expect(try await git.changedFiles(.workingTree, in: folder).isEmpty)
+            #expect(try Self.identity(of: index) == before)
+            try await repo.git("diff", in: folder)
+            #expect(try Self.identity(of: index) != before, "git diff of its own rewrites the stale index")
+        }
+    }
+
+    /// The file `path` is and when it was written: git replaces the index by a rename.
+    private static func identity(of path: String) throws -> [String] {
+        let attributes = try FileManager.default.attributesOfItem(atPath: path)
+        return ["\(attributes[.systemFileNumber] ?? "")", "\(attributes[.modificationDate] ?? "")"]
+    }
+
     @Test("Reads a file at a commit and from the index, nil when it is not there")
     func fileContents() async throws {
         let repo = try await TempRepository()
