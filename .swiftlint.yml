@@ -133,7 +133,23 @@ custom_rules:
       - comment
       - doccomment
       - string
-    message: "PROC-4: data files go through AtomicFile (or StoredFile, JSONFile): it syncs the file and its folder around the rename"
+    message: "PROC-4: data files go through AtomicFile (or VersionedFile, StoredFile, WholeFile): it syncs the file and its folder around the rename"
+    severity: error
+  data_file_versioned:
+    included: "Sources/(DrakkarLocalFiles|DrakkarHost|DrakkarHostLinux|DrakkarHostDarwin|DrakkarServices)/.*\\.swift"
+    excluded:
+      - "Sources/DrakkarLocalFiles/VersionedFile\\.swift"
+      # The worktree marker, the agent files' record and the trash records are types that go over the wire with
+      # their own `version`, which their reading needs: the marker is read when newer, the agent files' record
+      # takes a missing version for the current one (the shell writes it so), a trash record's folder depends on
+      # its version. They are written by their own `encoded()`.
+      - "Sources/DrakkarHost/Workspaces/(WorktreeMarkers|AgentFilesSync|WorktreeTrash)\\.swift"
+    regex: "\\b(AtomicFile|StoredFile|WholeFile|AutomationDisk)\\.write\\([^\\n]*(\\.encoded?\\(|JSONEncoder\\b)|\\.encode\\([^\\n]*\\)\\.write\\(to:"
+    excluded_match_kinds:
+      - comment
+      - doccomment
+      - string
+    message: "DATA-5: Drakkar's own JSON data files are written through VersionedFile, with an explicit version"
     severity: error
   path_prefix:
     included: "Sources/.*\\.swift"
