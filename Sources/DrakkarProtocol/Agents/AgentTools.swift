@@ -273,8 +273,20 @@ package struct BacklogAgentChange: Codable, Hashable, Sendable {
     }
 }
 
-extension RPCMethod where Params == AgentToolParams, Result == AgentToolAnswer {
+extension RPCMethod where Params == AgentToolParams, Result == StreamedAnswer {
     /// Runs one of Drakkar's MCP tools for the agent of a pane, as the host's `/mcp` does: this Mac's window asks it for
-    /// the tools the host answers, and tells the user what changed.
+    /// the tools the host answers, and tells the user what changed. The ``AgentToolAnswer`` comes on the stream: a
+    /// backlog's list or a project's settings can outgrow an RPC frame.
     package static var agentTool: Self { Self("agent.tool", changesState: true) }
+}
+
+extension HostClient {
+    /// Runs one of Drakkar's MCP tools on the host for the agent of the pane `params` names (``RPCMethod/agentTool``).
+    ///
+    /// - Returns: The host's answer.
+    /// - Throws: As ``open(_:_:requestKey:)``; `outcomeUnknown` when the answer was cut short, as the tool may have run.
+    package func agentTool(_ params: AgentToolParams) async throws(HostError) -> AgentToolAnswer {
+        let opened = try await open(.agentTool, params)
+        return try await StreamedAnswer.readOutcome(AgentToolAnswer.self, from: opened.stream)
+    }
 }

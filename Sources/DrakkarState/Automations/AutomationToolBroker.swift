@@ -68,7 +68,7 @@ final class AutomationToolBroker {
         let automations = app.automations
         for (host, source) in automations.serversInOrder {
             if let client = source.client,
-                let answer = try? await client.call(.agentTool, params(tool, [:], agentID: agentID, on: host)),
+                let answer = try? await client.agentTool(params(tool, [:], agentID: agentID, on: host)),
                 !answer.isError, let listed = Self.listed(in: answer.result)
             {
                 items += listed
@@ -101,7 +101,7 @@ final class AutomationToolBroker {
             await app.inbox.writesEnded()
         }
         do throws(HostError) {
-            return try await client.call(.agentTool, params(tool, arguments, agentID: agentID, on: host)).result
+            return try await client.agentTool(params(tool, arguments, agentID: agentID, on: host)).result
         } catch {
             return .error(AppStore.hostToolFailure(tool, error, check: Self.check(of: tool)))
         }

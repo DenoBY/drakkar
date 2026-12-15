@@ -36,8 +36,7 @@ struct WorkspaceCreateToolTests {
         try await server.tell()
         let backlog = HostBacklogStorage(client: server.client)
         let project = PathKey.normalized(server.repository)
-        _ = try await server.client.call(
-            .agentTool,
+        _ = try await server.client.agentTool(
             AgentToolParams(agentID: "main", tool: BacklogMCPTools.backlogAdd, arguments: ["title": "Login"])
         )
         // Followed, as a window that shows the project does: the list is kept until its watches tell a change.

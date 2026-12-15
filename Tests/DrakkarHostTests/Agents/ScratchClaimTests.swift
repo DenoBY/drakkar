@@ -12,7 +12,7 @@ struct ScratchClaimTests {
     private static let listed = ListedProject(name: "shop", root: "/projects/shop")
 
     private func call(_ server: ToolServer, _ params: AgentToolParams) async throws -> AgentToolAnswer {
-        try await server.client.call(.agentTool, params)
+        try await server.client.agentTool(params)
     }
 
     @Test("A pane placed in a project gets no tool of Scratch")
