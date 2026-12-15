@@ -106,6 +106,19 @@ struct DockerSSHServer: Sendable {
         return result.output
     }
 
+    /// The label of the tests' images: the build after a change leaves the one before it untagged.
+    static let imageLabel = "dev.drakkar.test-image"
+
+    /// Builds a test image from the folder, then removes the untagged images of earlier builds, which nothing uses.
+    static func buildImage(_ image: String, from folder: String, docker: String) async throws {
+        try await run(docker, ["build", "-q", "--label", "\(imageLabel)=1", "-t", image, folder])
+        _ = try? await runToEnd(
+            docker,
+            ["image", "prune", "-f", "--filter", "dangling=true", "--filter", "label=\(imageLabel)"],
+            environment: environment
+        )
+    }
+
     /// Builds the image, starts the container and writes the ssh config.
     static func start() async throws -> DockerSSHServer {
         let docker = try #require(docker)
@@ -117,7 +130,7 @@ struct DockerSSHServer: Sendable {
         )
         let publicKey = try String(contentsOfFile: folder + "/id.pub", encoding: .utf8)
             .trimmingCharacters(in: .whitespacesAndNewlines)
-        try await run(docker, ["build", "-q", "-t", image, fixtures.path])
+        try await buildImage(image, from: fixtures.path, docker: docker)
         await removeLeftovers(docker: docker)
         let container = "drakkar-remote-tests-" + UUID().uuidString.prefix(8).lowercased()
         try await run(
