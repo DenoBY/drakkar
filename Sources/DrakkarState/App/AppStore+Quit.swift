@@ -21,6 +21,8 @@ extension AppStore {
             ServiceGroup.Entry("the review notes", within: wait) { await self.reviews?.saveNotes() },
             ServiceGroup.Entry("the backlogs", within: wait) { await self.saveBacklogs() },
             ServiceGroup.Entry("the session index", within: wait) { await self.services.sessions.saveIndex() },
+            ServiceGroup.Entry("the Inbox's writes", within: wait) { await self.inbox.writesEnded() },
+            ServiceGroup.Entry("Ask's writes", within: wait) { await self.askWritesEnded() },
             ServiceGroup.Entry("the machines", within: wait, machines),
         ]
     }
@@ -29,5 +31,10 @@ extension AppStore {
     /// services.
     package func shutdown() async {
         await ServiceGroup(quitServices).stop()
+    }
+
+    /// Waits until the changes of Ask's conversations made so far are kept on their hosts.
+    private func askWritesEnded() async {
+        for store in allStores + placeStores { await store.askStore?.kept() }
     }
 }
