@@ -1,0 +1,6 @@
+{
+  "address" : "http://proxy.example:3128",
+  "bypass" : "localhost,.corp",
+  "password" : "p/w",
+  "user" : "me"
+}

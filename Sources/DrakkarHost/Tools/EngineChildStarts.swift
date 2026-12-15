@@ -160,7 +160,7 @@ struct EngineChildStarts {
 
     private var files: StateFiles
 
-    private struct File: StateFileContent {
+    struct File: StateFileContent {
         var started: [HostStartedAgent]
         var waiting: [WaitingChild]
 

@@ -45,7 +45,7 @@ package final class TrashTeardownLedger: Sendable {
         }
     }
 
-    private let file: VersionedFile<[String: String]>?
+    let file: VersionedFile<[String: String]>?
     private let log: DrakkarLog
     private let kept = Mutex(Kept())
 

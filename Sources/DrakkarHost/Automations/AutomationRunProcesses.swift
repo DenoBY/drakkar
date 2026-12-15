@@ -69,7 +69,7 @@ package enum AutomationRunProcessFiles {
 /// The start file of a run in a process of its own: what the run starts from, written by the scheduler of the same
 /// build as the process it starts.
 enum AutomationRunStart {
-    private enum Versions: Int, DataFileVersions {
+    enum Versions: Int, DataFileVersions {
         case v1 = 1
 
         static let kind = DataFileKind.cache
@@ -109,7 +109,7 @@ enum AutomationRunStart {
 struct AutomationRunNotices: Codable, Sendable, Hashable {
     var items: [UUID]
 
-    private enum Versions: Int, DataFileVersions {
+    enum Versions: Int, DataFileVersions {
         case v1 = 1
 
         static let kind = DataFileKind.cache
@@ -143,4 +143,4 @@ struct AutomationRunNotices: Codable, Sendable, Hashable {
 
 /// The layout of the files of runs' processes: one line, keys sorted, dates as they are, to the fraction: the process
 /// counts its limit from the run's start.
-private let runFileCoding = VersionedFileCoding(pretty: false, sortedKeys: true, escapesSlashes: false)
+let runFileCoding = VersionedFileCoding(pretty: false, sortedKeys: true, escapesSlashes: false)

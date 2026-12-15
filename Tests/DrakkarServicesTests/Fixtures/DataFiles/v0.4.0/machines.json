@@ -1,0 +1,34 @@
+{
+  "client" : "4C7B2E10-1111-4222-8333-944455556666",
+  "servers" : [
+    {
+      "address" : "dev.example",
+      "configHost" : "dev",
+      "hostId" : "host-1",
+      "keyFile" : "/Users/me/.ssh/id_ed25519",
+      "known" : {
+        "architecture" : "x86_64",
+        "claudeVersion" : "2.1.0",
+        "hostBuild" : "812",
+        "system" : "Ubuntu 24.04"
+      },
+      "lastSeen" : "2026-05-09T07:13:20Z",
+      "name" : "dev-1",
+      "port" : 2222,
+      "setupFinished" : true,
+      "signInMethod" : "token",
+      "syncConnections" : true,
+      "syncInstructions" : true,
+      "tokenSince" : "2026-05-09T06:13:20Z"
+    },
+    {
+      "address" : "pi.local",
+      "name" : "pi",
+      "port" : 22,
+      "setupFinished" : false,
+      "syncConnections" : false,
+      "syncInstructions" : true
+    }
+  ],
+  "version" : 2
+}

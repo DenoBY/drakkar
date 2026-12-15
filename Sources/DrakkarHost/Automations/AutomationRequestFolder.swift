@@ -116,7 +116,7 @@ package struct AutomationRequestFolder: Sendable {
     }
 
     /// A request's file, one line as `JSONEncoder` writes it.
-    private func stored(_ file: URL) -> VersionedFile<AutomationRequest> {
+    func stored(_ file: URL) -> VersionedFile<AutomationRequest> {
         AutomationRecordFile.at(file, versions: Versions.self, coding: VersionedFileCoding.compact.dates(.iso8601))
     }
 

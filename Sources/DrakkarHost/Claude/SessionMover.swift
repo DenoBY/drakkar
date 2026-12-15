@@ -53,7 +53,7 @@ struct SessionMover: AgentSessionMoving {
     }
 
     /// The record, version 1 which it does not state, one line as `JSONEncoder` writes it.
-    private static func storedRecord(of move: UUID, in folders: MoveFolders) -> VersionedFile<Record> {
+    static func storedRecord(of move: UUID, in folders: MoveFolders) -> VersionedFile<Record> {
         VersionedFile(
             url: recordFile(of: move, in: folders),
             versions: RecordVersions.self,

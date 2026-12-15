@@ -156,7 +156,7 @@ package actor FileMachineList: MachineListStore {
     }
 
     /// The file: `{"version": 2, …}`, indented, keys sorted, ISO 8601 dates.
-    private static func stored(_ url: URL) -> VersionedFile<Stored> {
+    static func stored(_ url: URL) -> VersionedFile<Stored> {
         VersionedFile(url: url, versions: Versions.self, coding: VersionedFileCoding.readable.dates(.iso8601))
     }
 
@@ -223,7 +223,7 @@ package actor FileMachineList: MachineListStore {
 
     /// The list of this layout, each server read apart, with the file's object it was read from, which a save
     /// writes over.
-    private struct Stored: Codable, Sendable {
+    struct Stored: Codable, Sendable {
         var list = MachineList()
         /// The file's object without its version.
         var object: [String: JSONValue]

@@ -44,7 +44,7 @@ struct FlowVersionAuthors: Codable, Sendable, Equatable {
         }
     }
 
-    private static func file(in folder: URL) -> VersionedFile<FlowVersionAuthors> {
+    static func file(in folder: URL) -> VersionedFile<FlowVersionAuthors> {
         VersionedFile(url: folder.appending(path: fileName, directoryHint: .notDirectory), versions: Versions.self)
     }
 

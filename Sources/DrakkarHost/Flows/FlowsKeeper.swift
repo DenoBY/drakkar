@@ -91,7 +91,7 @@ struct FlowsKeeper {
 
     // MARK: - Files
 
-    private struct CopyFile: StateFileContent {
+    struct CopyFile: StateFileContent {
         var copy: FlowsCopy
 
         enum Versions: Int, DataFileVersions {
@@ -107,7 +107,7 @@ struct FlowsKeeper {
         }
     }
 
-    private struct ProposalsFile: StateFileContent {
+    struct ProposalsFile: StateFileContent {
         var proposals: [FlowProposal]
 
         enum Versions: Int, DataFileVersions {
@@ -123,7 +123,7 @@ struct FlowsKeeper {
         }
     }
 
-    private struct SettingsFile: StateFileContent {
+    struct SettingsFile: StateFileContent {
         var settings: MacAgentSettings
 
         enum Versions: Int, DataFileVersions {

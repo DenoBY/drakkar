@@ -168,7 +168,7 @@ package actor ConnectionStore {
 
     // MARK: - Files
 
-    private struct ConnectionsFile: Codable, Sendable {
+    struct ConnectionsFile: Codable, Sendable {
         var connections: [SyncedConnection]
 
         init(connections: [SyncedConnection]) {
@@ -177,7 +177,7 @@ package actor ConnectionStore {
     }
 
     /// What a secret's file holds.
-    private struct SecretFile: Codable, Sendable {
+    struct SecretFile: Codable, Sendable {
         var value: String
         var stamp: String
 
@@ -187,7 +187,7 @@ package actor ConnectionStore {
         }
     }
 
-    private var connectionsFile: VersionedFile<ConnectionsFile>? {
+    var connectionsFile: VersionedFile<ConnectionsFile>? {
         folder.map {
             Self.file(
                 at: $0.appending(path: "connections.json", directoryHint: .notDirectory),
@@ -200,7 +200,7 @@ package actor ConnectionStore {
         folder?.appending(path: "secrets", directoryHint: .isDirectory)
     }
 
-    private func file(of key: SecretKey) -> VersionedFile<SecretFile>? {
+    func file(of key: SecretKey) -> VersionedFile<SecretFile>? {
         secretsFolder.map {
             Self.file(
                 at: $0.appending(path: key.connection, directoryHint: .isDirectory)

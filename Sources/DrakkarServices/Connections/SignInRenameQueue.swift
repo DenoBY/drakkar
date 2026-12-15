@@ -50,7 +50,7 @@ package struct SignInRenameQueue: Sendable {
     }
 
     /// The file: version 1, which it does not state, owner only.
-    private var stored: VersionedFile<[String: [ConnectionRename]]> {
+    var stored: VersionedFile<[String: [ConnectionRename]]> {
         VersionedFile(url: file, versions: Versions.self, stamp: .implied, mode: 0o600)
     }
 

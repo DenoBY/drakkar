@@ -1074,14 +1074,14 @@ package actor ConnectionsConfig {
 
     /// `file`, the live one or the allowed copy; owner only: a value pasted as it is instead of `${NAME}` would
     /// otherwise be readable by anyone.
-    private func storedFile(_ file: URL) -> VersionedFile<StoredConnections> {
+    func storedFile(_ file: URL) -> VersionedFile<StoredConnections> {
         file == allowedFile
             ? VersionedFile(url: file, versions: AllowedVersions.self, mode: 0o600)
             : VersionedFile(url: file, versions: LiveVersions.self, mode: 0o600)
     }
 
     /// A list of renames in `file`, version 1, which it does not state; owner only, as the connections' files.
-    private static func renamesFile(_ file: URL) -> VersionedFile<[ConnectionRename]> {
+    static func renamesFile(_ file: URL) -> VersionedFile<[ConnectionRename]> {
         VersionedFile(url: file, versions: MovingVersions.self, stamp: .implied, mode: 0o600)
     }
 
@@ -1160,7 +1160,7 @@ package actor ConnectionsConfig {
 ///
 /// A connection of a kind this Drakkar does not know, such as one a newer Drakkar added, is not read and is written back
 /// as it was.
-private struct StoredConnections: Codable, Sendable {
+struct StoredConnections: Codable, Sendable {
     var connections: [Connection]
     /// The connections of a kind this Drakkar does not know, as the file has them.
     var foreign: [JSONValue] = []

@@ -17,7 +17,7 @@ actor WorkspaceRunFile {
     static let fileName = "workspace-runs.json"
 
     /// The file's layout of ``WorkspaceRuns``, whose own `version` goes over the wire.
-    private struct Content: Codable, Sendable {
+    struct Content: Codable, Sendable {
         var workspaces: [String: WorkspaceLastRuns]
         var removed: [String: RemovedWorkspaceRun]
     }
@@ -34,7 +34,7 @@ actor WorkspaceRunFile {
         self.log = log
     }
 
-    private var file: VersionedFile<Content>? {
+    var file: VersionedFile<Content>? {
         url.map { VersionedFile(url: $0, versions: Versions.self, mode: 0o600) }
     }
 

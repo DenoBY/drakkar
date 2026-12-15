@@ -28,7 +28,7 @@ package actor FileSettingsStore: SettingsStore {
     package static let fileName = "settings.json"
 
     /// Version 1, which the file does not state: a key it does not know is a newer Drakkar's setting.
-    private let file: VersionedFile<JSONValue>
+    let file: VersionedFile<JSONValue>
     private var current: Settings?
     /// The file as this run read it, whose settings of newer versions a save keeps.
     private var fileAsRead = SettingsFile()

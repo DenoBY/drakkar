@@ -14,7 +14,7 @@ struct MoveNotes: Sendable {
     let folder: URL
 
     /// What a note's file holds.
-    private struct Note: Codable, Sendable {
+    struct Note: Codable, Sendable {
         var text: String
     }
 
@@ -32,7 +32,7 @@ struct MoveNotes: Sendable {
 
     /// The file of the note of `session`, version 1 which it does not state, one line as `JSONEncoder` writes it;
     /// `nil` for a session id that is no UUID, which names no file here.
-    private func file(of session: String) -> VersionedFile<Note>? {
+    func file(of session: String) -> VersionedFile<Note>? {
         guard let id = UUID(uuidString: session) else { return nil }
         return VersionedFile(
             url: folder.appending(path: "\(id.uuidString.lowercased()).json", directoryHint: .notDirectory),

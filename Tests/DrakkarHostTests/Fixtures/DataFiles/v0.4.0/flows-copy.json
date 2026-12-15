@@ -1,0 +1,49 @@
+{
+  "copy" : {
+    "awaiting" : [
+      {
+        "flow" : "default",
+        "line" : "tests"
+      }
+    ],
+    "defaultFlow" : "default",
+    "flows" : [
+      {
+        "folders" : {
+
+        },
+        "lines" : [
+          {
+            "about" : "Before a commit",
+            "enabled" : true,
+            "id" : "tests",
+            "kind" : {
+              "rule" : {
+                "text" : "Run make test."
+              }
+            },
+            "title" : "Run the tests"
+          },
+          {
+            "about" : "",
+            "enabled" : false,
+            "id" : "style",
+            "kind" : {
+              "rule" : {
+                "text" : "Keep lines short."
+              }
+            },
+            "title" : "Style"
+          }
+        ],
+        "name" : "Default",
+        "sets" : [
+
+        ],
+        "slug" : "default"
+      }
+    ],
+    "version" : "568d4f051ceecd8c4becabaa149cf1a0a3fc7bdce3250797ac5d767c899abd77"
+  },
+  "version" : 1
+}

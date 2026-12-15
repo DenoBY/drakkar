@@ -86,7 +86,7 @@ struct FlowActivity: Sendable, Hashable {
     }
 
     /// The file: `{"version": 1, …}`.
-    private static func file(in folder: AppSupportFolder) -> VersionedFile<Stored> {
+    static func file(in folder: AppSupportFolder) -> VersionedFile<Stored> {
         VersionedFile(url: folder.file(fileName), versions: Versions.self)
     }
 
@@ -106,7 +106,7 @@ struct FlowActivity: Sendable, Hashable {
         flows = stored.flows
     }
 
-    private struct Stored: Codable, Sendable {
+    struct Stored: Codable, Sendable {
         var flows: [String: Lines]
     }
 }

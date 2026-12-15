@@ -254,7 +254,7 @@ package struct WorkspaceSettingsDisk: WorkspaceSettingsStore {
     /// The layout of `file`: version 1, which it does not state, keys sorted, indented, slashes as they are.
     ///
     /// It is written here, in place, only while it holds the bytes the caller read.
-    private static func stored<Content>(_ file: URL) -> VersionedFile<Content> {
+    static func stored<Content>(_ file: URL) -> VersionedFile<Content> {
         VersionedFile(url: file, versions: ConfigVersions.self, stamp: .implied)
     }
 
@@ -271,7 +271,7 @@ package struct WorkspaceSettingsDisk: WorkspaceSettingsStore {
     }
 
     /// `value` as `file` holds it, with a newline at the end; an older version of the file is copied aside first.
-    private static func encoded<Content: Codable & Sendable>(_ value: Content, file: URL) throws(VersionedFileError)
+    static func encoded<Content: Codable & Sendable>(_ value: Content, file: URL) throws(VersionedFileError)
         -> Data
     {
         let layout: VersionedFile<Content> = stored(file)

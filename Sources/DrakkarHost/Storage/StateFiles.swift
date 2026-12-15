@@ -59,7 +59,7 @@ struct StateFiles {
         }
     }
 
-    private func file<Content: StateFileContent>(_ type: Content.Type, named name: String) -> VersionedFile<Content>? {
+    func file<Content: StateFileContent>(_ type: Content.Type, named name: String) -> VersionedFile<Content>? {
         guard let folder else { return nil }
         return VersionedFile(
             url: folder.appending(path: name, directoryHint: .notDirectory),

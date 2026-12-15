@@ -26,7 +26,7 @@ package struct AutomationRunStore: Sendable {
     static let resultName = "result.md"
     static let reportMarkerName = "reported"
 
-    private enum RunVersions: Int, DataFileVersions {
+    enum RunVersions: Int, DataFileVersions {
         case v1 = 1
 
         static let kind = DataFileKind.userData
@@ -229,7 +229,7 @@ package struct InboxFolder: Sendable {
     private static let lockAttempts = 100
     private static let itemByteLimit = 8 << 20
 
-    private enum ItemVersions: Int, DataFileVersions {
+    enum ItemVersions: Int, DataFileVersions {
         case v1 = 1
 
         static let kind = DataFileKind.userData

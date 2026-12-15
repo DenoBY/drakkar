@@ -53,7 +53,7 @@ package actor FileAppStateStore: AppStateStore {
         Self.file(at: url)
     }
 
-    private static func file(at url: URL) -> VersionedFile<StateFile> {
+    static func file(at url: URL) -> VersionedFile<StateFile> {
         VersionedFile(url: url, versions: Versions.self)
     }
 
@@ -189,7 +189,7 @@ package actor FileAppStateStore: AppStateStore {
 }
 
 /// `state.json` in memory: the window's part and the host's, each with its own keys of one object.
-private struct StateFile: Sendable, Codable {
+struct StateFile: Sendable, Codable {
     var window: AppState
     var host: ThisMacHostState
 

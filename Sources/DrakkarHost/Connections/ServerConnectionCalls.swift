@@ -37,7 +37,7 @@ package struct ServerConnectionCalls: Sendable {
         self.log = log
     }
 
-    private var file: VersionedFile<[String: ConnectionCallRecord]> {
+    var file: VersionedFile<[String: ConnectionCallRecord]> {
         VersionedFile(
             url: folder.appending(path: Self.fileName, directoryHint: .notDirectory),
             versions: Versions.self,

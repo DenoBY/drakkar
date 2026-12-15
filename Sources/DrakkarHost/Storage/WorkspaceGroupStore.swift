@@ -23,7 +23,7 @@ package protocol WorkspaceGroupsBacking: Sendable {
 package actor WorkspaceGroupsFile: WorkspaceGroupsBacking {
     static let fileName = "workspace-groups.json"
 
-    private struct Content: Codable, Sendable {
+    struct Content: Codable, Sendable {
         var workspaceGroups: [WorkspaceGroup]
 
         private enum CodingKeys: String, CodingKey {
@@ -53,7 +53,7 @@ package actor WorkspaceGroupsFile: WorkspaceGroupsBacking {
         self.log = log
     }
 
-    private var file: VersionedFile<Content>? {
+    var file: VersionedFile<Content>? {
         url.map { VersionedFile(url: $0, versions: Versions.self, mode: 0o600) }
     }
 

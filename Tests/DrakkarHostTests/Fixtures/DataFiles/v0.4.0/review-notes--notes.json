@@ -1,0 +1,33 @@
+{
+  "copies" : {
+    "/Users/me/code/shop-ws-1" : {
+      "drafts" : {
+        "Sources/b.swift:4" : {
+          "place" : {
+            "line" : 4,
+            "onRemovedLine" : false,
+            "rowText" : "let y = 2"
+          },
+          "text" : "Why?"
+        }
+      },
+      "notes" : [
+        {
+          "isOutdated" : false,
+          "note" : {
+            "code" : "let x = 1",
+            "id" : "6F1C2A9E-3B7D-4E0A-9C55-1D2E3F4A5B6C",
+            "isOnRemovedLine" : false,
+            "line" : 12,
+            "path" : "Sources/a.swift",
+            "text" : "Name it."
+          },
+          "onRemovedLine" : false,
+          "rowLine" : 12
+        }
+      ]
+    }
+  },
+  "root" : "/Users/me/code/shop",
+  "version" : 1
+}

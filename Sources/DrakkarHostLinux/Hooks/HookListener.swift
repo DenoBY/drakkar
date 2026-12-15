@@ -52,7 +52,7 @@ package struct HookEndpoint: Codable, Hashable, Sendable {
 
     /// The file's layout, read through ``HostFolder/readOwnFile(_:)`` and written through
     /// ``HostFolder/replaceFile(_:with:)``; any daemon makes a new endpoint when it reads none.
-    private static func stored(_ file: String) -> VersionedFile<HookEndpoint> {
+    static func stored(_ file: String) -> VersionedFile<HookEndpoint> {
         VersionedFile(
             url: URL(filePath: file),
             versions: Versions.self,

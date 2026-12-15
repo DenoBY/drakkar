@@ -31,11 +31,11 @@ package actor ClaudeConfigSync {
         instructionsList.read().content ?? [:]
     }
 
-    private var instructionsList: VersionedFile<[String: String]> {
+    var instructionsList: VersionedFile<[String: String]> {
         folders.stored(folders.instructionsList, versions: InstructionsListVersions.self)
     }
 
-    private var carriedSettings: VersionedFile<[String]> {
+    var carriedSettings: VersionedFile<[String]> {
         folders.stored(folders.carriedSettings, versions: CarriedSettingsVersions.self)
     }
 

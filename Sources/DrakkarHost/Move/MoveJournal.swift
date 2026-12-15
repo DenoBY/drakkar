@@ -108,7 +108,7 @@ struct MoveFolders: Sendable {
     }
 
     /// A move's journal, version 1 which it does not state, one line as `JSONEncoder` writes it.
-    private func storedJournal(of id: UUID) -> VersionedFile<MoveJournal> {
+    func storedJournal(of id: UUID) -> VersionedFile<MoveJournal> {
         VersionedFile(url: journalFile(of: id), versions: JournalVersions.self, stamp: .implied, coding: .compact)
     }
 

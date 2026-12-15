@@ -1,0 +1,176 @@
+{
+  "replica" : {
+    "replica" : {
+      "clock" : {
+        "counter" : 16,
+        "millis" : 1778144000000,
+        "node" : "e1455756-0054-43f9-a91f-441baa69584d"
+      },
+      "position" : {
+        "latest" : {
+          "e1455756-0054-43f9-a91f-441baa69584d" : {
+            "counter" : 16,
+            "millis" : 1778144000000,
+            "node" : "e1455756-0054-43f9-a91f-441baa69584d"
+          }
+        }
+      },
+      "records" : {
+        "" : {
+          "nextNumber.e1455756-0054-43f9-a91f-441baa69584d" : {
+            "time" : {
+              "counter" : 16,
+              "millis" : 1778144000000,
+              "node" : "e1455756-0054-43f9-a91f-441baa69584d"
+            },
+            "value" : 3
+          }
+        },
+        "b350fb6a-4a4f-41fc-8c5d-e8fba2a2afa0" : {
+          "body" : {
+            "time" : {
+              "counter" : 8,
+              "millis" : 1778144000000,
+              "node" : "e1455756-0054-43f9-a91f-441baa69584d"
+            },
+            "value" : ""
+          },
+          "createdAt" : {
+            "time" : {
+              "counter" : 9,
+              "millis" : 1778144000000,
+              "node" : "e1455756-0054-43f9-a91f-441baa69584d"
+            },
+            "value" : 800000000
+          },
+          "label" : {
+            "time" : {
+              "counter" : 10,
+              "millis" : 1778144000000,
+              "node" : "e1455756-0054-43f9-a91f-441baa69584d"
+            },
+            "value" : null
+          },
+          "number" : {
+            "time" : {
+              "counter" : 11,
+              "millis" : 1778144000000,
+              "node" : "e1455756-0054-43f9-a91f-441baa69584d"
+            },
+            "value" : 2
+          },
+          "order" : {
+            "time" : {
+              "counter" : 15,
+              "millis" : 1778144000000,
+              "node" : "e1455756-0054-43f9-a91f-441baa69584d"
+            },
+            "value" : 1
+          },
+          "projects" : {
+            "time" : {
+              "counter" : 12,
+              "millis" : 1778144000000,
+              "node" : "e1455756-0054-43f9-a91f-441baa69584d"
+            },
+            "value" : [
+
+            ]
+          },
+          "state" : {
+            "time" : {
+              "counter" : 13,
+              "millis" : 1778144000000,
+              "node" : "e1455756-0054-43f9-a91f-441baa69584d"
+            },
+            "value" : {
+              "commit" : "abc123",
+              "doneAt" : 800003600,
+              "status" : "done"
+            }
+          },
+          "title" : {
+            "time" : {
+              "counter" : 14,
+              "millis" : 1778144000000,
+              "node" : "e1455756-0054-43f9-a91f-441baa69584d"
+            },
+            "value" : "Ship"
+          }
+        },
+        "e95874e9-0f51-4f69-9337-e4c03f4ee4bf" : {
+          "body" : {
+            "time" : {
+              "counter" : 0,
+              "millis" : 1778144000000,
+              "node" : "e1455756-0054-43f9-a91f-441baa69584d"
+            },
+            "value" : "It drops items."
+          },
+          "createdAt" : {
+            "time" : {
+              "counter" : 1,
+              "millis" : 1778144000000,
+              "node" : "e1455756-0054-43f9-a91f-441baa69584d"
+            },
+            "value" : 800000000
+          },
+          "label" : {
+            "time" : {
+              "counter" : 2,
+              "millis" : 1778144000000,
+              "node" : "e1455756-0054-43f9-a91f-441baa69584d"
+            },
+            "value" : null
+          },
+          "number" : {
+            "time" : {
+              "counter" : 3,
+              "millis" : 1778144000000,
+              "node" : "e1455756-0054-43f9-a91f-441baa69584d"
+            },
+            "value" : 1
+          },
+          "order" : {
+            "time" : {
+              "counter" : 7,
+              "millis" : 1778144000000,
+              "node" : "e1455756-0054-43f9-a91f-441baa69584d"
+            },
+            "value" : 0
+          },
+          "projects" : {
+            "time" : {
+              "counter" : 4,
+              "millis" : 1778144000000,
+              "node" : "e1455756-0054-43f9-a91f-441baa69584d"
+            },
+            "value" : [
+
+            ]
+          },
+          "state" : {
+            "time" : {
+              "counter" : 5,
+              "millis" : 1778144000000,
+              "node" : "e1455756-0054-43f9-a91f-441baa69584d"
+            },
+            "value" : {
+              "status" : "todo"
+            }
+          },
+          "title" : {
+            "time" : {
+              "counter" : 6,
+              "millis" : 1778144000000,
+              "node" : "e1455756-0054-43f9-a91f-441baa69584d"
+            },
+            "value" : "Fix the cart"
+          }
+        }
+      }
+    }
+  },
+  "root" : "/Users/me/code/shop",
+  "version" : 2
+}

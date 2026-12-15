@@ -128,7 +128,7 @@ package struct FlowApprovals: Sendable {
         changedBy = changes
     }
 
-    private static func file(_ url: URL) -> VersionedFile<Stored> {
+    static func file(_ url: URL) -> VersionedFile<Stored> {
         url.lastPathComponent == fileName
             ? VersionedFile(url: url, versions: LineApprovalsVersions.self)
             : VersionedFile(url: url, versions: PluginApprovalsVersions.self)
@@ -159,7 +159,7 @@ package struct FlowApprovals: Sendable {
     }
 
     /// The file: `{"version": 1, …}`.
-    private struct Stored: Codable, Sendable {
+    struct Stored: Codable, Sendable {
         var approved: [String]
         /// Missing in files written before agents were named.
         var changedBy: [String: String]?

@@ -138,7 +138,7 @@ package struct ConnectionCallJournal: Sendable {
     }
 
     /// The file: version 1, which it does not state, owner only, on one line with keys sorted and ISO 8601 dates.
-    private var stored: VersionedFile<[String: ConnectionCallRecord]> {
+    var stored: VersionedFile<[String: ConnectionCallRecord]> {
         VersionedFile(
             url: file,
             versions: Versions.self,

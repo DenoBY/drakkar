@@ -24,7 +24,7 @@ package struct ClaudeProxy: Sendable {
         stored.read().content
     }
 
-    private var stored: VersionedFile<AgentProxy> {
+    var stored: VersionedFile<AgentProxy> {
         folders.stored(folders.proxy, versions: Versions.self)
     }
 

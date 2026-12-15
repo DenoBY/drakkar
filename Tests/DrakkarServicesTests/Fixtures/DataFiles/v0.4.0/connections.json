@@ -1,0 +1,52 @@
+{
+  "connections" : [
+    {
+      "kind" : "mcp",
+      "name" : "work.db",
+      "server" : {
+        "args" : [
+          "--ro"
+        ],
+        "command" : "/usr/local/bin/db-mcp",
+        "env" : {
+          "DB_URL" : "postgres://db/shop"
+        }
+      }
+    },
+    {
+      "host" : "dev.example",
+      "key_file" : "/Users/me/.ssh/id_ed25519",
+      "kind" : "ssh",
+      "name" : "dev-box",
+      "port" : 22,
+      "user" : "me"
+    },
+    {
+      "kind" : "mcp",
+      "name" : "logs",
+      "server" : {
+        "url" : "https://logs.example/mcp"
+      }
+    }
+  ],
+  "folders" : [
+    {
+      "connections" : [
+        "work.db"
+      ],
+      "name" : "work"
+    }
+  ],
+  "order" : [
+    {
+      "connection" : "dev-box"
+    },
+    {
+      "connection" : "logs"
+    },
+    {
+      "folder" : "work"
+    }
+  ],
+  "version" : 2
+}

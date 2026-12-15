@@ -1,0 +1,35 @@
+{
+  "removed" : {
+    "/Users/me/code/shop" : {
+      "run" : {
+        "command" : "make clean",
+        "isOutputCut" : false,
+        "output" : "no",
+        "result" : {
+          "failed" : {
+            "status" : 2
+          }
+        },
+        "started" : 800003600
+      },
+      "workspace" : "/Users/me/code/shop-ws-2"
+    }
+  },
+  "version" : 1,
+  "workspaces" : {
+    "/Users/me/code/shop-ws-1" : {
+      "setup" : {
+        "command" : "make setup",
+        "duration" : 12.5,
+        "isOutputCut" : false,
+        "output" : "ok",
+        "result" : {
+          "succeeded" : {
+
+          }
+        },
+        "started" : 800000000
+      }
+    }
+  }
+}

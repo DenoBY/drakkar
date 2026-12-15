@@ -231,7 +231,7 @@ package actor ClaudeAuth {
 
     // MARK: - Kept token
 
-    private struct KeptToken: Codable, Sendable {
+    struct KeptToken: Codable, Sendable {
         var kind: ClaudeTokenKind
         var value: String
         var setAt: Date
@@ -241,7 +241,7 @@ package actor ClaudeAuth {
         folders.stored(folders.token, versions: KeptTokenVersions.self)
     }
 
-    private enum KeptTokenVersions: Int, DataFileVersions {
+    enum KeptTokenVersions: Int, DataFileVersions {
         case v1 = 1
 
         static let kind = DataFileKind.userData

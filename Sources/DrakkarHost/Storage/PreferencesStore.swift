@@ -27,7 +27,7 @@ package protocol PreferencesBacking: Sendable {
 package actor PreferencesFile: PreferencesBacking {
     static let fileName = "project-preferences.json"
 
-    private struct Content: Codable, Sendable {
+    struct Content: Codable, Sendable {
         var projectPreferences: [ProjectPreferences]
 
         private enum CodingKeys: String, CodingKey {
@@ -57,7 +57,7 @@ package actor PreferencesFile: PreferencesBacking {
         self.log = log
     }
 
-    private var file: VersionedFile<Content>? {
+    var file: VersionedFile<Content>? {
         url.map { VersionedFile(url: $0, versions: Versions.self, mode: 0o600) }
     }
 

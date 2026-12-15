@@ -241,7 +241,7 @@ package actor ConnectionSignIns {
 
     // MARK: - Files
 
-    private struct SignInFile: Codable, Sendable {
+    struct SignInFile: Codable, Sendable {
         var signIn: MCPSignIn
 
         init(signIn: MCPSignIn) {
@@ -256,7 +256,7 @@ package actor ConnectionSignIns {
         case unreadable
     }
 
-    private func file(of connection: String) -> VersionedFile<SignInFile>? {
+    func file(of connection: String) -> VersionedFile<SignInFile>? {
         folder.map {
             VersionedFile(
                 url: $0.appending(path: "\(connection).json", directoryHint: .notDirectory),

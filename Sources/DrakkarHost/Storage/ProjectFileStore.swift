@@ -123,7 +123,7 @@ actor ProjectFileStore<Content: ProjectFileContent> {
         }
     }
 
-    private func file(of project: String) -> VersionedFile<Content>? {
+    func file(of project: String) -> VersionedFile<Content>? {
         guard let folder else { return nil }
         let digest = SHA256Digest.digest(of: Data(project.utf8)).prefix(8)
         let name = digest.map { byte in

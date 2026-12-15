@@ -243,7 +243,7 @@ package actor FileMachineCache: MachineCacheStoring {
 
     /// The cache of `host`, `{"version": 6, …}` on one line with keys sorted; `nil` for an id that is no plain folder
     /// name.
-    private func file(of host: HostID) -> VersionedFile<MachineCache>? {
+    func file(of host: HostID) -> VersionedFile<MachineCache>? {
         url(of: host).map {
             VersionedFile(
                 url: $0,

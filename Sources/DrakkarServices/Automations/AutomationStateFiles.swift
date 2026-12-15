@@ -16,7 +16,7 @@ struct AutomationStateFile<Value: Codable & Sendable>: Sendable {
     /// What the file holds before anything was written to it.
     let empty: Value
 
-    private var stored: VersionedFile<Value> {
+    var stored: VersionedFile<Value> {
         VersionedFile(url: url, versions: versions, coding: VersionedFileCoding.readable.dates(.iso8601))
     }
 
