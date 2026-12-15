@@ -159,7 +159,7 @@ enum PortMarkers {
             let file = folder.appending(path: name)
             guard let data = FileManager.default.contents(atPath: file.path(percentEncoded: false)),
                 let record = TrashedWorktree.decode(data),
-                (1...TrashedWorktree.currentVersion).contains(record.version),
+                record.version == TrashedWorktree.currentVersion,
                 isOneName(record.entry), isOneName(record.name),
                 DiskFiles.realPath(record.recordFile.path(percentEncoded: false))
                     == DiskFiles.realPath(file.path(percentEncoded: false))

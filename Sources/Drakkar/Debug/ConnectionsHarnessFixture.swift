@@ -13,8 +13,8 @@ import Foundation
 /// `-sshchanged`, `-lastcall` (its last call failed, with the notice), `-rowmenu`, `-rename`, `-renamedup`,
 /// `-delused`, `-import`, `-empty`; with the folder primrose, `-folder` (its landing waits for Allow), `-folderenv`
 /// (its secret's env name), `-foldermove` (a move refused), `-foldername` (Drakkar's own name typed for a folder),
-/// `-foldersrenamed` (the notice of folders renamed once), `-folderbound` (primrose bound to the project Primrose,
-/// with its notice), `-folderbind` (the question before it) and `-foldermenu` (the bound folder's menu);
+/// `-folderbound` (primrose bound to the project Primrose, with its notice), `-folderbind` (the question before it)
+/// and `-foldermenu` (the bound folder's menu);
 /// `-oauth-<stage>`: atlassian, which signs in in the browser, in place of tracker (``ConnectionSignInsHarness``).
 ///
 /// Files stay in the harness's folder, values in memory, launchd untouched, and no server is asked: what a test
@@ -126,18 +126,6 @@ final class ConnectionsHarnessFixture {
             store.noticeCenter.post(.automation(.bound(change)), category: nil, in: .settings)
             store.noticeCenter.hold(.settings)
         }
-        guard variant == "foldersrenamed" else { return }
-        // The app tells it in the main window; here its card shows over Settings.
-        let renames = [
-            ConnectionRename(from: "My servers", to: "my-servers"),
-            ConnectionRename(from: "Edge boxes", to: "edge-boxes"),
-        ]
-        store.noticeCenter.post(
-            .automation(.foldersRenamed(renames, example: "my-servers.landing.exec", automationsFollowed: true)),
-            category: nil,
-            in: .settings
-        )
-        store.noticeCenter.hold(.settings)
     }
 
     private struct Seed {
@@ -349,8 +337,7 @@ final class ConnectionsHarnessFixture {
         "plain": "TELEGRAM_TOKEN", "ssh": "prod-logs", "sshok": "prod-logs", "sshchanged": "prod-logs",
         "lastcall": "prod-logs", "allow": "logs", "import": "logs",
         "delused": "browser", "folder": "primrose.landing", "folderenv": "primrose.API_KEY", "foldermove": "prod",
-        "foldername": "prod",
-        "foldersrenamed": "prod", "folderbound": "primrose.prod", "folderbind": "primrose.prod",
+        "foldername": "prod", "folderbound": "primrose.prod", "folderbind": "primrose.prod",
         "foldermenu": "primrose.prod",
     ]
 

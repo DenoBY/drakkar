@@ -210,12 +210,4 @@ struct VersionedFileTests {
         #expect(object == (try JSONSerialization.jsonObject(with: before) as? NSDictionary))
         #expect(file.read().content == Self.journal)
     }
-
-    @Test("A file in its older layout is written with that version until it moves forward")
-    func olderVersionWritten() throws {
-        let temp = try TempFolder()
-        let file = VersionedFile<Journal>(url: temp.url.appending(path: "journal.json"), version: 2, oldestVersion: 1)
-        try file.write(Self.journal, version: 1)
-        guard case .content(_, 1) = file.read() else { Issue.record("not read as version 1"); return }
-    }
 }

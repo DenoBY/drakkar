@@ -191,9 +191,8 @@ package struct WorktreeTrash: Sendable {
         }
     }
 
-    /// Removes the folder that held a moved folder once it is empty; records of version 1 have none.
+    /// Removes the folder that held a moved folder once it is empty.
     private static func dropEmptyEntry(_ record: TrashedWorktree) {
-        guard record.trashEntry != record.trashedFolder else { return }
         // `rmdir` leaves a folder that still holds something, such as the moved folder after a failed move back.
         _ = rmdir(record.trashEntry.path(percentEncoded: false))
     }
@@ -220,7 +219,7 @@ package struct WorktreeTrash: Sendable {
     private static func read(_ file: URL) -> TrashedWorktree? {
         guard let data = FileManager.default.contents(atPath: file.path(percentEncoded: false)),
             let record = TrashedWorktree.decode(data),
-            (1...TrashedWorktree.currentVersion).contains(record.version),
+            record.version == TrashedWorktree.currentVersion,
             isOneName(record.entry), isOneName(record.name),
             samePath(record.recordFile, file)
         else { return nil }

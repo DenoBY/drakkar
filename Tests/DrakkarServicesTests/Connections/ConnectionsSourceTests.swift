@@ -10,8 +10,8 @@ import Testing
 /// holds, never an SSH key or its passphrase, a bound folder with its project's root on this Mac.
 struct ConnectionsSourceTests {
     /// `logs` allowed with its token; `tracker` changed by an agent since; `fresh` only proposed; `box` an SSH
-    /// connection with a pasted key; `pay.STRIPE` in a folder bound to a project; `odd.X` in a folder the two files
-    /// bind differently.
+    /// connection with a pasted key; `pay.STRIPE` in a folder bound to a project; `odd.X` in a folder `connections.json`
+    /// binds elsewhere.
     private static let allowed = """
         {
           "connections" : [
@@ -22,7 +22,7 @@ struct ConnectionsSourceTests {
             { "kind" : "secret", "name" : "pay.STRIPE" },
             { "kind" : "secret", "name" : "odd.X" }
           ],
-          "projects" : { "pay" : "/Users/me/Projects/pay/", "odd" : "/Users/me/Projects/one" },
+          "bound_to" : { "folders" : { "pay" : [ "/Users/me/Projects/pay/" ], "odd" : [ "/Users/me/Projects/one" ] } },
           "version" : 2
         }
         """
@@ -67,7 +67,7 @@ struct ConnectionsSourceTests {
         let (config, temp) = try config(keychain: keychain)
         let source = try await KeychainConnectionsSource(config: config).read(asking: false)
 
-        // A folder the two old files bound to different projects keeps the copy's.
+        // A folder connections.json binds elsewhere keeps the copy's binding.
         #expect(source.connections.map(\.name) == ["logs", "tracker", "box", "pay.STRIPE", "odd.X"])
         let tracker = try #require(source.connections.first { $0.name == "tracker" })
         #expect(tracker.definition["server"]?["url"]?.stringValue == "https://one.example/mcp")

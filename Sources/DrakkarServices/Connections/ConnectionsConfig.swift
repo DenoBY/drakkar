@@ -24,8 +24,6 @@ package enum ConnectionsConfigError: Error, Sendable, Hashable, UserFacingError,
     case folderProblem(ConnectionFolderProblem)
     /// A folder can't go: `connection`, in it, can't move up to the top level.
     case folderRemoval(connection: String, ConnectionNameProblem)
-    /// Folders are still to move into the names of their connections, which the next start tries again.
-    case foldersNotInNames
     /// A sign-in of a connection to rename was busy for too long, or the change was cancelled while it waited.
     case signInBusy
 
@@ -61,24 +59,9 @@ package enum ConnectionsConfigError: Error, Sendable, Hashable, UserFacingError,
             "Its \(connection) would move up next to \(other). Rename one of them first."
         case .folderRemoval(let connection, let problem):
             "Its \(connection) can't move up: \(problem). Rename one of them first."
-        case .foldersNotInNames:
-            "Connections in folders are still to take their folders into their names. Open Drakkar again to finish."
         case .signInBusy:
             "A connection is signing in. Try again in a moment."
         }
-    }
-}
-
-/// What reading the files of a Drakkar from before folders were part of names did to them, once.
-package struct ConnectionsMigration: Sendable, Hashable {
-    /// The folders whose names became kebab-case.
-    package var folders: [ConnectionRename]
-    /// The connections that took their folder into their names.
-    package var connections: [ConnectionRename]
-
-    package init(folders: [ConnectionRename] = [], connections: [ConnectionRename] = []) {
-        self.folders = folders
-        self.connections = connections
     }
 }
 
@@ -93,7 +76,7 @@ package actor ConnectionsConfig {
     package typealias NameFreeing = @Sendable ([String]) async throws(ConnectionsConfigError) -> Void
 
     private static let log = DrakkarLog(.automations)
-    /// 2 from when a connection's name holds its folder: version 1 kept connections in folders by their names alone.
+    /// 2 from when a connection's name holds its folder.
     private static let formatVersion = 2
 
     /// The file agents and editors change.
@@ -112,8 +95,6 @@ package actor ConnectionsConfig {
     private let supportFolder: AppSupportFolder
     /// The renames whose values are on their way in Keychain; it is there only until both files hold the new names.
     private let movingFile: VersionedFile<[ConnectionRename]>
-    /// The renames the move of folders into names made, which automations are still to follow.
-    private let followFile: VersionedFile<[ConnectionRename]>
     /// True while values move in Keychain for a rename; another one waits in ``waitingToMove``.
     private var isMoving = false
     /// The names ``add(_:)`` writes values under, before the file has them.
@@ -130,7 +111,6 @@ package actor ConnectionsConfig {
         liveFile = folder.file(Self.fileName)
         allowedFile = folder.file(Self.allowedFileName)
         movingFile = Self.renamesFile(folder.file("connections-moving.json"))
-        followFile = Self.renamesFile(folder.file("connections-to-follow.json"))
         secrets = ConnectionSecrets(keychain: keychain)
         signIns = ConnectionSignIns(secrets: secrets, folder: folder)
     }
@@ -383,7 +363,6 @@ package actor ConnectionsConfig {
         // A renewal in another process would write its rotated token under the old name, after the move.
         guard let signInLocks = await signIns.lock(renames.flatMap { [$0.from, $0.to] }) else { throw .signInBusy }
         defer { signInLocks.release() }
-        try checkFoldersInNames()
         var allowed = try allowedForWriting()
         var live = try readableLive()
         var plainSecrets = Set<String>()
@@ -585,9 +564,8 @@ package actor ConnectionsConfig {
         var isBack = true
         for rename in renames {
             let versions = [live.named(rename.from), allowed.named(rename.from)].compactMap { $0 }
-            // A rename `connections.json` holds is done; one only the copy holds is a move of folders cut short.
+            // A rename `connections.json` holds is done.
             guard live.named(rename.to) == nil, !versions.isEmpty else { continue }
-            if allowed.named(rename.to) != nil, pendingFolders() != nil { continue }
             let back = ConnectionRename(from: rename.to, to: rename.from)
             do throws(ConnectionsConfigError) {
                 try await moveValues(back, isPlainSecret: versions.contains { $0.kind == .secret }, keepingNewer: true)
@@ -596,17 +574,6 @@ package actor ConnectionsConfig {
             }
         }
         if isBack { forgetMoving() }
-    }
-
-    /// The renames automations are still to follow once folders moved into names; none while they haven't.
-    package func renamesToFollow() -> [ConnectionRename] {
-        guard movingRenames() == nil, pendingFolders() == nil else { return [] }
-        return followFile.read().content ?? []
-    }
-
-    /// Forgets the renames automations followed.
-    package func followed() {
-        try? followFile.remove()
     }
 
     /// Adds what the user chose in Import: values go to Keychain first, so the config never names a lost value.
@@ -654,7 +621,7 @@ package actor ConnectionsConfig {
     package func removeLeftValues() async throws(ConnectionsConfigError) -> Int {
         guard FileManager.default.fileExists(atPath: liveFile.path(percentEncoded: false)) else { return 0 }
         // Values on their way to new names belong to names the files don't hold yet.
-        guard movingRenames() == nil, pendingFolders() == nil else { return 0 }
+        guard movingRenames() == nil else { return 0 }
         let names: [String]
         do throws(PersistenceError) {
             names = try (read(liveFile) + read(allowedFile)).map(\.name)
@@ -684,7 +651,6 @@ package actor ConnectionsConfig {
         moving connection: String? = nil,
         freeing: NameFreeing = { _ in }
     ) async throws(ConnectionsConfigError) -> [ConnectionRename] {
-        try checkFoldersInNames()
         let live = try readableLive()
         let all = try everyConnection()
         var layout = currentLayout()
@@ -727,7 +693,6 @@ package actor ConnectionsConfig {
         to newName: String,
         freeing: NameFreeing = { _ in }
     ) async throws(ConnectionsConfigError) -> [ConnectionRename] {
-        try checkFoldersInNames()
         let live = try readableLive()
         let all = try everyConnection()
         var layout = currentLayout()
@@ -775,7 +740,6 @@ package actor ConnectionsConfig {
         _ name: String,
         freeing: NameFreeing = { _ in }
     ) async throws(ConnectionsConfigError) -> [ConnectionRename] {
-        try checkFoldersInNames()
         let live = try readableLive()
         let all = try everyConnection()
         var layout = currentLayout()
@@ -807,7 +771,6 @@ package actor ConnectionsConfig {
     ///   - binding: Its projects, by root; ``ConnectionBinding/none`` for nobody.
     /// - Throws: `ConnectionsConfigError`.
     package func bind(folder name: String, to binding: ConnectionBinding) throws(ConnectionsConfigError) {
-        try checkFoldersInNames()
         guard currentLayout().folders.contains(where: { $0.name == name }) else { throw .noSuchFolder(name) }
         try changeAllowedBindings { $0 = $0.binding(folder: name, to: Self.keyed(binding)) }
     }
@@ -837,28 +800,8 @@ package actor ConnectionsConfig {
     }
 
     /// What the user bound, as the copy keeps it; nothing while it can't be read.
-    ///
-    /// A copy from before connections had bindings of their own binds folders to one project each, which stays each
-    /// folder's. `connections.json` of then bound them too, but agents write that file, and a binding now gives access.
     private func allowedBindings() -> ConnectionBindings {
-        guard let stored = storedFile(allowedFile).read().content else { return ConnectionBindings() }
-        if let bindings = stored.bindings { return bindings.keyed }
-        var folders: [String: String] = [:]
-        for (folder, project) in stored.projects {
-            if let key = ConnectionReach.key(project) { folders[folder] = key }
-        }
-        return ConnectionBindings(folders: folders.mapValues { ConnectionBinding(projects: [$0]) })
-    }
-
-    /// Writes the bindings of a copy from before connections had bindings of their own in the new form, once.
-    ///
-    /// A folder bound to a project is bound to that project alone, one shared by every project is bound to nobody,
-    /// and so is every connection outside folders. Automations keep what they had; agents get only what the user binds next.
-    private func keepLegacyBindings() throws(ConnectionsConfigError) {
-        guard let stored = storedFile(allowedFile).read().content, stored.bindings == nil else { return }
-        // Written even when empty: from then on only `bound_to` counts.
-        let legacy = allowedBindings()
-        try write(try allowedForWriting(), to: allowedFile, bindings: legacy)
+        storedFile(allowedFile).read().content?.bindings?.keyed ?? ConnectionBindings()
     }
 
     /// Fails when an automation of the project at `project`, `nil` for none, may not take one of `names`: one not bound
@@ -917,7 +860,6 @@ package actor ConnectionsConfig {
         to place: ConnectionListPlace,
         freeing: NameFreeing = { _ in }
     ) async throws(ConnectionsConfigError) -> [ConnectionRename] {
-        try checkFoldersInNames()
         let live = try readableLive()
         var layout = currentLayout()
         switch item {
@@ -947,125 +889,6 @@ package actor ConnectionsConfig {
         return []
     }
 
-    // MARK: - Folders in names
-
-    /// Takes folders into the names of the connections in them, once, for the files of a Drakkar from before that.
-    ///
-    /// A folder's name becomes kebab-case first, never one that a connection outside folders or Drakkar's own server
-    /// has; a connection whose name the folder would spoil, such as a plain secret's env name, stays outside it. The
-    /// values in Keychain follow. Until `connections.json` is written in the new format nothing else changes the
-    /// list, and a failure halfway is tried again on the next start, after ``recoverMoves()``.
-    ///
-    /// - Returns: What changed, `nil` when the files needed nothing.
-    /// - Throws: `ConnectionsConfigError`.
-    package func moveFoldersIntoNames() async throws(ConnectionsConfigError) -> ConnectionsMigration? {
-        await startMoving()
-        defer { endMoving() }
-        guard let stored = pendingFolders()?.stored else { return nil }
-        let plan = try migrationPlan(stored, live: try readableLive(), allowed: readableAllowed())
-        try noteMoving(plan.migration.connections)
-        for rename in plan.migration.connections {
-            try await moveValues(rename, isPlainSecret: plan.kinds[rename.from] == .secret)
-        }
-        // Read again: the moves let other calls in, and what they wrote stays.
-        guard let fresh = pendingFolders()?.stored else {
-            forgetMoving()
-            return nil
-        }
-        let newNames = Dictionary(plan.migration.connections.map { ($0.from, $0.to) }) { first, _ in first }
-        let folderNames = Dictionary(plan.migration.folders.map { ($0.from, $0.to) }) { first, _ in first }
-        let live = try readableLive().renamed(by: newNames)
-        let allowed = readableAllowed().renamed(by: newNames)
-        let folders = ConnectionFolder.normalized(fresh.folders).map { folder in
-            ConnectionFolder(
-                name: folderNames[folder.name] ?? folder.name,
-                connections: folder.connections.compactMap { newNames[$0] }
-            )
-        }
-        let order = fresh.order?.map { item -> ConnectionListItem in
-            guard case .folder(let name) = item else { return item }
-            return .folder(folderNames[name] ?? name)
-        }
-        let liveNames = Set(live.map(\.name))
-        let layout = ConnectionLayout.resolved(
-            order: order,
-            folders: folders,
-            connections: live + allowed.filter { !liveNames.contains($0.name) }
-        )
-        if !plan.migration.connections.isEmpty {
-            do throws(VersionedFileError) {
-                try followFile.write(plan.migration.connections)
-            } catch {
-                throw .notSaved(PersistenceError(writing: followFile.url, error))
-            }
-        }
-        // The copy first: `connections.json` in the new format is what ends the tries, so an earlier failure leaves
-        // a try that renames nothing twice.
-        try write(allowed, to: allowedFile)
-        try write(live, to: liveFile, layout: layout, endingFoldersMove: true)
-        forgetMoving()
-        return plan.migration
-    }
-
-    private struct MigrationPlan {
-        var migration = ConnectionsMigration()
-        var kinds: [String: ConnectionKind]
-    }
-
-    /// The new names the folders and their connections take, each checked against what is already placed.
-    private func migrationPlan(
-        _ stored: StoredConnections,
-        live: [Connection],
-        allowed: [Connection]
-    ) throws(ConnectionsConfigError) -> MigrationPlan {
-        let liveNames = Set(live.map(\.name))
-        // A name with a folder in a copy beside a file without them is one an earlier try renamed before it was cut
-        // short: the connection in the file takes it again, so it is not one of its own.
-        let connections = live + allowed.filter { !liveNames.contains($0.name) && $0.folder == nil }
-        let folders = ConnectionFolder.normalized(stored.folders)
-        let filed = Set(folders.flatMap(\.connections))
-        var placed = connections.filter { !filed.contains($0.name) }
-        var taken = Set(placed.map { $0.name.lowercased() }).union(filed.map { $0.lowercased() })
-        taken.insert(ConnectionName.reserved)
-        var plan = MigrationPlan(kinds: Dictionary(connections.map { ($0.name, $0.kind) }) { first, _ in first })
-        var stayed: [Connection] = []
-        for folder in folders {
-            let name = FlowSlug.make(from: folder.name, taken: taken, fallback: "folder", reserved: [])
-            taken.insert(name)
-            if name != folder.name { plan.migration.folders.append(ConnectionRename(from: folder.name, to: name)) }
-            for member in folder.connections {
-                guard let kind = plan.kinds[member] else { continue }
-                let renamed = Connection(name: ConnectionName.full(member, in: name), kind: kind)
-                guard ConnectionName.isValid(renamed.name, kind: kind),
-                    ConnectionName.problem(naming: renamed.name, kind: kind, among: placed, folders: []) == nil
-                else {
-                    stayed.append(Connection(name: member, kind: kind))
-                    continue
-                }
-                placed.append(renamed)
-                plan.migration.connections.append(ConnectionRename(from: member, to: renamed.name))
-            }
-        }
-        // What stays outside folders is checked last: a folder's new name may have come after it.
-        if let problem = ConnectionName.clash(in: placed + stayed) {
-            throw .nameProblem(problem)
-        }
-        return plan
-    }
-
-    /// The file of a Drakkar from before folders were in names, while it has folders still to move into them.
-    private func pendingFolders() -> (stored: StoredConnections, version: Int)? {
-        guard case .content(let stored, let version) = storedFile(liveFile).read(),
-            version < Self.formatVersion, !stored.folders.isEmpty
-        else { return nil }
-        return (stored, version)
-    }
-
-    /// Fails while folders are still to move into names: until then the list keeps the format its names have.
-    private func checkFoldersInNames() throws(ConnectionsConfigError) {
-        if pendingFolders() != nil { throw .foldersNotInNames }
-    }
-
     /// Fails unless the page shows `connection`: either file may hold it, as when an edit took it out of one.
     private func checkFiled(_ connection: String, live: [Connection]) throws(ConnectionsConfigError) {
         guard live.named(connection) != nil || readableAllowed().named(connection) != nil else {
@@ -1084,10 +907,7 @@ package actor ConnectionsConfig {
         let stored = storedLayout()
         let names = Set(live.map(\.name))
         let connections = live + allowed.filter { !names.contains($0.name) }
-        // Folders still to move into names keep their connections by those names alone.
-        let folders =
-            pendingFolders() == nil
-            ? ConnectionFolder.derived(stored.folders, connections: connections) : stored.folders
+        let folders = ConnectionFolder.derived(stored.folders, connections: connections)
         return ConnectionLayout.resolved(order: stored.order, folders: folders, connections: connections)
     }
 
@@ -1228,43 +1048,35 @@ package actor ConnectionsConfig {
     }
 
     /// Writes a file; `connections.json` keeps the list's order unless `layout` gives a new one, the copy has none.
-    ///
-    /// `endingFoldersMove` is only for the move of folders into names, which writes the new format at last.
     private func write(
         _ connections: [Connection],
         to file: URL,
         layout: ConnectionLayout? = nil,
-        bindings: ConnectionBindings? = nil,
-        endingFoldersMove: Bool = false
+        bindings: ConnectionBindings? = nil
     ) throws(ConnectionsConfigError) {
-        // An old `connections.json` may hold a folder's project the copy lacks: the copy takes it before it goes.
-        if file == liveFile { try keepLegacyBindings() }
         // The order only sorts the page, so a change to a connection, an agent's too, leaves it as it was. A file
         // from before the order was kept gets the order its list had, so what this change adds comes last.
         let kept = file == liveFile ? layout ?? currentLayout() : nil
-        // A file whose folders are still to move into names stays as it is but for its connections: the move needs
-        // its folders as they were, and the new format would end its tries.
-        let pending = file == liveFile && !endingFoldersMove ? pendingFolders() : nil
         // The copy keeps the bindings the user set unless this change sets them.
         let bound = file == allowedFile ? bindings ?? allowedBindings() : nil
         var stored = StoredConnections(
             connections: connections,
-            folders: pending?.stored.folders ?? kept?.folders ?? [],
-            order: pending.map(\.stored.order) ?? kept?.order,
+            folders: kept?.folders ?? [],
+            order: kept?.order,
             bindings: bound
         )
         stored.foreign = foreignConnections(in: file, besides: connections)
         do throws(VersionedFileError) {
-            try storedFile(file).write(stored, version: pending?.version)
+            try storedFile(file).write(stored)
         } catch {
             throw .notSaved(PersistenceError(writing: file, error))
         }
     }
 
-    /// `file` of ``formatVersion``, reading version 1 for the move of folders into names; owner only: a value pasted
-    /// as it is instead of `${NAME}` would otherwise be readable by anyone.
+    /// `file` of ``formatVersion``; owner only: a value pasted as it is instead of `${NAME}` would otherwise be
+    /// readable by anyone.
     private func storedFile(_ file: URL) -> VersionedFile<StoredConnections> {
-        VersionedFile(url: file, version: Self.formatVersion, oldestVersion: 1, mode: 0o600)
+        VersionedFile(url: file, version: Self.formatVersion, mode: 0o600)
     }
 
     /// A list of renames in `file`, version 1, which it does not state; owner only, as the connections' files.
@@ -1317,14 +1129,11 @@ private struct StoredConnections: Codable, Sendable {
     var folders: [ConnectionFolder]
     /// The top level of the list, `nil` in the copy and in a file from before the order was kept.
     var order: [ConnectionListItem]?
-    /// Who the user bound folders and connections to; only the copy keeps them, and `nil` in a copy from before
-    /// connections had bindings of their own.
+    /// Who the user bound folders and connections to; only the copy keeps them.
     var bindings: ConnectionBindings?
-    /// The project the user bound each folder to, in a copy from before connections had bindings of their own.
-    var projects: [String: String]
 
     private enum CodingKeys: String, CodingKey {
-        case connections, folders, order, projects
+        case connections, folders, order
         case bindings = "bound_to"
     }
 
@@ -1338,7 +1147,6 @@ private struct StoredConnections: Codable, Sendable {
         self.folders = folders
         self.order = order
         self.bindings = bindings
-        projects = [:]
     }
 
     init(from decoder: any Decoder) throws {
@@ -1353,7 +1161,6 @@ private struct StoredConnections: Codable, Sendable {
         if container.contains(.bindings) {
             bindings = (try? container.decode(ConnectionBindings.self, forKey: .bindings)) ?? ConnectionBindings()
         }
-        projects = (try? container.decodeIfPresent([String: String].self, forKey: .projects)) ?? [:]
     }
 
     func encode(to encoder: any Encoder) throws {

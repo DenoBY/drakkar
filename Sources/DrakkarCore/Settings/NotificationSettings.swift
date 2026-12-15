@@ -129,21 +129,18 @@ package struct NotificationSettings: Sendable, Hashable, Codable {
         self[category].inWindow || self[category].macOS
     }
 
-    /// Turns the window and the macOS banner on or off together, as the single switch of older versions did.
+    /// Turns the window and the macOS banner on or off together.
     package mutating func setShown(_ shown: Bool, for category: NoticeCategory) {
         self[category].inWindow = shown
         self[category].macOS = shown
     }
 
     /// Decodes the categories by name; a missing or broken value keeps its category's default.
-    ///
-    /// A file from before the server category gives it the settings of Drakkar's, where the servers' notices were.
     package init(from decoder: any Decoder) throws {
         self.init()
         let values = try decoder.container(keyedBy: AnyKey.self)
         for category in NoticeCategory.allCases {
-            var key = AnyKey(stringValue: category.rawValue)
-            if category == .server, !values.contains(key) { key = AnyKey(stringValue: NoticeCategory.app.rawValue) }
+            let key = AnyKey(stringValue: category.rawValue)
             guard let fields = try? values.nestedContainer(keyedBy: AnyKey.self, forKey: key) else { continue }
             var settings = self[category]
             if let inWindow = try? fields.decodeIfPresent(Bool.self, forKey: .inWindow) {

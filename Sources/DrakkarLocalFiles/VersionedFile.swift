@@ -138,17 +138,13 @@ package struct VersionedFile<Content: Codable & Sendable>: Sendable {
         }
     }
 
-    /// Replaces the file with `content`, stamped `version`, through ``AtomicFile``, making its folder when needed.
+    /// Replaces the file with `content`, stamped ``version``, through ``AtomicFile``, making its folder when needed.
     ///
-    /// - Parameters:
-    ///   - content: The new content.
-    ///   - version: The version stated, by default ``version``; an older one only for a file kept in its older
-    ///     layout until it moves forward.
     /// - Throws: ``VersionedFileError/newer(version:)`` when the file on disk is newer by now, unless
     ///   ``replacesNewer``.
-    package func write(_ content: Content, version: Int? = nil) throws(VersionedFileError) {
-        if !replacesNewer, let found = onDiskVersion(), found > self.version { throw .newer(version: found) }
-        let data = try encode(content, version: version)
+    package func write(_ content: Content) throws(VersionedFileError) {
+        if !replacesNewer, let found = onDiskVersion(), found > version { throw .newer(version: found) }
+        let data = try encode(content)
         do {
             try FileManager.default.createDirectory(
                 at: url.deletingLastPathComponent(),
@@ -160,11 +156,8 @@ package struct VersionedFile<Content: Codable & Sendable>: Sendable {
         }
     }
 
-    /// The bytes of the file for `content`, stamped `version` (by default ``version``), for a caller that writes
-    /// them itself.
-    package func encode(_ content: Content, version: Int? = nil) throws(VersionedFileError) -> Data {
-        let stated = version ?? self.version
-        precondition((oldestVersion...self.version).contains(stated), "A version this file does not read")
+    /// The bytes of the file for `content`, stamped ``version``, for a caller that writes them itself.
+    package func encode(_ content: Content) throws(VersionedFileError) -> Data {
         let encoder = JSONEncoder()
         var formatting: JSONEncoder.OutputFormatting = []
         if coding.pretty { formatting.insert(.prettyPrinted) }
@@ -173,7 +166,7 @@ package struct VersionedFile<Content: Codable & Sendable>: Sendable {
         encoder.outputFormatting = formatting
         if coding.dates == .iso8601 { encoder.dateEncodingStrategy = .iso8601 }
         do {
-            return try encoder.encode(Stamped(content: content, version: stamp == .field ? stated : nil))
+            return try encoder.encode(Stamped(content: content, version: stamp == .field ? version : nil))
         } catch {
             throw .encodeFailed(reason: String(describing: error))
         }
