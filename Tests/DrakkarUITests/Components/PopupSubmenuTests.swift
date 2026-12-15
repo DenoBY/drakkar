@@ -124,6 +124,47 @@ struct PopupSubmenuTests {
         #expect(try #require(rows(in: parent).first { $0.item.title == "Move to group" }).isHighlighted)
     }
 
+    @Test(
+        "Refreshed while open, a menu shows the new rows, keeps a folded group folded and its open submenu, refreshed"
+    )
+    func refresh() throws {
+        var children: [PopupMenu] = []
+        func entries(_ branch: String) -> [MenuEntry] {
+            var project = MenuItem("api")
+            project.note = branch
+            project.submenu = {
+                var current = MenuItem(branch)
+                current.isCurrent = true
+                let child = PopupMenu([.item(current), .item(MenuItem("Commit…"))], width: 190)
+                children.append(child)
+                return child
+            }
+            var local = MenuItem("Local")
+            local.isCollapsible = true
+            var nested = MenuItem("feature/x")
+            nested.indent = 12
+            return [.item(project), .item(local), .item(nested)]
+        }
+        let parent = PopupMenu(entries("feature/x"), width: 210)
+        parent.show(in: window, anchor: nil, placement: .at(NSPoint(x: 600, y: 200)))
+        try #require(rows(in: parent).first { $0.item.title == "Local" }).onPick?(false)
+        #expect(!rows(in: parent).contains { $0.item.title == "feature/x" && !$0.isHidden })
+        parent.keyDown(with: try key(125))
+        parent.keyDown(with: try key(124))
+        let child = try #require(children.last)
+
+        parent.refresh(entries("main"))
+
+        #expect(rows(in: parent).map(\.item.title) == ["api", "Local"])
+        let project = try #require(rows(in: parent).first)
+        #expect(project.item.note == "main")
+        #expect(project.isHighlighted)
+        #expect(child.superview != nil)
+        #expect(rows(in: child).map(\.item.title) == ["main", "Commit…"])
+        parent.close()
+        #expect(child.superview == nil && parent.superview == nil)
+    }
+
     /// The middle of the row titled `title`, in window coordinates.
     private func point(onRow title: String, of menu: PopupMenu) throws -> NSPoint {
         let row = try #require(rows(in: menu).first { $0.item.title == title })

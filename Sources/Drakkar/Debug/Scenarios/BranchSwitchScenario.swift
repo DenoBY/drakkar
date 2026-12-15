@@ -24,6 +24,7 @@ enum BranchSwitchScenario {
             "Sources/DrakkarUI/Components/PopupMenu.swift",
             "Sources/DrakkarUI/Components/SubmenuPanel.swift",
             "Sources/DrakkarUI/Components/Dialog.swift",
+            "Sources/DrakkarUI/Window/BranchMenuRefresh.swift",
             "Sources/DrakkarState/Git/NewBranchStore.swift",
             "Sources/DrakkarState/Git/CheckoutStore.swift",
             "Sources/DrakkarState/Git/GitScreenServices.swift",
