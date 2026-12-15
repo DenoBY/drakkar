@@ -1,5 +1,5 @@
+import DrakkarCore
 import DrakkarModel
-import DrakkarTestSupport
 import Synchronization
 import Testing
 
@@ -16,7 +16,7 @@ private final class KeptLines: LogBackend {
     }
 }
 
-@Suite("Services stopped in order at quit", .hangGuard)
+@Suite("Services stopped in order at quit")
 struct ServiceGroupTests {
     @Test("Each service stops after the one before it has stopped")
     func inOrder() async {
@@ -24,7 +24,7 @@ struct ServiceGroupTests {
         let names = ["channel", "state", "machines"]
         let group = ServiceGroup(
             names.map { name in
-                ServiceGroup.Entry(name, within: .seconds(30)) {
+                ServiceGroup.Entry(name, waits: .toEnd) {
                     await Task.yield()
                     stopped.withLock { $0.append(name) }
                 }
@@ -35,17 +35,36 @@ struct ServiceGroupTests {
         #expect(stopped.withLock { $0 } == names)
     }
 
-    @Test("A service that outlasts its limit is logged once, and the next one still stops")
+    @Test("A service that waits to its end is awaited, never cancelled, before the next one stops")
+    func waitsToEnd() async {
+        let steps = Mutex<[String]>([])
+        let group = ServiceGroup(
+            [
+                ServiceGroup.Entry("backlogs", waits: .toEnd) {
+                    await Task.yield()
+                    steps.withLock { $0.append(Task.isCancelled ? "cancelled" : "landed") }
+                },
+                ServiceGroup.Entry("machines", waits: .within(.seconds(30))) {
+                    steps.withLock { $0.append("machines") }
+                },
+            ],
+            log: .silent
+        )
+        await group.stop()
+        #expect(steps.withLock { $0 } == ["landed", "machines"])
+    }
+
+    @Test("A service that outlasts its limit is cancelled and logged once, and the next one still stops")
     func missedLimit() async {
         let lines = KeptLines()
         let next = Mutex(false)
         let group = ServiceGroup(
             [
-                ServiceGroup.Entry("stuck", within: .milliseconds(10)) {
+                ServiceGroup.Entry("stuck", waits: .within(.milliseconds(10))) {
                     // Only cancellation ends this sleep early.
                     try? await Task.sleep(for: .seconds(600))
                 },
-                ServiceGroup.Entry("next", within: .seconds(30)) { next.withLock { $0 = true } },
+                ServiceGroup.Entry("next", waits: .toEnd) { next.withLock { $0 = true } },
             ],
             log: DrakkarLog(.app, backend: lines)
         )

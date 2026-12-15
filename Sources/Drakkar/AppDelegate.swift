@@ -530,23 +530,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// What quitting stops, in order: the app's own services around the store's part.
     private func quitServices() -> ServiceGroup {
         let (store, updates, channel, servers, serverTerminals) = (store, updates, channel, servers, serverTerminals)
-        let stop = AppStore.quitStopLimit
-        let wait = AppStore.quitWaitLimit
+        let stop = ServiceGroup.Wait.within(AppStore.quitStopLimit)
+        let machineStop = ServiceGroup.Wait.within(AppStore.quitMachineStopLimit)
         return ServiceGroup(
             [
                 // A launch from now on must not hand its folders to a Drakkar that is going away; it waits for the
                 // folder instead.
-                ServiceGroup.Entry("the launch channel", within: stop) { channel?.stop() },
-                ServiceGroup.Entry("updates", within: stop) { await updates?.stop() },
-                ServiceGroup.Entry("the machine screens", within: wait) { await servers?.stop() },
+                ServiceGroup.Entry("the launch channel", waits: stop) { channel?.stop() },
+                ServiceGroup.Entry("updates", waits: stop) { await updates?.stop() },
+                ServiceGroup.Entry("the machine screens", waits: machineStop) { await servers?.stop() },
             ]
                 + (store?.quitServices ?? [])
                 + [
-                    ServiceGroup.Entry("the connections' servers", within: wait) {
+                    ServiceGroup.Entry("the connections' servers", waits: machineStop) {
                         await store?.connections.gateway?.stopAll()
                     },
-                    ServiceGroup.Entry("the servers' terminals", within: wait) { await serverTerminals?.stop() },
-                    ServiceGroup.Entry("the servers' ssh", within: wait) { await servers?.leave() },
+                    ServiceGroup.Entry("the servers' terminals", waits: machineStop) { await serverTerminals?.stop() },
+                    ServiceGroup.Entry("the servers' ssh", waits: machineStop) { await servers?.leave() },
                 ]
         )
     }
