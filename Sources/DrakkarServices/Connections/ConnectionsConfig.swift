@@ -245,13 +245,16 @@ package actor ConnectionsConfig {
 
     /// Writes what an agent proposes: only the file, so it waits for Allow.
     ///
-    /// - Parameter connection: The settings, with `${NAME}` for secrets.
-    /// - Throws: `ConnectionsConfigError`; an unreadable file is left for the user to fix.
-    package func propose(_ connection: Connection) throws(ConnectionsConfigError) {
+    /// - Parameters:
+    ///   - connection: The settings, with `${NAME}` for secrets.
+    ///   - asNew: Whether it adds a connection, so one of its name saved since the caller looked is not changed.
+    /// - Throws: `ConnectionsConfigError`, `nameTaken` for a name there is when `asNew`; an unreadable file is left
+    ///   for the user to fix.
+    package func propose(_ connection: Connection, asNew: Bool = false) throws(ConnectionsConfigError) {
         try checkName(of: connection)
         var live = try readableLive()
         let allowed = readableAllowed()
-        if live.named(connection.name) == nil, allowed.named(connection.name) == nil {
+        if asNew || (live.named(connection.name) == nil && allowed.named(connection.name) == nil) {
             try checkNaming(of: connection, live: live, allowed: allowed)
         }
         var proposed = connection

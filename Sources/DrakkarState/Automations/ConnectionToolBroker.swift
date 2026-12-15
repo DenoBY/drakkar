@@ -182,7 +182,7 @@ final class ConnectionToolBroker {
                 savedAt: app.automations.currentMoment
             )
             do throws(AutomationActionError) {
-                waits = try await app.connections.propose(connection, by: author)?.change != nil
+                waits = try await app.connections.propose(connection, by: author, asNew: isNew)?.change != nil
             } catch {
                 let renamedFirst = renamed.from == nil ? "" : "It is renamed, the rest is not saved: "
                 throw Refusal(renamedFirst + error.description)

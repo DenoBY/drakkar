@@ -975,17 +975,20 @@ package final class ConnectionsStore {
     /// - Parameters:
     ///   - connection: The settings, with `${NAME}` for secrets.
     ///   - author: The agent, which the yellow block names.
+    ///   - asNew: Whether it adds a connection: one of its name saved meanwhile is refused, not changed.
     /// - Returns: The row after the save.
     /// - Throws: `AutomationActionError`.
-    func propose(_ connection: Connection, by author: AgentChangeAuthor) async throws(AutomationActionError)
-        -> ConnectionEntry?
-    {
+    func propose(
+        _ connection: Connection,
+        by author: AgentChangeAuthor,
+        asNew: Bool = false
+    ) async throws(AutomationActionError) -> ConnectionEntry? {
         guard let services else { throw .noSuchAutomation }
         let before = entry(named: connection.name)?.current
         // A deleted connection's values must never reach what an agent wrote under its name, even once allowed.
         if before == nil { try await endDeletion(of: connection.name) }
         do throws(ConnectionsConfigError) {
-            try await services.connections.propose(connection)
+            try await services.connections.propose(connection, asNew: asNew)
         } catch {
             throw .refused(reason: error.description)
         }

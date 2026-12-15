@@ -125,6 +125,42 @@ struct ConnectionFolderProjectTests {
         #expect(!gone.isError, "\(gone.text)")
     }
 
+    @Test("A connection saved under the same new name while an agent adds it is neither changed nor bound by it")
+    func addRacesAnotherSave() async throws {
+        let setup = try await setup()
+        let added = await setup.call(
+            AutomationMCPTools.connectionSave,
+            ["name": "RACE", "kind": "secret"],
+            agent: setup.mainAgent
+        )
+        #expect(!added.isError, "\(added.text)")
+        try await setup.store.delete("RACE")
+        setup.fixture.keychain.holdNextListing()
+        let adding = Task {
+            await setup.call(
+                AutomationMCPTools.connectionSave,
+                ["name": "RACE", "kind": "secret"],
+                agent: setup.mainAgent
+            )
+        }
+        #expect(await eventually { setup.fixture.keychain.isHoldingListing })
+        let config = ConnectionsConfig(folder: setup.fixture.support, keychain: setup.fixture.keychain)
+        let theirs = ssh("RACE")
+        _ = try await config.saveFromForm(theirs, replacing: nil)
+        let binding = ConnectionBinding(projects: [Self.other])
+        try await config.bind(connection: "RACE", to: binding)
+        setup.fixture.keychain.releaseListing()
+
+        let result = await adding.value
+        #expect(
+            result.isError && result.text == "There is already a connection RACE. Choose another name.",
+            "\(result.text)"
+        )
+        await setup.store.refresh()
+        #expect(setup.store.entry(named: "RACE")?.current == theirs)
+        #expect(setup.store.snapshot.binding(of: "RACE") == binding)
+    }
+
     @Test("Another project's folder can't be read, changed, deleted, renamed or moved into, and its words name nothing")
     func refusesAnotherProject() async throws {
         let setup = try await setup()
