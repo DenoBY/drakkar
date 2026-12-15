@@ -201,6 +201,22 @@ extension HostSuites {
             }
         }
 
+        @Test func daemonTellsItsClientsOfANearlyFullDiskAsTheMachinesNotice() async throws {
+            for machine in try LinuxMachines.require() {
+                let home = FreshHome(on: machine).with(environment: ["DRAKKAR_HOST_LOW_DISK_MIB": String(1 << 32)])
+                let client = home.client()
+                _ = try await client.connect(over: try home.proxy())
+                let notices = await eventuallyRead {
+                    let notices = try await HostNotices(client: client).list(after: nil).notices
+                    return notices.isEmpty ? nil : notices
+                }
+                #expect(notices?.map(\.kind) == [.machine], "\(machine)")
+                #expect(notices?.map(\.trouble) == [.diskSpace], "\(machine)")
+                await client.disconnect()
+                await home.remove()
+            }
+        }
+
         @Test func daemonThatHangsIsKilledByTheNextOne() async throws {
             for machine in try LinuxMachines.require() {
                 let home = FreshHome(on: machine)

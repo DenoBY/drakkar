@@ -205,7 +205,8 @@ enum DrakkarHostCommand {
             retireWait: retireWait()
         )
         // The host's folder and, as a rule, the projects and their workspaces live in the home: its disk is watched.
-        Task { await engine.watchDiskSpace(of: URL(filePath: home, directoryHint: .isDirectory)) }
+        let lowDisk = lowDiskMark()
+        Task { await engine.watchDiskSpace(of: URL(filePath: home, directoryHint: .isDirectory), lowBelow: lowDisk) }
         if let automations {
             // The daemon is the server's scheduler: its automations run with no Mac connected.
             let runner = AutomationRunner(parts: automations, news: engine.automationNews)
@@ -452,6 +453,18 @@ enum DrakkarHostCommand {
             milliseconds > 0
         else { return HostEngine.retireWait }
         return .milliseconds(milliseconds)
+    }
+
+    /// The free space the disk of the home is low below.
+    ///
+    /// `DRAKKAR_HOST_LOW_DISK_MIB` sets it for the tests: their machines' homes are on the disk of Docker's machine,
+    /// which other containers fill, and its notice would come among the ones a test expects. At 0 the disk is never
+    /// low.
+    private static func lowDiskMark() -> Int64 {
+        guard let raw = ProcessInfo.processInfo.environment["DRAKKAR_HOST_LOW_DISK_MIB"], let mebibytes = Int64(raw),
+            (0...(1 << 32)).contains(mebibytes)
+        else { return DiskSpace.lowBelow }
+        return mebibytes << 20
     }
 
     /// The timings of the daemon's connections to its clients.
