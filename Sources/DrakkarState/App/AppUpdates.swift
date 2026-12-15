@@ -52,6 +52,8 @@ package enum AppUpdaterEvent: Sendable, Hashable {
     case downloaded(bytes: Int64)
     /// The update is downloaded and checked: a restart installs it, and so does quitting.
     case ready(UpdateOffer)
+    /// The update told ready no longer is, as its installation ended without installing: the next check asks again.
+    case readyWithdrawn(UpdateOffer)
     /// The check or the download failed.
     case failed(UpdateFailure)
     /// The updater no longer waits for an answer to the update it found.
@@ -427,6 +429,7 @@ package final class AppUpdates {
         case .downloadingInBackground(let offer): phase = .downloading(offer, nil)
         case .downloadStarted, .downloadSize, .downloaded: progressed(event)
         case .ready(let offer): ready(offer)
+        case .readyWithdrawn(let offer): readyWithdrawn(offer)
         case .failed(let failure): failed(failure)
         case .sessionEnded: sessionEnded()
         }
@@ -474,6 +477,16 @@ package final class AppUpdates {
         awaitsChoice = true
         guard !wasShown else { return }
         tell(UpdateNotice(.ready, offer: offer))
+    }
+
+    /// Leaves the update told ready quietly, with no window left on it: the next check asks the updater.
+    private func readyWithdrawn(_ offer: UpdateOffer) {
+        guard case .ready(let shown) = phase, shown.version == offer.version else { return }
+        awaitsChoice = false
+        isRestarting = false
+        isWindowShown = false
+        if case .ready = notice?.notice.kind { takeBackNotice() }
+        phase = .idle
     }
 
     private func failed(_ failure: UpdateFailure) {

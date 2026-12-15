@@ -136,6 +136,34 @@ struct AppUpdatesTests {
         #expect(!updates.isRestarting)
     }
 
+    @Test("A held update whose installation ended leaves Ready quietly: its notice goes, and Check asks the updater")
+    func readyWithdrawn() {
+        let harness = Harness()
+        let (updates, updater) = started(harness)
+        updater.tell(.ready(Self.offer))
+        updates.checkForUpdates()
+        updates.restart()
+        updater.tell(.readyWithdrawn(Self.offer))
+        #expect(updates.phase == .idle)
+        #expect(!updates.isRestarting)
+        #expect(!updates.isWindowShown)
+        let shown = harness.store.noticeCenter.stacks.values.flatMap(\.self)
+        #expect(shown.isEmpty)
+        #expect(updateNotices(harness).count == 1)
+        updates.checkForUpdates()
+        #expect(updater.checks == 1)
+        #expect(updates.phase == .checking)
+    }
+
+    @Test("Another version's withdrawal leaves the update in hand as it is")
+    func readyWithdrawnOfAnotherVersion() {
+        let harness = Harness()
+        let (updates, updater) = started(harness)
+        updater.tell(.ready(Self.offer))
+        updater.tell(.readyWithdrawn(UpdateOffer(version: "0.1.9", notes: Self.offer.notes)))
+        #expect(updates.phase == .ready(Self.offer))
+    }
+
     @Test("With automatic updates off a scheduled check's find is told with Install…, which opens the window on it")
     func availableWhenOff() throws {
         let harness = Harness()
