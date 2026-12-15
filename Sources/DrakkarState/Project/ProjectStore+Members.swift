@@ -46,6 +46,27 @@ extension ProjectStore {
         return nil
     }
 
+    /// The first of `worktrees` some project lists as a workspace, with that project: this one, a repository
+    /// of this folder of several, or another open project.
+    package func listedWorkspace(at worktrees: [URL]) -> (store: ProjectStore, workspace: WorkspaceModel)? {
+        let stores = [self] + members + (app?.projects.filter { $0 !== self } ?? [])
+        for path in worktrees {
+            let key = PathKey.normalized(path)
+            for store in stores {
+                if let found = store.workspaces.first(where: { PathKey.normalized($0.path) == key }) {
+                    return (store, found)
+                }
+            }
+        }
+        return nil
+    }
+
+    /// Reads git again in this project and in each repository of this folder of several.
+    package func refreshGitWithMembers() async {
+        await refreshGit()
+        for member in members { await member.refreshGit() }
+    }
+
     /// True for a folder of several repositories that is no repository itself: nothing runs in it, and its
     /// workspaces take its copied and synced entries as their own.
     package var isPlainRoot: Bool {
