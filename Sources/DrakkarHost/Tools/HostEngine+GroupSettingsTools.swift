@@ -41,6 +41,7 @@ extension HostEngine {
             json["folder"] = .object(own)
         }
         let runs = await runLog.load()
+        let now = await runningNow()
         var projects: [JSONValue] = []
         for (place, root) in (project.rootProjects ?? []).enumerated() {
             var object: [String: JSONValue] = [
@@ -79,10 +80,10 @@ extension HostEngine {
             if let window = told.window {
                 let worktrees = window.project(at: root.path)?.worktrees ?? []
                 object["workspaces"] = .array(
-                    worktrees.map { Self.memberRun(of: $0.name, runs.workspaces[$0.path]?.setup, $0.now) }
+                    worktrees.map { Self.memberRun(of: $0.name, runs.workspaces[$0.path]?.setup, now.at($0.path)) }
                 )
             } else {
-                object["workspaces"] = .array(memberRuns(of: root.path, in: project, runs: runs))
+                object["workspaces"] = .array(Self.memberRuns(of: root.path, in: project, runs: runs, now: now))
             }
             projects.append(.object(object))
         }
@@ -92,17 +93,18 @@ extension HostEngine {
 
     /// The last setup of the worktree of the project at `root` in each workspace of the folder that holds it, by the
     /// workspace's name.
-    private func memberRuns(of root: URL, in project: ToolProject, runs: WorkspaceRuns) -> [JSONValue] {
+    private static func memberRuns(of root: URL, in project: ToolProject, runs: WorkspaceRuns, now: RunningNow)
+        -> [JSONValue]
+    {
         project.workspaces.compactMap { workspace -> JSONValue? in
             guard let member = workspace.group?.member(of: root) else { return nil }
             let key = PathKey.normalized(member.worktree)
-            let now: SettingsToolFacts.Running? = runningSetups()[key] == nil ? nil : .command
-            return Self.memberRun(of: workspace.name, runs.workspaces[key]?.setup, now)
+            return Self.memberRun(of: workspace.name, runs.workspaces[key]?.setup, now.at(key))
         }
     }
 
     /// The last setup of a project's worktree in the workspace `name`, and whether a setup or teardown runs there now.
-    private static func memberRun(of name: String, _ setup: WorkspaceCommandRun?, _ now: SettingsToolFacts.Running?)
+    private static func memberRun(of name: String, _ setup: WorkspaceCommandRun?, _ now: WorkspaceRunning?)
         -> JSONValue
     {
         var object: [String: JSONValue] = [

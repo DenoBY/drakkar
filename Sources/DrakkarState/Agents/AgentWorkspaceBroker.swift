@@ -251,10 +251,7 @@ final class AgentWorkspaceBroker: MCPToolHandler {
         for store in [found.project] + found.project.members { await store.services.workspaceRuns.saved() }
         // Re-check after await: the pane may have closed or retired meanwhile, or moved to another workspace's tab.
         guard let info = info(forAgent: agentID) else { return refusal(forAgent: agentID) }
-        let facts = WorkspaceInfoFacts(
-            runsFullSetup: info.project.runsFullSetup(at: info.workspace.path),
-            syncsFiles: info.workspace.syncsAgentFiles
-        )
+        let facts = WorkspaceInfoFacts(syncsFiles: info.workspace.syncsAgentFiles)
         switch await app.runInHost(tool, arguments: arguments, agentID: agentID, workspaceInfo: facts) {
         case .success(let answer): return answer.result
         case .failure(let error): return .error(AppStore.hostToolFailure(tool, error, check: tool))

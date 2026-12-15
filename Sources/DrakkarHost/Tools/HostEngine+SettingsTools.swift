@@ -291,10 +291,13 @@ extension HostEngine {
                 object["machines_note"] = .string(WorkspaceSettingsWords.machinesNote)
             }
             let runs = await runLog.load()
+            let now = await runningNow()
             var json: [String: JSONValue] = [
                 "settings": .object(object),
                 "workspaces": .array(
-                    (held?.workspaces ?? []).map { Self.lastRuns(of: $0.name, runs.workspaces[$0.path], now: $0.now) }
+                    (held?.workspaces ?? []).map {
+                        Self.lastRuns(of: $0.name, runs.workspaces[$0.path], now: now.at($0.path))
+                    }
                 ),
             ]
             if let removed = runs.removed[PathKey.normalized(target.root)] {
@@ -314,13 +317,12 @@ extension HostEngine {
                 )
             )
         let runs = await runLog.load()
-        let running = runningSetups()
+        let now = await runningNow()
         var json: [String: JSONValue] = [
             "settings": .object(object),
             "workspaces": .array(
                 listed.workspaces.map { workspace in
-                    let now = running[workspace.key].map { $0.isFull ? SettingsToolFacts.Running.fullSetup : .command }
-                    return Self.lastRuns(of: workspace.name, runs.workspaces[workspace.key], now: now)
+                    Self.lastRuns(of: workspace.name, runs.workspaces[workspace.key], now: now.at(workspace.key))
                 }
             ),
         ]
@@ -331,7 +333,7 @@ extension HostEngine {
     }
 
     /// What the last setup, full setup and teardown of the workspace `name` came to, and what of them runs now.
-    private static func lastRuns(of name: String, _ runs: WorkspaceLastRuns?, now: SettingsToolFacts.Running?)
+    private static func lastRuns(of name: String, _ runs: WorkspaceLastRuns?, now: WorkspaceRunning?)
         -> JSONValue
     {
         var object: [String: JSONValue] = [

@@ -121,7 +121,7 @@ struct ToolProject: Sendable {
 
 // The workspace tools that read, answered by the engine for a server's agents (`/mcp`): what the engine keeps of the
 // project's worktrees, records, preferences, agents and runs, and what git reads now. `workspace_info` it answers this
-// Mac's agents too, through the window (`agent.tool`), which tells what it runs and last found in the caller's workspace
+// Mac's agents too, through the window (`agent.tool`), which tells what it last found in the caller's workspace
 // (`WorkspaceInfoFacts`); the window answers the other tools of its own agents from its models
 // (`AgentWorkspaceBroker`), in the same words.
 extension HostEngine {
@@ -472,7 +472,7 @@ extension HostEngine {
         if let run = await runLog.load().workspaces[workspace.key]?.fullSetup {
             object["last_run"] = .object(WorkspaceSettingsWords.setupRun(run))
         }
-        if told?.runsFullSetup ?? (runningSetups()[workspace.key]?.isFull == true) { object["now"] = "running" }
+        if await runningNow().at(workspace.key) == .fullSetup { object["now"] = "running" }
         return object
     }
 

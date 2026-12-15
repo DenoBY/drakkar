@@ -24,8 +24,8 @@ extension WorkspaceSettingsToolBroker {
         }
     }
 
-    /// What the window holds of the project `place` and of each project of its folder it has read: the machines, the
-    /// workspaces it lists and what runs in each now.
+    /// What the window holds of the project `place` and of each project of its folder it has read: the machines and
+    /// the workspaces it lists.
     private func settingsFacts(of place: ProjectStore, app: AppStore) -> SettingsToolFacts {
         let members = place.repository.projects.filter { !$0.isRoot }.compactMap { place.projectStore(at: $0.path) }
         var projects: [String: SettingsToolFacts.Project] = [:]
@@ -35,21 +35,12 @@ extension WorkspaceSettingsToolBroker {
             projects[PathKey.normalized(root)] = SettingsToolFacts.Project(
                 machines: machines.count > 1 ? machines.map(\.name) : [],
                 workspaces: store.workspaces.map { workspace in
-                    let now: SettingsToolFacts.Running? =
-                        if store.runsFullSetup(at: workspace.path) {
-                            .fullSetup
-                        } else if store.runsCommand(at: workspace.path) {
-                            .command
-                        } else {
-                            nil
-                        }
-                    return SettingsToolFacts.Workspace(
+                    SettingsToolFacts.Workspace(
                         name: store.toolName(of: workspace),
-                        path: PathKey.normalized(workspace.path),
-                        now: now
+                        path: PathKey.normalized(workspace.path)
                     )
                 },
-                worktrees: worktrees(of: root, store: store, in: place)
+                worktrees: worktrees(of: root, in: place)
             )
         }
         return SettingsToolFacts(projects: projects)
@@ -57,18 +48,12 @@ extension WorkspaceSettingsToolBroker {
 
     /// The worktrees of the project at `root` in the workspaces of several repositories of the folder `folder`, by
     /// the workspace's name.
-    private func worktrees(of root: URL, store: ProjectStore, in folder: ProjectStore)
-        -> [SettingsToolFacts.Workspace]
-    {
+    private func worktrees(of root: URL, in folder: ProjectStore) -> [SettingsToolFacts.Workspace] {
         folder.workspaceGroups.compactMap { group in
             guard let member = group.member(of: root) else { return nil }
             let folderKey = PathKey.normalized(group.folder)
             let name = folder.workspaces.first { PathKey.normalized($0.path) == folderKey }.map(folder.toolName(of:))
-            return SettingsToolFacts.Workspace(
-                name: name ?? group.name,
-                path: PathKey.normalized(member.worktree),
-                now: store.runsCommand(at: member.worktree) ? .command : nil
-            )
+            return SettingsToolFacts.Workspace(name: name ?? group.name, path: PathKey.normalized(member.worktree))
         }
     }
 

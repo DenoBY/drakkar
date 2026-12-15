@@ -62,7 +62,7 @@ extension HostSuites.HostConformanceTests {
                     agentID: "pane-ws",
                     tool: DrakkarMCPTools.workspaceInfo,
                     arguments: [:],
-                    workspaceInfo: WorkspaceInfoFacts(runsFullSetup: false, syncsFiles: false)
+                    workspaceInfo: WorkspaceInfoFacts(syncsFiles: false)
                 )
             )
             #expect(!told.isError && told.text.contains(#""parent":"main""#), "\(told.text)")
