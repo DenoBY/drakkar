@@ -221,4 +221,32 @@ struct WorkspaceCreateToolTests {
         #expect(!FileManager.default.fileExists(atPath: ran.path(percentEncoded: false)))
         await server.finish()
     }
+
+    @Test(
+        "A setup the user approved, or skipped, as it is now: a new workspace does not wait for it",
+        arguments: [true, false]
+    )
+    func answeredSetupDoesNotWait(approved: Bool) async throws {
+        let config = #"{"setup":"echo ready > setup-ran.txt"}"#
+        let server = try await ToolServer(setupFile: config)
+        try await server.tell()
+        let first = await server.create(#"[{"task":"Fix it.","name":"fix-it"}]"#)
+        #expect(first.text.contains(#""status":"waiting_for_setup_approval""#), "\(first.text)")
+        let wait = try #require(await eventuallyRead { await server.engine.childStarts.waiting.values.first?.wait })
+        var preferences = ProjectPreferences(root: server.repository)
+        if approved {
+            preferences.approvedCommands = [wait.commands]
+        } else {
+            preferences.skippedCommands = [wait.commands]
+        }
+        try await server.tell(preferences: preferences)
+        #expect(await eventually { await server.engine.childStarts.waiting.isEmpty })
+
+        let second = await server.create(#"[{"task":"Add a test.","name":"add-test"}]"#)
+        #expect(!second.isError, "\(second.text)")
+        #expect(second.text.contains(#""status":"setting_up""#), "\(second.text)")
+        #expect(await eventually { await server.engine.childStarts.started.count == 2 })
+        #expect(await server.engine.childStarts.waiting.isEmpty)
+        await server.finish()
+    }
 }
