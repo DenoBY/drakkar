@@ -95,11 +95,19 @@ struct ToolProject: Sendable {
         return ToolWorkspace(name: folder.lastPathComponent, path: folder, isMain: false)
     }
 
-    /// True when `folder` is the main checkout's or in a worktree the project lists.
+    /// True when `folder` is in a worktree the project lists, or in the main checkout outside the folders its layout
+    /// makes workspaces in: there a worktree made a moment ago may not be listed yet.
     func lists(_ folder: URL) -> Bool {
         let workspace = workspace(holding: folder)
         guard workspace.isMain else { return workspace.entry != nil || workspace.group != nil }
-        return PathKey.normalized(folder) == main.key
+        let key = PathKey.normalized(folder)
+        guard key != main.key else { return true }
+        guard let layout else { return false }
+        let made = [
+            layout.workspacesFolder(project: root),
+            root.appending(path: layout.legacyFolder, directoryHint: .isDirectory),
+        ]
+        return !made.contains { PathKey.isWithin(key, PathKey.normalized($0)) }
     }
 
     /// The main checkout and the workspaces that go by `name` in the tools, ignoring case.
