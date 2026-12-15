@@ -21,19 +21,41 @@ package struct AgentToolParams: Codable, Hashable, Sendable {
     /// What this Mac's window knows of a `workspace_settings` call that the engine does not; `nil` from the agent's own
     /// call to `/mcp`.
     package var settings: SettingsToolFacts?
+    /// What this Mac's window knows of a flow tool's call that the engine does not; `nil` from the agent's own call to
+    /// `/mcp`.
+    package var flow: FlowToolFacts?
 
     package init(
         agentID: String,
         tool: String,
         arguments: [String: JSONValue],
         automation: AutomationToolFacts? = nil,
-        settings: SettingsToolFacts? = nil
+        settings: SettingsToolFacts? = nil,
+        flow: FlowToolFacts? = nil
     ) {
         self.agentID = agentID
         self.tool = tool
         self.arguments = arguments
         self.automation = automation
         self.settings = settings
+        self.flow = flow
+    }
+}
+
+/// What this Mac's window tells the engine of a flow tool's call that the engine does not know: whether the caller is
+/// the agent of its Scratch, which no host places, and the projects' flows as the window holds them now.
+package struct FlowToolFacts: Codable, Hashable, Sendable {
+    /// Whether the caller is the agent of the window's Scratch: it reaches every flow and names the one it means.
+    package var inScratch: Bool
+    /// The flow the caller's project names, `nil` for the default flow and in Scratch.
+    package var assigned: String?
+    /// The names of the projects that chose a flow, by its slug: only the agent of Scratch is told them.
+    package var chosenBy: [String: [String]]?
+
+    package init(inScratch: Bool, assigned: String? = nil, chosenBy: [String: [String]]? = nil) {
+        self.inScratch = inScratch
+        self.assigned = assigned
+        self.chosenBy = chosenBy
     }
 }
 
@@ -150,11 +172,20 @@ package struct AgentToolAnswer: Codable, Hashable, Sendable {
     package var isError: Bool
     /// What the call did to a project's backlog that the user is told of; `nil` for none.
     package var backlog: BacklogAgentChange?
+    /// The change of the flows the engine checked for this Mac's window, which applies it as its agent's change and
+    /// answers the agent with what it did in place of ``text``; `nil` for none.
+    package var flow: FlowProposalChange?
 
-    package init(text: String, isError: Bool = false, backlog: BacklogAgentChange? = nil) {
+    package init(
+        text: String,
+        isError: Bool = false,
+        backlog: BacklogAgentChange? = nil,
+        flow: FlowProposalChange? = nil
+    ) {
         self.text = text
         self.isError = isError
         self.backlog = backlog
+        self.flow = flow
     }
 
     /// The result the agent gets.

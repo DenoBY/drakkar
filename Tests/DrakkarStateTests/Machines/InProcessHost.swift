@@ -1,3 +1,4 @@
+import DrakkarCore
 import DrakkarHost
 import DrakkarHostDarwin
 import DrakkarModel
@@ -87,6 +88,7 @@ extension LocalHost {
             ask: ask,
             flowCommands: flowCommands,
             flowPlugins: flowPlugins?.setup,
+            flowFold: FlowSlug.folded,
             turnTimings: turnTimings,
             liveSessions: liveSessions,
             listInventory: listInventory,

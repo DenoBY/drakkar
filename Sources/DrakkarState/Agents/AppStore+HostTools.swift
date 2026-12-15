@@ -15,13 +15,15 @@ extension AppStore {
     ///   - agentID: The pane of the agent.
     ///   - automation: What the window knows of an automation tool's call that the host does not.
     ///   - settings: What the window knows of a `workspace_settings` call that the host does not.
+    ///   - flow: What the window knows of a flow tool's call that the host does not.
     /// - Returns: The host's answer, or why there is none: `outcomeUnknown` when it may have run.
     func runInHost(
         _ tool: String,
         arguments: [String: JSONValue],
         agentID: String,
         automation: AutomationToolFacts? = nil,
-        settings: SettingsToolFacts? = nil
+        settings: SettingsToolFacts? = nil,
+        flow: FlowToolFacts? = nil
     ) async -> Result<AgentToolAnswer, HostError> {
         placeAgents()
         let params = AgentToolParams(
@@ -29,7 +31,8 @@ extension AppStore {
             tool: tool,
             arguments: arguments,
             automation: automation,
-            settings: settings
+            settings: settings,
+            flow: flow
         )
         do {
             return .success(try await agentPlacements.tool(params))

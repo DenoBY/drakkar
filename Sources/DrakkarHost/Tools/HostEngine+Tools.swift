@@ -10,16 +10,16 @@ import DrakkarProtocol
 // Drakkar's MCP tools the engine answers for the agents of its machine's projects, so a server's agents have them with
 // no Mac: through the hook listener's `/mcp` on a server, and through `agent.tool` for this Mac's window, which answers
 // the rest itself and tells the user what changed. The caller is only the pane `X-Drakkar-Agent` names, as the engine
-// placed it, or the Scratch of the window that asks for an automation tool.
+// placed it, or the Scratch of the window that asks for an automation or flow tool.
 extension HostEngine {
     /// The tools the engine answers.
     static let engineToolNames = BacklogMCPTools.names.union(FlowMCPTools.names).union(workspaceToolNames)
         .union(automationToolNames).union(settingsToolNames)
 
-    /// The tools the engine answers only for an agent's own call to `/mcp`: the Mac's window answers its agents' flow,
+    /// The tools the engine answers only for an agent's own call to `/mcp`: the Mac's window answers its agents'
     /// workspace and connection tools itself, and the workspace settings tools that save, run or try a setup.
-    static let agentOnlyToolNames = FlowMCPTools.names.union(workspaceToolNames)
-        .union(AutomationMCPTools.connectionNames).union(settingsToolNames).subtracting(clientSettingsToolNames)
+    static let agentOnlyToolNames = workspaceToolNames.union(AutomationMCPTools.connectionNames)
+        .union(settingsToolNames).subtracting(clientSettingsToolNames)
 
     /// The workspace settings tools the engine answers for the Mac's window too: what only the window knows comes as
     /// ``AgentToolParams/settings``.
@@ -35,17 +35,13 @@ extension HostEngine {
     ///   - agent: The caller's agent as its call names it, which a flow change names when the engine has not seen the
     ///     pane's agent start or speak.
     /// - Returns: The answer; an unknown pane, one outside every project or a tool the engine does not answer gets an
-    ///   error the agent reads. A client gets no flow, workspace or connection tool and no settings tool that changes
-    ///   anything: the Mac's window answers its agents' own.
+    ///   error the agent reads. A client gets no workspace or connection tool and no settings tool that changes
+    ///   anything, as the Mac's window answers its agents' own, and a flow tool only with ``AgentToolParams/flow``:
+    ///   the window applies the change itself.
     func answerTool(_ params: AgentToolParams, origin: String? = nil, agent: AgentKind = .defaultAgent) async
         -> AgentToolAnswer
     {
-        if origin != nil, params.automation?.inScratch == true {
-            guard AutomationMCPTools.automationNames.contains(params.tool) else {
-                return AgentToolAnswer(text: "Drakkar has no tool \(params.tool).", isError: true)
-            }
-            return await answerScratchAutomationTool(params)
-        }
+        if origin != nil, let answer = await answerWindowCall(params, agent: agent) { return answer }
         guard let place = toolPlace(of: params.agentID) else {
             if scratchAgents.contains(params.agentID), Self.scratchToolNames.contains(params.tool) {
                 return await answerScratchTool(params)
@@ -65,6 +61,21 @@ extension HostEngine {
         if Self.automationToolNames.contains(params.tool) { return await answerAutomationTool(params, at: place) }
         if Self.settingsToolNames.contains(params.tool) { return await answerSettingsTool(params, at: place) }
         return await answerBacklogTool(params, at: place, origin: origin)
+    }
+
+    /// Answers a client's call the engine places no pane for: an automation or flow tool of the agent of the window's
+    /// Scratch, and a flow tool without the window's facts, which no client gets.
+    ///
+    /// - Returns: The answer, `nil` for a call of a pane the engine placed.
+    private func answerWindowCall(_ params: AgentToolParams, agent: AgentKind) async -> AgentToolAnswer? {
+        let noTool = AgentToolAnswer(text: "Drakkar has no tool \(params.tool).", isError: true)
+        if params.automation?.inScratch == true {
+            guard AutomationMCPTools.automationNames.contains(params.tool) else { return noTool }
+            return await answerScratchAutomationTool(params)
+        }
+        guard FlowMCPTools.names.contains(params.tool) else { return nil }
+        guard let facts = params.flow else { return noTool }
+        return facts.inScratch ? await answerFlowTool(params, at: nil, agent: agent) : nil
     }
 
     /// Where the pane `agentID` works, as the engine placed it, looked up again after each await of a tool.

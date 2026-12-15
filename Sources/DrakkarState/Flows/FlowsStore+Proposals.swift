@@ -3,9 +3,10 @@ import DrakkarProtocol
 import DrakkarServices
 import Foundation
 
-// The changes of the flows the agents of a host asked for (`flows.proposals`): the host keeps them until the Mac takes
-// them, and the Mac applies each as a change its own agent made through the flow tools, with the same refusals, the
-// same wait for the user's Allow on a line that runs something, and the same notice with Allow and Undo.
+// The changes of the flows the agents make with the flow tools: this Mac's window applies those its host checked for
+// its agents (``FlowsStore/applyAgentChange(_:by:scope:)``), and those the agents of a host asked for with no Mac
+// (`flows.proposals`), which the host keeps until the Mac takes them, the same way: with the same refusals, the same
+// wait for the user's Allow on a line that runs something, and the same notice with Allow and Undo.
 extension FlowsStore {
     /// Applies the proposals of `host` that the store has not taken yet, then tells the host they are taken; one taken
     /// before that the host tells again is told taken again.
@@ -35,39 +36,52 @@ extension FlowsStore {
     private func apply(_ proposal: FlowProposal, from host: FlowsHost) async {
         do throws(FlowProposalRefusal) {
             let scope = try await scope(of: proposal, from: host)
-            switch proposal.change {
-            case .saveLine(let slug, let line):
-                try scope.check(slug, shared: sharedFlows)
-                try await saveLine(line, in: slug, proposal, from: host)
-            case .deleteLine(let slug, let id):
-                try scope.check(slug, shared: sharedFlows)
-                try await deleteLine(id, in: slug, proposal, from: host)
-            case .saveSet(let slug, let set):
-                try scope.check(slug, shared: sharedFlows)
-                try await saveSet(set, in: slug, proposal, from: host)
-            case .createFlow(let name):
-                if case .project(_, let own?) = scope { throw FlowProposalRefusal("a second flow of \(own)") }
-                try await makeFlow(named: name, from: nil, proposal, host: host, scope: scope)
-            case .duplicateFlow(let slug, let name):
-                try scope.check(slug, shared: sharedFlows)
-                try await makeFlow(named: name, from: slug, proposal, host: host, scope: .everything)
-            case .renameFlow(let slug, let name):
-                try scope.check(slug, shared: sharedFlows)
-                try await renameFlow(slug, to: name, proposal, from: host)
-            }
+            let author = FlowChangeAuthor(agent: proposal.agent, agentID: proposal.agentID, host: host)
+            try await applyAgentChange(proposal.change, by: author, scope: scope)
         } catch {
             Self.proposalLog.error("A proposal of a flow change was refused", detail: error.reason)
         }
     }
 
-    private func saveLine(_ proposed: FlowLine, in slug: String, _ proposal: FlowProposal, from host: FlowsHost)
-        async throws(FlowProposalRefusal)
+    /// Applies `change` as one `author` made with the flow tools, as far as `scope` lets it: with the flow tools'
+    /// refusals, a line that runs something waiting for the user's Allow, remembered for Undo and shown as a notice.
+    ///
+    /// - Returns: What it did, which the agent's answer tells.
+    /// - Throws: `FlowProposalRefusal` when the flow tools or the flows refuse it now.
+    @discardableResult
+    func applyAgentChange(_ change: FlowProposalChange, by author: FlowChangeAuthor, scope: ProposalScope)
+        async throws(FlowProposalRefusal) -> AppliedFlowChange
     {
-        let agent = proposal.agent
+        switch change {
+        case .saveLine(let slug, let line):
+            try scope.check(slug, shared: sharedFlows)
+            return try await saveLine(line, in: slug, by: author)
+        case .deleteLine(let slug, let id):
+            try scope.check(slug, shared: sharedFlows)
+            return try await deleteLine(id, in: slug, by: author)
+        case .saveSet(let slug, let set):
+            try scope.check(slug, shared: sharedFlows)
+            return try await saveSet(set, in: slug, by: author)
+        case .createFlow(let name):
+            if case .project(_, let own?) = scope { throw FlowProposalRefusal("a second flow of \(own)") }
+            return try await makeFlow(named: name, from: nil, by: author, scope: scope)
+        case .duplicateFlow(let slug, let name):
+            try scope.check(slug, shared: sharedFlows)
+            return try await makeFlow(named: name, from: slug, by: author, scope: .everything)
+        case .renameFlow(let slug, let name):
+            try scope.check(slug, shared: sharedFlows)
+            return try await renameFlow(slug, to: name, by: author)
+        }
+    }
+
+    private func saveLine(_ proposed: FlowLine, in slug: String, by author: FlowChangeAuthor)
+        async throws(FlowProposalRefusal) -> AppliedFlowChange
+    {
+        let agent = author.agent
         let line = try Self.read(proposed, reserved: reservedNames)
         let existing = try flow(named: slug).line(line.id)
         try Self.check(line, replacing: existing)
-        guard line != existing else { return }
+        guard line != existing else { return .answered(FlowToolAnswers.unchanged(flow: slug, "line", line.id)) }
         try await perform { () throws(FlowStoreError) in
             try await saveLine(line, in: slug, approvedByUser: false, changedBy: .agent(agent))
         }
@@ -75,32 +89,45 @@ extension FlowsStore {
         let title = FlowChangeText.lineTitle(line, previous: existing, agent: agent, loading: loading)
         let waiting = isAwaitingApproval(line.id, in: slug)
         let allowing = waiting && FlowChangeText.showsAllItRuns(line, title: title) ? line : nil
-        notify(title, about: proposal, from: host, flow: slug, line: line.id, allowing: allowing, undo: undo)
+        notify(title, by: author, flow: slug, line: line.id, allowing: allowing, undo: undo)
+        return .answered(
+            FlowToolAnswers.lineSaved(
+                flow: slug,
+                line: line.id,
+                created: existing == nil,
+                waiting: waiting,
+                allowOnNotice: allowing != nil
+            )
+        )
     }
 
-    private func deleteLine(_ id: String, in slug: String, _ proposal: FlowProposal, from host: FlowsHost)
-        async throws(FlowProposalRefusal)
+    private func deleteLine(_ id: String, in slug: String, by author: FlowChangeAuthor)
+        async throws(FlowProposalRefusal) -> AppliedFlowChange
     {
-        guard let line = try flow(named: slug).line(id) else { throw FlowProposalRefusal("no line \(id)") }
+        guard let line = try flow(named: slug).line(id) else {
+            throw FlowProposalRefusal("no line \(id)", failure: .noSuchLine(flow: slug, line: id))
+        }
         try await perform { () throws(FlowStoreError) in try await deleteLine(id, in: slug) }
-        let undo = remember(.line(flow: slug, id: id, previous: line, written: nil), by: proposal.agent)
-        let title = FlowChangeText.title(proposal.agent, "removed", line: line, loading: loading)
-        notify(title, about: proposal, from: host, flow: slug, line: id, undo: undo)
+        let undo = remember(.line(flow: slug, id: id, previous: line, written: nil), by: author.agent)
+        let title = FlowChangeText.title(author.agent, "removed", line: line, loading: loading)
+        notify(title, by: author, flow: slug, line: id, undo: undo)
+        return .answered(FlowToolAnswers.lineDeleted(flow: slug, line: id))
     }
 
-    private func saveSet(_ set: FlowSet, in slug: String, _ proposal: FlowProposal, from host: FlowsHost)
-        async throws(FlowProposalRefusal)
+    private func saveSet(_ set: FlowSet, in slug: String, by author: FlowChangeAuthor)
+        async throws(FlowProposalRefusal) -> AppliedFlowChange
     {
         let flow = try flow(named: slug)
         let existing = flow.set(set.id)
         try Self.check(set, replacing: existing, in: flow)
-        guard set != existing else { return }
+        guard set != existing else { return .answered(FlowToolAnswers.unchanged(flow: slug, "set", set.id)) }
         try await perform { () throws(FlowStoreError) in
-            try await saveSet(set, in: slug, changedBy: .agent(proposal.agent))
+            try await saveSet(set, in: slug, changedBy: .agent(author.agent))
         }
-        let undo = remember(.set(flow: slug, id: set.id, previous: existing, written: set), by: proposal.agent)
-        let title = FlowChangeText.setTitle(set, previous: existing, agent: proposal.agent)
-        notify(title, about: proposal, from: host, flow: slug, undo: undo)
+        let undo = remember(.set(flow: slug, id: set.id, previous: existing, written: set), by: author.agent)
+        let title = FlowChangeText.setTitle(set, previous: existing, agent: author.agent)
+        notify(title, by: author, flow: slug, undo: undo)
+        return .answered(FlowToolAnswers.setSaved(flow: slug, set: set, created: existing == nil))
     }
 
     /// Creates the flow `name`, a copy of the flow `source` when there is one; a new flow of an agent of a project
@@ -108,10 +135,9 @@ extension FlowsStore {
     private func makeFlow(
         named name: String,
         from source: String?,
-        _ proposal: FlowProposal,
-        host: FlowsHost,
+        by author: FlowChangeAuthor,
         scope: ProposalScope
-    ) async throws(FlowProposalRefusal) {
+    ) async throws(FlowProposalRefusal) -> AppliedFlowChange {
         let copied = try source.map { (slug) throws(FlowProposalRefusal) in try flow(named: slug).slug }
         let slug = try await perform { () throws(FlowStoreError) -> String in
             if let copied {
@@ -120,27 +146,23 @@ extension FlowsStore {
                 try await createFlow(named: name)
             }
         }
-        guard let made = flow(slug) else { return }
-        if case .project(let root, _) = scope { await choose(slug, forProject: root, on: host) }
-        let undo = remember(.createdFlow(slug, lines: made.lines), by: proposal.agent)
-        let title = "\(proposal.agent.name) \(copied == nil ? "created" : "duplicated") a flow · \(made.name)"
-        notify(title, about: proposal, from: host, flow: slug, undo: undo)
+        let made = try flow(named: slug)
+        if case .project(let root, _) = scope { await choose(slug, forProject: root, on: author.host) }
+        let undo = remember(.createdFlow(slug, lines: made.lines), by: author.agent)
+        let title = "\(author.agent.name) \(copied == nil ? "created" : "duplicated") a flow · \(made.name)"
+        notify(title, by: author, flow: slug, undo: undo)
+        return .flow(copied == nil ? .create : .duplicate, slug: slug, name: made.name)
     }
 
-    private func renameFlow(_ slug: String, to name: String, _ proposal: FlowProposal, from host: FlowsHost)
-        async throws(FlowProposalRefusal)
+    private func renameFlow(_ slug: String, to name: String, by author: FlowChangeAuthor)
+        async throws(FlowProposalRefusal) -> AppliedFlowChange
     {
         let previous = try flow(named: slug).name
         try await perform { () throws(FlowStoreError) in try await renameFlow(slug, to: name) }
         let renamed = flow(slug)?.name ?? name
-        let undo = remember(.renamedFlow(slug, previous: previous, written: renamed), by: proposal.agent)
-        notify(
-            "\(proposal.agent.name) renamed a flow · \(renamed)",
-            about: proposal,
-            from: host,
-            flow: slug,
-            undo: undo
-        )
+        let undo = remember(.renamedFlow(slug, previous: previous, written: renamed), by: author.agent)
+        notify("\(author.agent.name) renamed a flow · \(renamed)", by: author, flow: slug, undo: undo)
+        return .flow(.rename, slug: slug, name: renamed)
     }
 
     // MARK: - Scope
@@ -193,7 +215,7 @@ extension FlowsStore {
 
     /// The flow `slug`, or a refusal.
     private func flow(named slug: String) throws(FlowProposalRefusal) -> Flow {
-        guard let flow = flow(slug) else { throw FlowProposalRefusal("no flow \(slug)") }
+        guard let flow = flow(slug) else { throw FlowProposalRefusal("no flow \(slug)", failure: .noSuchFlow(slug)) }
         return flow
     }
 
@@ -205,7 +227,7 @@ extension FlowsStore {
         do {
             return try await change()
         } catch {
-            throw FlowProposalRefusal(String(describing: error))
+            throw FlowProposalRefusal(String(describing: error), failure: error)
         }
     }
 
@@ -234,39 +256,43 @@ extension FlowsStore {
         }
     }
 
-    /// Shows the change of `proposal` as the notice of an agent's change: in the window of its tab for an agent of
-    /// this Mac, in the front window for one of a server, named by its machine.
+    /// Shows the change of `author` as the notice of an agent's change: in the window of its tab for an agent of a
+    /// project of this Mac, in the front window for the agent of Scratch and for one of a server, named by its machine.
     private func notify(
         _ title: String,
-        about proposal: FlowProposal,
-        from host: FlowsHost,
+        by author: FlowChangeAuthor,
         flow: String,
         line: String? = nil,
         allowing: FlowLine? = nil,
         undo: UUID
     ) {
         guard let app else { return }
+        let agent = author.agent
         var window = app.appNoticeWindow
-        var detail = proposal.agent.name
+        var detail = agent.name
         var source = NoticeSource.app
         var server: String?
-        switch host {
-        case .server(let machine):
-            detail = "\(proposal.agent.name) on \(machine)"
+        switch (author.host, author.agentID.flatMap(app.toolCaller(ofAgent:))) {
+        case (.server(let machine), _):
+            detail = "\(agent.name) on \(machine)"
             server = machine
-        case .thisMac:
-            if let agentID = proposal.agentID, case .project(let place)? = app.toolCaller(ofAgent: agentID) {
-                let workspace = place.project.workspace(of: place.tab)
-                let name = workspace.isMain ? place.project.mainName : workspace.name
-                window = app.noticeWindow(for: place.project)
-                detail = "\(proposal.agent.name) in \(place.project.project.name) · \(name)"
-                source = place.project.noticeSource(of: place.tab, agent: proposal.agent)
-            }
+        case (.thisMac, .project(let place)?):
+            // The place names the workspace (its branch's name), not the tab: a tab may be titled "flow: Mine".
+            let workspace = place.project.workspace(of: place.tab)
+            let name = workspace.isMain ? place.project.mainName : workspace.name
+            window = app.noticeWindow(for: place.project)
+            detail = "\(agent.name) in \(place.project.project.name) · \(name)"
+            source = place.project.noticeSource(of: place.tab, agent: agent)
+        case (.thisMac, .scratch?):
+            detail = "\(agent.name) in \(ScratchStore.name)"
+            source = .scratch(agent: agent)
+        case (.thisMac, nil):
+            break
         }
         guard case .project(let windowID)? = window else { return }
         var notice = FlowNotice(
             windowID: windowID,
-            agent: proposal.agent,
+            agent: agent,
             title: title,
             detail: detail,
             flow: flow,
@@ -300,8 +326,37 @@ enum ProposalScope {
 /// Why the Mac did not apply a proposal: what it would change is gone, or the flow tools refuse it.
 struct FlowProposalRefusal: Error {
     let reason: String
+    /// The flows' refusal, `nil` for one of the flow tools.
+    let failure: FlowStoreError?
 
-    init(_ reason: String) {
+    init(_ reason: String, failure: FlowStoreError? = nil) {
         self.reason = reason
+        self.failure = failure
+    }
+}
+
+/// Who made a change of the flows with the flow tools.
+struct FlowChangeAuthor {
+    let agent: AgentKind
+    /// The agent's pane, `nil` for an agent outside one.
+    let agentID: String?
+    /// The host whose agent it is.
+    let host: FlowsHost
+}
+
+/// What an agent's change of the flows did, which its answer tells.
+enum AppliedFlowChange {
+    /// A line or set saved, a line removed, or nothing changed as the flow is that way already: the answer.
+    case answered(JSONValue)
+    /// The flow `slug` made or renamed by `action`, named `name` as the flows keep it.
+    case flow(FlowSaveArguments.Action, slug: String, name: String)
+
+    /// What the agent's tool answers, an agent of a project, `inProject`, hearing what a flow it made is to it.
+    func answer(inProject: Bool) -> JSONValue {
+        switch self {
+        case .answered(let answer): answer
+        case .flow(let action, let slug, let name):
+            FlowToolAnswers.flowSaved(action, flow: slug, name: name, inProject: inProject)
+        }
     }
 }

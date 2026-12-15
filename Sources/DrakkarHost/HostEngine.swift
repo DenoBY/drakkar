@@ -55,6 +55,8 @@ package actor HostEngine {
     let preferences: PreferencesStore
     /// The copy of the Mac's flows and the changes the agents asked for (``FlowsKeeper``).
     var flows: FlowsKeeper
+    /// A title lowercased and folded to Latin, for the id of a line or set a flow tool adds (`FlowToolAnswers.fold`).
+    nonisolated let flowFold: @Sendable (String) -> String
     /// Runs the checks of the flows' lines (`/flow`).
     nonisolated let flowChecks: FlowChecks
     /// The flows' plugins of the machine's agents and the projects linked to them (`HostEngine+FlowPlugins`).
@@ -168,6 +170,9 @@ package actor HostEngine {
     ///   - flowCommands: Runs the commands of the flows' checks in place of the platform's programs, such as a test's
     ///     script; `nil` runs them as the platform runs any program.
     ///   - flowPlugins: Where the engine builds its agents' flow plugins; `nil` builds none.
+    ///   - flowFold: Folds a title for the id of a line or set a flow tool adds, as the Mac's flows name them: the
+    ///     app's on this Mac. `nil` only lowercases it, as a server's build lacks the transliteration of full
+    ///     Foundation, so the id of a title in another script may differ from the Mac's.
     ///   - keepAwake: The user's setting: keep the machine awake while its agents and automations work.
     ///   - awakeReleaseDelay: How long nothing has to work before the machine may sleep again.
     ///   - configuration: The timings of its connections.
@@ -196,6 +201,7 @@ package actor HostEngine {
         keepsFlows: Bool = true,
         flowCommands: (any ProcessRunner)? = nil,
         flowPlugins: FlowPluginSetup? = nil,
+        flowFold: (@Sendable (String) -> String)? = nil,
         keepAwake: Bool = false,
         awakeReleaseDelay: Duration = HostEngine.awakeReleaseDelay,
         configuration: FrameConnection.Configuration = FrameConnection.Configuration(),
@@ -243,6 +249,7 @@ package actor HostEngine {
         )
         self.preferences = preferences
         flows = FlowsKeeper(folder: keepsFlows ? storage.folder : nil, log: platform.log)
+        self.flowFold = flowFold ?? { $0.lowercased() }
         flowChecks = FlowChecks(
             tree: { try await git.worktreeTree(in: $0) },
             commands: flowCommands ?? platform.processes,
