@@ -40,6 +40,7 @@ extension HostError: UserFacingError {
         case .invalidRemote: "The origin is not an address of a git hosting."
         case .keyWithPassphrase: "The server's ~/.ssh/id_ed25519 needs a passphrase: Drakkar leaves it to you."
         case .invalidIdentity: "The name and the email must not be empty."
+        case .tooLarge: "It is too large to send between the machines."
         default: "The server refused: \(reason.rawValue)."
         }
     }

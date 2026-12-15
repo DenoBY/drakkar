@@ -13,6 +13,10 @@ package struct StreamedAnswer: Codable, Hashable, Sendable, OpensStream {
         self.streamId = streamId
     }
 
+    /// The most bytes a result read whole may have, far over the largest a host sends: a stream that runs past
+    /// them would take the client's memory.
+    package static let byteLimit = 512 << 20
+
     /// Reads a streamed result to its `end` and decodes it.
     ///
     /// A result whose `end` came is whole: it is returned even when the task was cancelled meanwhile.
@@ -20,17 +24,27 @@ package struct StreamedAnswer: Codable, Hashable, Sendable, OpensStream {
     /// - Parameters:
     ///   - type: The result's type.
     ///   - stream: The stream the answer opened.
+    ///   - limit: The most bytes the result may have.
     /// - Returns: The result.
     /// - Throws: `HostError.offline` when the connection ends first, `cancelled` when the task is cancelled
-    ///   first, `internal` when the bytes do not decode as `type`.
-    package static func read<Result: Decodable>(_ type: Result.Type, from stream: InboundStream)
-        async throws(HostError) -> Result
-    {
+    ///   first, `refused(.tooLarge)` as soon as the bytes outgrow `limit`, `internal` when they do not decode as
+    ///   `type`.
+    package static func read<Result: Decodable>(
+        _ type: Result.Type,
+        from stream: InboundStream,
+        byteLimit limit: Int = StreamedAnswer.byteLimit
+    ) async throws(HostError) -> Result {
         var bytes: [UInt8] = []
         var ended = false
         var dropped = false
+        var tooLarge = false
         do {
             for try await chunk in stream {
+                guard bytes.count + chunk.bytes.count <= limit else {
+                    // Leaving the iteration lets the stream go: what else comes is not kept.
+                    tooLarge = true
+                    break
+                }
                 bytes += chunk.bytes
                 await stream.processed(chunk)
                 if chunk.flags.contains(.end) { ended = true }
@@ -38,6 +52,7 @@ package struct StreamedAnswer: Codable, Hashable, Sendable, OpensStream {
         } catch {
             dropped = true
         }
+        if tooLarge { throw .refused(.tooLarge) }
         // An iteration cancelled stops early without throwing: what came is not the whole result.
         guard ended else { throw dropped || !Task.isCancelled ? .offline : .cancelled }
         do {
@@ -57,7 +72,7 @@ package struct StreamedAnswer: Codable, Hashable, Sendable, OpensStream {
     ///   - stream: The stream the answer opened.
     /// - Returns: The outcome.
     /// - Throws: `HostError.outcomeUnknown` when the connection ends or the task is cancelled before the `end`,
-    ///   `internal` when the bytes do not decode as `type`.
+    ///   `refused(.tooLarge)` past ``byteLimit``, `internal` when the bytes do not decode as `type`.
     package static func readOutcome<Result: Decodable>(_ type: Result.Type, from stream: InboundStream)
         async throws(HostError) -> Result
     {

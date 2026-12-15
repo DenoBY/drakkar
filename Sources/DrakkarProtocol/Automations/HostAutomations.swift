@@ -194,7 +194,7 @@ package struct HostAutomations: AutomationStore {
             stop: AutomationCall.stopFollowing(id: id),
             as: AutomationOutputPiece.self,
             on: client,
-            buffering: .unbounded
+            buffering: .everyLine
         )
         return AsyncThrowingStream { continuation in
             let task = Task {
