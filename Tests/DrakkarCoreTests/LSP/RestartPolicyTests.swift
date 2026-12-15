@@ -1,6 +1,5 @@
+import DrakkarCore
 import Testing
-
-@testable import DrakkarServices
 
 @Suite("Restarts of crashed child processes")
 struct RestartPolicyTests {
