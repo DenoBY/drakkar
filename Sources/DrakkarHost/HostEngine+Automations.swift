@@ -26,8 +26,10 @@ extension HostEngine {
     /// Tells the subscribers of `automations`, `runs`, `inbox` and `automationRequests` of each change of their folders, whoever made it:
     /// a call, this machine's scheduler, or another program on the same folder, such as the Mac's background one.
     ///
-    /// An event's key is empty and its payload `null`: a subscriber reads the topic again.
-    nonisolated func followAutomationFiles(_ parts: AutomationRunnerParts, watcher: any FolderWatcher) {
+    /// An event's key is empty and its payload `null`: a subscriber reads the topic again. The folders are watched by
+    /// the parts' own watcher, else by `machine`'s.
+    nonisolated func followAutomationFiles(_ parts: AutomationRunnerParts, watcher machine: any FolderWatcher) {
+        let watcher = parts.watcher ?? machine
         let places = parts.places
         let topics: [(EventTopic, URL)] = [
             (.automations, places.root), (.runs, places.runs), (.inbox, places.inbox),
