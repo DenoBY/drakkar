@@ -8,7 +8,8 @@ import DrakkarModel
 
 /// The params of `agent.tool`: a call of one of Drakkar's MCP tools by the agent of a pane, which the host answers.
 ///
-/// The caller is the pane only (SEC-5): nothing in `arguments` says who calls.
+/// The caller is the pane only (SEC-5): nothing in `arguments` says who calls. The window's facts say only that the
+/// pane is its Scratch's agent, which the host believes of no pane it placed in a project.
 package struct AgentToolParams: Codable, Hashable, Sendable {
     /// The pane, as `X-Drakkar-Agent` named it.
     package var agentID: String

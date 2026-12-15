@@ -66,22 +66,38 @@ extension HostEngine {
     /// Answers a client's call the engine places no pane for: an automation, flow or backlog tool of the agent of the
     /// window's Scratch, and a flow tool without the window's facts, which no client gets.
     ///
+    /// The window's word that the caller is its Scratch's agent holds only for a pane the engine placed in no project;
+    /// a backlog or flow tool of Scratch only on this Mac, whose host keeps the backlogs and the flows Scratch reaches.
+    /// The window asks every machine for the automations of Scratch.
+    ///
     /// - Returns: The answer, `nil` for a call of a pane the engine placed.
     private func answerWindowCall(_ params: AgentToolParams, origin: String, agent: AgentKind) async
         -> AgentToolAnswer?
     {
         let noTool = AgentToolAnswer(text: "Drakkar has no tool \(params.tool).", isError: true)
+        let claimsScratch =
+            params.automation?.inScratch == true || params.backlog != nil || params.flow?.inScratch == true
+        if claimsScratch, places.workspace(of: params.agentID) != nil {
+            return AgentToolAnswer(text: Self.notScratch(params.agentID), isError: true)
+        }
         if params.automation?.inScratch == true {
             guard AutomationMCPTools.automationNames.contains(params.tool) else { return noTool }
             return await answerScratchAutomationTool(params)
         }
         if let facts = params.backlog {
-            guard BacklogMCPTools.names.contains(params.tool) else { return noTool }
+            guard BacklogMCPTools.names.contains(params.tool), !startsAgents else { return noTool }
             return await answerScratchBacklogTool(params, facts: facts, origin: origin)
         }
         guard FlowMCPTools.names.contains(params.tool) else { return nil }
         guard let facts = params.flow else { return noTool }
-        return facts.inScratch ? await answerFlowTool(params, at: nil, agent: agent) : nil
+        guard facts.inScratch else { return nil }
+        guard !startsAgents else { return noTool }
+        return await answerFlowTool(params, at: nil, agent: agent)
+    }
+
+    /// The error of a call that names the pane `agentID` the agent of Scratch, which the engine placed in a project.
+    static func notScratch(_ agentID: String) -> String {
+        "Drakkar placed pane \(agentID) in a project, not in Scratch; this call cannot use Scratch's tools."
     }
 
     /// Where the pane `agentID` works, as the engine placed it, looked up again after each await of a tool.
