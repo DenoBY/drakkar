@@ -9,13 +9,6 @@ import Foundation
 /// Never taken for the truth: the server's own answer replaces it as soon as it answers. The notes are the one
 /// exception: they wait here for the server, which takes them when it answers.
 package struct MachineCache: Codable, Sendable, Hashable {
-    /// The layout this Drakkar writes.
-    package static let currentVersion = 6
-    /// The layouts this Drakkar reads: 5 differs only by the Review notes Send gave agents, which it lacks.
-    package static let readableVersions = 5...currentVersion
-
-    /// The layout the file was written in; a file of a layout outside ``readableVersions`` is not read.
-    package var version: Int
     package var places: [PlaceSnapshot]
     /// The place in the machine's journal of notices this Mac read up to; `nil` before it read any.
     package var notices: NoticePlace?
@@ -33,7 +26,6 @@ package struct MachineCache: Codable, Sendable, Hashable {
         automations: [AutomationEntry]? = nil,
         toldStayedMoves: [UUID]? = nil
     ) {
-        version = Self.currentVersion
         self.places = places
         self.notices = notices
         self.inbox = inbox
@@ -55,12 +47,11 @@ package struct MachineCache: Codable, Sendable, Hashable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case version, places, notices, inbox, automations, toldStayedMoves
+        case places, notices, inbox, automations, toldStayedMoves
     }
 
     package init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        version = try container.decode(Int.self, forKey: .version)
         places = try container.decodeIfPresent([PlaceSnapshot].self, forKey: .places) ?? []
         notices = try container.decodeIfPresent(NoticePlace.self, forKey: .notices)
         inbox = try container.decodeIfPresent([InboxItem].self, forKey: .inbox)
@@ -217,6 +208,9 @@ package protocol MachineCacheStoring: Sendable {
 
 /// What this Mac last knew of each machine, in `machines/<host id>/cache.json` of the data folder.
 package actor FileMachineCache: MachineCacheStoring {
+    /// The layout this Drakkar writes.
+    package static let currentVersion = 6
+
     private let folder: URL
     /// Servers whose cache is of another layout or cannot be read: this run must not write over the notes it may hold.
     private var keptFiles: Set<HostID> = []
@@ -228,54 +222,44 @@ package actor FileMachineCache: MachineCacheStoring {
     }
 
     package func load(_ host: HostID) -> MachineCache? {
-        guard let url = url(of: host) else { return nil }
-        let data: Data
-        do {
-            guard let read = try JSONFile.read(url) else { return nil }
-            data = read
-        } catch {
-            Self.log.error("A server's cache cannot be read; left as it is", error: error)
-            keptFiles.insert(host)
+        guard let file = file(of: host) else { return nil }
+        switch file.read() {
+        case .missing:
             return nil
-        }
-        // The layout first: the rest of a file of another layout may not decode at all.
-        if let header = try? JSONDecoder().decode(Header.self, from: data),
-            !MachineCache.readableVersions.contains(header.version)
-        {
-            Self.log.error("A server's cache is of layout \(header.version); left as it is")
-            keptFiles.insert(host)
-            return nil
-        }
-        do {
-            var cache = try JSONDecoder().decode(MachineCache.self, from: data)
-            // Written back in this layout: an earlier Drakkar must not read it and drop what it does not know.
-            cache.version = MachineCache.currentVersion
+        case .content(let cache, _):
             return cache
-        } catch {
+        case .unreadable(let reason):
+            Self.log.error("A server's cache cannot be read; left as it is", detail: reason)
+        case .newer(let version), .older(let version):
+            Self.log.error("A server's cache is of layout \(version); left as it is")
+        case .broken(let error):
             // The server's answer makes a new copy, but the notes it may hold have no other.
             Self.log.error("A server's cache does not read", error: error)
-            if JSONFile.setAside(url) == nil { keptFiles.insert(host) }
-            return nil
+            if file.setAside() != nil { return nil }
         }
-    }
-
-    private struct Header: Decodable {
-        var version: Int
+        keptFiles.insert(host)
+        return nil
     }
 
     package func save(_ cache: MachineCache, for host: HostID) {
-        guard let url = url(of: host), !keptFiles.contains(host) else { return }
-        do {
-            let encoder = JSONEncoder()
-            encoder.outputFormatting = [.sortedKeys]
-            let data = try encoder.encode(cache)
-            try FileManager.default.createDirectory(
-                at: url.deletingLastPathComponent(),
-                withIntermediateDirectories: true
-            )
-            try AtomicFile.write(data, to: url)
+        guard let file = file(of: host), !keptFiles.contains(host) else { return }
+        do throws(VersionedFileError) {
+            try file.write(cache)
         } catch {
-            Self.log.error("A server's cache not written", error: error)
+            Self.log.error("A server's cache not written", detail: error.sentence)
+        }
+    }
+
+    /// The cache of `host`, `{"version": 6, …}` on one line with keys sorted, reading back to 5, which differs only
+    /// by the Review notes Send gave agents; `nil` for an id that is no plain folder name.
+    private func file(of host: HostID) -> VersionedFile<MachineCache>? {
+        url(of: host).map {
+            VersionedFile(
+                url: $0,
+                version: Self.currentVersion,
+                oldestVersion: 5,
+                coding: VersionedFileCoding(pretty: false, sortedKeys: true, escapesSlashes: true)
+            )
         }
     }
 

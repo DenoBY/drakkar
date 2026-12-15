@@ -53,9 +53,7 @@ extension HostSuites.HostConformanceTests {
         async throws -> DeleteRetiring?
     {
         while let delivery = try await deliveries.next() {
-            guard case .event(let event) = delivery, event.kind == DeleteNews.retiringKind else { continue }
-            let news = try JSONDecoder().decode(DeleteNews.self, from: JSONEncoder().encode(event.payload))
-            if case .retiring(let retiring) = news { return retiring }
+            if case .event(let event) = delivery, case .delete(.retiring(let retiring)) = event.body { return retiring }
         }
         return nil
     }
@@ -65,9 +63,7 @@ extension HostSuites.HostConformanceTests {
         async throws -> DeleteEnded?
     {
         while let delivery = try await deliveries.next() {
-            guard case .event(let event) = delivery, event.kind == DeleteNews.endedKind else { continue }
-            let news = try JSONDecoder().decode(DeleteNews.self, from: JSONEncoder().encode(event.payload))
-            if case .ended(let ended) = news { return ended }
+            if case .event(let event) = delivery, case .delete(.ended(let ended)) = event.body { return ended }
         }
         return nil
     }

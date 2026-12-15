@@ -377,9 +377,7 @@ extension HostEngine {
             let run = RemovedWorkspaceRun(workspace: done.record.teardown?.workspace ?? done.record.name, run: done.run)
             await runLog.change(.recordRemoved(run, project: PathKey.normalized(project)))
         }
-        guard let payload = try? JSONValue(encoding: purge) else { return }
-        let key = purge.batches.map(\.uuidString).joined(separator: ",")
-        publish(.workspaces, key: key, kind: TrashPurge.kind, payload: payload)
+        publish(.workspaces, key: purge.batches.map(\.uuidString).joined(separator: ","), .trashPurged(purge))
     }
 
     /// Why a Delete keeps the workspace when a client that follows the workspaces did not answer before its folders
@@ -437,8 +435,7 @@ extension HostEngine {
     }
 
     func publish(_ news: DeleteNews, about workspace: URL) {
-        guard let payload = try? JSONValue(encoding: news) else { return }
-        publish(.workspaces, key: workspace.path(percentEncoded: false), kind: news.kind, payload: payload)
+        publish(.workspaces, key: workspace.path(percentEncoded: false), .delete(news))
     }
 
     /// Claims the workspace at the normalized path `key` for a Delete; false while one runs for it, a folder inside it

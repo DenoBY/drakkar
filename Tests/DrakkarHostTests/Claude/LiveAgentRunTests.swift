@@ -100,7 +100,7 @@ struct LiveAgentRunTests {
         var statuses: [AgentStatus] = []
         while !statuses.contains(.done), let delivery = try? await deliveries.next() {
             guard case .event(let event) = delivery,
-                case .event(let told) = try event.payload.decode(AgentNotice.self), told.paneID == "pane-run"
+                case .agentNotice(.event(let told), _) = event.body, told.paneID == "pane-run"
             else { continue }
             if let status = told.status { statuses.append(status) }
         }
@@ -163,7 +163,7 @@ struct LiveAgentRunTests {
         var working = false
         while !working, let delivery = try? await deliveries.next() {
             guard case .event(let event) = delivery,
-                case .event(let told) = try event.payload.decode(AgentNotice.self), told.paneID == "pane-update"
+                case .agentNotice(.event(let told), _) = event.body, told.paneID == "pane-update"
             else { continue }
             working = told.status == .working
         }
@@ -196,7 +196,7 @@ struct LiveAgentRunTests {
                 let records = (try? payload?.decode([AgentRecord].self)) ?? []
                 done = records.contains { $0.agentID == "pane-update" && $0.status == .done }
             case .event(let event):
-                guard case .event(let told) = try event.payload.decode(AgentNotice.self), told.paneID == "pane-update"
+                guard case .agentNotice(.event(let told), _) = event.body, told.paneID == "pane-update"
                 else { continue }
                 done = told.status == .done
             }
@@ -286,13 +286,12 @@ struct LiveAgentRunTests {
         var mainDone = false
         while !(mainDone && childStatuses.contains(.done)), let delivery = try? await deliveries.next() {
             guard case .event(let event) = delivery else { continue }
-            if event.topic == .agentStarts, event.kind == AgentStartsEventKind.started {
-                started = try? event.payload.decode(HostStartedAgent.self)
+            if case .agentStarted(let agent) = event.body {
+                started = agent
                 print("live: started \(String(describing: started))")
                 continue
             }
-            guard event.topic == .agents, case .event(let told) = try event.payload.decode(AgentNotice.self),
-                let status = told.status
+            guard case .agentNotice(.event(let told), _) = event.body, let status = told.status
             else { continue }
             if told.paneID == "pane-main", status == .done { mainDone = true }
             if let child = started, told.paneID == child.agentID { childStatuses.append(status) }
@@ -391,13 +390,12 @@ struct LiveAgentRunTests {
         var mainDone = false
         while !(mainDone && childDone), let delivery = try? await deliveries.next() {
             guard case .event(let event) = delivery else { continue }
-            if event.topic == .agentStarts, event.kind == AgentStartsEventKind.started {
-                started = try? event.payload.decode(HostStartedAgent.self)
+            if case .agentStarted(let agent) = event.body {
+                started = agent
                 print("live: started \(String(describing: started))")
                 continue
             }
-            guard event.topic == .agents, case .event(let told) = try event.payload.decode(AgentNotice.self),
-                let status = told.status
+            guard case .agentNotice(.event(let told), _) = event.body, let status = told.status
             else { continue }
             if told.paneID == "pane-main", status == .done { mainDone = true }
             if let child = started, told.paneID == child.agentID, status == .done { childDone = true }
@@ -487,7 +485,7 @@ struct LiveAgentRunTests {
         var statuses: [AgentStatus] = []
         while !statuses.contains(.done), let delivery = try? await deliveries.next() {
             guard case .event(let event) = delivery,
-                case .event(let told) = try event.payload.decode(AgentNotice.self), told.paneID == "pane-settings"
+                case .agentNotice(.event(let told), _) = event.body, told.paneID == "pane-settings"
             else { continue }
             if let status = told.status { statuses.append(status) }
         }

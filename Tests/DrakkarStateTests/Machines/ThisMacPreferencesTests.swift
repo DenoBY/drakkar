@@ -142,9 +142,10 @@ struct ThisMacPreferencesTests {
         await mac.preferences.flush()
         state.groups = [ProjectGroup(name: "Work")]
         try await mac.appState.save(state)
-        let saved = try #require(try await FileAppStateStore(file: mac.folder.appending(path: "state.json")).load())
+        let file = FileAppStateStore(file: mac.folder.appending(path: "state.json"))
+        let saved = try #require(try await file.load())
         #expect(saved.groups.map(\.name) == ["Work"])
-        #expect(saved.projectPreferences.map(\.lastBranchType) == ["fix"])
+        #expect(await file.loadPreferences().map(\.lastBranchType) == ["fix"])
         #expect(saved.projects.map(\.name) == ["sundial"])
     }
 
@@ -198,9 +199,10 @@ struct ThisMacPreferencesTests {
         var state = try #require(try await mac.appState.load())
         mac.groups.keep(Self.shop)
         await mac.groups.flush()
-        state.workspaceGroups = []
+        state.groups = [ProjectGroup(name: "Work")]
         try await mac.appState.save(state)
-        let saved = try #require(try await FileAppStateStore(file: mac.folder.appending(path: "state.json")).load())
-        #expect(saved.workspaceGroups == [Self.shop])
+        let file = FileAppStateStore(file: mac.folder.appending(path: "state.json"))
+        #expect(try await file.load()?.groups.map(\.name) == ["Work"])
+        #expect(await file.loadGroups() == [Self.shop])
     }
 }

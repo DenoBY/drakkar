@@ -1,3 +1,4 @@
+import DrakkarLocalFiles
 import DrakkarModel
 import DrakkarProtocol
 
@@ -142,12 +143,11 @@ package actor ConnectionStore {
             memorySecrets[key] = secret
             return
         }
-        guard let data = try? StoredFile.encode(secret) else { throw .internal }
-        do throws(StoredFile.Failure) {
-            try Self.makePrivateFolders([folder, secretsFolder, file.deletingLastPathComponent()])
-            try StoredFile.write(data, to: file)
+        do {
+            try Self.makePrivateFolders([folder, secretsFolder, file.url.deletingLastPathComponent()])
+            try file.write(secret)
         } catch {
-            log.error("A secret not kept", detail: error.reason)
+            log.error("A secret not kept", detail: ErrorText.of(error))
             throw .internal
         }
     }
@@ -159,10 +159,10 @@ package actor ConnectionStore {
                 memorySecrets[key] = nil
                 continue
             }
-            do throws(StoredFile.Failure) {
-                try StoredFile.remove(file)
+            do throws(VersionedFileError) {
+                try file.remove()
             } catch {
-                log.error("A secret not removed", detail: error.reason)
+                log.error("A secret not removed", detail: error.sentence)
                 throw .internal
             }
         }
@@ -170,8 +170,7 @@ package actor ConnectionStore {
 
     // MARK: - Files
 
-    private struct ConnectionsFile: Codable {
-        var version = ConnectionStore.currentVersion
+    private struct ConnectionsFile: Codable, Sendable {
         var connections: [SyncedConnection]
 
         init(connections: [SyncedConnection]) {
@@ -180,8 +179,7 @@ package actor ConnectionStore {
     }
 
     /// What a secret's file holds.
-    private struct SecretFile: Codable {
-        var version = ConnectionStore.currentVersion
+    private struct SecretFile: Codable, Sendable {
         var value: String
         var stamp: String
 
@@ -191,40 +189,44 @@ package actor ConnectionStore {
         }
     }
 
-    private var connectionsFile: URL? {
-        folder?.appending(path: "connections.json", directoryHint: .notDirectory)
+    private var connectionsFile: VersionedFile<ConnectionsFile>? {
+        folder.map { Self.file(at: $0.appending(path: "connections.json", directoryHint: .notDirectory)) }
     }
 
     private var secretsFolder: URL? {
         folder?.appending(path: "secrets", directoryHint: .isDirectory)
     }
 
-    private func file(of key: SecretKey) -> URL? {
-        secretsFolder?.appending(path: key.connection, directoryHint: .isDirectory)
-            .appending(path: "\(key.name).json", directoryHint: .notDirectory)
+    private func file(of key: SecretKey) -> VersionedFile<SecretFile>? {
+        secretsFolder.map {
+            Self.file(
+                at: $0.appending(path: key.connection, directoryHint: .isDirectory)
+                    .appending(path: "\(key.name).json", directoryHint: .notDirectory)
+            )
+        }
+    }
+
+    private static func file<Content>(at url: URL) -> VersionedFile<Content> {
+        VersionedFile(url: url, version: currentVersion, oldestVersion: 1, mode: 0o600)
     }
 
     private func loaded() throws(HostError) -> [String: SyncedConnection] {
         if let connections { return connections }
         var read: [String: SyncedConnection] = [:]
         if let connectionsFile {
-            let data: Data?
-            do throws(StoredFile.Failure) {
-                data = try StoredFile.read(connectionsFile)
-            } catch {
-                log.error("Connections not read", detail: error.reason)
+            switch connectionsFile.read() {
+            case .missing:
+                break
+            case .content(let file, _):
+                for connection in file.connections { read[connection.name] = connection }
+            case .unreadable(let reason):
+                log.error("Connections not read", detail: reason)
                 throw .internal
-            }
-            if let data {
+            case .newer, .older, .broken:
                 // A file of a newer Drakkar, or one that does not read, is not written over: what it holds is the
                 // user's to look at.
-                guard let version = StoredFile.version(of: data), version <= Self.currentVersion,
-                    let file = try? JSONDecoder().decode(ConnectionsFile.self, from: data)
-                else {
-                    log.error("Connections not read: the file is of a newer Drakkar or broken")
-                    throw .internal
-                }
-                for connection in file.connections { read[connection.name] = connection }
+                log.error("Connections not read: the file is of a newer Drakkar or broken")
+                throw .internal
             }
         }
         connections = read
@@ -235,31 +237,28 @@ package actor ConnectionStore {
         self.connections = connections
         guard let folder, let connectionsFile else { return }
         let file = ConnectionsFile(connections: connections.values.sorted { $0.name < $1.name })
-        guard let data = try? StoredFile.encode(file) else {
-            self.connections = nil
-            throw .internal
-        }
-        do throws(StoredFile.Failure) {
-            if connections.isEmpty { return try StoredFile.remove(connectionsFile) }
+        do {
+            if connections.isEmpty { return try connectionsFile.remove() }
             try Self.makePrivateFolders([folder])
-            try StoredFile.write(data, to: connectionsFile)
+            try connectionsFile.write(file)
         } catch {
             // The next read takes what the disk holds.
             self.connections = nil
-            log.error("Connections not kept", detail: error.reason)
+            log.error("Connections not kept", detail: ErrorText.of(error))
             throw .internal
         }
     }
 
     private func read(_ key: SecretKey) throws(HostError) -> SecretFile? {
         guard let file = file(of: key) else { return memorySecrets[key] }
-        do throws(StoredFile.Failure) {
-            guard let data = try StoredFile.read(file) else { return nil }
-            guard let version = StoredFile.version(of: data), version <= Self.currentVersion else { return nil }
-            return try? JSONDecoder().decode(SecretFile.self, from: data)
-        } catch {
-            log.error("A secret not read", detail: error.reason)
+        switch file.read() {
+        case .content(let secret, _):
+            return secret
+        case .unreadable(let reason):
+            log.error("A secret not read", detail: reason)
             throw .internal
+        case .missing, .newer, .older, .broken:
+            return nil
         }
     }
 

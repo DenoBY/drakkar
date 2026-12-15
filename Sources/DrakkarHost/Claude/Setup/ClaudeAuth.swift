@@ -1,3 +1,4 @@
+import DrakkarLocalFiles
 import DrakkarModel
 import DrakkarProtocol
 
@@ -116,10 +117,10 @@ package actor ClaudeAuth {
     /// Keeps a token or API key for the agents, which then sign in with it.
     package func setToken(_ kind: ClaudeTokenKind, _ value: String) throws(ClaudeSetupFailure) {
         let token = KeptToken(kind: kind, value: value.trimming(.whitespacesAndNewlines), setAt: Date())
-        do {
-            try StoredFile.write(try StoredFile.encode(token), to: folders.token)
+        do throws(VersionedFileError) {
+            try keptToken.write(token)
         } catch {
-            throw .diskFailed(ErrorText.of(error))
+            throw .diskFailed(error.sentence)
         }
     }
 
@@ -230,15 +231,18 @@ package actor ClaudeAuth {
 
     // MARK: - Kept token
 
-    private struct KeptToken: Codable {
+    private struct KeptToken: Codable, Sendable {
         var kind: ClaudeTokenKind
         var value: String
         var setAt: Date
     }
 
+    private nonisolated var keptToken: VersionedFile<KeptToken> {
+        folders.stored(folders.token)
+    }
+
     private nonisolated func kept() -> KeptToken? {
-        guard let data = try? StoredFile.read(folders.token) else { return nil }
-        return try? JSONDecoder().decode(KeptToken.self, from: data)
+        keptToken.read().content
     }
 
     private nonisolated static func variable(of kind: ClaudeTokenKind) -> String {

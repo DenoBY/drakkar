@@ -228,15 +228,10 @@ package struct HostWorkspaceDeletes: Sendable {
 
     /// The news `event` tells, `nil` for another event of the topic.
     private static func news(in event: HostEvent) -> News? {
-        let decoder = JSONDecoder()
-        guard let data = try? JSONEncoder().encode(event.payload) else { return nil }
-        switch event.kind {
-        case DeleteNews.retiringKind, DeleteNews.endedKind:
-            return (try? decoder.decode(DeleteNews.self, from: data)).map(News.delete)
-        case TrashPurge.kind:
-            return (try? decoder.decode(TrashPurge.self, from: data)).map(News.purged)
-        default:
-            return nil
+        switch event.body {
+        case .delete(let news): .delete(news)
+        case .trashPurged(let purge): .purged(purge)
+        default: nil
         }
     }
 }

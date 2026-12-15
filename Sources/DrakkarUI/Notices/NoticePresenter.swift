@@ -147,7 +147,7 @@ package final class NoticePresenter {
         var face = NoticeFace(mark: Self.mark(of: Self.tone(of: told)), title: words.title, text: words.detail)
         let action: NoticeAction
         switch told {
-        case .changed, .inboxItem, .foldersRenamed, .callFailed, .signInExpired:
+        case .changed, .inboxItem, .callFailed, .signInExpired:
             action = open(Self.showTitle(of: told), of: notice) { [store] in Self.lead(to: told, in: store) }
         case .archived(let item, _, let clearsAnswer):
             action = self.action("Undo", .undo, of: notice, undone: true) { [store] in
@@ -189,7 +189,6 @@ package final class NoticePresenter {
     /// What the link of a notice that leads to its thing says.
     private static func showTitle(of told: AutomationNotice) -> String {
         switch told {
-        case .foldersRenamed: "Open Connections"
         case .callFailed: "Open"
         case .signInExpired: "Sign in…"
         default: "Show"
@@ -227,7 +226,7 @@ package final class NoticePresenter {
         case .callFailed, .signInExpired: .error
         case .inboxItem(_, _, _, let tone): tone
         case .archived, .inboxDeleted, .archivedItems, .inboxDeletedItems, .deleted, .filesDeleted,
-            .connectionDeleted, .foldersRenamed, .bound, .movedIntoBound:
+            .connectionDeleted, .bound, .movedIntoBound:
             .done
         }
     }

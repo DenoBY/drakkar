@@ -438,7 +438,7 @@ extension HostEngine {
     /// Keeps the record of a workspace the engine made and tells the clients.
     func keepGroup(_ group: WorkspaceGroup) async {
         await groups.apply(WorkspaceGroupsChange(put: [group]))
-        publish(.workspaces, key: group.id.uuidString, kind: Self.groupsChangeKind)
+        publish(.workspaces, key: group.id.uuidString, .changed(kind: Self.groupsChangeKind, origin: nil))
     }
 
     /// True when a new workspace's setup of one of `projects` will wait for "Run this setup?".
@@ -605,7 +605,7 @@ extension HostEngine {
                 wait: wait,
                 start: start
             )
-            publish(.agentStarts, key: wait.workspace, kind: AgentStartsEventKind.waiting, payload: Self.json(wait))
+            publish(.agentStarts, key: wait.workspace, .setupWaiting(wait))
         }
     }
 
@@ -759,7 +759,7 @@ extension HostEngine {
         let member = WorkspaceGroup.Member(project: root.path, worktree: worktree, base: base)
         if fresh.member(of: root.path) == nil { fresh.members.append(member) }
         await groups.apply(WorkspaceGroupsChange(put: [fresh]))
-        publish(.workspaces, key: fresh.id.uuidString, kind: Self.groupsChangeKind)
+        publish(.workspaces, key: fresh.id.uuidString, .changed(kind: Self.groupsChangeKind, origin: nil))
         let setup = await runAddedSetup(
             of: root,
             at: worktree,
@@ -806,9 +806,5 @@ extension HostEngine {
         guard let ran else { return nil }
         await runLog.change(.record(ran.run, as: .setup, workspace: key))
         return ran.run
-    }
-
-    private static func json(_ value: some Encodable) -> JSONValue {
-        (try? JSONValue(encoding: value)) ?? .null
     }
 }

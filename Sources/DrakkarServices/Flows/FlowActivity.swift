@@ -1,3 +1,4 @@
+import DrakkarLocalFiles
 import DrakkarModel
 import Foundation
 
@@ -58,30 +59,42 @@ struct FlowActivity: Sendable, Hashable {
     /// Failing open is deliberate: the file sits next to `flow-approvals.json`, and whatever can
     /// break or delete this one can write approvals into that one.
     static func read(folder: AppSupportFolder) -> FlowActivity? {
-        let file = folder.file(fileName)
-        do {
-            guard let data = try JSONFile.read(file) else { return nil }
-            return FlowActivity(stored: try JSONDecoder().decode(Stored.self, from: data))
-        } catch {
-            log.error("Unreadable flow activity, flows on disk taken as known: ", error: error)
-            return nil
+        let found = file(in: folder).read()
+        switch found {
+        case .missing, .content:
+            break
+        case .newer(let version), .older(let version):
+            log.error("Flow activity of version \(version), flows on disk taken as known")
+        case .unreadable(let reason):
+            log.error("Unreadable flow activity, flows on disk taken as known", detail: reason)
+        case .broken(let error):
+            log.error("Unreadable flow activity, flows on disk taken as known", error: error)
         }
+        return found.content.map(FlowActivity.init(stored:))
     }
 
     /// Writes the activity to `folder`.
     ///
-    /// - Throws: `PersistenceError.writeFailed`.
+    /// - Throws: `PersistenceError.writeFailed`, `.unsupportedVersion` over a newer Drakkar's file.
     func write(folder: AppSupportFolder) throws(PersistenceError) {
-        let file = folder.file(Self.fileName)
-        try JSONFile.write(JSONFile.encode(Stored(flows: flows), for: file), to: file)
+        let file = Self.file(in: folder)
+        do throws(VersionedFileError) {
+            try file.write(Stored(flows: flows))
+        } catch {
+            throw PersistenceError(writing: file.url, error)
+        }
+    }
+
+    /// The file: `{"version": 1, …}`.
+    private static func file(in folder: AppSupportFolder) -> VersionedFile<Stored> {
+        VersionedFile(url: folder.file(fileName), version: 1)
     }
 
     private init(stored: Stored) {
         flows = stored.flows
     }
 
-    private struct Stored: Codable {
-        var version = 1
+    private struct Stored: Codable, Sendable {
         var flows: [String: Lines]
     }
 }

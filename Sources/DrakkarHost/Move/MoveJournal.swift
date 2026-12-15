@@ -99,14 +99,17 @@ struct MoveFolders: Sendable {
     }
 
     func journal(of id: UUID) -> MoveJournal? {
-        guard let data = try? Data(contentsOf: journalFile(of: id)) else { return nil }
-        return try? JSONDecoder().decode(MoveJournal.self, from: data)
+        storedJournal(of: id).read().content
     }
 
     func write(_ journal: MoveJournal) throws {
         try make(journal.id)
-        let data = try JSONEncoder().encode(journal)
-        try AtomicFile.write(data, to: journalFile(of: journal.id))
+        try storedJournal(of: journal.id).write(journal)
+    }
+
+    /// A move's journal, version 1 which it does not state, one line as `JSONEncoder` writes it.
+    private func storedJournal(of id: UUID) -> VersionedFile<MoveJournal> {
+        VersionedFile(url: journalFile(of: id), version: 1, stamp: .implied, coding: .compact)
     }
 
     /// Forgets a move and every file of it.

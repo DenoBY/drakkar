@@ -30,42 +30,8 @@ struct NotificationSettingsTests {
         #expect(notifications.soundFiles.isEmpty)
     }
 
-    @Test("Both old switches off turn their categories off in the window and macOS; the others keep defaults")
-    func oldSwitchesOff() throws {
-        let settings = try decode(#"{"notifyWhenNeedsYou": false, "notifyWhenFinished": false, "dockBadge": false}"#)
-        for category in [NoticeCategory.needsYou, .finished] {
-            #expect(!settings.notifications[category].inWindow)
-            #expect(!settings.notifications[category].macOS)
-            #expect(settings.notifications[category].sound == NoticeCategorySettings.defaults(of: category).sound)
-        }
-        #expect(settings.notifications[.terminal] == NoticeCategorySettings.defaults(of: .terminal))
-        #expect(!settings.notifications.isShown(.needsYou) && !settings.notifications.isShown(.finished))
-        #expect(!settings.dockBadge)
-    }
-
-    @Test("Old switches are read only into a file without the categories and are not written back")
-    func oldSwitchesMigrate() throws {
-        let old = try decode(#"{"notifyWhenNeedsYou": true, "notifyWhenFinished": false}"#)
-        #expect(old.notifications[.needsYou].inWindow && old.notifications[.needsYou].macOS)
-        #expect(!old.notifications[.finished].inWindow && !old.notifications[.finished].macOS)
-        let saved = try object(old)
-        #expect(saved["notifyWhenNeedsYou"] == nil && saved["notifyWhenFinished"] == nil)
-        #expect(saved["notifications"] != nil)
-
-        let new = try decode(#"{"notifyWhenFinished": false, "notifications": {"terminal": {"macOS": false}}}"#)
-        #expect(new.notifications[.finished] == NoticeCategorySettings.defaults(of: .finished))
-        #expect(!new.notifications[.terminal].macOS && new.notifications[.terminal].inWindow)
-    }
-
-    @Test("A file from before the server category gives it Drakkar's settings, and writes it back on its own")
-    func serverFromApp() throws {
-        let old = try decode(#"{"notifications": {"app": {"inWindow": true, "macOS": false, "sound": "Tink"}}}"#)
-        let app = NoticeCategorySettings(inWindow: true, macOS: false, sound: .system("Tink"))
-        #expect(old.notifications[.app] == app)
-        #expect(old.notifications[.server] == app)
-        let saved = try #require(try object(old)["notifications"] as? [String: Any])
-        #expect(saved["server"] != nil)
-
+    @Test("The server category reads its own settings, apart from Drakkar's")
+    func serverApart() throws {
         let own = try decode(#"{"notifications": {"app": {"macOS": false}, "server": {"sound": "Pop"}}}"#)
         let pop = NoticeCategorySettings(inWindow: true, macOS: true, sound: .system("Pop"))
         #expect(own.notifications[.server] == pop)
@@ -106,8 +72,6 @@ struct NotificationSettingsTests {
         var expected = NotificationSettings()
         expected[.needsYou].macOS = false
         expected[.app].inWindow = false
-        // A file without the server category gives it Drakkar's.
-        expected[.server].inWindow = false
         #expect(notifications == expected)
     }
 

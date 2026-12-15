@@ -234,7 +234,7 @@ package struct SSHKnownHosts: Sendable {
         let have = Set(existing.split(separator: "\n").map(String.init))
         let lines = keys.map(\.line).filter { !have.contains($0) }
         let text = existing + lines.map { "\($0)\n" }.joined()
-        try JSONFile.write(Data(text.utf8), to: file, permissions: 0o600)
+        try WholeFile.write(Data(text.utf8), to: file, permissions: 0o600)
     }
 
     /// Trusts only `key` for the host: a key that changed must not stay trusted beside the new one.
@@ -248,7 +248,7 @@ package struct SSHKnownHosts: Sendable {
         let lines = ((try? Data(contentsOf: file))?.lossyUTF8 ?? "").split(separator: "\n").map(String.init)
         let kept = lines.filter { !old.contains($0) } + [key.line]
         let text = kept.map { "\($0)\n" }.joined()
-        try JSONFile.write(Data(text.utf8), to: file, permissions: 0o600)
+        try WholeFile.write(Data(text.utf8), to: file, permissions: 0o600)
     }
 }
 
@@ -341,9 +341,9 @@ struct SSHAskpass {
         phrase = folder.appending(path: "\(name).phrase", directoryHint: .notDirectory)
         script = folder.appending(path: "\(name).askpass", directoryHint: .notDirectory)
         do {
-            try JSONFile.write(Data(passphrase.utf8), to: phrase, permissions: 0o600)
+            try WholeFile.write(Data(passphrase.utf8), to: phrase, permissions: 0o600)
             let text = "#!/bin/sh\nexec /bin/cat \(ShellQuote.word(FilePaths.plainPath(of: phrase)))\n"
-            try JSONFile.write(Data(text.utf8), to: script, permissions: 0o700)
+            try WholeFile.write(Data(text.utf8), to: script, permissions: 0o700)
         } catch {
             remove()
             throw error
@@ -575,7 +575,7 @@ package struct SSHConnectionRunner: Sendable {
             let file = folder.appending(path: UUID().uuidString, directoryHint: .notDirectory)
             do {
                 try makeKeysFolder()
-                try JSONFile.write(Data(key.utf8), to: file, permissions: 0o600)
+                try WholeFile.write(Data(key.utf8), to: file, permissions: 0o600)
             } catch {
                 throw .notRun("The key could not be written for this call.")
             }
@@ -723,7 +723,7 @@ enum SSHScriptWrapper {
             exec \(ShellQuote.word(program)) \(ConnectionCommand.ssh) "$name" --exec "$*"
 
             """
-        try JSONFile.write(
+        try WholeFile.write(
             Data(script.utf8),
             to: folder.appending(path: "ssh", directoryHint: .notDirectory),
             permissions: 0o700

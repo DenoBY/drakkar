@@ -140,28 +140,29 @@ enum RootCopyNotes {
     /// - Throws: The error of writing the note.
     static func note(_ names: [String], in workspace: URL, sha256: SHA256Source) throws {
         guard !names.isEmpty, let file = try WorkspaceNotes.file(recordFile, of: workspace) else { return }
-        var record =
-            FileManager.default.contents(atPath: file.path(percentEncoded: false))
-            .flatMap { try? JSONDecoder().decode([String: String].self, from: $0) } ?? [:]
+        let stored = Self.record(at: file)
+        var record = stored.read().content ?? [:]
         for name in names {
             record[name] = fingerprint(of: workspace.appending(path: name), sha256: sha256)
         }
-        try AtomicFile.write(JSONEncoder().encode(record), to: file)
+        try stored.write(record)
     }
 
     /// Returns the names of the entries noted as copied into the folder of a workspace without git that are still as
     /// they were copied.
     static func unchanged(in workspace: URL, sha256: SHA256Source) -> [String] {
         guard let notes = WorkspaceNotes.folder(of: workspace),
-            let data = FileManager.default.contents(
-                atPath: notes.appending(path: recordFile).path(percentEncoded: false)
-            ),
             // A note that does not read proves nothing unchanged: the copies stay.
-            let record = try? JSONDecoder().decode([String: String].self, from: data)
+            let record = Self.record(at: notes.appending(path: recordFile)).read().content
         else { return [] }
         return record.keys.sorted().filter { name in
             fingerprint(of: workspace.appending(path: name), sha256: sha256).map { $0 == record[name] } ?? false
         }
+    }
+
+    /// The note at `file`, version 1 which it does not state, one line as `JSONEncoder` writes it.
+    private static func record(at file: URL) -> VersionedFile<[String: String]> {
+        VersionedFile(url: file, version: 1, stamp: .implied, coding: .compact)
     }
 
     /// SHA-256 of what is at `url`: each file's bytes, each link's target and each folder's entries, links not

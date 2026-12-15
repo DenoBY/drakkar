@@ -76,39 +76,24 @@ extension AppStore {
 
     /// Takes one event of the server's `agentStarts`.
     private func take(_ event: HostEvent, from host: HostID) {
-        switch event.kind {
-        case AgentStartsEventKind.started:
-            guard let started = try? event.payload.decode(HostStartedAgent.self) else { return }
+        switch event.body {
+        case .agentStarted(let started):
             startsFollowing[host]?.unshown[started.agentID] = started
             showStartedAgents(of: host)
-        case AgentStartsEventKind.forgotten:
+        case .agentForgotten:
             startsFollowing[host]?.unshown[event.key] = nil
-        case AgentStartsEventKind.waiting, AgentStartsEventKind.settled, AgentStartsEventKind.setupRunning,
-            AgentStartsEventKind.setupEnded:
-            takeSetup(event, from: host)
-        case AgentStartsEventKind.settingsSave:
-            guard let save = try? event.payload.decode(AgentSettingsSave.self) else { return }
-            saveSettings(save, of: host)
-        default:
-            break
-        }
-    }
-
-    /// Takes one event of the server's `agentStarts` about a setup that waits for the user or that it runs itself.
-    private func takeSetup(_ event: HostEvent, from host: HostID) {
-        switch event.kind {
-        case AgentStartsEventKind.waiting:
-            guard let wait = try? event.payload.decode(HostSetupWait.self) else { return }
+        case .setupWaiting(let wait):
             startsFollowing[host]?.waits[wait.workspace] = wait
             ask(wait, on: host)
-        case AgentStartsEventKind.settled:
+        case .setupSettled:
             let wait = startsFollowing[host]?.waits.removeValue(forKey: event.key)
             settle(event.key, wait: wait, on: host)
-        case AgentStartsEventKind.setupRunning:
-            guard let running = try? event.payload.decode(HostRunningSetup.self) else { return }
+        case .setupRunning(let running):
             serverRunningSetups[host, default: [:]][running.workspace] = running
-        case AgentStartsEventKind.setupEnded:
+        case .setupEnded:
             serverRunningSetups[host]?[event.key] = nil
+        case .settingsSave(let save):
+            saveSettings(save, of: host)
         default:
             break
         }

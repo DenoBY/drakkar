@@ -134,14 +134,3 @@ package enum PreferencesCall: Codable, Hashable, Sendable {
         }
     }
 }
-
-/// The payload of an event of the `backlog`, `reviewNotes` and `preferences` topics: who made the change, so a
-/// client reads again only what another client changed.
-package struct StorageEventPayload: Codable, Hashable, Sendable {
-    /// The connection of the client that made the change, as its handshake named it.
-    package var origin: String
-
-    package init(origin: String) {
-        self.origin = origin
-    }
-}

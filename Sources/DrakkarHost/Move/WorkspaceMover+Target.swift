@@ -60,16 +60,8 @@ extension WorkspaceMover {
 
     private func checkPlace(for source: MoveSource, at workspace: URL, in project: URL) async throws {
         var shared = false
-        for root in source.roots {
-            let result = try await git.git(
-                ["cat-file", "-e", "\(root)^{commit}"],
-                in: project,
-                accepting: [0, 1, 128]
-            )
-            if result.status == 0 {
-                shared = true
-                break
-            }
+        for root in source.roots where !shared {
+            shared = try await git.hasCommit(root, in: project)
         }
         guard shared else { throw MoveRefusal.otherProject }
         let name = source.marker.name
@@ -83,23 +75,17 @@ extension WorkspaceMover {
     }
 
     private func targetCheck(_ workspace: URL, project: URL) async throws -> MoveTargetCheck {
-        let refs = try await git.git(["for-each-ref", "--format=%(objectname)"], in: project).stdoutText
+        let refs = try await git.refObjects(in: project)
         return MoveTargetCheck(
             workspace: workspace,
-            known: Array(Set(refs.split(separator: "\n").map(String.init))).sorted(),
+            known: Array(Set(refs)).sorted(),
             freeBytes: Self.freeBytes(at: workspace)
         )
     }
 
     /// The commit `branch` points at, `nil` without the branch.
     private func tip(of branch: String, in project: URL) async throws -> String? {
-        let result = try await git.git(
-            ["rev-parse", "--verify", "--quiet", "refs/heads/\(branch)"],
-            in: project,
-            accepting: [0, 1]
-        )
-        let tip = CLIGitClient.trimmed(result)
-        return result.status == 0 && !tip.isEmpty ? tip : nil
+        try await git.revision("refs/heads/\(branch)", in: project)
     }
 
     /// Takes the bytes of a part as they come, telling on `stream` how many it has; a whole workspace part is
@@ -206,7 +192,7 @@ extension WorkspaceMover {
             if entry.kind == .bundle {
                 let bundle = scratch.appending(path: "branch.bundle")
                 try write(entry, of: reader, to: bundle, mode: 0o600)
-                try await git.git(["bundle", "unbundle", bundle.path(percentEncoded: false)], in: project)
+                try await git.unbundle(bundle, in: project)
                 continue
             }
             if !made {
@@ -225,12 +211,13 @@ extension WorkspaceMover {
         guard let project = journal.project, let layout = journal.layout else { throw MoveRefusal.outOfOrder }
         let branch = journal.source.fingerprint.branch
         let head = journal.source.fingerprint.head
-        let present = try await git.git(["cat-file", "-e", "\(head)^{commit}"], in: project, accepting: [0, 1, 128])
-        guard present.status == 0 else { throw MoveRefusal.unpackFailed("The commit \(head) did not arrive.") }
+        guard try await git.hasCommit(head, in: project) else {
+            throw MoveRefusal.unpackFailed("The commit \(head) did not arrive.")
+        }
         if let tip = try await tip(of: branch, in: project) {
             guard tip == head else { throw MoveRefusal.branchTaken(branch) }
         } else {
-            try await git.git(["branch", branch, head], in: project)
+            try await git.createBranch(branch, at: head, checkout: false, in: project)
             journal.madeBranch = true
         }
         if let root = layout.root { try maker.prepareRoot(root) }
@@ -240,7 +227,7 @@ extension WorkspaceMover {
         )
         journal.draft = draft
         try folders.write(journal)
-        try await git.git(["worktree", "add", "--lock", draft.path(percentEncoded: false), branch], in: project)
+        try await git.addLockedWorktree(at: draft, branch: branch, in: project)
     }
 
     /// Lays one entry of the pack into the draft.
@@ -251,10 +238,7 @@ extension WorkspaceMover {
         case .index:
             let patch = scratch.appending(path: "index.patch")
             try write(entry, of: reader, to: patch, mode: 0o600)
-            try await git.git(
-                ["apply", "--index", "--binary", "--whitespace=nowarn", patch.path(percentEncoded: false)],
-                in: draft
-            )
+            try await git.applyToIndex(patch, in: draft)
         case .file, .link, .deleted:
             guard let path = entry.path, let target = try Self.place(path, in: draft) else {
                 throw MoveRefusal.damaged
@@ -391,15 +375,8 @@ extension WorkspaceMover {
     ) async throws -> MoveArrival {
         if Self.exists(draft) {
             guard !Self.exists(workspace) else { throw MoveRefusal.nameTaken(source.marker.name) }
-            try await git.git(
-                ["worktree", "unlock", draft.path(percentEncoded: false)],
-                in: project,
-                accepting: [0, 128]
-            )
-            try await git.git(
-                ["worktree", "move", draft.path(percentEncoded: false), workspace.path(percentEncoded: false)],
-                in: project
-            )
+            try await git.unlockWorktreeIfLocked(at: draft, in: project)
+            try await git.moveWorktree(at: draft, to: workspace, in: project)
             try? FileManager.default.removeItem(at: draft.deletingLastPathComponent())
         }
         maker.numbers.raise(to: source.marker.name, in: layout.workspacesFolder(project: project))
@@ -431,9 +408,10 @@ extension WorkspaceMover {
         try await removePlaced(journal)
         if journal.madeBranch, let project = journal.project {
             let branch = journal.source.fingerprint.branch
-            let result = try await git.git(["branch", "-D", branch], in: project, accepting: [0, 1])
-            if result.status != 0 {
-                platform.log.error("Removing a move's branch failed", detail: "\(branch): \(result.stderrText)")
+            do {
+                try await git.deleteBranch(branch, force: true, in: project)
+            } catch GitError.commandFailed(_, 1, _, let output) {
+                platform.log.error("Removing a move's branch failed", detail: "\(branch): \(output)")
             }
         }
     }
@@ -448,17 +426,15 @@ extension WorkspaceMover {
             PathKey.normalized($0.path) == workspace && $0.branch == branch
         }
         guard placed else { return }
-        let path = journal.workspace.path(percentEncoded: false)
-        try await git.git(["worktree", "unlock", path], in: project, accepting: [0, 128])
-        try await git.git(["worktree", "remove", "--force", "--force", path], in: project)
+        try await git.unlockWorktreeIfLocked(at: journal.workspace, in: project)
+        try await git.removeWorktree(at: journal.workspace, force: .locked, in: project)
     }
 
     private func removeDraft(of journal: MoveJournal) async throws {
         guard let draft = journal.draft, let project = journal.project else { return }
         if Self.exists(draft) {
-            let path = draft.path(percentEncoded: false)
-            try await git.git(["worktree", "unlock", path], in: project, accepting: [0, 128])
-            try await git.git(["worktree", "remove", "--force", "--force", path], in: project)
+            try await git.unlockWorktreeIfLocked(at: draft, in: project)
+            try await git.removeWorktree(at: draft, force: .locked, in: project)
         } else {
             // git removes no worktree whose folder is gone, and pruning would take others' too: only its entry goes.
             let common = try await git.commonDir(in: project)

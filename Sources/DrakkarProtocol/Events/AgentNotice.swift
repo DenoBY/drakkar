@@ -124,13 +124,12 @@ extension HostClient {
     fileprivate static func agentDelivery(_ delivery: EventDelivery, connectedAt: Timestamp) -> AgentNoticeDelivery? {
         switch delivery {
         case .event(let event):
-            do {
-                let notice = try event.payload.decode(AgentNotice.self)
-                if event.at < connectedAt { return .earlier(notice) }
-                return .notice(notice)
-            } catch {
-                return .trouble("An agent's notice \(event.kind) does not read: \(error)")
+            let body = event.body
+            guard case .agentNotice(let notice, _) = body else {
+                return .trouble("An agent's notice \(body.kind) does not read")
             }
+            if event.at < connectedAt { return .earlier(notice) }
+            return .notice(notice)
         case .snapshot(_, let snapshots):
             guard let payload = snapshots.first(where: { $0.topic == .agents })?.payload else { return nil }
             do {

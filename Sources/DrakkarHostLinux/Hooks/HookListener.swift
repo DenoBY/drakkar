@@ -1,4 +1,5 @@
 import DrakkarHost
+import DrakkarLocalFiles
 import DrakkarModel
 import NIOCore
 import NIOHTTP1
@@ -34,8 +35,8 @@ package struct HookEndpoint: Codable, Hashable, Sendable {
 
     /// The endpoint kept in `file`, `nil` when there is none or it holds something else.
     static func kept(in file: String) -> HookEndpoint? {
-        guard let bytes = try? HostFolder.readOwnFile(file) else { return nil }
-        guard let endpoint = try? JSONDecoder().decode(HookEndpoint.self, from: Data(bytes)),
+        guard let bytes = try? HostFolder.readOwnFile(file),
+            let endpoint = stored(file).decode(Data(bytes)).content,
             (1...65535).contains(endpoint.port), endpoint.token.utf8.count == 64
         else { return nil }
         return endpoint
@@ -43,10 +44,21 @@ package struct HookEndpoint: Codable, Hashable, Sendable {
 
     /// Keeps the endpoint in `file`.
     func keep(in file: String) throws(HostFolderError) {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.sortedKeys]
-        guard let json = try? encoder.encode(self) else { return }
+        guard let json = try? Self.stored(file).encode(self) else { return }
         try HostFolder.replaceFile(file, with: Array(json) + Array("\n".utf8))
+    }
+
+    /// The file's layout, read through ``HostFolder/readOwnFile(_:)`` and written through
+    /// ``HostFolder/replaceFile(_:with:)``; any daemon makes a new endpoint when it reads none.
+    private static func stored(_ file: String) -> VersionedFile<HookEndpoint> {
+        VersionedFile(
+            url: URL(filePath: file),
+            version: 1,
+            stamp: .implied,
+            mode: 0o600,
+            coding: VersionedFileCoding(pretty: false, sortedKeys: true, escapesSlashes: true),
+            replacesNewer: true
+        )
     }
 }
 

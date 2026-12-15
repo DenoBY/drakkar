@@ -24,7 +24,7 @@ private struct Fixture {
     /// An edit outside Drakkar: by hand, or by an agent's own file tools.
     func writeFromOutside(_ connections: [Connection]) throws {
         let list = try connections.map { String(bytes: try JSONEncoder().encode($0), encoding: .utf8) ?? "" }
-        try "{\"version\":1,\"connections\":[\(list.joined(separator: ","))]}"
+        try "{\"version\":2,\"connections\":[\(list.joined(separator: ","))]}"
             .write(to: liveFile, atomically: true, encoding: .utf8)
     }
 }
@@ -212,10 +212,10 @@ struct ConnectionsConfigTests {
     }
 
     @Test(arguments: [
-        #"{"version":1,"connections":[{"name":"a/b","kind":"secret"}]}"#,
-        #"{"version":1,"connections":[{"name":"-x","kind":"mcp","server":{"command":"c"}}]}"#,
-        #"{"version":1,"connections":[{"name":"a","kind":"mcp","server":{"command":"c"}},{"name":"a","kind":"mcp","server":{"command":"d"}}]}"#,
-        #"{"version":1,"connections":[{"name":"a","kind":"mcp","server":{"type":"sse","url":"http://x"}}]}"#,
+        #"{"version":2,"connections":[{"name":"a/b","kind":"secret"}]}"#,
+        #"{"version":2,"connections":[{"name":"-x","kind":"mcp","server":{"command":"c"}}]}"#,
+        #"{"version":2,"connections":[{"name":"a","kind":"mcp","server":{"command":"c"}},{"name":"a","kind":"mcp","server":{"command":"d"}}]}"#,
+        #"{"version":2,"connections":[{"name":"a","kind":"mcp","server":{"type":"sse","url":"http://x"}}]}"#,
         #"{"version":3,"connections":[]}"#,
         #"{"version":2,"connections":[{"name":"a.b.c","kind":"mcp","server":{"command":"c"}}]}"#,
         #"{"connections":[]}"#,

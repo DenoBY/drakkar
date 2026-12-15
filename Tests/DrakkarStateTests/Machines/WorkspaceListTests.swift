@@ -86,8 +86,7 @@ struct WorkspaceListTests {
         }
         let made = try await disk.newWorkspace(in: project)
         while let delivery = try await deliveries.next() {
-            guard case .event(let event) = delivery, WorkspaceListEvent.Kind(rawValue: event.kind) == .created,
-                let told = try? event.payload.decode(WorkspaceListEvent.self),
+            guard case .event(let event) = delivery, case .workspaceListed(.created, let told) = event.body,
                 PathKey.normalized(told.workspace) == PathKey.normalized(made.path)
             else { continue }
             break

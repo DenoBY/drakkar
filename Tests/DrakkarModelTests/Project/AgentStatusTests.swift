@@ -14,6 +14,31 @@ func rollupOrder() {
     #expect(AgentStatus.rollup([]) == .idle)
 }
 
+@Test("Error, exited and not found are one failure, said as error; stopped is idle")
+func categories() {
+    let failures: [AgentStatus] = [.error, .exited(code: 1), .exited(code: 0), .notFound]
+    #expect(failures.allSatisfy { $0.category == .failure && $0.isFailure })
+    #expect(AgentStatus.Category.failure.word == "error")
+    #expect(AgentStatus.stopped.category == .idle)
+    #expect(AgentStatus.waiting(agents: 1).category == .waiting)
+    #expect(AgentStatus.limit(resetsAt: nil).category == .limit)
+    #expect(AgentStatus.needsYou.category.word == "needs you")
+}
+
+@Test("A workspace's agent state in the tools: needs you as in the window, background work as working")
+func toolAgentState() {
+    #expect(WorkspaceToolFacts.agentState(.needsYou) == "needs you")
+    #expect(WorkspaceToolFacts.agentState(.waiting(agents: 1)) == "working")
+    #expect(WorkspaceToolFacts.agentState(.working) == "working")
+    #expect(WorkspaceToolFacts.agentState(.stopped) == "idle")
+    #expect(WorkspaceToolFacts.agentState(.limit(resetsAt: nil)) == "limit")
+    #expect(WorkspaceToolFacts.agentState(.done) == "done")
+    #expect(WorkspaceToolFacts.agentState(.error) == "error")
+    #expect(WorkspaceToolFacts.agentState(.exited(code: 1)) == "not running")
+    #expect(WorkspaceToolFacts.agentState(.notFound) == "not running")
+    #expect(WorkspaceToolFacts.agentState(nil) == "not running")
+}
+
 @Suite("When the usage limit starts over")
 struct UsageLimitResetTests {
     private let now = Date(timeIntervalSince1970: 1_800_000_000)

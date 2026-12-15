@@ -1,3 +1,4 @@
+import DrakkarLocalFiles
 import DrakkarModel
 
 #if canImport(FoundationEssentials)
@@ -36,24 +37,31 @@ package struct ServerConnectionCalls: Sendable {
         self.log = log
     }
 
-    private var file: URL { folder.appending(path: Self.fileName, directoryHint: .notDirectory) }
+    private var file: VersionedFile<[String: ConnectionCallRecord]> {
+        VersionedFile(
+            url: folder.appending(path: Self.fileName, directoryHint: .notDirectory),
+            version: 1,
+            stamp: .implied,
+            mode: 0o600,
+            coding: VersionedFileCoding(pretty: false, sortedKeys: true, escapesSlashes: true)
+        )
+    }
 
     /// The last call of each connection, by name; empty when the file is missing or unreadable.
     package func records() -> [String: ConnectionCallRecord] {
-        let data: Data?
-        do throws(StoredFile.Failure) {
-            data = try StoredFile.read(file)
-        } catch {
-            log.error("The journal of connection calls can't be read", detail: error.reason)
+        switch file.read() {
+        case .missing:
             return [:]
-        }
-        guard let data else { return [:] }
-        do {
-            return try JSONDecoder().decode([String: ConnectionCallRecord].self, from: data)
-        } catch {
+        case .content(let records, _):
+            return records
+        case .unreadable(let reason):
+            log.error("The journal of connection calls can't be read", detail: reason)
+        case .newer(let version), .older(let version):
+            log.error("The journal of connection calls is of version \(version), not 1; left as it is")
+        case .broken(let error):
             log.error("The journal of connection calls can't be read", error: error)
-            return [:]
         }
+        return [:]
     }
 
     /// Notes how a call of `connection` went.
@@ -70,12 +78,10 @@ package struct ServerConnectionCalls: Sendable {
         let before = records
         records[connection] = ConnectionCallRecord.after(records[connection], at: at, failure: failure, caller: caller)
         guard records != before else { return }
-        do {
-            let encoder = JSONEncoder()
-            encoder.outputFormatting = [.sortedKeys]
-            try StoredFile.write(try encoder.encode(records), to: file, mode: 0o600)
+        do throws(VersionedFileError) {
+            try file.write(records)
         } catch {
-            log.error("The journal of connection calls can't be written", error: error)
+            log.error("The journal of connection calls can't be written", detail: error.sentence)
         }
     }
 

@@ -489,6 +489,19 @@ struct FlowStoreApprovalTests {
         #expect(fixture.text("default/reviewer.md") != nil)
     }
 
+    @Test("A flow.json that states a version past 1 is a newer Drakkar's: not read, not changed")
+    func newerManifest() async throws {
+        let fixture = try Fixture()
+        try await fixture.store.saveLine(reviewer, in: "default", approvedByUser: true)
+        let newer = #"{"name": "Default", "lines": ["reviewer"], "version": 2}"#
+        try fixture.temp.write(newer, to: "flows/default/flow.json")
+        await #expect(throws: FlowStoreError.brokenManifest(flow: "default")) {
+            try await fixture.store.saveLine(tests, in: "default", approvedByUser: true)
+        }
+        #expect(fixture.text("default/flow.json") == newer)
+        #expect(fixture.text("default/tests-pass.md") == nil)
+    }
+
     @Test("Deleting a flow keeps every line file and flow.json in history, broken and unlisted ones too")
     func deleteFlowHistory() async throws {
         let fixture = try Fixture()

@@ -1545,7 +1545,6 @@ package final class AppStore {
                 dialogs: dialogSizes,
                 scratchWindow: scratchWindowFrame
             ),
-            workspaceGroups: workspaceGroups,
             scratch: scratch.saved,
             trashedProjects: trashedProjects
         )
@@ -1760,8 +1759,7 @@ package final class AppStore {
         sessionPromptsWidth = state.panels.sessionPromptsWidth
         dialogSizes = state.panels.dialogs
         scratchWindowFrame = state.panels.scratchWindow
-        // The host keeps them; the app's own copy of the file is what is left when it cannot be asked.
-        workspaceGroups = await groupRecords.load() ?? state.workspaceGroups
+        workspaceGroups = await groupRecords.load() ?? []
         scratch.restore(state.scratch)
         // Tabs of a project removed from Welcome wait for Open folder only while its folder is
         // there; a listed project keeps them even then, its disk may just not be mounted yet.

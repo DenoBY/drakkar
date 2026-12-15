@@ -516,16 +516,10 @@ nonisolated extension AgentStatus {
     /// The word without what the agent waits on.
     private var plainWord: String {
         switch self {
-        case .idle: "idle"
-        case .working: "working"
-        case .needsYou: "needs you"
-        case .waiting: "waiting"
-        case .done: "done"
-        case .limit: "limit"
-        case .error: "error"
         case .exited: "exited"
         case .notFound: "not found"
         case .stopped: "stopped"
+        default: category.word
         }
     }
 

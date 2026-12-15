@@ -1,3 +1,4 @@
+import DrakkarLocalFiles
 import DrakkarModel
 import Foundation
 
@@ -26,13 +27,17 @@ package struct ConnectionCallJournal: Sendable {
 
     /// The last call of each connection, by name; empty when the file is missing or unreadable.
     package func records() -> [String: ConnectionCallRecord] {
-        guard let data = try? JSONFile.read(file) else { return [:] }
-        do {
-            return try Self.decoder.decode([String: ConnectionCallRecord].self, from: data)
-        } catch {
-            Self.log.error("The journal of connection calls can't be read", error: error)
+        switch stored.read() {
+        case .missing, .unreadable:
             return [:]
+        case .content(let records, _):
+            return records
+        case .newer(let version), .older(let version):
+            Self.log.error("The journal of connection calls is of version \(version), not 1; left as it is")
+        case .broken(let error):
+            Self.log.error("The journal of connection calls can't be read", error: error)
         }
+        return [:]
     }
 
     /// Notes how a call of `connection` went.
@@ -115,17 +120,10 @@ package struct ConnectionCallJournal: Sendable {
         let before = records
         edit(&records)
         guard records != before else { return }
-        let data: Data
-        do {
-            data = try Self.encoder().encode(records)
+        do throws(VersionedFileError) {
+            try stored.write(records)
         } catch {
-            Self.log.error("The journal of connection calls can't be written", error: error)
-            return
-        }
-        do throws(PersistenceError) {
-            try JSONFile.write(data, to: file, permissions: 0o600)
-        } catch {
-            Self.log.error("The journal of connection calls can't be written", error: error)
+            Self.log.error("The journal of connection calls can't be written", detail: error.sentence)
         }
     }
 
@@ -139,16 +137,14 @@ package struct ConnectionCallJournal: Sendable {
         return false
     }
 
-    private static func encoder() -> JSONEncoder {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.sortedKeys]
-        encoder.dateEncodingStrategy = .iso8601
-        return encoder
-    }
-
-    private static var decoder: JSONDecoder {
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        return decoder
+    /// The file: version 1, which it does not state, owner only, on one line with keys sorted and ISO 8601 dates.
+    private var stored: VersionedFile<[String: ConnectionCallRecord]> {
+        VersionedFile(
+            url: file,
+            version: 1,
+            stamp: .implied,
+            mode: 0o600,
+            coding: VersionedFileCoding(pretty: false, sortedKeys: true, escapesSlashes: true, dates: .iso8601)
+        )
     }
 }

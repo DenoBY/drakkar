@@ -87,14 +87,12 @@ extension HostEngine {
     }
 
     private func publish(_ change: NoticeChange) {
-        guard let payload = try? JSONValue(encoding: change) else { return }
-        switch change {
-        case .posted(let notice):
-            publish(.notices, key: notice.id.uuidString.lowercased(), kind: "posted", payload: payload)
-        case .dismissed(let ids, _):
-            let key = ids.map { $0.uuidString.lowercased() }.joined(separator: ",")
-            publish(.notices, key: key, kind: "dismissed", payload: payload)
-        }
+        let key =
+            switch change {
+            case .posted(let notice): notice.id.uuidString.lowercased()
+            case .dismissed(let ids, _): ids.map { $0.uuidString.lowercased() }.joined(separator: ",")
+            }
+        publish(.notices, key: key, .notice(change))
     }
 
     // MARK: - Calls

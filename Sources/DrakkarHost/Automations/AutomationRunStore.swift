@@ -1,3 +1,4 @@
+import DrakkarLocalFiles
 import DrakkarModel
 
 #if canImport(FoundationEssentials)
@@ -73,13 +74,7 @@ package struct AutomationRunStore: Sendable {
     /// - Throws: `AutomationStoreError.writeFailed`.
     package func write(_ run: AutomationRun) throws(AutomationStoreError) {
         let file = folder(of: run).appending(path: AutomationRun.fileName, directoryHint: .notDirectory)
-        let data: Data
-        do {
-            data = try run.encoded()
-        } catch {
-            throw .writeFailed(path: file.path(percentEncoded: false), reason: ErrorText.of(error))
-        }
-        try AutomationDisk.write(data, to: file, mode: 0o600)
+        try AutomationDisk.write(run, to: AutomationRecordFile.at(file))
     }
 
     /// Creates a run's empty output file, which a reader can follow before the run prints anything.
@@ -194,8 +189,7 @@ package struct AutomationRunStore: Sendable {
 
     private func read(_ folder: URL) -> AutomationRun? {
         let file = folder.appending(path: AutomationRun.fileName, directoryHint: .notDirectory)
-        guard let data = (try? StoredFile.read(file)) ?? nil else { return nil }
-        return try? AutomationRun.parse(data)
+        return AutomationRecordFile.at(file).read().content
     }
 
     private func automationFolders() -> [URL] {
@@ -243,14 +237,7 @@ package struct InboxFolder: Sendable {
     ///
     /// - Throws: `AutomationStoreError.writeFailed`.
     package func write(_ item: InboxItem) throws(AutomationStoreError) {
-        let file = file(of: item.id)
-        let data: Data
-        do {
-            data = try item.encoded()
-        } catch {
-            throw .writeFailed(path: file.path(percentEncoded: false), reason: ErrorText.of(error))
-        }
-        try AutomationDisk.write(data, to: file, mode: 0o600)
+        try AutomationDisk.write(item, to: AutomationRecordFile.at(file(of: item.id)))
     }
 
     /// Returns one item, `nil` when it is missing or unreadable.
@@ -329,7 +316,8 @@ package struct InboxFolder: Sendable {
     private func read(_ file: URL) -> InboxItem? {
         let data = AutomationDisk.readRegularFile(atPath: file.path(percentEncoded: false), limit: Self.itemByteLimit)
         guard let data else { return nil }
-        return try? InboxItem.parse(data)
+        let stored: VersionedFile<InboxItem> = AutomationRecordFile.at(file)
+        return stored.decode(data).content
     }
 
     /// Takes the lock of the folder without blocking a thread; after a second without it the change goes on, as a

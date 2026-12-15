@@ -133,7 +133,8 @@ final class SessionsHarness {
         try? FileManager.default.removeItem(at: support.url)
         let isDemo = realRoot == nil
         if isDemo, let preferences = Self.favourites(of: root, state: state) {
-            Self.save(AppState(projectPreferences: [preferences]), in: support)
+            let host = ThisMacHostState(projectPreferences: [preferences])
+            try? FileAppStateStore.write(AppState(), host: host, in: support)
         }
         // The workspaces folder exists as in a real project: the temporary folder is under
         // `/private/var`, which path keys resolve to `/var` only for folders that exist.
@@ -170,12 +171,6 @@ final class SessionsHarness {
         case "nofavourites": ProjectPreferences(root: root, favouritesOnly: true)
         default: nil
         }
-    }
-
-    private static func save(_ state: AppState, in support: AppSupportFolder) {
-        guard let data = try? JSONEncoder().encode(state) else { return }
-        try? FileManager.default.createDirectory(at: support.url, withIntermediateDirectories: true)
-        FileManager.default.createFile(atPath: support.file("state.json").path(percentEncoded: false), contents: data)
     }
 
     /// Opens the window; returns the harness to keep alive.

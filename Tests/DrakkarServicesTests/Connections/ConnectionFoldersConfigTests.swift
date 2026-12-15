@@ -33,22 +33,6 @@ struct ConnectionFoldersConfigTests {
         try String(contentsOf: file, encoding: .utf8)
     }
 
-    @Test("A file of an earlier Drakkar, with no folders, reads as it did and is written without them")
-    func earlierFormat() async throws {
-        let old =
-            #"{"version":1,"connections":[{"name":"logs","kind":"mcp","server":{"url":"https://x.example/mcp"}}]}"#
-        try old.write(to: liveFile, atomically: true, encoding: .utf8)
-
-        let snapshot = await config.snapshot()
-        #expect(snapshot.fileProblem == nil)
-        #expect(snapshot.entries.map(\.name) == ["logs"])
-        #expect(snapshot.folders.isEmpty)
-        #expect(try await config.moveFoldersIntoNames() == nil)
-
-        _ = try await config.saveFromForm(http("chats"), replacing: nil)
-        #expect(!(try text(liveFile)).contains("folders"))
-    }
-
     @Test("Folders are made kebab-case, renamed and deleted, empty ones kept; a blank or taken name is refused")
     func addRenameDelete() async throws {
         _ = try await config.saveFromForm(http("logs"), replacing: nil)
@@ -231,88 +215,6 @@ struct ConnectionFoldersConfigTests {
         )
     }
 
-    // MARK: - Folders into names
-
-    @Test("A file of a Drakkar before folders were in names moves them in once: kebab-case folders, values follow")
-    func movesFoldersIntoNames() async throws {
-        let server = { (name: String) in #"{"name":"\#(name)","kind":"mcp","server":{"url":"https://x.example/mcp"}}"# }
-        let connections =
-            [server("logs"), server("prod"), #"{"name":"API_KEY","kind":"secret"}"#, server("edge")]
-            .joined(separator: ",")
-        let folders =
-            #"[{"name":"My servers","connections":["logs","API_KEY"]},{"name":"prod","connections":["edge"]},"#
-            + #"{"name":"Drakkar","connections":[]}]"#
-        let order = #"[{"folder":"My servers"},{"connection":"prod"},{"folder":"prod"},{"folder":"Drakkar"}]"#
-        try #"{"version":1,"connections":[\#(connections)],"folders":\#(folders),"order":\#(order)}"#
-            .write(to: liveFile, atomically: true, encoding: .utf8)
-        try #"{"version":1,"connections":[\#(server("logs"))]}"#.write(
-            to: allowedFile,
-            atomically: true,
-            encoding: .utf8
-        )
-        try await keychain.store("v", for: "API_KEY/API_KEY")
-        try await keychain.store("t", for: "logs/TOKEN")
-
-        let migration = try #require(try await config.moveFoldersIntoNames())
-        #expect(
-            migration.folders == [
-                ConnectionRename(from: "My servers", to: "my-servers"),
-                // A connection outside folders and Drakkar's own server keep their names.
-                ConnectionRename(from: "prod", to: "prod-2"),
-                ConnectionRename(from: "Drakkar", to: "drakkar-2"),
-            ]
-        )
-        #expect(
-            migration.connections == [
-                ConnectionRename(from: "logs", to: "my-servers.logs"),
-                ConnectionRename(from: "API_KEY", to: "my-servers.API_KEY"),
-                ConnectionRename(from: "edge", to: "prod-2.edge"),
-            ]
-        )
-        let snapshot = await config.snapshot()
-        #expect(
-            snapshot.order == [.connection("prod"), .folder("my-servers"), .folder("prod-2"), .folder("drakkar-2")]
-        )
-        #expect(snapshot.folder(of: "my-servers.logs") == "my-servers")
-        #expect(snapshot.entry(named: "my-servers.logs")?.allowed != nil)
-        #expect(keychain.items == ["my-servers.API_KEY/API_KEY": "v", "my-servers.logs/TOKEN": "t"])
-        #expect(try await config.moveFoldersIntoNames() == nil)
-    }
-
-    @Test(
-        "A move of folders into names that fails halfway costs no value: the file stays as it was, and a retry ends it"
-    )
-    func failedMoveIntoNames() async throws {
-        let server = { (name: String) in #"{"name":"\#(name)","kind":"mcp","server":{"url":"https://x.example/mcp"}}"# }
-        let folders = #"[{"name":"Primrose","connections":["landing","logs"]}]"#
-        let old = #"{"version":1,"connections":[\#(server("landing")),\#(server("logs"))],"folders":\#(folders)}"#
-        try old.write(to: liveFile, atomically: true, encoding: .utf8)
-        try await keychain.store("a", for: "landing/TOKEN")
-        try await keychain.store("b", for: "logs/TOKEN")
-        keychain.failReads(of: "logs/TOKEN")
-
-        await #expect(throws: ConnectionsConfigError.self) { _ = try await config.moveFoldersIntoNames() }
-        #expect(try text(liveFile) == old)
-        // Values on their way are nobody's left values, and the list keeps its folder by the old names.
-        #expect(try await config.removeLeftValues() == 0)
-        #expect(keychain.items.count == 2)
-        #expect(
-            await config.snapshot().folders == [ConnectionFolder(name: "Primrose", connections: ["landing", "logs"])]
-        )
-        _ = try await config.saveFromForm(http("chats"), replacing: nil)
-        #expect(try text(liveFile).contains(#""version" : 1"#) && (try text(liveFile)).contains("Primrose"))
-        await #expect(throws: ConnectionsConfigError.foldersNotInNames) { try await config.addFolder("stage") }
-
-        keychain.failReads(of: nil)
-        await config.recoverMoves()
-        #expect(keychain.items == ["landing/TOKEN": "a", "logs/TOKEN": "b"])
-        let migration = try #require(try await config.moveFoldersIntoNames())
-        #expect(migration.connections.map(\.to) == ["primrose.landing", "primrose.logs"])
-        #expect(keychain.items == ["primrose.landing/TOKEN": "a", "primrose.logs/TOKEN": "b"])
-        #expect(await config.snapshot().entry(named: "chats") != nil)
-        #expect(try await config.removeLeftValues() == 0)
-    }
-
     @Test("A folder's rename that fails halfway puts the values that moved back, so a start keeps them")
     func failedRelocate() async throws {
         try await config.addFolder("primrose")
@@ -370,29 +272,6 @@ struct ConnectionFoldersConfigTests {
         #expect(keychain.items == ["logs/TOKEN": "new"])
     }
 
-    @Test("A move of folders into names cut short after the copy was written takes the file's connection in again")
-    func moveIntoNamesCutAfterCopy() async throws {
-        let server = { (name: String) in #"{"name":"\#(name)","kind":"mcp","server":{"url":"https://x.example/mcp"}}"# }
-        let folders = #"[{"name":"Primrose","connections":["landing"]}]"#
-        try #"{"version":1,"connections":[\#(server("landing"))],"folders":\#(folders)}"#
-            .write(to: liveFile, atomically: true, encoding: .utf8)
-        try #"{"version":2,"connections":[\#(server("primrose.landing"))]}"#
-            .write(to: allowedFile, atomically: true, encoding: .utf8)
-        try await keychain.store("v", for: "primrose.landing/TOKEN")
-        let moving = temp.url.appending(path: "connections-moving.json")
-        try #"[{"from":"landing","to":"primrose.landing"}]"#.write(to: moving, atomically: true, encoding: .utf8)
-
-        await config.recoverMoves()
-        #expect(keychain.items == ["primrose.landing/TOKEN": "v"])
-        let migration = try #require(try await config.moveFoldersIntoNames())
-        #expect(migration.connections == [ConnectionRename(from: "landing", to: "primrose.landing")])
-        let snapshot = await config.snapshot()
-        #expect(snapshot.entries.map(\.name) == ["primrose.landing"])
-        #expect(snapshot.entry(named: "primrose.landing")?.change == nil)
-        #expect(snapshot.folder(of: "primrose.landing") == "primrose")
-        #expect(keychain.items == ["primrose.landing/TOKEN": "v"])
-    }
-
     @Test("Values a crash left under new names the files don't hold go back to the names they do")
     func recoversMoves() async throws {
         _ = try await config.saveFromForm(http("logs"), replacing: nil)
@@ -429,30 +308,17 @@ struct ConnectionFoldersConfigTests {
         }
     }
 
-    @Test("A connection whose name in its folder agents would mix up with another stays outside folders")
-    func moveIntoNamesKeepsClashesOut() async throws {
-        let server = { (name: String) in #"{"name":"\#(name)","kind":"mcp","server":{"url":"https://x.example/mcp"}}"# }
-        let folders = #"[{"name":"Primrose","connections":["landing"]}]"#
-        try #"{"version":1,"connections":[\#(server("primrose_landing")),\#(server("landing"))],"folders":\#(folders)}"#
-            .write(to: liveFile, atomically: true, encoding: .utf8)
-        let migration = try #require(try await config.moveFoldersIntoNames())
-        #expect(migration.connections.isEmpty)
-        let snapshot = await config.snapshot()
-        #expect(snapshot.fileProblem == nil)
-        #expect(Set(snapshot.entries.map(\.name)) == ["primrose_landing", "landing"])
-    }
-
     // MARK: - Order
 
-    @Test("A file of an earlier Drakkar keeps the order its list had; the first write keeps it, a new row after rows")
-    func earlierOrder() async throws {
+    @Test("A file without an order, as one edited by hand, keeps the order its list had; a new row comes after rows")
+    func fileWithoutOrder() async throws {
         let server = { (name: String) in #"{"name":"\#(name)","kind":"mcp","server":{"url":"https://x.example/mcp"}}"# }
-        let secret = #"{"name":"API_KEY","kind":"secret"}"#
-        let folders = #"[{"name":"stage","connections":["zulu","bravo"]},{"name":"prod","connections":[]}]"#
-        try
-            #"{"version":1,"connections":[\#(secret),\#(server("zulu")),\#(server("alpha")),\#(server("bravo"))],"folders":\#(folders)}"#
+        let connections = [
+            #"{"name":"API_KEY","kind":"secret"}"#, server("stage.zulu"), server("alpha"), server("stage.bravo"),
+        ]
+        let folders = #"[{"name":"stage","connections":["stage.zulu","stage.bravo"]},{"name":"prod","connections":[]}]"#
+        try #"{"version":2,"connections":[\#(connections.joined(separator: ","))],"folders":\#(folders)}"#
             .write(to: liveFile, atomically: true, encoding: .utf8)
-        _ = try await config.moveFoldersIntoNames()
 
         let before = await config.snapshot()
         #expect(before.order == [.connection("alpha"), .connection("API_KEY"), .folder("prod"), .folder("stage")])

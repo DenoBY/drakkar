@@ -23,10 +23,6 @@ package enum AutomationNotice: Sendable, Hashable {
     case filesDeleted(AutomationFilesDeletion)
     /// A connection was deleted; `Undo` brings it back, and the automations it stopped go on.
     case connectionDeleted(name: String, stopped: [String])
-    /// Folders of connections took kebab-case names, once, as their connections took them into theirs; `example` is a
-    /// tool's new name, and `automationsFollowed` whether every automation took the new names. `Open Connections`
-    /// shows them.
-    case foldersRenamed([ConnectionRename], example: String?, automationsFollowed: Bool)
     /// A folder or a connection was bound anew, which stopped automations; `Undo` binds it back.
     case bound(ConnectionBindingChange)
     /// A connection moved into a folder bound to a project, which stopped automations of others; `Undo` moves it back.
@@ -51,13 +47,6 @@ package enum AutomationNotice: Sendable, Hashable {
         case .filesDeleted(let deletion): ("Deleted \(deletion.name)", deletion.detail)
         case .connectionDeleted(let name, let stopped):
             ("Deleted \(name)", stopped.isEmpty ? nil : "\(stopped.joined(separator: ", ")) stopped.")
-        case .foldersRenamed(let renames, let example, let automationsFollowed):
-            (
-                "\(renames.count) folder\(renames.count == 1 ? "" : "s") renamed",
-                renames.map { "\($0.from) → \($0.to)" }.joined(separator: ", ") + ". "
-                    + "Their tools now start with the folder\(example.map { ", like \($0)" } ?? "")"
-                    + (automationsFollowed ? "; automations were updated." : ".")
-            )
         case .bound(let change):
             (
                 change.names.isEmpty
@@ -82,7 +71,7 @@ package enum AutomationNotice: Sendable, Hashable {
         switch self {
         case .changed, .inboxItem, .callFailed, .signInExpired: true
         case .archived, .inboxDeleted, .archivedItems, .inboxDeletedItems, .deleted, .filesDeleted,
-            .connectionDeleted, .foldersRenamed, .bound, .movedIntoBound:
+            .connectionDeleted, .bound, .movedIntoBound:
             false
         }
     }

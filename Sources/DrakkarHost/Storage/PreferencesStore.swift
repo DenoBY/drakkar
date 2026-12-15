@@ -1,3 +1,4 @@
+import DrakkarLocalFiles
 import DrakkarModel
 
 #if canImport(FoundationEssentials)
@@ -28,12 +29,11 @@ package actor PreferencesFile: PreferencesBacking {
     static let currentVersion = 1
     static let fileName = "project-preferences.json"
 
-    private struct Content: Codable {
-        var version = PreferencesFile.currentVersion
+    private struct Content: Codable, Sendable {
         var projectPreferences: [ProjectPreferences]
 
         private enum CodingKeys: String, CodingKey {
-            case version, projectPreferences
+            case projectPreferences
         }
 
         init(projectPreferences: [ProjectPreferences]) {
@@ -42,13 +42,12 @@ package actor PreferencesFile: PreferencesBacking {
 
         init(from decoder: any Decoder) throws {
             let container = try decoder.container(keyedBy: CodingKeys.self)
-            version = try container.decode(Int.self, forKey: .version)
             // An entry this Drakkar cannot read costs only itself.
             projectPreferences = try container.decodeEach(ProjectPreferences.self, forKey: .projectPreferences)
         }
     }
 
-    private let file: URL?
+    private let url: URL?
     private let log: DrakkarLog
     private var entries: [ProjectPreferences] = []
     /// The file on disk is one this run must not replace: unreadable, or from a newer Drakkar.
@@ -56,53 +55,45 @@ package actor PreferencesFile: PreferencesBacking {
 
     /// Creates the entries in the data folder `folder`; `nil` keeps them only while the host runs.
     package init(folder: URL?, log: DrakkarLog) {
-        file = folder?.appending(path: Self.fileName, directoryHint: .notDirectory)
+        url = folder?.appending(path: Self.fileName, directoryHint: .notDirectory)
         self.log = log
+    }
+
+    private var file: VersionedFile<Content>? {
+        url.map { VersionedFile(url: $0, version: Self.currentVersion, oldestVersion: 1, mode: 0o600) }
     }
 
     package func loadPreferences() -> [ProjectPreferences] {
         guard let file else { return entries }
-        let data: Data
-        do {
-            guard let read = try StoredFile.read(file) else { return [] }
-            data = read
-        } catch {
-            log.error("Project preferences not read", detail: error.reason)
-            keepsFile = true
+        let found = file.read()
+        switch found {
+        case .missing:
+            return []
+        case .content(let content, _):
+            return content.projectPreferences
+        case .unreadable(let reason):
+            log.error("Project preferences not read", detail: reason)
+        case .newer(let version), .older(let version):
+            // Reading a newer layout could drop what this version does not know, and the next write would erase it
+            // for the newer Drakkar too.
+            log.error("Project preferences are of version \(version), not \(Self.currentVersion); left as they are")
+        case .broken:
+            log.error("Project preferences file is broken; set aside")
+            if file.setAside() == nil { keepsFile = true }
             return []
         }
-        guard let version = StoredFile.version(of: data) else { return setAside(file) }
-        // Reading a newer layout could drop what this version does not know, and the next write would erase it
-        // for the newer Drakkar too.
-        guard version <= Self.currentVersion else {
-            log.error("Project preferences come from a newer Drakkar (version \(version)); left as they are")
-            keepsFile = true
-            return []
-        }
-        guard let content = try? JSONDecoder().decode(Content.self, from: data) else { return setAside(file) }
-        return content.projectPreferences
-    }
-
-    /// Moves a broken file aside, or keeps it in place when it cannot be moved.
-    ///
-    /// - Returns: No entries: the projects start empty.
-    private func setAside(_ file: URL) -> [ProjectPreferences] {
-        log.error("Project preferences file is broken; set aside")
-        if !StoredFile.setAside(file) { keepsFile = true }
+        keepsFile = true
         return []
     }
 
     package func savePreferences(_ entries: [ProjectPreferences]) {
         self.entries = entries
         guard let file, !keepsFile else { return }
-        do throws(StoredFile.Failure) {
-            guard !entries.isEmpty else { return try StoredFile.remove(file) }
-            guard let data = try? StoredFile.encode(Content(projectPreferences: entries)) else {
-                return log.error("Project preferences not written: they do not encode")
-            }
-            try StoredFile.write(data, to: file)
+        do throws(VersionedFileError) {
+            guard !entries.isEmpty else { return try file.remove() }
+            try file.write(Content(projectPreferences: entries))
         } catch {
-            log.error("Project preferences not written", detail: error.reason)
+            log.error("Project preferences not written", detail: error.sentence)
         }
     }
 }
@@ -315,7 +306,6 @@ struct PreferencesReplicaFile: ProjectFileContent {
     /// The folder the files go in, in the host's data folder.
     static let folderName = "shared-preferences"
 
-    var version = Self.currentVersion
     /// The project's root, for whoever opens the file.
     var root: String
     var replica: PreferencesReplica

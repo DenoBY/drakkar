@@ -92,18 +92,15 @@ struct FlowsKeeper {
 
     // MARK: - Files
 
-    private struct CopyFile: Codable {
-        var version = FlowsKeeper.currentVersion
+    private struct CopyFile: Codable, Sendable {
         var copy: FlowsCopy
     }
 
-    private struct ProposalsFile: Codable {
-        var version = FlowsKeeper.currentVersion
+    private struct ProposalsFile: Codable, Sendable {
         var proposals: [FlowProposal]
     }
 
-    private struct SettingsFile: Codable {
-        var version = FlowsKeeper.currentVersion
+    private struct SettingsFile: Codable, Sendable {
         var settings: MacAgentSettings
     }
 }

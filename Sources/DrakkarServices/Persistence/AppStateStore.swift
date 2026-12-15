@@ -1,3 +1,4 @@
+import DrakkarLocalFiles
 import DrakkarModel
 import Foundation
 
@@ -16,24 +17,29 @@ package protocol AppStateStore: Sendable {
     /// Replaces the saved state; does nothing while ``load()`` left a file in place that this
     /// Drakkar must not replace.
     ///
-    /// The state's `projectPreferences` and `workspaceGroups` are not the app's to save: the host of this Mac keeps
-    /// them.
-    ///
     /// - Throws: `PersistenceError.writeFailed`.
     func save(_ state: AppState) async throws(PersistenceError)
 }
 
-/// `AppStateStore` on a versioned JSON file, by default `~/Library/Application Support/Drakkar/state.json`.
+/// `AppStateStore` on a versioned JSON file, by default `~/Library/Application Support/Drakkar/state.json`, and its
+/// one writer.
 ///
-/// The file also holds the projects' preferences and the workspaces of several repositories, which belong to this
-/// Mac's host: the host keeps them through ``loadPreferences()`` and ``savePreferences(_:)``, ``loadGroups()`` and
-/// ``saveGroups(_:)``, and ``save(_:)`` keeps what the host last wrote, so the file has one writer.
+/// The file holds the window's ``AppState`` and, beside it in the same object, ``ThisMacHostState``: the projects'
+/// preferences and the workspaces of several repositories, which this Mac's host keeps through ``loadPreferences()``
+/// and ``savePreferences(_:)``, ``loadGroups()`` and ``saveGroups(_:)``. Each side saves only its own part, and the
+/// store writes it beside what the other last had, so neither can write over the other's.
 package actor FileAppStateStore: AppStateStore {
-    private let file: URL
+    /// Version of the file layout: 4 gave each project its `id` and its `places` on servers, and a Scratch session
+    /// its `machine`.
+    ///
+    /// A file of another version is not read and stays as it is: no release wrote an older one.
+    package static let version = 4
+
+    private let url: URL
     /// The file on disk is one this run must not replace: unreadable, or of another version.
     private var keepsFile = false
     /// What the file holds, as last read or written; `nil` before it is read.
-    private var known: AppState?
+    private var known: StateFile?
     /// Why the read the host made for the preferences failed: the next ``load()`` reports it, as the file it
     /// read may be set aside since.
     private var failure: PersistenceError?
@@ -41,7 +47,7 @@ package actor FileAppStateStore: AppStateStore {
 
     /// Creates a store on `file`.
     package init(file: URL) {
-        self.file = file
+        url = file
     }
 
     /// Creates a store on `state.json` in `folder`.
@@ -49,61 +55,69 @@ package actor FileAppStateStore: AppStateStore {
         self.init(file: folder.file("state.json"))
     }
 
+    private var file: VersionedFile<StateFile> {
+        Self.file(at: url)
+    }
+
+    private static func file(at url: URL) -> VersionedFile<StateFile> {
+        VersionedFile(url: url, version: version)
+    }
+
+    /// Writes a `state.json` that holds `state` and `host` into `folder` before any store runs on it, for a harness
+    /// that lays out a data folder.
+    package static func write(
+        _ state: AppState,
+        host: ThisMacHostState = ThisMacHostState(),
+        in folder: AppSupportFolder
+    ) throws(VersionedFileError) {
+        try file(at: folder.file("state.json")).write(StateFile(window: state, host: host))
+    }
+
     package func load() throws(PersistenceError) -> AppState? {
         if let failure {
             self.failure = nil
             throw failure
         }
-        return try read()
+        return try read()?.window
     }
 
-    private func read() throws(PersistenceError) -> AppState? {
-        let data: Data
-        do {
-            guard let read = try JSONFile.read(file) else { return nil }
-            data = read
-        } catch {
-            keepsFile = true
-            throw error
-        }
-        let path = file.path(percentEncoded: false)
-        let version: Int
-        do {
-            version = try JSONDecoder().decode(Header.self, from: data).version
-        } catch {
-            throw setAside(reason: error.localizedDescription)
-        }
-        // A newer layout could hold what this version does not know, and the next save would erase it; no release
-        // wrote an older one. Either stays as it is.
-        guard version == AppState.currentVersion else {
-            keepsFile = true
-            if version < AppState.currentVersion {
-                Self.log.error("state.json of version \(version) is older than this Drakkar reads")
-            }
-            throw .unsupportedVersion(path: path, version: version)
-        }
-        do {
-            let state = try JSONDecoder().decode(AppState.self, from: data)
+    private func read() throws(PersistenceError) -> StateFile? {
+        let path = file.url.path(percentEncoded: false)
+        switch file.read() {
+        case .missing:
+            return nil
+        case .content(let state, _):
             known = state
             return state
-        } catch {
-            throw setAside(reason: error.localizedDescription)
+        case .unreadable(let reason):
+            keepsFile = true
+            throw .readFailed(path: path, reason: reason)
+        // A newer layout could hold what this version does not know, and the next save would erase it; no release
+        // wrote an older one. Either stays as it is.
+        case .newer(let version):
+            keepsFile = true
+            throw .unsupportedVersion(path: path, version: version)
+        case .older(let version):
+            keepsFile = true
+            Self.log.error("state.json of version \(version) is older than this Drakkar reads")
+            throw .unsupportedVersion(path: path, version: version)
+        case .broken(let error):
+            if file.setAside() == nil { keepsFile = true }
+            throw .invalidData(path: path, reason: error.localizedDescription)
         }
     }
 
+    /// Replaces the window's part of the file; the host's stays as the host last wrote it.
     package func save(_ state: AppState) throws(PersistenceError) {
-        var state = state
-        state.projectPreferences = known?.projectPreferences ?? []
-        state.workspaceGroups = known?.workspaceGroups ?? []
-        try write(state)
+        try write(StateFile(window: state, host: known?.host ?? ThisMacHostState()))
     }
 
     /// Reads the workspaces of several repositories the file holds, for this Mac's host.
     ///
     /// - Returns: The records; empty when the file has none or cannot be read.
     package func loadGroups() -> [WorkspaceGroup] {
-        readForPreferences()
-        return known?.workspaceGroups ?? []
+        readForHost()
+        return known?.host.workspaceGroups ?? []
     }
 
     /// Replaces the workspaces of several repositories in the file, the rest as it was, for this Mac's host; does
@@ -111,18 +125,15 @@ package actor FileAppStateStore: AppStateStore {
     ///
     /// - Throws: `PersistenceError.writeFailed`.
     package func saveGroups(_ groups: [WorkspaceGroup]) throws(PersistenceError) {
-        readForPreferences()
-        var state = known ?? AppState()
-        state.workspaceGroups = groups
-        try write(state)
+        try changeHost { $0.workspaceGroups = groups }
     }
 
     /// Reads the projects' preferences the file holds, for this Mac's host.
     ///
     /// - Returns: The entries; empty when the file has none or cannot be read.
     package func loadPreferences() -> [ProjectPreferences] {
-        readForPreferences()
-        return known?.projectPreferences ?? []
+        readForHost()
+        return known?.host.projectPreferences ?? []
     }
 
     /// Replaces the projects' preferences in the file, the rest as it was, for this Mac's host; does nothing
@@ -130,15 +141,20 @@ package actor FileAppStateStore: AppStateStore {
     ///
     /// - Throws: `PersistenceError.writeFailed`.
     package func savePreferences(_ entries: [ProjectPreferences]) throws(PersistenceError) {
-        readForPreferences()
-        var state = known ?? AppState()
-        state.projectPreferences = entries
-        try write(state)
+        try changeHost { $0.projectPreferences = entries }
+    }
+
+    /// Writes the host's part changed by `change`; the window's stays as the window last saved it.
+    private func changeHost(_ change: (inout ThisMacHostState) -> Void) throws(PersistenceError) {
+        readForHost()
+        var host = known?.host ?? ThisMacHostState()
+        change(&host)
+        try write(StateFile(window: known?.window ?? AppState(), host: host))
     }
 
     /// Reads the file once for the host, before the app does: a failure is logged and kept for the app's
     /// ``load()``.
-    private func readForPreferences() {
+    private func readForHost() {
         guard known == nil, failure == nil else { return }
         do {
             _ = try read()
@@ -148,21 +164,41 @@ package actor FileAppStateStore: AppStateStore {
         }
     }
 
-    private func write(_ state: AppState) throws(PersistenceError) {
+    private func write(_ state: StateFile) throws(PersistenceError) {
         guard !keepsFile else { return }
-        var state = state
-        state.version = AppState.currentVersion
-        try JSONFile.write(JSONFile.encode(state, for: file), to: file)
-        known = state
+        do throws(VersionedFileError) {
+            try file.write(state)
+            known = state
+        } catch {
+            let path = file.url.path(percentEncoded: false)
+            switch error {
+            case .newer(let version):
+                keepsFile = true
+                throw .unsupportedVersion(path: path, version: version)
+            case .encodeFailed(let reason), .writeFailed(let reason):
+                throw .writeFailed(path: path, reason: reason)
+            }
+        }
+    }
+}
+
+/// `state.json` in memory: the window's part and the host's, each with its own keys of one object.
+private struct StateFile: Sendable, Codable {
+    var window: AppState
+    var host: ThisMacHostState
+
+    init(window: AppState, host: ThisMacHostState) {
+        self.window = window
+        self.host = host
     }
 
-    /// Moves the broken file aside, or keeps it in place when it cannot be moved.
-    private func setAside(reason: String) -> PersistenceError {
-        if JSONFile.setAside(file) == nil { keepsFile = true }
-        return .invalidData(path: file.path(percentEncoded: false), reason: reason)
+    init(from decoder: any Decoder) throws {
+        window = try AppState(from: decoder)
+        host = try ThisMacHostState(from: decoder)
     }
 
-    private struct Header: Decodable {
-        var version: Int
+    func encode(to encoder: any Encoder) throws {
+        try window.encode(to: encoder)
+        try host.encode(to: encoder)
     }
 }

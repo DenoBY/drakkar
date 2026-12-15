@@ -25,7 +25,7 @@ package actor PlaceKeeper {
     private let platform: any HostPlatform
     /// The user's home on the machine, where a path with `~/` starts.
     private let home: URL
-    private let file: URL?
+    private let file: VersionedFile<PlaceBookFile>?
     private let bundles: URL
     /// What git runs with to reach an origin: on a server, its own key and no prompt.
     private let remoteEnvironment: @Sendable () async -> [String: String]
@@ -65,7 +65,7 @@ package actor PlaceKeeper {
         self.git = git
         self.platform = platform
         self.home = home
-        file = folder?.appending(path: Self.fileName, directoryHint: .notDirectory)
+        file = folder.map { PlaceBookFile.file(in: $0) }
         bundles =
             folder?.appending(path: Self.bundlesFolderName, directoryHint: .isDirectory)
             ?? FileManager.default.temporaryDirectory.appending(
@@ -115,37 +115,30 @@ package actor PlaceKeeper {
     }
 
     private func repository(at path: URL) async -> PlaceRepository {
-        let origin = try? await git.git(["config", "--get", "remote.origin.url"], in: path, accepting: [0, 1])
-        let roots = try? await git.git(["rev-list", "--max-parents=0", "HEAD"], in: path, accepting: [0, 128])
-        let branch = try? await git.git(["symbolic-ref", "--quiet", "--short", "HEAD"], in: path, accepting: [0, 1])
-        let head = try? await git.git(["rev-parse", "--verify", "--quiet", "HEAD"], in: path, accepting: [0, 1])
-        let status = try? await git.git(["status", "--porcelain", "--untracked-files=all"], in: path)
-        let worktrees = try? await git.git(["worktree", "list", "--porcelain"], in: path)
-        let objects = try? await git.git(["count-objects", "-v"], in: path)
+        let origin = try? await git.remoteURL(name: "origin", in: path)
+        let status = try? await git.status(in: path)
+        // Before the first commit HEAD has no history to read roots from.
+        let roots = status?.head == nil ? nil : try? await git.rootCommits(in: path)
+        let worktrees = try? await git.worktrees(in: path)
         return PlaceRepository(
-            origin: origin.map(Self.text).flatMap { $0.isEmpty ? nil : $0 },
-            roots: roots.map { Self.lines($0.stdoutText) } ?? [],
-            branch: branch.map(Self.text).flatMap { $0.isEmpty ? nil : $0 },
-            head: head.map(Self.text).flatMap { $0.isEmpty ? nil : $0 },
-            uncommitted: status.map { Self.lines($0.stdoutText).count } ?? 0,
+            origin: origin ?? nil,
+            roots: roots ?? [],
+            branch: status?.branch,
+            head: status?.head,
+            uncommitted: status?.changes.count ?? 0,
             branchesOnlyHere: await branchesOnlyHere(in: path),
-            // `worktree <path>` starts each entry; the first is the checkout itself.
-            worktrees: max(0, (worktrees.map { PlaceGitOutput.worktreeCount(ofPorcelain: $0.stdoutText) } ?? 1) - 1),
-            objectBytes: objects.map { PlaceGitOutput.objectBytes(ofCounts: $0.stdoutText) } ?? 0
+            // The first worktree is the checkout itself.
+            worktrees: max(0, (worktrees?.count ?? 1) - 1),
+            objectBytes: (try? await git.objectBytes(in: path)) ?? 0
         )
     }
 
     /// The local branches with commits that no remote-tracking branch has.
     private func branchesOnlyHere(in path: URL) async -> [String] {
-        guard let refs = try? await git.git(["for-each-ref", "--format=%(refname:short)", "refs/heads/"], in: path)
-        else { return [] }
+        guard let branches = try? await git.localBranchNames(in: path) else { return [] }
         var only: [String] = []
-        for branch in Self.lines(refs.stdoutText).prefix(Self.branchesChecked) {
-            let count = try? await git.git(
-                ["rev-list", "--count", "refs/heads/\(branch)", "--not", "--remotes"],
-                in: path
-            )
-            if let count, (Int(Self.text(count)) ?? 0) > 0 { only.append(branch) }
+        for branch in branches.prefix(Self.branchesChecked) {
+            if let count = try? await git.commitsOnNoRemote(branch: branch, in: path), count > 0 { only.append(branch) }
         }
         return only
     }
@@ -291,7 +284,7 @@ package actor PlaceKeeper {
         let partial = bundle.appendingPathExtension("partial")
         try? FileManager.default.removeItem(at: partial)
         do {
-            try await git.git(["bundle", "create", partial.path(percentEncoded: false), "--all"], in: path)
+            try await git.bundleAllRefs(into: partial, in: path)
             try FileManager.default.moveItem(at: partial, to: bundle)
             return try Self.describe(bundle, sha256: platform.sha256)
         } catch {
@@ -356,11 +349,7 @@ package actor PlaceKeeper {
         ]
         do {
             try await runShowingProgress(arguments, in: parent, environment: ["LC_ALL": "C"], stream: stream)
-            if let origin {
-                try await git.git(["remote", "set-url", "origin", origin], in: draft)
-            } else {
-                try await git.git(["remote", "remove", "origin"], in: draft)
-            }
+            try await git.setOrigin(origin, in: draft)
         } catch {
             if let error = error as? GitError { throw PlaceRefusal.failed(error.sentence) }
             throw error
@@ -626,30 +615,25 @@ package actor PlaceKeeper {
 
     private func read() -> PlaceBookFile? {
         guard let file else { return nil }
-        let data: Data
-        do {
-            data = try Data(contentsOf: file)
-        } catch {
-            guard FileManager.default.fileExists(atPath: file.path(percentEncoded: false)) else { return nil }
+        let found = file.read()
+        switch found {
+        case .missing:
+            return nil
+        case .content(let book, _):
+            return book
+        case .unreadable(let reason):
+            platform.log.error("places.json does not read", detail: reason)
+        case .newer(let version), .older(let version):
+            platform.log.error(
+                "places.json is of version \(version), not \(PlaceBookFile.currentVersion); left as it is"
+            )
+        case .broken(let error):
             platform.log.error("places.json does not read", detail: String(describing: error))
-            keepsFile = true
+            if file.setAside() == nil { keepsFile = true }
             return nil
         }
-        if let header = try? JSONDecoder().decode(PlaceBookFile.Header.self, from: data),
-            header.version > PlaceBookFile.currentVersion
-        {
-            keepsFile = true
-            return nil
-        }
-        do {
-            return try JSONDecoder().decode(PlaceBookFile.self, from: data)
-        } catch {
-            platform.log.error("places.json does not read", detail: String(describing: error))
-            let broken = file.deletingLastPathComponent().appending(path: "places.broken.json")
-            try? FileManager.default.removeItem(at: broken)
-            if (try? FileManager.default.moveItem(at: file, to: broken)) == nil { keepsFile = true }
-            return nil
-        }
+        if found.keepsFile { keepsFile = true }
+        return nil
     }
 
     private func save(_ book: PlaceBookFile) throws {
@@ -658,18 +642,12 @@ package actor PlaceKeeper {
             return
         }
         guard !keepsFile else { throw PlaceRefusal.failed("places.json is kept as it is: it does not read here") }
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-        do {
-            try FileManager.default.createDirectory(
-                at: file.deletingLastPathComponent(),
-                withIntermediateDirectories: true
-            )
-            try AtomicFile.write(encoder.encode(book), to: file)
+        do throws(VersionedFileError) {
+            try file.write(book)
             self.book = book
         } catch {
-            platform.log.error("places.json not written", detail: String(describing: error))
-            throw PlaceRefusal.failed(ErrorText.of(error))
+            platform.log.error("places.json not written", detail: error.sentence)
+            throw PlaceRefusal.failed(error.sentence)
         }
     }
 
@@ -712,14 +690,6 @@ package actor PlaceKeeper {
         let text = folder(path).path(percentEncoded: false)
         return text.count > 1 && text.hasSuffix("/") ? String(text.dropLast()) : text
     }
-
-    private static func text(_ result: ProcessResult) -> String {
-        result.stdoutText.trimming(.whitespacesAndNewlines)
-    }
-
-    private static func lines(_ text: String) -> [String] {
-        text.split(whereSeparator: \.isNewline).map(String.init).filter { !$0.isEmpty }
-    }
 }
 
 /// A bundle a client sends, and the place it makes.
@@ -738,8 +708,14 @@ struct PlaceBookFile: Codable, Hashable, Sendable {
     /// The layout of the file this host writes; a newer one is not written over.
     static let currentVersion = 1
 
-    struct Header: Decodable {
-        var version: Int
+    /// The file in the host's data folder `folder`, 0600: origins may carry a token.
+    static func file(in folder: URL) -> VersionedFile<Self> {
+        VersionedFile(
+            url: folder.appending(path: PlaceKeeper.fileName, directoryHint: .notDirectory),
+            version: currentVersion,
+            oldestVersion: 1,
+            mode: 0o600
+        )
     }
 
     /// A place taken away, held aside in `folder`.
@@ -749,21 +725,19 @@ struct PlaceBookFile: Codable, Hashable, Sendable {
         var folder: URL
     }
 
-    var version = Self.currentVersion
     var places: [HostPlace] = []
     var removed: [Held] = []
     /// The paths of the hidden folders of makings begun and not settled, which a host that stopped mid-making left.
     var drafts: [String] = []
 
     enum CodingKeys: String, CodingKey {
-        case version, places, removed, drafts
+        case places, removed, drafts
     }
 }
 
 extension PlaceBookFile {
     init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        version = try container.decode(Int.self, forKey: .version)
         places = try container.decode([HostPlace].self, forKey: .places)
         removed = try container.decode([Held].self, forKey: .removed)
         // A file of an earlier host has none.

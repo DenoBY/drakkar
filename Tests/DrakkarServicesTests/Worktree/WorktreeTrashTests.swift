@@ -560,36 +560,6 @@ struct WorktreeTrashTests {
         #expect(commonDirs.contains(commonDir.resolvingSymlinksInPath().path))
     }
 
-    @Test("An entry in the old layout, <id>-<name> beside its record, still restores and purges")
-    func oldLayout() async throws {
-        let fixture = try await Fixture()
-        var entries: [TrashedWorktree] = []
-        for _ in 0..<2 {
-            let workspace = try await fixture.create()
-            let result = await fixture.remove([.remove(workspace.path, force: .none)])
-            let current = try #require(result.trashed.first)
-            // As an earlier Drakkar left it: the folder itself named `<id>-<name>`, no teardown.
-            try FileManager.default.moveItem(at: current.trashedFolder, to: current.original)
-            WorktreeTrash.forget(current, log: DrakkarLog.silent)
-            try FileManager.default.removeItem(at: current.trashEntry)
-            var old = current
-            old.version = 1
-            old.entry = "0123abcd-\(current.name)"
-            try WorktreeTrash().put(old, log: DrakkarLog.silent)
-            entries.append(old)
-        }
-        let trash = fixture.root.appending(path: TrashedWorktree.rootTrashFolder, directoryHint: .isDirectory)
-        #expect(Set(WorktreeTrash.records(in: trash).map(\.entry)) == Set(entries.map(\.entry)))
-        #expect(entries.allSatisfy { Self.exists($0.trashedFolder) && $0.trashedFolder == $0.trashEntry })
-
-        #expect(await fixture.manager.restore([entries[0]]).isEmpty)
-        #expect(Self.exists(entries[0].original.appending(path: "README.md")))
-        let purged = await fixture.manager.purge([entries[1]], teardown: .run(limit: .seconds(600)))
-        #expect(purged.failures.isEmpty && purged.teardowns.isEmpty)
-        #expect(!Self.exists(entries[1].trashedFolder) && !Self.exists(entries[1].gitdir))
-        #expect(WorktreeTrash.records(in: trash).isEmpty)
-    }
-
     private func settings(_ fixture: Fixture) -> Settings {
         var settings = Settings()
         settings.worktreesFolder = fixture.root.path(percentEncoded: false)

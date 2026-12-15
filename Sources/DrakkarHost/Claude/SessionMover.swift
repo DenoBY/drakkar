@@ -52,9 +52,13 @@ struct SessionMover: AgentSessionMoving {
         Self.recordFile(of: move, in: folders)
     }
 
+    /// The record, version 1 which it does not state, one line as `JSONEncoder` writes it.
+    private static func storedRecord(of move: UUID, in folders: MoveFolders) -> VersionedFile<Record> {
+        VersionedFile(url: recordFile(of: move, in: folders), version: 1, stamp: .implied, coding: .compact)
+    }
+
     private static func record(of move: UUID, in folders: MoveFolders) -> Record? {
-        guard let data = try? Data(contentsOf: recordFile(of: move, in: folders)) else { return nil }
-        return try? JSONDecoder().decode(Record.self, from: data)
+        storedRecord(of: move, in: folders).read().content
     }
 
     private func record(of move: UUID) -> Record? {
@@ -69,7 +73,7 @@ struct SessionMover: AgentSessionMoving {
 
     private func write(_ record: Record, of move: UUID) throws {
         try folders.make(move)
-        try AtomicFile.write(JSONEncoder().encode(record), to: recordFile(of: move))
+        try Self.storedRecord(of: move, in: folders).write(record)
     }
 
     // MARK: - Export

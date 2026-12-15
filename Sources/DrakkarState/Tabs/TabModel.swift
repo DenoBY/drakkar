@@ -104,7 +104,7 @@ package final class TabModel: Identifiable {
     package var statusPane: PaneModel? {
         let agents = orderedPanes.filter { $0.kind.isAgent }
         let worst = AgentStatus.rollup(agents.map(\.displayStatus))
-        return agents.first { $0.displayStatus.rollupRank == worst.rollupRank }
+        return agents.first { $0.displayStatus.category == worst.category }
     }
 
     /// The first agent pane, whose session the tab shows.

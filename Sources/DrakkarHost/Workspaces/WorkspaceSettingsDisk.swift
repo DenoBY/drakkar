@@ -188,7 +188,7 @@ package struct WorkspaceSettingsDisk: WorkspaceSettingsStore {
                 at: file.deletingLastPathComponent(),
                 withIntermediateDirectories: true
             )
-            data = try encoded(config)
+            data = try encoded(config, file: file)
         } catch {
             throw .writeFailed(path: path, reason: ErrorText.of(error))
         }
@@ -211,10 +211,16 @@ package struct WorkspaceSettingsDisk: WorkspaceSettingsStore {
     {
         var object: [String: JSONValue] = [:]
         if let current {
-            guard case .object(let read)? = try? JSONDecoder().decode(JSONValue.self, from: current) else {
-                throw .readFailed(path: file.path(percentEncoded: false), reason: "it is not a JSON object")
+            let path = file.path(percentEncoded: false)
+            let layout: VersionedFile<JSONValue> = stored(file)
+            switch layout.decode(current) {
+            case .content(.object(let read), _):
+                object = read
+            case .newer(let version), .older(let version):
+                throw .writeFailed(path: path, reason: "it is of version \(version), which this Drakkar does not write")
+            case .content, .missing, .unreadable, .broken:
+                throw .readFailed(path: path, reason: "it is not a JSON object")
             }
-            object = read
         }
         apply(edit.setup.map(JSONValue.string), to: "setup", of: &object)
         apply(edit.teardown.map(JSONValue.string), to: "teardown", of: &object)
@@ -223,7 +229,7 @@ package struct WorkspaceSettingsDisk: WorkspaceSettingsStore {
         apply(edit.sync.map(lines), to: "sync", of: &object)
         apply(edit.removedPresets.map(lines), to: "removedPresets", of: &object)
         do {
-            return try encoded(JSONValue.object(object))
+            return try encoded(JSONValue.object(object), file: file)
         } catch {
             throw .writeFailed(path: file.path(percentEncoded: false), reason: ErrorText.of(error))
         }
@@ -245,11 +251,18 @@ package struct WorkspaceSettingsDisk: WorkspaceSettingsStore {
         }
     }
 
-    /// `value` as the file holds it: keys sorted, indented, slashes as they are, a newline at the end.
-    private static func encoded(_ value: some Encodable) throws -> Data {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-        var data = try encoder.encode(value)
+    /// The layout of `file`: version 1, which it does not state, keys sorted, indented, slashes as they are.
+    ///
+    /// It is written here, in place, only while it holds the bytes the caller read.
+    private static func stored<Content>(_ file: URL) -> VersionedFile<Content> {
+        VersionedFile(url: file, version: 1, stamp: .implied)
+    }
+
+    /// `value` as `file` holds it, with a newline at the end.
+    private static func encoded<Content: Codable & Sendable>(_ value: Content, file: URL) throws(VersionedFileError)
+        -> Data
+    {
+        var data = try stored(file).encode(value)
         data.append(Data("\n".utf8))
         return data
     }

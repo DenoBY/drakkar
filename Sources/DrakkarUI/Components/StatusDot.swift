@@ -113,14 +113,14 @@ extension AgentStatus {
     /// The dot of this status: working blue, needs you yellow, done green, the usage limit grey, errors red,
     /// idle ring; a blue ring while the agent waits for its background subagents.
     package var dotStyle: DotStyle {
-        switch self {
+        switch category {
         case .working: .working
         case .waiting: .workingRing
         case .needsYou: .waiting
         case .done: .done
         case .limit: .limit
-        case .error, .exited, .notFound: .error
-        case .idle, .stopped: .idle
+        case .failure: .error
+        case .idle: .idle
         }
     }
 }

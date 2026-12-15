@@ -1,3 +1,4 @@
+import DrakkarLocalFiles
 import DrakkarModel
 
 #if canImport(FoundationEssentials)
@@ -9,19 +10,33 @@ import DrakkarModel
 /// The workspace run log of the host's projects, in `workspace-runs.json` of its data folder (0600: the output may
 /// hold keys), never in a repository; without a folder, only while the host runs.
 ///
-/// The file is a cache: one that cannot be read starts empty and is replaced by the next change, and entries whose
-/// folder is gone are dropped when it is read. Each change that changes something writes the file whole.
+/// The file is a cache: a broken one starts empty and is replaced by the next change, and entries whose folder is gone
+/// are dropped when it is read. One from a newer Drakkar, or one that cannot be read, also starts empty but is not
+/// written over in this run. Each change that changes something writes the file whole.
 actor WorkspaceRunFile {
     static let fileName = "workspace-runs.json"
+    static let currentVersion = 1
 
-    private let file: URL?
+    /// The file's layout of ``WorkspaceRuns``, whose own `version` goes over the wire.
+    private struct Content: Codable, Sendable {
+        var workspaces: [String: WorkspaceLastRuns]
+        var removed: [String: RemovedWorkspaceRun]
+    }
+
+    private let url: URL?
     private let log: DrakkarLog
     private var runs: WorkspaceRuns?
+    /// The file on disk is one this run must not replace: unreadable, or of another version.
+    private var keepsFile = false
 
     /// Keeps the log in `folder`, `nil` for memory only.
     init(folder: URL?, log: DrakkarLog) {
-        file = folder?.appending(path: Self.fileName)
+        url = folder?.appending(path: Self.fileName, directoryHint: .notDirectory)
         self.log = log
+    }
+
+    private var file: VersionedFile<Content>? {
+        url.map { VersionedFile(url: $0, version: Self.currentVersion, mode: 0o600) }
     }
 
     /// What the log holds; the file is read on the first call.
@@ -39,32 +54,34 @@ actor WorkspaceRunFile {
         new.apply(change)
         guard new != old else { return }
         runs = new
-        guard let file else { return }
-        do {
-            let encoder = JSONEncoder()
-            encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-            try StoredFile.write(try encoder.encode(new), to: file)
+        guard let file, !keepsFile else { return }
+        do throws(VersionedFileError) {
+            try file.write(Content(workspaces: new.workspaces, removed: new.removed))
         } catch {
-            log.error("Workspace runs not saved", error: error)
+            log.error("Workspace runs not saved", detail: error.sentence)
         }
     }
 
-    private func read(_ file: URL) -> WorkspaceRuns {
-        let data: Data?
-        do {
-            data = try StoredFile.read(file)
-        } catch {
-            log.error("Workspace runs not read", detail: error.reason)
+    private func read(_ file: VersionedFile<Content>) -> WorkspaceRuns {
+        let found = file.read()
+        switch found {
+        case .missing:
             return WorkspaceRuns()
-        }
-        guard let data else { return WorkspaceRuns() }
-        guard var runs = try? JSONDecoder().decode(WorkspaceRuns.self, from: data), runs.version == 1 else {
+        case .content(let content, _):
+            let exists = { (path: String) in FileManager.default.fileExists(atPath: path) }
+            var runs = WorkspaceRuns()
+            runs.workspaces = content.workspaces.filter { exists($0.key) }
+            runs.removed = content.removed.filter { exists($0.key) }
+            return runs
+        case .unreadable(let reason):
+            log.error("Workspace runs not read", detail: reason)
+        case .newer(let version), .older(let version):
+            // Reading a newer layout could drop what this version does not know, and the next write would erase it.
+            log.error("Workspace runs are of version \(version), not \(Self.currentVersion); left as they are")
+        case .broken:
             log.error("Workspace runs file is not readable; starting empty")
-            return WorkspaceRuns()
         }
-        let exists = { (path: String) in FileManager.default.fileExists(atPath: path) }
-        runs.workspaces = runs.workspaces.filter { exists($0.key) }
-        runs.removed = runs.removed.filter { exists($0.key) }
-        return runs
+        if found.keepsFile { keepsFile = true }
+        return WorkspaceRuns()
     }
 }

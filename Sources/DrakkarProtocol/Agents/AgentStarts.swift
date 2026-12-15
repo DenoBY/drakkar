@@ -153,7 +153,7 @@ package struct AgentSettingsSaved: Codable, Hashable, Sendable {
 }
 
 extension RPCMethod where Params == AgentSettingsSaved, Result == Empty {
-    /// Tells the host how a client made the save it asked for (``AgentStartsEventKind/settingsSave``).
+    /// Tells the host how a client made the save it asked for (``HostEventBody/settingsSave(_:)``).
     package static var agentSettingsSaved: Self { Self("agent.settingsSaved", changesState: true) }
 }
 
@@ -168,37 +168,13 @@ package struct AgentSetupStopParams: Codable, Hashable, Sendable {
 }
 
 extension RPCMethod where Params == AgentSetupStopParams, Result == Empty {
-    /// Stops a setup the host runs itself (``AgentStartsEventKind/setupRunning``), as Stop setup of a client asks: it
-    /// ends as a stopped setup does, with ``AgentStartsEventKind/setupEnded``.
+    /// Stops a setup the host runs itself (``HostEventBody/setupRunning(_:)``), as Stop setup of a client asks: it
+    /// ends as a stopped setup does, with ``HostEventBody/setupEnded``.
     package static var agentSetupStop: Self { Self("agent.setupStop", changesState: true) }
 }
 
-/// The kinds of the events of the `agentStarts` topic, whose state is `{"started": [HostStartedAgent], "waiting":
-/// [HostSetupWait], "running": [HostRunningSetup]}`: the agents the host started that no client closed, the setups that
-/// wait for the user, and the setups the host runs itself.
-package enum AgentStartsEventKind {
-    /// The host started an agent; the payload is the ``HostStartedAgent``, the key its pane.
-    package static let started = "started"
-    /// A client closed the pane of an agent the host started; the key is its pane.
-    package static let forgotten = "forgotten"
-    /// A setup waits for the user; the payload is the ``HostSetupWait``, the key its workspace.
-    package static let waiting = "waiting"
-    /// A setup no longer waits: it was answered, or its workspace went; the key is its workspace.
-    package static let settled = "settled"
-    /// The host runs a setup or full setup itself; the payload is the ``HostRunningSetup``, the key its workspace.
-    package static let setupRunning = "setupRunning"
-    /// A setup the host ran ended; the key is its workspace.
-    package static let setupEnded = "setupEnded"
-    /// An agent asks to save its project's workspace settings.
-    ///
-    /// The client the save names makes it and answers with `agent.settingsSaved`; one that does not show the pane
-    /// answers `nil` and the host asks the next. The payload is the ``AgentSettingsSave``, the key the agent's pane.
-    /// Not in the state.
-    package static let settingsSave = "settingsSave"
-}
-
 extension EventTopic {
-    /// The agents a host started itself in the workspaces its agents created, and the setups that wait before it does
-    /// (``AgentStartsEventKind``).
+    /// The agents a host started itself in the workspaces its agents created, and the setups that wait before it does;
+    /// its state is `{"started": [HostStartedAgent], "waiting": [HostSetupWait], "running": [HostRunningSetup]}`.
     package static let agentStarts = EventTopic(rawValue: "agentStarts")
 }

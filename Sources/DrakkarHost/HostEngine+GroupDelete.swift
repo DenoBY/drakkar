@@ -263,7 +263,7 @@ extension HostEngine {
         }
         let change = WorkspaceGroupsChange(put: rest.map { [$0] } ?? [], removed: rest == nil ? [group.id] : [])
         await groups.apply(change)
-        publish(.workspaces, key: group.id.uuidString, kind: Self.groupsChangeKind)
+        publish(.workspaces, key: group.id.uuidString, .changed(kind: Self.groupsChangeKind, origin: nil))
         return rest
     }
 

@@ -18,12 +18,12 @@ struct UnseenEvents: Equatable {
     /// The event `status` stands for: done, needs you, the usage limit whenever it starts over, or error,
     /// exited and not found counting as error; `nil` for a status that is no event.
     static func event(for status: AgentStatus) -> AgentStatus? {
-        switch status {
+        switch status.category {
         case .done: .done
         case .needsYou: .needsYou
         case .limit: .limit(resetsAt: nil)
-        case .error, .exited, .notFound: .error
-        case .idle, .working, .waiting, .stopped: nil
+        case .failure: .error
+        case .idle, .working, .waiting: nil
         }
     }
 

@@ -98,6 +98,37 @@ struct FlowPluginImporterTests {
         #expect(FileManager.default.fileExists(atPath: copy.path(percentEncoded: false)))
     }
 
+    @Test("imported.json is version 2 in its readable layout; a newer one is not read, nor written over")
+    func recordsVersion() async throws {
+        let temp = try TempFolder()
+        let source = try temp.folder("source")
+        try Self.writePlugin(into: source, runs: false)
+        let copy = try #require(
+            try await Self.importer(temp).commit(Self.importer(temp).stage(folder: source), allowing: false)
+                .loadedFolder
+        )
+        let list = copy.deletingLastPathComponent().deletingLastPathComponent().appending(path: "imported.json")
+        let written = try Data(contentsOf: list)
+        let object = try JSONDecoder().decode(JSONValue.self, from: written)
+        #expect(object["version"] == 2)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        #expect(try encoder.encode(object) == written)
+        #expect(await Self.importer(temp).imported().readable.map(\.slug) == ["team-conventions"])
+
+        var newer = try #require(object.objectValue)
+        newer["version"] = 3
+        let newerData = try encoder.encode(JSONValue.object(newer))
+        try newerData.write(to: list)
+        let importer = Self.importer(temp)
+        #expect(await importer.imported().readable.isEmpty)
+        await #expect(throws: FlowPluginError.self) {
+            try await importer.commit(importer.stage(folder: source), allowing: false)
+        }
+        #expect(try Data(contentsOf: list) == newerData)
+        #expect(FileManager.default.fileExists(atPath: copy.path(percentEncoded: false)))
+    }
+
     @Test("A copy whose plugin.json broke or whose folder is gone is unreadable, with its source and why")
     func unreadableCopies() async throws {
         let temp = try TempFolder()

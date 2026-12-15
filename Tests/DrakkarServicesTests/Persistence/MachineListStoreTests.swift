@@ -146,7 +146,7 @@ struct MachineListStoreTests {
         let file = folder.url.appending(path: "machines.json")
         let proxy: JSONValue = ["mode": "pac", "fields": ["address": "http://p:1"], "script": "http://pac"]
         let written: JSONValue = [
-            "version": .number(Double(MachineList.currentVersion)), "client": "mac-1",
+            "version": .number(Double(FileMachineList.currentVersion)), "client": "mac-1",
             "servers": [
                 [
                     "name": "dev-1", "address": "me@dev-1", "port": 22, "syncInstructions": true,

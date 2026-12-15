@@ -44,7 +44,8 @@ struct FlowsKeeperTests {
         #expect(again.proposals == [Self.proposal])
         for name in [FlowsKeeper.copyFileName, FlowsKeeper.proposalsFileName] {
             let data = try Data(contentsOf: folder.appending(path: name))
-            #expect(StoredFile.version(of: data) == 1, "\(name)")
+            let stated = try JSONDecoder().decode([String: JSONValue].self, from: data)["version"]
+            #expect(stated == .number(1), "\(name)")
             let attributes = try FileManager.default.attributesOfItem(atPath: folder.appending(path: name).path)
             #expect(attributes[.posixPermissions] as? Int == 0o600, "\(name)")
         }

@@ -327,8 +327,7 @@ extension HostEngine {
         }
         // Every other client reads it again: the one that asked takes it with its answer.
         if changed.withLock({ $0 }) {
-            let payload: JSONValue = origin.map { ["origin": .string($0)] } ?? .null
-            publish(.backlog, key: project, kind: kind, payload: payload)
+            publish(.backlog, key: project, .changed(kind: kind, origin: origin))
         }
         return outcome.withLock { $0 } ?? .failure(.notLoaded)
     }
