@@ -34,8 +34,8 @@ struct AgentNoticesTests {
     func unreadableNotice() async throws {
         let host = TestHost()
         let client = try await connected(to: host)
-        await host.publish(.agents, payload: .string("not a notice"))
-        await host.publish(.agents, payload: try prompt(1))
+        try await host.publish(.agents, payload: .string("not a notice"))
+        try await host.publish(.agents, payload: try prompt(1))
         var deliveries = client.agentNotices(of: host.hostId).makeAsyncIterator()
         guard case .trouble? = await deliveries.next() else {
             Issue.record("no trouble for the unreadable notice")
@@ -52,7 +52,7 @@ struct AgentNoticesTests {
     func failedSubscriptionIsAskedAgain() async throws {
         let host = TestHost()
         let client = try await connected(to: host)
-        await host.publish(.agents, payload: try prompt(1))
+        try await host.publish(.agents, payload: try prompt(1))
         await host.setSubscribeError(.internal)
         var deliveries = client.agentNotices(of: host.hostId, retryDelay: .milliseconds(50)).makeAsyncIterator()
         guard case .trouble? = await deliveries.next() else {
@@ -82,7 +82,7 @@ struct AgentNoticesTests {
     func earlierNotices() async throws {
         let host = TestHost()
         await host.setHostTime(Timestamp(rawValue: 1000))
-        await host.publish(.agents, payload: try prompt(1), at: Timestamp(rawValue: 999))
+        try await host.publish(.agents, payload: try prompt(1), at: Timestamp(rawValue: 999))
         let client = try await connected(to: host)
         var deliveries = client.agentNotices(of: host.hostId).makeAsyncIterator()
         guard case .earlier(.event(let earlier))? = await deliveries.next() else {
@@ -90,7 +90,7 @@ struct AgentNoticesTests {
             return
         }
         #expect(earlier.paneID == "pane-1")
-        await host.publish(.agents, payload: try prompt(2), at: Timestamp(rawValue: 1000))
+        try await host.publish(.agents, payload: try prompt(2), at: Timestamp(rawValue: 1000))
         guard case .notice(.event(let news))? = await deliveries.next() else {
             Issue.record("the notice after the connection is not news")
             return
@@ -102,7 +102,7 @@ struct AgentNoticesTests {
     func deliveriesCarryTheirHandshake() async throws {
         let host = TestHost()
         await host.setHostTime(Timestamp(rawValue: 1000))
-        await host.publish(.agents, payload: try prompt(1), at: Timestamp(rawValue: 999))
+        try await host.publish(.agents, payload: try prompt(1), at: Timestamp(rawValue: 999))
         let client = try await connected(to: host)
         var deliveries = await client.eventsWithHandshake([.agents]).makeAsyncIterator()
         #expect(try await deliveries.next()?.handshake == Timestamp(rawValue: 1000))
@@ -110,7 +110,7 @@ struct AgentNoticesTests {
         #expect(await eventually { await client.state == .disconnected })
         await host.setHostTime(Timestamp(rawValue: 2000))
         try await reconnect(client, to: host)
-        await host.publish(.agents, payload: try prompt(2), at: Timestamp(rawValue: 2001))
+        try await host.publish(.agents, payload: try prompt(2), at: Timestamp(rawValue: 2001))
         #expect(try await deliveries.next()?.handshake == Timestamp(rawValue: 2000))
     }
 
@@ -118,7 +118,7 @@ struct AgentNoticesTests {
     func earlierStaysWithTheFirstConnection() async throws {
         let host = TestHost()
         await host.setHostTime(Timestamp(rawValue: 1000))
-        await host.publish(.agents, payload: try prompt(1), at: Timestamp(rawValue: 999))
+        try await host.publish(.agents, payload: try prompt(1), at: Timestamp(rawValue: 999))
         let client = try await connected(to: host)
         var deliveries = client.agentNotices(of: host.hostId).makeAsyncIterator()
         guard case .earlier(.event(let earlier))? = await deliveries.next() else {
@@ -128,7 +128,7 @@ struct AgentNoticesTests {
         #expect(earlier.paneID == "pane-1")
         await host.drop()
         #expect(await eventually { await client.state == .disconnected })
-        await host.publish(.agents, payload: try prompt(2), at: Timestamp(rawValue: 1500))
+        try await host.publish(.agents, payload: try prompt(2), at: Timestamp(rawValue: 1500))
         await host.setHostTime(Timestamp(rawValue: 2000))
         try await reconnect(client, to: host)
         guard case .notice(.event(let news))? = await deliveries.next() else {
@@ -143,7 +143,7 @@ struct AgentNoticesTests {
         let host = TestHost()
         let since = AgentNoticesSince()
         await host.setHostTime(Timestamp(rawValue: 1000))
-        await host.publish(.agents, payload: try prompt(1), at: Timestamp(rawValue: 999))
+        try await host.publish(.agents, payload: try prompt(1), at: Timestamp(rawValue: 999))
         let first = try await connected(to: host)
         var firstDeliveries = first.agentNotices(of: host.hostId, since: since).makeAsyncIterator()
         guard case .earlier? = await firstDeliveries.next() else {
@@ -152,7 +152,7 @@ struct AgentNoticesTests {
         }
         await host.drop()
         #expect(await eventually { await first.state == .disconnected })
-        await host.publish(.agents, payload: try prompt(2), at: Timestamp(rawValue: 1500))
+        try await host.publish(.agents, payload: try prompt(2), at: Timestamp(rawValue: 1500))
         await host.setHostTime(Timestamp(rawValue: 2000))
 
         let second = try await connected(to: host)
@@ -186,7 +186,7 @@ struct AgentNoticesTests {
             )
         ]
         await host.setSnapshotPayload(try JSONValue(encoding: records))
-        for number in 1...4 { await host.publish(.agents, payload: try prompt(number)) }
+        for number in 1...4 { try await host.publish(.agents, payload: try prompt(number)) }
         let client = try await connected(to: host)
         var deliveries = client.agentNotices(of: host.hostId).makeAsyncIterator()
         #expect(await deliveries.next() == .snapshot(records))
@@ -199,7 +199,7 @@ struct AgentNoticesTests {
         let host = TestHost(journalCapacity: 1000)
         let count = 200
         // All in the replay of one subscription, handed on at once: far more than the backlog.
-        for number in 1...count { await host.publish(.agents, payload: try prompt(number)) }
+        for number in 1...count { try await host.publish(.agents, payload: try prompt(number)) }
         let client = try await connected(to: host, configuration: configuration)
         let deliveries = client.agentNotices(of: host.hostId)
         var told: [String] = []
@@ -219,13 +219,13 @@ struct AgentNoticesTests {
         let host = TestHost(journalCapacity: 1000)
         let client = try await connected(to: host, configuration: configuration)
         var deliveries = client.agentNotices(of: host.hostId).makeAsyncIterator()
-        await host.publish(.agents, payload: try prompt(1))
+        try await host.publish(.agents, payload: try prompt(1))
         guard case .notice? = await deliveries.next() else {
             Issue.record("no first notice")
             return
         }
         let count = 40
-        for number in 2...count { await host.publish(.agents, payload: try prompt(number)) }
+        for number in 2...count { try await host.publish(.agents, payload: try prompt(number)) }
         #expect(await eventually { await host.subscribed.isEmpty })
         var told: [String] = []
         while told.count < count - 1, let delivery = await deliveries.next() {

@@ -6,8 +6,8 @@ import Testing
 /// Each typed event is on the wire as the host told it before events were typed: the JSON below was taken from the
 /// events the untyped producers built, so old and new hosts and clients read each other.
 struct HostEventBodyTests {
-    static let first = UUID(uuidString: "11111111-1111-1111-1111-111111111111")!
-    static let second = UUID(uuidString: "22222222-2222-2222-2222-222222222222")!
+    static let first = uuid(0x11)
+    static let second = uuid(0x22)
     static let at = Timestamp(rawValue: 1_700_000_000_123)
     static let workspace = AgentWorkspace(project: "/p", folder: "/p/w")
     static let project = URL(filePath: "/p/", directoryHint: .isDirectory)
@@ -328,7 +328,12 @@ struct HostEventBodyTests {
     static func json(_ event: HostEvent) throws -> String {
         let encoder = RPCCoding.encoder
         encoder.outputFormatting.insert(.sortedKeys)
-        return String(decoding: try encoder.encode(event), as: UTF8.self)
+        return try #require(String(bytes: encoder.encode(event), encoding: .utf8))
+    }
+
+    /// The UUID of `byte` repeated, `11111111-1111-…` for 0x11.
+    static func uuid(_ byte: UInt8) -> UUID {
+        UUID(uuid: (byte, byte, byte, byte, byte, byte, byte, byte, byte, byte, byte, byte, byte, byte, byte, byte))
     }
 
     static func decoded(_ json: String) throws -> HostEvent {

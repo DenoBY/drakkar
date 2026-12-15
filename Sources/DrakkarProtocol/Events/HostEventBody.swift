@@ -95,25 +95,33 @@ package enum HostEventBody: Hashable, Sendable {
     ///
     /// - Throws: `EncodingError` when the payload's value cannot be encoded.
     package func payload() throws -> JSONValue {
+        if let value { return try JSONValue(encoding: value) }
         switch self {
-        case .agentNotice(let notice, _): try JSONValue(encoding: notice)
-        case .notice(let change): try JSONValue(encoding: change)
-        case .awake(let status): try JSONValue(encoding: status)
-        case .flowsSynced(let version): .string(version)
-        case .flowProposed(let proposal): try JSONValue(encoding: proposal)
-        case .flowProposalsTaken(let taken): try JSONValue(encoding: taken)
-        case .agentStarted(let started): try JSONValue(encoding: started)
-        case .setupWaiting(let wait): try JSONValue(encoding: wait)
-        case .setupRunning(let running): try JSONValue(encoding: running)
-        case .settingsSave(let save): try JSONValue(encoding: save)
-        case .agentForgotten, .setupSettled, .setupEnded: .null
-        case .workspaceListed(_, let event): try JSONValue(encoding: event)
-        case .delete(let news): try JSONValue(encoding: news)
-        case .trashPurged(let purge): try JSONValue(encoding: purge)
-        case .changed(_, let origin): origin.map { .object(["origin": .string($0)]) } ?? .null
-        case .connectionCall(let news): try JSONValue(encoding: news)
-        case .connectionSignIn(let state): try JSONValue(encoding: state)
-        case .unknown(_, let payload): payload
+        case .flowsSynced(let version): return .string(version)
+        case .changed(_, let origin): return origin.map { .object(["origin": .string($0)]) } ?? .null
+        case .unknown(_, let payload): return payload
+        default: return .null
+        }
+    }
+
+    /// The value the payload encodes, `nil` for a case whose payload is a plain string, an origin, as it came, or none.
+    private var value: (any Encodable)? {
+        switch self {
+        case .agentNotice(let notice, _): notice
+        case .notice(let change): change
+        case .awake(let status): status
+        case .flowProposed(let proposal): proposal
+        case .flowProposalsTaken(let taken): taken
+        case .agentStarted(let started): started
+        case .setupWaiting(let wait): wait
+        case .setupRunning(let running): running
+        case .settingsSave(let save): save
+        case .workspaceListed(_, let event): event
+        case .delete(let news): news
+        case .trashPurged(let purge): purge
+        case .connectionCall(let news): news
+        case .connectionSignIn(let state): state
+        case .flowsSynced, .agentForgotten, .setupSettled, .setupEnded, .changed, .unknown: nil
         }
     }
 

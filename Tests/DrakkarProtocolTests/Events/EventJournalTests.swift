@@ -8,10 +8,10 @@ struct EventJournalTests {
 
     static let unread = HostEventBody.unknown(kind: "x", payload: .null)
 
-    func journal(capacity: Int = 100, events count: Int, head: UInt64 = 0) -> EventJournal {
+    func journal(capacity: Int = 100, events count: Int, head: UInt64 = 0) throws -> EventJournal {
         var journal = EventJournal(hostId: Self.host, runId: UUID(), capacity: capacity, head: head)
         for index in 0..<count {
-            try! journal.append(
+            try journal.append(
                 topic: index.isMultiple(of: 2) ? .agents : .inbox,
                 key: "k\(index)",
                 body: .unknown(kind: "changed", payload: .number(Double(index))),
@@ -21,15 +21,15 @@ struct EventJournalTests {
         return journal
     }
 
-    @Test func seqGrowsByOneAcrossTopics() {
-        let journal = journal(events: 5)
+    @Test func seqGrowsByOneAcrossTopics() throws {
+        let journal = try journal(events: 5)
         #expect(journal.events.map(\.seq) == [1, 2, 3, 4, 5])
         #expect(journal.head == 5)
         #expect(journal.events.allSatisfy { $0.hostId == Self.host })
     }
 
-    @Test func replayGivesTheTopicsAfterSince() {
-        let journal = journal(events: 6)
+    @Test func replayGivesTheTopicsAfterSince() throws {
+        let journal = try journal(events: 6)
         #expect(
             journal.replay(since: 2, topics: [.agents])
                 == .tail(journal.events.filter { $0.seq > 2 && $0.topic == .agents })
@@ -38,23 +38,23 @@ struct EventJournalTests {
         #expect(journal.replay(since: 6, topics: [.agents]) == .tail([]))
     }
 
-    @Test func clientWithNothingGetsASnapshot() {
-        #expect(journal(events: 3).replay(since: nil, topics: [.agents]) == .snapshotNeeded)
+    @Test func clientWithNothingGetsASnapshot() throws {
+        #expect(try journal(events: 3).replay(since: nil, topics: [.agents]) == .snapshotNeeded)
     }
 
-    @Test func gapPastTheKeptEventsGetsASnapshot() {
-        let journal = journal(capacity: 4, events: 10)
+    @Test func gapPastTheKeptEventsGetsASnapshot() throws {
+        let journal = try journal(capacity: 4, events: 10)
         #expect(journal.events.map(\.seq) == [7, 8, 9, 10])
         #expect(journal.replay(since: 5, topics: [.agents]) == .snapshotNeeded)
         #expect(journal.replay(since: 6, topics: [.agents, .inbox]).tail?.map(\.seq) == [7, 8, 9, 10])
     }
 
-    @Test func seqFromTheFutureGetsASnapshot() {
-        #expect(journal(events: 3).replay(since: 9, topics: [.agents]) == .snapshotNeeded)
+    @Test func seqFromTheFutureGetsASnapshot() throws {
+        #expect(try journal(events: 3).replay(since: 9, topics: [.agents]) == .snapshotNeeded)
     }
 
     @Test func restartedJournalGoesOnAfterItsHead() throws {
-        var journal = journal(events: 0, head: 40)
+        var journal = try journal(events: 0, head: 40)
         #expect(journal.replay(since: 40, topics: [.agents]) == .tail([]))
         #expect(journal.replay(since: 39, topics: [.agents]) == .snapshotNeeded)
         #expect(
@@ -62,8 +62,8 @@ struct EventJournalTests {
         )
     }
 
-    @Test func longRunKeepsExactlyCapacity() {
-        let journal = journal(capacity: 3, events: 1000)
+    @Test func longRunKeepsExactlyCapacity() throws {
+        let journal = try journal(capacity: 3, events: 1000)
         #expect(journal.events.map(\.seq) == [998, 999, 1000])
     }
 }
@@ -73,8 +73,8 @@ struct EventCursorTests {
 
     static let run = UUID()
 
-    func event(_ seq: UInt64, host: HostID = host, run: UUID = run) -> HostEvent {
-        try! HostEvent(
+    func event(_ seq: UInt64, host: HostID = host, run: UUID = run) throws -> HostEvent {
+        try HostEvent(
             hostId: host,
             seq: seq,
             topic: .agents,
@@ -85,22 +85,22 @@ struct EventCursorTests {
         )
     }
 
-    func result(head: UInt64, events: [UInt64], snapshot: Bool = false) -> EventsSubscribeResult {
-        EventsSubscribeResult(
+    func result(head: UInt64, events: [UInt64], snapshot: Bool = false) throws -> EventsSubscribeResult {
+        try EventsSubscribeResult(
             hostId: Self.host,
             head: head,
             snapshots: snapshot ? [TopicSnapshot(topic: .agents, payload: .object([:]))] : nil,
-            events: events.map { event($0) },
+            events: events.map { try event($0) },
             runId: Self.run
         )
     }
 
-    @Test func firstReplayIsASnapshotThenLiveEvents() {
+    @Test func firstReplayIsASnapshotThenLiveEvents() throws {
         var cursor = EventCursor()
         cursor.connected(to: Self.host, run: nil)
         #expect(cursor.since == nil)
         cursor.replayRequested()
-        let deliveries = cursor.apply(result(head: 10, events: [], snapshot: true))
+        let deliveries = try cursor.apply(result(head: 10, events: [], snapshot: true))
         #expect(
             deliveries == [
                 .snapshot(
@@ -109,67 +109,67 @@ struct EventCursorTests {
                 )
             ]
         )
-        #expect(cursor.receive(event(12)) == [.event(event(12))])
+        #expect(try cursor.receive(event(12)) == [.event(event(12))])
         #expect(cursor.since == 12)
     }
 
-    @Test func liveEventsDuringTheReplayWaitAndRepeatsDrop() {
+    @Test func liveEventsDuringTheReplayWaitAndRepeatsDrop() throws {
         var cursor = EventCursor()
         cursor.connected(to: Self.host, run: nil)
         cursor.replayRequested()
-        #expect(cursor.receive(event(13)).isEmpty)
-        #expect(cursor.receive(event(12)).isEmpty)
-        let deliveries = cursor.apply(result(head: 12, events: [11, 12]))
-        #expect(deliveries == [11, 12, 13].map { .event(event($0)) })
-        #expect(cursor.receive(event(13)).isEmpty)
-        #expect(cursor.receive(event(14)) == [.event(event(14))])
+        #expect(try cursor.receive(event(13)).isEmpty)
+        #expect(try cursor.receive(event(12)).isEmpty)
+        let deliveries = try cursor.apply(result(head: 12, events: [11, 12]))
+        #expect(try deliveries == [11, 12, 13].map { try .event(event($0)) })
+        #expect(try cursor.receive(event(13)).isEmpty)
+        #expect(try cursor.receive(event(14)) == [.event(event(14))])
     }
 
-    @Test func liveEventsCoveredBySnapshotDrop() {
+    @Test func liveEventsCoveredBySnapshotDrop() throws {
         var cursor = EventCursor()
         cursor.connected(to: Self.host, run: nil)
         cursor.replayRequested()
-        _ = cursor.receive(event(9))
-        _ = cursor.receive(event(11))
-        let deliveries = cursor.apply(result(head: 10, events: [], snapshot: true))
+        _ = try cursor.receive(event(9))
+        _ = try cursor.receive(event(11))
+        let deliveries = try cursor.apply(result(head: 10, events: [], snapshot: true))
         #expect(deliveries.count == 2)
-        #expect(deliveries.last == .event(event(11)))
+        #expect(try deliveries.last == .event(event(11)))
     }
 
-    @Test func reconnectResumesFromLastSeq() {
+    @Test func reconnectResumesFromLastSeq() throws {
         var cursor = EventCursor()
         cursor.connected(to: Self.host, run: nil)
         cursor.replayRequested()
-        _ = cursor.apply(result(head: 5, events: [], snapshot: true))
-        _ = cursor.receive(event(6))
+        _ = try cursor.apply(result(head: 5, events: [], snapshot: true))
+        _ = try cursor.receive(event(6))
         cursor.connected(to: Self.host, run: nil)
         #expect(cursor.since == 6)
     }
 
-    @Test func anotherHostStartsFromNothing() {
+    @Test func anotherHostStartsFromNothing() throws {
         var cursor = EventCursor()
         cursor.connected(to: Self.host, run: nil)
         cursor.replayRequested()
-        _ = cursor.apply(result(head: 5, events: [], snapshot: true))
+        _ = try cursor.apply(result(head: 5, events: [], snapshot: true))
         cursor.connected(to: HostID(rawValue: "h2"), run: nil)
         #expect(cursor.since == nil)
-        #expect(cursor.receive(event(7)).isEmpty)
+        #expect(try cursor.receive(event(7)).isEmpty)
     }
 
-    @Test func anotherRunOfTheHostStartsFromNothing() {
+    @Test func anotherRunOfTheHostStartsFromNothing() throws {
         let first = Self.run
         let second = UUID()
         var cursor = EventCursor()
         cursor.connected(to: Self.host, run: first)
         cursor.replayRequested()
-        _ = cursor.apply(result(head: 5, events: [], snapshot: true))
-        #expect(cursor.receive(event(6, run: first)) == [.event(event(6, run: first))])
+        _ = try cursor.apply(result(head: 5, events: [], snapshot: true))
+        #expect(try cursor.receive(event(6, run: first)) == [.event(event(6, run: first))])
         cursor.connected(to: Self.host, run: second)
         #expect(cursor.since == nil)
-        #expect(cursor.receive(event(7, run: first)).isEmpty)
+        #expect(try cursor.receive(event(7, run: first)).isEmpty)
     }
 
-    @Test func aPositionResumesOnlyInItsRun() {
+    @Test func aPositionResumesOnlyInItsRun() throws {
         let run = UUID()
         var same = EventCursor(after: EventPosition(hostId: Self.host, runId: run, seq: 6))
         same.connected(to: Self.host, run: run)
@@ -184,16 +184,16 @@ struct EventCursorTests {
         #expect(unknown.runId == run)
     }
 
-    @Test func deliveriesTellTheirRun() {
+    @Test func deliveriesTellTheirRun() throws {
         let run = UUID()
         var cursor = EventCursor()
         cursor.connected(to: Self.host, run: run)
         cursor.replayRequested()
-        var replay = result(head: 5, events: [], snapshot: true)
+        var replay = try result(head: 5, events: [], snapshot: true)
         replay.runId = run
         let snapshot = cursor.apply(replay)
         #expect(snapshot.map(\.position) == [EventPosition(hostId: Self.host, runId: run, seq: 5)])
-        let live = cursor.receive(event(6, run: run))
+        let live = try cursor.receive(event(6, run: run))
         #expect(live.map(\.position) == [EventPosition(hostId: Self.host, runId: run, seq: 6)])
     }
 
