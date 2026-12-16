@@ -114,6 +114,14 @@ custom_rules:
       - string
     message: "ARCH-16: DrakkarState reaches the projects' files, git and processes only through its machine's HostClient, never the disk or a process directly"
     severity: error
+  host_copy_comment:
+    included: "Sources/DrakkarHost[A-Za-z]*/.*\\.swift"
+    regex: "(as on the Mac|as the Mac does)"
+    match_kinds:
+      - comment
+      - doccomment
+    message: "ARCH-21: a comment that the host does it as on the Mac marks a copy: share the code in a module both build, or say the reason without the Mac"
+    severity: warning
   git_outside_client:
     included: "Sources/.*\\.swift"
     excluded: "Sources/DrakkarHost/Git/"

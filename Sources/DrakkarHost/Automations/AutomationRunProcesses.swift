@@ -11,8 +11,9 @@ import DrakkarModel
 /// the daemon of a server gives way to a newer one, or stops, while its runs go on, and the next daemon follows them.
 ///
 /// The process (``AutomationRunSupervisor``) holds the run's lock for its life and settles the run itself; whoever
-/// takes the lock after it settles only what it could not. A machine without these runs each run in the scheduler's
-/// own process, as the Mac does.
+/// takes the lock after it settles only what it could not. A machine without these (`runProcesses` of
+/// `AutomationRunnerParts` is `nil`) runs each run in the scheduler's own process, so the run ends with it: enough
+/// where no newer daemon takes over from the scheduler.
 package protocol AutomationRunProcesses: Sendable {
     /// Starts the process of a run whose record and start file are written.
     ///

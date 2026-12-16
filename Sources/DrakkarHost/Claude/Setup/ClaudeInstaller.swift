@@ -20,9 +20,9 @@ import DrakkarProtocol
 /// It downloads what Claude Code's own installer does, the binary the release's `manifest.json` names for the
 /// machine, and checks its SHA-256 against the manifest; it does not run `claude install`, which would make the
 /// user's own `~/.local/bin/claude`. For the same reason the agents run with Claude Code's updater off
-/// (``HostClaudeEnvironment/noUpdater``), and ``keepCurrent(every:)`` installs a newer release instead: Claude Code
-/// updates itself as on the Mac, only in the host's folder. Running agents stay on their version; a version is
-/// removed once a newer one is in and no process runs it.
+/// (``HostClaudeEnvironment/noUpdater``), and ``keepCurrent(every:)`` installs a newer release instead: agents move to
+/// new releases as Claude Code's own updater would move them, only within the host's folder. Running agents stay on
+/// their version; a version is removed once a newer one is in and no process runs it.
 package actor ClaudeInstaller {
     private let folders: ClaudeSetupFolders
     private let runner: any ProcessRunner
