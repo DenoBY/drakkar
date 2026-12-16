@@ -457,7 +457,11 @@ struct KitEmptyState<Actions: View>: View {
         VStack(spacing: 0) {
             if let icon {
                 SettingsIcon(data: icon)
-                    .icon(size: EmptyStateMetrics.icon, color: Theme.Color.borderControl.color, lineWidth: iconLineWidth)
+                    .icon(
+                        size: EmptyStateMetrics.icon,
+                        color: Theme.Color.borderControl.color,
+                        lineWidth: iconLineWidth
+                    )
                     .padding(.bottom, EmptyStateMetrics.iconGap)
             }
             Text(title)
@@ -543,7 +547,10 @@ struct KitSegmented: View {
                             )
                         }
                         if let dot = option.dot {
-                            Circle().fill(dot.color).frame(width: KitSegmentedMetrics.dot, height: KitSegmentedMetrics.dot)
+                            Circle().fill(dot.color).frame(
+                                width: KitSegmentedMetrics.dot,
+                                height: KitSegmentedMetrics.dot
+                            )
                         }
                     }
                     .font(fonts.font(KitSegmentedMetrics.label))
@@ -572,4 +579,19 @@ private enum KitSegmentedMetrics {
     static let label = DesignTokens.Text.row
     static let padding: CGFloat = DesignTokens.Space.s10
     static let dot: CGFloat = 6
+}
+
+/// The ✓ of the current item, the same in every menu and list of Settings and Workspace settings;
+/// off, it keeps its room so the labels stay in one column.
+struct SettingsTick: View {
+    var isOn: Bool
+    @Environment(\.settingsFonts) private var fonts
+
+    // VoiceOver hears the row selected instead: an invisible ✓ would name every row.
+    var body: some View {
+        Text("✓").font(fonts.font(DesignTokens.Text.caption)).foregroundStyle(
+            isOn ? Theme.Color.textBody.color : .clear
+        )
+        .accessibilityHidden(true)
+    }
 }

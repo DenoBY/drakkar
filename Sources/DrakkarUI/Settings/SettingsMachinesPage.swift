@@ -425,6 +425,7 @@ private struct MachinePane: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
             RoundedRectangle(cornerRadius: DesignTokens.Radius.md)
+                // swiftlint:disable:next kit_copy - the page's banner turns red, it is not a problem box
                 .fill(isError ? Theme.Color.statusErrorFill.color : .clear)
         )
         .overlay(

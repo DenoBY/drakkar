@@ -758,6 +758,7 @@ private struct ConnectionConfigProblem: View {
         .fixedSize(horizontal: false, vertical: true)
         .padding(ConnectionsMetrics.errorInsets)
         .frame(maxWidth: .infinity, alignment: .leading)
+        // swiftlint:disable:next kit_copy - a strip under the JSON editor, edge to edge with a red top line
         .background(Theme.Color.statusErrorFill.color)
         .background(alignment: .top) { Theme.Color.statusError.color.frame(height: 1) }
     }

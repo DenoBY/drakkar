@@ -313,6 +313,13 @@ custom_rules:
     excluded_match_kinds: [comment, doccomment]
     message: "A colour of the interface is read as Theme.Color; other tokens as DesignTokens"
     severity: error
+  kit_copy:
+    included: "Sources/DrakkarUI/.*\\.swift"
+    excluded: "Sources/DrakkarUI/(Components|Theme)/.*"
+    regex: "(\\bText\\(\"✓\"\\)|\\bCircle\\(\\)\\s*\\.fill\\([^)]*\\bstatus|\\bstatusErrorFill\\.color\\b)"
+    excluded_match_kinds: [comment, doccomment]
+    message: "A tick, a status dot or a red box in SwiftUI is the kit's (SettingsTick, StatusDot, ProblemBox in Components/SwiftUIKit.swift)"
+    severity: error
   no_design_refs:
     regex: "\\.dc\\.html\\b"
     match_kinds:

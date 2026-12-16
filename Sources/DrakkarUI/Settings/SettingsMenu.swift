@@ -299,18 +299,3 @@ extension View {
         }
     }
 }
-
-/// The ✓ of the current item, the same in every menu and list of Settings and Workspace settings;
-/// off, it keeps its room so the labels stay in one column.
-struct SettingsTick: View {
-    var isOn: Bool
-    @Environment(\.settingsFonts) private var fonts
-
-    // VoiceOver hears the row selected instead: an invisible ✓ would name every row.
-    var body: some View {
-        Text("✓").font(fonts.font(DesignTokens.Text.caption)).foregroundStyle(
-            isOn ? Theme.Color.textBody.color : .clear
-        )
-        .accessibilityHidden(true)
-    }
-}
