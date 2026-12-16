@@ -130,7 +130,7 @@ enum BacklogType {
     static var workspace: NSFont { DesignTokens.Text.monoHint.nsFont }
     /// The title read in the card: 15 semibold; over the whole area: 18 semibold.
     static var cardTitle: NSFont { DesignTokens.Text.title.nsFont }
-    static var fullTitle: NSFont { DesignTokens.Text.title.resized(to: DesignTokens.Text.mdH2.size) }
+    static var fullTitle: NSFont { DesignTokens.Text.mdH2.nsFont }
     /// The title's field: 12.5; in Add to Backlog: 13.
     static var titleField: NSFont { Typography.row }
     static var dialogField: NSFont { DesignTokens.Text.body.nsFont }

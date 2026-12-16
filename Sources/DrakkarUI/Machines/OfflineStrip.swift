@@ -31,16 +31,8 @@ package final class OfflineStrip: Surface {
 
     /// Shows `lead`, as the strong first sentence, and `rest` after it.
     func show(lead: String, rest: String) {
-        let small = DesignTokens.Text.small
-        let strong = TextStyle(
-            family: small.family,
-            size: small.size,
-            lineHeight: small.lineHeight,
-            weight: DesignTokens.Text.bodyStrong.weight,
-            tracking: small.tracking
-        )
-        let words = RichText().add(lead, strong.nsFont, Theme.Color.textPrimary)
-        if !rest.isEmpty { words.add(" " + rest, small.nsFont, Theme.Color.textBody) }
+        let words = RichText().add(lead, DesignTokens.Text.smallStrong.nsFont, Theme.Color.textPrimary)
+        if !rest.isEmpty { words.add(" " + rest, DesignTokens.Text.small.nsFont, Theme.Color.textBody) }
         text.attributedStringValue = words.value
         needsLayout = true
     }

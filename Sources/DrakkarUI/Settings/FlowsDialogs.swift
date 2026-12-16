@@ -228,7 +228,7 @@ private final class RunsBlock: Surface, DialogBody {
     init(_ text: String) {
         label = TextLabel(
             text,
-            font: DesignTokens.Text.monoSmall.resized(to: DesignTokens.Text.small.size),
+            font: DesignTokens.Text.monoLabel.nsFont,
             color: Theme.Color.textPrimary
         )
         .wraps()

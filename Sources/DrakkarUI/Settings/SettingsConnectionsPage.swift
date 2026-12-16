@@ -91,7 +91,6 @@ package enum ConnectionsMetrics {
         bottom: DesignTokens.Space.s12,
         trailing: DesignTokens.Space.s20
     )
-    static let hintSize = DesignTokens.Text.hint.size
     static let rowMenuWidth = Scale.length(220)
     static let emptyTextWidth = Scale.length(400)
     static let nameTop: CGFloat = DesignTokens.Space.s4

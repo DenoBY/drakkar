@@ -155,7 +155,7 @@ enum SessionScreenMetrics {
 /// Fonts of the Sessions mode between the token sizes.
 enum SessionFonts {
     /// Bold text of accent buttons (Continue, Rename): 12 points, semibold.
-    static var accentButton: NSFont { DesignTokens.Text.title.resized(to: DesignTokens.Text.small.size) }
+    static var accentButton: NSFont { DesignTokens.Text.smallSemibold.nsFont }
     /// The match count of the find bar: mono 11.5.
     static var matchCount: NSFont { DesignTokens.Text.monoHint.nsFont }
     /// The note after the find bar's arrows: 11.5.

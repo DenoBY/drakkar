@@ -150,7 +150,7 @@ struct FlowPaneHead: View {
             FlowInlineField(
                 value: about,
                 placeholder: aboutPlaceholder,
-                font: fonts.nsFont(DesignTokens.Text.body, size: SettingsMetrics.fieldFont),
+                font: fonts.nsFont(DesignTokens.Text.row),
                 color: Theme.Color.textMuted,
                 lines: 2
             ) { describe($0.trimmingCharacters(in: .whitespacesAndNewlines)) }

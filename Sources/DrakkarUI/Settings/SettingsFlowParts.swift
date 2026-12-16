@@ -78,7 +78,6 @@ enum FlowsSettingsMetrics {
         bottom: DesignTokens.Space.s14,
         trailing: DesignTokens.Space.s20
     )
-    static let captionSize = DesignTokens.Text.hint.size
     static let controlGap: CGFloat = DesignTokens.Space.s8
     static let whenWidth = Scale.length(150)
     static let timingWidth = Scale.length(136)
@@ -450,7 +449,7 @@ struct FlowCaptionText: View {
     }
 
     private var captionFont: Font {
-        fonts.font(DesignTokens.Text.caption, size: FlowsSettingsMetrics.captionSize)
+        fonts.font(DesignTokens.Text.hint)
     }
 }
 

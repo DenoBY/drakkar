@@ -95,7 +95,7 @@ struct AutomationToolsTab: View {
             VStack(alignment: .leading, spacing: DesignTokens.Space.s10) {
                 HStack(alignment: .top, spacing: DesignTokens.Space.s12) {
                     Text("Everything is off until you turn it on. This folder's files are always allowed.")
-                        .font(fonts.font(DesignTokens.Text.caption, size: FlowsSettingsMetrics.captionSize))
+                        .font(fonts.font(DesignTokens.Text.hint))
                         .foregroundStyle(Theme.Color.textMuted.color)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     KitButton(title: "Add connection…") { model.openAddConnection() }
@@ -231,7 +231,7 @@ struct AutomationToolsTab: View {
     /// A muted line under a tool's row.
     private func hint(_ text: String) -> some View {
         Text(text)
-            .font(fonts.font(DesignTokens.Text.caption, size: FlowsSettingsMetrics.captionSize))
+            .font(fonts.font(DesignTokens.Text.hint))
             .foregroundStyle(Theme.Color.textMuted.color)
             .lineSpacing(AutomationsMetrics.hintLineGap)
             .fixedSize(horizontal: false, vertical: true)
@@ -296,7 +296,7 @@ struct AutomationToolsTab: View {
         names: [String],
         mark: KitCheckboxBox.Mark
     ) -> some View {
-        let font = fonts.font(DesignTokens.Text.caption, size: FlowsSettingsMetrics.captionSize)
+        let font = fonts.font(DesignTokens.Text.hint)
         groupRow(name: group.name, mark: mark, count: "", failed: false, blocked: group.blockedWords) {
             toggle(names)
         }
@@ -353,11 +353,11 @@ struct AutomationToolsTab: View {
                 Spacer(minLength: 0)
                 if let blocked {
                     Text(blocked)
-                        .font(fonts.font(DesignTokens.Text.caption, size: FlowsSettingsMetrics.captionSize))
+                        .font(fonts.font(DesignTokens.Text.hint))
                         .foregroundStyle(Theme.Color.statusError.color)
                 } else if failed {
                     Text("failed")
-                        .font(fonts.font(DesignTokens.Text.caption, size: FlowsSettingsMetrics.captionSize))
+                        .font(fonts.font(DesignTokens.Text.hint))
                         .foregroundStyle(Theme.Color.statusError.color)
                 } else {
                     Text(count).font(fonts.monoSmall).foregroundStyle(Theme.Color.textMuted.color)
@@ -413,7 +413,7 @@ struct AutomationToolsTab: View {
     /// Connections with none yet: a group of the list like the others, its box's place empty as there is nothing to
     /// turn on, and under it what a connection is with the links to add one.
     private var noConnectionsGroup: some View {
-        let font = fonts.font(DesignTokens.Text.caption, size: FlowsSettingsMetrics.captionSize)
+        let font = fonts.font(DesignTokens.Text.hint)
         return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: DesignTokens.Space.s8) {
                 Color.clear.frame(width: FlowsSettingsMetrics.checkbox, height: FlowsSettingsMetrics.checkbox)

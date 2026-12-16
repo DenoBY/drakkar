@@ -21,7 +21,6 @@ enum SettingsMetrics {
     static let keySearchIcon: CGFloat = 15
     static let clearKeysIcon: CGFloat = 11
     static let clearKeysButton: CGFloat = DesignTokens.Size.s16
-    static let fieldFont = DesignTokens.Text.row.size
     /// The page: `padding: 20px 28px 28px`, `gap: 24px` between groups, rows `gap: 12px`.
     static let pageInsets = EdgeInsets(
         top: DesignTokens.Space.s20,
@@ -52,7 +51,6 @@ enum SettingsMetrics {
     /// A dropdown choice with what it means under its label: `padding: 6px 10px`, `gap: 1px`, the
     /// meaning 11.5 points.
     static let menuDetailRowHeight = Scale.length(46)
-    static let menuDetailSize = DesignTokens.Text.hint.size
     static let menuDetailGap = Scale.length(1)
     /// The note under a dropdown's options lines up with their labels.
     static let menuNoteIndent = Scale.length(30)
@@ -133,19 +131,19 @@ struct SettingsFonts {
         self.scale = scale
     }
 
-    func font(_ style: TextStyle, size: Double? = nil) -> Font {
-        Font(nsFont(style, size: size))
+    func font(_ style: TextStyle) -> Font {
+        Font(nsFont(style))
     }
 
-    /// The AppKit font behind ``font(_:size:)``, for what is measured or drawn by AppKit.
-    func nsFont(_ style: TextStyle, size: Double? = nil) -> NSFont {
-        style.resized(to: (size ?? style.size) * scale)
+    /// The AppKit font behind ``font(_:)``, for what is measured or drawn by AppKit.
+    func nsFont(_ style: TextStyle) -> NSFont {
+        style.scaled(by: scale).nsFont
     }
 
     var body: Font { font(DesignTokens.Text.body) }
     var small: Font { font(DesignTokens.Text.small) }
-    var field: Font { font(DesignTokens.Text.body, size: SettingsMetrics.fieldFont) }
-    var mono: Font { font(DesignTokens.Text.monoSmall, size: DesignTokens.Text.small.size) }
+    var field: Font { font(DesignTokens.Text.row) }
+    var mono: Font { font(DesignTokens.Text.monoLabel) }
     var monoSmall: Font { font(DesignTokens.Text.monoSmall) }
     var caps: Font { font(DesignTokens.Text.labelCaps) }
     var title: Font { font(DesignTokens.Text.title) }
@@ -594,10 +592,7 @@ struct SettingsSelect: View {
                                     if let detail = option.detail {
                                         Text(detail)
                                             .font(
-                                                fonts.font(
-                                                    DesignTokens.Text.caption,
-                                                    size: SettingsMetrics.menuDetailSize
-                                                )
+                                                fonts.font(DesignTokens.Text.hint)
                                             )
                                             .foregroundStyle(Theme.Color.textMuted.color)
                                             .lineLimit(ticksCurrent ? nil : 1)

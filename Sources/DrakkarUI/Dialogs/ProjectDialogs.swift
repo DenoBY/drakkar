@@ -30,7 +30,6 @@ private enum ProjectDialogMetrics {
     /// apart; the programs in mono 12.
     static let tabGlyphColumn: CGFloat = DesignTokens.Size.s16
     static let tabRowGap: CGFloat = DesignTokens.Space.s4
-    static let programFont = DesignTokens.Text.small.size
     /// Tabs listed by name in Close other tabs; more are counted.
     static let listedTabs = 6
 }
@@ -431,7 +430,7 @@ private final class TabProgramsLine: FlippedView {
         glyph.alignment = .center
         self.name = TextLabel(name, font: Typography.row, color: Theme.Color.textPrimary)
         super.init(frame: .zero)
-        let mono = DesignTokens.Text.code.resized(to: ProjectDialogMetrics.programFont)
+        let mono = DesignTokens.Text.monoLabel.nsFont
         let text = NSMutableAttributedString()
         for part in RunningPrograms.parts(tabPrograms) {
             let font = part.isCommand ? mono : Typography.row

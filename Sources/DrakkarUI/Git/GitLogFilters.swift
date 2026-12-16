@@ -28,7 +28,6 @@ private enum FilterMetrics {
     /// The date range: two fields 26 tall sharing the row, From/To labels above, Apply beside, `padding: 4px 8px 6px`,
     /// the fields under the rows' icons.
     static let rangeFieldHeight: CGFloat = DesignTokens.Size.s26
-    static let rangeFont = DesignTokens.Text.hint.size
     static let rangeLabel: CGFloat = DesignTokens.Space.s16
     static let rangeInsets = NSEdgeInsets(
         top: DesignTokens.Space.s4,
@@ -104,7 +103,7 @@ package final class FilterChip: ClickableSurface {
         switch style {
         case .strong:
             value.use(DesignTokens.Text.small)
-            value.font = DesignTokens.Text.bodyStrong.resized(to: DesignTokens.Text.small.size)
+            value.font = DesignTokens.Text.smallStrong.nsFont
             value.color = Theme.Color.textPrimary
         case .mono(let color):
             value.use(DesignTokens.Text.monoSmall)
@@ -760,11 +759,11 @@ private final class RangeRow: FlippedView, NSTextFieldDelegate {
     private let apply = ChromeButton("Apply", style: .primary)
 
     init(from: String, to: String) {
-        let font = DesignTokens.Text.monoSmall.resized(to: FilterMetrics.rangeFont)
+        let font = DesignTokens.Text.monoHint.nsFont
         self.from = FieldBox(text: from, placeholder: "dd.mm.yy", font: font, padding: DesignTokens.Space.s6)
         self.to = FieldBox(text: to, placeholder: "dd.mm.yy", font: font, padding: DesignTokens.Space.s6)
         super.init(frame: .zero)
-        apply.textFont = DesignTokens.Text.title.resized(to: DesignTokens.Text.small.size)
+        apply.textFont = DesignTokens.Text.smallSemibold.nsFont
         apply.onPress = { [weak self] in self?.submit() }
         self.from.field.delegate = self
         self.to.field.delegate = self

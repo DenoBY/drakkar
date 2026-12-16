@@ -31,7 +31,6 @@ enum RunSetupMetrics {
         bottom: DesignTokens.Space.s8,
         right: DesignTokens.Space.s10
     )
-    static let batchFontSize = DesignTokens.Text.row.size
     static let batchRow = Scale.length(22)
 }
 
@@ -154,13 +153,13 @@ enum RunSetupDialog {
         let name = names.first ?? ""
         intro.attributedStringValue = introText(for: approval, runs: runsText(for: approval, in: isBatch ? nil : name))
         accessory.stringValue = "\(project.project.name) · " + (isBatch ? "\(count) new workspaces" : name)
-        accessory.font = DesignTokens.Text.monoSmall.resized(to: DesignTokens.Text.small.size)
+        accessory.font = DesignTokens.Text.monoLabel.nsFont
         batch.isHidden = !isBatch
         guard isBatch else { return }
         let under = creator(of: approval, project: project).map { " under \($0)" } ?? ""
         let line = TextLabel(
             "For \(count) new workspaces\(under): " + names.joined(separator: ", "),
-            font: DesignTokens.Text.body.resized(to: RunSetupMetrics.batchFontSize),
+            font: DesignTokens.Text.row.nsFont,
             color: Theme.Color.textPrimary
         )
         batch.set([(line, RunSetupMetrics.batchRow)])
@@ -230,7 +229,7 @@ enum RunSetupDialog {
         let text = output.isEmpty ? emptyText : output
         let close = ChromeButton("Close", style: .primary)
         let accessory = TextLabel(workspace, style: DesignTokens.Text.monoSmall, color: Theme.Color.textBody)
-        accessory.font = DesignTokens.Text.monoSmall.resized(to: DesignTokens.Text.small.size)
+        accessory.font = DesignTokens.Text.monoLabel.nsFont
         let lineCount = output.split(separator: "\n").count
         let outputView = OutputView(text)
         let dialog = DialogView(
@@ -424,5 +423,5 @@ private final class OutputView: FlippedView, DialogBody {
 
 /// The 12-point mono of commands and output in fields.
 enum CodeFont {
-    static var field: NSFont { DesignTokens.Text.monoSmall.resized(to: DesignTokens.Text.small.size) }
+    static var field: NSFont { DesignTokens.Text.monoLabel.nsFont }
 }

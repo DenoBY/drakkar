@@ -22,8 +22,6 @@ private enum ErrorCardMetrics {
     static let buttonHeight: CGFloat = DesignTokens.Size.s26
     /// Buttons that do not fit side by side go under each other.
     static let buttonGap: CGFloat = DesignTokens.Space.s6
-    /// Font size of the card's primary button.
-    static let buttonFont = DesignTokens.Text.small.size
 }
 
 /// What a button of the error card does.
@@ -111,7 +109,7 @@ package final class WorkspaceErrorCard: Surface {
             let result = ChromeButton(title, style: style)
             result.textFont =
                 style == .primary
-                ? DesignTokens.Text.title.resized(to: ErrorCardMetrics.buttonFont) : DesignTokens.Text.small.nsFont
+                ? DesignTokens.Text.smallSemibold.nsFont : DesignTokens.Text.small.nsFont
             return (result, action)
         }
         if !error.leftBehind.isEmpty {

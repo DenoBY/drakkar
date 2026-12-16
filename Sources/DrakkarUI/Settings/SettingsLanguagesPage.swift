@@ -9,7 +9,6 @@ private enum LanguagesMetrics {
     static let rowPadding = Scale.length(5)
     static let nameWidth = Scale.length(180)
     static let installHeight: CGFloat = DesignTokens.Size.s24
-    static let badgeFont = DesignTokens.Text.caption.size
     static let badgePadding = Scale.length(5)
     /// The note under a row starts under the command: row padding, name column, gap.
     static let noteIndent = Scale.length(206)
@@ -113,7 +112,7 @@ struct LanguagesPage: View {
 
     private var userFileBadge: some View {
         Text("from lsp.json")
-            .font(fonts.font(DesignTokens.Text.caption, size: LanguagesMetrics.badgeFont))
+            .font(fonts.font(DesignTokens.Text.caption))
             .foregroundStyle(Theme.Color.textBody.color)
             .padding(.horizontal, LanguagesMetrics.badgePadding)
             .background(RoundedRectangle(cornerRadius: DesignTokens.Radius.xs).fill(Theme.Color.surfacePressed.color))

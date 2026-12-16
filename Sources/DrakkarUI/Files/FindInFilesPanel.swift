@@ -10,12 +10,12 @@ package final class FindInFilesPanel: Surface, NSTextFieldDelegate, NSOpenSavePa
     private let search: FileSearch
     private let searchIcon = IconView(.search, size: FilesMetrics.panelIcon, color: Theme.Color.textMuted)
     private let field = FindQueryField(font: FilesFonts.findPanelField, placeholder: "Text to find")
-    private let matchCase = OptionToggle("Aa", hint: "Match case", fontSize: FilesMetrics.findPanelOptionFont)
-    private let words = OptionToggle("W", hint: "Whole words", fontSize: FilesMetrics.findPanelOptionFont)
+    private let matchCase = OptionToggle("Aa", hint: "Match case", style: FilesMetrics.findPanelOptionFont)
+    private let words = OptionToggle("W", hint: "Whole words", style: FilesMetrics.findPanelOptionFont)
     private let regex = OptionToggle(
         ".*",
         hint: "Regex: the query is a regular expression",
-        fontSize: FilesMetrics.findPanelOptionFont
+        style: FilesMetrics.findPanelOptionFont
     )
     private let queryLine = Surface(background: Theme.Color.borderDivider)
     private let scope = SegmentedControl(

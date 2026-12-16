@@ -32,7 +32,7 @@ final class WelcomeOpenButton: NSControl {
 
     override package var isFlipped: Bool { true }
 
-    private var titleFont: NSFont { DesignTokens.Text.title.resized(to: DesignTokens.Text.body.size) }
+    private var titleFont: NSFont { DesignTokens.Text.bodySemibold.nsFont }
     private var shortcutFont: NSFont { DesignTokens.Text.monoSmall.nsFont }
 
     override package var intrinsicContentSize: NSSize {

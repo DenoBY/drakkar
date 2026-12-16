@@ -1604,7 +1604,7 @@ private final class TreeRowView: ClickableSurface {
             isSelected || row.isProject || row.isHead
             ? Theme.Color.textPrimary : Theme.Color.textBody
         title = TextLabel(row.title, style: DesignTokens.Text.small, color: color)
-        if row.isProject { title.font = DesignTokens.Text.title.resized(to: DesignTokens.Text.small.size) }
+        if row.isProject { title.font = DesignTokens.Text.smallSemibold.nsFont }
         detail = row.detail.map { TextLabel($0, style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted) }
         super.init(
             background: isSelected ? Theme.Color.surfaceSelected : nil,
@@ -2045,7 +2045,7 @@ private final class CommitMessageView: FlippedView {
         let text = NSMutableAttributedString(
             string: subject,
             attributes: [
-                .font: DesignTokens.Text.title.resized(to: style.size),
+                .font: DesignTokens.Text.bodySemibold.nsFont,
                 .foregroundColor: Theme.Color.textPrimary.nsColor,
                 .paragraphStyle: paragraph,
             ]

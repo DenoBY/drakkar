@@ -173,7 +173,7 @@ final class ConnectionsDialogs {
             title: "Key on \(machine)",
             accessory: TextLabel(
                 connection,
-                font: DesignTokens.Text.monoSmall.resized(to: DesignTokens.Text.small.size),
+                font: DesignTokens.Text.monoLabel.nsFont,
                 color: Theme.Color.textMuted
             ),
             width: ConnectionDialogMetrics.formWidth,
@@ -801,7 +801,7 @@ final class ConnectionImportBody: FlippedView, DialogBody {
             .add("What \(source) already has on this Mac, in the same ", Typography.row, Theme.Color.textMuted)
             .add(
                 "mcpServers",
-                DesignTokens.Text.monoSmall.resized(to: Typography.row.pointSize),
+                Typography.monoRow,
                 Theme.Color.textPrimary
             )
             .add(
@@ -809,7 +809,7 @@ final class ConnectionImportBody: FlippedView, DialogBody {
                 Typography.row,
                 Theme.Color.textMuted
             )
-            .add("${NAME}", DesignTokens.Text.monoSmall.resized(to: Typography.row.pointSize), Theme.Color.textPrimary)
+            .add("${NAME}", Typography.monoRow, Theme.Color.textPrimary)
             .add(" in their place. \(source)'s own settings stay as they are.", Typography.row, Theme.Color.textMuted)
             .value
         addSubview(intro)

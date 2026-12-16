@@ -146,7 +146,6 @@ enum ReviewMetrics {
     static let editorTextTop: CGFloat = DesignTokens.Space.s4
     static let editorFooterGap: CGFloat = DesignTokens.Space.s4
     static let editorButtonHeight: CGFloat = DesignTokens.Size.s24
-    static let editorCaption = DesignTokens.Text.hint.size
 
     // MARK: - Footer
 
@@ -292,9 +291,9 @@ enum ReviewMetrics {
 /// Fonts of the Review mode between the token sizes.
 enum ReviewType {
     /// 13-point semibold words.
-    static var strong: NSFont { DesignTokens.Text.heading.resized(to: DesignTokens.Text.body.size) }
+    static var strong: NSFont { DesignTokens.Text.bodySemibold.nsFont }
     /// "Cannot be undone." in the Rollback dialog: `font-weight: 600` at 12 points.
-    static var strong12: NSFont { DesignTokens.Text.heading.resized(to: DesignTokens.Text.small.size) }
+    static var strong12: NSFont { DesignTokens.Text.smallSemibold.nsFont }
     /// Mono 12 of chips and counts.
     static var mono12: NSFont { DesignTokens.Text.monoLabel.nsFont }
     /// Semibold 12.5 of folder names.

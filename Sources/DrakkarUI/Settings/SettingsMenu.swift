@@ -104,7 +104,7 @@ struct SettingsMenu: View {
                 Text(item.label).font(fonts.field).foregroundStyle(labelColor(item).color)
                 if let note = item.note {
                     Text(note)
-                        .font(fonts.font(DesignTokens.Text.caption, size: SettingsMenuMetrics.noteSize))
+                        .font(fonts.font(DesignTokens.Text.hint))
                         .foregroundStyle(noteColor(item).color)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -247,7 +247,6 @@ private enum SettingsMenuMetrics {
     static let dividerGap = Scale.length(5)
     static let twoLineInset = Scale.length(5)
     static let noteGap = Scale.length(1)
-    static let noteSize = DesignTokens.Text.hint.size
     /// The › of an item with a submenu.
     static let submenuChevron: CGFloat = 10
     /// The menu's coordinate space, where its items' submenus open.
@@ -309,7 +308,9 @@ struct SettingsTick: View {
 
     // VoiceOver hears the row selected instead: an invisible ✓ would name every row.
     var body: some View {
-        Text("✓").font(fonts.font(DesignTokens.Text.caption)).foregroundStyle(isOn ? Theme.Color.textBody.color : .clear)
-            .accessibilityHidden(true)
+        Text("✓").font(fonts.font(DesignTokens.Text.caption)).foregroundStyle(
+            isOn ? Theme.Color.textBody.color : .clear
+        )
+        .accessibilityHidden(true)
     }
 }

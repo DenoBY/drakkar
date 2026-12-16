@@ -60,8 +60,6 @@ private enum MenuMetrics {
     static let moreColumn: CGFloat = 12
     /// Room always kept for the title when a note is long.
     static let titleReserve: CGFloat = DesignTokens.Size.s40
-    /// Font size of group rows (Recent, Local, Remote).
-    static let groupFont = DesignTokens.Text.body.size
     /// Icon in a header row.
     static let headerIcon: CGFloat = 12
     /// The tag on the right of a row: `height: 18px; padding: 0 6px`.
@@ -1243,7 +1241,7 @@ final class MenuRowView: Surface {
             item.monoTitle
             ? Typography.monoRow
             : (item.isGroup
-                ? DesignTokens.Text.heading.resized(to: MenuMetrics.groupFont) : DesignTokens.Text.body.nsFont)
+                ? DesignTokens.Text.bodySemibold.nsFont : DesignTokens.Text.body.nsFont)
         title = TextLabel(item.title, font: font, color: foreground)
         if let count = item.titleCount {
             let text = NSMutableAttributedString(

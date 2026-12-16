@@ -17,7 +17,7 @@ private enum FileNameDialogMetrics {
     static let spinnerDiameter = Scale.length(11)
     static let spinnerLine = Scale.length(1.5)
     static var titleName: NSFont {
-        let font = DesignTokens.Text.code.resized(to: DesignTokens.Text.body.size)
+        let font = DesignTokens.Text.monoBody.nsFont
         return NSFontManager.shared.convert(font, toHaveTrait: .boldFontMask)
     }
     static var problemName: NSFont { DesignTokens.Text.monoHint.nsFont }

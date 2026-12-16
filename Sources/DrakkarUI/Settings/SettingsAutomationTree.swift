@@ -301,7 +301,7 @@ private struct AutomationRow: View {
 
     private func words(_ text: String, _ shown: AutomationRowState) -> some View {
         Text(text)
-            .font(fonts.font(DesignTokens.Text.caption, size: FlowsSettingsMetrics.captionSize))
+            .font(fonts.font(DesignTokens.Text.hint))
             .foregroundStyle((shown.tone.color ?? (isSelected ? Theme.Color.textBody : Theme.Color.textMuted)).color)
             .lineLimit(1)
             .truncationMode(.tail)
@@ -348,7 +348,7 @@ private struct AutomationSkillRow: View {
                     .lineLimit(1)
                     .truncationMode(.tail)
                 Text("the agent loads it")
-                    .font(fonts.font(DesignTokens.Text.caption, size: FlowsSettingsMetrics.captionSize))
+                    .font(fonts.font(DesignTokens.Text.hint))
                     .foregroundStyle((isSelected ? Theme.Color.textBody : Theme.Color.textMuted).color)
                     .lineLimit(1)
             }

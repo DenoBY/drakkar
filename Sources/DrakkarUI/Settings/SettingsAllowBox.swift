@@ -13,8 +13,6 @@ enum AllowBoxMetrics {
     static let gap: CGFloat = DesignTokens.Space.s3
     /// More above a group's name that follows a row of the group before, 5 over ``gap``.
     static let groupTop = Scale.length(5)
-    /// The muted lines under the head: a command's label, when it runs, whose edit it is.
-    static let captionSize = DesignTokens.Text.hint.size
 }
 
 /// The yellow box of something an agent changed that waits for Allow: the head saying what changed, all
@@ -71,7 +69,7 @@ struct AllowBoxCaption: View {
 
     var body: some View {
         Text(text)
-            .font(fonts.font(DesignTokens.Text.caption, size: AllowBoxMetrics.captionSize))
+            .font(fonts.font(DesignTokens.Text.hint))
             .foregroundStyle(Theme.Color.textMuted.color)
             .fixedSize(horizontal: false, vertical: true)
     }

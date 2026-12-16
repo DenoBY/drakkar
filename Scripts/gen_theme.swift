@@ -277,9 +277,9 @@ out +=
     "        package static let mono = \"\(tokens.type.families.mono.split(separator: ",")[0].replacingOccurrences(of: "\"", with: ""))\"\n"
 out += "    }\n\n"
 
-// Chrome sizes follow Interface font size (`InterfaceScale`); these keep their own: code and the
+// Chrome sizes follow Interface font size (`InterfaceScale`); these keep their own: code, the editor and the
 // transcript are mono text sized by their own settings, scroller and radius values are drawn shapes.
-let unscaledText: Set = ["terminal", "code"]
+let unscaledText: Set = ["terminal", "code", "editor", "editor-strong"]
 let unscaledSizePrefix = "size-scroller"
 
 /// Letter spacing in em, as `TextStyle.tracking` keeps it.

@@ -408,7 +408,7 @@ private final class LineView: FlippedView {
         let words = NSMutableAttributedString()
         for (part, mono) in line.text {
             let style =
-                mono ? DesignTokens.Text.code.resizedStyle(DesignTokens.Text.small.size) : DesignTokens.Text.body
+                mono ? DesignTokens.Text.monoLabel : DesignTokens.Text.body
             let color = mono ? Theme.Color.textPrimary : Theme.Color.textBody
             words.append(
                 NSAttributedString(string: part, attributes: [.font: style.nsFont, .foregroundColor: color.nsColor])

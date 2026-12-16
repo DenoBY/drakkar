@@ -301,12 +301,18 @@ extension DesignTokens {
         package static var body: TextStyle { Base.body.scaled(by: InterfaceScale.factor) }
         /// Workspace and file names in rows.
         package static var bodyStrong: TextStyle { Base.bodyStrong.scaled(by: InterfaceScale.factor) }
+        /// Strong words inside body text: a commit subject, matched letters, a project name in a row.
+        package static var bodySemibold: TextStyle { Base.bodySemibold.scaled(by: InterfaceScale.factor) }
         /// Tab rows, field text and pane text in chrome.
         package static var row: TextStyle { Base.row.scaled(by: InterfaceScale.factor) }
         /// Primary buttons; bold folder rows in Review.
         package static var button: TextStyle { Base.button.scaled(by: InterfaceScale.factor) }
         /// Form labels, hints, secondary buttons.
         package static var small: TextStyle { Base.small.scaled(by: InterfaceScale.factor) }
+        /// The strong lead of a small sentence; a chosen value in a small field.
+        package static var smallStrong: TextStyle { Base.smallStrong.scaled(by: InterfaceScale.factor) }
+        /// Small action buttons and project rows in small lists.
+        package static var smallSemibold: TextStyle { Base.smallSemibold.scaled(by: InterfaceScale.factor) }
         /// Hints and details under rows and fields, compact controls, menu details.
         package static var hint: TextStyle { Base.hint.scaled(by: InterfaceScale.factor) }
         /// Counts, badges.
@@ -325,12 +331,22 @@ extension DesignTokens {
         package static let terminal = Base.terminal
         /// Diff and code in review; 22px rows.
         package static let code = Base.code
+        /// Code in the Files editor; 22px rows.
+        package static let editor = Base.editor
+        /// A table's header row in the Files editor.
+        package static let editorStrong = Base.editorStrong
+        /// Mono text beside body text: the query of Find in files, a file name being typed.
+        package static var monoBody: TextStyle { Base.monoBody.scaled(by: InterfaceScale.factor) }
+        /// Branch and workspace names in rows and fields of the chrome; find fields.
+        package static var monoRow: TextStyle { Base.monoRow.scaled(by: InterfaceScale.factor) }
         /// Task numbers, paths and names in mono beside small text.
         package static var monoLabel: TextStyle { Base.monoLabel.scaled(by: InterfaceScale.factor) }
         /// Branch names, counts and mono details beside hint text.
         package static var monoHint: TextStyle { Base.monoHint.scaled(by: InterfaceScale.factor) }
         /// Paths, diff stats, branch names, shortcuts in chrome.
         package static var monoSmall: TextStyle { Base.monoSmall.scaled(by: InterfaceScale.factor) }
+        /// Letters on a project tile.
+        package static var monoSmallStrong: TextStyle { Base.monoSmallStrong.scaled(by: InterfaceScale.factor) }
         /// Short mono marks beside a row: the count of more projects, a workspace label, session and flow tags.
         package static var monoTiny: TextStyle { Base.monoTiny.scaled(by: InterfaceScale.factor) }
 
@@ -341,9 +357,12 @@ extension DesignTokens {
             package static let heading = TextStyle(family: Font.sans, size: 14, lineHeight: 20, weight: 600, tracking: 0)
             package static let body = TextStyle(family: Font.sans, size: 13, lineHeight: 18, weight: 400, tracking: 0)
             package static let bodyStrong = TextStyle(family: Font.sans, size: 13, lineHeight: 18, weight: 500, tracking: 0)
+            package static let bodySemibold = TextStyle(family: Font.sans, size: 13, lineHeight: 18, weight: 600, tracking: 0)
             package static let row = TextStyle(family: Font.sans, size: 12.5, lineHeight: 18, weight: 400, tracking: 0)
             package static let button = TextStyle(family: Font.sans, size: 12.5, lineHeight: 18, weight: 600, tracking: 0)
             package static let small = TextStyle(family: Font.sans, size: 12, lineHeight: 18, weight: 400, tracking: 0)
+            package static let smallStrong = TextStyle(family: Font.sans, size: 12, lineHeight: 18, weight: 500, tracking: 0)
+            package static let smallSemibold = TextStyle(family: Font.sans, size: 12, lineHeight: 18, weight: 600, tracking: 0)
             package static let hint = TextStyle(family: Font.sans, size: 11.5, lineHeight: 16, weight: 400, tracking: 0)
             package static let caption = TextStyle(family: Font.sans, size: 11, lineHeight: 16, weight: 400, tracking: 0)
             package static let glyphLarge = TextStyle(family: Font.sans, size: 26, lineHeight: 32, weight: 400, tracking: 0)
@@ -353,9 +372,14 @@ extension DesignTokens {
             package static let mdBody = TextStyle(family: Font.sans, size: 13, lineHeight: 22, weight: 400, tracking: 0)
             package static let terminal = TextStyle(family: Font.mono, size: 13, lineHeight: 20.15, weight: 400, tracking: 0)
             package static let code = TextStyle(family: Font.mono, size: 12.5, lineHeight: 22, weight: 400, tracking: 0)
+            package static let editor = TextStyle(family: Font.mono, size: 13, lineHeight: 22, weight: 400, tracking: 0)
+            package static let editorStrong = TextStyle(family: Font.mono, size: 13, lineHeight: 22, weight: 500, tracking: 0)
+            package static let monoBody = TextStyle(family: Font.mono, size: 13, lineHeight: 18, weight: 400, tracking: 0)
+            package static let monoRow = TextStyle(family: Font.mono, size: 12.5, lineHeight: 18, weight: 400, tracking: 0)
             package static let monoLabel = TextStyle(family: Font.mono, size: 12, lineHeight: 16, weight: 400, tracking: 0)
             package static let monoHint = TextStyle(family: Font.mono, size: 11.5, lineHeight: 16, weight: 400, tracking: 0)
             package static let monoSmall = TextStyle(family: Font.mono, size: 11, lineHeight: 16, weight: 400, tracking: 0)
+            package static let monoSmallStrong = TextStyle(family: Font.mono, size: 11, lineHeight: 16, weight: 500, tracking: 0)
             package static let monoTiny = TextStyle(family: Font.mono, size: 10.5, lineHeight: 14, weight: 400, tracking: 0)
         }
     }

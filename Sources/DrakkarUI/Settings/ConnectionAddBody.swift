@@ -65,10 +65,10 @@ final class ConnectionAddBody: FlippedView, DialogBody, NSTextFieldDelegate {
     private let user: FieldBox
     private let value: FieldBox
     private let passphrase: FieldBox
-    private let keySelect = FormSelect(font: DesignTokens.Text.monoSmall.resized(to: DesignTokens.Text.small.size))
+    private let keySelect = FormSelect(font: DesignTokens.Text.monoLabel.nsFont)
     private let environmentLabel = ConnectionAddBody.label("Environment")
     private let environmentSelect = FormSelect(
-        font: DesignTokens.Text.monoSmall.resized(to: DesignTokens.Text.small.size)
+        font: DesignTokens.Text.monoLabel.nsFont
     )
     /// The environment of the new connection's server, `nil` for none.
     private var environment: ServerEnvironment?
@@ -150,7 +150,7 @@ final class ConnectionAddBody: FlippedView, DialogBody, NSTextFieldDelegate {
             .add("Paste the ", Typography.row, Theme.Color.textMuted)
             .add(
                 "mcpServers",
-                DesignTokens.Text.monoSmall.resized(to: Typography.row.pointSize),
+                Typography.monoRow,
                 Theme.Color.textPrimary
             )
             .add(
@@ -208,7 +208,7 @@ final class ConnectionAddBody: FlippedView, DialogBody, NSTextFieldDelegate {
     private static func hint(_ text: String) -> TextLabel {
         TextLabel(
             text,
-            font: DesignTokens.Text.caption.resized(to: ConnectionsMetrics.hintSize),
+            font: DesignTokens.Text.hint.nsFont,
             color: Theme.Color.textMuted
         )
         .wraps()

@@ -231,6 +231,9 @@
   --text-body-strong-size: 13px;
   --text-body-strong-line: 18px;
   --text-body-strong-weight: 500;
+  --text-body-semibold-size: 13px;
+  --text-body-semibold-line: 18px;
+  --text-body-semibold-weight: 600;
   --text-row-size: 12.5px;
   --text-row-line: 18px;
   --text-row-weight: 400;
@@ -240,6 +243,12 @@
   --text-small-size: 12px;
   --text-small-line: 18px;
   --text-small-weight: 400;
+  --text-small-strong-size: 12px;
+  --text-small-strong-line: 18px;
+  --text-small-strong-weight: 500;
+  --text-small-semibold-size: 12px;
+  --text-small-semibold-line: 18px;
+  --text-small-semibold-weight: 600;
   --text-hint-size: 11.5px;
   --text-hint-line: 16px;
   --text-hint-weight: 400;
@@ -267,6 +276,18 @@
   --text-code-size: 12.5px;
   --text-code-line: 22px;
   --text-code-weight: 400;
+  --text-editor-size: 13px;
+  --text-editor-line: 22px;
+  --text-editor-weight: 400;
+  --text-editor-strong-size: 13px;
+  --text-editor-strong-line: 22px;
+  --text-editor-strong-weight: 500;
+  --text-mono-body-size: 13px;
+  --text-mono-body-line: 18px;
+  --text-mono-body-weight: 400;
+  --text-mono-row-size: 12.5px;
+  --text-mono-row-line: 18px;
+  --text-mono-row-weight: 400;
   --text-mono-label-size: 12px;
   --text-mono-label-line: 16px;
   --text-mono-label-weight: 400;
@@ -276,6 +297,9 @@
   --text-mono-small-size: 11px;
   --text-mono-small-line: 16px;
   --text-mono-small-weight: 400;
+  --text-mono-small-strong-size: 11px;
+  --text-mono-small-strong-line: 16px;
+  --text-mono-small-strong-weight: 500;
   --text-mono-tiny-size: 10.5px;
   --text-mono-tiny-line: 14px;
   --text-mono-tiny-weight: 400;
@@ -287,9 +311,12 @@
 .t-heading { font: 600 14px/20px var(--font-sans); }
 .t-body { font: 400 13px/18px var(--font-sans); }
 .t-body-strong { font: 500 13px/18px var(--font-sans); }
+.t-body-semibold { font: 600 13px/18px var(--font-sans); }
 .t-row { font: 400 12.5px/18px var(--font-sans); }
 .t-button { font: 600 12.5px/18px var(--font-sans); }
 .t-small { font: 400 12px/18px var(--font-sans); }
+.t-small-strong { font: 500 12px/18px var(--font-sans); }
+.t-small-semibold { font: 600 12px/18px var(--font-sans); }
 .t-hint { font: 400 11.5px/16px var(--font-sans); }
 .t-caption { font: 400 11px/16px var(--font-sans); }
 .t-glyph-large { font: 400 26px/32px var(--font-sans); }
@@ -299,7 +326,12 @@
 .t-md-body { font: 400 13px/22px var(--font-sans); }
 .t-terminal { font: 400 13px/1.55 var(--font-mono); }
 .t-code { font: 400 12.5px/22px var(--font-mono); }
+.t-editor { font: 400 13px/22px var(--font-mono); }
+.t-editor-strong { font: 500 13px/22px var(--font-mono); }
+.t-mono-body { font: 400 13px/18px var(--font-mono); }
+.t-mono-row { font: 400 12.5px/18px var(--font-mono); }
 .t-mono-label { font: 400 12px/16px var(--font-mono); }
 .t-mono-hint { font: 400 11.5px/16px var(--font-mono); }
 .t-mono-small { font: 400 11px/16px var(--font-mono); }
+.t-mono-small-strong { font: 500 11px/16px var(--font-mono); }
 .t-mono-tiny { font: 400 10.5px/14px var(--font-mono); }

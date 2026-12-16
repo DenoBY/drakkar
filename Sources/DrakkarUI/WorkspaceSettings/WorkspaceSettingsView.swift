@@ -40,7 +40,6 @@ package enum WorkspaceSettingsMetrics {
     /// The warning under a synced line git sees: `padding: 0 8px 7px 10px`, a 13-point icon.
     static let visibleBottom = Scale.length(7)
     static let visibleIcon: CGFloat = 13
-    static let visibleCaptionSize = DesignTokens.Text.hint.size
     /// `copy | sync` of a copy line: segments 18 tall, `padding: 0 7px`.
     static let modeHeight: CGFloat = DesignTokens.Size.s18
     static let modePadding = Scale.length(7)
@@ -811,7 +810,7 @@ struct WorkspaceSettingsView: View {
             }
             if shared, rows.isEmpty {
                 Text(WorkspaceSettingsForm.emptySharedHint)
-                    .font(fonts.font(DesignTokens.Text.caption, size: WorkspaceSettingsMetrics.visibleCaptionSize))
+                    .font(fonts.font(DesignTokens.Text.hint))
                     .foregroundStyle(Theme.Color.textMuted.color)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, WorkspaceSettingsMetrics.copyRowInsets.leading)
@@ -936,7 +935,7 @@ struct WorkspaceSettingsView: View {
     /// What a shared line says of the machines: `syncing to HardBox`, `HardBox offline · will sync`, `changed on this
     /// Mac and HardBox · Choose`, Choose asking which version every machine keeps.
     private func statusView(_ row: WorkspaceCopyRow, text: String) -> some View {
-        let font = fonts.font(DesignTokens.Text.caption, size: WorkspaceSettingsMetrics.visibleCaptionSize)
+        let font = fonts.font(DesignTokens.Text.hint)
         let isConflict = !machines.conflictSides(of: row).isEmpty
         let machines = machines
         return HStack(spacing: DesignTokens.Space.s6) {
@@ -966,7 +965,7 @@ struct WorkspaceSettingsView: View {
     /// machines`, which opens Share parts of `.claude/`. Each wraps rather than cut short: on one line the note lost
     /// its end to the link.
     private func sharePartsLine(_ row: WorkspaceCopyRow, _ parts: [SharePart]) -> some View {
-        let font = fonts.font(DesignTokens.Text.caption, size: WorkspaceSettingsMetrics.visibleCaptionSize)
+        let font = fonts.font(DesignTokens.Text.hint)
         let form = form
         let machines = machines
         return VStack(alignment: .leading, spacing: DesignTokens.Space.s2) {
@@ -990,7 +989,7 @@ struct WorkspaceSettingsView: View {
     /// machine's own files, when all that lies in it is each machine's own.
     private func nothingToShareLine(_ own: [String]) -> some View {
         Text(WorkspaceSettingsForm.nothingToShareNote(own))
-            .font(fonts.font(DesignTokens.Text.caption, size: WorkspaceSettingsMetrics.visibleCaptionSize))
+            .font(fonts.font(DesignTokens.Text.hint))
             .foregroundStyle(Theme.Color.textMuted.color)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -1133,7 +1132,7 @@ struct WorkspaceSettingsView: View {
     /// machines (``WorkspaceSettingsMachines/ignoreTitle(for:)``); a link, not a button, so nothing stands out of
     /// the row's columns.
     private func visibleToGitLine(_ row: WorkspaceCopyRow) -> some View {
-        let font = fonts.font(DesignTokens.Text.caption, size: WorkspaceSettingsMetrics.visibleCaptionSize)
+        let font = fonts.font(DesignTokens.Text.hint)
         let machines = machines
         return HStack(spacing: DesignTokens.Space.s6) {
             SettingsIcon(data: Icon.warning.pathData)
@@ -1159,7 +1158,7 @@ struct WorkspaceSettingsView: View {
     /// `⚠ Waits for you: the agent asks to share it · Allow` under a line an agent asked every machine to keep the same,
     /// as under the lines an agent saved that wait (``visibleToGitLine(_:)``).
     private func askedLine(_ row: WorkspaceCopyRow) -> some View {
-        let font = fonts.font(DesignTokens.Text.caption, size: WorkspaceSettingsMetrics.visibleCaptionSize)
+        let font = fonts.font(DesignTokens.Text.hint)
         let form = form
         return HStack(spacing: DesignTokens.Space.s6) {
             SettingsIcon(data: Icon.warning.pathData)
@@ -1380,8 +1379,7 @@ struct WorkspaceSettingsView: View {
     private var doneButton: some View {
         Button(action: done) {
             Text(form.isFromRepository ? "Close" : "Done")
-                .font(fonts.font(DesignTokens.Text.bodyStrong, size: SettingsMetrics.fieldFont))
-                .fontWeight(.semibold)
+                .font(fonts.font(DesignTokens.Text.button))
                 .foregroundStyle(Theme.Color.onAccent.color)
                 .padding(.horizontal, WorkspaceSettingsMetrics.buttonPadding)
                 .frame(height: WorkspaceSettingsMetrics.buttonHeight)
@@ -1415,7 +1413,7 @@ struct WorkspaceSettingsView: View {
         return Button(action: askAgent) {
             HStack(spacing: DesignTokens.Space.s6) {
                 Text("Ask")
-                Text.agentMark(agent, font: fonts.nsFont(DesignTokens.Text.body, size: SettingsMetrics.fieldFont))
+                Text.agentMark(agent, font: fonts.nsFont(DesignTokens.Text.row))
                 Text(selection.askTarget.map { "\(agent.name) to set up \($0)" } ?? "\(agent.name) to set up")
                     .lineLimit(1)
                     .truncationMode(.middle)

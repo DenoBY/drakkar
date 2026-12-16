@@ -13,7 +13,6 @@ private enum OperationMetrics {
     static let barPadding: CGFloat = DesignTokens.Space.s4
     static let buttonHeight: CGFloat = DesignTokens.Size.s26
     static let gap: CGFloat = DesignTokens.Space.s10
-    static let refFont = DesignTokens.Text.small.size
     static let questionWidth = Scale.length(440)
     static let skipQuestionWidth = Scale.length(460)
     static let questionGap: CGFloat = DesignTokens.Space.s10
@@ -92,7 +91,7 @@ final class OperationBar: Surface {
                 Theme.Color.textPrimary
             )
         )
-        let mono = DesignTokens.Text.monoSmall.resized(to: OperationMetrics.refFont)
+        let mono = DesignTokens.Text.monoLabel.nsFont
         text.append(GitFormat.text(parts.incoming, mono, Theme.Color.textPrimary))
         text.append(GitFormat.text(parts.tail, small, Theme.Color.textPrimary))
         message.attributedStringValue = text

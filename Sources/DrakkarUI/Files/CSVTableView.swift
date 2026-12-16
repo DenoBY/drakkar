@@ -29,7 +29,7 @@ package final class CSVTableView: FlippedView, NSTextFieldDelegate {
     private let filterBar = Surface(background: Theme.Color.surfaceTerminal)
     private let fieldBox = FieldSurface()
     private let searchIcon = IconView(.search, size: FilesMetrics.tabIcon, color: Theme.Color.textMuted)
-    private let field = PlainField(font: FilesFonts.findField, placeholder: "Filter rows")
+    private let field = PlainField(font: Typography.monoRow, placeholder: "Filter rows")
     private let findKey = TextLabel("⌘F", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
     private let clear = ChromeButton(icon: .close, style: .tabClose)
     private let emptyTitle = TextLabel("", style: DesignTokens.Text.body, color: Theme.Color.textBody)

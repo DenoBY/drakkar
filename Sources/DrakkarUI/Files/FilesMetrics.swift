@@ -73,7 +73,6 @@ enum FilesMetrics {
     // MARK: - Code
 
     /// Code: 13 pt mono on 22 pt lines.
-    static let codeFontSize: CGFloat = 13
     static let codeLineHeight: CGFloat = 22
     /// Gutter: numbers in 50 (10 of it padding), a 3 wide change bar against the gutter's right
     /// edge, a 1-point divider; the code starts 10 past the divider.
@@ -160,9 +159,9 @@ enum FilesMetrics {
     static let findReplaceIndent = Scale.length(40)
     /// The Replace row: `min-height: 36px`.
     static let findReplaceRow: CGFloat = DesignTokens.Size.s36
-    /// Option toggles: 11.5 pt in the find bar, 12 pt in Find in files.
-    static let findBarOptionFont = CGFloat(DesignTokens.Text.hint.size)
-    static let findPanelOptionFont = CGFloat(DesignTokens.Text.small.size)
+    /// Option toggles: mono 11.5 in the find bar, mono 12 in Find in files.
+    static var findBarOptionFont: TextStyle { DesignTokens.Text.monoHint }
+    static var findPanelOptionFont: TextStyle { DesignTokens.Text.monoLabel }
     /// The chevron before the field: 22 wide.
     static let findChevronWidth: CGFloat = 22
     /// Room the find bar keeps right of the field for its buttons when the window is narrow.
@@ -261,32 +260,20 @@ enum FilesMetrics {
 
 /// Fonts of the tree and the editor built from the type tokens.
 enum FilesFonts {
-    /// The editor's code font: the code style at 13 pt.
-    static var code: NSFont { DesignTokens.Text.code.resized(to: FilesMetrics.codeFontSize) }
+    /// The editor's code font.
+    static var code: NSFont { DesignTokens.Text.editor.nsFont }
     /// Code in popups and previews: the code style as it is (12.5 pt).
     static var codeSmall: NSFont { DesignTokens.Text.code.nsFont }
-    /// The text of a find field, which is chrome: the code style (12.5 pt) at Interface font size.
-    static var findField: NSFont { DesignTokens.Text.code.scaled(by: InterfaceScale.factor).nsFont }
-    /// The query in Find in files, in its field and its empty state: mono 13 at Interface font size.
-    static var findPanelField: NSFont { DesignTokens.Text.code.resized(to: Scale.font(FilesMetrics.codeFontSize)) }
+    /// The query in Find in files, in its field and its empty state.
+    static var findPanelField: NSFont { DesignTokens.Text.monoBody.nsFont }
     /// Mono 11 for hints and counts.
     static var monoSmall: NSFont { DesignTokens.Text.monoSmall.nsFont }
     /// Tree rows and tab names.
     static var row: NSFont { Typography.row }
     /// Mono 12 for paths in the chrome: Find in files' folder field and preview header.
     static var pathCaption: NSFont { DesignTokens.Text.monoLabel.nsFont }
-    /// A table's header: the code font at 13 pt, medium.
-    static var csvHeader: NSFont {
-        let code = DesignTokens.Text.code
-        return TextStyle(
-            family: code.family,
-            size: FilesMetrics.codeFontSize,
-            lineHeight: code.lineHeight,
-            weight: 500,
-            tracking: 0
-        )
-        .nsFont
-    }
+    /// A table's header: the editor's font, medium.
+    static var csvHeader: NSFont { DesignTokens.Text.editorStrong.nsFont }
     /// Matched letters in Open file: semibold 13.
-    static var matchedLetters: NSFont { DesignTokens.Text.title.resized(to: DesignTokens.Text.body.size) }
+    static var matchedLetters: NSFont { DesignTokens.Text.bodySemibold.nsFont }
 }

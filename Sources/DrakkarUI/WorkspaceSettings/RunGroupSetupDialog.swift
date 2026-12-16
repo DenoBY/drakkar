@@ -12,7 +12,7 @@ private enum GroupSetupMetrics {
     static let headerHeight: CGFloat = DesignTokens.Size.s18
     /// The project's name: mono 13, bold.
     static var nameFont: NSFont {
-        let font = DesignTokens.Text.terminal.resized(to: DesignTokens.Text.body.size)
+        let font = DesignTokens.Text.monoBody.nsFont
         return NSFontManager.shared.convert(font, toHaveTrait: .boldFontMask)
     }
 }

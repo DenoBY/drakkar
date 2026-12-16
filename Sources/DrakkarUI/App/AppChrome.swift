@@ -21,7 +21,7 @@ package final class AppTitleBar: Surface {
     package init(title: String) {
         self.title = TextLabel(
             title,
-            font: DesignTokens.Text.title.resized(to: DesignTokens.Text.body.size),
+            font: DesignTokens.Text.bodySemibold.nsFont,
             color: Theme.Color.textPrimary
         )
         self.title.alignment = .center

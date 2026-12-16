@@ -243,7 +243,7 @@ final class ConflictsDialog {
             : "merges \(left) into \(right) as a merge commit"
         let label = DialogParts.note("")
         let small = DesignTokens.Text.small.nsFont
-        let mono = DesignTokens.Text.monoSmall.resized(to: DesignTokens.Text.small.size)
+        let mono = DesignTokens.Text.monoLabel.nsFont
         let text = NSMutableAttributedString()
         if case .merge(let operation) = facts.stage {
             text.append(GitFormat.text("Commit and merge commits ", small, Theme.Color.textMuted))

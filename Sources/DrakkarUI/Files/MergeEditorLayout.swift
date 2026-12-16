@@ -80,7 +80,7 @@ enum MergeEditorMetrics {
 /// Fonts of the Merge… editor between the token sizes.
 enum MergeEditorFonts {
     /// Line numbers: mono 11.5.
-    static var number: NSFont { DesignTokens.Text.code.resized(to: 11.5) }
+    static var number: NSFont { DesignTokens.Text.Base.monoHint.nsFont }
     /// `»`, `»«` and `«` of the toolbar's buttons: the code font.
     static var glyph: NSFont { FilesFonts.code }
 }

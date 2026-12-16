@@ -7,8 +7,6 @@ private enum CleanCopiesMetrics {
     static let width = Scale.length(440)
     /// Copies that stay listed by name; more are counted.
     static let listed = 8
-    /// The copies' names and counts: mono 12, as the rows of `⑂ N agent worktrees`.
-    static let listFont = DesignTokens.Text.small.size
     /// `gap: 2px` between the lines of the list.
     static let lineGap: CGFloat = DesignTokens.Space.s2
 }
@@ -64,7 +62,7 @@ struct CleanCopiesDialog {
     /// `locked by claude (pid 412)`.
     private static func stayingList(_ staying: [StayingCopy]) -> NSAttributedString {
         let sans = DesignTokens.Text.small.nsFont
-        let mono = DesignTokens.Text.code.resized(to: CleanCopiesMetrics.listFont)
+        let mono = DesignTokens.Text.monoLabel.nsFont
         let text = RichText(lineGap: CleanCopiesMetrics.lineGap)
         text.add("\(staying.count) WITH WORK STAY", sans, Theme.Color.textMuted)
         for copy in staying.prefix(CleanCopiesMetrics.listed) {

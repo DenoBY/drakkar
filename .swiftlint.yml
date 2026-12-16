@@ -299,6 +299,13 @@ custom_rules:
     excluded_match_kinds: [comment, doccomment]
     message: "A font size is a text style in Design/tokens.json (DesignTokens.Text.<style>.size or .nsFont)"
     severity: error
+  font_style_by_hand:
+    included: "Sources/(DrakkarUI|Drakkar|DrakkarTerminal)/.*\\.swift"
+    excluded: "Sources/(Drakkar/Debug|DrakkarUI/Theme)/.*"
+    regex: "(\\bresized\\(to:\\s*[0-9.]|\\bTextStyle\\(|(systemFont|monospacedSystemFont|monospacedDigitSystemFont)\\(ofSize:\\s*[0-9.]|\\bFont\\.system\\(size:\\s*[0-9.])"
+    excluded_match_kinds: [comment, doccomment]
+    message: "A font is a text style in Design/tokens.json (DesignTokens.Text.<style>.nsFont); a new one goes there first"
+    severity: error
   no_design_refs:
     regex: "\\.dc\\.html\\b"
     match_kinds:

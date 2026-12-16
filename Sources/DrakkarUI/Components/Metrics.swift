@@ -140,7 +140,7 @@ package enum Typography {
         .monospacedDigitSystemFont(ofSize: DesignTokens.Text.caption.nsFont.pointSize, weight: .regular)
     }
     /// Branch names and other mono text in chrome (12.5 pt); code itself keeps ``DesignTokens/Text/code``.
-    package static var monoRow: NSFont { DesignTokens.Text.code.scaled(by: InterfaceScale.factor).nsFont }
+    package static var monoRow: NSFont { DesignTokens.Text.monoRow.nsFont }
     /// Primary buttons (12.5 pt, semibold).
     package static var button: NSFont { DesignTokens.Text.button.nsFont }
     /// Agent glyphs (`✻`, `❯`) next to names.

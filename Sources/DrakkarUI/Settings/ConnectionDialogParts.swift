@@ -65,7 +65,7 @@ extension FieldBox {
         let box = FieldBox(
             text: text,
             placeholder: placeholder,
-            font: mono ? DesignTokens.Text.monoSmall.resized(to: DesignTokens.Text.small.size) : Typography.row,
+            font: mono ? DesignTokens.Text.monoLabel.nsFont : Typography.row,
             padding: DesignTokens.Space.s8,
             isSecure: isSecure,
             isLiteral: true,
@@ -414,7 +414,7 @@ final class ConnectionSecretValueRow: FlippedView {
         self.secret = secret
         name = TextLabel(
             secret,
-            font: DesignTokens.Text.monoSmall.resized(to: DesignTokens.Text.small.size),
+            font: DesignTokens.Text.monoLabel.nsFont,
             color: Theme.Color.textTerminal
         )
         box = FieldBox.connectionField(
@@ -470,7 +470,7 @@ final class ConnectionFoundRow: FlippedView {
         kind = TextLabel(how, font: Typography.row, color: Theme.Color.textMuted)
         address = TextLabel(
             line,
-            font: DesignTokens.Text.monoSmall.resized(to: DesignTokens.Text.small.size),
+            font: DesignTokens.Text.monoLabel.nsFont,
             color: Theme.Color.textBody
         )
         super.init(frame: .zero)
@@ -517,7 +517,7 @@ final class ConnectionFingerprint: Surface, DialogBody {
         self.title = title.map { TextLabel($0, style: DesignTokens.Text.small, color: Theme.Color.textMuted) }
         self.value = TextLabel(
             value,
-            font: DesignTokens.Text.monoSmall.resized(to: ConnectionsMetrics.hintSize),
+            font: DesignTokens.Text.monoHint.nsFont,
             color: Theme.Color.textPrimary
         )
         .wraps()

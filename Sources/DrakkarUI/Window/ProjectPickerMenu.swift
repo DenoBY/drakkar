@@ -33,14 +33,6 @@ private enum PickerMetrics {
     static let emptyTop: CGFloat = DesignTokens.Space.s14
     static let emptyBottom: CGFloat = DesignTokens.Space.s12
     static let emptyGap: CGFloat = DesignTokens.Space.s4
-    /// Letters on the tile: mono 11, weight 500.
-    static let tileFont = TextStyle(
-        family: DesignTokens.Font.mono,
-        size: DesignTokens.Text.monoSmall.size,
-        lineHeight: DesignTokens.Text.monoSmall.lineHeight,
-        weight: 500,
-        tracking: 0
-    )
 }
 
 private enum PickerKey {
@@ -661,9 +653,13 @@ private final class PickerRowView: Surface, PickerHighlightable {
         when: String?
     ) {
         self.left = left
-        tile = ProjectTile(initials: project.initials, tint: project.tint, font: PickerMetrics.tileFont.nsFont)
+        tile = ProjectTile(
+            initials: project.initials,
+            tint: project.tint,
+            font: DesignTokens.Text.monoSmallStrong.nsFont
+        )
         let nameStyle =
-            isCurrent ? DesignTokens.Text.title.resizedStyle(DesignTokens.Text.body.size) : DesignTokens.Text.body
+            isCurrent ? DesignTokens.Text.bodySemibold : DesignTokens.Text.body
         // A project on a server that is offline is muted, and its path says since when.
         var offlineSince: String?
         if case .offline(let since)? = server?.machine.health { offlineSince = since }

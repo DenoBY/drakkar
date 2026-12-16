@@ -16,7 +16,6 @@ private enum CommitMetrics {
     /// Space around the file tree: `padding: 6px`.
     static let listInset: CGFloat = DesignTokens.Space.s6
     static let diffHeader: CGFloat = DesignTokens.Size.s30
-    static let diffHeaderFont = DesignTokens.Text.hint.size
     /// The message box: `padding: 12px 16px 0`, text inset `8px 10px`, 100 tall (72 for a first commit).
     static let messageTop: CGFloat = DesignTokens.Space.s12
     static let messageHeight = Scale.length(100)
@@ -344,7 +343,7 @@ private final class CommitBody: FlippedView, DialogBody, NSTextViewDelegate {
         listScroll.hasVerticalScroller = true
         listScroll.documentView = list
         diffHeader.dividers = [.bottom]
-        diffPath.font = DesignTokens.Text.monoSmall.resized(to: CommitMetrics.diffHeaderFont)
+        diffPath.font = DesignTokens.Text.monoHint.nsFont
         diffKind.font = diffPath.font
         diffHeader.addSubview(diffPath)
         diffHeader.addSubview(diffKind)

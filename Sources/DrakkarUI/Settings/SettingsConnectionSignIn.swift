@@ -39,7 +39,7 @@ struct ConnectionSignInGroup: View {
     var body: some View {
         ConnectionSectionLabel(title: "Sign-in") {
             Text(ConnectionsPage.signInNote)
-                .font(fonts.font(DesignTokens.Text.caption, size: ConnectionsMetrics.hintSize))
+                .font(fonts.font(DesignTokens.Text.hint))
                 .foregroundStyle(Theme.Color.textMuted.color)
         }
         ForEach(model.signIns.rows(of: connection), id: \.machine) { row in
@@ -71,7 +71,7 @@ private struct ConnectionSignInRowView: View {
             words
             if case .signedIn = row.state {
                 Text(ConnectionsPage.signInPlace(row.machine))
-                    .font(fonts.font(DesignTokens.Text.caption, size: ConnectionsMetrics.hintSize))
+                    .font(fonts.font(DesignTokens.Text.hint))
                     .foregroundStyle(Theme.Color.textMuted.color)
                     .lineLimit(1)
             }
@@ -125,7 +125,7 @@ private struct ConnectionSignInFailureBox: View {
     }
 
     private var fix: AttributedString {
-        let code = fonts.font(DesignTokens.Text.monoSmall, size: ConnectionsMetrics.hintSize)
+        let code = fonts.font(DesignTokens.Text.monoHint)
         var result = AttributedString()
         for part in ConnectionsPage.codeParts(of: failure.fix) {
             // A word joiner after `$`: a line may break before `{`, which would cut the name in two.
