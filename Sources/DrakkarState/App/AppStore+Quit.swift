@@ -1,4 +1,4 @@
-import DrakkarCore
+import DrakkarModel
 
 extension AppStore {
     /// How long a step of quitting that stops work in the app may take.

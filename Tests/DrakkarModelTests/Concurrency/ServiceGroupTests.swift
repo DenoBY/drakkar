@@ -1,4 +1,3 @@
-import DrakkarCore
 import DrakkarModel
 import Synchronization
 import Testing
@@ -16,7 +15,7 @@ private final class KeptLines: LogBackend {
     }
 }
 
-@Suite("Services stopped in order at quit")
+@Suite("Services stopped in order")
 struct ServiceGroupTests {
     @Test("Each service stops after the one before it has stopped")
     func inOrder() async {
