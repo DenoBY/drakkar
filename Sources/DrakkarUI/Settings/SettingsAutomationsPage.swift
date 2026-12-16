@@ -89,8 +89,6 @@ enum AutomationsMetrics {
         bottom: DesignTokens.Space.s6,
         trailing: DesignTokens.Space.s10
     )
-    static let liveDot: CGFloat = 7
-    static let liveHalo: CGFloat = 3
 }
 
 /// Settings › Automations: the head with `Run automations`, the tree of automations on the left, what is selected
@@ -456,30 +454,6 @@ private struct AutomationsPageHead: View {
                 note: mode == .always ? "default" : nil,
                 isCurrent: mode == automations.mode
             )
-        }
-    }
-}
-
-/// A status dot of the page, with the halo of a live run.
-struct AutomationDot: View {
-    var style: DotStyle
-    var isLive = false
-
-    var body: some View {
-        Group {
-            if let fill = style.fill {
-                Circle().fill(fill.color)
-            } else {
-                Circle().strokeBorder(Theme.Color.statusIdle.color, lineWidth: Metrics.idleRingWidth)
-            }
-        }
-        .frame(width: AutomationsMetrics.liveDot, height: AutomationsMetrics.liveDot)
-        .background {
-            if isLive {
-                Circle()
-                    .fill(DesignTokens.Color.statusWorkingHalo.color)
-                    .padding(-AutomationsMetrics.liveHalo)
-            }
         }
     }
 }

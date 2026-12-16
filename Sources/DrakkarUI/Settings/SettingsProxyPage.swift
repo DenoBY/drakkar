@@ -61,7 +61,7 @@ enum ProxySettingsMetrics {
     static let hintWidth = Scale.length(360)
     /// The wizard's fields: label 72, `column-gap: 10px`, `row-gap: 8px`, 22 in under the box's title.
     static let wizardLabel = Scale.length(72)
-    static let wizardIndent = MachineMetrics.check + DesignTokens.Space.s8
+    static let wizardIndent = Metrics.checkboxSize + DesignTokens.Space.s8
 }
 
 /// Settings › Proxy: This Mac and the servers on the left, the proxy of the one picked on the right.
@@ -552,11 +552,7 @@ struct ProxyStatusLine: View {
 
     var body: some View {
         HStack(spacing: DesignTokens.Space.s6) {
-            switch status.dot {
-            case .working: PulsingDot(color: Theme.Color.statusWorking.color, diameter: Metrics.dotMedium)
-            case .ok, .error, .idle:
-                Circle().fill(color.color).frame(width: Metrics.dotMedium, height: Metrics.dotMedium)
-            }
+            StatusDot(style: dotStyle, size: Metrics.dotMedium, pulses: status.dot == .working)
             Text(status.words).font(fonts.small).foregroundStyle(wordsColor.color)
                 .fixedSize(horizontal: false, vertical: true)
             if let meta = status.meta {
@@ -566,18 +562,19 @@ struct ProxyStatusLine: View {
         .accessibilityElement(children: .combine)
     }
 
-    private var color: RGBA {
+    private var dotStyle: DotStyle {
         switch status.dot {
-        case .working: Theme.Color.statusWorking
-        case .ok: Theme.Color.statusDone
-        case .error: Theme.Color.statusError
-        case .idle: Theme.Color.statusIdle
+        case .working: .working
+        case .ok: .done
+        case .error: .error
+        case .idle: .quiet
         }
     }
 
     private var wordsColor: RGBA {
         switch status.dot {
-        case .ok, .error: color
+        case .ok: Theme.Color.statusDone
+        case .error: Theme.Color.statusError
         case .working, .idle: Theme.Color.textMuted
         }
     }

@@ -715,7 +715,7 @@ struct WorkspaceSettingsView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             if let word = form.workWord(entry) {
                 HStack(spacing: DesignTokens.Space.s6) {
-                    PulsingDot(color: Theme.Color.statusWorking.color, diameter: Metrics.dotMedium)
+                    StatusDot(style: .working, size: Metrics.dotMedium, pulses: true)
                     Text(word)
                 }
                 .font(caption)

@@ -71,7 +71,7 @@ struct AutomationAllowBox: View {
                 AllowBoxHead(text: AutomationsPage.allowHead(request, author: author))
                     .padding(.top, DesignTokens.Space.s4)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                AllowButton(title: "Allow", action: allow)
+                KitButton(title: "Allow", style: .primary, action: allow)
             }
             AllowBoxRows(rows: AutomationsPage.allowRows(request))
             if let author {
@@ -275,7 +275,7 @@ private struct AutomationEntryPane: View {
     private var status: some View {
         let shown = rowState
         return HStack(spacing: DesignTokens.Space.s6) {
-            AutomationDot(style: shown.dot, isLive: shown.runningSince != nil)
+            StatusDot(style: shown.dot, size: Metrics.dotMedium, showsHalo: shown.runningSince != nil)
             Text(shown.word)
                 .font(fonts.small)
                 .foregroundStyle((shown.tone.color ?? Theme.Color.textMuted).color)

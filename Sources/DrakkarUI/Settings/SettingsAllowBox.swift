@@ -2,7 +2,7 @@ import DrakkarCore
 import DrakkarState
 import SwiftUI
 
-/// Sizes of the Allow box: `padding: 9px 10px 9px 12px`, 3 between its lines, Allow `padding: 0 14px`.
+/// Sizes of the Allow box: `padding: 9px 10px 9px 12px`, 3 between its lines.
 enum AllowBoxMetrics {
     static let insets = EdgeInsets(
         top: Scale.length(9),
@@ -13,7 +13,6 @@ enum AllowBoxMetrics {
     static let gap: CGFloat = DesignTokens.Space.s3
     /// More above a group's name that follows a row of the group before, 5 over ``gap``.
     static let groupTop = Scale.length(5)
-    static let buttonPadding = Scale.length(14)
     /// The muted lines under the head: a command's label, when it runs, whose edit it is.
     static let captionSize = DesignTokens.Text.hint.size
 }
@@ -36,7 +35,7 @@ struct SettingsAllowBox<Head: View, Content: View>: View {
                 content
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            AllowButton(title: allowTitle, isPrimary: isPrimary, action: allow)
+            KitButton(title: allowTitle, style: isPrimary ? .primary : .secondary, action: allow)
         }
         .padding(AllowBoxMetrics.insets)
         .background(RoundedRectangle(cornerRadius: DesignTokens.Radius.md).fill(Theme.Color.promptFill.color))
@@ -62,39 +61,6 @@ struct AllowBoxHead: View {
             .foregroundStyle(Theme.Color.statusWaiting.color)
             // Wraps above an editor too, which takes all the height it is given.
             .fixedSize(horizontal: false, vertical: true)
-    }
-}
-
-/// Allow and its kin beside what waits: primary on the accent, or secondary in a control border.
-struct AllowButton: View {
-    var title: String
-    var isPrimary = true
-    var padding = AllowBoxMetrics.buttonPadding
-    var action: () -> Void
-    @Environment(\.settingsFonts) private var fonts
-
-    var body: some View {
-        Button(action: action) {
-            Text(title)
-                .font(fonts.field)
-                .fontWeight(isPrimary ? .semibold : .regular)
-                .foregroundStyle((isPrimary ? Theme.Color.onAccent : Theme.Color.textPrimary).color)
-                .lineLimit(1)
-                .fixedSize()
-                .padding(.horizontal, padding)
-                .frame(height: DesignTokens.Size.control)
-                .background(
-                    RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
-                        .fill(isPrimary ? Theme.Color.accent.color : .clear)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
-                        .strokeBorder(isPrimary ? .clear : Theme.Color.borderControl.color)
-                )
-                .contentShape(Rectangle())
-        }
-        .settingsButtonStyle()
-        .accessibilityLabel(title)
     }
 }
 

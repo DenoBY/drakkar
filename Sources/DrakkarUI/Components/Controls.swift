@@ -2,8 +2,8 @@ import AppKit
 import DrakkarCore
 
 /// Sizes of the small controls: checkbox, segmented control, the compact `All | Changes` control,
-/// filter chips and the `+a −d` chips.
-private enum ControlMetrics {
+/// filter chips and the `+a −d` chips; the checkbox's tick for SwiftUI too.
+enum ControlMetrics {
     /// Height of a checkbox row.
     static let checkboxRow = Scale.length(22)
     /// The tick inside a checked box, as fractions of the box.
@@ -11,6 +11,9 @@ private enum ControlMetrics {
     static let tickCorner = CGPoint(x: 0.43, y: 0.32)
     static let tickEnd = CGPoint(x: 0.76, y: 0.70)
     static let tickWidth: CGFloat = 1.8
+    /// The dash of a box some of whose items are on, in SwiftUI.
+    static let dashStart = CGPoint(x: 0.29, y: 0.5)
+    static let dashEnd = CGPoint(x: 0.71, y: 0.5)
     /// Compact segmented control: 22-point segments in a 1-point inset track.
     static let compactInset: CGFloat = 1
     static let compactHeight = Scale.length(26)

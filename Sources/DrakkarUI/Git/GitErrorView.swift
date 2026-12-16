@@ -4,9 +4,11 @@ import DrakkarState
 
 /// Sizes of a git error: the box of output `margin-top: 6px; padding: 6px 10px 4px`, Copy in its top right corner
 /// `top: 2px; right: 6px` 24 tall with `padding: 0 4px`, the lines kept 48 clear of it; while folded, the row under
-/// the lines `margin-top: 2px; padding-top: 3px` with no line over it.
-private enum GitErrorMetrics {
+/// the lines `margin-top: 2px; padding-top: 3px` with no line over it; SwiftUI's ``ProblemOutput`` too.
+enum GitErrorMetrics {
     static let boxGap: CGFloat = DesignTokens.Space.s6
+    /// Between the red line and what to do under it.
+    static let fixGap: CGFloat = DesignTokens.Space.s2
     static let boxPadding = NSEdgeInsets(
         top: DesignTokens.Space.s6,
         left: DesignTokens.Space.s10,
@@ -30,13 +32,14 @@ private enum GitErrorMetrics {
     static let foldedLines = 8
 }
 
-/// A git command that failed: a red line on what failed and, when git printed more, its output in a
-/// mono box with Copy in its top right corner, the first lines until Show all.
+/// A git command that failed: a red line on what failed, what to do under it when known and, when git printed more,
+/// its output in a mono box with Copy in its top right corner, the first lines until Show all.
 ///
 /// Output lines do not wrap; a long one ends in an ellipsis. The box never scrolls: Show all makes the
 /// dialog's body taller.
 final class GitErrorView: FlippedView, DialogBody {
     private let summary = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.statusError).wraps()
+    private let fix = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textBody).wraps()
     private let box = Surface(
         background: Theme.Color.surfaceTerminal,
         border: Theme.Color.borderDivider,
@@ -63,6 +66,7 @@ final class GitErrorView: FlippedView, DialogBody {
         box.addSubview(footer)
         box.addSubview(copy)
         addSubview(summary)
+        addSubview(fix)
         addSubview(box)
     }
 
@@ -71,9 +75,11 @@ final class GitErrorView: FlippedView, DialogBody {
         fatalError("init(coder:) is not supported")
     }
 
-    /// Shows `text` in red and, under it, `output` when git printed more than its one line.
-    func show(_ text: String, output: [String]) {
+    /// Shows `text` in red, `fix` under it when given, and `output` when git printed more than its one line.
+    func show(_ text: String, fix: String = "", output: [String]) {
         summary.stringValue = text
+        self.fix.stringValue = fix
+        self.fix.isHidden = fix.isEmpty
         if output != self.output {
             self.output = output
             showsAll = false
@@ -104,14 +110,27 @@ final class GitErrorView: FlippedView, DialogBody {
     }
 
     func height(forWidth width: CGFloat) -> CGFloat {
-        let text = summary.fittingHeight(width: width)
+        let text = textHeight(width: width)
         return output.isEmpty ? text : text + GitErrorMetrics.boxGap + boxHeight
+    }
+
+    /// The red line and what to do under it.
+    private func textHeight(width: CGFloat) -> CGFloat {
+        let line = summary.fittingHeight(width: width)
+        return fix.isHidden ? line : line + GitErrorMetrics.fixGap + fix.fittingHeight(width: width)
     }
 
     override func layout() {
         super.layout()
-        let text = summary.fittingHeight(width: bounds.width)
-        summary.frame = NSRect(x: 0, y: 0, width: bounds.width, height: text)
+        let line = summary.fittingHeight(width: bounds.width)
+        summary.frame = NSRect(x: 0, y: 0, width: bounds.width, height: line)
+        fix.frame = NSRect(
+            x: 0,
+            y: line + GitErrorMetrics.fixGap,
+            width: bounds.width,
+            height: fix.isHidden ? 0 : fix.fittingHeight(width: bounds.width)
+        )
+        let text = textHeight(width: bounds.width)
         box.frame = NSRect(x: 0, y: text + GitErrorMetrics.boxGap, width: bounds.width, height: boxHeight)
         let padding = GitErrorMetrics.boxPadding
         let inner = bounds.width - padding.left - padding.right
@@ -175,7 +194,7 @@ final class GitErrorView: FlippedView, DialogBody {
 
     private func toggleLines() {
         showsAll.toggle()
-        show(summary.stringValue, output: output)
+        show(summary.stringValue, fix: fix.stringValue, output: output)
         enclosingDialog?.bodyDidResize()
         superview?.needsLayout = true
     }

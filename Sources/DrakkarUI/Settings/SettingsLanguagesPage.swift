@@ -34,7 +34,7 @@ struct LanguagesPage: View {
                     shortcut: nil,
                     focus: $searchFocused
                 )
-                SettingsButton(title: "Check again") { store.check(onRequest: true) }
+                KitButton(title: "Check again") { store.check(onRequest: true) }
             }
             .id(SettingsKey.languageServers.rawValue)
             HStack(spacing: DesignTokens.Space.s12) {

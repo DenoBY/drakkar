@@ -44,6 +44,9 @@ enum ConnectionDialogMetrics {
         bottom: DesignTokens.Space.s8,
         right: DesignTokens.Space.s10
     )
+    /// In the red box: between the reason and what to do, and over the button under them.
+    static let fixGap: CGFloat = DesignTokens.Space.s2
+    static let actionGap: CGFloat = DesignTokens.Space.s6
     static let listTop: CGFloat = DesignTokens.Space.s10
     static let listRowHeight = Scale.length(30)
     static let fingerprintTop: CGFloat = DesignTokens.Space.s10
@@ -214,27 +217,21 @@ final class ConnectionTextView: NSTextView {
     }
 }
 
-/// A reason in a dialog: red on the error fill, what to do under it in body text, then what a server wrote and the
-/// button that helps, when there are.
+/// A reason in a dialog and what to do, with the button that helps under them, when there is one.
+///
+/// A short reason is the red box: the reason red on the error fill, what to do under it in body text. What a server
+/// printed turns it into a ``GitErrorView``: the red line on the plain background and the output in a dark box.
 final class ConnectionProblemBox: Surface {
     private let message = TextLabel("", font: Typography.row, color: Theme.Color.statusError).wraps()
     private let fix = TextLabel("", font: Typography.row, color: Theme.Color.textBody).wraps()
-    private let output = TextLabel(
-        "",
-        font: DesignTokens.Text.monoSmall.resized(to: Typography.row.pointSize),
-        color: Theme.Color.textBody
-    ).wraps()
+    private let printed = GitErrorView(program: "the server")
     private var action: ChromeButton?
 
     init() {
-        super.init(
-            background: Theme.Color.statusErrorFill,
-            border: Theme.Color.statusError,
-            cornerRadius: DesignTokens.Radius.sm
-        )
+        super.init(cornerRadius: DesignTokens.Radius.sm)
         addSubview(message)
         addSubview(fix)
-        addSubview(output)
+        addSubview(printed)
     }
 
     @available(*, unavailable)
@@ -242,13 +239,20 @@ final class ConnectionProblemBox: Surface {
         fatalError("init(coder:) is not supported")
     }
 
-    /// Shows the reason and what to do; a server's last words and a button under them when given.
+    /// True while a server's output shows, which takes the box's red away.
+    private var showsOutput: Bool { !printed.isHidden }
+
+    /// Shows the reason and what to do; a server's output and a button under them when given.
     func show(message: String, fix: String, output: String = "", action: ChromeButton? = nil) {
         self.message.stringValue = message
         self.fix.stringValue = fix
-        self.output.stringValue = output
-        self.output.isHidden = output.isEmpty
         self.fix.isHidden = fix.isEmpty
+        printed.show(message, fix: fix, output: output.isEmpty ? [] : output.components(separatedBy: "\n"))
+        printed.isHidden = output.isEmpty
+        self.message.isHidden = showsOutput
+        if showsOutput { self.fix.isHidden = true }
+        background = showsOutput ? nil : Theme.Color.statusErrorFill
+        border = showsOutput ? nil : Theme.Color.statusError
         if self.action !== action {
             self.action?.removeFromSuperview()
             self.action = action
@@ -268,22 +272,28 @@ final class ConnectionProblemBox: Surface {
 
     @discardableResult
     private func arrange(width: CGFloat, apply: Bool) -> CGFloat {
-        let insets = ConnectionDialogMetrics.problemInsets
+        let insets = showsOutput ? NSEdgeInsetsZero : ConnectionDialogMetrics.problemInsets
         let inner = width - insets.left - insets.right
         var y = insets.top
-        for label in [message, fix, output] where !label.isHidden {
-            if label !== message { y += label === output ? DesignTokens.Space.s4 : 0 }
-            let height = label.fittingHeight(width: inner)
-            if apply { label.frame = NSRect(x: insets.left, y: y, width: inner, height: height) }
+        if showsOutput {
+            let height = printed.height(forWidth: inner)
+            if apply { printed.frame = NSRect(x: insets.left, y: y, width: inner, height: height) }
             y += height
+        } else {
+            for label in [message, fix] where !label.isHidden {
+                if label === fix { y += ConnectionDialogMetrics.fixGap }
+                let height = label.fittingHeight(width: inner)
+                if apply { label.frame = NSRect(x: insets.left, y: y, width: inner, height: height) }
+                y += height
+            }
         }
         if let action {
-            y += DesignTokens.Space.s8
+            y += ConnectionDialogMetrics.actionGap
             let size = action.intrinsicContentSize
             if apply {
-                action.frame = NSRect(x: insets.left, y: y, width: size.width, height: DesignTokens.Size.control)
+                action.frame = NSRect(x: insets.left, y: y, width: size.width, height: Metrics.dialogButtonHeight)
             }
-            y += DesignTokens.Size.control
+            y += Metrics.dialogButtonHeight
         }
         return y + insets.bottom
     }
@@ -295,7 +305,7 @@ final class ConnectionTestRowView: FlippedView {
     /// Runs on `Test connection`.
     var onTest: (() -> Void)?
     private let link = ChromeButton("Test connection", style: .link)
-    private let dot = StatusDotView(.hidden, diameter: Metrics.dotLarge)
+    private let dot = StatusDotView(.hidden, diameter: Metrics.dotMedium)
     private let words = TextLabel("", font: DesignTokens.Text.caption.nsFont, color: Theme.Color.textBody)
     private let box = ConnectionProblemBox()
     /// Whether what is typed is enough to test: the link is grey until it is.
@@ -381,7 +391,7 @@ final class ConnectionTestRowView: FlippedView {
             let linkWidth = ceil(link.intrinsicContentSize.width)
             link.frame = NSRect(x: 0, y: 0, width: linkWidth, height: control)
             var x = linkWidth + DesignTokens.Space.s8
-            let side = Metrics.dotLarge
+            let side = Metrics.dotMedium
             dot.frame = NSRect(x: x, y: (control - side) / 2, width: side, height: side)
             x += side + DesignTokens.Space.s6
             let height = words.fittingSize.height

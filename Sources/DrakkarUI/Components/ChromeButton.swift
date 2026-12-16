@@ -2,10 +2,12 @@ import AppKit
 import DrakkarCore
 import DrakkarModel
 
-/// Sizes of buttons: primary `padding: 0 14px`, icon buttons 32×28, the `▾` of "+ New workspace"
+/// Sizes of buttons, AppKit and SwiftUI: primary `padding: 0 14px`, icon buttons 32×28, the `▾` of "+ New workspace"
 /// with an 11-point chevron.
-private enum ButtonMetrics {
+enum ButtonMetrics {
     static let icon: CGFloat = 15
+    /// The icon before the title of a SwiftUI button, as `+ Add`.
+    static let labelIcon: CGFloat = 14
     static let primaryPadding = Scale.length(14)
     /// Toolbar icon buttons are a little wider than tall.
     static let toolbarExtraWidth: CGFloat = DesignTokens.Space.s4

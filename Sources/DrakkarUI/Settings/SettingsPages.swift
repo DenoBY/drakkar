@@ -615,8 +615,8 @@ struct SettingsPageView: View {
                             width: nil,
                             commit: saveWorktreesFolder
                         )
-                        SettingsButton(title: "Choose…") { chooseWorktreesFolder() }
-                        SettingsButton(title: "Reset") {
+                        KitButton(title: "Choose…") { chooseWorktreesFolder() }
+                        KitButton(title: "Reset") {
                             model.update { $0.worktreesFolder = WorktreeLocation.defaultRoot }
                         }
                     }
@@ -777,7 +777,7 @@ private struct AgentPathField: View {
         VStack(alignment: .leading, spacing: DesignTokens.Space.s6) {
             HStack(spacing: DesignTokens.Space.s8) {
                 SettingsMonoLine(text: shownPath)
-                SettingsButton(title: "Choose…") { choose() }
+                KitButton(title: "Choose…") { choose() }
             }
             .frame(maxWidth: SettingsMetrics.pathWidth)
             status

@@ -70,8 +70,8 @@ struct ConnectServerView: View {
             CardFooter(hints: model.hints) {
                 EmptyView()
             } buttons: {
-                MachineButton(title: "Cancel", kind: .plain) { model.cancel() }
-                MachineButton(title: model.actionTitle, kind: .primary, isEnabled: model.canConfirm) {
+                KitButton(title: "Cancel", style: .plain) { model.cancel() }
+                KitButton(title: model.actionTitle, style: .primary, isEnabled: model.canConfirm) {
                     model.confirm()
                 }
                 .keyboardShortcut(.defaultAction)

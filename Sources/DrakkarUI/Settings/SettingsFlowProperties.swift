@@ -243,19 +243,9 @@ struct FlowLineProperties: View {
         if let blocking = line.commandBlocking {
             let isOn = blocking == .once
             let toggle = { change { $0.setBlocking(isOn ? .always : .once) } }
-            HStack(spacing: DesignTokens.Space.s8) {
-                FlowCheckbox(check: isOn ? .on : .off, toggle: toggle)
-                    .accessibilityLabel("Block once")
-                Text("Block once")
-                    .font(fonts.field)
-                    .foregroundStyle(Theme.Color.textBody.color)
-                    .fixedSize()
-                    .contentShape(Rectangle())
-                    .onTapGesture(perform: toggle)
-                    .accessibilityHidden(true)
-            }
-            .padding(.leading, DesignTokens.Space.s8)
-            .help("Stops the agent once; the same objections again let it through")
+            KitCheckbox(isOn: isOn, title: "Block once", toggle: toggle)
+                .padding(.leading, DesignTokens.Space.s8)
+                .help("Stops the agent once; the same objections again let it through")
         }
     }
 

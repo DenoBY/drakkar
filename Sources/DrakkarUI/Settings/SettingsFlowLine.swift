@@ -318,16 +318,14 @@ private struct FlowLinePane: View {
 
     private var footer: some View {
         FlowFooter {
-            FlowBorderedButton(isOpen: model.openMenu == FlowMenu.history, isEnabled: isSaved) {
+            KitButton(title: "History", opensMenu: true, isOpen: model.openMenu == FlowMenu.history, isEnabled: isSaved)
+            {
                 toggleHistory()
-            } label: {
-                FlowMenuButtonLabel(title: "History")
             }
-            .accessibilityLabel("History")
             .settingsMenu(
                 isOpen: model.openMenu == FlowMenu.history,
                 alignment: .bottomLeading,
-                below: DesignTokens.Size.control,
+                below: Metrics.dialogButtonHeight,
                 opensUp: true
             ) {
                 SettingsMenu(

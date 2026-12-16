@@ -80,15 +80,9 @@ struct ConnectionTestRow: View {
         if let words = ConnectionsPage.testLine(shown, passed: \.words, now: .now) {
             HStack(spacing: DesignTokens.Space.s6) {
                 switch shown {
-                case .test(.running):
-                    PulsingDot(color: Theme.Color.statusWorking.color, diameter: Metrics.dotLarge)
-                case .test(.passed):
-                    Circle().fill(Theme.Color.statusDone.color).frame(width: Metrics.dotLarge, height: Metrics.dotLarge)
-                default:
-                    Circle().fill(Theme.Color.statusError.color).frame(
-                        width: Metrics.dotLarge,
-                        height: Metrics.dotLarge
-                    )
+                case .test(.running): StatusDot(style: .working, size: Metrics.dotMedium, pulses: true)
+                case .test(.passed): StatusDot(style: .done, size: Metrics.dotMedium)
+                default: StatusDot(style: .error, size: Metrics.dotMedium)
                 }
                 Text(words)
                     .font(fonts.font(DesignTokens.Text.caption))
@@ -122,20 +116,10 @@ struct ConnectionTestRow: View {
     @ViewBuilder private func action(of failure: ConnectionFailure) -> some View {
         switch failure.cause {
         case .keyChanged:
-            FlowBorderedButton {
-                model.connectionsPage.dialog = .trust(connection: entry.name)
-            } label: {
-                Text("Trust the new key…").font(fonts.field).foregroundStyle(Theme.Color.textBody.color)
-            }
-            .accessibilityLabel("Trust the new key…")
+            KitButton(title: "Trust the new key…") { model.connectionsPage.dialog = .trust(connection: entry.name) }
         case .notTrusted:
             // A test asks about the server's key, as the first one did.
-            FlowBorderedButton {
-                store.test(entry.name)
-            } label: {
-                Text("Trust this server…").font(fonts.field).foregroundStyle(Theme.Color.textBody.color)
-            }
-            .accessibilityLabel("Trust this server…")
+            KitButton(title: "Trust this server…") { store.test(entry.name) }
         case .keyNotAccepted:
             if let secret = ConnectionsPage.version(of: entry)?.secretNames.first {
                 SettingsLink(title: "Change key…", font: fonts.field, hovers: true) {
@@ -148,7 +132,9 @@ struct ConnectionTestRow: View {
     }
 }
 
-/// The red box under a test row: what happened, what to do, the server's last words, and the button that helps.
+/// What failed under a test row, what to do, and the button that helps.
+///
+/// The red box, or ``ProblemOutput`` when the server printed something.
 struct ConnectionTestBox<Action: View>: View {
     var title: String
     var fix: String
@@ -156,36 +142,18 @@ struct ConnectionTestBox<Action: View>: View {
     /// Whether ``action`` holds a button: an empty one takes no line.
     var hasAction: Bool
     @ViewBuilder var action: Action
-    @Environment(\.settingsFonts) private var fonts
 
     var body: some View {
-        VStack(alignment: .leading, spacing: DesignTokens.Space.s6) {
-            Text(title)
-                .font(fonts.field)
-                .fontWeight(.medium)
-                .foregroundStyle(Theme.Color.statusError.color)
-                .fixedSize(horizontal: false, vertical: true)
-                .textSelection(.enabled)
-            if !fix.isEmpty {
-                Text(fix)
-                    .font(fonts.field)
-                    .foregroundStyle(Theme.Color.textBody.color)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            if !output.isEmpty {
-                Text(output)
-                    .font(fonts.monoSmall)
-                    .foregroundStyle(Theme.Color.textBody.color)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .textSelection(.enabled)
-            }
+        if output.isEmpty {
             if hasAction {
-                HStack(spacing: DesignTokens.Space.s12) { action }.padding(.top, DesignTokens.Space.s2)
+                ProblemBox(reason: title, detail: fix.isEmpty ? nil : fix) { action }
+            } else {
+                ProblemBox(reason: title, detail: fix.isEmpty ? nil : fix)
             }
+        } else if hasAction {
+            ProblemOutput(reason: title, fix: fix, output: output, program: "the server") { action }
+        } else {
+            ProblemOutput(reason: title, fix: fix, output: output, program: "the server") { EmptyView() }
         }
-        .padding(ConnectionsMetrics.reasonInsets)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: DesignTokens.Radius.md).fill(Theme.Color.statusErrorFill.color))
-        .overlay(RoundedRectangle(cornerRadius: DesignTokens.Radius.md).strokeBorder(Theme.Color.statusError.color))
     }
 }

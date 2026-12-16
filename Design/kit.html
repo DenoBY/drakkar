@@ -199,6 +199,8 @@
   .check { display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--text-body); }
   .check i { width: 14px; height: 14px; border-radius: 4px; border: 1px solid var(--border-control); background: none; display: flex; align-items: center; justify-content: center; }
   .check.on i { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+  .check.held i { background: var(--fill-disabled); border-color: var(--fill-disabled); color: var(--text-muted); }
+  .check.dis { color: var(--text-disabled); }
   .seg { display: inline-flex; gap: 2px; height: var(--size-field); padding: 2px; border-radius: 8px; border: 1px solid var(--border-control); background: var(--surface-terminal); }
   .seg button { padding: 0 12px; border-radius: 6px; font-size: 12.5px; color: var(--text-body); }
   .seg button.on { background: var(--surface-pressed); color: var(--text-primary); }
@@ -332,6 +334,8 @@
   .errbox .why { color: var(--status-error); }
   .errbox .fix { margin-top: 2px; color: var(--text-body); }
   .giterr .line { font-size: 12px; color: var(--status-error); }
+  .giterr .fixline { margin-top: 2px; font-size: var(--text-small-size); color: var(--text-body); }
+  .errbox .act, .giterr .act { margin-top: 6px; }
   .gitout { position: relative; margin-top: 6px; padding: 6px 48px 4px 10px; border-radius: 8px; border: 1px solid var(--border-divider); background: var(--surface-terminal); font: 400 11px/16px var(--font-mono); color: var(--text-terminal); white-space: pre; overflow: hidden; }
   .gitout.one { display: flex; align-items: center; white-space: nowrap; }
   .gitout .copy, .gitout .all { font-family: var(--font-sans); font-size: 12px; color: var(--accent-text); text-decoration: none; }
@@ -672,7 +676,7 @@
   <!-- ═══════════════════════════════════════════════════════════════ -->
   <section class="kb" id="buttons">
     <div class="kb-label"><h2>Buttons</h2><span class="id">KIT: buttons</span></div>
-    <ul class="kb-note"><li>Height 30, radius 6.</li><li><b>primary</b> — the one main action: <code>accent</code> fill, <code>on-accent</code> text, 600.</li><li><b>secondary</b> — <code>border-control</code> border.</li><li><b>plain</b> — Cancel.</li><li><b>destructive</b> — border and red text (Delete, Stop).</li><li><b>danger</b> — red fill: deleting a workspace or a connection, Rollback; every other delete is destructive.</li><li>Disabled — never by transparency: <code>fill-disabled</code> fill or <code>text-disabled</code> text.</li><li>Shortcuts go in the tooltip and the key hint line, never in the button.</li><li>Split: <code>⌄</code> opens its menu from itself, right edges aligned; <code>⌄</code> stays lit while its menu is open: on the primary split it darkens, on the bordered one (Review footer, 32) it gets the <code>surface-selected</code> fill inside the border.</li></ul>
+    <ul class="kb-note"><li>Height 30, radius 6.</li><li><b>primary</b> — the one main action: <code>accent</code> fill, <code>on-accent</code> text, 600.</li><li><b>secondary</b> — <code>border-control</code> border.</li><li><b>plain</b> — Cancel.</li><li><b>destructive</b> — border and red text (Delete, Stop).</li><li><b>danger</b> — red fill: deleting a workspace or a connection, Rollback; every other delete is destructive.</li><li>Disabled — never by transparency: <code>fill-disabled</code> fill or <code>text-disabled</code> text.</li><li>Shortcuts go in the tooltip and the key hint line, never in the button.</li><li>A secondary button that opens a menu: an icon 14 before the title, a chevron 10 <code>text-muted</code> 6 after it (<code>+ Add ⌄</code>, <code>History ⌄</code>); <code>surface-selected</code> inside the border while its menu is open.</li><li>Settings and the machine screens (SwiftUI) draw the same button, <code>KitButton</code>.</li><li>Split: <code>⌄</code> opens its menu from itself, right edges aligned; <code>⌄</code> stays lit while its menu is open: on the primary split it darkens, on the bordered one (Review footer, 32) it gets the <code>surface-selected</code> fill inside the border.</li></ul>
     <div class="spec">
 <!-- KIT: buttons -->
 <div class="k" style="display: flex; flex-direction: column; gap: 18px">
@@ -684,6 +688,8 @@
     <figure class="v"><button class="btn danger">Rollback</button><figcaption>danger</figcaption></figure>
     <figure class="v"><button class="btn link">Show all</button><figcaption>link</figcaption></figure>
     <figure class="v"><button class="btn outline"><svg class="ic ic-14"><use href="#i-plus"/></svg>Add connection</button><figcaption>outline</figcaption></figure>
+    <figure class="v"><button class="btn secondary"><svg class="ic ic-14"><use href="#i-plus"/></svg>Add<svg class="ic ic-10" style="color: var(--text-muted)"><use href="#i-chevron-down"/></svg></button><figcaption>menu</figcaption></figure>
+    <figure class="v"><button class="btn secondary" style="background: var(--surface-selected)">History<svg class="ic ic-10" style="color: var(--text-muted)"><use href="#i-chevron-down"/></svg></button><figcaption>menu, open</figcaption></figure>
   </div>
   <div style="display: flex; flex-wrap: wrap; align-items: flex-end; gap: 16px">
     <figure class="v"><button class="btn primary" disabled>Push 2 commits</button><figcaption>primary, off</figcaption></figure>
@@ -707,7 +713,7 @@
   <!-- ═══════════════════════════════════════════════════════════════ -->
   <section class="kb" id="fields">
     <div class="kb-label"><h2>Fields</h2><span class="id">KIT: fields</span></div>
-    <ul class="kb-note"><li>Form field 34: <code>surface-terminal</code> fill, <code>border-control</code> border; <code>accent</code> with the keyboard; an error — <code>status-error</code> and a red line under it.</li><li>Names, branches, commands — mono.</li><li>Label above a field — small <code>text-muted</code>.</li><li>A search field opened by ⌘F shows <code>⌘F</code> inside on the right.</li><li>A secret (value, passphrase) is dots with an eye at the right end: icon 16, <code>text-muted</code>, in a 20 button 6 from the border, the text stops 8 before it; a press shows the value as plain text with eye-off and hides it again, the keyboard staying in the field.</li><li>Checkbox 14 — <code>accent</code> fill with a dark tick; unchecked has no fill.</li><li>Segments: the chosen one on <code>surface-pressed</code>; form 34 (radius 8); in a panel 26, <code>border-divider</code> border, 11.5 (<code>.panel</code>); in Review's header 30, 12 (<code>.review</code>), the key in mono <code>text-muted</code> after the label.</li><li>Dropdown — 28 tall, 260 wide, chevron 10 on the right, <code>accent</code> border while open; its list looks like a menu.</li><li>Switch 28×16: on — <code>accent</code> with a light knob; its sentence 10 after.</li></ul>
+    <ul class="kb-note"><li>Form field 34: <code>surface-terminal</code> fill, <code>border-control</code> border; <code>accent</code> with the keyboard; an error — <code>status-error</code> and a red line under it.</li><li>Names, branches, commands — mono.</li><li>Label above a field — small <code>text-muted</code>.</li><li>A search field opened by ⌘F shows <code>⌘F</code> inside on the right.</li><li>A secret (value, passphrase) is dots with an eye at the right end: icon 16, <code>text-muted</code>, in a 20 button 6 from the border, the text stops 8 before it; a press shows the value as plain text with eye-off and hides it again, the keyboard staying in the field.</li><li>Checkbox 14, radius 4 — <code>accent</code> fill with a dark tick; unchecked has no fill; its label 12.5 <code>text-body</code> 8 after. Held (on, but its set is off) — <code>fill-disabled</code> with a <code>text-muted</code> tick; disabled — the label <code>text-disabled</code>, the reason in the tooltip (<code>Allow it first</code>). SwiftUI draws the same box (<code>KitCheckbox</code>).</li><li>Segments: the chosen one on <code>surface-pressed</code>; form 34 (radius 8); in a panel 26, <code>border-divider</code> border, 11.5 (<code>.panel</code>); in Review's header 30, 12 (<code>.review</code>), the key in mono <code>text-muted</code> after the label.</li><li>Dropdown — 28 tall, 260 wide, chevron 10 on the right, <code>accent</code> border while open; its list looks like a menu.</li><li>Switch 28×16: on — <code>accent</code> with a light knob; its sentence 10 after.</li></ul>
     <div class="spec">
 <!-- KIT: fields -->
 <div class="k" style="display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 20px 24px; max-width: 900px">
@@ -720,6 +726,8 @@
   <div style="display: flex; flex-direction: column; gap: 10px">
     <span class="check on"><i><svg class="ic ic-12"><use href="#i-check"/></svg></i>Delete the workspace after merge</span>
     <span class="check"><i></i>Push to origin</span>
+    <span class="check held" title="On in the Swift set"><i><svg class="ic ic-12"><use href="#i-check"/></svg></i>Run swift build</span>
+    <span class="check dis" title="Allow it first"><i></i>Run swift test</span>
   </div>
   <div style="display: flex; flex-direction: column; gap: 12px; align-items: flex-start">
     <div class="seg"><button class="on">Editor</button><button>Split</button><button>Preview</button></div>
@@ -1112,12 +1120,16 @@
   <!-- ═══════════════════════════════════════════════════════════════ -->
   <section class="kb" id="errors">
     <div class="kb-label"><h2>Warnings and errors</h2><span class="id">KIT: errors</span></div>
-    <ul class="kb-note"><li>Warning — a yellow bar: <code>prompt-border</code> border, <code>prompt-fill</code> fill, radius 6, icon 14 <code>status-waiting</code>, text <code>text-body</code>, the action that settles it on the right (<code>accent-text</code>).</li><li>A short reason — a red box (<code>ConnectionProblemBox</code>): <code>status-error</code> border, <code>status-error-fill</code> fill, radius 6, the reason in red, what to do in <code>text-body</code>.</li><li>With a command or output — like <code>GitErrorView</code>: a red line on the normal background and a dark <code>surface-terminal</code> block with a <code>border-divider</code> border, no red fill.</li><li>Output in <code>text-terminal</code>, Copy always in the top-right corner; over 8 lines it is cut, with «N more lines» and «Show all» below.</li></ul>
+    <ul class="kb-note"><li>Warning — a yellow bar: <code>prompt-border</code> border, <code>prompt-fill</code> fill, radius 6, icon 14 <code>status-waiting</code>, text <code>text-body</code>, the action that settles it on the right (<code>accent-text</code>).</li><li>A short reason — a red box (<code>ConnectionProblemBox</code>, SwiftUI <code>ProblemBox</code>): <code>status-error</code> border, <code>status-error-fill</code> fill, radius 6, the reason in red 400, what to do in <code>text-body</code> 2 under it, a link or a button 30 6 under them.</li><li>With a command or output — like <code>GitErrorView</code>: a red line on the normal background, what to do under it, and a dark <code>surface-terminal</code> block with a <code>border-divider</code> border, no red fill; a button that helps goes under the block.</li><li>Output in <code>text-terminal</code>, Copy always in the top-right corner; over 8 lines it is cut, with «N more lines» and «Show all» below.</li></ul>
     <div class="spec">
 <!-- KIT: errors -->
 <div class="k" style="display: flex; flex-direction: column; gap: 22px; max-width: 560px">
   <div class="warnbox"><svg class="ic"><use href="#i-lock"/></svg><span>Agent wasn't allowed to use <span class="mono" style="color: var(--text-primary)">jira.search</span> — this report may be missing what it would have found.</span><a class="act" href="#">Allow in Tools</a></div>
   <div class="errbox"><div class="why">Can't reach api.github.com</div><div class="fix">Check the network and the token in Settings › Connections.</div></div>
+  <div class="errbox"><div class="why">Claude sign-in expired on 6 Nov</div><div class="fix">Agents on the server wait until you sign in again; their sessions are kept.</div><div class="act"><button class="btn primary">Sign in again…</button></div></div>
+  <div class="giterr"><div class="line">The server exited with code 1 before it answered.</div><div class="fixline">Install the server, or check "command" in the config.</div><div class="gitout">Error: LOGS_TOKEN is not set
+    at main (file:///…/logs-mcp/dist/index.js:14:11)
+npm error code 1<a class="copy" href="#">Copy</a></div></div>
   <div class="giterr"><div class="line">git push was rejected</div><div class="gitout one"><span>git pull --rebase origin main</span><a class="copy" href="#">Copy</a></div></div>
   <div class="giterr"><div class="line">git merge stopped with conflicts</div><div class="gitout many">CONFLICT (content): Merge conflict in daemon/conn.py
 CONFLICT (content): Merge conflict in daemon/session.py

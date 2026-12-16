@@ -73,12 +73,6 @@ package enum ConnectionsMetrics {
     static let portWidth = Scale.length(72)
     static let pairGap: CGFloat = DesignTokens.Space.s8
     static let keyCut = 26
-    static let reasonInsets = EdgeInsets(
-        top: DesignTokens.Space.s10,
-        leading: DesignTokens.Space.s12,
-        bottom: DesignTokens.Space.s10,
-        trailing: DesignTokens.Space.s12
-    )
     static let reasonGap: CGFloat = DesignTokens.Space.s8
     /// After a machine's name in SIGN-IN, past the row's own 8: its words line up with the values of Bound to and
     /// Environment, 12 past their label column.
@@ -103,7 +97,6 @@ package enum ConnectionsMetrics {
     static let emptyGap: CGFloat = DesignTokens.Space.s6
     static let emptyButtonsTop: CGFloat = DesignTokens.Space.s10
     static let nameTop: CGFloat = DesignTokens.Space.s4
-    static let actionButtonPadding: CGFloat = DesignTokens.Space.s10
 }
 
 enum ConnectionMenu {
@@ -207,12 +200,9 @@ struct SettingsConnectionsPage: View {
             }
             Spacer(minLength: 0)
             if !entries.isEmpty, let source = store.importSource {
-                FlowBorderedButton(highlighted: model.isHighlighted(.connectionList)) {
+                KitButton(title: "Import from \(source)", highlighted: model.isHighlighted(.connectionList)) {
                     model.openImport()
-                } label: {
-                    Text("Import from \(source)").font(fonts.field).foregroundStyle(Theme.Color.textBody.color)
                 }
-                .accessibilityLabel("Import from \(source)")
             }
         }
         .padding(FlowsSettingsMetrics.headInsets)
@@ -306,28 +296,19 @@ struct SettingsConnectionsPage: View {
     }
 
     private var addButton: some View {
-        FlowBorderedButton(
+        KitButton(
+            title: "Add",
+            icon: .plus,
+            opensMenu: true,
             isOpen: model.openMenu == ConnectionMenu.add,
             highlighted: model.isHighlighted(.connectionList)
         ) {
             model.openMenu = model.openMenu == ConnectionMenu.add ? nil : ConnectionMenu.add
-        } label: {
-            HStack(spacing: DesignTokens.Space.s6) {
-                SettingsIcon(data: Icon.plus.pathData)
-                    .icon(
-                        size: FlowsSettingsMetrics.smallIcon,
-                        color: Theme.Color.textBody.color,
-                        lineWidth: Icon.plus.strokeWidth
-                    )
-                Text("Add").font(fonts.field).foregroundStyle(Theme.Color.textBody.color)
-                FlowChevronDown()
-            }
         }
-        .accessibilityLabel("Add")
         .settingsMenu(
             isOpen: model.openMenu == ConnectionMenu.add,
             alignment: .bottomLeading,
-            below: DesignTokens.Size.control,
+            below: Metrics.dialogButtonHeight,
             opensUp: true
         ) {
             SettingsMenu(items: Self.addItems, width: ConnectionsMetrics.rowMenuWidth, leadingSlot: true) { id in
@@ -759,16 +740,9 @@ private struct ConnectionsEmptyPane: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: ConnectionsMetrics.emptyTextWidth)
             HStack(spacing: DesignTokens.Space.s8) {
-                AllowButton(title: "Add connection", padding: ConnectionsMetrics.actionButtonPadding) {
-                    model.openAddConnection()
-                }
+                KitButton(title: "Add connection", style: .primary) { model.openAddConnection() }
                 if let source = model.app.connections.importSource {
-                    FlowBorderedButton {
-                        model.openImport()
-                    } label: {
-                        Text("Import from \(source)").font(fonts.field).foregroundStyle(Theme.Color.textBody.color)
-                    }
-                    .accessibilityLabel("Import from \(source)")
+                    KitButton(title: "Import from \(source)") { model.openImport() }
                 }
             }
             .padding(.top, ConnectionsMetrics.emptyButtonsTop)

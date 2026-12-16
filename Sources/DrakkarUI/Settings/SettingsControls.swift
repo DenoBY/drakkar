@@ -841,28 +841,6 @@ private struct HugWidth: Layout {
     }
 }
 
-/// A bordered button, as Choose….
-struct SettingsButton: View {
-    var title: String
-    var action: () -> Void
-    @Environment(\.settingsFonts) private var fonts
-
-    var body: some View {
-        Button(action: action) {
-            Text(title)
-                .font(fonts.field)
-                .foregroundStyle(Theme.Color.textBody.color)
-                .padding(.horizontal, DesignTokens.Space.s12)
-                .frame(height: DesignTokens.Size.control)
-                .overlay(
-                    RoundedRectangle(cornerRadius: DesignTokens.Radius.sm).strokeBorder(Theme.Color.borderControl.color)
-                )
-                .contentShape(Rectangle())
-        }
-        .settingsButtonStyle()
-    }
-}
-
 /// A text action in the accent colour.
 struct SettingsLink: View {
     var title: String
@@ -999,14 +977,7 @@ struct SettingsStatusLine: View {
 
     var body: some View {
         HStack(spacing: DesignTokens.Space.s6) {
-            Group {
-                if let fill = dot.fill {
-                    Circle().fill(fill.color)
-                } else {
-                    Circle().strokeBorder(Theme.Color.statusIdle.color, lineWidth: Metrics.idleRingWidth)
-                }
-            }
-            .frame(width: Metrics.dotMedium, height: Metrics.dotMedium)
+            StatusDot(style: dot, size: Metrics.dotMedium)
             Text(text).font(fonts.small).foregroundStyle(color.color)
             if let meta {
                 Text(meta).font(fonts.monoSmall).foregroundStyle(Theme.Color.textMuted.color).lineLimit(1)

@@ -44,8 +44,8 @@ struct UseServerView: View {
             CardFooter(hints: [KeyHint("↵", "use"), KeyHint("Esc", "cancel")]) {
                 EmptyView()
             } buttons: {
-                MachineButton(title: "Cancel") { machines.cancelUseServer() }
-                MachineButton(title: "Use this server", kind: .primary) { machines.confirmUseServer() }
+                KitButton(title: "Cancel") { machines.cancelUseServer() }
+                KitButton(title: "Use this server", style: .primary) { machines.confirmUseServer() }
                     .keyboardShortcut(.return, modifiers: [])
             }
         }

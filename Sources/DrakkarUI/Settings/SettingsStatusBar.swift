@@ -4,9 +4,6 @@ import SwiftUI
 
 /// Sizes of the STATUS BAR group.
 private enum StatusBarMetrics {
-    /// The checkboxes: 16-point boxes with 4-point corners, the label 8 after, rows 24 tall.
-    static let box: CGFloat = 16
-    static let boxRadius = DesignTokens.Radius.xs
     /// `column-gap: 18px; row-gap: 4px` between the checkboxes.
     static let columnGap = Scale.length(18)
     static let rowGap: CGFloat = DesignTokens.Space.s4
@@ -30,9 +27,10 @@ struct StatusBarShowControl: View {
         VStack(alignment: .leading, spacing: DesignTokens.Space.s6) {
             FlowLayout(columnGap: StatusBarMetrics.columnGap, rowGap: StatusBarMetrics.rowGap) {
                 ForEach(StatusBarPart.allCases, id: \.self) { part in
-                    StatusBarCheckbox(label: part.label, isOn: model.settings.statusBarParts.contains(part)) {
+                    KitCheckbox(isOn: model.settings.statusBarParts.contains(part), title: part.label) {
                         model.toggle(part)
                     }
+                    .frame(height: SettingsMetrics.segmentHeight)
                 }
             }
             sample
@@ -58,51 +56,6 @@ struct StatusBarShowControl: View {
             .overlay(
                 RoundedRectangle(cornerRadius: DesignTokens.Radius.md).strokeBorder(Theme.Color.borderDivider.color)
             )
-    }
-}
-
-/// A checkbox of the Show row: accent box with a dark tick when on.
-private struct StatusBarCheckbox: View {
-    var label: String
-    var isOn: Bool
-    var toggle: () -> Void
-    @Environment(\.settingsFonts) private var fonts
-
-    var body: some View {
-        Button(action: toggle) {
-            HStack(spacing: DesignTokens.Space.s8) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: StatusBarMetrics.boxRadius).fill(fill)
-                    RoundedRectangle(cornerRadius: StatusBarMetrics.boxRadius).strokeBorder(border.color)
-                    if isOn {
-                        Text("✓")
-                            .font(fonts.font(DesignTokens.Text.caption).bold())
-                            .foregroundStyle(Theme.Color.onAccent.color)
-                            // The value says on or off; the tick is not part of the name.
-                            .accessibilityHidden(true)
-                    }
-                }
-                .frame(width: StatusBarMetrics.box, height: StatusBarMetrics.box)
-                Text(label)
-                    .font(fonts.body)
-                    .foregroundStyle(Theme.Color.textBody.color)
-                    .lineLimit(1)
-                    .fixedSize()
-            }
-            .frame(height: SettingsMetrics.segmentHeight)
-            .contentShape(Rectangle())
-        }
-        .settingsButtonStyle()
-        .accessibilityAddTraits(.isToggle)
-        .accessibilityValue(isOn ? "on" : "off")
-    }
-
-    private var fill: Color {
-        isOn ? Theme.Color.accent.color : .clear
-    }
-
-    private var border: RGBA {
-        isOn ? Theme.Color.accent : Theme.Color.textFaint
     }
 }
 

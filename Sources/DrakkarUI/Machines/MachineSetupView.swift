@@ -411,15 +411,15 @@ struct MachineSetupView: View {
             EmptyView()
         } buttons: {
             if model.hasCancelSetup {
-                MachineButton(title: "Cancel setup", kind: .plain) { model.cancelSetup() }
+                KitButton(title: "Cancel setup", style: .plain) { model.cancelSetup() }
             }
             if let skip = model.skipTitle {
-                MachineButton(title: skip, kind: .plain) { model.skip() }
+                KitButton(title: skip, style: .plain) { model.skip() }
             }
             if model.hasBack {
-                MachineButton(title: "Back", kind: .plain) { model.back() }
+                KitButton(title: "Back", style: .plain) { model.back() }
             }
-            MachineButton(title: model.actionTitle, kind: .primary, isEnabled: model.canConfirm) { model.confirm() }
+            KitButton(title: model.actionTitle, style: .primary, isEnabled: model.canConfirm) { model.confirm() }
                 .keyboardShortcut(.defaultAction)
         }
     }

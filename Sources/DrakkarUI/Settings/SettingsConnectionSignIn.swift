@@ -121,21 +121,7 @@ private struct ConnectionSignInFailureBox: View {
     @Environment(\.settingsFonts) private var fonts
 
     var body: some View {
-        VStack(alignment: .leading, spacing: DesignTokens.Space.s6) {
-            Text(failure.why)
-                .font(fonts.field)
-                .fontWeight(.medium)
-                .foregroundStyle(Theme.Color.statusError.color)
-                .fixedSize(horizontal: false, vertical: true)
-                .textSelection(.enabled)
-            if !failure.fix.isEmpty {
-                Text(fix).fixedSize(horizontal: false, vertical: true)
-            }
-        }
-        .padding(ConnectionsMetrics.reasonInsets)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: DesignTokens.Radius.md).fill(Theme.Color.statusErrorFill.color))
-        .overlay(RoundedRectangle(cornerRadius: DesignTokens.Radius.md).strokeBorder(Theme.Color.statusError.color))
+        ProblemBox(reason: failure.why, detail: failure.fix.isEmpty ? nil : fix)
     }
 
     private var fix: AttributedString {

@@ -27,7 +27,7 @@ struct FolderWaitingList: View {
                 AllowBoxCaption(text: WorkspaceSettingsForm.waitingNote)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 if many {
-                    AllowButton(title: WorkspaceSettingsForm.allowAllTitle, action: selection.allowAll)
+                    KitButton(title: WorkspaceSettingsForm.allowAllTitle, style: .primary, action: selection.allowAll)
                 }
             }
             .padding(.top, DesignTokens.Space.s8)
