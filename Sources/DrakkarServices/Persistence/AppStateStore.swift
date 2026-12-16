@@ -7,8 +7,8 @@ package protocol AppStateStore: Sendable {
     /// Reads the saved state.
     ///
     /// A broken file is moved aside before the error is thrown, so the next save does not erase
-    /// what may still be fixed by hand. A file that cannot be read, or is of another version,
-    /// stays where it is and turns saving off for this run.
+    /// what may still be fixed by hand. A file that cannot be read, or is a newer Drakkar's, stays
+    /// where it is and turns saving off for this run; one older than this Drakkar reads is set aside.
     ///
     /// - Returns: The state, or `nil` when nothing was saved yet.
     /// - Throws: `PersistenceError` when the file cannot be read, is broken, or is of another version.
@@ -29,12 +29,6 @@ package protocol AppStateStore: Sendable {
 /// and ``savePreferences(_:)``, ``loadGroups()`` and ``saveGroups(_:)``. Each side saves only its own part, and the
 /// store writes it beside what the other last had, so neither can write over the other's.
 package actor FileAppStateStore: AppStateStore {
-    /// Version of the file layout: 4 gave each project its `id` and its `places` on servers, and a Scratch session
-    /// its `machine`.
-    ///
-    /// A file of another version is not read and stays as it is: no release wrote an older one.
-    package static let version = 4
-
     private let url: URL
     /// The file on disk is one this run must not replace: unreadable, or of another version.
     private var keepsFile = false
@@ -59,8 +53,21 @@ package actor FileAppStateStore: AppStateStore {
         Self.file(at: url)
     }
 
-    private static func file(at url: URL) -> VersionedFile<StateFile> {
-        VersionedFile(url: url, version: version)
+    static func file(at url: URL) -> VersionedFile<StateFile> {
+        VersionedFile(url: url, versions: Versions.self)
+    }
+
+    /// 4 gave each project its `id` and its `places` on servers, and a Scratch session its `machine`.
+    private enum Versions: Int, DataFileVersions {
+        case v4 = 4
+
+        static let kind = DataFileKind.userData
+
+        func upgraded(_ file: JSONValue) -> JSONValue? {
+            switch self {
+            case .v4: nil
+            }
+        }
     }
 
     /// Writes a `state.json` that holds `state` and `host` into `folder` before any store runs on it, for a harness
@@ -92,14 +99,13 @@ package actor FileAppStateStore: AppStateStore {
         case .unreadable(let reason):
             keepsFile = true
             throw .readFailed(path: path, reason: reason)
-        // A newer layout could hold what this version does not know, and the next save would erase it; no release
-        // wrote an older one. Either stays as it is.
+        // A newer layout could hold what this version does not know, and the next save would erase it.
         case .newer(let version):
             keepsFile = true
             throw .unsupportedVersion(path: path, version: version)
         case .older(let version):
             keepsFile = true
-            Self.log.error("state.json of version \(version) is older than this Drakkar reads")
+            Self.log.error("state.json of version \(version) is older than this Drakkar reads and was not set aside")
             throw .unsupportedVersion(path: path, version: version)
         case .broken(let error):
             if file.setAside() == nil { keepsFile = true }
@@ -183,7 +189,7 @@ package actor FileAppStateStore: AppStateStore {
 }
 
 /// `state.json` in memory: the window's part and the host's, each with its own keys of one object.
-private struct StateFile: Sendable, Codable {
+struct StateFile: Sendable, Codable {
     var window: AppState
     var host: ThisMacHostState
 

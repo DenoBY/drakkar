@@ -35,8 +35,9 @@ package struct HookEndpoint: Codable, Hashable, Sendable {
 
     /// The endpoint kept in `file`, `nil` when there is none or it holds something else.
     static func kept(in file: String) -> HookEndpoint? {
+        let layout = stored(file)
         guard let bytes = try? HostFolder.readOwnFile(file),
-            let endpoint = stored(file).decode(Data(bytes)).content,
+            let endpoint = layout.settlingOlder(layout.decode(Data(bytes))).content,
             (1...65535).contains(endpoint.port), endpoint.token.utf8.count == 64
         else { return nil }
         return endpoint
@@ -44,21 +45,34 @@ package struct HookEndpoint: Codable, Hashable, Sendable {
 
     /// Keeps the endpoint in `file`.
     func keep(in file: String) throws(HostFolderError) {
-        guard let json = try? Self.stored(file).encode(self) else { return }
+        let layout = Self.stored(file)
+        guard (try? layout.keepOlderCopy()) != nil, let json = try? layout.encode(self) else { return }
         try HostFolder.replaceFile(file, with: Array(json) + Array("\n".utf8))
     }
 
     /// The file's layout, read through ``HostFolder/readOwnFile(_:)`` and written through
     /// ``HostFolder/replaceFile(_:with:)``; any daemon makes a new endpoint when it reads none.
-    private static func stored(_ file: String) -> VersionedFile<HookEndpoint> {
+    static func stored(_ file: String) -> VersionedFile<HookEndpoint> {
         VersionedFile(
             url: URL(filePath: file),
-            version: 1,
+            versions: Versions.self,
             stamp: .implied,
             mode: 0o600,
             coding: VersionedFileCoding(pretty: false, sortedKeys: true, escapesSlashes: true),
             replacesNewer: true
         )
+    }
+
+    private enum Versions: Int, DataFileVersions {
+        case v1 = 1
+
+        static let kind = DataFileKind.cache
+
+        func upgraded(_ file: JSONValue) -> JSONValue? {
+            switch self {
+            case .v1: nil
+            }
+        }
     }
 }
 

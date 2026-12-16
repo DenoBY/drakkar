@@ -31,12 +31,36 @@ package actor ClaudeConfigSync {
         instructionsList.read().content ?? [:]
     }
 
-    private var instructionsList: VersionedFile<[String: String]> {
-        folders.stored(folders.instructionsList)
+    var instructionsList: VersionedFile<[String: String]> {
+        folders.stored(folders.instructionsList, versions: InstructionsListVersions.self)
     }
 
-    private var carriedSettings: VersionedFile<[String]> {
-        folders.stored(folders.carriedSettings)
+    var carriedSettings: VersionedFile<[String]> {
+        folders.stored(folders.carriedSettings, versions: CarriedSettingsVersions.self)
+    }
+
+    private enum InstructionsListVersions: Int, DataFileVersions {
+        case v1 = 1
+
+        static let kind = DataFileKind.cache
+
+        func upgraded(_ file: JSONValue) -> JSONValue? {
+            switch self {
+            case .v1: nil
+            }
+        }
+    }
+
+    private enum CarriedSettingsVersions: Int, DataFileVersions {
+        case v1 = 1
+
+        static let kind = DataFileKind.cache
+
+        func upgraded(_ file: JSONValue) -> JSONValue? {
+            switch self {
+            case .v1: nil
+            }
+        }
     }
 
     /// Makes the instructions the client's `files`.

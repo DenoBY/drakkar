@@ -773,7 +773,7 @@ struct SessionIndexTests {
         #expect(await store.sessions(in: [indexed.fixture.root]).map(\.title) == ["Task a"])
         #expect(await gate.reads == ["a.jsonl"])
         await store.saveIndex()
-        #expect(try indexed.saved().version == SessionIndexFile.version)
+        #expect(try indexed.saved().version == SessionIndexFile.Versions.allCases.last?.rawValue)
         #expect(try indexed.saved().paths == ["a.jsonl"])
     }
 

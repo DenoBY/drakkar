@@ -71,7 +71,7 @@ struct StorageFileTests {
         try await ReplicaSync(.backlog).position(of: ReplicaPeer(client: disk.client, project: project))
     }
 
-    @Test("A backlog of version 1, as Drakkar before remote mode wrote it, is not read: a change and a sync leave it")
+    @Test("A backlog of version 1, as Drakkar before remote mode wrote it, is set aside and a change starts anew")
     func backlogOfVersionOne() async throws {
         let disk = try await Disk()
         defer { disk.remove() }
@@ -83,12 +83,14 @@ struct StorageFileTests {
         try changed.add(title: "Added on another Mac", at: Self.later)
         storage.keep(changed, project: Self.project, previous: read)
         await storage.flush()
-        await #expect(throws: HostError.self) { try await Self.syncPosition(of: disk) }
-        #expect(try disk.text(in: "backlog") == StorageSamples.backlog)
-        let files = try FileManager.default.contentsOfDirectory(
-            atPath: disk.file(in: "backlog").deletingLastPathComponent().path(percentEncoded: false)
-        )
-        #expect(files == [StorageSamples.fileName])
+        _ = try await Self.syncPosition(of: disk)
+        let folder = disk.file(in: "backlog").deletingLastPathComponent()
+        let asideName = StorageSamples.fileName.replacingOccurrences(of: ".json", with: ".v1.old.json")
+        let aside = folder.appending(path: asideName)
+        #expect(try String(contentsOf: aside, encoding: .utf8) == StorageSamples.backlog)
+        #expect(try disk.text(in: "backlog")?.contains("Added on another Mac") == true)
+        let files = try FileManager.default.contentsOfDirectory(atPath: folder.path(percentEncoded: false))
+        #expect(Set(files) == [StorageSamples.fileName, aside.lastPathComponent])
     }
 
     @Test("A new project's backlog is a replica on disk from its first change, and syncs as it is")

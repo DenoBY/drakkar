@@ -1,0 +1,14 @@
+{
+  "mode" : "while_open",
+  "timeZone" : {
+    "changes" : [
+      {
+        "at" : "2026-05-09T07:13:20Z",
+        "offset" : 7200
+      }
+    ],
+    "identifier" : "Europe/Berlin",
+    "offset" : 3600
+  },
+  "version" : 1
+}

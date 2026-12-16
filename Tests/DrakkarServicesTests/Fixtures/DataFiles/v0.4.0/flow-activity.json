@@ -1,0 +1,22 @@
+{
+  "flows" : {
+    "default" : {
+      "active" : [
+        "tests"
+      ],
+      "armed" : [
+        "review strict",
+        "tests "
+      ]
+    },
+    "docs" : {
+      "active" : [
+        "spell"
+      ],
+      "armed" : [
+        "spell "
+      ]
+    }
+  },
+  "version" : 1
+}

@@ -69,7 +69,7 @@ struct MachineCacheStoreTests {
         #expect(read.places.first?.heldNotes == place.heldNotes)
     }
 
-    @Test func aCacheOfTheLayoutBeforeWaitingNotesReadsAndIsWrittenInTheCurrentOne() async throws {
+    @Test func aCacheOlderThanThisDrakkarReadsIsSetAsideThenWrittenAnew() async throws {
         let folder = try TempFolder()
         let host = HostID(rawValue: "6f1c")
         let file = folder.url.appending(path: "machines/6f1c/cache.json")
@@ -78,19 +78,11 @@ struct MachineCacheStoreTests {
             #"{"version":5,"places":[{"root":"/srv/sundial","home":"/home/dev","additions":0,"deletions":0,"workspaces":[]}]}"#
         try Data(earlier.utf8).write(to: file)
         let store = FileMachineCache(folder: AppSupportFolder(url: folder.url))
-        let read = try #require(await store.load(host))
-        #expect(read.places.first?.root == "/srv/sundial")
-        await store.save(read, for: host)
-        let written =
-            #"{"places":[{"additions":0,"deletions":0,"home":"\/home\/dev","root":"\/srv\/sundial","workspaces":[]}],"version":6}"#
-        #expect(try String(contentsOf: file, encoding: .utf8) == written)
-    }
-
-    @Test func heldNotesWrittenBeforeNotesWaitedInPanesReadWithTheirQueue() throws {
-        let earlier = #"{"base":{},"notes":{"/srv/ws-1":{"notes":[]}},"queued":["/srv/ws-1"]}"#
-        let held = try JSONDecoder().decode(HeldReviewNotes.self, from: Data(earlier.utf8))
-        #expect(held.queued == ["/srv/ws-1"])
-        #expect(held.waiting.isEmpty)
+        #expect(await store.load(host) == nil)
+        await store.save(MachineCache(), for: host)
+        #expect(try String(contentsOf: file, encoding: .utf8) == #"{"places":[],"version":6}"#)
+        let aside = file.deletingLastPathComponent().appending(path: "cache.v5.old.json")
+        #expect(try String(contentsOf: aside, encoding: .utf8) == earlier)
     }
 
     @Test func theNoticesPlaceTheInboxAndTheAutomationsReadBack() async throws {
@@ -154,7 +146,7 @@ struct MachineCacheStoreTests {
         #expect(read.places == [place])
     }
 
-    @Test func theMovesToldOfReadBackAndACacheOfAnotherLayoutIsLeftAsItIs() async throws {
+    @Test func theMovesToldOfReadBackAndAnOlderCacheIsWrittenOver() async throws {
         let folder = try TempFolder()
         let store = FileMachineCache(folder: AppSupportFolder(url: folder.url))
         let host = HostID(rawValue: "6f1c")
@@ -164,7 +156,7 @@ struct MachineCacheStoreTests {
         let read = try #require(await store.load(host))
         #expect(read == cache)
 
-        // A cache of another layout reads as nothing and is not written over: it may hold notes for the server.
+        // A cache older than this Drakkar reads reads as nothing and the next save writes over it.
         let file = folder.url.appending(path: "machines/6f1c/cache.json")
         let sample = """
             {"version":4,"places":[],"notices":{"journal":"7E1D2C3B-4A59-4687-9A0B-1C2D3E4F5A6B","seq":12}}
@@ -173,7 +165,7 @@ struct MachineCacheStoreTests {
         let other = FileMachineCache(folder: AppSupportFolder(url: folder.url))
         #expect(await other.load(host) == nil)
         await other.save(cache, for: host)
-        #expect(try Data(contentsOf: file) == Data(sample.utf8))
+        #expect(await other.load(host) == cache)
 
         // An overlay keeps the moves told of that the newer cache does not name.
         #expect(read.overlaid(with: MachineCache()).toldStayedMoves == [move])

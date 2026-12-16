@@ -1,0 +1,30 @@
+{
+  "archived_at" : "2026-05-09T07:13:20Z",
+  "automation_id" : "6F1C2A9E-3B7D-4E0A-9C55-1D2E3F4A5B6C",
+  "automation_name" : "Nightly report",
+  "body" : "See the last output.",
+  "created_at" : "2026-05-09T06:13:20Z",
+  "denied_tools" : [
+    "WebFetch"
+  ],
+  "duration_seconds" : 42.5,
+  "error_code" : "exit_2",
+  "id" : "A3D5F7B9-1C2E-4F60-8A9B-C0D1E2F3A4B5",
+  "kind" : "failure",
+  "last_output" : "error: no such file /src/x",
+  "project" : "/Users/me/code/shop",
+  "reason" : "Exit code 2",
+  "run_id" : "0B7E4C21-8D2F-4A61-B3E9-5C7A9D1E2F30",
+  "seen" : true,
+  "session_id" : "5d2e1f00-aaaa-4bbb-8ccc-0123456789ab",
+  "task_request" : {
+    "prompt" : "Fix /src/x",
+    "run_id" : "0B7E4C21-8D2F-4A61-B3E9-5C7A9D1E2F30",
+    "title" : "Fix x"
+  },
+  "title" : "The run failed",
+  "tokens" : {
+    "input" : 10,
+    "output" : 20
+  }
+}

@@ -33,13 +33,25 @@ package final class TrashTeardownLedger: Sendable {
         let teardown: TrashedWorktree.Teardown
     }
 
-    private let file: VersionedFile<[String: String]>?
+    private enum Versions: Int, DataFileVersions {
+        case v1 = 1
+
+        static let kind = DataFileKind.userData
+
+        func upgraded(_ file: JSONValue) -> JSONValue? {
+            switch self {
+            case .v1: nil
+            }
+        }
+    }
+
+    let file: VersionedFile<[String: String]>?
     private let log: DrakkarLog
     private let kept = Mutex(Kept())
 
     /// Creates a ledger kept in `file`; `nil` keeps it in memory only.
     package init(file: URL?, log: DrakkarLog) {
-        self.file = file.map { VersionedFile(url: $0, version: 1, stamp: .implied, mode: 0o600) }
+        self.file = file.map { VersionedFile(url: $0, versions: Versions.self, stamp: .implied, mode: 0o600) }
         self.log = log
     }
 

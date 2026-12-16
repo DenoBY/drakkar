@@ -13,22 +13,19 @@ import DrakkarModel
 /// A file from a newer Drakkar is neither read nor written over; one that cannot be read is set aside, and when it cannot
 /// be set aside it is not written over either.
 struct StateFiles {
-    /// Version of the files' layout.
-    let version: Int
     private let folder: URL?
     private let log: DrakkarLog
     /// A file this run must not write over: unreadable and not set aside, or from a newer Drakkar.
     private var keptAsIs: Set<String> = []
 
-    /// Keeps files of `version` in `folder`; `nil` keeps nothing.
-    init(folder: URL?, version: Int, log: DrakkarLog) {
+    /// Keeps files in `folder`; `nil` keeps nothing.
+    init(folder: URL?, log: DrakkarLog) {
         self.folder = folder
-        self.version = version
         self.log = log
     }
 
     /// The contents of the file `name`, `nil` when there is none or it cannot be read.
-    mutating func read<Content: Codable & Sendable>(_ type: Content.Type, from name: String) -> Content? {
+    mutating func read<Content: StateFileContent>(_ type: Content.Type, from name: String) -> Content? {
         guard let file = file(Content.self, named: name) else { return nil }
         let found = file.read()
         switch found {
@@ -53,7 +50,7 @@ struct StateFiles {
     }
 
     /// Writes `content` to the file `name`, in place of what it held.
-    func write<Content: Codable & Sendable>(_ content: Content, to name: String) {
+    func write<Content: StateFileContent>(_ content: Content, to name: String) {
         guard let file = file(Content.self, named: name), !keptAsIs.contains(name) else { return }
         do throws(VersionedFileError) {
             try file.write(content)
@@ -62,13 +59,17 @@ struct StateFiles {
         }
     }
 
-    private func file<Content>(_ type: Content.Type, named name: String) -> VersionedFile<Content>? {
+    func file<Content: StateFileContent>(_ type: Content.Type, named name: String) -> VersionedFile<Content>? {
         guard let folder else { return nil }
         return VersionedFile(
             url: folder.appending(path: name, directoryHint: .notDirectory),
-            version: version,
-            oldestVersion: 1,
+            versions: Content.Versions.self,
             mode: 0o600
         )
     }
+}
+
+/// What one of ``StateFiles`` holds.
+protocol StateFileContent: Codable, Sendable {
+    associatedtype Versions: DataFileVersions
 }

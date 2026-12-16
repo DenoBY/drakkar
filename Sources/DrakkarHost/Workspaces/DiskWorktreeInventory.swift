@@ -178,16 +178,28 @@ package struct DiskWorktreeInventory: WorktreeInventory {
     }
 
     /// What `drakkar-parent.json` holds.
-    private struct LearnedParent: Codable, Sendable {
+    struct LearnedParent: Codable, Sendable {
         var parent: String
         var learnedAt: Date
     }
 
+    private enum LearnedParentVersions: Int, DataFileVersions {
+        case v1 = 1
+
+        static let kind = DataFileKind.userData
+
+        func upgraded(_ file: JSONValue) -> JSONValue? {
+            switch self {
+            case .v1: nil
+            }
+        }
+    }
+
     /// The file, version 1 which it does not state.
-    private static func learnedParent(gitdir: URL) -> VersionedFile<LearnedParent> {
+    static func learnedParent(gitdir: URL) -> VersionedFile<LearnedParent> {
         VersionedFile(
             url: gitdir.appending(path: learnedParentFileName),
-            version: 1,
+            versions: LearnedParentVersions.self,
             stamp: .implied,
             coding: VersionedFileCoding.readable.dates(.iso8601)
         )

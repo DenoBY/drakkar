@@ -1,0 +1,21 @@
+{
+  "dismissed" : [
+    {
+      "id" : "6F1C2A9E-3B7D-4E0A-9C55-1D2E3F4A5B6C",
+      "seq" : 3
+    }
+  ],
+  "floor" : 0,
+  "head" : 3,
+  "id" : "2AE2A7ED-C2D2-4B51-97B7-337AF52CD70A",
+  "notices" : [
+    {
+      "at" : 1778144100000,
+      "id" : "0B7E4C21-8D2F-4A61-B3E9-5C7A9D1E2F30",
+      "kind" : "failed",
+      "seq" : 2,
+      "subject" : "logs"
+    }
+  ],
+  "version" : 1
+}

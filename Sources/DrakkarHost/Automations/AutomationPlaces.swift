@@ -40,43 +40,131 @@ struct AutomationPlaces: Sendable {
 
     /// The ticks, written only on the user's word.
     var ticks: AutomationStateFile<AutomationTicks> {
-        AutomationStateFile(url: file("automation-enabled.json"), empty: AutomationTicks())
+        AutomationStateFile(
+            url: file("automation-enabled.json"),
+            versions: TicksVersions.self,
+            empty: AutomationTicks()
+        )
     }
 
     /// The approvals, written only on the user's word.
     var approvals: AutomationStateFile<AutomationApprovals> {
-        AutomationStateFile(url: file("automation-approvals.json"), empty: AutomationApprovals())
+        AutomationStateFile(
+            url: file("automation-approvals.json"),
+            versions: ApprovalsVersions.self,
+            empty: AutomationApprovals()
+        )
     }
 
     /// The times, written only by the scheduler.
     var schedule: AutomationStateFile<AutomationScheduleTimes> {
-        AutomationStateFile(url: file("automation-schedule.json"), empty: AutomationScheduleTimes())
+        AutomationStateFile(
+            url: file("automation-schedule.json"),
+            versions: ScheduleVersions.self,
+            empty: AutomationScheduleTimes()
+        )
     }
 
     /// The mode the user chose.
     var mode: AutomationStateFile<AutomationModeContents> {
-        AutomationStateFile(url: file("automation-mode.json"), empty: AutomationModeContents())
+        AutomationStateFile(
+            url: file("automation-mode.json"),
+            versions: ModeVersions.self,
+            empty: AutomationModeContents()
+        )
     }
 
     /// The versions the scheduler told of, while no window was there to tell them.
     var changeNotices: AutomationStateFile<AutomationChangeNotices> {
-        AutomationStateFile(url: file("automation-change-notices.json"), empty: AutomationChangeNotices())
+        AutomationStateFile(
+            url: file("automation-change-notices.json"),
+            versions: ChangeNoticesVersions.self,
+            empty: AutomationChangeNotices()
+        )
     }
 
     /// The versions the window told of itself: the scheduler's file has one writer.
     var appChangeNotices: AutomationStateFile<AutomationChangeNotices> {
-        AutomationStateFile(url: file("automation-app-change-notices.json"), empty: AutomationChangeNotices())
+        AutomationStateFile(
+            url: file("automation-app-change-notices.json"),
+            versions: AppChangeNoticesVersions.self,
+            empty: AutomationChangeNotices()
+        )
     }
 
     /// Which agent saved which version through the host's tools, written only by them; the same file as this Mac's,
     /// whose app writes it too: a change is made under its `FileLock`.
     var agentChanges: AutomationStateFile<AgentChanges> {
-        AutomationStateFile(url: file("agent-changes.json"), empty: AgentChanges())
+        AutomationStateFile(url: file("agent-changes.json"), versions: AgentChangesVersions.self, empty: AgentChanges())
     }
 
     /// Where the trash holds what the host deleted, for an Undo after it starts again.
     var trashed: AutomationStateFile<AutomationTrashedFiles> {
-        AutomationStateFile(url: file("automation-trashed.json"), empty: AutomationTrashedFiles())
+        AutomationStateFile(
+            url: file("automation-trashed.json"),
+            versions: TrashedVersions.self,
+            empty: AutomationTrashedFiles()
+        )
+    }
+
+    private enum TicksVersions: Int, DataFileVersions {
+        case v1 = 1
+
+        static let kind = DataFileKind.userData
+
+        func upgraded(_ file: JSONValue) -> JSONValue? {
+            switch self {
+            case .v1: nil
+            }
+        }
+    }
+
+    private enum ApprovalsVersions: Int, DataFileVersions {
+        case v1 = 1
+
+        static let kind = DataFileKind.userData
+
+        func upgraded(_ file: JSONValue) -> JSONValue? {
+            switch self {
+            case .v1: nil
+            }
+        }
+    }
+
+    private enum ScheduleVersions: Int, DataFileVersions {
+        case v1 = 1
+
+        static let kind = DataFileKind.cache
+
+        func upgraded(_ file: JSONValue) -> JSONValue? {
+            switch self {
+            case .v1: nil
+            }
+        }
+    }
+
+    private enum ModeVersions: Int, DataFileVersions {
+        case v1 = 1
+
+        static let kind = DataFileKind.userData
+
+        func upgraded(_ file: JSONValue) -> JSONValue? {
+            switch self {
+            case .v1: nil
+            }
+        }
+    }
+
+    private enum TrashedVersions: Int, DataFileVersions {
+        case v1 = 1
+
+        static let kind = DataFileKind.userData
+
+        func upgraded(_ file: JSONValue) -> JSONValue? {
+            switch self {
+            case .v1: nil
+            }
+        }
     }
 
     /// The mark that the failures a good run had already made stale went to Archive once, for every automation.
@@ -135,16 +223,14 @@ struct AutomationPlaces: Sendable {
 /// Each file is read fresh on every use and written by one process only, so a write from one process has nothing of
 /// another's to lose.
 struct AutomationStateFile<Value: Codable & Sendable>: Sendable {
-    /// Version of the files' layout; a file from a newer Drakkar is not read nor written over.
-    static var currentVersion: Int { 1 }
-
     let url: URL
+    let versions: any DataFileVersions.Type
     /// What the file holds before anything was written to it.
     let empty: Value
 
     // The process's umask decides its mode: these files hold no secret.
-    private var stored: VersionedFile<Value> {
-        VersionedFile(url: url, version: Self.currentVersion, coding: VersionedFileCoding.readable.dates(.iso8601))
+    var stored: VersionedFile<Value> {
+        VersionedFile(url: url, versions: versions, coding: VersionedFileCoding.readable.dates(.iso8601))
     }
 
     /// The file's value; a missing, unreadable or newer file gives the empty one.
@@ -175,7 +261,7 @@ struct AutomationStateFile<Value: Codable & Sendable>: Sendable {
         case .broken:
             _ = file.setAside()
         case .newer(let version), .older(let version):
-            throw .writeFailed(path: path, reason: "It is of version \(version), not \(Self.currentVersion).")
+            throw .writeFailed(path: path, reason: "It is of version \(version), not \(file.version).")
         case .unreadable(let reason):
             throw .writeFailed(path: path, reason: reason)
         }
@@ -204,12 +290,13 @@ struct AutomationStateFile<Value: Codable & Sendable>: Sendable {
 /// The record files of automations and their runs, in the layout they have always had: version 1, which none of them
 /// states, 0600.
 enum AutomationRecordFile {
-    /// The file at `url`, indented with ISO 8601 dates unless `coding` says otherwise.
-    static func at<Content>(
+    /// The file at `url`, of `versions`, indented with ISO 8601 dates unless `coding` says otherwise.
+    static func at<Content, Versions: DataFileVersions>(
         _ url: URL,
+        versions: Versions.Type,
         coding: VersionedFileCoding = VersionedFileCoding.readable.dates(.iso8601)
     ) -> VersionedFile<Content> {
-        VersionedFile(url: url, version: 1, stamp: .implied, mode: 0o600, coding: coding)
+        VersionedFile(url: url, versions: versions, stamp: .implied, mode: 0o600, coding: coding)
     }
 }
 

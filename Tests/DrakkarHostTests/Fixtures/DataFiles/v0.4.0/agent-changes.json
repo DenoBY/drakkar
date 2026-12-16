@@ -1,0 +1,23 @@
+{
+  "automations" : {
+    "6f1c2a9e-3b7d-4e0a-9c55-1d2e3f4a5b6c" : {
+      "author" : {
+        "agent" : "claude",
+        "place" : "shop/ws-1",
+        "saved_at" : "2026-05-09T06:13:20Z"
+      },
+      "version" : "9f2c1e"
+    }
+  },
+  "connections" : {
+    "shop/db" : {
+      "author" : {
+        "agent" : "claude",
+        "place" : "shop",
+        "saved_at" : "2026-05-09T07:13:20Z"
+      },
+      "version" : "77aa"
+    }
+  },
+  "version" : 1
+}

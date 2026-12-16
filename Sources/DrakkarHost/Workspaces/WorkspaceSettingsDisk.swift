@@ -254,12 +254,27 @@ package struct WorkspaceSettingsDisk: WorkspaceSettingsStore {
     /// The layout of `file`: version 1, which it does not state, keys sorted, indented, slashes as they are.
     ///
     /// It is written here, in place, only while it holds the bytes the caller read.
-    private static func stored<Content>(_ file: URL) -> VersionedFile<Content> {
-        VersionedFile(url: file, version: 1, stamp: .implied)
+    static func stored<Content>(_ file: URL) -> VersionedFile<Content> {
+        VersionedFile(url: file, versions: ConfigVersions.self, stamp: .implied)
+    }
+
+    private enum ConfigVersions: Int, DataFileVersions {
+        case v1 = 1
+
+        static let kind = DataFileKind.userData
+
+        func upgraded(_ file: JSONValue) -> JSONValue? {
+            switch self {
+            case .v1: nil
+            }
+        }
     }
 
     /// `value` as `file` holds it, with a newline at the end.
-    private static func encoded<Content: Codable & Sendable>(_ value: Content, file: URL) throws(VersionedFileError)
+    ///
+    /// No copy of an older file is kept beside it: the file is in the user's repository, where a copy would be one
+    /// more file to commit and would change the hash of the scripts folder the user allowed.
+    static func encoded<Content: Codable & Sendable>(_ value: Content, file: URL) throws(VersionedFileError)
         -> Data
     {
         var data = try stored(file).encode(value)

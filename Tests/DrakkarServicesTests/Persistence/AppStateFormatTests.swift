@@ -358,17 +358,22 @@ struct AppStateFormatTests {
         )
     }
 
-    @Test("A file of format 3 is not read and stays byte for byte, and nothing is copied beside it")
-    func formatThreeStaysAsItIs() async throws {
+    @Test("A file of format 3 is not read: it is set aside byte for byte and this run's save takes its place")
+    func formatThreeIsSetAside() async throws {
         let support = try Support(state: Self.formatThree)
         let store = FileAppStateStore(folder: support.folder)
-        let path = support.folder.file("state.json").path(percentEncoded: false)
-        await #expect(throws: PersistenceError.unsupportedVersion(path: path, version: 3)) { try await store.load() }
-        try await store.save(AppState(projects: [Project(root: Self.sundial)]))
-        #expect(try support.stateText == Self.formatThree)
+        #expect(try await store.load() == nil)
+        let saved = AppState(projects: [Project(root: Self.sundial)])
+        try await store.save(saved)
+        let aside = support.folder.url.appending(path: "state.v3.old.json")
+        #expect(try String(contentsOf: aside, encoding: .utf8) == Self.formatThree)
+        #expect(try await FileAppStateStore(folder: support.folder).load() == saved)
         #expect(await FileAppStateStore(folder: support.folder).loadPreferences().isEmpty)
         let files = FileManager.default
         #expect(try files.contentsOfDirectory(atPath: support.temp.url.path(percentEncoded: false)) == ["support"])
-        #expect(try files.contentsOfDirectory(atPath: support.folder.url.path(percentEncoded: false)) == ["state.json"])
+        #expect(
+            try files.contentsOfDirectory(atPath: support.folder.url.path(percentEncoded: false)).sorted()
+                == ["state.json", "state.v3.old.json"]
+        )
     }
 }

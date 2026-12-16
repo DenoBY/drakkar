@@ -111,7 +111,7 @@ let sharedTargets: [Target] = [
     // and the host's protocols): a library only test targets depend on, so it builds on Linux with the host's tests.
     .target(
         name: "DrakkarTestSupport",
-        dependencies: ["DrakkarModel", "DrakkarProtocol", "DrakkarHost"],
+        dependencies: ["DrakkarHost", "DrakkarLocalFiles", "DrakkarModel", "DrakkarProtocol"],
         path: "Tests/DrakkarTestSupport",
         swiftSettings: strict
     ),
@@ -248,6 +248,7 @@ let appTargets: [Target] = [
     .testTarget(
         name: "DrakkarServicesTests",
         dependencies: ["DrakkarHost", "DrakkarHostDarwin", "DrakkarServices", "DrakkarTestSupport"],
+        exclude: ["Fixtures"],
         swiftSettings: strict
     ),
     .testTarget(

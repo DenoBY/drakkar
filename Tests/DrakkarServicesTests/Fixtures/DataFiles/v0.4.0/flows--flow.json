@@ -1,0 +1,16 @@
+{
+  "lines" : [
+    "tests",
+    "review",
+    "off"
+  ],
+  "name" : "Default",
+  "sets" : [
+    {
+      "about" : "Only for releases.",
+      "enabled" : false,
+      "id" : "strict",
+      "name" : "Strict"
+    }
+  ]
+}

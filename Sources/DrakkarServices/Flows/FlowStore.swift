@@ -653,14 +653,29 @@ package actor FileFlowStore: FlowStore {
         } catch {
             throw FlowFileError(file: FlowFile.manifestName, problem: .unreadable(error.localizedDescription))
         }
-        switch VersionedFile<JSONValue>(url: file, version: 1, stamp: .implied).decode(data) {
+        let manifest = versionedManifest(flow)
+        switch manifest.settlingOlder(manifest.decode(data)) {
         case .newer(let version), .older(let version):
             throw FlowFileError(
                 file: FlowFile.manifestName,
                 problem: .invalidManifest("it is of version \(version), which this Drakkar does not read")
             )
-        case .missing, .content, .unreadable, .broken:
+        case .missing:
+            return nil
+        case .content, .unreadable, .broken:
             return try FlowFile.parseManifest(data, skipped: &skipped, reserved: reservedNames)
+        }
+    }
+
+    enum ManifestVersions: Int, DataFileVersions {
+        case v1 = 1
+
+        static let kind = DataFileKind.userData
+
+        func upgraded(_ file: JSONValue) -> JSONValue? {
+            switch self {
+            case .v1: nil
+            }
         }
     }
 
@@ -1741,7 +1756,17 @@ package actor FileFlowStore: FlowStore {
     }
 
     private func writeManifest(_ manifest: FlowManifest, flow: String) throws(FlowStoreError) {
-        try write(FlowFile.serialize(manifest), to: manifestFile(flow), key: key(flow, FlowFile.manifestName))
+        let file = manifestFile(flow)
+        do throws(VersionedFileError) {
+            try versionedManifest(flow).keepOlderCopy()
+        } catch {
+            throw .writeFailed(path: file.path(percentEncoded: false), reason: error.sentence)
+        }
+        try write(FlowFile.serialize(manifest), to: file, key: key(flow, FlowFile.manifestName))
+    }
+
+    private func versionedManifest(_ flow: String) -> VersionedFile<JSONValue> {
+        VersionedFile(url: manifestFile(flow), versions: ManifestVersions.self, stamp: .implied)
     }
 
     /// Reads the folder again and tells listeners when something changed.

@@ -1,0 +1,31 @@
+{
+  "connections" : [
+    {
+      "boundTo" : [
+
+      ],
+      "definition" : {
+        "url" : "https://logs.example/mcp"
+      },
+      "name" : "logs"
+    },
+    {
+      "boundTo" : [
+        "/Users/me/code/shop"
+      ],
+      "definition" : {
+        "args" : [
+          "--ro"
+        ],
+        "command" : "/usr/local/bin/db-mcp"
+      },
+      "keyPath" : "/Users/me/.ssh/id_ed25519",
+      "knownHosts" : [
+        "db.example ssh-ed25519 AAAA"
+      ],
+      "machine" : "dev-1",
+      "name" : "shop-db"
+    }
+  ],
+  "version" : 1
+}

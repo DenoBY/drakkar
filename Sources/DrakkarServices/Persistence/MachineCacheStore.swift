@@ -133,33 +133,27 @@ package struct HeldReviewNotes: Codable, Sendable, Hashable {
     package var base: [String: CopyReviewNotes]
     /// The notes and drafts now, by the normalized path of their copy.
     package var notes: [String: CopyReviewNotes]
-    /// The copies whose notes, still among ``notes``, go to their agent once the server answers, as Drakkar wrote
-    /// them before the notes Send gave waited in the agent's pane (``waiting``); empty in what this Drakkar writes.
-    package var queued: [String]
     /// The notes Send gave agents of the place while the server did not answer: they go to them once it does.
     package var waiting: [WaitingReviewNotes]
 
     package init(
         base: [String: CopyReviewNotes],
         notes: [String: CopyReviewNotes],
-        queued: [String] = [],
         waiting: [WaitingReviewNotes] = []
     ) {
         self.base = base
         self.notes = notes
-        self.queued = queued
         self.waiting = waiting
     }
 
     private enum CodingKeys: String, CodingKey {
-        case base, notes, queued, waiting
+        case base, notes, waiting
     }
 
     package init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         base = try container.decodeIfPresent([String: CopyReviewNotes].self, forKey: .base) ?? [:]
         notes = try container.decodeIfPresent([String: CopyReviewNotes].self, forKey: .notes) ?? [:]
-        queued = try container.decodeIfPresent([String].self, forKey: .queued) ?? []
         // Notes this Drakkar cannot read cost only their own wait.
         waiting = try container.decodeEachIfPresent(WaitingReviewNotes.self, forKey: .waiting) ?? []
     }
@@ -208,9 +202,6 @@ package protocol MachineCacheStoring: Sendable {
 
 /// What this Mac last knew of each machine, in `machines/<host id>/cache.json` of the data folder.
 package actor FileMachineCache: MachineCacheStoring {
-    /// The layout this Drakkar writes.
-    package static let currentVersion = 6
-
     private let folder: URL
     /// Servers whose cache is of another layout or cannot be read: this run must not write over the notes it may hold.
     private var keptFiles: Set<HostID> = []
@@ -250,16 +241,27 @@ package actor FileMachineCache: MachineCacheStoring {
         }
     }
 
-    /// The cache of `host`, `{"version": 6, …}` on one line with keys sorted, reading back to 5, which differs only
-    /// by the Review notes Send gave agents; `nil` for an id that is no plain folder name.
-    private func file(of host: HostID) -> VersionedFile<MachineCache>? {
+    /// The cache of `host`, `{"version": 6, …}` on one line with keys sorted; `nil` for an id that is no plain folder
+    /// name.
+    func file(of host: HostID) -> VersionedFile<MachineCache>? {
         url(of: host).map {
             VersionedFile(
                 url: $0,
-                version: Self.currentVersion,
-                oldestVersion: 5,
+                versions: Versions.self,
                 coding: VersionedFileCoding(pretty: false, sortedKeys: true, escapesSlashes: true)
             )
+        }
+    }
+
+    private enum Versions: Int, DataFileVersions {
+        case v6 = 6
+
+        static let kind = DataFileKind.userData
+
+        func upgraded(_ file: JSONValue) -> JSONValue? {
+            switch self {
+            case .v6: nil
+            }
         }
     }
 

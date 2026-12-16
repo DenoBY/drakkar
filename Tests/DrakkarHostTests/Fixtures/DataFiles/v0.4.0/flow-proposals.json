@@ -1,0 +1,21 @@
+{
+  "proposals" : [
+    {
+      "agent" : "claude",
+      "agentID" : "agent-1",
+      "at" : 1778144000000,
+      "change" : {
+        "renameFlow" : {
+          "flow" : "default",
+          "name" : "Everyday"
+        }
+      },
+      "id" : "6F1C2A9E-3B7D-4E0A-9C55-1D2E3F4A5B6C",
+      "workspace" : {
+        "folder" : "/Users/me/code/shop-ws-1",
+        "project" : "/Users/me/code/shop"
+      }
+    }
+  ],
+  "version" : 1
+}
