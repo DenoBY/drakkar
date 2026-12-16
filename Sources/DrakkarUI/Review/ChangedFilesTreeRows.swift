@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 
 /// A line of text on a row of a ``ChangedFilesTree``, in one of the row's fonts.
@@ -155,7 +156,7 @@ final class TreeRowLook {
     }
 
     private static func spokenNotes(_ count: Int) -> String? {
-        count > 0 ? ReviewNaming.plural(count, "note", "notes") : nil
+        count > 0 ? plural(count, "note", "notes") : nil
     }
 
     /// The row of a folder `row`; `count` is `nil` where folders do not count their files.
@@ -170,7 +171,7 @@ final class TreeRowLook {
             notes: Self.notes(notes, open: open),
             label: row.path,
             value: spoken([
-                open ? "open" : "closed", count.map { ReviewNaming.plural($0, "file", "files") }, spokenNotes(notes),
+                open ? "open" : "closed", count.map { plural($0, "file", "files") }, spokenNotes(notes),
             ])
         )
     }
@@ -181,7 +182,7 @@ final class TreeRowLook {
             depth: depth,
             folds: open,
             name: TreeRowText("UNVERSIONED", .caps, Theme.Color.textMuted),
-            count: TreeRowText(ReviewNaming.plural(count, "file", "files"), .mono, Theme.Color.textMuted),
+            count: TreeRowText(plural(count, "file", "files"), .mono, Theme.Color.textMuted),
             label: "Unversioned files",
             value: open ? "open" : "closed"
         )

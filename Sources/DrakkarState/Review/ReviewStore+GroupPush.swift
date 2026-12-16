@@ -76,8 +76,8 @@ extension ReviewStore {
         notice = .groupFinished(
             GroupFinishReport(
                 title: failed.isEmpty
-                    ? "Pushed " + ReviewNaming.plural(pushed, "project", "projects") + " to origin"
-                    : "Pushed \(pushed) of " + ReviewNaming.plural(ends.count, "project", "projects"),
+                    ? "Pushed " + plural(pushed, "project", "projects") + " to origin"
+                    : "Pushed \(pushed) of " + plural(ends.count, "project", "projects"),
                 workspace: workspace.path,
                 projects: ends,
                 retry: failed.isEmpty ? nil : .push(prefixes: failed)

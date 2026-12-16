@@ -232,9 +232,6 @@ extension ProjectStore {
     }
 
     private static func why(_ reason: StayingCopy.Reason, parentBranch: String) -> String {
-        func plural(_ count: Int, _ one: String, _ many: String) -> String {
-            count == 1 ? "1 \(one)" : "\(count) \(many)"
-        }
         switch reason {
         case .inUse:
             return "in use"

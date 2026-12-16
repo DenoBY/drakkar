@@ -501,8 +501,3 @@ extension AgentGroupDelete {
         }
     }
 }
-
-/// `1 minute`, `2 minutes`.
-private func plural(_ count: Int, _ one: String, _ many: String) -> String {
-    "\(count) \(count == 1 ? one : many)"
-}

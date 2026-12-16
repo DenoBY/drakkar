@@ -281,7 +281,7 @@ enum ToolNames {
         }
         var parts: [String] = []
         if let uses = result.totalToolUseCount {
-            parts.append(TranscriptPhrase.plural(uses, "tool use"))
+            parts.append(plural(uses, "tool use"))
         }
         if let tokens = result.totalTokens {
             parts.append("\(formatTokens(tokens)) tokens")
@@ -302,7 +302,7 @@ enum ToolNames {
         if result.resultType == "image" {
             return "Read image"
         }
-        return result.numLines.map { "Read \(TranscriptPhrase.plural($0, "line"))" }
+        return result.numLines.map { "Read \(plural($0, "line"))" }
     }
 
     static func formatTokens(_ count: Int) -> String {

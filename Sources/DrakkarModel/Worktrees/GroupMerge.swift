@@ -179,8 +179,3 @@ extension GroupProjectEnd {
         }
     }
 }
-
-/// `1 commit`, `2 commits`.
-private func plural(_ count: Int, _ one: String, _ many: String) -> String {
-    "\(count) \(count == 1 ? one : many)"
-}

@@ -149,11 +149,11 @@ struct ReferenceUpdates {
     func outcome(of plan: RenamePlan) -> FileRenameOutcome? {
         let text = "\(plan.oldName) → \(plan.newName)"
         let notUpdated = "Renamed \(plan.oldName), references not updated"
-        let refs = ReviewNaming.plural(references, "reference", "references")
-        let updated = "Updated \(refs) in \(ReviewNaming.plural(files.count, "file", "files"))"
+        let refs = plural(references, "reference", "references")
+        let updated = "Updated \(refs) in \(plural(files.count, "file", "files"))"
         let note = notes.isEmpty ? nil : notes.joined(separator: "\n")
         if !failures.isEmpty {
-            let failed = ReviewNaming.plural(failures.count, "file", "files") + " failed"
+            let failed = plural(failures.count, "file", "files") + " failed"
             let title = references > 0 ? "\(updated), \(failed)" : notUpdated
             return FileRenameOutcome(tone: .error, title: title, text: text, note: note, alert: alert)
         }

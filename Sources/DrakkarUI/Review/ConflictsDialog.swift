@@ -167,7 +167,7 @@ final class ConflictsDialog {
             ] + deleteAfter
         case .summary:
             summary.set(facts.entries.map { (resolvedRow($0), ReviewMetrics.conflictsRow) })
-            let all = ReviewNaming.plural(facts.entries.count, "file", "files")
+            let all = plural(facts.entries.count, "file", "files")
             let text = "All \(all) resolved. \(facts.into.name) is still untouched."
             return [
                 .init(view: Self.done(text), gapBefore: 0, height: CGFloat(DesignTokens.Text.body.lineHeight)),
@@ -215,7 +215,7 @@ final class ConflictsDialog {
     /// The line once the rebase finished, with the commits it left out.
     private var finishedText: String {
         let skipped =
-            facts.skipped > 0 ? ", " + ReviewNaming.plural(facts.skipped, "commit", "commits") + " skipped" : ""
+            facts.skipped > 0 ? ", " + plural(facts.skipped, "commit", "commits") + " skipped" : ""
         return "Rebase finished: \(facts.workspace.name) is on top of \(facts.into.name)\(skipped)."
     }
 
@@ -224,10 +224,10 @@ final class ConflictsDialog {
         let how = "Double-click opens Merge…; ⌘-click and ⇧-click select several."
         guard case .rebase = facts.stage else {
             let done = facts.entries.count - open
-            let files = ReviewNaming.plural(open, "file", "files") + " with conflicts"
+            let files = plural(open, "file", "files") + " with conflicts"
             return files + (done > 0 ? " · \(done) resolved" : "") + ". " + how
         }
-        if open > 0 { return ReviewNaming.plural(open, "file", "files") + " of this commit with conflicts. " + how }
+        if open > 0 { return plural(open, "file", "files") + " of this commit with conflicts. " + how }
         return facts.mainAction == .continueAndMerge
             ? "All files of this commit resolved. Continue and merge commits it, finishes the rebase and "
                 + "fast-forwards \(facts.into.name) to \(facts.workspace.name)."

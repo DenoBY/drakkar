@@ -90,7 +90,7 @@ nonisolated struct TranscriptBlockBuilder {
     /// A pasted block inside the prompt card: one row `Pasted text · N lines` that unfolds the first lines, then `… +N lines`.
     private func paste(_ text: String) -> [TranscriptLine] {
         let rows = text.split(separator: "\n", omittingEmptySubsequences: false)
-        let title = "Pasted text · \(TranscriptPhrase.plural(rows.count, "line"))"
+        let title = "Pasted text · \(plural(rows.count, "line"))"
         let closed = TranscriptLine(
             [run("▸ " + title, .muted)],
             level: 0,
@@ -287,11 +287,11 @@ nonisolated struct TranscriptBlockBuilder {
         )
         let text: String
         if edit.createsFile {
-            text = "Wrote \(TranscriptPhrase.plural(edit.additions, "line"))"
+            text = "Wrote \(plural(edit.additions, "line"))"
         } else {
-            var counts = [TranscriptPhrase.plural(edit.additions, "addition")]
+            var counts = [plural(edit.additions, "addition")]
             if edit.deletions > 0 || edit.additions == 0 {
-                counts.append(TranscriptPhrase.plural(edit.deletions, "removal"))
+                counts.append(plural(edit.deletions, "removal"))
             }
             text = "Updated \(path) with \(counts.joined(separator: " and "))"
         }

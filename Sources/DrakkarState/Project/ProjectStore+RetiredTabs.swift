@@ -155,7 +155,7 @@ extension AppStore {
     func unsavedRefusal(at keys: Set<String>, agreed: Set<UUID> = []) -> String? {
         let count = allStores.flatMap { $0.unsavedFiles(at: keys) }.filter { !agreed.contains($0.id) }.count
         guard count > 0 else { return nil }
-        return "It has " + ReviewNaming.plural(count, "unsaved file", "unsaved files") + "."
+        return "It has " + plural(count, "unsaved file", "unsaved files") + "."
     }
 
     /// Opens again the tabs the removal `batch` closed in those of `folders` that are on disk: the removal stopped

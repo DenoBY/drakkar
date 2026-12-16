@@ -347,7 +347,7 @@ extension AppStore {
         }
         let notes = review.notes(of: workspace).count
         if notes > 0 {
-            return "It has " + ReviewNaming.plural(notes, "unsent review note", "unsent review notes") + "."
+            return "It has " + plural(notes, "unsent review note", "unsent review notes") + "."
         }
         if let reason = unsavedRefusal(at: Set(retiring.folders.map(PathKey.normalized))) { return reason }
         if retiring.folders.contains(where: { project.runsCommand(at: $0) }) {
