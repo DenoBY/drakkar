@@ -17,7 +17,6 @@ extension WorkspaceSettingsToolBroker {
     {
         let tool = WorkspaceSettingsMCPTools.runWorkspaceSetup
         let check = WorkspaceSettingsMCPTools.workspaceSettings
-        if let refusal = Self.unlisted(caller, cannot: "run a workspace's setup") { return .error(refusal.message) }
         let place = caller.place
         await app.services.preferences?.flush()
         for store in [place] + place.members { await store.services.workspaceRuns.saved() }
@@ -103,25 +102,6 @@ extension WorkspaceSettingsToolBroker {
     /// Why an agent cannot use a workspace, in one sentence.
     struct Refusal: Error {
         let message: String
-    }
-
-    /// Why `caller` may not do `action`, such as `run a workspace's setup`, to workspaces' setups.
-    ///
-    /// It runs in an agent's copy or another worktree, not in the main checkout or a listed workspace;
-    /// `nil` when it may.
-    static func unlisted(_ caller: Caller, cannot action: String) -> Refusal? {
-        let project = caller.place
-        let own = project.workspace(of: caller.tab)
-        // `workspace(of:)` falls back to main for a tab in no listed workspace: such a caller is neither.
-        let ownKey = PathKey.normalized(caller.tab.workspacePath)
-        let isListed =
-            own.isMain
-            ? ownKey == PathKey.normalized(project.main.path)
-            : project.workspaces.contains { $0 === own } && ownKey == PathKey.normalized(own.path)
-        guard !isListed else { return nil }
-        return Refusal(
-            message: WorkspaceSettingsWords.unlisted(caller.tab.workspacePath, of: project.project.name, cannot: action)
-        )
     }
 
     /// How waiting for a setup ended.

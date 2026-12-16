@@ -47,7 +47,6 @@ extension WorkspaceSettingsToolBroker {
     {
         let tool = WorkspaceSettingsMCPTools.tryWorkspaceSetup
         let check = WorkspaceSettingsMCPTools.workspaceSettings
-        if let refusal = Self.unlisted(caller, cannot: "try a workspace's setup") { return .error(refusal.message) }
         let place = caller.place
         await app.services.preferences?.flush()
         // Re-check after await: the pane may have closed meanwhile, or moved to another workspace's tab.
