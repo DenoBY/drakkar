@@ -394,13 +394,6 @@ extension ProjectStore {
         workspaces.contains { $0.folderName == name || $0.name == name }
     }
 
-    /// A free name made from `name`, such as `ring-buffer-2`.
-    package func freeName(basedOn name: String) -> String {
-        var number = 2
-        while isWorkspaceNameTaken("\(name)-\(number)") { number += 1 }
-        return "\(name)-\(number)"
-    }
-
     /// Reports files that were not copied; a failed setup shows as the strip under the workspace's tab.
     func reportProblems(of created: CreatedWorkspace) {
         guard !created.failedCopies.isEmpty else { return }

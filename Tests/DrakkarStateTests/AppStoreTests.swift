@@ -332,7 +332,7 @@ struct ProjectStoreTests {
         #expect(workspace.folderName == "ws-1")
         #expect(project.renaming == nil)
         #expect(project.isWorkspaceNameTaken("reattach"))
-        #expect(project.freeName(basedOn: "ws-1") == "ws-1-2")
+        #expect(project.isWorkspaceNameTaken("ws-1"))
     }
 
     @Test("A closed project starts no merge or agent-file checks, as a refresh that ends after the close asks")
