@@ -1286,6 +1286,7 @@ struct Harness {
         let files = files
         var services = StoreServices(
             git: client ?? git,
+            fetcher: RepositoryFetcher(git: client ?? git),
             worktrees: worktrees,
             adapters: AgentAdapterSet([
                 ClaudeAdapter(locator: locator, writeHookFiles: { endpoint, _ in try writeHookSettings(endpoint) })

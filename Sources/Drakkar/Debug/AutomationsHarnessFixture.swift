@@ -36,11 +36,14 @@ enum AutomationsHarnessFixture {
             control: NoLaunchControl()
         )
         let client = HarnessAutomations.client(folder: folder, trash: FileFlowStore.trash(into: trash))
+        let connections = ConnectionsConfig(folder: folder, keychain: NoKeychain())
+        let mcp = MCPClient(clientVersion: "0.1.0")
+        let processes = NoProcesses()
         return AutomationServices(
             folder: folder,
             host: HostAutomations(client: client),
             inbox: HostInbox(client: client),
-            connections: ConnectionsConfig(folder: folder, keychain: NoKeychain()),
+            connections: connections,
             background: AutomationBackgroundControl(
                 agent: agent,
                 ownsJob: false,
@@ -51,9 +54,12 @@ enum AutomationsHarnessFixture {
             // Only so that the job is asked for at all: its launchd here is the one above.
             isFromApp: turnedOff,
             usesStandardFolder: turnedOff,
-            client: MCPClient(clientVersion: "0.1.0"),
-            processes: NoProcesses(),
-            home: folder.url
+            client: mcp,
+            processes: processes,
+            home: folder.url,
+            gateway: MacConnectionGateway(folder: folder, config: connections, client: mcp, processes: processes),
+            signIns: connections.signIns,
+            renameQueue: SignInRenameQueue(folder: folder)
         )
     }
 

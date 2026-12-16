@@ -66,6 +66,7 @@ private final class DiskRepository {
         app = AppStore(
             services: StoreServices(
                 git: client,
+                fetcher: RepositoryFetcher(git: client),
                 worktrees: GitWorktreeManager(
                     git: client,
                     workspaceSettings: WorkspaceSettingsDisk(log: DrakkarLog.silent),
@@ -93,7 +94,12 @@ private final class DiskRepository {
                 inventory: DiskWorktreeInventory.onThisMac(git: client, claude: claudeHome, home: base),
                 occupancy: FakeOccupancy(),
                 commandLines: DarwinProcessTable(),
-                leftBehind: MachineProcesses.onThisMac(claude: claudeHome)
+                leftBehind: MachineProcesses.onThisMac(claude: claudeHome),
+                workspaceFiles: LocalWorkspaceFileTools(
+                    git: client,
+                    settings: WorkspaceSettingsDisk(log: DrakkarLog.silent)
+                ),
+                createFolder: { try FolderMaker().make(at: $0) }
             ),
             thisMac: .inProcess()
         )

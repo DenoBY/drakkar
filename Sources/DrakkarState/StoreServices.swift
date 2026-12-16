@@ -98,6 +98,7 @@ package struct StoreServices: Sendable {
 
     package init(
         git: any GitClient,
+        fetcher: RepositoryFetcher,
         worktrees: any WorktreeManager,
         adapters: AgentAdapterSet,
         hookServer: any HookServer,
@@ -122,19 +123,19 @@ package struct StoreServices: Sendable {
         preferences: (any ProjectPreferencesStorage)? = nil,
         commandLines: any ProcessCommandLines,
         leftBehind: any LeftBehindProcesses,
-        workspaceFiles: (any WorkspaceFileTools)? = nil,
+        workspaceFiles: any WorkspaceFileTools,
         asksFirstWorkspaceSetup: Bool = false,
         workspaceRuns: any WorkspaceRunRecording = WorkspaceRunCache(send: nil),
         supportFolder: URL? = nil,
         agents: AgentRegistry = AgentDefinitions.known.registry,
-        createFolder: @escaping @Sendable (URL) throws -> Void = StoreServices.createFolder(at:),
+        createFolder: @escaping @Sendable (URL) throws -> Void,
         automations: AutomationServices? = nil
     ) {
         self.automations = automations
         self.agents = agents
         self.createFolder = createFolder
         self.git = git
-        fetcher = RepositoryFetcher(git: git)
+        self.fetcher = fetcher
         self.worktrees = worktrees
         self.adapters = adapters
         self.hookServer = hookServer
@@ -159,19 +160,9 @@ package struct StoreServices: Sendable {
         self.commandLines = commandLines
         self.leftBehind = leftBehind
         self.agentFiles = agentFiles
-        self.workspaceFiles =
-            workspaceFiles
-            ?? LocalWorkspaceFileTools(
-                git: git,
-                settings: workspaceSettings
-            )
+        self.workspaceFiles = workspaceFiles
         self.asksFirstWorkspaceSetup = asksFirstWorkspaceSetup
         self.workspaceRuns = workspaceRuns
         self.supportFolder = supportFolder
-    }
-
-    /// Makes the folder `url` with what leads to it.
-    nonisolated static func createFolder(at url: URL) throws {
-        try FolderMaker().make(at: url)
     }
 }

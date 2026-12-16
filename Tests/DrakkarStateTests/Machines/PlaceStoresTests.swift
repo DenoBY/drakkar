@@ -67,6 +67,7 @@ struct PlaceStoresTests {
                 parts: { _ in
                     MachineParts(
                         git: git,
+                        fetcher: RepositoryFetcher(git: git),
                         worktrees: worktrees,
                         sessions: sessions,
                         folderWatcher: FakeWatcher(),
@@ -79,6 +80,10 @@ struct PlaceStoresTests {
                         backlog: nil,
                         preferences: preferences,
                         workspaceRuns: WorkspaceRunCache(send: nil),
+                        workspaceFiles: LocalWorkspaceFileTools(
+                            git: git,
+                            settings: WorkspaceSettingsDisk(log: DrakkarLog.silent)
+                        ),
                         screens: PlaceScreens(
                             git: GitScreenServices(
                                 details: CLIGitClient(runner: SystemProcessRunner()),

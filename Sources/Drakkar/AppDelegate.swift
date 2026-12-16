@@ -808,6 +808,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         var services = StoreServices(
             git: git,
+            fetcher: RepositoryFetcher(git: git),
             worktrees: environment.worktrees(
                 git: git,
                 workspaceSettings: HostWorkspaceSettings(client: client),
@@ -844,10 +845,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             preferences: HostProjectPreferences(client: client, failed: ThisMacHost.failed),
             commandLines: DarwinProcessTable(),
             leftBehind: HostWorktrees(client: client),
+            workspaceFiles: LocalWorkspaceFileTools(git: git, settings: HostWorkspaceSettings(client: client)),
             asksFirstWorkspaceSetup: true,
             workspaceRuns: HostWorkspaceRunLog(client: client, failed: ThisMacHost.failed),
             supportFolder: folder.url,
             agents: adapters.agents.registry,
+            createFolder: { try FolderMaker().make(at: $0) },
             automations: automations
         )
         services.connectionsSource = KeychainConnectionsSource(config: automations.connections)
@@ -1001,6 +1004,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             program: BackgroundCommands.program,
             control: SystemLaunchControl(processes: runner)
         )
+        let mcp = MCPClient(clientVersion: version).signingIn(with: connections.signIns)
         return AutomationServices(
             folder: folder,
             host: HostAutomations(client: client),
@@ -1015,9 +1019,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             launchAgent: agent,
             isFromApp: isFromApp,
             usesStandardFolder: usesStandardFolder,
-            client: MCPClient(clientVersion: version).signingIn(with: connections.signIns),
+            client: mcp,
             processes: runner,
             home: environment.home,
+            gateway: MacConnectionGateway(folder: folder, config: connections, client: mcp, processes: runner),
+            signIns: connections.signIns,
+            renameQueue: SignInRenameQueue(folder: folder),
             openInBrowser: environment.openInBrowser { url in await MainActor.run { NSWorkspace.shared.open(url) } }
         )
     }

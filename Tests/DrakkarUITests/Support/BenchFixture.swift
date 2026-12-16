@@ -157,6 +157,7 @@ struct BenchProject {
         ]
         let services = StoreServices(
             git: git,
+            fetcher: RepositoryFetcher(git: git),
             worktrees: homes.worktrees(
                 git: git,
                 workspaceSettings: WorkspaceSettingsDisk(log: DrakkarLog.silent),
@@ -198,7 +199,9 @@ struct BenchProject {
             ),
             occupancy: MachineProcesses(table: DarwinProcessTable(), probes: probes),
             commandLines: DarwinProcessTable(),
-            leftBehind: MachineProcesses(table: DarwinProcessTable())
+            leftBehind: MachineProcesses(table: DarwinProcessTable()),
+            workspaceFiles: LocalWorkspaceFileTools(git: git, settings: WorkspaceSettingsDisk(log: DrakkarLog.silent)),
+            createFolder: { try FolderMaker().make(at: $0) }
         )
         store = ProjectStore(project: Project(root: root), services: services, app: nil)
     }

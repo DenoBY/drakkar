@@ -26,11 +26,13 @@ enum InboxHarnessServices {
             control: SystemLaunchControl(processes: runner)
         )
         let client = HarnessAutomations.client(folder: folder, trash: trash)
+        let connections = ConnectionsConfig(folder: folder, keychain: ThrowawayKeychain())
+        let mcp = MCPClient(clientVersion: "0.0.0")
         return AutomationServices(
             folder: folder,
             host: HostAutomations(client: client),
             inbox: HostInbox(client: client),
-            connections: ConnectionsConfig(folder: folder, keychain: ThrowawayKeychain()),
+            connections: connections,
             background: AutomationBackgroundControl(
                 agent: agent,
                 ownsJob: false,
@@ -40,9 +42,12 @@ enum InboxHarnessServices {
             launchAgent: agent,
             isFromApp: false,
             usesStandardFolder: false,
-            client: MCPClient(clientVersion: "0.0.0"),
+            client: mcp,
             processes: runner,
-            home: root
+            home: root,
+            gateway: MacConnectionGateway(folder: folder, config: connections, client: mcp, processes: runner),
+            signIns: connections.signIns,
+            renameQueue: SignInRenameQueue(folder: folder)
         )
     }
 

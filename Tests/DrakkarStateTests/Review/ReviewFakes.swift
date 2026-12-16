@@ -712,6 +712,7 @@ struct ReviewHarness {
         store = AppStore(
             services: StoreServices(
                 git: git,
+                fetcher: RepositoryFetcher(git: git),
                 worktrees: worktrees,
                 adapters: AgentAdapterSet([
                     ClaudeAdapter(
@@ -733,7 +734,12 @@ struct ReviewHarness {
                 inventory: worktrees,
                 occupancy: worktrees,
                 commandLines: DarwinProcessTable(),
-                leftBehind: MachineProcesses.onThisMac()
+                leftBehind: MachineProcesses.onThisMac(),
+                workspaceFiles: LocalWorkspaceFileTools(
+                    git: git,
+                    settings: WorkspaceSettingsDisk(log: DrakkarLog.silent)
+                ),
+                createFolder: { try FolderMaker().make(at: $0) }
             ),
             thisMac: .inProcess()
         )

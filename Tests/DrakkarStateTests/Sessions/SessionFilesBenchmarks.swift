@@ -126,6 +126,7 @@ struct SessionFilesBenchmarks {
         return AppStore(
             services: StoreServices(
                 git: fake,
+                fetcher: RepositoryFetcher(git: fake),
                 worktrees: worktrees,
                 adapters: AgentAdapterSet([
                     ClaudeAdapter(
@@ -147,7 +148,12 @@ struct SessionFilesBenchmarks {
                 inventory: FakeInventory(worktrees: worktrees),
                 occupancy: FakeOccupancy(),
                 commandLines: DarwinProcessTable(),
-                leftBehind: MachineProcesses.onThisMac()
+                leftBehind: MachineProcesses.onThisMac(),
+                workspaceFiles: LocalWorkspaceFileTools(
+                    git: fake,
+                    settings: WorkspaceSettingsDisk(log: DrakkarLog.silent)
+                ),
+                createFolder: { try FolderMaker().make(at: $0) }
             ),
             thisMac: .inProcess()
         )

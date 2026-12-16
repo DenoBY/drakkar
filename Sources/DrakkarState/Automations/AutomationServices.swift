@@ -28,6 +28,8 @@ package struct AutomationServices: Sendable {
     package var gateway: MacConnectionGateway
     /// Signs this Mac and the servers in to connections' MCP servers.
     package var signIns: any MCPSignInService
+    /// The renames of connections the servers' sign-ins still have to follow.
+    package var renameQueue: SignInRenameQueue
     /// Opens a sign-in's page in the browser, `false` when it could not; the composition root passes the system's.
     package var openInBrowser: @Sendable (URL) async -> Bool
     /// Runs `ssh-keyscan` and `ssh-keygen`.
@@ -50,8 +52,9 @@ package struct AutomationServices: Sendable {
         client: MCPClient,
         processes: any ProcessRunner,
         home: URL,
-        gateway: MacConnectionGateway? = nil,
-        signIns: (any MCPSignInService)? = nil,
+        gateway: MacConnectionGateway,
+        signIns: any MCPSignInService,
+        renameQueue: SignInRenameQueue,
         openInBrowser: @escaping @Sendable (URL) async -> Bool = { _ in false },
         now: @escaping @Sendable () -> Date = { Date() }
     ) {
@@ -65,15 +68,9 @@ package struct AutomationServices: Sendable {
         self.isFromApp = isFromApp
         self.usesStandardFolder = usesStandardFolder
         self.client = client
-        self.gateway =
-            gateway
-            ?? MacConnectionGateway(
-                config: connections,
-                client: client,
-                ssh: SSHConnectionRunner(folder: folder, connections: connections, processes: processes),
-                journal: ConnectionCallJournal(folder: folder)
-            )
-        self.signIns = signIns ?? connections.signIns
+        self.gateway = gateway
+        self.signIns = signIns
+        self.renameQueue = renameQueue
         self.openInBrowser = openInBrowser
         self.processes = processes
         self.home = home

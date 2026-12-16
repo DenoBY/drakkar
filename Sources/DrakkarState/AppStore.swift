@@ -382,7 +382,7 @@ package final class AppStore {
             ConnectionsSyncRunner(
                 machines: machines,
                 source: source,
-                renameQueue: services.automations.map { SignInRenameQueue(folder: $0.folder) }
+                renameQueue: services.automations?.renameQueue
             )
         }
         agentProxy = services.agentProxy.map {

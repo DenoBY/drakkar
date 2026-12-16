@@ -126,6 +126,7 @@ final class AppScreensHarness {
         store = AppStore(
             services: StoreServices(
                 git: git,
+                fetcher: RepositoryFetcher(git: git),
                 worktrees: homes.worktrees(
                     git: git,
                     workspaceSettings: HostWorkspaceSettings(client: thisMac.client),
@@ -163,6 +164,11 @@ final class AppScreensHarness {
                 preferences: HostProjectPreferences(client: thisMac.client),
                 commandLines: DarwinProcessTable(),
                 leftBehind: HostWorktrees(client: thisMac.client),
+                workspaceFiles: LocalWorkspaceFileTools(
+                    git: git,
+                    settings: HostWorkspaceSettings(client: thisMac.client)
+                ),
+                createFolder: { try FolderMaker().make(at: $0) },
                 automations: connections?.services ?? automations
             ),
             thisMac: thisMac

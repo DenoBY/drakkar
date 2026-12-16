@@ -1710,6 +1710,7 @@ private final class DemoServices: Sendable {
         hookServer = DemoHookServer(losesPort: losesHookServer)
         services = StoreServices(
             git: git,
+            fetcher: RepositoryFetcher(git: git),
             worktrees: worktrees,
             adapters: AgentAdapterSet([
                 ClaudeAdapter(
@@ -1737,7 +1738,8 @@ private final class DemoServices: Sendable {
             commandLines: realCommandLines ? DarwinProcessTable() : DemoCommandLines(),
             leftBehind: HostWorktrees(client: client),
             workspaceFiles: DemoWorkspaceFiles(visibleToGit: visibleToGit),
-            asksFirstWorkspaceSetup: asksFirstWorkspaceSetup
+            asksFirstWorkspaceSetup: asksFirstWorkspaceSetup,
+            createFolder: { try FolderMaker().make(at: $0) }
         )
     }
 

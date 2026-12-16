@@ -383,11 +383,13 @@ struct AutomationsFixture {
         // The engine lives as long as its host: the services keep only its client.
         KeptHosts.keep(host)
         Task { try? await host.client.connect(over: await host.connect()) }
+        let connections = ConnectionsConfig(folder: support, keychain: keychain)
+        let mcp = MCPClient(timeout: .seconds(5))
         return AutomationServices(
             folder: support,
             host: HostAutomations(client: host.client),
             inbox: HostInbox(client: host.client),
-            connections: ConnectionsConfig(folder: support, keychain: keychain),
+            connections: connections,
             background: AutomationBackgroundControl(
                 agent: agent,
                 ownsJob: ownsJob,
@@ -397,9 +399,12 @@ struct AutomationsFixture {
             launchAgent: agent,
             isFromApp: ownsJob,
             usesStandardFolder: ownsJob,
-            client: MCPClient(timeout: .seconds(5)),
+            client: mcp,
             processes: processes,
-            home: base
+            home: base,
+            gateway: MacConnectionGateway(folder: support, config: connections, client: mcp, processes: processes),
+            signIns: connections.signIns,
+            renameQueue: SignInRenameQueue(folder: support)
         )
     }
 

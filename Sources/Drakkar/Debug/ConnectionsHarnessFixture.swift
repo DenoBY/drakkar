@@ -67,6 +67,7 @@ final class ConnectionsHarnessFixture {
             folder: folder,
             trash: FileFlowStore.trash(into: home.appending(path: "Trash", directoryHint: .isDirectory))
         )
+        let mcp = MCPClient()
         services = AutomationServices(
             folder: folder,
             host: HostAutomations(client: client),
@@ -81,9 +82,12 @@ final class ConnectionsHarnessFixture {
             launchAgent: agent,
             isFromApp: false,
             usesStandardFolder: false,
-            client: MCPClient(),
+            client: mcp,
             processes: runner,
-            home: home
+            home: home,
+            gateway: MacConnectionGateway(folder: folder, config: config, client: mcp, processes: runner),
+            signIns: config.signIns,
+            renameQueue: SignInRenameQueue(folder: folder)
         )
     }
 

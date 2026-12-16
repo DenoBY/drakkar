@@ -275,6 +275,7 @@ final class DiskWorkspaces {
         let claudeHome = ClaudeHome(root: base.appending(path: "claude", directoryHint: .isDirectory))
         return StoreServices(
             git: client,
+            fetcher: RepositoryFetcher(git: client),
             worktrees: GitWorktreeManager(
                 git: client,
                 workspaceSettings: WorkspaceSettingsDisk(log: DrakkarLog.silent),
@@ -307,8 +308,13 @@ final class DiskWorkspaces {
             preferences: preferences,
             commandLines: DarwinProcessTable(),
             leftBehind: MachineProcesses.onThisMac(claude: claudeHome),
+            workspaceFiles: LocalWorkspaceFileTools(
+                git: client,
+                settings: WorkspaceSettingsDisk(log: DrakkarLog.silent, git: client)
+            ),
             workspaceRuns: workspaceRuns,
-            supportFolder: base.appending(path: "support", directoryHint: .isDirectory)
+            supportFolder: base.appending(path: "support", directoryHint: .isDirectory),
+            createFolder: { try FolderMaker().make(at: $0) }
         )
     }
 
