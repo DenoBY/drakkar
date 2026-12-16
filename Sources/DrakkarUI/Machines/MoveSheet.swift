@@ -135,8 +135,8 @@ package protocol MoveSheetModel: AnyObject, Observable {
 /// Sizes of the move sheets: 560 wide, lines 32 tall in a framed list, steps 28 tall.
 enum MoveSheetMetrics {
     static let width = Scale.length(560)
-    static let lineHeight = Scale.length(32)
-    static let stepHeight: CGFloat = DesignTokens.Space.s28
+    static let lineHeight: CGFloat = DesignTokens.Size.s32
+    static let stepHeight: CGFloat = DesignTokens.Size.s28
     static let progressHeight: CGFloat = 4
 }
 

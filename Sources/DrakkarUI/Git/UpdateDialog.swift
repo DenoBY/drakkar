@@ -6,7 +6,7 @@ import DrakkarState
 private enum UpdateMetrics {
     static let width = Scale.length(460)
     /// Body `padding: 14px 16px 4px`, 10 between parts, 6 between the mode cards.
-    static let top = Scale.length(14)
+    static let top: CGFloat = DesignTokens.Space.s14
     static let bottom: CGFloat = DesignTokens.Space.s4
     static let gap: CGFloat = DesignTokens.Space.s10
     static let cardGap: CGFloat = DesignTokens.Space.s6
@@ -16,7 +16,7 @@ private enum UpdateMetrics {
     static let ring: CGFloat = 14
     static let ringTop: CGFloat = DesignTokens.Space.s2
     static let ringDot: CGFloat = 6
-    static let line = Scale.length(18)
+    static let line: CGFloat = DesignTokens.Size.s18
 }
 
 /// Update project ⌥⌘T: merge or rebase the upstream into the branch.

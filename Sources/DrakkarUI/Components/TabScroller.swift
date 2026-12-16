@@ -5,7 +5,7 @@ import DrakkarState
 /// Sizes of the scrolling tab strips and their ▾.
 enum TabOverflowMetrics {
     /// The ▾: at least 28 wide, `padding: 0 7px; gap: 5px` around the dot and the 12-point chevron.
-    static let buttonMinWidth: CGFloat = Theme.Space.s28
+    static let buttonMinWidth: CGFloat = Theme.Size.s28
     static let buttonPadding = Scale.length(7)
     static let dotGap = Scale.length(5)
     static let chevron: CGFloat = 12

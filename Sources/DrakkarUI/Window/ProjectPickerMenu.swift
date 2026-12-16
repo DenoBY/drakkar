@@ -9,15 +9,15 @@ private enum PickerMetrics {
     /// The scrolling list under Open folder…: about nine rows.
     static let listMaxHeight = Scale.length(402)
     /// Search row: 32 tall, 14-point icon, 8 between icon and field.
-    static let searchHeight = Scale.length(32)
+    static let searchHeight: CGFloat = DesignTokens.Size.s32
     static let searchIcon: CGFloat = 14
     /// Section header (OPEN PROJECTS) and Welcome group row (folder, name).
-    static let headerHeight: CGFloat = DesignTokens.Space.s28
-    static let groupHeight: CGFloat = DesignTokens.Space.s24
+    static let headerHeight: CGFloat = DesignTokens.Size.s28
+    static let groupHeight: CGFloat = DesignTokens.Size.s24
     static let groupIcon: CGFloat = 13
     /// A project row: 40 tall, 26-point tile, 10 between columns; 22 in from the left inside a group.
-    static let rowHeight = Scale.length(40)
-    static let tile = Scale.length(26)
+    static let rowHeight: CGFloat = DesignTokens.Size.s40
+    static let tile: CGFloat = DesignTokens.Size.s26
     static let columnGap: CGFloat = DesignTokens.Space.s10
     static let groupedLeft = Scale.length(22)
     /// `min-width` of the age of a recent project.
@@ -30,7 +30,7 @@ private enum PickerMetrics {
     static let dividerMargin = Scale.length(5)
     static let dividerInset: CGFloat = DesignTokens.Space.s4
     /// Nothing found: `padding: 14px 8px 12px; gap: 4px`.
-    static let emptyTop = Scale.length(14)
+    static let emptyTop: CGFloat = DesignTokens.Space.s14
     static let emptyBottom: CGFloat = DesignTokens.Space.s12
     static let emptyGap: CGFloat = DesignTokens.Space.s4
     /// Letters on the tile: mono 11, weight 500.

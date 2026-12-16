@@ -390,7 +390,7 @@ package final class RemoteFolderModel {
 enum RemoteFolderMetrics {
     static let width = Scale.length(620)
     static let machineWidth = Scale.length(170)
-    static let rowHeight = Scale.length(30)
+    static let rowHeight: CGFloat = DesignTokens.Size.s30
     static let listHeight = Scale.length(240)
 }
 

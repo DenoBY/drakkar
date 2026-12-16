@@ -9,7 +9,7 @@ enum ConnectServerMetrics {
     static let portWidth = Scale.length(110)
     static let hostRowHeight = Scale.length(34)
     static let hostNameWidth = Scale.length(98)
-    static let stepHeight: CGFloat = DesignTokens.Space.s28
+    static let stepHeight: CGFloat = DesignTokens.Size.s28
     static let fieldHeight = DesignTokens.Size.field
 }
 

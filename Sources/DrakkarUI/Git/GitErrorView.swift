@@ -17,7 +17,7 @@ enum GitErrorMetrics {
     )
     static let copyTop: CGFloat = DesignTokens.Space.s2
     static let copyRight: CGFloat = DesignTokens.Space.s6
-    static let copyHeight: CGFloat = DesignTokens.Space.s24
+    static let copyHeight: CGFloat = DesignTokens.Size.s24
     static let copyPadding: CGFloat = DesignTokens.Space.s4
     /// How far the lines keep from the box's right edge inside its padding, clear of Copy.
     static let copyClearance = Scale.length(48)

@@ -19,7 +19,7 @@ enum WorktreeRowMetrics {
     static let minCopyName = Scale.length(33)
     /// The links under a row: 11.5 points on 18-point lines, `gap: 2px 10px`, `padding-bottom: 4px`.
     static let actionFont = DesignTokens.Text.hint.size
-    static let actionLine = Scale.length(18)
+    static let actionLine: CGFloat = DesignTokens.Size.s18
     static let actionGapX: CGFloat = DesignTokens.Space.s10
     static let actionGapY: CGFloat = DesignTokens.Space.s2
     static let actionBottom: CGFloat = DesignTokens.Space.s4

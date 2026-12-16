@@ -11,12 +11,12 @@ private enum ResolveConflictMetrics {
     static let questionWidth = Scale.length(460)
     static let pathFont = DesignTokens.Text.small.size
     static let linkArrow: CGFloat = 10
-    static let sideHead = Scale.length(30)
+    static let sideHead: CGFloat = DesignTokens.Size.s30
     static let valueMono = DesignTokens.Text.monoHint.size
     static let valueInsets = Scale.size(width: 12, height: 11)
-    static let valueMinHeight = Scale.length(40)
+    static let valueMinHeight: CGFloat = DesignTokens.Size.s40
     static let fileFont = DesignTokens.Text.small.size
-    static let fileLine: CGFloat = DesignTokens.Space.s20
+    static let fileLine: CGFloat = DesignTokens.Size.s20
 }
 
 /// Resolve conflict: what each side of a conflict no edit of a file resolves did to it, and the choices

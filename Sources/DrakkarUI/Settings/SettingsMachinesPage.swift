@@ -6,7 +6,7 @@ import SwiftUI
 /// a 140-point label column and rows `padding: 9px 0`; banners `padding: 10px 12px`.
 enum MachinesSettingsMetrics {
     static let listWidth = Scale.length(300)
-    static let rowHeight = Scale.length(44)
+    static let rowHeight: CGFloat = DesignTokens.Size.s44
     static let rowInsets = EdgeInsets(
         top: DesignTokens.Space.s4,
         leading: DesignTokens.Space.s10,
@@ -14,9 +14,9 @@ enum MachinesSettingsMetrics {
         trailing: DesignTokens.Space.s10
     )
     static let paneInsets = EdgeInsets(
-        top: Scale.length(18),
+        top: DesignTokens.Space.s18,
         leading: DesignTokens.Space.s24,
-        bottom: Scale.length(18),
+        bottom: DesignTokens.Space.s18,
         trailing: DesignTokens.Space.s24
     )
     static let labelWidth = Scale.length(140)
@@ -28,7 +28,7 @@ enum MachinesSettingsMetrics {
         trailing: DesignTokens.Space.s12
     )
     static let progressHeight: CGFloat = 4
-    static let dotColumn: CGFloat = DesignTokens.Space.s16
+    static let dotColumn: CGFloat = DesignTokens.Size.s16
 }
 
 /// Settings › Machines: this Mac and the servers on the left, the one picked on the right.

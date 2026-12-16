@@ -8,9 +8,9 @@ import SwiftUI
 enum MachineSetupMetrics {
     static let width = Scale.length(780)
     static let listWidth = Scale.length(180)
-    static let stepHeight = Scale.length(30)
+    static let stepHeight: CGFloat = DesignTokens.Size.s30
     static let bodyMinHeight = Scale.length(440)
-    static let rowHeight = Scale.length(30)
+    static let rowHeight: CGFloat = DesignTokens.Size.s30
     static let optionInsets = EdgeInsets(
         top: DesignTokens.Space.s8,
         leading: DesignTokens.Space.s10,
@@ -30,7 +30,7 @@ enum MachineSetupMetrics {
     /// The body of a card of one task while it loads.
     static let taskLoadingHeight = Scale.length(160)
     /// A project's row in Add a project to.
-    static let projectRowHeight = Scale.length(44)
+    static let projectRowHeight: CGFloat = DesignTokens.Size.s44
     static let radio: CGFloat = 14
     static let radioDot: CGFloat = 6
 }

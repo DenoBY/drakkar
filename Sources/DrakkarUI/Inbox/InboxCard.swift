@@ -761,7 +761,7 @@ final class InboxDecisionRow: PressControl, InboxSizedRow {
 
 /// Why an item's agent can't go on, with no click in it.
 final class InboxBlockedRow: FlippedView, InboxSizedRow {
-    private let icon = IconView(.warning, size: InboxBlockedRowMetrics.icon, color: Theme.Color.statusWaiting)
+    private let icon = IconView(.warning, size: InboxLineMetrics.icon, color: Theme.Color.statusWaiting)
     private let name: TextLabel
 
     init(reason: String) {
@@ -775,7 +775,7 @@ final class InboxBlockedRow: FlippedView, InboxSizedRow {
         fatalError("init(coder:) is not supported")
     }
 
-    private var textX: CGFloat { InboxMetrics.decisionSide + InboxBlockedRowMetrics.icon + DesignTokens.Space.s10 }
+    private var textX: CGFloat { InboxMetrics.decisionSide + InboxLineMetrics.icon + DesignTokens.Space.s10 }
 
     func height(width: CGFloat) -> CGFloat {
         typealias Dims = InboxMetrics
@@ -787,7 +787,7 @@ final class InboxBlockedRow: FlippedView, InboxSizedRow {
         super.layout()
         typealias Dims = InboxMetrics
         let inner = bounds.width - textX - Dims.decisionSide
-        let side = InboxBlockedRowMetrics.icon
+        let side = InboxLineMetrics.icon
         icon.frame = NSRect(
             x: Dims.decisionSide,
             y: Dims.decisionTop + (Dims.decisionName - side) / 2,
@@ -798,7 +798,8 @@ final class InboxBlockedRow: FlippedView, InboxSizedRow {
     }
 }
 
-private enum InboxBlockedRowMetrics {
+/// The icon at the start of a small line of a card.
+private enum InboxLineMetrics {
     static let icon: CGFloat = 12
 }
 
@@ -877,7 +878,7 @@ private final class InboxStatusRow: FlippedView, InboxSizedRow {
 
 /// `✓ Also sent by scripts/send-telegram.sh`.
 private final class InboxSentLine: FlippedView {
-    private let check = IconView(.check, size: 12, color: Theme.Color.statusDone)
+    private let check = IconView(.check, size: InboxLineMetrics.icon, color: Theme.Color.statusDone)
     private let words = TextLabel("Also sent by", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
     private let script: TextLabel
 

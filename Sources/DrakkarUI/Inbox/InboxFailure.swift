@@ -395,7 +395,7 @@ enum InboxQueueMetrics {
     static let top = DesignTokens.Space.s12
     static let side = DesignTokens.Space.s16
     static let gap = DesignTokens.Space.s8
-    static let line = Scale.length(18)
+    static let line: CGFloat = DesignTokens.Size.s18
     /// The lines under the head start 16 in, under its words.
     static let indent = DesignTokens.Space.s16
     static let dot: CGFloat = 6

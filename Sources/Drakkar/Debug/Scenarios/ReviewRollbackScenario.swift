@@ -121,7 +121,7 @@ enum ReviewRollbackScenario {
         let header = try s.found(modes.superview, "the review header")
         try s.ui.requireStripHigh(header, in: window)
         // As the compare switch: 24-point segments in a track of 2-point padding and a 1-point border.
-        let wanted = Scale.length(30)
+        let wanted = DesignTokens.Size.s30
         try s.check(
             abs(modes.frame.height - wanted) <= 0.5,
             "Whole file / Changes / Final \(wanted) tall, as the compare switch",

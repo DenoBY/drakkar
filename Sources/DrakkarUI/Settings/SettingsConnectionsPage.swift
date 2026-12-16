@@ -61,7 +61,7 @@ package enum ConnectionsMetrics {
     static let secretRowHeight = Scale.length(34)
     static let secretValueWidth = Scale.length(64)
     static let sideInset: CGFloat = DesignTokens.Space.s20
-    static let toolRowHeight = Scale.length(26)
+    static let toolRowHeight: CGFloat = DesignTokens.Size.s26
     static let toolNameWidth = Scale.length(170)
     static let toolsBottom: CGFloat = DesignTokens.Space.s8
     static let configMaxHeight = Scale.length(240)

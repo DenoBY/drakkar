@@ -208,7 +208,7 @@ final class ConnectionAddBody: FlippedView, DialogBody, NSTextFieldDelegate {
     private static func hint(_ text: String) -> TextLabel {
         TextLabel(
             text,
-            font: DesignTokens.Text.caption.resized(to: ConnectionDialogMetrics.hintSize),
+            font: DesignTokens.Text.caption.resized(to: ConnectionsMetrics.hintSize),
             color: Theme.Color.textMuted
         )
         .wraps()

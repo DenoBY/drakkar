@@ -540,7 +540,7 @@ enum IgnoredChip {
         let radius = FilesMetrics.ignoredChipRadius
         let border = NSBezierPath(roundedRect: rect.insetBy(dx: 0.5, dy: 0.5), xRadius: radius, yRadius: radius)
         Theme.Color.borderControl.nsColor.setStroke()
-        border.lineWidth = 1
+        border.lineWidth = Metrics.borderWidth
         border.stroke()
         label.draw(at: NSPoint(x: rect.minX + padding, y: midY - size.height / 2))
         return rect

@@ -110,7 +110,10 @@ struct MachineTag: View {
                 RoundedRectangle(cornerRadius: MachineMetrics.labelRadius)
                     .strokeBorder(
                         tone.frameColor.color,
-                        style: StrokeStyle(lineWidth: 1, dash: tone == .offline ? MachineMetrics.labelDash : [])
+                        style: StrokeStyle(
+                            lineWidth: Metrics.borderWidth,
+                            dash: tone == .offline ? MachineMetrics.labelDash : []
+                        )
                     )
             )
     }
@@ -135,11 +138,14 @@ struct Spinner: View {
 
     var body: some View {
         ZStack {
-            Circle().strokeBorder(Theme.Color.borderControl.color, lineWidth: 1.5)
+            Circle().strokeBorder(Theme.Color.borderControl.color, lineWidth: MachineMetrics.spinnerLine)
             Circle()
                 .trim(from: 0, to: 0.25)
-                .stroke(Theme.Color.statusWorking.color, style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
-                .padding(0.75)
+                .stroke(
+                    Theme.Color.statusWorking.color,
+                    style: StrokeStyle(lineWidth: MachineMetrics.spinnerLine, lineCap: .round)
+                )
+                .padding(MachineMetrics.spinnerLine / 2)
                 .rotationEffect(.degrees(turning ? 360 : 0))
                 // Only the turn animates: a transaction around the start would also move the ring with its line's
                 // layout, off the middle of the text.

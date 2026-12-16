@@ -62,7 +62,7 @@ struct SettingsRootView: View {
     }
 
     private var nav: some View {
-        VStack(alignment: .leading, spacing: DesignTokens.Space.s2) {
+        VStack(alignment: .leading, spacing: SettingsMetrics.navItemGap) {
             SettingsSearchField(
                 text: $model.query,
                 placeholder: "Search settings",
@@ -73,8 +73,7 @@ struct SettingsRootView: View {
             .padding(.bottom, DesignTokens.Space.s8)
             ForEach(model.visibleGroups, id: \.self) { group in
                 if group != model.visibleGroups.first {
-                    // The gap between groups is 12 with the list's own gap on each side; no line, no title.
-                    Color.clear.frame(height: DesignTokens.Space.s12 - 2 * DesignTokens.Space.s2)
+                    Color.clear.frame(height: SettingsMetrics.navGroupGap)
                 }
                 ForEach(group) { page in
                     NavItem(page: page, isCurrent: page == model.page, count: model.matchCount(on: page)) {

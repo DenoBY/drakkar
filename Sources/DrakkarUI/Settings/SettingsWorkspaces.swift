@@ -8,11 +8,12 @@ import UniformTypeIdentifiers
 /// Sizes of Settings › Workspaces & Git: type chips 26 tall (`padding: 0 6px 0 10px`, `gap: 6px`, up to 560 wide), the add field 120 wide,
 /// project rows 32 tall in a `140px 1fr auto` grid up to 760 wide.
 enum WorkspacesSettingsMetrics {
-    static let chipHeight = Scale.length(26)
+    static let chipHeight: CGFloat = DesignTokens.Size.s26
     static let chipLeading: CGFloat = DesignTokens.Space.s10
     static let chipTrailing: CGFloat = DesignTokens.Space.s6
     static let chipsWidth = Scale.length(560)
     static let chipClose: CGFloat = 11
+    static let chipCloseStroke: CGFloat = 2
     static let addWidth = Scale.length(120)
     static let rowIcon: CGFloat = 13
 }
@@ -71,7 +72,11 @@ struct BranchTypesField: View {
                 save(types.filter { $0 != type })
             } label: {
                 SettingsIcon(data: Icon.close.pathData)
-                    .icon(size: WorkspacesSettingsMetrics.chipClose, color: Theme.Color.textMuted.color, lineWidth: 2)
+                    .icon(
+                        size: WorkspacesSettingsMetrics.chipClose,
+                        color: Theme.Color.textMuted.color,
+                        lineWidth: WorkspacesSettingsMetrics.chipCloseStroke
+                    )
                     .contentShape(Rectangle())
             }
             .settingsButtonStyle()

@@ -9,7 +9,7 @@ private enum FileNameDialogMetrics {
     /// The footer keeps 14 over its buttons, which makes 16 under the last row.
     static let bottom: CGFloat = DesignTokens.Space.s2
     static let rowGap: CGFloat = DesignTokens.Space.s6
-    static let checkboxRow: CGFloat = DesignTokens.Space.s28
+    static let checkboxRow: CGFloat = DesignTokens.Size.s28
     /// The explanation's text lines up with the box's label.
     static let explanationIndent = Metrics.checkboxSize + DesignTokens.Space.s8
     /// How far the folder of New file reaches into the title row.

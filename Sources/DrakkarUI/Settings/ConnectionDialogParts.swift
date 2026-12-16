@@ -15,20 +15,19 @@ enum ConnectionDialogMetrics {
     static let rowGap: CGFloat = DesignTokens.Space.s10
     static let segmentsTop: CGFloat = DesignTokens.Space.s12
     static let textTop: CGFloat = DesignTokens.Space.s12
-    static let formTop = Scale.length(14)
+    static let formTop: CGFloat = DesignTokens.Space.s14
     static let areaTop: CGFloat = DesignTokens.Space.s10
     static let foundTop: CGFloat = DesignTokens.Space.s10
     static let foundGap: CGFloat = DesignTokens.Space.s2
-    static let foundRowHeight = Scale.length(18)
+    static let foundRowHeight: CGFloat = DesignTokens.Size.s18
     static let secretTop: CGFloat = DesignTokens.Space.s8
     static let secretNameWidth = Scale.length(170)
     static let secretGap: CGFloat = DesignTokens.Space.s8
     static let problemTop: CGFloat = DesignTokens.Space.s12
     static let testTop: CGFloat = DesignTokens.Space.s8
     static let hintGap: CGFloat = DesignTokens.Space.s4
-    static let hintHeight: CGFloat = DesignTokens.Space.s16
-    static let hintSize = DesignTokens.Text.hint.size
-    static let lineHeight: CGFloat = DesignTokens.Space.s20
+    static let hintHeight: CGFloat = DesignTokens.Size.s16
+    static let lineHeight: CGFloat = DesignTokens.Size.s20
     static let areaPadding = NSSize(width: DesignTokens.Space.s10, height: DesignTokens.Space.s8)
     static let configLines = 8
     static let keyLines = 4
@@ -48,7 +47,7 @@ enum ConnectionDialogMetrics {
     static let fixGap: CGFloat = DesignTokens.Space.s2
     static let actionGap: CGFloat = DesignTokens.Space.s6
     static let listTop: CGFloat = DesignTokens.Space.s10
-    static let listRowHeight = Scale.length(30)
+    static let listRowHeight: CGFloat = DesignTokens.Size.s30
     static let fingerprintTop: CGFloat = DesignTokens.Space.s10
     static let bottom: CGFloat = DesignTokens.Space.s4
 }
@@ -518,7 +517,7 @@ final class ConnectionFingerprint: Surface, DialogBody {
         self.title = title.map { TextLabel($0, style: DesignTokens.Text.small, color: Theme.Color.textMuted) }
         self.value = TextLabel(
             value,
-            font: DesignTokens.Text.monoSmall.resized(to: ConnectionDialogMetrics.hintSize),
+            font: DesignTokens.Text.monoSmall.resized(to: ConnectionsMetrics.hintSize),
             color: Theme.Color.textPrimary
         )
         .wraps()

@@ -16,7 +16,7 @@ enum BacklogMetrics {
     static let filterWidth = Scale.length(280)
     static let filterShortWidth = Scale.length(200)
     static let filterNarrowWidth = Scale.length(160)
-    static let filterHeight: CGFloat = DesignTokens.Space.s28
+    static let filterHeight: CGFloat = DesignTokens.Size.s28
     static let filterInset: CGFloat = DesignTokens.Space.s8
     static let filterIcon: CGFloat = 13
     /// The list: `padding: 4px 20px 16px`.
@@ -24,15 +24,15 @@ enum BacklogMetrics {
     static let listSide: CGFloat = DesignTokens.Space.s20
     static let listBottom: CGFloat = DesignTokens.Space.s16
     /// A group heading: 30 tall, 10 above all but the first, chevron 10 with a 6 gap.
-    static let headingHeight = Scale.length(30)
+    static let headingHeight: CGFloat = DesignTokens.Size.s30
     static let headingGap: CGFloat = DesignTokens.Space.s10
     static let chevron: CGFloat = 10
     /// A row: 32 tall, `padding: 0 10px`, columns `36px 58px minmax(140px, 1fr) minmax(0, 170px) 96px 72px`
     /// with a 12 gap.
-    static let rowHeight = Scale.length(32)
+    static let rowHeight: CGFloat = DesignTokens.Size.s32
     static let rowPadding: CGFloat = DesignTokens.Space.s10
     static let columnGap: CGFloat = DesignTokens.Space.s12
-    static let numberColumn = Scale.length(36)
+    static let numberColumn: CGFloat = DesignTokens.Size.s36
     static let labelColumn = Scale.length(58)
     static let titleMinWidth = Scale.length(140)
     static let workspaceColumn = Scale.length(170)
@@ -40,10 +40,10 @@ enum BacklogMetrics {
     static let timeColumn = Scale.length(72)
     /// A chip: `padding: 0 5px`, 16-point lines and a border; 6 between chips.
     static let chipPadding = Scale.length(5)
-    static let chipHeight = Scale.length(18)
+    static let chipHeight: CGFloat = DesignTokens.Size.s18
     static let chipGap: CGFloat = DesignTokens.Space.s6
     /// A line of the card's project chips and its +: the + is 20 square.
-    static let chipLine: CGFloat = DesignTokens.Space.s20
+    static let chipLine: CGFloat = DesignTokens.Size.s20
 
     // MARK: Card
 
@@ -57,18 +57,20 @@ enum BacklogMetrics {
     static let cardBottom: CGFloat = DesignTokens.Space.s16
     static let cardGap: CGFloat = DesignTokens.Space.s12
     /// The card's header controls: 26 tall; ✎ and × 24 square.
-    static let headerControl = Scale.length(26)
-    static let headerIcon: CGFloat = DesignTokens.Space.s24
+    static let headerControl: CGFloat = DesignTokens.Size.s26
+    static let headerIcon: CGFloat = DesignTokens.Size.s24
+    /// The workspace icon of a task's card.
+    static let workspaceIcon: CGFloat = 14
     static let headerGap: CGFloat = DesignTokens.Space.s6
     /// The box of a task in progress: `padding: 10px 12px; gap: 6px`, radius 8; the branch 22 in.
     static let boxPadding = Scale.size(width: 12, height: 10)
     static let boxGap: CGFloat = DesignTokens.Space.s6
     static let boxIndent = Scale.length(22)
-    static let boxLine = Scale.length(18)
+    static let boxLine: CGFloat = DesignTokens.Size.s18
     /// Cancel and Save in the card: 30 tall.
-    static let editButtonHeight = Scale.length(30)
+    static let editButtonHeight: CGFloat = DesignTokens.Size.s30
     /// The + of the projects: 20 square.
-    static let plusButton: CGFloat = DesignTokens.Space.s20
+    static let plusButton: CGFloat = DesignTokens.Size.s20
     /// The lines of several tasks: a column of 32 and a 6 gap before the title, 6 between tasks.
     static let lineTitleIndent = Scale.length(38)
     static let lineGap: CGFloat = DesignTokens.Space.s6
@@ -81,7 +83,7 @@ enum BacklogMetrics {
     static let descriptionMinHeight = Scale.length(160)
     static let descriptionInsets = Scale.size(width: 10, height: 8)
     static let descriptionBottom: CGFloat = DesignTokens.Space.s28
-    static let descriptionLine: CGFloat = DesignTokens.Space.s20
+    static let descriptionLine: CGFloat = DesignTokens.Size.s20
     static let noteInset = Scale.size(width: 8, height: 6)
 
     // MARK: Over the whole area
@@ -92,7 +94,7 @@ enum BacklogMetrics {
     static let barLeft: CGFloat = DesignTokens.Space.s10
     static let barRight: CGFloat = DesignTokens.Space.s16
     static let barGap: CGFloat = DesignTokens.Space.s10
-    static let barButton: CGFloat = DesignTokens.Space.s28
+    static let barButton: CGFloat = DesignTokens.Size.s28
     /// The divider after ← Backlog: 16 tall.
     static let barSeparator: CGFloat = DesignTokens.Space.s16
     /// The text: `padding: 20px 28px`, a column at most 860 wide.

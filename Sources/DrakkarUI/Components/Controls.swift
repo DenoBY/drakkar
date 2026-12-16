@@ -16,30 +16,29 @@ enum ControlMetrics {
     static let dashEnd = CGPoint(x: 0.71, y: 0.5)
     /// The small segmented control: 22-point segments in a 1-point inset track, 26 in all.
     static let smallSegmentsInset: CGFloat = 1
-    static let smallSegmentsHeight = Scale.length(26)
-    static let smallSegmentRadius: CGFloat = 5
+    static let smallSegmentsHeight: CGFloat = DesignTokens.Size.s26
     static let smallSegmentPadding = Scale.length(7)
     /// Segments sit inside the track's border.
-    static let border: CGFloat = 1
+    static let border = Metrics.borderWidth
     /// Labels in segments sit a little left of the padding.
     static let segmentPull: CGFloat = DesignTokens.Space.s2
     static let segmentTrim: CGFloat = DesignTokens.Space.s4
     /// Filter chip: `padding: 0 6px`, 18 points tall, × 16 points.
     static let chipPadding: CGFloat = DesignTokens.Space.s6
-    static let chipHeight = Scale.length(18)
+    static let chipHeight: CGFloat = DesignTokens.Size.s18
     static let chipRemove: CGFloat = 16
     static let chipRemoveIcon: CGFloat = 10
     static let chipRemoveRight: CGFloat = DesignTokens.Space.s2
     /// The `+a −d` chip: `padding: 0 6px` around the text, 24 points tall.
     static let diffChipPadding: CGFloat = DesignTokens.Space.s4
-    static let diffChipHeight: CGFloat = DesignTokens.Space.s24
+    static let diffChipHeight: CGFloat = DesignTokens.Size.s24
 }
 
 /// The eye of a secure ``FieldBox``: a 16-point icon in a 20-point button, 6 from the right border, the text
 /// stopping 8 before it.
 private enum FieldBoxMetrics {
     static let revealIcon: CGFloat = 16
-    static let revealSide: CGFloat = DesignTokens.Space.s20
+    static let revealSide: CGFloat = DesignTokens.Size.s20
     static let revealInset = DesignTokens.Space.s6
     static let revealGap = DesignTokens.Space.s8
 }
@@ -329,7 +328,7 @@ package final class Checkbox: FlippedView {
                 tick.stroke()
             } else {
                 Theme.Color.borderControl.nsColor.setStroke()
-                path.lineWidth = 1
+                path.lineWidth = Metrics.borderWidth
                 path.stroke()
             }
         }
@@ -403,7 +402,7 @@ package final class SegmentedControl: Surface {
         package var height: CGFloat {
             switch self {
             case .large: DesignTokens.Size.field
-            case .medium: DesignTokens.Space.s24 + edge * 2
+            case .medium: DesignTokens.Size.s24 + edge * 2
             case .small: ControlMetrics.smallSegmentsHeight
             }
         }
@@ -419,9 +418,8 @@ package final class SegmentedControl: Surface {
             self == .small ? DesignTokens.Radius.sm : DesignTokens.Radius.md
         }
 
-        package var segmentRadius: CGFloat {
-            self == .small ? ControlMetrics.smallSegmentRadius : DesignTokens.Radius.sm
-        }
+        /// The track's corner less its inset, so a segment's corner runs beside the track's.
+        package var segmentRadius: CGFloat { radius - inset }
 
         package var segmentPadding: CGFloat {
             switch self {

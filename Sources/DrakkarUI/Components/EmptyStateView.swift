@@ -11,12 +11,12 @@ package enum EmptyStateMetrics {
     static let icon: CGFloat = 40
     static let iconGap = DesignTokens.Space.s8
     /// Gaps under the glyph, title, message and detail.
-    static let glyphGap = Scale.length(14)
-    static let titleHeight: CGFloat = DesignTokens.Space.s20
+    static let glyphGap: CGFloat = DesignTokens.Space.s14
+    static let titleHeight: CGFloat = DesignTokens.Size.s20
     static let textGap: CGFloat = DesignTokens.Space.s8
-    static let detailGap = Scale.length(18)
+    static let detailGap: CGFloat = DesignTokens.Space.s18
     /// Gap between the actions: `gap: 8px 18px`.
-    static let actionGap = Scale.length(18)
+    static let actionGap: CGFloat = DesignTokens.Space.s18
     /// The quiet line of an area still being read: icon 22, `gap: 10px`.
     static let loadingIcon: CGFloat = 22
     static let loadingGap: CGFloat = DesignTokens.Space.s10
@@ -111,7 +111,9 @@ package final class EmptyStateView: FlippedView {
         dot = nil
         self.title = TextLabel(title, style: DesignTokens.Text.body, color: Theme.Color.textMuted)
         titleHeight = CGFloat(DesignTokens.Text.body.lineHeight)
-        self.message = message.map { TextLabel($0, style: DesignTokens.Text.body, color: Theme.Color.textMuted).wraps() }
+        self.message = message.map {
+            TextLabel($0, style: DesignTokens.Text.body, color: Theme.Color.textMuted).wraps()
+        }
         detail = nil
         actions = []
         messageWidth = nil

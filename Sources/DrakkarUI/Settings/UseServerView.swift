@@ -3,7 +3,7 @@ import SwiftUI
 
 /// Sizes of Use this server: its list of projects `height: 30px` a row, `padding: 0 10px`.
 enum UseServerMetrics {
-    static let rowHeight = Scale.length(30)
+    static let rowHeight: CGFloat = DesignTokens.Size.s30
     static let rowPadding: CGFloat = DesignTokens.Space.s10
 }
 

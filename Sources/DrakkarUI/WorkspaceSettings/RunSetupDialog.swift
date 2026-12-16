@@ -8,14 +8,14 @@ enum RunSetupMetrics {
     static let width = Scale.length(560)
     static let outputWidth = Scale.length(640)
     static let bodyInsets = NSEdgeInsets(
-        top: Scale.length(14),
+        top: DesignTokens.Space.s14,
         left: DesignTokens.Space.s16,
         bottom: Scale.length(0),
         right: DesignTokens.Space.s16
     )
     static let gap: CGFloat = DesignTokens.Space.s12
     static let labelGap: CGFloat = DesignTokens.Space.s6
-    static let labelHeight = Scale.length(18)
+    static let labelHeight: CGFloat = DesignTokens.Size.s18
     static let fieldInsets = NSEdgeInsets(
         top: Scale.length(7),
         left: DesignTokens.Space.s10,

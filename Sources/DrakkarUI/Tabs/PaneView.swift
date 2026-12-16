@@ -9,8 +9,8 @@ import DrakkarTerminal
 enum PaneMetrics {
     /// The terminal icon of a shell's header: 12 points.
     static let shellIconSize: CGFloat = 12
-    static let exitStripHeight = Scale.length(44)
-    static let buttonHeight: CGFloat = DesignTokens.Space.s28
+    static let exitStripHeight: CGFloat = DesignTokens.Size.s44
+    static let buttonHeight: CGFloat = DesignTokens.Size.s28
     /// Labels carry a little slack on the right; the gaps take it back.
     static let headerSlack: CGFloat = 4
     static let stripSlack: CGFloat = 2

@@ -5,9 +5,9 @@ import SwiftUI
 /// Sizes of the STATUS BAR group.
 private enum StatusBarMetrics {
     /// `column-gap: 18px; row-gap: 4px` between the checkboxes.
-    static let columnGap = Scale.length(18)
+    static let columnGap: CGFloat = DesignTokens.Space.s18
     static let rowGap: CGFloat = DesignTokens.Space.s4
-    static let partHeight: CGFloat = DesignTokens.Space.s24
+    static let partHeight: CGFloat = DesignTokens.Size.s24
     /// The sample: `padding: 6px 10px`, mono 11 at `line-height: 1.55`.
     static let samplePadding = EdgeInsets(
         top: DesignTokens.Space.s6,

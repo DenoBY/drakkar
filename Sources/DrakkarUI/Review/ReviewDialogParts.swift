@@ -40,7 +40,7 @@ final class TickBox: NSView {
         let box = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: radius, yRadius: radius)
         guard state != .off else {
             Theme.Color.borderControl.nsColor.setStroke()
-            box.lineWidth = 1
+            box.lineWidth = Metrics.borderWidth
             box.stroke()
             return
         }

@@ -9,9 +9,9 @@ import DrakkarState
 ///
 /// A long text wraps and the bar grows; Skip's question is 460 wide.
 private enum OperationMetrics {
-    static let barHeight = Scale.length(40)
+    static let barHeight: CGFloat = DesignTokens.Size.s40
     static let barPadding: CGFloat = DesignTokens.Space.s4
-    static let buttonHeight = Scale.length(26)
+    static let buttonHeight: CGFloat = DesignTokens.Size.s26
     static let gap: CGFloat = DesignTokens.Space.s10
     static let refFont = DesignTokens.Text.small.size
     static let questionWidth = Scale.length(440)

@@ -763,7 +763,7 @@ private final class BusyBanner: FlippedView, DialogBody {
         Theme.Color.busyBannerFill.nsColor.setFill()
         shape.fill()
         Theme.Color.busyBannerBorder.nsColor.setStroke()
-        shape.lineWidth = 1
+        shape.lineWidth = Metrics.borderWidth
         shape.stroke()
     }
 }

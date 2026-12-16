@@ -17,20 +17,20 @@ private enum PushMetrics {
     static let listPadding: CGFloat = DesignTokens.Space.s6
     static let rowGap: CGFloat = DesignTokens.Space.s2
     /// A row of the list: two lines in `padding: 4px 8px`, at least 44 tall.
-    static let commitRow = Scale.length(44)
-    static let filesHeader = Scale.length(30)
+    static let commitRow: CGFloat = DesignTokens.Size.s44
+    static let filesHeader: CGFloat = DesignTokens.Size.s30
     /// The tree's room inside the files: `padding: 4px 6px 6px`.
     static let filesPadding = Scale.size(width: 6, height: 4)
     static let filesBottom: CGFloat = DesignTokens.Space.s6
     /// Push rejected: `padding: 14px 16px 0`, 12 between parts, incoming rows 28 in a `4px 10px` box.
-    static let bodyTop = Scale.length(14)
-    static let incomingRow: CGFloat = DesignTokens.Space.s28
+    static let bodyTop: CGFloat = DesignTokens.Space.s14
+    static let incomingRow: CGFloat = DesignTokens.Size.s28
     static let incomingPadding = Scale.size(width: 10, height: 4)
     static let hintLift: CGFloat = DesignTokens.Space.s4
-    static let modeRow = Scale.length(26)
+    static let modeRow: CGFloat = DesignTokens.Size.s26
     /// The note of a push that skips the upstream: `padding: 8px 16px`, 18-point lines, a divider under it.
     static let redirectPadding = Scale.size(width: 16, height: 8)
-    static let redirectLine = Scale.length(18)
+    static let redirectLine: CGFloat = DesignTokens.Size.s18
 }
 
 /// Push… ⇧⌘K and, when the remote turns it down, Push rejected.
@@ -517,8 +517,8 @@ private final class PushListRow: ClickableSurface {
 
     /// Lines of a row: title 18 tall, meta 16, inside `padding: 4px 8px`.
     private static let titleTop = Scale.length(5)
-    private static let titleHeight = Scale.length(18)
-    private static let metaHeight: CGFloat = DesignTokens.Space.s16
+    private static let titleHeight: CGFloat = DesignTokens.Size.s18
+    private static let metaHeight: CGFloat = DesignTokens.Size.s16
 
     /// Lit as the selection: a fill, a brighter title and meta.
     var isSelected = false {

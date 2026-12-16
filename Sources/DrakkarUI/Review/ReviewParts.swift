@@ -387,7 +387,7 @@ final class DottedLink: NSView {
         // Under the text only, a shortened one too.
         line.line(to: NSPoint(x: min(label.fittingWidth, bounds.width) - DesignTokens.Space.s4, y: y))
         line.setLineDash(ReviewMetrics.linkDash, count: ReviewMetrics.linkDash.count, phase: 0)
-        line.lineWidth = 1
+        line.lineWidth = Metrics.borderWidth
         label.color.nsColor.setStroke()
         line.stroke()
     }

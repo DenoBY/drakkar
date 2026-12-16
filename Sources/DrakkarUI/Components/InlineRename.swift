@@ -3,8 +3,8 @@ import DrakkarCore
 
 /// Sizes of the inline rename field: field 24 tall, hint row in mono 11, `gap: 4px`.
 enum RenameFieldMetrics {
-    static let fieldHeight: CGFloat = DesignTokens.Space.s24
-    static let hintHeight: CGFloat = DesignTokens.Space.s16
+    static let fieldHeight: CGFloat = DesignTokens.Size.s24
+    static let hintHeight: CGFloat = DesignTokens.Size.s16
     static let gap: CGFloat = DesignTokens.Space.s4
 }
 

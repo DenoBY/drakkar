@@ -4,7 +4,7 @@ import DrakkarCore
 /// The search row of a menu, as the branch menu has it: a muted magnifier, then a borderless field.
 enum MenuSearchRow {
     /// The row's height, the icon and where the field starts.
-    static let height = Scale.length(32)
+    static let height: CGFloat = DesignTokens.Size.s32
     static let icon: CGFloat = 14
     static let iconX: CGFloat = DesignTokens.Space.s8
     static let iconTop = ((height - icon) / 2).rounded()
@@ -59,19 +59,19 @@ private enum MenuMetrics {
     /// The `›` column of rows that lead further.
     static let moreColumn: CGFloat = 12
     /// Room always kept for the title when a note is long.
-    static let titleReserve = Scale.length(40)
+    static let titleReserve: CGFloat = DesignTokens.Size.s40
     /// Font size of group rows (Recent, Local, Remote).
     static let groupFont = DesignTokens.Text.body.size
     /// Icon in a header row.
     static let headerIcon: CGFloat = 12
     /// The tag on the right of a row: `height: 18px; padding: 0 6px`.
-    static let tagHeight = Scale.length(18)
+    static let tagHeight: CGFloat = DesignTokens.Size.s18
     static let tagPadding: CGFloat = DesignTokens.Space.s6
     /// The key hint line at the bottom: 24 tall, 5 below the rows, reaching the menu's edges;
     /// `padding: 0 14px`.
-    static let hintsHeight: CGFloat = DesignTokens.Space.s24
+    static let hintsHeight: CGFloat = DesignTokens.Size.s24
     static let hintsGap = Scale.length(5)
-    static let hintsPadding = Scale.length(14)
+    static let hintsPadding: CGFloat = DesignTokens.Space.s14
     /// The footnote of the compare base list: `margin: 6px 0 2px; padding: 6px 8px 0` under a divider.
     static let footnoteGap: CGFloat = DesignTokens.Space.s6
     static let footnoteInset: CGFloat = DesignTokens.Space.s8
@@ -80,7 +80,7 @@ private enum MenuMetrics {
     static let submenuHoverDelay: Duration = .milliseconds(200)
     /// A row with a second line: `padding: 6px 8px`, the title's line, 1, the caption's line.
     static let twoLineTop: CGFloat = DesignTokens.Space.s6
-    static let twoLineTitle = Scale.length(18)
+    static let twoLineTitle: CGFloat = DesignTokens.Size.s18
     static let twoLineGap: CGFloat = 1
     static let twoLineSubtitle: CGFloat = DesignTokens.Space.s16
     static let twoLineRowHeight = twoLineTop * 2 + twoLineTitle + twoLineGap + twoLineSubtitle

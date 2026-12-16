@@ -18,7 +18,7 @@ enum FlowsSettingsMetrics {
     static let headInsets = EdgeInsets(
         top: DesignTokens.Space.s16,
         leading: DesignTokens.Space.s28,
-        bottom: Scale.length(14),
+        bottom: DesignTokens.Space.s14,
         trailing: DesignTokens.Space.s28
     )
     static let flowSelectWidth = Scale.length(250)
@@ -28,7 +28,7 @@ enum FlowsSettingsMetrics {
         bottom: DesignTokens.Space.s6,
         trailing: DesignTokens.Space.s8
     )
-    static let rowHeight = Scale.length(26)
+    static let rowHeight: CGFloat = DesignTokens.Size.s26
     static let lineRowHeight = Scale.length(38)
     static let rowLeading: CGFloat = DesignTokens.Space.s6
     static let rowTrailing: CGFloat = DesignTokens.Space.s8
@@ -53,7 +53,7 @@ enum FlowsSettingsMetrics {
     static let footerPadding: CGFloat = DesignTokens.Space.s16
     static let deletePadding: CGFloat = DesignTokens.Space.s8
     static let paneHeadInsets = EdgeInsets(
-        top: Scale.length(14),
+        top: DesignTokens.Space.s14,
         leading: DesignTokens.Space.s20,
         bottom: DesignTokens.Space.s10,
         trailing: DesignTokens.Space.s20
@@ -68,14 +68,14 @@ enum FlowsSettingsMetrics {
     static let renameHints = [KeyHint("↵", "rename"), KeyHint("Esc", "cancel")]
     static let createHints = [KeyHint("↵", "create"), KeyHint("Esc", "cancel")]
     /// A row of fields stays over the border above the text, and the text under it.
-    static let fieldsLimits = FlowFieldsLimits(fields: Scale.length(36), part: Scale.length(124))
+    static let fieldsLimits = FlowFieldsLimits(fields: DesignTokens.Size.s36, part: Scale.length(124))
     static let labelWidth = Scale.length(74)
     static let propRowGap: CGFloat = DesignTokens.Space.s8
     static let propColumnGap: CGFloat = DesignTokens.Space.s12
     static let propsInsets = EdgeInsets(
         top: DesignTokens.Space.s2,
         leading: DesignTokens.Space.s20,
-        bottom: Scale.length(14),
+        bottom: DesignTokens.Space.s14,
         trailing: DesignTokens.Space.s20
     )
     static let captionSize = DesignTokens.Text.hint.size
@@ -95,7 +95,7 @@ enum FlowsSettingsMetrics {
     )
     static let fileIcon: CGFloat = 16
     /// The name typed in a row of the tree: the field, and the lines under it from where the field starts.
-    static let treeNameHeight = Scale.length(18)
+    static let treeNameHeight: CGFloat = DesignTokens.Size.s18
     static let treeNameIndent: CGFloat = levelStep + fileIcon + FileIcon.nameGap
     static let allowMargins = EdgeInsets(
         top: 0,

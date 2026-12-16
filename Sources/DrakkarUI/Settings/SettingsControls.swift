@@ -8,16 +8,19 @@ enum SettingsMetrics {
     static let minimumSize = NSSize(width: 860, height: 520)
     /// The page list: 232 wide, `padding: 12px`, items 32 tall with `gap: 2px`.
     static let navWidth = Scale.length(232)
-    static let navItemHeight = Scale.length(32)
+    static let navItemHeight: CGFloat = DesignTokens.Size.s32
     static let navItemPadding: CGFloat = DesignTokens.Space.s10
+    static let navItemGap: CGFloat = DesignTokens.Space.s2
+    /// Between groups of pages: 12 with the list's own gap on each side; no line, no title.
+    static let navGroupGap = DesignTokens.Space.s12 - 2 * navItemGap
     static let navIcon: CGFloat = 15
     /// Search fields: 28 tall, 13-point magnifier, 12.5-point text.
-    static let searchHeight: CGFloat = DesignTokens.Space.s28
+    static let searchHeight: CGFloat = DesignTokens.Size.s28
     static let searchIcon: CGFloat = 13
     /// The keyboard button by the Keymap search, as tall and wide as the field, and × in the field.
     static let keySearchIcon: CGFloat = 15
     static let clearKeysIcon: CGFloat = 11
-    static let clearKeysButton: CGFloat = DesignTokens.Space.s16
+    static let clearKeysButton: CGFloat = DesignTokens.Size.s16
     static let fieldFont = DesignTokens.Text.row.size
     /// The page: `padding: 20px 28px 28px`, `gap: 24px` between groups, rows `gap: 12px`.
     static let pageInsets = EdgeInsets(
@@ -61,14 +64,14 @@ enum SettingsMetrics {
     static let interfaceSizes: ClosedRange<Double> = 12...15
     static let terminalSizes: ClosedRange<Double> = 10...18
     /// The size stepper: 28-point buttons around a 52-point value.
-    static let stepperButton: CGFloat = DesignTokens.Space.s28
+    static let stepperButton: CGFloat = DesignTokens.Size.s28
     static let stepperValue = Scale.length(52)
     /// The terminal preview: up to 520 wide, `padding: 10px 12px`, `line-height: 1.55`; at Terminal font
     /// size, so not scaled.
     static let previewWidth: CGFloat = 520
     static let previewLineHeight: CGFloat = 1.55
     /// Keymap rows 28 tall, group rows 26.
-    static let keyGroupHeight = Scale.length(26)
+    static let keyGroupHeight: CGFloat = DesignTokens.Size.s26
 }
 
 extension RGBA {
@@ -235,7 +238,10 @@ struct SettingsFieldBackground: ViewModifier {
                     .fill((highlighted ? Theme.Color.surfaceSelected : Theme.Color.surfaceTerminal).color)
             )
             .overlay(
-                RoundedRectangle(cornerRadius: DesignTokens.Radius.sm).strokeBorder(border.color, lineWidth: 1)
+                RoundedRectangle(cornerRadius: DesignTokens.Radius.sm).strokeBorder(
+                    border.color,
+                    lineWidth: Metrics.borderWidth
+                )
             )
     }
 

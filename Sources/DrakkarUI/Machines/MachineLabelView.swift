@@ -54,7 +54,7 @@ package final class MachineLabelView: NSView {
             xRadius: MachineMetrics.labelRadius,
             yRadius: MachineMetrics.labelRadius
         )
-        outline.lineWidth = 1
+        outline.lineWidth = Metrics.borderWidth
         if tone == .offline { outline.setLineDash(MachineMetrics.labelDash, count: 2, phase: 0) }
         tone.frameColor.nsColor.setStroke()
         outline.stroke()
