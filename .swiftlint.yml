@@ -273,7 +273,7 @@ custom_rules:
     included: "Sources/.*\\.swift"
     excluded:
       # The agent's adapter in each layer.
-      - "Sources/Drakkar(Host|Model|Protocol|Services|State)/Claude/"
+      - "Sources/Drakkar(Host|LocalFiles|Model|Protocol|Services|State)/Claude/"
       # Composition roots pick the agent: the app target only wires (ARCH-9), its Debug harnesses drive Claude
       # as tests do; the server's host is wired in DrakkarHostCommand; KnownAgents lists the agents.
       - "Sources/Drakkar/"

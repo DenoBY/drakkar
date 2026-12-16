@@ -9,10 +9,10 @@ import DrakkarModel
 /// The files Claude Code goes on with when a session of an automation continues in a terminal on this machine: the
 /// MCP config of the run's servers and the plugin of the automation's skills, written as a run's are
 /// (``ClaudeRunFiles``).
-struct ClaudeSessionFiles {
+package struct ClaudeSessionFiles {
     /// The automation's folder at its real path, where the session ran.
-    let folder: String
-    let files: AgentSessionFiles
+    package let folder: String
+    package let files: AgentSessionFiles
 
     /// Writes the files.
     ///
@@ -22,9 +22,14 @@ struct ClaudeSessionFiles {
     ///   - model: The automation's model, checked here; `nil` for Claude Code's default.
     ///   - folder: The folder of the session's files, owner-only.
     /// - Throws: ``AgentHeadlessRefusal``.
-    init(servers: [AgentMCPServer], automation: URL, model: String?, into folder: URL) throws(AgentHeadlessRefusal) {
+    package init(
+        servers: [AgentMCPServer],
+        automation: URL,
+        model: String?,
+        into folder: URL
+    ) throws(AgentHeadlessRefusal) {
         if let model { _ = try ClaudeHeadlessCommand.checkedModel(model) }
-        let real = FolderPaths.realPath(of: automation)
+        let real = PathKey.canonicalOfExistingPart(automation)
         let written = try ClaudeRunFiles(servers: servers, automation: real, files: folder.path(percentEncoded: false))
         self.folder = real
         files = AgentSessionFiles(

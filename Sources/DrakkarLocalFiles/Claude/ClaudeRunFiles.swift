@@ -15,11 +15,11 @@ import DrakkarModel
 
 /// The files of a run without a terminal, written in its files folder as ``ClaudeHeadlessFileContents`` lays them
 /// out.
-struct ClaudeRunFiles {
+package struct ClaudeRunFiles {
     /// The path for `--mcp-config`.
-    let mcpConfig: String
+    package let mcpConfig: String
     /// The path for `--plugin-dir`, `nil` when there are no skills.
-    let plugin: String?
+    package let plugin: String?
 
     /// Writes the files of a run.
     ///
@@ -28,7 +28,7 @@ struct ClaudeRunFiles {
     ///   - automation: The automation's folder at its real path, whose `skills/` the plugin copies.
     ///   - files: The run's files folder at its real path.
     /// - Throws: ``AgentHeadlessRefusal``.
-    init(servers: [AgentMCPServer], automation: String, files: String) throws(AgentHeadlessRefusal) {
+    package init(servers: [AgentMCPServer], automation: String, files: String) throws(AgentHeadlessRefusal) {
         let folder = URL(filePath: files, directoryHint: .isDirectory)
         let config = folder.appending(path: ClaudeHeadlessFileContents.mcpConfigName, directoryHint: .notDirectory)
         do {
@@ -37,7 +37,7 @@ struct ClaudeRunFiles {
                 withIntermediateDirectories: true,
                 attributes: [.posixPermissions: 0o700]
             )
-            try StoredFile.write(try ClaudeHeadlessFileContents.mcpConfigJSON(for: servers), to: config, mode: 0o600)
+            try Self.store(try ClaudeHeadlessFileContents.mcpConfigJSON(for: servers), to: config, mode: 0o600)
         } catch {
             throw AgentHeadlessRefusal(
                 cause: .filesNotWritten,
@@ -57,11 +57,11 @@ struct ClaudeRunFiles {
     ///   - files: The run's files folder at its real path.
     /// - Returns: The path for `--settings`.
     /// - Throws: ``AgentHeadlessRefusal``.
-    static func writeSettings(_ text: String, in files: String) throws(AgentHeadlessRefusal) -> String {
+    package static func writeSettings(_ text: String, in files: String) throws(AgentHeadlessRefusal) -> String {
         let file = URL(filePath: files, directoryHint: .isDirectory)
             .appending(path: settingsName, directoryHint: .notDirectory)
         do {
-            try StoredFile.write(Data(text.utf8), to: file, mode: 0o600)
+            try store(Data(text.utf8), to: file, mode: 0o600)
         } catch {
             throw AgentHeadlessRefusal(
                 cause: .filesNotWritten,
@@ -72,15 +72,20 @@ struct ClaudeRunFiles {
     }
 
     /// The name of the run's settings file, when it has one.
-    static let settingsName = "settings.json"
+    package static let settingsName = "settings.json"
 
     /// Why writing failed, in words for the person.
     private static func reason(of error: any Error) -> String {
         switch error {
         case let clash as MCPServerNameClash: clash.description
-        case let failure as StoredFile.Failure: failure.reason
         default: ErrorText.of(error)
         }
+    }
+
+    /// Replaces `file` with `data` through ``AtomicFile``, making its folder when needed.
+    private static func store(_ data: Data, to file: URL, mode: mode_t?) throws {
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try AtomicFile.write(data, to: file, mode: mode)
     }
 
     /// The path without a trailing slash, as `claude` is given it.
@@ -102,7 +107,7 @@ struct ClaudeRunFiles {
             try fileManager.createDirectory(at: target, withIntermediateDirectories: true)
             try copyFolder(skills, to: target)
             let manifest = plugin.appending(path: ClaudeHeadlessFileContents.manifestPath, directoryHint: .notDirectory)
-            try StoredFile.write(try ClaudeHeadlessFileContents.manifestJSON(), to: manifest, mode: nil)
+            try store(try ClaudeHeadlessFileContents.manifestJSON(), to: manifest, mode: nil)
         } catch let refusal as AgentHeadlessRefusal {
             throw refusal
         } catch {
@@ -121,7 +126,9 @@ struct ClaudeRunFiles {
             let item = source.appending(path: name)
             let copy = target.appending(path: name)
             var info = stat()
-            guard lstat(item.path(percentEncoded: false), &info) == 0 else { throw Descriptor.lastError }
+            guard lstat(item.path(percentEncoded: false), &info) == 0 else {
+                throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+            }
             switch info.st_mode & S_IFMT {
             case S_IFDIR:
                 try fileManager.createDirectory(at: copy, withIntermediateDirectories: false)

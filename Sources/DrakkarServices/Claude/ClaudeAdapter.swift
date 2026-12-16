@@ -1,3 +1,4 @@
+import DrakkarLocalFiles
 import DrakkarModel
 import Foundation
 
@@ -63,12 +64,15 @@ package struct ClaudeAdapter: AgentAdapter {
     private static func writing(_ session: AgentSessionRequest) async throws(AgentHeadlessRefusal)
         -> AgentSessionFiles
     {
-        let written = try ClaudeHeadlessFiles(writing: session)
-        return AgentSessionFiles(
-            mcpConfig: written.mcpConfig,
-            plugin: written.plugin,
-            environment: ClaudeSettingsEnvironment.variables(environment: SessionEnvironment.current)
+        let written = try ClaudeSessionFiles(
+            servers: session.mcpServers,
+            automation: session.folder,
+            model: session.model,
+            into: session.filesFolder
         )
+        var files = written.files
+        files.environment = ClaudeSettingsEnvironment.variables(environment: SessionEnvironment.current)
+        return files
     }
 
     package func connectionsFile(environment: [String: String], home: URL) -> URL? {
