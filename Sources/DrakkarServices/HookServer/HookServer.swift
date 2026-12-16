@@ -192,7 +192,7 @@ package actor LocalHookServer: HookServer {
     ///   - flowChecks: Runs the checks of flow lines, this Mac's host; `nil` answers each empty.
     package init(
         receiver: any HookReceiver,
-        token: String = LocalHookServer.makeToken(),
+        token: String = HookGate.makeToken(),
         limits: HookLimits = .standard,
         version: String = "0.0.0",
         timing: HookServerTiming = HookServerTiming(),
@@ -225,12 +225,6 @@ package actor LocalHookServer: HookServer {
     /// Connections being served now in the general pool.
     nonisolated var openConnections: Int {
         slots.count(in: .general)
-    }
-
-    /// A random 32-byte token in hex.
-    package static func makeToken() -> String {
-        var generator = SystemRandomNumberGenerator()
-        return (0..<32).map { _ in String(format: "%02x", UInt8.random(in: 0...255, using: &generator)) }.joined()
     }
 
     package func start() async throws(HookServerError) -> HookEndpoint {
@@ -266,7 +260,7 @@ package actor LocalHookServer: HookServer {
         listener?.cancel()
         listener = nil
         endpoint = nil
-        token = Self.makeToken()
+        token = HookGate.makeToken()
         return try await start()
     }
 
@@ -455,8 +449,9 @@ struct RequestHandler: Sendable {
         /// A hook of `agent` in the pane `agentID`; the reply may carry context for a session that starts, or
         /// refuse a file edit.
         case hook(agent: AgentKind, agentID: String?, body: Data)
-        /// An MCP message of `agent`; ``MCPResponder`` answers it, which may take as long as creating worktrees.
-        case mcp(HTTPRequest, agent: AgentKind)
+        /// An MCP message of `agent` in the pane `agentID`; ``MCPResponder`` answers it, which may take as long as
+        /// creating worktrees.
+        case mcp(HTTPRequest, agent: AgentKind, agentID: String?)
         /// The status line input `body` of `agent` in the pane `agentID`; the reply is empty.
         case statusLine(agent: AgentKind, agentID: String?, body: Data)
         /// The plain secrets of the agent a shell's `claude` starts in the pane `agentID`.
@@ -484,7 +479,7 @@ struct RequestHandler: Sendable {
         let kind = admission.agent
         switch admission.route {
         case .mcp:
-            return .mcp(request, agent: kind)
+            return .mcp(request, agent: kind, agentID: agent)
         case .flow:
             // Not a hook event of the agent: the line's own hook, so the receiver never sees it.
             return flowCheck(request, of: kind, agentID: agent)
@@ -529,24 +524,13 @@ struct RequestHandler: Sendable {
         }
     }
 
-    /// A `/flow` request with its line, fingerprint and deadline from the query; 400 without a line.
-    ///
-    /// The `flow` older hooks send is ignored: the pane's project decides the flow.
-    ///
-    /// The deadline is the `limit` the line's hook names (its whole budget, `FlowLine.checkBudget`),
-    /// at most the longest budget a line can have, plus `HookServerTiming.flowCheckMargin`; without
-    /// one, the default limit.
+    /// A `/flow` request with its line, fingerprint and deadline from the query (``FlowCheckCall``); 400 without a
+    /// line.
     func flowCheck(_ request: HTTPRequest, of agent: AgentKind, agentID: String?) -> Reply {
-        let items = URLComponents(string: "http://localhost" + request.head.path)?.queryItems ?? []
-        func value(_ name: String) -> String? {
-            items.first { $0.name == name }?.value.flatMap { $0.isEmpty ? nil : $0 }
-        }
-        guard let line = value("line") else { return .status(.badRequest) }
-        let maxSeconds = (FlowLine.maxTimeLimit + FlowLine.snapshotLimit).components.seconds
-        let limit = value("limit").flatMap(Int64.init).map { Duration.seconds(min(max($0, 1), maxSeconds)) }
+        guard let call = FlowCheckCall(uri: request.head.path) else { return .status(.badRequest) }
         return .flow(
-            FlowCheckRequest(agent: agent, agentID: agentID, line: line, check: value("check"), body: request.body),
-            deadline: (limit ?? FlowLine.defaultTimeLimit) + timing.flowCheckMargin
+            FlowCheckRequest(agent: agent, agentID: agentID, line: call.line, check: call.check, body: request.body),
+            deadline: call.deadline
         )
     }
 }
@@ -637,9 +621,6 @@ struct LongAnswer: Sendable {
 
 /// How long the hook server waits for requests and their answers.
 package struct HookServerTiming: Sendable, Hashable {
-    /// How much longer than its line's time limit a flow check may take to answer: the runner stops
-    /// the command at the limit and then needs a moment to reply.
-    package var flowCheckMargin: Duration
     /// How long copying the copy list into an agent's copy may take.
     ///
     /// Then the copy stops, goes without the rest, and the hook that made the copy gets 202 before it
@@ -655,12 +636,10 @@ package struct HookServerTiming: Sendable, Hashable {
     package static let reportWaitSeconds = HookAddress.reportWaitSeconds
 
     package init(
-        flowCheckMargin: Duration = .seconds(5),
         copyDeadline: Duration = AgentCopyPost.deadline,
         reportWait: Duration = .seconds(reportWaitSeconds),
         relistenDelays: [Duration] = [.milliseconds(250), .seconds(1), .seconds(4), .seconds(15)]
     ) {
-        self.flowCheckMargin = flowCheckMargin
         self.copyDeadline = copyDeadline
         self.reportWait = reportWait
         self.relistenDelays = relistenDelays
@@ -800,7 +779,7 @@ private final class HookConnection: Sendable {
                 await read()
                 self.respond(HookStatus.ok.response)
             }
-        case .mcp(let request, let agent):
+        case .mcp(let request, let agent, let agentID):
             answeringLong.withLock { $0 = true }
             // A call of a connection lasts as long as its command.
             let isConnectionCall = MCPProtocol.isCall(of: AutomationMCPTools.connectionCall, in: request.body)
@@ -810,7 +789,7 @@ private final class HookConnection: Sendable {
             }
             let responder = handler.mcp
             let answer = Task {
-                self.respond(await responder.response(to: request, of: agent))
+                self.respond(await responder.response(to: request, of: agent, agentID: agentID))
             }
             guard isConnectionCall else { return }
             // An agent that dropped the call, or quit, stops its command rather than hold a slot for half an hour.

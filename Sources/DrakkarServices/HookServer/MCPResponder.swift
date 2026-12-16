@@ -26,11 +26,11 @@ struct MCPResponder: Sendable {
         responder = MCPHTTPResponder(serverVersion: serverVersion, toolsWithoutHandler: Self.toolsForAnyone)
     }
 
-    /// The whole HTTP response to `request` of `agent`.
-    func response(to request: HTTPRequest, of agent: AgentKind) async -> Data {
+    /// The whole HTTP response to `request` of `agent` in the pane `agentID`.
+    func response(to request: HTTPRequest, of agent: AgentKind, agentID: String?) async -> Data {
         let answer = await responder.answer(
             to: request.body,
-            agentID: request.header(HookHeader.agent),
+            agentID: agentID,
             agent: agent,
             handler: tools.current
         )

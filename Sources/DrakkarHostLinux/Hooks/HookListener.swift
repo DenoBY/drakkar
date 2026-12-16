@@ -23,22 +23,12 @@ package struct HookEndpoint: Codable, Hashable, Sendable {
     /// `http://127.0.0.1:<port>/hook`, the URL the agents' hooks post to.
     package var hookURL: String { "http://127.0.0.1:\(port)\(HookRoute.hook.rawValue)" }
 
-    /// A fresh random token: 32 bytes in hex.
-    static func makeToken() -> String {
-        var generator = SystemRandomNumberGenerator()
-        return (0..<32).map { _ in
-            let byte = UInt8.random(in: .min ... .max, using: &generator)
-            return String(byte, radix: 16).leftPadded(to: 2)
-        }
-        .joined()
-    }
-
     /// The endpoint kept in `file`, `nil` when there is none or it holds something else.
     static func kept(in file: String) -> HookEndpoint? {
         let layout = stored(file)
         guard let bytes = try? HostFolder.readOwnFile(file),
             let endpoint = layout.settlingOlder(layout.decode(Data(bytes))).content,
-            (1...65535).contains(endpoint.port), endpoint.token.utf8.count == 64
+            (1...65535).contains(endpoint.port), HookGate.isToken(endpoint.token)
         else { return nil }
         return endpoint
     }
@@ -112,7 +102,7 @@ package final class HookListener: Sendable {
         serve: @escaping @Sendable (HookRequest) -> HookOrder.Pending<HookAnswer>
     ) async -> HookListener? {
         let kept = HookEndpoint.kept(in: file)
-        let token = kept?.token ?? HookEndpoint.makeToken()
+        let token = kept?.token ?? HookGate.makeToken()
         let settings = Settings(
             gate: HookGate(token: token, routes: HookRoute.withoutShim),
             limits: limits,
@@ -240,8 +230,7 @@ private final class HookRequests: ChannelInboundHandler {
         // keep the slots of the agents' hooks; a request read whole waits for its answer, which a copy into an
         // agent's copy takes minutes to give.
         let bound = NIOLoopBound((self, context), eventLoop: context.eventLoop)
-        let timeout = TimeAmount.nanoseconds(Self.nanoseconds(settings.limits.requestTimeout))
-        deadline = context.eventLoop.scheduleTask(in: timeout) {
+        deadline = context.eventLoop.scheduleTask(in: TimeAmount(settings.limits.requestTimeout)) {
             let (handler, context) = bound.value
             if !handler.answering { context.close(promise: nil) }
         }
@@ -386,16 +375,5 @@ private final class HookRequests: ChannelInboundHandler {
             if case .success = result { written?(true) } else { written?(false) }
             bound.value.close(promise: nil)
         }
-    }
-
-    private static func nanoseconds(_ duration: Duration) -> Int64 {
-        let (seconds, attoseconds) = duration.components
-        return seconds * 1_000_000_000 + attoseconds / 1_000_000_000
-    }
-}
-
-extension String {
-    fileprivate func leftPadded(to length: Int) -> String {
-        String(repeating: "0", count: max(0, length - count)) + self
     }
 }

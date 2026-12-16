@@ -33,7 +33,7 @@ package enum MCPConfig {
             type: "http",
             url: address.mcpURL,
             headers: [
-                HookHeader.token: "${\(DrakkarEnvironment.token)}",
+                HookHeader.token: HookGate.unexpandedToken,
                 HookHeader.agent: "${\(DrakkarEnvironment.agentID)}",
                 HookHeader.agentKind: AgentKind.claude.rawValue,
             ],

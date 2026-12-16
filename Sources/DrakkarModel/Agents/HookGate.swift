@@ -10,8 +10,10 @@ package enum HookStatus: Int, Sendable, Hashable {
     case headersTooLarge = 431
     case serviceUnavailable = 503
 
+    /// The status code, such as 403.
     package var code: Int { rawValue }
 
+    /// The reason phrase of the status line, such as `Forbidden`.
     package var reason: String {
         switch self {
         case .ok: "OK"
@@ -46,6 +48,7 @@ package struct HookAdmission: Sendable, Hashable {
         self.agentID = agentID
     }
 
+    /// The pool whose slot the request holds while it is answered.
     package var pool: HookPool { route.pool }
 }
 
@@ -72,6 +75,7 @@ package struct HookRefusal: Error, Sendable, Hashable {
         self.agent = agent
     }
 
+    /// The status the refusal is answered with.
     package var status: HookStatus {
         switch reason {
         case .missingToken, .wrongToken, .unexpandedToken: .forbidden
@@ -80,16 +84,16 @@ package struct HookRefusal: Error, Sendable, Hashable {
         }
     }
 
-    /// The line a hook server logs for the refusal; `nil` for a path or method of no note, such as an MCP client's
-    /// `GET`.
+    /// The line a hook server logs for the refusal; `nil` for a request without a token, such as any local process
+    /// probing the port, and a path or method of no note, such as an MCP client's `GET`.
     package var logMessage: String? {
         switch reason {
-        case .missingToken, .wrongToken:
+        case .wrongToken:
             "Hook request without a valid token refused"
         case .unexpandedToken:
             "\(route == .mcp ? "MCP" : "Hook") request with an unexpanded token: \(agent.productName) did not fill "
                 + "in the headers"
-        case .unknownRoute, .methodNotAllowed:
+        case .missingToken, .unknownRoute, .methodNotAllowed:
             nil
         }
     }
@@ -140,6 +144,23 @@ package struct HookGate: Sendable {
         guard method == "POST" else { return refusal(.methodNotAllowed) }
         let agentID = header(HookHeader.agent).flatMap { $0.isEmpty ? nil : $0 }
         return .success(HookAdmission(route: route, agent: agent, agentID: agentID))
+    }
+
+    /// A fresh random token: 32 bytes in lowercase hex.
+    package static func makeToken() -> String {
+        var generator = SystemRandomNumberGenerator()
+        let digits = Array("0123456789abcdef")
+        return String(
+            (0..<32).flatMap { _ in
+                let byte = UInt8.random(in: .min ... .max, using: &generator)
+                return [digits[Int(byte >> 4)], digits[Int(byte & 0x0F)]]
+            }
+        )
+    }
+
+    /// Returns whether `text` has the shape of a token ``makeToken()`` makes.
+    package static func isToken(_ text: String) -> Bool {
+        text.utf8.count == 64 && text.utf8.allSatisfy { (0x30...0x39).contains($0) || (0x61...0x66).contains($0) }
     }
 
     /// Compares without stopping at the first difference, so the time taken does not tell how much of the token a

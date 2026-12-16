@@ -47,7 +47,7 @@ package enum ClaudeHookSettings {
         #"[ -n "${\#(DrakkarEnvironment.hookURL)}" ] || exit 0"#,
         #"curl -s -f -m 2 -X POST -H 'Content-Type: application/json' -K /dev/fd/3"#
             + #" --data-binary @- "${\#(DrakkarEnvironment.hookURL)}" 2>/dev/null 3<<DRAKKAR_HEADERS"#,
-        #"header = "\#(HookHeader.token): ${\#(DrakkarEnvironment.token)}""#,
+        #"header = "\#(HookHeader.token): \#(HookGate.unexpandedToken)""#,
         #"header = "\#(HookHeader.agent): ${\#(DrakkarEnvironment.agentID)}""#,
         "DRAKKAR_HEADERS",
         "exit 0",
@@ -126,7 +126,7 @@ package enum ClaudeHookSettings {
                 try container.encode(url, forKey: .url)
                 try container.encode(
                     [
-                        HookHeader.token: "${\(DrakkarEnvironment.token)}",
+                        HookHeader.token: HookGate.unexpandedToken,
                         HookHeader.agent: "${\(DrakkarEnvironment.agentID)}",
                     ],
                     forKey: .headers

@@ -5,6 +5,7 @@ package final class HookSlots: Sendable {
     private let sizes: [HookPool: Int]
     private let open = Mutex<[HookPool: Int]>([:])
 
+    /// Creates the slots of each pool, as many as `limits` gives it.
     package init(limits: HookLimits) {
         sizes = Dictionary(uniqueKeysWithValues: HookPool.allCases.map { ($0, limits.size(of: $0)) })
     }

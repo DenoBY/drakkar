@@ -45,11 +45,11 @@ struct HookGateTests {
         #expect(HookRoute(target: "/hooks") == nil)
     }
 
-    @Test func aMissingTokenIs403() {
+    @Test func aMissingTokenIs403AndNotLogged() {
         let refused = refusal(check("/hook", token: nil))
         #expect(refused?.reason == .missingToken)
         #expect(refused?.status == .forbidden)
-        #expect(refused?.logMessage != nil)
+        #expect(refused?.logMessage == nil)
     }
 
     @Test func aWrongTokenIs403() {
@@ -57,6 +57,7 @@ struct HookGateTests {
             let refused = refusal(check("/hook", token: token))
             #expect(refused?.reason == .wrongToken, "\(token)")
             #expect(refused?.status == .forbidden)
+            #expect(refused?.logMessage != nil)
         }
     }
 
@@ -119,6 +120,25 @@ struct HookGateTests {
         for route in HookRoute.allCases where route != .env {
             #expect(try check(route.rawValue, gate: server).get().route == route)
         }
+    }
+
+    @Test func aMadeTokenIs64HexDigitsAndNewEachTime() {
+        let token = HookGate.makeToken()
+        #expect(HookGate.isToken(token))
+        #expect(token != HookGate.makeToken())
+        #expect(!HookGate.isToken(String(token.dropLast())))
+        #expect(!HookGate.isToken(token.uppercased()))
+    }
+
+    @Test func aFlowCallReadsItsLineCheckAndClampedLimit() throws {
+        let call = try #require(FlowCheckCall(uri: "/flow?flow=old&line=tests&check=c0ffee&limit=0"))
+        #expect(call == FlowCheckCall(line: "tests", check: "c0ffee", limit: .seconds(1)))
+        #expect(call.deadline == .seconds(1) + FlowCheckCall.margin)
+        let longest = FlowLine.maxTimeLimit + FlowLine.snapshotLimit
+        #expect(FlowCheckCall(uri: "/flow?line=l&limit=999999999")?.limit == longest)
+        #expect(FlowCheckCall(uri: "/flow?line=l")?.deadline == FlowLine.defaultTimeLimit + FlowCheckCall.margin)
+        #expect(FlowCheckCall(uri: "/flow?line=&check=c") == nil)
+        #expect(FlowCheckCall(uri: "/flow") == nil)
     }
 
     @Test func tokensMatchOnlyWhenEveryByteMatches() {
