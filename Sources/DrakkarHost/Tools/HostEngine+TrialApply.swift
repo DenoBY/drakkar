@@ -174,19 +174,37 @@ extension HostEngine {
         return AgentToolAnswer(text: BacklogToolAnswers.text(of: .object(object)), change: deleted.change)
     }
 
-    /// Runs the Delete of the trial `name` as the window asks for it; what came of it, for the answer and the window.
+    /// Runs the Delete of the trial `name` as the window asks for it: as an agent's Delete of another workspace; what
+    /// came of it, for the answer and the window.
     private func deleteMadeTrial(_ delete: WorkspaceToolApplied.TrialDelete, named name: String, origin: String) async
         -> (text: String, change: WorkspaceToolChange?)
     {
+        let facts: WorkspaceChangeFacts
         switch delete {
         case .kept(let reason):
             return (AgentDelete(outcome: .refused(reason), workspace: name).answer(undo: EngineTrash.undoWindow), nil)
-        case .workspace(let params):
-            let done = await deleteNow(params, origin: origin)
-            return (Self.trialDeleted(done, named: name), .deleted(done))
-        case .group(let params):
-            let done = await groupDelete(params, origin: origin)
-            return (Self.trialDeleted(done, named: name), .groupDeleted(done))
+        case .asked(let asked): facts = asked
+        }
+        let caller: String
+        switch facts.delete {
+        case .workspace(let params)?: caller = params.request.caller
+        case .group(let params)?: caller = params.request.caller
+        case nil: caller = ""
+        }
+        let record = await groups.load().first { PathKey.normalized($0.folder) == facts.workspace }
+        let target = AgentDeleteTarget(name: name, key: facts.workspace, group: record, isWorkspace: true)
+        let ask = AgentDeleteAsk(
+            facts: facts,
+            rows: nil,
+            missing: RemovalSnapshot.changedMeanwhile,
+            agentID: caller,
+            origin: origin
+        )
+        let answer = await agentDelete(target, ask)
+        switch answer.change {
+        case .deleted(let done)?: return (Self.trialDeleted(done, named: name), answer.change)
+        case .groupDeleted(let done)?: return (Self.trialDeleted(done, named: name), answer.change)
+        default: return (answer.text, answer.change)
         }
     }
 }

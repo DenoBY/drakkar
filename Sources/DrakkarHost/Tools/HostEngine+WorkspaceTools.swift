@@ -167,8 +167,9 @@ extension HostEngine {
     {
         let folder = URL(filePath: place.folder, directoryHint: .isDirectory)
         var project = await toolProject(of: place)
-        if !project.lists(folder) {
-            // A worktree made a moment ago is in the folder before the watches tell the list of it.
+        // A worktree made a moment ago is in the folder before the watches tell the list of it; a Delete the window
+        // asks for goes by the worktrees and markers the window just read.
+        if !project.lists(folder) || params.change != nil {
             await lists.readAgain(project.root)
             project = await toolProject(of: place)
         }
@@ -195,13 +196,7 @@ extension HostEngine {
             }
             return await addWorkspaceProject(params.arguments, from: caller, in: project, window: window)
         case DrakkarMCPTools.deleteWorkspace:
-            return await deleteWorkspace(
-                params.arguments,
-                from: caller,
-                in: project,
-                at: place,
-                agentID: params.agentID
-            )
+            return await deleteWorkspace(params, from: caller, in: project, at: place, origin: origin)
         default:
             return AgentToolAnswer(text: "Drakkar has no tool \(params.tool).", isError: true)
         }

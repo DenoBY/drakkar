@@ -8,140 +8,120 @@ extension ReviewStore {
     /// window follows it by; what the host did.
     typealias HostGroupDeleteRun = @MainActor (GroupDeleteRequest, UUID) async throws(HostError) -> GroupDeleteDone
 
-    /// Deletes a workspace of several repositories for an agent's `delete_workspace` as Delete in Review does
-    /// with its defaults: every project's worktree, then the folder, into one trash batch with Undo.
+    /// Has this Mac's host delete a workspace of several repositories for an agent's `delete_workspace` as Delete in
+    /// Review does with its defaults: every project's worktree, then the folder, into one trash batch with Undo; the
+    /// caller's own once its turn ends.
     ///
-    /// This Mac's host runs it: nothing is merged, and no dialog asks: what the Delete dialog would ask the user to
-    /// confirm refuses instead, as does a working agent, a setup that runs, uncommitted changes or commits not in the
-    /// branch a project was made from in any project, or synced files with edits not carried. The caller's own
-    /// workspace goes once its turn ends: deleting it now would end the call.
+    /// The host decides and words the answer. The window holds a workspace other than the caller's own for the Delete
+    /// while it runs (Review busy, a project being added, the workspace being merged or removed), tells the host what
+    /// only it knows and shows what the host did as its own Delete.
     ///
     /// - Parameters:
     ///   - workspace: The workspace's row in the folder's project.
     ///   - caller: The id of the calling agent's pane.
-    ///   - run: How the host is asked for the Delete of a workspace other than the caller's own; `nil` asks it
-    ///     directly.
-    /// - Returns: What happened, project by project.
-    func deleteGroupForAgent(_ workspace: WorkspaceModel, caller: String, run: HostGroupDeleteRun? = nil) async
-        -> AgentGroupDelete
+    ///   - ask: How the host is asked.
+    /// - Returns: What the agent reads.
+    func deleteGroupForAgent(_ workspace: WorkspaceModel, caller: String, ask: @escaping HostDeleteAsk) async
+        -> MCPToolResult
     {
-        var report = AgentGroupDelete(
-            outcome: .refused(""),
-            workspace: project?.toolName(of: workspace) ?? workspace.name
-        )
-        if let reason = agentRefusal(of: workspace, caller: caller) { return refuse(&report, reason) }
-        guard let project, let group = project.workspaceGroup(of: workspace) else {
-            return refuse(&report, "\(workspace.name) is not a workspace of several repositories.")
+        guard let project, let app = project.app, let group = project.workspaceGroup(of: workspace) else {
+            return await deleteForAgent(workspace, caller: caller, ask: ask)
         }
-        let own = isOwn(workspace, caller: caller)
+        let name = project.toolName(of: workspace)
         let key = PathKey.normalized(workspace.path)
-        if !own {
-            // The Add would keep the record of a workspace gone; while Delete holds it, no Add starts.
-            if project.isAddingProject(to: group.id) {
-                return refuse(&report, "A project is being added to it. Try again once that is done.")
-            }
-            guard project.finishingByUser.insert(key).inserted else {
-                return refuse(&report, "It is being merged or removed right now. Try again when that is done.")
-            }
+        let own = isOwn(workspace, caller: caller)
+        var facts = WorkspaceChangeFacts(workspace: key, hold: hold(workspace, group: group, own: own))
+        let holds = facts.hold == nil && !own
+        if holds {
+            project.finishingByUser.insert(key)
             isRunning = true
         }
         defer {
-            if !own {
+            if holds {
                 isRunning = false
                 project.finishingByUser.remove(key)
             }
         }
-        let ask = await deleteGroupInHost(workspace, group: group, caller: caller, confirmed: nil, run: own ? nil : run)
-        return take(ask, of: workspace, group: group, caller: caller, report: report)
-    }
-
-    /// Why an agent's Delete of a workspace of several repositories does not start, by what only the window knows: a
-    /// dialog or another agent there, Review busy, or a creation, removal or setup that runs in it; `nil` when it may.
-    private func agentRefusal(of workspace: WorkspaceModel, caller: String) -> String? {
-        if let reason = occupiedRefusal(of: workspace, besides: caller) { return reason }
-        guard !isRunning else {
-            return "Review is running another merge, push or delete. Try again when it is done."
+        if facts.hold != nil { return await askHeld(facts, of: workspace, name: name, ask: ask) }
+        let answered = HostDeleteAnswer()
+        let undo = HostWorkspaceDeletes.seconds(of: app.trash.undo)
+        let run: HostGroupDeleteRun = { request, id throws(HostError) in
+            facts.delete = .group(GroupDeleteParams(request: request, id: id, undoSeconds: undo))
+            let answer = try await ask(facts)
+            answered.answer = answer
+            guard case .groupDeleted(let done)? = answer.change else { throw .internal }
+            return done
         }
-        guard let project, let group = project.workspaceGroup(of: workspace) else {
-            return "\(workspace.name) is not a workspace of several repositories."
-        }
-        return Self.groupCommandRefusal(of: workspace, group: group, in: project)
-    }
-
-    /// The agent's answer of what became of its Delete of a workspace of several repositories, as `ask` tells.
-    private func take(
-        _ ask: GroupDeleteAsk,
-        of workspace: WorkspaceModel,
-        group: WorkspaceGroup,
-        caller: String,
-        report: AgentGroupDelete
-    ) -> AgentGroupDelete {
-        var report = report
-        switch ask {
+        let asked = await deleteGroupInHost(workspace, group: group, caller: caller, confirmed: nil, run: run)
+        switch asked {
         case .notAsked:
-            if case .failure(_, let detail)? = notice { report.outcome = .refused(detail) }
-        case .lost(.ended(let reason)):
-            report.outcome = reason.map { .refused($0) } ?? .deleted
-        case .lost(.unknown):
-            report.outcome = .unknown
-        case .lost(.notReached(let reason)):
-            report.outcome = .refused(reason)
+            // The window could not read what the Delete needs, or the workspace went: its notice says why.
+            guard case .failure(_, let detail)? = notice else {
+                return Self.groupNotDeleted(RemovalSnapshot.changedMeanwhile, name)
+            }
+            facts.hold = .kept(detail)
+            return await askHeld(facts, of: workspace, name: name, ask: ask)
+        case .lost(let lost):
+            return Self.answer(lost, name)
         case .done(let done):
-            report.keptBranch = done.keptBranch
-            switch done.outcome {
-            case .deferred:
+            if case .deferred = done.outcome {
                 // What the window knew at the ask: the host asks before the folders go once the turn is over.
                 deferredInHost[caller] = DeferredInHost(
                     workspace: workspace,
-                    tabs: Set(project?.tabs(for: workspace).map(\.id) ?? []),
+                    tabs: Set(project.tabs(for: workspace).map(\.id)),
                     target: "",
                     group: group
                 )
-                report.outcome = .deletesAfterTurn
-            case .kept(let refusal):
-                report.outcome = .refused(refusal.reason)
-            case .removed(let removal):
-                report = outcome(of: removal, report: report)
             }
+            return answered.answer?.result ?? Self.groupNotDeleted(RemovalSnapshot.changedMeanwhile, name)
         }
-        return report
     }
 
-    /// Why a setup, full setup, teardown, creation or removal running in the workspace keeps it; `nil` when
-    /// none does.
-    private static func groupCommandRefusal(
-        of workspace: WorkspaceModel,
-        group: WorkspaceGroup,
-        in project: ProjectStore
-    ) -> String? {
-        if project.isBeingCreated(workspace) { return "\(workspace.name) is still being created." }
-        let folders = [group.folder] + group.members.map(\.worktree)
-        let stores = project.app?.allStores ?? [project]
-        for folder in folders {
-            if stores.contains(where: { $0.removingWorktrees.contains(PathKey.normalized(folder)) }) {
-                return "\(workspace.name) is being deleted already."
-            }
-            if stores.contains(where: { $0.runsFullSetup(at: folder) || $0.runsCommand(at: folder) }) {
-                return "A setup or teardown is running in \(workspace.name). Try again once it ends."
-            }
-        }
+    /// Why the window does not hold the workspace of several repositories `workspace` for an agent's Delete: Review
+    /// busy; for one other than the caller's own, a project being added or the workspace being merged or removed;
+    /// `nil` when it may.
+    private func hold(_ workspace: WorkspaceModel, group: WorkspaceGroup, own: Bool) -> WorkspaceChangeFacts.Hold? {
+        if isRunning { return .reviewBusy }
+        guard !own, let project else { return nil }
+        // The Add would keep the record of a workspace gone; while Delete holds it, no Add starts.
+        if project.isAddingProject(to: group.id) { return .addingProject }
+        if project.finishingByUser.contains(PathKey.normalized(workspace.path)) { return .beingFinished }
         return nil
     }
 
-    /// What the Delete of a workspace of several repositories did, read from the record that stays and Review's
-    /// notice.
-    private func outcome(of removal: GroupRemoval, report: AgentGroupDelete) -> AgentGroupDelete {
-        var report = report
-        var reason = RemovalSnapshot.changedMeanwhile
-        if case .failure(_, let detail)? = notice { reason = detail }
-        report.take(removal, stays: reason)
-        return report
+    /// The agent's answer to a Delete of the workspace of several repositories `name` whose answer was lost.
+    private static func answer(_ lost: LostDelete, _ name: String) -> MCPToolResult {
+        var report = AgentGroupDelete(outcome: .refused(""), workspace: name)
+        switch lost {
+        case .ended(let reason): report.outcome = reason.map { .refused($0) } ?? .deleted
+        case .unknown: report.outcome = .unknown
+        case .notReached(let reason): report.outcome = .refused(reason)
+        }
+        return MCPToolResult(text: report.answer(undo: TrashKeeper.undoWindow), isError: report.isError)
     }
 
-    /// Refuses the Delete with a notice of why.
-    private func refuse(_ report: inout AgentGroupDelete, _ reason: String) -> AgentGroupDelete {
-        notice = .failure(title: "\(report.workspace) not deleted", detail: reason)
-        report.outcome = .refused(reason)
-        return report
+    /// Asks this Mac's host for an agent's Delete of a workspace of several repositories the window does not hold,
+    /// which the host refuses; shows its notice.
+    private func askHeld(_ facts: WorkspaceChangeFacts, of workspace: WorkspaceModel, name: String, ask: HostDeleteAsk)
+        async -> MCPToolResult
+    {
+        let answer: AgentToolAnswer
+        do {
+            answer = try await ask(facts)
+        } catch {
+            let reason = ErrorText.of(error)
+            notice = .failure(title: "\(workspace.name) not deleted", detail: reason)
+            return Self.groupNotDeleted(reason, name)
+        }
+        if case .groupDeleted(let done)? = answer.change, case .kept(let refusal) = done.outcome {
+            notice = .failure(title: "\(workspace.name) not deleted", detail: refusal.reason)
+        }
+        return answer.result
+    }
+
+    /// The agent's answer to a Delete of the workspace of several repositories `name` that did not run, for `reason`.
+    private static func groupNotDeleted(_ reason: String, _ name: String) -> MCPToolResult {
+        let report = AgentGroupDelete(outcome: .refused(reason), workspace: name)
+        return MCPToolResult(text: report.answer(undo: TrashKeeper.undoWindow), isError: true)
     }
 }

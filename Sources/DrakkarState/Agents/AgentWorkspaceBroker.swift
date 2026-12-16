@@ -7,11 +7,12 @@ import Foundation
 ///
 /// The caller is only ever the pane named by `X-Drakkar-Agent`, found with `AppStore.place(ofAgent:)`;
 /// an unknown pane gets an error result. `merge_workspace` runs Review's Merge
-/// (``ReviewStore/mergeForAgent(_:deleteAfter:title:caller:)``) and `delete_workspace` its Delete
-/// (``ReviewStore/deleteForAgent(_:caller:)``); `workspace_info`, `list_workspaces`, `workspace_status`,
-/// `add_workspace_project` and `create_workspaces` this Mac's host answers (`agent.tool`), told what only the window
-/// knows (`WorkspaceInfoFacts`, `WorkspaceRowsFacts`, `CreationToolFacts`), and the window adds the project, or makes
-/// the children through ``ProjectStore/newChildWorkspaces(parent:requests:)``, the host decides on. No tool
+/// (``ReviewStore/mergeForAgent(_:deleteAfter:title:caller:)``); `workspace_info`, `list_workspaces`,
+/// `workspace_status`, `add_workspace_project`, `create_workspaces` and `delete_workspace` this Mac's host answers
+/// (`agent.tool`), told what only the window knows (`WorkspaceInfoFacts`, `WorkspaceRowsFacts`, `CreationToolFacts`,
+/// `WorkspaceChangeFacts`), and the window adds the project, makes the children through
+/// ``ProjectStore/newChildWorkspaces(parent:requests:)`` or shows the Delete
+/// (``ReviewStore/deleteForAgent(_:caller:ask:)``) the host decides on. No tool
 /// pushes, and none merges or deletes but those two, which the user asks for (SEC-5). In a folder of several
 /// repositories the workspaces are of several (``WorkspaceGroup``): `create_workspaces` takes each task's
 /// projects, `add_workspace_project` adds one, and `merge_workspace` merges them together, each into its own
@@ -144,7 +145,7 @@ final class AgentWorkspaceBroker: MCPToolHandler {
         case DrakkarMCPTools.mergeWorkspace:
             return await mergeWorkspace(arguments, for: info, agentID: agentID)
         case DrakkarMCPTools.deleteWorkspace:
-            return await deleteWorkspace(arguments, for: info, agentID: agentID)
+            return await deleteWorkspace(arguments, agentID: agentID)
         default:
             return .error("Drakkar has no tool \(tool).")
         }
@@ -230,10 +231,11 @@ final class AgentWorkspaceBroker: MCPToolHandler {
         WorkspaceToolAction.notFound(name, in: project.project.name)
     }
 
-    /// Has this Mac's host answer `tool` for the agent of `agentID`, with what only the window knows: of the caller's
-    /// workspace for `workspace_info`, of its project's workspaces for the others; the window adds the project the
-    /// host decides on for `add_workspace_project`. The preferences, the records of the workspaces of several
-    /// repositories and the last runs go to the host first, which reads them itself.
+    /// Has this Mac's host answer `tool` for the agent of `agentID`, with what only the window knows.
+    ///
+    /// The window tells of the caller's workspace for `workspace_info`, of its project's workspaces for the others,
+    /// and adds the project the host decides on for `add_workspace_project`. The preferences, the records of the
+    /// workspaces of several repositories and the last runs go to the host first, which reads them itself.
     private func askHost(_ tool: String, _ arguments: [String: JSONValue], agentID: String) async -> MCPToolResult {
         guard let app, let found = info(forAgent: agentID) else { return refusal(forAgent: agentID) }
         await app.services.preferences?.flush()

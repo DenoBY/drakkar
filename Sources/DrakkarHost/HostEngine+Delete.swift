@@ -71,7 +71,7 @@ extension HostEngine {
             return .refused(DeleteRefusal(reason: "Only the agent of \(request.told.name) defers its Delete here."))
         }
         if let open = dialog(at: key) {
-            return .refused(DeleteRefusal(reason: "\(request.told.name) is open in Review's \(open) dialog."))
+            return .refused(DeleteRefusal(reason: AgentDelete.openDialog(request.told.name, open)))
         }
         let busy = busyStatuses(in: [key], besides: request.caller)
         if !busy.isEmpty {
@@ -114,11 +114,11 @@ extension HostEngine {
         {
             return refused("\(name) is the asking agent's own workspace: it goes once the agent's turn ends.")
         }
-        if let open = dialog(at: key) { return refused("\(name) is open in Review's \(open) dialog.") }
+        if let open = dialog(at: key) { return refused(AgentDelete.openDialog(name, open)) }
         let busy = busyStatuses(in: [key], besides: request.caller)
         if !busy.isEmpty { return refused(AgentStatus.busyRefusal(of: name, statuses: busy)) }
         guard claimRemoval(of: key) else {
-            return refused("It is being merged or removed right now. Try again when that is done.")
+            return refused(AgentDelete.beingFinished)
         }
         defer { deletes.removing.remove(key) }
         let undo = params.undoSeconds.map(EngineTrash.clientUndo(seconds:))
@@ -157,7 +157,7 @@ extension HostEngine {
         guard claimRemoval(of: key) else {
             return DeleteDone(
                 outcome: .kept(
-                    DeleteRefusal(reason: "It is being merged or removed right now. Try again when that is done.")
+                    DeleteRefusal(reason: AgentDelete.beingFinished)
                 )
             )
         }
@@ -202,7 +202,7 @@ extension HostEngine {
         let besides = merged.byUser ? origin : nil
         if let open = dialog(at: key, besides: besides) { return refused("It is open in Review's \(open) dialog.") }
         guard claimRemoval(of: key) else {
-            return refused("It is being merged or removed right now. Try again when that is done.")
+            return refused(AgentDelete.beingFinished)
         }
         defer { deletes.removing.remove(key) }
         let undo = params.undoSeconds.map(EngineTrash.clientUndo(seconds:))

@@ -120,40 +120,30 @@ extension WorkspaceSettingsToolBroker {
     }
 
     /// Has this Mac's host delete the trial `workspace` as an agent's Delete of another workspace, which the window
-    /// claims, checks and shows as its own: the notice, the trash with Undo; the host's answer.
+    /// holds and shows as its own: the notice, the trash with Undo; the host's answer.
     private func deleteTrial(_ workspace: WorkspaceModel, _ report: TrialReport, app: AppStore) async
         -> Result<AgentToolAnswer, HostError>
     {
         let place = report.place
         let made = { (delete: WorkspaceToolApplied.TrialDelete) in
-            WorkspaceToolApplied.Outcome.trialMade(WorkspaceToolApplied.TrialMade(workspace: workspace.path, delete: delete))
+            let trial = WorkspaceToolApplied.TrialMade(workspace: workspace.path, delete: delete)
+            return WorkspaceToolApplied.Outcome.trialMade(trial)
         }
         guard let review = app.reviews?.store(for: place) ?? place.review else {
             let reason = WorkspaceSettingsWords.reviewNotReady(place.toolName(of: workspace))
             return await report.send(made(.kept(reason)), app: app)
         }
         let answered = TrialAnswer()
-        let undo = HostWorkspaceDeletes.seconds(of: app.trash.undo)
-        let refused: String?
+        let ask: ReviewStore.HostDeleteAsk = { facts throws(HostError) in
+            try answered.take(await report.send(made(.asked(facts)), app: app))
+        }
         if place.workspaceGroup(of: workspace) != nil {
-            let deletion = await review.deleteGroupForAgent(workspace, caller: report.agentID) { request, id throws(HostError) in
-                let params = GroupDeleteParams(request: request, id: id, undoSeconds: undo)
-                let answer = try answered.take(await report.send(made(.group(params)), app: app))
-                guard case .groupDeleted(let done)? = answer.change else { throw .internal }
-                return done
-            }
-            if case .refused(let reason) = deletion.outcome { refused = reason } else { refused = nil }
+            _ = await review.deleteGroupForAgent(workspace, caller: report.agentID, ask: ask)
         } else {
-            let deletion = await review.deleteForAgent(workspace, caller: report.agentID) { request, id throws(HostError) in
-                let params = WorkspaceDeleteParams(request: request, id: id, undoSeconds: undo)
-                let answer = try answered.take(await report.send(made(.workspace(params)), app: app))
-                guard case .deleted(let done)? = answer.change else { throw .internal }
-                return done
-            }
-            if case .refused(let reason) = deletion.outcome { refused = reason } else { refused = nil }
+            _ = await review.deleteForAgent(workspace, caller: report.agentID, ask: ask)
         }
         if let result = answered.result { return result }
-        // Kept before the host was asked: the notice says why.
-        return await report.send(made(.kept(refused ?? RemovalSnapshot.changedMeanwhile)), app: app)
+        // The window could not ask: the workspace went.
+        return await report.send(made(.kept(RemovalSnapshot.changedMeanwhile)), app: app)
     }
 }

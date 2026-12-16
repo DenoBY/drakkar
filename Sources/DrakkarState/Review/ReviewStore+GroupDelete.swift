@@ -178,7 +178,7 @@ extension ReviewStore {
         if project.isAddingProject(to: facts.group.id) {
             notice = .failure(
                 title: "\(workspace.name) not deleted",
-                detail: "A project is being added to it. Try again once that is done."
+                detail: AgentGroupDelete.addingProject
             )
             return
         }

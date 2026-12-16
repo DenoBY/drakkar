@@ -31,14 +31,17 @@ package struct AgentToolParams: Codable, Hashable, Sendable {
     /// to `/mcp`.
     package var workspaceInfo: WorkspaceInfoFacts?
     /// What this Mac's window shows of the workspaces of the caller's project, for `list_workspaces`,
-    /// `workspace_status`, `run_workspace_setup`, `try_workspace_setup` and `create_workspaces`, and with the report of
-    /// what it made for `create_workspaces`; `nil` from the agent's own call to `/mcp`.
+    /// `workspace_status`, `run_workspace_setup`, `try_workspace_setup`, `create_workspaces` and `delete_workspace`,
+    /// and with the report of what it made for `create_workspaces`; `nil` from the agent's own call to `/mcp`.
     package var rows: WorkspaceRowsFacts?
     /// What this Mac's window knows of a `create_workspaces` call that the engine does not; `nil` from the agent's own
     /// call to `/mcp`.
     package var creation: CreationToolFacts?
     /// What came of what the engine's answer to the same call had this Mac's window apply; `nil` for the call itself.
     package var applied: WorkspaceToolApplied?
+    /// What this Mac's window knows of the Delete a `delete_workspace` call asks for; `nil` from the agent's own call to
+    /// `/mcp`, or when the window's Review is not ready.
+    package var change: WorkspaceChangeFacts?
 
     package init(
         agentID: String,
@@ -51,7 +54,8 @@ package struct AgentToolParams: Codable, Hashable, Sendable {
         workspaceInfo: WorkspaceInfoFacts? = nil,
         rows: WorkspaceRowsFacts? = nil,
         creation: CreationToolFacts? = nil,
-        applied: WorkspaceToolApplied? = nil
+        applied: WorkspaceToolApplied? = nil,
+        change: WorkspaceChangeFacts? = nil
     ) {
         self.agentID = agentID
         self.tool = tool
@@ -64,6 +68,7 @@ package struct AgentToolParams: Codable, Hashable, Sendable {
         self.rows = rows
         self.creation = creation
         self.applied = applied
+        self.change = change
     }
 }
 
@@ -74,8 +79,10 @@ package struct CreationToolFacts: Codable, Hashable, Sendable {
     package var canCreate: Bool
     /// The branch types the Settings offer, in their order.
     package var branchTypes: [String]
-    /// The name the window makes of each task's `name`, else of its `task`, in the call's order: it spells other
-    /// scripts in Latin letters, which the engine cannot. Empty when the call's tasks do not read.
+    /// The name the window makes of each task's `name`, else of its `task`, in the call's order.
+    ///
+    /// The window spells other scripts in Latin letters, which the engine cannot. Empty when the call's tasks do not
+    /// read.
     package var names: [String]
 
     package init(canCreate: Bool, branchTypes: [String], names: [String]) {

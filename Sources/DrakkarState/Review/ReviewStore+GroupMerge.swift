@@ -756,7 +756,7 @@ extension ReviewStore {
         facts.group = group
         facts.title = title
         guard let asked = await mergeGroupClaimed(facts, deleteAfter: deleteAfter, asker: .agent(caller: caller)) else {
-            refused.refusal = "It is being merged or removed right now. Try again when that is done."
+            refused.refusal = AgentDelete.beingFinished
             return refused
         }
         var answered = await finishGroupMerge(facts, asked: asked, deleteAfter: deleteAfter, caller: caller)
@@ -780,7 +780,7 @@ extension ReviewStore {
         let busy = busyAgents(in: workspace, besides: caller)
         if !busy.isEmpty { return Self.busyRefusal(of: workspace, statuses: busy.map(\.displayStatus)) }
         guard !isRunning else {
-            return "Review is running another merge, push or delete. Try again when it is done."
+            return AgentDelete.reviewBusy
         }
         return nil
     }

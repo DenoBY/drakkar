@@ -696,7 +696,7 @@ struct ResolveConflictsTests {
         #expect(opened.workspace.mergeBlock != .stopped(stop))
     }
 
-    @Test("While Conflicts is open an agent can neither merge nor delete the workspace")
+    @Test("While Conflicts is open an agent cannot merge the workspace; this Mac's host learns of the dialog")
     func agentRefusedWhileConflictsOpen() async throws {
         let opened = try await open { $0.operationAfterStart = Self.mergeStop(["a.py"]) }
         _ = try await mergeIntoConflict(opened)
@@ -704,8 +704,7 @@ struct ResolveConflictsTests {
         _ = try conflicts(opened.review)
         let merge = await opened.review.mergeForAgent(opened.workspace, deleteAfter: false, title: nil, caller: "x")
         #expect(merge.outcome == .refused("fix is open in Review's Conflicts dialog."))
-        let delete = await opened.review.deleteForAgent(opened.workspace, caller: "x")
-        #expect(delete.outcome == .refused("fix is open in Review's Conflicts dialog."))
+        #expect(opened.review.openDialogName(of: opened.workspace) == "Conflicts")
     }
 
     @Test("Rollback of a block is off while its file is still in conflict")

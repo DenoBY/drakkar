@@ -94,7 +94,7 @@ extension HostEngine {
         let kept = { (reason: String) in GroupDeleteDone(outcome: .kept(DeleteRefusal(reason: reason))) }
         let folder = PathKey.normalized(delete.group.folder)
         let name = request.told.name
-        if let open = dialog(at: folder) { return kept("\(name) is open in Review's \(open) dialog.") }
+        if let open = dialog(at: folder) { return kept(AgentDelete.openDialog(name, open)) }
         let busy = busyStatuses(in: Self.folders(of: delete.group), besides: request.caller)
         if !busy.isEmpty { return kept(AgentStatus.busyRefusal(of: name, statuses: busy)) }
         // Deleting its own folder now would end the call: that Delete waits for the end of its turn.
@@ -275,7 +275,7 @@ extension HostEngine {
         if childStarts.adding.contains(where: { $0.hasPrefix(folder + "\n") }) {
             return "A project is being added to it right now. Try again when that is done."
         }
-        return claimRemoval(of: folder) ? nil : "It is being merged or removed right now. Try again when that is done."
+        return claimRemoval(of: folder) ? nil : AgentDelete.beingFinished
     }
 
     /// The kind of the event that tells the clients the records of workspaces of several repositories changed.

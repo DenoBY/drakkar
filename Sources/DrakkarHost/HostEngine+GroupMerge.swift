@@ -52,13 +52,13 @@ extension HostEngine {
         if !request.byUser {
             // The asking client checks its own dialogs as they are now: what it told may be a moment old.
             if let open = dialog(at: folder, besides: origin) {
-                return refused("\(name) is open in Review's \(open) dialog.")
+                return refused(AgentDelete.openDialog(name, open))
             }
             let busy = busyStatuses(in: Self.folders(of: group), besides: request.caller)
             if !busy.isEmpty { return refused(AgentStatus.busyRefusal(of: name, statuses: busy)) }
         }
         guard claimRemoval(of: folder) else {
-            return refused("It is being merged or removed right now. Try again when that is done.")
+            return refused(AgentDelete.beingFinished)
         }
         var done = await mergeGroupClaimed(params, group: group, parts: parts)
         deletes.removing.remove(folder)

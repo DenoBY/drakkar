@@ -66,7 +66,7 @@ extension ReviewStore {
     /// files both sides changed in the same lines get the target's lines between conflict markers in the
     /// workspace, as Update project does, so the agent can settle them; until it does, merging again is
     /// refused. A workspace merged already only carries its agent files. The caller's own workspace is
-    /// deleted only once its turn ends, by this Mac's host (``deferInHost(_:caller:mergedInto:name:)``).
+    /// deleted only once its turn ends, by this Mac's host.
     ///
     /// - Parameters:
     ///   - workspace: The workspace to merge.
@@ -95,11 +95,11 @@ extension ReviewStore {
         // the host may be a moment old; its tabs know an agent typed into a shell, which the host's places do not yet.
         if let reason = occupiedRefusal(of: workspace, besides: caller) { return refuse(&report, reason) }
         guard !isRunning else {
-            return refuse(&report, "Review is running another merge, push or delete. Try again when it is done.")
+            return refuse(&report, AgentDelete.reviewBusy)
         }
         let key = PathKey.normalized(workspace.path)
         guard project.finishingByUser.insert(key).inserted else {
-            return refuse(&report, "It is being merged or removed right now. Try again when that is done.")
+            return refuse(&report, AgentDelete.beingFinished)
         }
         isRunning = true
         defer {
@@ -113,7 +113,7 @@ extension ReviewStore {
     /// than `caller` busy there; `nil` when neither.
     func occupiedRefusal(of workspace: WorkspaceModel, besides caller: String?) -> String? {
         if let open = openDialogName(of: workspace) {
-            return "\(workspace.name) is open in Review's \(open) dialog."
+            return AgentDelete.openDialog(workspace.name, open)
         }
         let busy = busyAgents(in: workspace, besides: caller)
         return busy.isEmpty ? nil : Self.busyRefusal(of: workspace, statuses: busy.map(\.displayStatus))

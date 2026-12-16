@@ -217,7 +217,7 @@ extension ProjectStore {
             return "Where it merges changed meanwhile."
         }
         if let group = retiring.group, isAddingProject(to: group) {
-            return "A project is being added to it. Try again once that is done."
+            return AgentGroupDelete.addingProject
         }
         guard onlyIdleAgents(in: workspace) else { return "An agent in it is working, or a tab holds a shell." }
         if let reason = app?.unsavedRefusal(at: Set(retiring.folders.map(PathKey.normalized))) { return reason }

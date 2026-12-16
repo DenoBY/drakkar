@@ -113,8 +113,11 @@ extension WorkspaceToolApply {
 /// What the engine did for this Mac's window that the window shows as its own: the notices, the trash with Undo, the
 /// tabs of what went.
 package enum WorkspaceToolChange: Codable, Hashable, Sendable {
-    /// The Delete of a workspace of one repository the window asked for.
+    /// The Delete of a workspace of one repository the window asked for, or why it did not run.
     case deleted(DeleteDone)
+    /// The Delete of the caller's own workspace the window asked for, kept for the end of the caller's turn, or why it
+    /// is not.
+    case deferred(DeleteAnswer)
     /// The Delete of a workspace of several repositories the window asked for.
     case groupDeleted(GroupDeleteDone)
     /// The workspaces just made of projects never set up: the window offers to set them up.
@@ -204,11 +207,9 @@ package struct WorkspaceToolApplied: Codable, Hashable, Sendable {
         }
     }
 
-    /// The Delete of a trial workspace as the window asks for it: the Delete of another workspace an agent asks for,
-    /// under the id the window follows it by.
+    /// The Delete of a trial workspace as the window asks for it: the Delete of another workspace an agent asks for.
     package enum TrialDelete: Codable, Hashable, Sendable {
-        case workspace(WorkspaceDeleteParams)
-        case group(GroupDeleteParams)
+        case asked(WorkspaceChangeFacts)
         /// The window keeps the workspace, for this reason, which its notice shows.
         case kept(String)
     }

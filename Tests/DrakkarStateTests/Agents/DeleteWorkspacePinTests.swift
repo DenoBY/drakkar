@@ -39,8 +39,10 @@ struct DeleteWorkspacePinTests {
     private static let skill = ".claude/skills/build/SKILL.md"
 
     /// A repository opened with one workspace; `agentFiles` keeps ``skill`` out of git, so the workspace syncs it.
+    ///
+    /// This Mac's host keeps the preferences, as the app's does: it knows the names the window gives.
     private func fixture(agentFiles: Bool = false) async throws -> Fixture {
-        let disk = try await DiskWorkspaces()
+        let disk = try await DiskWorkspaces(hostPreferences: true)
         let repo = disk.repo()
         if agentFiles {
             try disk.write(".gitignore", ".claude/\n", in: repo)

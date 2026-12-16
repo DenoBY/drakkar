@@ -16,7 +16,7 @@ extension AgentWorkspaceBroker {
         case .refused(let error): return error
         }
         guard let review = app?.reviews?.presentedStore(for: info.project) ?? info.project.review else {
-            return .error("Drakkar's Review is not ready yet. Try again in a few seconds.")
+            return .error(AgentDelete.reviewNotReady)
         }
         // Its projects merge together, each into its own target: one repository's Merge would take the root's alone.
         if info.project.workspaceGroup(of: workspace) != nil {

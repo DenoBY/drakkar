@@ -238,85 +238,71 @@ extension HostEngine {
 
     /// `delete_workspace`: the engine's Delete of a workspace, of one repository or several, as an agent asks for one:
     /// the caller's own once its turn ends, any other now; where the Delete dialog would ask, it refuses.
+    ///
+    /// For this Mac's window the Delete goes as the window tells it (``AgentToolParams/change``), and the answer
+    /// carries what it did for the window to show.
     func deleteWorkspace(
-        _ arguments: [String: JSONValue],
+        _ params: AgentToolParams,
         from caller: ToolWorkspace,
         in project: ToolProject,
         at place: AgentWorkspace,
-        agentID: String
+        origin: String?
     ) async -> AgentToolAnswer {
+        let agentID = params.agentID
         let workspace: ToolWorkspace
-        switch WorkspaceToolAction.delete.target(of: arguments, from: caller, in: project.places) {
+        switch WorkspaceToolAction.delete.target(of: params.arguments, from: caller, in: project.places) {
         case .success(let found): workspace = found
         case .failure(let refusal): return AgentToolAnswer(text: refusal.message, isError: true)
         }
-        if let group = workspace.group {
-            return await deleteGroup(workspace, record: group, at: place, agentID: agentID)
-        }
-        var report = AgentDelete(outcome: .refused(""), workspace: workspace.name)
-        guard workspace.entry?.kind.isWorkspace == true else {
-            report.outcome = .refused(AgentDelete.notWorkspace(workspace.name))
-            return Self.answer(report)
-        }
-        // As the window's: what runs there refuses before the Delete reads what it would stop.
-        if let running = await runningNow().keepingDelete(of: workspace.key) {
-            report.outcome = .refused(AgentDelete.refusal(of: workspace.name, while: running))
-            return Self.answer(report)
-        }
-        guard let request = await deleteRequest(of: workspace, in: project, caller: agentID) else {
-            report.outcome = .refused(Self.notLaidOut(project))
-            return Self.answer(report)
-        }
-        // Re-check after await: the pane may have been forgotten, retired or moved meanwhile.
-        guard toolPlace(of: agentID) == place else {
-            return AgentToolAnswer(text: Self.unknownPane(agentID), isError: true)
-        }
-        // Deleting its own folder now would end the call: it goes once the caller's turn ends.
-        if workspace.key == caller.key {
-            switch await delete(request) {
-            case .deferred(let keptBranch):
-                report.outcome = .deletesAfterTurn
-                report.keptBranch = keptBranch
-            case .refused(let refusal):
-                report.outcome = .refused(refusal.reason)
+        let target = AgentDeleteTarget(
+            name: workspace.name,
+            key: workspace.key,
+            group: workspace.group,
+            isWorkspace: workspace.isWorkspace
+        )
+        guard let origin else {
+            let facts = await deleteFacts(of: workspace, in: project, caller: agentID)
+            // Re-check after await: the pane may have been forgotten, retired or moved meanwhile.
+            guard toolPlace(of: agentID) == place else {
+                return AgentToolAnswer(text: Self.unknownPane(agentID), isError: true)
             }
-            return Self.answer(report)
+            let ask = AgentDeleteAsk(
+                facts: facts,
+                rows: nil,
+                missing: Self.notLaidOut(project),
+                agentID: agentID,
+                origin: ""
+            )
+            return await agentDelete(target, ask)
         }
-        Self.take(await deleteNow(WorkspaceDeleteParams(request: request, id: UUID()), origin: ""), into: &report)
-        return Self.answer(report)
+        guard let facts = params.change else { return AgentToolAnswer(text: AgentDelete.reviewNotReady, isError: true) }
+        let ask = AgentDeleteAsk(
+            facts: facts,
+            rows: params.rows,
+            missing: RemovalSnapshot.changedMeanwhile,
+            agentID: agentID,
+            origin: origin
+        )
+        return await agentDelete(target, ask)
     }
 
-    /// `delete_workspace` of a workspace of several repositories: the engine's Delete as an agent asks for one, every
-    /// project's worktree and then the folder; the caller's own once its turn ends, any other now.
-    private func deleteGroup(
-        _ workspace: ToolWorkspace,
-        record: WorkspaceGroup,
-        at place: AgentWorkspace,
-        agentID: String
-    ) async -> AgentToolAnswer {
-        let told = await groupDeleteTold(of: record).group
-        // Re-check after await: the pane may have been forgotten, retired or moved meanwhile.
-        guard toolPlace(of: agentID) == place else {
-            return AgentToolAnswer(text: Self.unknownPane(agentID), isError: true)
+    /// The Delete of `workspace` the agent `caller` asks for, as the engine tells it with no client.
+    private func deleteFacts(of workspace: ToolWorkspace, in project: ToolProject, caller: String) async
+        -> WorkspaceChangeFacts
+    {
+        var facts = WorkspaceChangeFacts(workspace: workspace.key)
+        if let group = workspace.group {
+            let told = await groupDeleteTold(of: group).group
+            let request = GroupDeleteRequest(group: group.id, caller: caller, told: told)
+            facts.delete = .group(GroupDeleteParams(request: request, id: UUID()))
+        } else if workspace.isWorkspace, let request = await deleteRequest(of: workspace, in: project, caller: caller) {
+            facts.delete = .workspace(WorkspaceDeleteParams(request: request, id: UUID()))
         }
-        let report = await deleteGroup(record, named: workspace.name, told: told, agentID: agentID)
-        return AgentToolAnswer(text: report.answer(undo: EngineTrash.undoWindow), isError: report.isError)
-    }
-
-    /// The engine's Delete of the workspace of several repositories `record`, named `name` in the tools, as the agent
-    /// `agentID` asks for one; what came of it.
-    private func deleteGroup(
-        _ record: WorkspaceGroup,
-        named name: String,
-        told: GroupDeleteTold,
-        agentID: String
-    ) async -> AgentGroupDelete {
-        let request = GroupDeleteRequest(group: record.id, caller: agentID, told: told)
-        return Self.report(of: await groupDelete(GroupDeleteParams(request: request, id: UUID()), origin: ""), named: name)
+        return facts
     }
 
     /// What the engine's Delete of the workspace of several repositories named `name` did, for the agent's answer.
-    private static func report(of done: GroupDeleteDone, named name: String) -> AgentGroupDelete {
+    static func report(of done: GroupDeleteDone, named name: String) -> AgentGroupDelete {
         var report = AgentGroupDelete(outcome: .refused(""), workspace: name)
         report.keptBranch = done.keptBranch
         switch done.outcome {
@@ -335,7 +321,8 @@ extension HostEngine {
     func deleteTrialGroup(_ record: WorkspaceGroup, named name: String, agentID: String) async -> String {
         let told = await groupDeleteTold(of: record).group
         let request = GroupDeleteRequest(group: record.id, caller: agentID, told: told)
-        return Self.trialDeleted(await groupDelete(GroupDeleteParams(request: request, id: UUID()), origin: ""), named: name)
+        let done = await groupDelete(GroupDeleteParams(request: request, id: UUID()), origin: "")
+        return Self.trialDeleted(done, named: name)
     }
 
     /// What the Delete of the trial workspace of several repositories `name` did, for the answer.
@@ -363,7 +350,8 @@ extension HostEngine {
             let report = AgentDelete(outcome: .refused(Self.notLaidOut(project)), workspace: trial.name)
             return report.answer(undo: EngineTrash.undoWindow)
         }
-        return Self.trialDeleted(await deleteNow(WorkspaceDeleteParams(request: request, id: UUID()), origin: ""), named: trial.name)
+        let done = await deleteNow(WorkspaceDeleteParams(request: request, id: UUID()), origin: "")
+        return Self.trialDeleted(done, named: trial.name)
     }
 
     /// What the Delete of the trial workspace `name` did, for the answer.
@@ -375,8 +363,8 @@ extension HostEngine {
         return text + WorkspaceSettingsWords.trialTeardown
     }
 
-    /// Words what the engine's Delete of another workspace did as the window's answer does.
-    private static func take(_ done: DeleteDone, into report: inout AgentDelete) {
+    /// Words what the engine's Delete of another workspace did for the agent's answer.
+    static func take(_ done: DeleteDone, into report: inout AgentDelete) {
         report.keptBranch = done.keptBranch
         report.note(done.stopped)
         switch done.outcome {
@@ -385,9 +373,5 @@ extension HostEngine {
         case .removed(let result, _):
             report.outcome = result.stopReason.map { .refused($0 + report.stoppedFirst) } ?? .deleted
         }
-    }
-
-    private static func answer(_ deletion: AgentDelete) -> AgentToolAnswer {
-        AgentToolAnswer(text: deletion.answer(undo: EngineTrash.undoWindow), isError: deletion.isError)
     }
 }
