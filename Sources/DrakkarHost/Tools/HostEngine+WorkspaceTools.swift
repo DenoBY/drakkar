@@ -248,7 +248,7 @@ extension HostEngine {
 
     /// The workspace a tool's `arguments` name, `nil` for none or a blank name.
     static func workspaceNamed(in arguments: [String: JSONValue]) -> String? {
-        let named = arguments["workspace"]?.stringValue?.trimmingCharacters(in: .whitespaces)
+        let named = arguments["workspace"]?.stringValue?.trimming(.whitespaces)
         return named?.isEmpty == false ? named : nil
     }
 
