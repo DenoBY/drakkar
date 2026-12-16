@@ -138,7 +138,7 @@ struct AutomationMachinesTests {
         }
         #expect(told)
         // The server keeps that the window told it: a relaunch of the window does not tell it again.
-        #expect(await eventually { DrakkarHost.AutomationChangeLog(places: server.places).toldByApp(id, hash: hash) })
+        #expect(await eventually { AutomationChangeLog(folder: server.places.folder).toldByApp(id, hash: hash) })
         #expect(await HostAutomations(client: client).told([id: hash], includingScheduler: false) == [id])
         await client.disconnect()
     }

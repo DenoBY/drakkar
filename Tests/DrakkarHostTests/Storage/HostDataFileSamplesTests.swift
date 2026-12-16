@@ -128,6 +128,9 @@ struct HostDataFileSamplesTests {
 
     private static let storageSamples: [DataFileSamples] = [
         .of("project-preferences.json") { try await some(PreferencesFile(folder: $0, log: .silent).file) },
+        .of("state.json", as: "project-preferences.json from this Mac's state.json") { folder in
+            PreferencesFile.file(in: folder, splitFrom: folder.appending(path: "state.json"))
+        },
         .of("shared-preferences--replica.json") { folder in
             try await some(ProjectFileStore<PreferencesReplicaFile>(folder: folder, log: .silent).file(of: project))
         },
@@ -139,6 +142,9 @@ struct HostDataFileSamplesTests {
         },
         .of("trash-teardowns.json") { try some(TrashTeardownLedger(folder: $0, log: .silent).file) },
         .of("workspace-groups.json") { try await some(WorkspaceGroupsFile(folder: $0, log: .silent).file) },
+        .of("state.json", as: "workspace-groups.json from this Mac's state.json") { folder in
+            WorkspaceGroupsFile.file(in: folder, splitFrom: folder.appending(path: "state.json"))
+        },
         .of("workspace-runs.json") { try await some(WorkspaceRunFile(folder: $0, log: .silent).file) },
         .of("agent-starts.json") { try state(EngineChildStarts.File.self, EngineChildStarts.fileName, in: $0) },
     ]

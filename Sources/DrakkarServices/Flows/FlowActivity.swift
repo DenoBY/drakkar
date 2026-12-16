@@ -80,8 +80,7 @@ struct FlowActivity: Sendable, Hashable {
     func write(folder: AppSupportFolder) throws(PersistenceError) {
         let file = Self.file(in: folder)
         do throws(VersionedFileError) {
-            _ = try file.contentToChange()
-            try file.write(Stored(flows: flows))
+            try file.replace(with: Stored(flows: flows))
         } catch {
             throw PersistenceError(writing: file.url, error)
         }

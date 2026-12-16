@@ -386,6 +386,27 @@ struct VersionedFileTests {
         #expect(try Self.names(in: temp) == [".api.v4.old.json", ".api.v3.json", ".api.broken.json"])
     }
 
+    @Test("A replacement sets a broken file aside first, and leaves a newer or unreadable one as it is")
+    func replace() throws {
+        let temp = try TempFolder()
+        let file = Self.file(in: temp)
+        _ = try temp.write("not json", to: "journal.json")
+        try file.replace(with: Self.journal)
+        #expect(file.read().content == Self.journal)
+        #expect(try String(contentsOf: file.sibling(marked: "broken"), encoding: .utf8) == "not json")
+
+        try Self.file(in: temp, Three.self).write(Self.journal)
+        let newer = try Data(contentsOf: file.url)
+        #expect(throws: VersionedFileError.newer(version: 3)) { try file.replace(with: Self.journal) }
+        #expect(try Data(contentsOf: file.url) == newer)
+
+        let unreadable = try TempFolder()
+        let folder = try unreadable.folder("journal.json")
+        #expect(throws: VersionedFileError.self) { try Self.file(in: unreadable).replace(with: Self.journal) }
+        #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path(percentEncoded: false)).isEmpty)
+        #expect(try Self.names(in: unreadable) == ["journal.json"])
+    }
+
     @Test("A file that cannot be read is told apart from a broken one and is kept")
     func unreadable() throws {
         let temp = try TempFolder()

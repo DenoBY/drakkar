@@ -28,27 +28,28 @@ package struct SpawnRunner: ProcessRunner {
 
     package func stream(_ request: ProcessRequest) -> AsyncThrowingStream<ProcessEvent, any Error> {
         let output = ProcessOutput()
-        let run = Task { await Self.run(request, into: output) }
+        let run = Task { output.finish(throwing: await Self.run(request, into: output)) }
         output.whenConsumerLeaves { run.cancel() }
         return output.events
     }
 
+    /// Runs the request, its script file removed by the time it returns.
+    ///
+    /// - Returns: Why the run failed; `nil` when the program exited, its status told.
     private static func run(
         _ request: ProcessRequest,
         into continuation: ProcessOutput
-    ) async {
+    ) async -> ProcessError? {
         let runsScript = request.scriptIsProgram && request.script != nil
         guard let program = runsScript ? request.executable : executable(request.executable) else {
             request.streamedInput?.end()
-            continuation.finish(throwing: ProcessError.executableNotFound(request.executable))
-            return
+            return .executableNotFound(request.executable)
         }
         var scriptFile: String?
         if let script = request.script {
             guard let file = writeScript(script, mode: runsScript ? 0o700 : 0o600) else {
                 request.streamedInput?.end()
-                continuation.finish(throwing: ProcessError.launchFailed(executable: program, reason: "no script file"))
-                return
+                return .launchFailed(executable: program, reason: "no script file")
             }
             scriptFile = file
         }
@@ -59,8 +60,7 @@ package struct SpawnRunner: ProcessRunner {
             stdio = try Stdio(of: request)
         } catch {
             request.streamedInput?.end()
-            continuation.finish(throwing: ProcessError.launchFailed(executable: program, reason: "\(error)"))
-            return
+            return .launchFailed(executable: program, reason: "\(error)")
         }
         var options = Spawn.Options()
         options.directory = request.currentDirectory?.path(percentEncoded: false)
@@ -72,8 +72,7 @@ package struct SpawnRunner: ProcessRunner {
         } catch {
             stdio.closeAll()
             request.streamedInput?.end()
-            continuation.finish(throwing: ProcessError.launchFailed(executable: program, reason: "\(error)"))
-            return
+            return .launchFailed(executable: program, reason: "\(error)")
         }
         stdio.closeChildEnds()
         if let input = stdio.pipes.input { feed(request, to: input.write) }
@@ -106,11 +105,10 @@ package struct SpawnRunner: ProcessRunner {
         }
         for (descriptor, _) in stdio.read { POSIX.closeDescriptor(descriptor) }
         if await stopper.timedOut {
-            continuation.finish(throwing: ProcessError.timedOut(executable: program))
-            return
+            return .timedOut(executable: program)
         }
         continuation.yield(.exited(status))
-        continuation.finish()
+        return nil
     }
 
     /// Writes the request's stdin to the pipe on a thread of its own and closes it: its bytes at once, or what the

@@ -119,27 +119,39 @@ package struct VersionedFile<Content: Codable & Sendable>: Sendable {
 
     /// Reads the file; a broken one stays where it is, an older one is settled (``settlingOlder(_:)``).
     ///
-    /// With no file, the file ``splitFrom`` names reads in its place while it is of a version before the split this
-    /// Drakkar reads, as `content` of that version: the caller writes it to a file of its own before that file is
-    /// written over.
+    /// With no file, the file ``splitFrom`` names reads in its place while it is of a version the split reads
+    /// (``version(splitFrom:)``): the caller writes its content to a file of its own before that file is written over,
+    /// and tells it from the file's own by ``readNotingSplit()``.
     package func read() -> Found {
-        do {
-            guard let data = try Self.contents(of: url) else { return try readSplitFrom() }
-            return settlingOlder(decode(data))
-        } catch {
-            return .unreadable(reason: ErrorText.of(error))
-        }
+        readNotingSplit().found
+    }
+
+    /// Reads the file as ``read()`` does, telling whether what it found is of the file ``splitFrom`` names, read in
+    /// place of a file of its own.
+    package func readNotingSplit() -> (found: Found, fromSplit: Bool) {
+        read(settlingOlder: true)
     }
 
     /// Reads the file as ``read()`` does, but leaves one older than ``oldestVersion`` where it is, as
     /// ``Found/older(version:)``: for a reader of a file other processes write, where only a writer, under the
     /// writers' lock, sets it aside, so a reader of another build cannot move a file just written.
     package func readLeavingOlder() -> Found {
+        read(settlingOlder: false).found
+    }
+
+    private func read(settlingOlder settles: Bool) -> (found: Found, fromSplit: Bool) {
         do {
-            guard let data = try Self.contents(of: url) else { return try readSplitFrom() }
-            return decode(data)
+            if let data = try Self.contents(of: url) {
+                return (settles ? settlingOlder(decode(data)) : decode(data), false)
+            }
         } catch {
-            return .unreadable(reason: ErrorText.of(error))
+            return (.unreadable(reason: ErrorText.of(error)), false)
+        }
+        do {
+            guard let found = try readSplitFrom() else { return (.missing, false) }
+            return (found, true)
+        } catch {
+            return (.unreadable(reason: ErrorText.of(error)), true)
         }
     }
 
@@ -167,6 +179,15 @@ package struct VersionedFile<Content: Codable & Sendable>: Sendable {
         }
     }
 
+    /// Replaces the file with `content` as ``write(_:)`` does, once a broken one is set aside (``contentToChange()``),
+    /// so what may still be fixed by hand is not written over.
+    ///
+    /// - Throws: What ``contentToChange()`` and ``write(_:)`` throw.
+    package func replace(with content: Content) throws(VersionedFileError) {
+        _ = try contentToChange()
+        try write(content)
+    }
+
     /// Changes the content and writes it, from `empty` when there is no file or it was set aside
     /// (``contentToChange()``).
     ///
@@ -184,11 +205,32 @@ package struct VersionedFile<Content: Codable & Sendable>: Sendable {
         kindOfVersion(version)
     }
 
-    private func readSplitFrom() throws(POSIXError) -> Found {
-        guard let splitFrom, let data = try Self.contents(of: splitFrom.url),
-            let stated = statedVersion(of: data), stated < splitFrom.ownSince, stated >= oldestVersion
-        else { return .missing }
-        return decode(data)
+    /// The version of this file that the file ``splitFrom`` names, of `version`, reads as; `nil` when it is not read.
+    package func version(splitFrom version: Int) -> Int? {
+        switch splitFrom?.reading {
+        case nil:
+            nil
+        case .continued(let ownSince):
+            version < ownSince && version >= oldestVersion ? version : nil
+        case .taken(let taken, let readsAs, _):
+            version == taken ? readsAs : nil
+        }
+    }
+
+    /// What the file ``splitFrom`` names holds of this one; `nil` when there is no such file or it is of a version the
+    /// split does not read.
+    private func readSplitFrom() throws(POSIXError) -> Found? {
+        guard let splitFrom, let data = try Self.contents(of: splitFrom.url), let stated = statedVersion(of: data),
+            let own = version(splitFrom: stated)
+        else { return nil }
+        guard case .taken(_, _, let part) = splitFrom.reading else { return decode(data) }
+        do {
+            let decoder = decoder()
+            let whole = try decoder.decode(JSONValue.self, from: data)
+            return .content(try content(of: try part(whole), at: own, decoder: decoder), version: own)
+        } catch {
+            return .broken(error)
+        }
     }
 
     /// What `found`, decoded from the file's bytes on disk, leaves of a file older than ``oldestVersion``.
@@ -210,8 +252,7 @@ package struct VersionedFile<Content: Codable & Sendable>: Sendable {
 
     /// What `data`, read from the file by the caller, holds.
     package func decode(_ data: Data) -> Found {
-        let decoder = JSONDecoder()
-        if coding.dates == .iso8601 { decoder.dateDecodingStrategy = .iso8601 }
+        let decoder = decoder()
         let read: Read
         do {
             read = try decoder.decode(Read.self, from: data)
@@ -235,11 +276,25 @@ package struct VersionedFile<Content: Codable & Sendable>: Sendable {
             }
         }
         do {
-            let upgraded = try upgrade(try decoder.decode(JSONValue.self, from: data), found)
-            return .content(try decoder.decode(Content.self, from: try JSONEncoder().encode(upgraded)), version: found)
+            return .content(
+                try content(of: try decoder.decode(JSONValue.self, from: data), at: found, decoder: decoder),
+                version: found
+            )
         } catch {
             return .broken(error)
         }
+    }
+
+    private func decoder() -> JSONDecoder {
+        let decoder = JSONDecoder()
+        if coding.dates == .iso8601 { decoder.dateDecodingStrategy = .iso8601 }
+        return decoder
+    }
+
+    /// The content of `file`, the JSON of a file of `version`, taken to the current version.
+    private func content(of file: JSONValue, at version: Int, decoder: JSONDecoder) throws -> Content {
+        let current = version < self.version ? try upgrade(file, version) : file
+        return try decoder.decode(Content.self, from: try JSONEncoder().encode(current))
     }
 
     /// Replaces the file with `content`, stamped ``version``, through ``AtomicFile``, making its folder when needed;
@@ -397,16 +452,39 @@ package struct VersionedFile<Content: Codable & Sendable>: Sendable {
     }
 }
 
-/// The file that held the content of a ``VersionedFile`` until it was split off into a file of its own.
-package struct DataFileSplit: Sendable, Hashable {
+/// The file that held the content of a ``VersionedFile`` until it was split off into a file of its own, read while
+/// there is none (``VersionedFile/version(splitFrom:)``).
+package struct DataFileSplit: Sendable {
     package let url: URL
-    /// The first version of the file of its own: the file split from, of an earlier version the file reads, is read
-    /// through the file's steps while it has no file of its own.
-    package let ownSince: Int
+    let reading: Reading
 
+    /// How the file split from reads as the file of its own.
+    enum Reading: Sendable {
+        /// The file's versions go on from the other's: one of an earlier version than `ownSince`, the first of the
+        /// file of its own, that the file reads goes through the file's steps.
+        case continued(ownSince: Int)
+        /// The file's versions are its own: the other of `version` reads as the file's `readsAs`, of what `part`
+        /// takes of its JSON.
+        case taken(version: Int, readsAs: Int, part: @Sendable (JSONValue) throws -> JSONValue)
+    }
+
+    /// The file at `url`, whose versions the file split off it goes on numbering from `ownSince`, its first version
+    /// of a file of its own.
     package init(_ url: URL, ownSince: Int) {
         self.url = url
-        self.ownSince = ownSince
+        reading = .continued(ownSince: ownSince)
+    }
+
+    /// The file at `url`, split off at its `version` into a file numbered on its own: of that version it reads as
+    /// the file's `readsAs`, of the JSON `part` takes of it, a step as deterministic as the file's own.
+    package init(
+        _ url: URL,
+        version: Int,
+        readsAs: Int,
+        part: @escaping @Sendable (JSONValue) throws -> JSONValue
+    ) {
+        self.url = url
+        reading = .taken(version: version, readsAs: readsAs, part: part)
     }
 }
 

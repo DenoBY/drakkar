@@ -1,0 +1,143 @@
+{
+  "closedProjects" : [
+
+  ],
+  "groups" : [
+    {
+      "isCollapsed" : false,
+      "name" : "Work"
+    },
+    {
+      "isCollapsed" : true,
+      "name" : "Old"
+    }
+  ],
+  "panels" : {
+    "dialogs" : {
+
+    },
+    "filesPanelWidth" : 300,
+    "gitTreeHidden" : true,
+    "sidebarWidth" : 240
+  },
+  "projectPreferences" : [
+    {
+      "approvedCommands" : [
+
+      ],
+      "commandsCheckScripts" : false,
+      "drakkarFolderKeptLocal" : false,
+      "excludedFolders" : [
+
+      ],
+      "favouriteBranches" : [
+
+      ],
+      "favouriteSessions" : [
+        "sess-1"
+      ],
+      "favouritesOnly" : false,
+      "hideSharedDatabaseWarning" : false,
+      "includedFolders" : [
+
+      ],
+      "languageServersAllowed" : false,
+      "pendingSyncPaths" : [
+
+      ],
+      "removedPresets" : [
+
+      ],
+      "root" : "file:///Users/me/code/shop/",
+      "setupCommand" : "make setup",
+      "skippedCommands" : [
+
+      ],
+      "unstarredBranches" : [
+
+      ],
+      "workspaceNames" : {
+
+      },
+      "workspaceSetupAnswered" : false
+    }
+  ],
+  "projects" : [
+    {
+      "group" : "Work",
+      "id" : "0B7E4C21-8D2F-4A61-B3E9-5C7A9D1E2F30",
+      "lastOpened" : 800000000,
+      "lastWorkspaceHost" : "host-1",
+      "name" : "Shop",
+      "root" : "file:///Users/me/code/shop/"
+    },
+    {
+      "id" : "A3D5F7B9-1C2E-4F60-8A9B-C0D1E2F3A4B5",
+      "name" : "logs",
+      "root" : "file:///Users/me/code/logs/"
+    }
+  ],
+  "version" : 4,
+  "windows" : [
+    {
+      "frame" : {
+        "height" : 900,
+        "width" : 1400,
+        "x" : 10,
+        "y" : 20
+      },
+      "projects" : [
+        {
+          "mode" : "review",
+          "root" : "file:///Users/me/code/shop/",
+          "selectedWorkspace" : "file:///Users/me/code/shop-ws-1/",
+          "workspaces" : [
+            {
+              "path" : "file:///Users/me/code/shop-ws-1/",
+              "selectedTab" : 0,
+              "tabs" : [
+                {
+                  "content" : {
+                    "pane" : {
+                      "directory" : "file:///Users/me/code/shop-ws-1/",
+                      "kind" : "claude",
+                      "lastActivity" : 800003600,
+                      "sessionID" : "sess-1"
+                    }
+                  },
+                  "title" : "Claude"
+                },
+                {
+                  "content" : {
+                    "pane" : {
+                      "directory" : "file:///Users/me/code/shop-ws-1/",
+                      "kind" : "shell"
+                    }
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "selectedProject" : "file:///Users/me/code/shop/"
+    }
+  ],
+  "workspaceGroups" : [
+    {
+      "branch" : "feature/cart",
+      "createdBy" : "user",
+      "folder" : "file:///Users/me/code/cart/",
+      "id" : "6F1C2A9E-3B7D-4E0A-9C55-1D2E3F4A5B6C",
+      "members" : [
+        {
+          "base" : "main",
+          "project" : "file:///Users/me/code/shop/",
+          "worktree" : "file:///Users/me/code/cart/shop/"
+        }
+      ],
+      "name" : "cart",
+      "root" : "file:///Users/me/code/"
+    }
+  ]
+}

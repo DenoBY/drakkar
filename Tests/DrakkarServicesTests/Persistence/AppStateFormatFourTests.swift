@@ -6,8 +6,8 @@ import Testing
 
 @testable import DrakkarServices
 
-@Suite("App state ownership", .hangGuard)
-struct AppStateOwnershipTests {
+@Suite("state.json of format 4, which held this Mac's host's part too", .hangGuard)
+struct AppStateFormatFourTests {
     static let root = URL(filePath: "/Users/dev/Projects/sundial/", directoryHint: .isDirectory)
     static let worktree = root.appending(path: ".worktrees/ws-1/", directoryHint: .isDirectory)
 
@@ -64,35 +64,8 @@ struct AppStateOwnershipTests {
         ]
     )
 
-    static let preferences = [
-        ProjectPreferences(
-            root: root,
-            setupCommand: "uv sync",
-            workspaceNames: [worktree.path(percentEncoded: false): "fix noon"]
-        )
-    ]
-
-    static let groups = [
-        WorkspaceGroup(
-            id: UUID(uuidString: "1F2E3D4C-5B6A-4978-8695-A4B3C2D1E0F9") ?? UUID(),
-            name: "ws-2",
-            branch: "feature/payments",
-            root: root,
-            folder: URL(filePath: "/Users/dev/.drakkar/worktrees/sundial/ws-2/", directoryHint: .isDirectory),
-            members: [
-                WorkspaceGroup.Member(
-                    project: root.appending(path: "api", directoryHint: .isDirectory),
-                    worktree: URL(
-                        filePath: "/Users/dev/.drakkar/worktrees/sundial/ws-2/api/",
-                        directoryHint: .isDirectory
-                    ),
-                    base: "main"
-                )
-            ]
-        )
-    ]
-
-    /// `state.json` as the store wrote this state before the window's and the host's parts were apart.
+    /// `state.json` as v0.4.0 wrote this state, with the projects' preferences and a workspace group of this Mac's
+    /// host beside it.
     static let formatFour = #"""
         {
           "closedProjects" : [
@@ -256,82 +229,57 @@ struct AppStateOwnershipTests {
         try String(contentsOf: folder.url.appending(path: "state.json"), encoding: .utf8)
     }
 
-    @Test("The window's and the host's saves write the same bytes as one state did")
-    func sameBytes() async throws {
-        let folder = try TempFolder()
-        let store = FileAppStateStore(folder: AppSupportFolder(url: folder.url))
-        try await store.save(Self.windowState)
-        try await store.savePreferences(Self.preferences)
-        try await store.saveGroups(Self.groups)
-        #expect(try Self.stateText(in: folder) == Self.formatFour)
-
-        let written = try TempFolder()
-        try FileAppStateStore.write(
-            Self.windowState,
-            host: ThisMacHostState(projectPreferences: Self.preferences, workspaceGroups: Self.groups),
-            in: AppSupportFolder(url: written.url)
-        )
-        #expect(try Self.stateText(in: written) == Self.formatFour)
+    private static func json(_ text: String) throws -> JSONValue {
+        try JSONDecoder().decode(JSONValue.self, from: Data(text.utf8))
     }
 
-    @Test("A file of format 4 reads into the window's part and the host's, and writes back byte for byte")
-    func readsBothParts() async throws {
+    @Test("It reads into the window's state; the first save writes format 5 without the host's part, the old file kept")
+    func readsAndSavesFormatFive() async throws {
         let folder = try TempFolder()
         _ = try folder.write(Self.formatFour, to: "state.json")
         let store = FileAppStateStore(folder: AppSupportFolder(url: folder.url))
-        #expect(await store.loadPreferences() == Self.preferences)
-        #expect(await store.loadGroups() == Self.groups)
         let window = try #require(try await store.load())
         #expect(window == Self.windowState)
         try await store.save(window)
-        #expect(try Self.stateText(in: folder) == Self.formatFour)
+
+        guard case .object(var expected) = try Self.json(Self.formatFour) else {
+            Issue.record("The sample is not an object")
+            return
+        }
+        expected["projectPreferences"] = nil
+        expected["workspaceGroups"] = nil
+        expected["version"] = .number(5)
+        #expect(try Self.json(Self.stateText(in: folder)) == .object(expected))
+        let copy = folder.url.appending(path: "state.v4.json")
+        #expect(try String(contentsOf: copy, encoding: .utf8) == Self.formatFour)
+        #expect(try await FileAppStateStore(folder: AppSupportFolder(url: folder.url)).load() == Self.windowState)
     }
 
-    @Test("The window's save leaves the host's part as the host wrote it")
-    func windowKeepsHostPart() async throws {
+    @Test("A store told to keep the file reads it and leaves it as it was")
+    func keptFileIsNotWritten() async throws {
         let folder = try TempFolder()
-        let app = AppSupportFolder(url: folder.url)
-        let store = FileAppStateStore(folder: app)
-        try await store.savePreferences(Self.preferences)
-        try await store.saveGroups(Self.groups)
+        _ = try folder.write(Self.formatFour, to: "state.json")
+        let store = FileAppStateStore(folder: AppSupportFolder(url: folder.url), keepsFile: true)
+        #expect(try await store.load() == Self.windowState)
         try await store.save(AppState())
-        try await store.save(Self.windowState)
-
-        let next = FileAppStateStore(folder: app)
-        #expect(await next.loadPreferences() == Self.preferences)
-        #expect(await next.loadGroups() == Self.groups)
-        #expect(try await next.load() == Self.windowState)
+        #expect(try Self.stateText(in: folder) == Self.formatFour)
+        let names = try FileManager.default.contentsOfDirectory(atPath: folder.url.path(percentEncoded: false))
+        #expect(names == ["state.json"])
     }
 
-    @Test("The host's saves leave the window's part as the window saved it")
-    func hostKeepsWindowPart() async throws {
-        let folder = try TempFolder()
-        let app = AppSupportFolder(url: folder.url)
-        let store = FileAppStateStore(folder: app)
-        try await store.save(Self.windowState)
-        try await store.savePreferences([])
-        try await store.saveGroups(Self.groups)
-        try await store.saveGroups([])
-
-        let next = FileAppStateStore(folder: app)
-        #expect(try await next.load() == Self.windowState)
-        #expect(await next.loadPreferences().isEmpty)
-        #expect(await next.loadGroups().isEmpty)
-    }
-
-    @Test("A newer file another Drakkar wrote after the read is not written over by either side")
+    @Test("A newer file another Drakkar wrote after the read is not written over")
     func newerSinceRead() async throws {
         let folder = try TempFolder()
         let store = FileAppStateStore(folder: AppSupportFolder(url: folder.url))
         try await store.save(Self.windowState)
-        let newer = #"{"version": 5, "projects": [], "groups": [], "windows": []}"#
+        let newer = #"{"version": 6, "projects": [], "groups": [], "windows": []}"#
         let file = try folder.write(newer, to: "state.json")
         let path = file.path(percentEncoded: false)
 
-        await #expect(throws: PersistenceError.unsupportedVersion(path: path, version: 5)) {
+        await #expect(throws: PersistenceError.unsupportedVersion(path: path, version: 6)) {
             try await store.save(Self.windowState)
         }
-        try await store.saveGroups(Self.groups)
+        try await store.save(Self.windowState)
         #expect(try Self.stateText(in: folder) == newer)
     }
 }

@@ -532,8 +532,7 @@ package actor ConnectionsConfig {
     private func noteMoving(_ renames: [ConnectionRename]) throws(ConnectionsConfigError) {
         let movingFile = movingFile
         do throws(VersionedFileError) {
-            _ = try movingFile.contentToChange()
-            try movingFile.write(renames)
+            try movingFile.replace(with: renames)
         } catch {
             throw .notSaved(PersistenceError(writing: movingFile.url, error))
         }

@@ -77,19 +77,9 @@ struct AppDataFileSamplesTests {
     ]
 
     private static let automationSamples: [DataFileSamples] = [
-        .of("agent-changes.json") { folder in
-            AutomationStateFile(
-                url: folder.appending(path: "agent-changes.json"),
-                versions: AgentChangesVersions.self,
-                empty: AgentChanges()
-            ).stored
-        },
-        .of("automation-change-notices.json") {
-            MacAutomationFiles(folder: AppSupportFolder(url: $0)).changeNotices.stored
-        },
-        .of("automation-app-change-notices.json") {
-            MacAutomationFiles(folder: AppSupportFolder(url: $0)).appChangeNotices.stored
-        },
+        .of("agent-changes.json") { SharedAutomationFiles(folder: $0).agentChanges.stored },
+        .of("automation-change-notices.json") { SharedAutomationFiles(folder: $0).changeNotices.stored },
+        .of("automation-app-change-notices.json") { SharedAutomationFiles(folder: $0).appChangeNotices.stored },
     ]
 
     @Test(

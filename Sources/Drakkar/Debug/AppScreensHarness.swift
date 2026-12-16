@@ -95,7 +95,7 @@ final class AppScreensHarness {
         let trash = FileFlowStore.trash(into: url.appending(path: "Trash", directoryHint: .isDirectory))
         let (thisMac, thisMacHooks) = AppDelegate.makeThisMacEngine(
             trash: { _ = try trash($0) },
-            storage: ThisMacHost.storage(in: folder, appState: appState),
+            storage: ThisMacHost.storage(in: folder),
             claude: ClaudeFolders(root: homes.claude.root),
             home: homes.home,
             languageServers: AppDelegate.languageServerSetup(languageServers)

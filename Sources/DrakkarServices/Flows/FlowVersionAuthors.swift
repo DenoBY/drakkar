@@ -40,8 +40,7 @@ struct FlowVersionAuthors: Codable, Sendable, Equatable {
     func write(in folder: URL) {
         let file = Self.file(in: folder)
         do throws(VersionedFileError) {
-            _ = try file.contentToChange()
-            try file.write(self)
+            try file.replace(with: self)
         } catch {
             Self.log.error("Keeping who wrote a version failed", detail: error.sentence)
         }

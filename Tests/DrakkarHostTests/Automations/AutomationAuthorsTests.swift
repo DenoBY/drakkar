@@ -38,22 +38,4 @@ struct AutomationAuthorsTests {
         #expect(await machine.automations.told(versions, includingScheduler: true) == [first, second])
         await machine.client.disconnect()
     }
-
-    @Test func aReaderLeavesAnOlderFileOfAgentChangesToTheWriterThatSetsItAsideUnderTheLock() async throws {
-        let folder = try TempFolder()
-        let places = AutomationPlaces(folder: folder.url)
-        let file = places.agentChanges.url
-        let older = Data(#"{"version":0,"automations":{}}"#.utf8)
-        try older.write(to: file)
-        let id = UUID()
-        let author = AgentChangeAuthor(agent: .claude, place: "sundial", savedAt: Date(timeIntervalSince1970: 1e9))
-
-        #expect(places.agentChanges.read().authors(ofAutomations: [id: "a"]).isEmpty)
-        #expect(try Data(contentsOf: file) == older, "Only a writer, under the lock, sets the file aside")
-
-        try places.agentChanges.update { $0.noteSave(ofAutomation: id, hash: "a", by: author, known: [id]) }
-        let aside = file.deletingLastPathComponent().appending(path: "agent-changes.v0.old.json")
-        #expect(try Data(contentsOf: aside) == older)
-        #expect(places.agentChanges.read().authors(ofAutomations: [id: "a"]) == [id: author])
-    }
 }

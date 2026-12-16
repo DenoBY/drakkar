@@ -336,7 +336,7 @@ struct AppStateFormatTests {
         try await FileAppStateStore(folder: support.folder).save(state)
         let loaded = try #require(try await FileAppStateStore(folder: support.folder).load())
         #expect(loaded.scratch == state.scratch)
-        #expect(try support.stateText.contains(#""version" : 4"#))
+        #expect(try support.stateText.contains(#""version" : 5"#))
     }
 
     @Test("A place that does not read loses only itself; a second place on one machine is dropped")
@@ -368,7 +368,6 @@ struct AppStateFormatTests {
         let aside = support.folder.url.appending(path: "state.v3.old.json")
         #expect(try String(contentsOf: aside, encoding: .utf8) == Self.formatThree)
         #expect(try await FileAppStateStore(folder: support.folder).load() == saved)
-        #expect(await FileAppStateStore(folder: support.folder).loadPreferences().isEmpty)
         let files = FileManager.default
         #expect(try files.contentsOfDirectory(atPath: support.temp.url.path(percentEncoded: false)) == ["support"])
         #expect(

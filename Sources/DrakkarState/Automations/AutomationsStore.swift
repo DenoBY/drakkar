@@ -837,8 +837,8 @@ package final class AutomationsStore {
     private func noteTold(_ id: UUID, hash: String, services: AutomationServices) async {
         toldChanges[id] = hash
         let log = AutomationChangeLog(folder: services.folder)
-        let failure: PersistenceError? = await readingFiles {
-            do throws(PersistenceError) {
+        let failure: AutomationStoreError? = await readingFiles {
+            do throws(AutomationStoreError) {
                 try log.noteToldByApp(id, hash: hash)
                 return nil
             } catch {

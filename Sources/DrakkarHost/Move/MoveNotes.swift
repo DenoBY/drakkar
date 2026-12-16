@@ -53,8 +53,7 @@ struct MoveNotes: Sendable {
             attributes: [.posixPermissions: 0o700]
         )
         for file in files {
-            _ = try file.contentToChange()
-            try file.write(Note(text: text))
+            try file.replace(with: Note(text: text))
         }
     }
 

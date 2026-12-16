@@ -3,9 +3,6 @@ import DrakkarModel
 import Foundation
 
 /// What Drakkar restores on the next launch: Welcome, windows, tabs, splits and agent sessions.
-///
-/// The window's part of `state.json`: the file also holds ``ThisMacHostState``, which this Mac's host keeps, and only
-/// ``FileAppStateStore`` puts the two together.
 package struct AppState: Sendable, Hashable, Codable {
     /// Projects listed on Welcome, in order; `Project.group` puts a project in a group.
     package var projects: [Project]
@@ -70,31 +67,6 @@ package struct AppState: Sendable, Hashable, Codable {
         try container.encodeIfPresent(scratch, forKey: .scratch)
         // Written only while a purge waits: the file reads as before the Trash otherwise.
         if !trashedProjects.isEmpty { try container.encode(trashedProjects, forKey: .trashedProjects) }
-    }
-}
-
-/// This Mac's host's part of `state.json`, beside the window's ``AppState``: on a server these are files of their own.
-package struct ThisMacHostState: Sendable, Hashable, Codable {
-    /// What Drakkar keeps about each project, open or not.
-    package var projectPreferences: [ProjectPreferences]
-    /// Workspaces of folders of several repositories.
-    package var workspaceGroups: [WorkspaceGroup]
-
-    private enum CodingKeys: String, CodingKey {
-        case projectPreferences, workspaceGroups
-    }
-
-    package init(projectPreferences: [ProjectPreferences] = [], workspaceGroups: [WorkspaceGroup] = []) {
-        self.projectPreferences = projectPreferences
-        self.workspaceGroups = workspaceGroups
-    }
-
-    package init(from decoder: any Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        projectPreferences =
-            try container.decodeEachIfPresent(ProjectPreferences.self, forKey: .projectPreferences) ?? []
-        // The members' markers keep the group id, so the root finds its workspaces again without the list.
-        workspaceGroups = (try? container.decodeIfPresent([WorkspaceGroup].self, forKey: .workspaceGroups)) ?? []
     }
 }
 
