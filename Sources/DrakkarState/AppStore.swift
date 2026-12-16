@@ -1719,8 +1719,6 @@ package final class AppStore {
     }
 
     private func restore() async {
-        // The app's state first: on this Mac the preferences are in the same file, and their read would set a
-        // broken file aside before the app hears of it.
         let state: AppState?
         do {
             state = try await services.appState.load()

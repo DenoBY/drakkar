@@ -278,13 +278,12 @@ package actor FileMachineCache: MachineCacheStoring {
         kept: inout Set<Part>
     ) -> (content: Content, version: Int)? {
         let name = file.url.lastPathComponent
-        switch file.read() {
+        let (found, fromSplit) = file.readNotingSplit()
+        switch found {
         case .missing:
             return nil
         case .content(let content, let version):
-            guard file.splitFrom != nil, version < file.version, !write(content, to: file) else {
-                return (content, version)
-            }
+            guard fromSplit, !write(content, to: file) else { return (content, version) }
             // The file it came from must stay until this one is written; a save tries this one again.
             kept.insert(.cache)
             return (content, version)

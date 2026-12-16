@@ -52,7 +52,7 @@ final class FilesHarness {
         let trash = FileFlowStore.trash(into: support.url.appending(path: "Trash", directoryHint: .isDirectory))
         let (thisMac, thisMacHooks) = AppDelegate.makeThisMacEngine(
             trash: { _ = try trash($0) },
-            storage: ThisMacHost.storage(in: support, appState: appState),
+            storage: ThisMacHost.storage(in: support),
             claude: ClaudeFolders(root: homes.claude.root),
             home: homes.home,
             ask: AskHarnessSample.parts

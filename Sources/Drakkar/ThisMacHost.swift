@@ -10,21 +10,22 @@ import Foundation
 enum ThisMacHost {
     private nonisolated static let log = DrakkarLog(.host)
 
-    /// The storage of this Mac's host: `backlog/` and `review-notes/` in `folder`, the projects' preferences and the
-    /// workspaces of several repositories in `state.json` through `appState`, the app's own store of that file, so
-    /// the file has one writer.
-    ///
-    /// - Parameters:
-    ///   - folder: The app's data folder.
-    ///   - appState: The store of `state.json` the app saves its windows with.
-    /// - Returns: The storage, for the host's engine.
-    static func storage(in folder: AppSupportFolder, appState: FileAppStateStore) -> HostStorage {
-        HostStorage(
-            folder: folder.url,
-            preferences: AppStatePreferences(store: appState),
-            groups: AppStateGroups(store: appState)
-        )
+    /// The storage of this Mac's host, in the app's data folder as a server's host keeps it in its own: the
+    /// projects' preferences and the workspaces of several repositories read from `state.json` while they have no
+    /// files of their own.
+    static func storage(in folder: AppSupportFolder) -> HostStorage {
+        HostStorage.inFolder(folder.url, splitFrom: folder.file(FileAppStateStore.fileName), log: storageLog)
     }
+
+    /// Writes the projects' preferences and the workspaces of several repositories that `state.json` of v0.4.0
+    /// still holds to the host's files, before anything writes `state.json` over.
+    ///
+    /// - Returns: False when one was not written: `state.json` must then stay as it is this run.
+    static func takeFromAppState(in folder: AppSupportFolder) -> Bool {
+        HostStorage.takeSplit(in: folder.url, from: folder.file(FileAppStateStore.fileName), log: storageLog)
+    }
+
+    private nonisolated static let storageLog = DrakkarLog(.storage)
 
     /// Writes the files this Mac's agents start with, as the host writes a server's: its profile has every file and
     /// the `claude` shim of the shells of `shim`.
@@ -86,44 +87,6 @@ enum ThisMacHost {
                 log.error("files.nestedRepositories failed", error: error)
                 return []
             }
-        }
-    }
-}
-
-/// The projects' preferences of this Mac's host in the app's `state.json`, beside the app's own state.
-private nonisolated struct AppStatePreferences: PreferencesBacking {
-    let store: FileAppStateStore
-
-    private nonisolated static let log = DrakkarLog(.storage)
-
-    func loadPreferences() async -> [ProjectPreferences] {
-        await store.loadPreferences()
-    }
-
-    func savePreferences(_ entries: [ProjectPreferences]) async {
-        do {
-            try await store.savePreferences(entries)
-        } catch {
-            Self.log.error("Saving the project preferences failed", error: error)
-        }
-    }
-}
-
-/// The workspaces of several repositories of this Mac's host in the app's `state.json`, beside the app's own state.
-private nonisolated struct AppStateGroups: WorkspaceGroupsBacking {
-    let store: FileAppStateStore
-
-    private nonisolated static let log = DrakkarLog(.storage)
-
-    func loadGroups() async -> [WorkspaceGroup] {
-        await store.loadGroups()
-    }
-
-    func saveGroups(_ groups: [WorkspaceGroup]) async {
-        do {
-            try await store.saveGroups(groups)
-        } catch {
-            Self.log.error("Saving the workspace groups failed", error: error)
         }
     }
 }

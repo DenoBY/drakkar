@@ -230,14 +230,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let folder = environment.folder
         keepBehindIfWokenForTask(folder: folder)
         let build = Self.build
-        // One store of state.json for the windows and this Mac's host, whose projects' preferences are in it.
-        let appState = FileAppStateStore(folder: folder)
+        // Before anything writes state.json: until both parts are in the host's files, it is their only copy.
+        let appState = FileAppStateStore(folder: folder, keepsFile: !ThisMacHost.takeFromAppState(in: folder))
         let locator = environment.languageServerLocator
         let (thisMac, thisMacHooks) = Self.makeThisMacEngine(
             hostId: HostID(rawValue: FileMachineList.thisMacId(in: folder)),
             build: build,
             trash: environment.gitTrash,
-            storage: ThisMacHost.storage(in: folder, appState: appState),
+            storage: ThisMacHost.storage(in: folder),
             claude: environment.claudeFolders,
             home: environment.home,
             languageServers: Self.languageServerSetup(locator),

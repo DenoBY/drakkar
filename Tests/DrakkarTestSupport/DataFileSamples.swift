@@ -83,10 +83,12 @@ private struct Check<Content: Codable & Sendable> {
             let file = try await make(folder.url)
             let statedVersion = try Self.statedVersion(of: sample, stamp: file.stamp)
             let stated = try #require(statedVersion, "The sample states no version")
+            if let split = file.splitFrom, let own = file.version(splitFrom: stated) {
+                try splitOff(sample, of: stated, readsAs: own, file: file, from: split.url)
+                continue
+            }
             try #require(stated <= file.version, "A sample of version \(stated), newer than \(file.version)")
-            if let split = file.splitFrom, stated < split.ownSince, stated >= file.oldestVersion {
-                try splitOff(sample, of: stated, file: file, from: split.url)
-            } else if stated < file.oldestVersion {
+            if stated < file.oldestVersion {
                 try await setAside(sample, of: stated, content: content, in: folder.url)
             } else if stated < file.version {
                 try upgraded(sample, of: stated, file: file)
@@ -150,15 +152,21 @@ private struct Check<Content: Codable & Sendable> {
         #expect(try Data(contentsOf: copy) == sample)
     }
 
-    /// A sample of the file this kind was split off reads through the kind's steps while it has no file of its own;
-    /// the write makes its own file, and leaves the other as it was.
-    private func splitOff(_ sample: Data, of stated: Int, file: VersionedFile<Content>, from source: URL) throws {
+    /// A sample of the file this kind was split off reads as the kind's version `own` while it has no file of its
+    /// own; the write makes its own file, and leaves the other as it was.
+    private func splitOff(
+        _ sample: Data,
+        of stated: Int,
+        readsAs own: Int,
+        file: VersionedFile<Content>,
+        from source: URL
+    ) throws {
         try Self.put(sample, at: source)
-        guard case .content(let content, let version) = file.read() else {
+        guard case (.content(let content, let version), true) = file.readNotingSplit() else {
             Issue.record("The sample of version \(stated) did not read in place of its own file: \(file.read())")
             throw SampleError.notRead
         }
-        #expect(version == stated)
+        #expect(version == own)
         try writer(content, file)
         guard case .content(_, file.version) = file.read() else {
             Issue.record("The file written from the sample did not read as the current version")
