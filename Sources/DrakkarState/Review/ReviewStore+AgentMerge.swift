@@ -57,10 +57,13 @@ private struct AgentMergeCall {
     let caller: String
     /// The id the window follows the Delete after the merge by.
     let id: UUID
-    /// True when a Delete after the merge was asked for of the caller's own workspace, which goes once its turn ends.
-    let own: Bool
-    /// True when a Delete after the merge was asked for of another workspace, which the host runs now under ``id``.
-    let deletes: Bool
+    /// True when the call asks for the Delete after the merge.
+    let deleteAfter: Bool
+    /// True when that Delete is of the caller's own workspace, which goes once its turn ends: as the host decided once
+    /// it answered, before that as the window places the caller.
+    var own: Bool
+    /// True when that Delete is of another workspace, which the host runs now under ``id``.
+    var deletes: Bool { deleteAfter && !own }
 }
 
 extension ReviewStore {
@@ -105,21 +108,20 @@ extension ReviewStore {
                 project.finishingByUser.remove(key)
             }
         }
-        let own = deleteAfter && isOwn(workspace, caller: caller)
-        let call = AgentMergeCall(
+        var call = AgentMergeCall(
             workspace: workspace,
             name: name,
             caller: caller,
             id: UUID(),
-            own: own,
-            deletes: deleteAfter && !own
+            deleteAfter: deleteAfter,
+            own: deleteAfter && isOwn(workspace, caller: caller)
         )
         // What is no workspace has no Merge to tell: the host refuses it.
         if holds, canMerge(workspace) { facts = await told(facts, call) }
         // What the window knows at the ask of its own workspace's Delete: the tabs opened since are new work.
         var asked = DeferredInHost(
             workspace: workspace,
-            tabs: own ? Set(project.tabs(for: workspace).map(\.id)) : [],
+            tabs: deleteAfter ? Set(project.tabs(for: workspace).map(\.id)) : [],
             target: mergeTarget(of: workspace).branch,
             merged: true
         )
@@ -133,12 +135,14 @@ extension ReviewStore {
         }
         guard case .merged(let done)? = answer.change else {
             // Nothing ran under the id: no end of it comes.
-            if call.deletes { forget(call.id) }
+            if deleteAfter { forget(call.id) }
             return answer.result
         }
-        if call.deletes, !done.outcome.wentIn { forget(call.id) }
+        // The host decides whose workspace it is: it keeps the Delete of the caller's own for the end of the turn.
+        call.own = deleteAfter && Self.defersDelete(done)
+        if deleteAfter, !call.deletes || !done.outcome.wentIn { forget(call.id) }
         await show(done, call, target: asked.target)
-        if own {
+        if call.own {
             if let read = done.facts { asked.target = read.into.branch }
             takeDeferred(done, asked: asked, caller: caller)
         }
@@ -164,7 +168,7 @@ extension ReviewStore {
         }
         let undo = HostWorkspaceDeletes.seconds(of: app.trash.undo)
         facts.merge = WorkspaceChangeFacts.Merge(request: .workspace(request), delete: call.id, undoSeconds: undo)
-        if call.deletes {
+        if call.deleteAfter {
             askedInHost.insert(call.id)
             deletingInHost[call.id] = DeletingInHost(workspace: workspace, byUser: false)
         }
@@ -238,6 +242,14 @@ extension ReviewStore {
         if target != nil { reload() }
     }
 
+    /// True when the host keeps the Delete after the merge `done` for the end of the caller's turn.
+    private static func defersDelete(_ done: MergeDone) -> Bool {
+        switch done.outcome {
+        case .merged(let went), .alreadyMerged(let went): went.deferred != nil
+        default: false
+        }
+    }
+
     /// Shows what this Mac's host did of the Delete after the merge of the caller's own workspace.
     ///
     /// The host checked it as it merged and keeps it for the end of the turn: the window keeps what it knew at the ask
@@ -268,6 +280,8 @@ extension ReviewStore {
     {
         // The host may keep its Delete for the end of the turn: its end tells how it went.
         if call.own, asksDelete, error == .outcomeUnknown { deferredInHost[call.caller] = asked }
+        // Without the host's answer the window goes by where it places the caller: its own Delete runs under no id.
+        if call.own { forget(call.id) }
         await lostMerge(of: call.workspace, error, delete: call.deletes && asksDelete ? call.id : nil)
         let report = AgentMerge(
             outcome: error == .outcomeUnknown ? .unknown : .refused(ErrorText.of(error)),
