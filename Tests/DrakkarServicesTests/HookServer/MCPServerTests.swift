@@ -13,7 +13,7 @@ struct MCPServerTests {
     private struct FakeTools: MCPToolHandler {
         func tools(forAgent agentID: String) async -> [MCPTool] {
             guard agentID == "pane-1" else { return [] }
-            return DrakkarMCPTools.definitions(branchTypes: ["feature", "bugfix"], agents: AgentAdapters.registry)
+            return DrakkarMCPTools.definitions(branchTypes: ["feature", "bugfix"], agents: AgentDefinitions.known.registry)
         }
 
         func instructions(forAgent agentID: String) async -> String? {

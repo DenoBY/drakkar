@@ -356,9 +356,9 @@ package final class AppStore {
             store: services.flowStore,
             plugins: services.flowPlugins,
             imports: services.flowImports,
-            dialect: services.adapters.defaultAgent.flowDialect,
-            reservedNames: services.adapters.reservedFlowNames,
-            loading: services.adapters.flowLoadCommands
+            dialect: services.adapters.agents.flowDialect,
+            reservedNames: services.adapters.agents.reservedFlowNames,
+            loading: services.adapters.agents.flowLoadCommands
         )
         scratch = ScratchStore(services: services)
         automations = AutomationsStore(

@@ -705,7 +705,7 @@ final class FakeInventory: WorktreeInventory, Sendable {
             legacyFolder: legacyFolder,
             drakkarRoot: drakkarRoot,
             home: URL(filePath: "/home/", directoryHint: .isDirectory),
-            agents: AgentAdapters.registry
+            agents: AgentDefinitions.known.registry
         )
         let entries = WorktreeClassifier.classify(entries: listed, gitdirFacts: [:], context: context)
         let inventory = Inventory(

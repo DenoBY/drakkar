@@ -175,10 +175,6 @@ package protocol AgentHookReader: Sendable {
     ///
     /// - Throws: When the body is not a hook of the agent.
     static func parse(hook body: [UInt8], agentID: String?) throws -> ParsedHook
-    /// What a status line's input reports.
-    ///
-    /// - Throws: When the body is not the agent's status line input.
-    static func usage(fromStatusLine body: [UInt8]) throws -> AgentUsage
     /// The agent's output to a hook that refuses its file edit for `reason`, addressed to the agent.
     static func editRefusal(_ reason: String) -> [UInt8]
     /// The agent's output to the hook of a starting session or subagent that adds `context` at `moment`.
@@ -255,7 +251,7 @@ struct HostAgents {
         case .hook:
             return (try? reader.parse(hook: request.body, agentID: request.agentID)).map { .hook($0, agent: kind) }
         case .statusLine:
-            return (try? reader.usage(fromStatusLine: request.body)).map { .statusLine($0, agent: kind) }
+            return (try? adapter.agent.usage(statusLine: Data(request.body))).map { .statusLine($0, agent: kind) }
         case .copy, .reports, .flow, .mcp:
             return nil
         }

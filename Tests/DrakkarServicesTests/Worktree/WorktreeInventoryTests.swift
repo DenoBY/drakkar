@@ -43,7 +43,7 @@ struct WorktreeFixture {
     func inventory(isAlive: @escaping @Sendable (Int32) -> Bool = { _ in false }) async throws -> Inventory {
         let inventory = DiskWorktreeInventory(
             git: TempRepository.client,
-            agents: AgentAdapters.registry,
+            agents: AgentDefinitions.known.registry,
             probes: [.claude: ClaudeCopyProbe.onThisMac(home: ClaudeFolders(root: claudeHome.root), isAlive: isAlive)],
             home: repo.sibling("home"),
             creationDate: FileCreationDate.of,

@@ -82,7 +82,7 @@ struct WorktreeTrashTests {
         func inventoryPaths() async throws -> [String] {
             let inventory = DiskWorktreeInventory(
                 git: TempRepository.client,
-                agents: AgentAdapters.registry,
+                agents: AgentDefinitions.known.registry,
                 probes: [.claude: ClaudeCopyProbe.onThisMac(home: ClaudeFolders(root: repo.sibling("claude")))],
                 home: repo.sibling("home"),
                 creationDate: FileCreationDate.of,

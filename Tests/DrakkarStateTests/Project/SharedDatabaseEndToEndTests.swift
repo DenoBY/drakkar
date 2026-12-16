@@ -1,4 +1,5 @@
 import DrakkarHostDarwin
+import DrakkarModel
 import DrakkarServices
 import DrakkarTestSupport
 import Foundation
@@ -60,7 +61,7 @@ struct SharedDatabaseEndToEndTests {
         try disk.write(".env", "DB_DATABASE=shop\n", in: disk.repo("drakkar"))
         let drakkar = await disk.open(disk.repo("drakkar"))
         #expect(
-            drakkar.saveWorkspaceSettings(setup: "touch ready", teardown: nil, copy: AgentAdapters.registry.defaultCopy)
+            drakkar.saveWorkspaceSettings(setup: "touch ready", teardown: nil, copy: AgentDefinitions.known.registry.defaultCopy)
         )
         #expect(!drakkar.sharedDatabaseWarning)
         let drakkarWorkspace = try await newClaudeWorkspace(in: drakkar, disk: disk)
@@ -122,7 +123,7 @@ struct SharedDatabaseEndToEndTests {
             project.saveWorkspaceSettings(
                 setup: "touch set-up",
                 teardown: nil,
-                copy: AgentAdapters.registry.defaultCopy
+                copy: AgentDefinitions.known.registry.defaultCopy
             )
         )
         guard case .setupReady(let ready) = project.setupStatus(at: workspace.path) else {
@@ -156,7 +157,7 @@ struct SharedDatabaseEndToEndTests {
         #expect(project.setupStatus(at: workspace.path) == nil)
 
         #expect(
-            project.saveWorkspaceSettings(setup: "touch x", teardown: nil, copy: AgentAdapters.registry.defaultCopy)
+            project.saveWorkspaceSettings(setup: "touch x", teardown: nil, copy: AgentDefinitions.known.registry.defaultCopy)
         )
         project.promoteSharedDatabaseStrips()
         #expect(project.setupStatus(at: workspace.path) == nil)

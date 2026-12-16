@@ -20,7 +20,7 @@ struct ProjectWorkspaceSettingsTests {
 
         let fresh = ProjectPreferences(root: folder.url)
         let never = ProjectWorkspaceSettings.onDisk(project: folder.url, preferences: fresh)
-        #expect(never.copy == AgentAdapters.registry.defaultCopy)
+        #expect(never.copy == AgentDefinitions.known.registry.defaultCopy)
         #expect(never.syncedRoots == ["CLAUDE.md", ".claude", "CLAUDE.local.md"])
     }
 

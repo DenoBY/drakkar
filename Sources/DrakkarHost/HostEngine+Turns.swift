@@ -219,7 +219,7 @@ extension HostEngine {
     }
 
     func wakeGrace(of kind: AgentKind) -> Duration {
-        turnTimings.wakeGrace ?? adapters.timings(of: kind).wakeGrace
+        turnTimings.wakeGrace ?? adapters.agents.timings(of: kind).wakeGrace
     }
 
     // MARK: - Waits
@@ -235,7 +235,7 @@ extension HostEngine {
     /// Ends the start of an agent launched with its prompt when the prompt does not come within its grace of the
     /// session's start, unless its program started again meanwhile (`launch`).
     private func awaitPrompt(of agentID: String, launch: Int, kind: AgentKind) {
-        let grace = turnTimings.promptGrace ?? adapters.timings(of: kind).promptGrace
+        let grace = turnTimings.promptGrace ?? adapters.agents.timings(of: kind).promptGrace
         Task { [weak self] in
             try? await Task.sleep(for: grace)
             self?.queuePromptLapse(of: agentID, launch: launch)

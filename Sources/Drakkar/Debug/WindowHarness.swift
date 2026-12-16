@@ -1066,7 +1066,7 @@ final class WindowHarness {
                 drakkar.saveWorkspaceSettings(
                     setup: setup,
                     teardown: "./vendor/bin/sail down -v",
-                    copy: AgentAdapters.registry.defaultCopy + ["node_modules/"],
+                    copy: AgentDefinitions.known.registry.defaultCopy + ["node_modules/"],
                     shown: drakkar.workspaceSettings()
                 )
             }
@@ -1117,7 +1117,7 @@ final class WindowHarness {
             setup: "cp .env.example .env\ncomposer install\n./vendor/bin/sail up -d",
             teardown: "./vendor/bin/sail down -v",
             fullSetup: .set(Self.fullSetup),
-            copy: AgentAdapters.registry.defaultCopy + ["node_modules/"],
+            copy: AgentDefinitions.known.registry.defaultCopy + ["node_modules/"],
             shown: drakkar.workspaceSettings()
         )
         guard let controller = coordinator.frontController ?? anyController(), let window = controller.window,
@@ -1237,7 +1237,7 @@ final class WindowHarness {
                     copied: copy.copied,
                     synced: copy.synced,
                     removedPresets: copy.removed,
-                    presets: AgentAdapters.registry.presets
+                    presets: AgentDefinitions.known.registry.presets
                 ),
                 shown: drakkar.workspaceSettings()
             )
@@ -1334,7 +1334,7 @@ final class WindowHarness {
         drakkar.saveWorkspaceSettings(
             setup: "cp .env.example .env\ncomposer install",
             teardown: "./vendor/bin/sail down -v",
-            copy: AgentAdapters.registry.defaultCopy + ["node_modules/", ".env.testing", key],
+            copy: AgentDefinitions.known.registry.defaultCopy + ["node_modules/", ".env.testing", key],
             shown: drakkar.workspaceSettings()
         )
         let machines = [
@@ -2319,7 +2319,7 @@ private final class DemoWorkspaceFiles: WorkspaceFileTools {
         let visible = visible.withLock { $0 }
         return Set(
             paths.filter {
-                (AgentAdapters.registry.preset(named: $0) != nil || Self.ignored.contains($0)) && !visible.contains($0)
+                (AgentDefinitions.known.registry.preset(named: $0) != nil || Self.ignored.contains($0)) && !visible.contains($0)
                     && Self.exists($0, in: project)
             }
         )

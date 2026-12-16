@@ -1,3 +1,4 @@
+import DrakkarModel
 import DrakkarServices
 import DrakkarTestSupport
 import Foundation
@@ -188,7 +189,7 @@ extension SubagentCopiesTests {
 
     /// The name the copy's sidebar row shows.
     private func rowName(_ model: WorkspaceModel) -> String {
-        AgentAdapters.registry.copyRowName(branch: model.branch, madeOn: model.markerBranch, folder: model.folderName)
+        AgentDefinitions.known.registry.copyRowName(branch: model.branch, madeOn: model.markerBranch, folder: model.folderName)
     }
 
     @Test("A copy whose subagent renamed its branch goes with that branch once main fast-forwards to it")

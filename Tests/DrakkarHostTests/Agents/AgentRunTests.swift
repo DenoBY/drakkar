@@ -86,15 +86,10 @@ struct AgentRunTests {
     private struct OtherKindAdapter: HostAgentAdapter {
         let base: ClaudeHostAdapter
 
-        var kind: AgentKind { .shell }
-        var profile: AgentProfile { base.profile }
+        var agent: any AgentDefinition { OtherKindAgent() }
         var hookReader: any AgentHookReader.Type { base.hookReader }
-        var flowDialect: (any FlowDialect)? { base.flowDialect }
-        var timings: AgentTimings { base.timings }
         var alwaysWritable: [URL] { base.alwaysWritable }
         var setup: (any HostAgentSetup)? { base.setup }
-        var sessionVariables: SessionVariables { base.sessionVariables }
-        var flowLoadCommands: any FlowLoadCommands { base.flowLoadCommands }
 
         func copyProbe(on platform: any HostPlatform) -> any AgentCopyProbe { base.copyProbe(on: platform) }
 
@@ -119,6 +114,19 @@ struct AgentRunTests {
         ) throws(AgentFileFailure) -> (files: AgentLaunchFiles, leftOut: [AgentFileFailure]) {
             try base.writeServerFiles(hookURL: hookURL, token: token, in: folders, env: env)
         }
+    }
+
+    /// Claude Code as an agent of another kind.
+    private struct OtherKindAgent: AgentDefinition {
+        private let base = ClaudeAgent()
+
+        var kind: AgentKind { .shell }
+        var profile: AgentProfile { base.profile }
+        var sessionVariables: SessionVariables { base.sessionVariables }
+        var flowDialect: (any FlowDialect)? { base.flowDialect }
+        var timings: AgentTimings { base.timings }
+
+        func usage(statusLine body: Data) throws -> AgentUsage { try base.usage(statusLine: body) }
     }
 
     private static let session = "5f0c2a8e-9a3c-4f5e-8b1d-2c7e6a4b9d10"

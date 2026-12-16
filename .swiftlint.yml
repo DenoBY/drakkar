@@ -275,10 +275,10 @@ custom_rules:
       # The agent's adapter in each layer.
       - "Sources/Drakkar(Host|Model|Protocol|Services|State)/Claude/"
       # Composition roots pick the agent: the app target only wires (ARCH-9), its Debug harnesses drive Claude
-      # as tests do; the server's host is wired in DrakkarHostCommand; AgentAdapters lists the adapters.
+      # as tests do; the server's host is wired in DrakkarHostCommand; KnownAgents lists the agents.
       - "Sources/Drakkar/"
       - "Sources/drakkar-host/DrakkarHostCommand\\.swift"
-      - "Sources/DrakkarServices/AgentAdapters\\.swift"
+      - "Sources/DrakkarModel/Agents/KnownAgents\\.swift"
       # The kinds and what each is: AgentKind, its mark and its colour.
       - "Sources/DrakkarModel/Project/Project\\.swift"
       - "Sources/DrakkarUI/(Components/AgentMark|Theme/Theme)\\.swift"

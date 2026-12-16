@@ -6,8 +6,7 @@ import DrakkarModel
     import Foundation
 #endif
 
-/// Claude Code's hooks and status line input as a host reads them: the same reading as the Mac's hook server
-/// (`DrakkarModel/Claude/Hooks`).
+/// Claude Code's hooks as a host reads them, with the reading of `DrakkarModel/Claude/Hooks`.
 struct ClaudeHookReader: AgentHookReader {
     private var translator = ClaudeHookTranslator()
 
@@ -22,10 +21,6 @@ struct ClaudeHookReader: AgentHookReader {
 
     static func contextOutput(_ context: String, at moment: AgentContextMoment) -> [UInt8] {
         [UInt8](ClaudeContextOutput.json(context, at: moment))
-    }
-
-    static func usage(fromStatusLine body: [UInt8]) throws -> AgentUsage {
-        try ClaudeStatusLineInput.usage(json: Data(body))
     }
 
     mutating func event(from hook: ParsedHook, at now: Date) -> AgentEvent? {

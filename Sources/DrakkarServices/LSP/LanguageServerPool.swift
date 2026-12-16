@@ -86,7 +86,7 @@ package actor LanguageServerPool: LanguageServerProvider {
         machine: any LanguageServerMachine,
         files: any ProjectFiles,
         machineName: String? = nil,
-        agents: AgentRegistry = AgentAdapters.registry
+        agents: AgentRegistry = AgentDefinitions.known.registry
     ) {
         self.repositoryRoot = (repositoryRoot as NSString).standardizingPath
         self.locator = locator

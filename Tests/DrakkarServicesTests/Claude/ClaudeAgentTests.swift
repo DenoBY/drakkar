@@ -49,7 +49,7 @@ struct ClaudeAgentTests {
 
     @Test("The registry gives the copy list's defaults, presets and agent texts as before")
     func registry() {
-        let agents = AgentAdapters.registry
+        let agents = AgentDefinitions.known.registry
         #expect(agents.defaultCopy == [".env*", ".claude/settings.local.json"])
         #expect(agents.presets.map(\.path) == ["CLAUDE.md", ".claude", "CLAUDE.local.md"])
         #expect(agents.presetExamples == ".claude/ and CLAUDE.md")
@@ -60,7 +60,7 @@ struct ClaudeAgentTests {
 
     @Test("The registry names Claude's subagent copies, their branches and its copy-list file as before")
     func copyNames() throws {
-        let agents = AgentAdapters.registry
+        let agents = AgentDefinitions.known.registry
         let names = try #require(agents[.claude]?.worktrees.subagentCopies)
         #expect(names.name(agentID: "a1b2") == "agent-a1b2")
         #expect(names.agentID(name: "agent-a1b2") == "a1b2")
@@ -76,7 +76,7 @@ struct ClaudeAgentTests {
 
     @Test("The texts for the agent name Claude's files as they always did")
     func agentTexts() throws {
-        let agents = AgentAdapters.registry
+        let agents = AgentDefinitions.known.registry
         let rules = WorkspaceSetupGuide.rules(agents: agents)
         #expect(rules.contains("\n- CLAUDE.md, .claude/ and CLAUDE.local.md are synced already: leave them unless"))
         #expect(

@@ -21,13 +21,13 @@ struct SetupGuideTests {
             isApproved: true,
             isSkipped: false
         )
-        let prompt = SetupAssistant.prompt(current: snapshot, agents: AgentAdapters.registry)
+        let prompt = SetupAssistant.prompt(current: snapshot, agents: AgentDefinitions.known.registry)
         #expect(
-            prompt.hasPrefix(WorkspaceSetupGuide.request(agents: AgentAdapters.registry) + "\n\nCurrent settings: {")
+            prompt.hasPrefix(WorkspaceSetupGuide.request(agents: AgentDefinitions.known.registry) + "\n\nCurrent settings: {")
         )
         #expect(
             prompt.contains(
-                "\n\n" + WorkspaceSetupGuide.rules(agents: AgentAdapters.registry) + "\n\nCurrent settings: "
+                "\n\n" + WorkspaceSetupGuide.rules(agents: AgentDefinitions.known.registry) + "\n\nCurrent settings: "
             )
         )
     }
@@ -35,18 +35,18 @@ struct SetupGuideTests {
     @Test("A folder's requests are the guide's rules, then the folder's; workspace_settings of a project keeps its own")
     func folderRequestsAddFolderRules() {
         for request in [
-            WorkspaceSetupGuide.request(project: "xyz-backend", folder: "xyz", agents: AgentAdapters.registry),
-            WorkspaceSetupGuide.request(allProjectsOf: "xyz", agents: AgentAdapters.registry),
+            WorkspaceSetupGuide.request(project: "xyz-backend", folder: "xyz", agents: AgentDefinitions.known.registry),
+            WorkspaceSetupGuide.request(allProjectsOf: "xyz", agents: AgentDefinitions.known.registry),
         ] {
             #expect(request.hasPrefix("Set up Drakkar workspaces for "))
             #expect(
                 request.hasSuffix(
-                    ".\n\n" + WorkspaceSetupGuide.rules(agents: AgentAdapters.registry) + "\n\n"
+                    ".\n\n" + WorkspaceSetupGuide.rules(agents: AgentDefinitions.known.registry) + "\n\n"
                         + WorkspaceSetupGuide.folderRules
                 )
             )
         }
-        #expect(!WorkspaceSetupGuide.request(agents: AgentAdapters.registry).contains(WorkspaceSetupGuide.folderRules))
-        #expect(!WorkspaceSetupGuide.rules(agents: AgentAdapters.registry).contains("Projects of a folder"))
+        #expect(!WorkspaceSetupGuide.request(agents: AgentDefinitions.known.registry).contains(WorkspaceSetupGuide.folderRules))
+        #expect(!WorkspaceSetupGuide.rules(agents: AgentDefinitions.known.registry).contains("Projects of a folder"))
     }
 }

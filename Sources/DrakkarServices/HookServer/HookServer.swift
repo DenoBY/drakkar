@@ -172,7 +172,7 @@ package actor LocalHookServer: HookServer {
     private let agentEnvironments = AgentEnvironmentSource()
     private let timing: HookServerTiming
     private let version: String
-    private let dialects: AgentHookDialects
+    private let agents: AgentDefinitions
     private let queue = DispatchQueue(label: "dev.drakkar.hooks")
     private var listener: NWListener?
     private var endpoint: HookEndpoint?
@@ -189,7 +189,7 @@ package actor LocalHookServer: HookServer {
     ///   - maxReportWaits: Waits for workspace reports held at once, apart from both; more get 503.
     ///   - version: Drakkar's version, which the MCP server reports.
     ///   - timing: How long requests and answers may take.
-    ///   - dialects: How each agent's hooks read and are answered.
+    ///   - agents: The agents whose status lines it reads.
     ///   - workspaceReports: Answers the waits for workspace reports, this Mac's host; `nil` answers each empty,
     ///     waking no agent.
     ///   - flowChecks: Runs the checks of flow lines, this Mac's host; `nil` answers each empty.
@@ -201,7 +201,7 @@ package actor LocalHookServer: HookServer {
         maxReportWaits: Int = 64,
         version: String = "0.0.0",
         timing: HookServerTiming = HookServerTiming(),
-        dialects: AgentHookDialects = AgentAdapters.hookDialects,
+        agents: AgentDefinitions = .known,
         workspaceReports: WorkspaceReportsProvider? = nil,
         flowChecks: FlowCheckProvider? = nil
     ) {
@@ -210,7 +210,7 @@ package actor LocalHookServer: HookServer {
         self.receiver = receiver
         self.token = token
         self.version = version
-        self.dialects = dialects
+        self.agents = agents
         self.timing = timing
         slots = ConnectionSlots(limit: maxConnections)
         longSlots = ConnectionSlots(limit: maxLongRequests)
@@ -296,7 +296,7 @@ package actor LocalHookServer: HookServer {
             workspaceReports: workspaceReports,
             agentEnvironments: agentEnvironments,
             mcp: MCPResponder(tools: mcpTools, serverVersion: version),
-            dialects: dialects,
+            agents: agents,
             timing: timing
         )
         let queue = self.queue
@@ -483,7 +483,7 @@ struct RequestHandler: Sendable {
     let workspaceReports: WorkspaceReportSource
     let agentEnvironments: AgentEnvironmentSource
     let mcp: MCPResponder
-    let dialects: AgentHookDialects
+    let agents: AgentDefinitions
     let timing: HookServerTiming
 
     /// What to answer a request with.
@@ -549,7 +549,6 @@ struct RequestHandler: Sendable {
         }
         let agent = request.header(HookHeader.agent).flatMap { $0.isEmpty ? nil : $0 }
         let kind = request.head.agentKind
-        let dialect = dialects[kind]
         if route == .flow {
             // Not a hook event of the agent: the line's own hook, so the receiver never sees it.
             return flowCheck(request, of: kind, agentID: agent)
@@ -568,7 +567,8 @@ struct RequestHandler: Sendable {
             return .env(agentID: agent)
         }
         if route == .statusLine {
-            guard (try? dialect.usage(statusLine: request.body)) != nil else { return .status(.badRequest) }
+            let usage = try? agents.speaking(kind).usage(statusLine: request.body)
+            guard usage != nil else { return .status(.badRequest) }
             return .statusLine(agent: kind, agentID: agent, body: request.body)
         }
         return .hook(agent: kind, agentID: agent, body: request.body)

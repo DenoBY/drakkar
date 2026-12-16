@@ -34,7 +34,7 @@ struct HookFileSamplesTests {
         #expect(WorktreeHooks.createScript == HookFileSamples.worktreeCreate)
         #expect(WorktreeHooks.removeScript == HookFileSamples.worktreeRemove)
         let integration = ShellIntegration(folder: AppSupportFolder(url: support))
-        let shim = ClaudeShim(file: integration.shim(of: ClaudeAdapter.shellCommand))
+        let shim = ClaudeShim(file: integration.shim(of: ClaudeAgent.shellCommand))
         let script = shim.script(
             address: endpoint.address,
             settingsFile: support.appending(path: "claude-hooks.json"),

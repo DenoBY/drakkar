@@ -255,7 +255,7 @@ enum DrakkarHostCommand {
         var parts = AutomationRunnerParts(
             folder: folder,
             agents: [agent.adapter.kind: setup.headlessRunner(processes: processes)],
-            sessions: [agent.adapter.sessionVariables],
+            sessions: [agent.adapter.agent.sessionVariables],
             connections: ServerAutomationConnections(
                 store: connections,
                 program: program,
@@ -264,7 +264,7 @@ enum DrakkarHostCommand {
                 calls: ServerConnectionCalls(inMachineFolder: folder, log: platform.log.in(.automations))
             ),
             processes: processes,
-            loading: agent.adapter.flowLoadCommands,
+            loading: agent.adapter.agent.flowLoadCommands,
             hashing: platform.sha256,
             watcher: platform.watcher,
             trash: { try platform.moveToTrash($0) },

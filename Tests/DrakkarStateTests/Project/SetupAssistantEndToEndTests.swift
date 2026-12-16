@@ -140,7 +140,7 @@ struct SetupAssistantEndToEndTests {
         let window = try #require(backend.owner)
         #expect(window === folder)
         let request =
-            WorkspaceSetupGuide.request(project: "xyz-backend", folder: "xyz", agents: AgentAdapters.registry)
+            WorkspaceSetupGuide.request(project: "xyz-backend", folder: "xyz", agents: AgentDefinitions.known.registry)
             + "\n\nProjects of xyz by place:\n0 auth\n1 xyz-backend\n\nCurrent settings: {\"setup\":null}"
 
         let pane = window.startSetupAssistant(prompt: request)
@@ -158,7 +158,7 @@ struct SetupAssistantEndToEndTests {
         #expect(words.dropLast().last == "--")
 
         let all =
-            WorkspaceSetupGuide.request(allProjectsOf: "xyz", agents: AgentAdapters.registry)
+            WorkspaceSetupGuide.request(allProjectsOf: "xyz", agents: AgentDefinitions.known.registry)
             + "\n\nProjects of xyz by place, with their "
             + "current settings:\n0 auth: not read yet\n1 xyz-backend: not read yet"
         let second = folder.startSetupAssistant(prompt: all)

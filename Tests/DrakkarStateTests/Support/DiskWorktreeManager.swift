@@ -18,7 +18,7 @@ extension GitWorktreeManager {
     ) {
         let disk = DiskWorkspaceMaker(
             platform: DarwinPlatform(processes: runner, shell: shell),
-            agents: AgentAdapters.registry,
+            agents: AgentDefinitions.known.registry,
             ports: ports,
             trash: trash
         )
@@ -40,14 +40,14 @@ extension WorktreeMarkerStore {
 extension AgentFilesSync {
     /// The sync this Mac's own host carries the synced files with, on its disk.
     static var onThisMac: AgentFilesSync {
-        AgentFilesSync(platform: DarwinPlatform(processes: SystemProcessRunner()), agents: AgentAdapters.registry)
+        AgentFilesSync(platform: DarwinPlatform(processes: SystemProcessRunner()), agents: AgentDefinitions.known.registry)
     }
 }
 
 extension AgentFilesSync {
     /// The sync of this Mac's own host, its git `git`.
     init(git: any GitClient) {
-        self.init(git: git, platform: DarwinPlatform(processes: SystemProcessRunner()), agents: AgentAdapters.registry)
+        self.init(git: git, platform: DarwinPlatform(processes: SystemProcessRunner()), agents: AgentDefinitions.known.registry)
     }
 }
 

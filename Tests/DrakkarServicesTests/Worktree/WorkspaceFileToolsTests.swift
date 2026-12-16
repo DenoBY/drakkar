@@ -33,7 +33,7 @@ struct WorkspaceFileToolsTests {
     @Test("Ignored folders the copy list misses are named as on disk, sized without following links")
     func notCopied() async throws {
         let repo = try await TempRepository.withIgnoredFiles()
-        let missed = await tools.notCopied(in: repo.url, copy: AgentAdapters.registry.defaultCopy)
+        let missed = await tools.notCopied(in: repo.url, copy: AgentDefinitions.known.registry.defaultCopy)
         #expect(
             missed == [
                 NotCopiedEntry(name: "Vendor", isFolder: true, bytes: 150),

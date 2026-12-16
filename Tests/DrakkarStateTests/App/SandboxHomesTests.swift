@@ -17,7 +17,7 @@ struct SandboxHomesTests {
         let project = root.appending(path: "drakkar", directoryHint: .isDirectory)
         let disk = DiskWorkspaceMaker(
             platform: DarwinPlatform(processes: SystemProcessRunner(environment: TestEnvironment.inherited)),
-            agents: AgentAdapters.registry
+            agents: AgentDefinitions.known.registry
         )
         let manager = homes.worktrees(
             git: FakeGit(root: project),

@@ -4,7 +4,7 @@ import Foundation
 /// Removes from an environment what Drakkar inherits from the terminal it was started in.
 ///
 /// Drakkar started from a terminal that runs an agent (`open` in a session) inherits that session's
-/// variables (``AgentAdapters/sessionVariables``), which would change how the agents Drakkar starts behave.
+/// variables (``AgentDefinitions/sessionVariables``), which would change how the agents Drakkar starts behave.
 /// Started from a workspace's pane, it inherits that workspace's variables, its name and block of ports
 /// among them: libghostty and setup only add a workspace's own, so the main checkout, other worktrees and
 /// workspaces without a block or a link would look like that one.
@@ -31,6 +31,6 @@ package enum SessionEnvironment {
     }
 
     private static func isForeign(_ name: String) -> Bool {
-        SessionVariables.isForeign(name, sessions: AgentAdapters.sessionVariables)
+        SessionVariables.isForeign(name, sessions: AgentDefinitions.known.sessionVariables)
     }
 }

@@ -408,7 +408,7 @@ extension WorkspaceSettingsTests {
         let harness = Harness(root: try projectFolder())
         let project = await harness.open()
         #expect(
-            project.saveWorkspaceSettings(setup: "make up", teardown: nil, copy: AgentAdapters.registry.defaultCopy)
+            project.saveWorkspaceSettings(setup: "make up", teardown: nil, copy: AgentDefinitions.known.registry.defaultCopy)
         )
         #expect(await project.saveWorkspaceFile())
         let settings = project.workspaceSettings()
