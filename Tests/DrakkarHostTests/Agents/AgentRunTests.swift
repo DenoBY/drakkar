@@ -127,6 +127,8 @@ struct AgentRunTests {
         var timings: AgentTimings { base.timings }
 
         func usage(statusLine body: Data) throws -> AgentUsage { try base.usage(statusLine: body) }
+
+        func command(for request: AgentCommandRequest) -> AgentCommand { base.command(for: request) }
     }
 
     private static let session = "5f0c2a8e-9a3c-4f5e-8b1d-2c7e6a4b9d10"

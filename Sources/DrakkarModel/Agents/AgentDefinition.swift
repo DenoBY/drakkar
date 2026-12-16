@@ -4,8 +4,8 @@
     import Foundation
 #endif
 
-/// What one agent is, on the Mac and on a server's host alike: its files, its session variables, how it runs flows,
-/// how soon it follows up its events and how its output and status line read.
+/// What one agent is, on the Mac and on a server's host alike: its files, its session variables, how it starts in a
+/// pane, how it runs flows, how soon it follows up its events and how its output and status line read.
 ///
 /// The Mac's adapters and a host's each hold their agent's, so both read the same description; a new agent is a new
 /// definition in ``AgentDefinitions/known``.
@@ -47,6 +47,12 @@ package protocol AgentDefinition: Sendable {
     /// - Parameter code: The code.
     /// - Returns: The explanation, `nil` for a code the agent doesn't know.
     func headlessFailureExplanation(of code: String) -> RunFailureExplanation?
+
+    /// Returns what starts the agent in a pane for `request`, the same on this Mac and on a server.
+    ///
+    /// - Parameter request: The session, folders, profile, files and hook address of the start.
+    /// - Returns: The arguments after the program and the variables the start sets.
+    func command(for request: AgentCommandRequest) -> AgentCommand
 }
 
 extension AgentDefinition {

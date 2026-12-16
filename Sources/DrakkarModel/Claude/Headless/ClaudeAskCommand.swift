@@ -58,7 +58,7 @@ package enum ClaudeAskCommand {
         var arguments = ["-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages"]
         arguments += ["--setting-sources", "", "--strict-mcp-config", "--tools", tools.joined(separator: ",")]
         for command in allowedCommands {
-            arguments += ["--allowedTools", "\(ClaudeHeadlessCommand.shellTool)(\(command) *)"]
+            arguments += [ClaudeCommandLine.allowedToolsOption, "\(ClaudeHeadlessCommand.shellTool)(\(command) *)"]
         }
         // `--add-dir` takes several values: an option must follow it.
         if let sessions { arguments += [ClaudeCommandLine.addDirOption, sessions] }

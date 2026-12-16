@@ -8,6 +8,8 @@ package enum ClaudeCommandLine {
     package static let pluginDirOption = "--plugin-dir"
     /// The permission mode of one session.
     package static let permissionModeOption = "--permission-mode"
+    /// A rule of tools that run without asking, for one session.
+    package static let allowedToolsOption = "--allowedTools"
 
     /// The value of `--permission-mode` for `mode`; `default`, the mode's older name, every version of `claude`
     /// accepts.

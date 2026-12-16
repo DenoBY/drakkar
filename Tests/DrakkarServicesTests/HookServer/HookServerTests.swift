@@ -528,6 +528,8 @@ private struct PlainAgent: AgentDefinition {
     func usage(statusLine body: Data) throws -> AgentUsage {
         AgentUsage(model: String(bytes: body, encoding: .utf8))
     }
+
+    func command(for request: AgentCommandRequest) -> AgentCommand { base.command(for: request) }
 }
 
 @Suite("HTTP request reader")

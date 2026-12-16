@@ -195,18 +195,6 @@ package enum AgentLaunchError: Error, Sendable, Hashable {
     case cleanSettingsMissing
 }
 
-/// What Drakkar gives an agent it starts.
-package enum AgentLaunchProfile: Sendable, Hashable {
-    /// Drakkar's tools, flows and copies, in the agent's own permission mode.
-    case regular
-    /// What reports its status to Drakkar and Drakkar's tools, which for this agent hold no workspaces, in
-    /// `permissionMode`: no flows, no copies, and otherwise the agent runs as the user's own.
-    case clean(permissionMode: AgentPermissionMode)
-    /// What a run of an automation had and what reports its status, in the agent's usual permission mode: the session
-    /// goes on in a terminal, with the automation's model; `nil` for the agent's default.
-    case automationSession(tools: [AgentHeadlessTool], files: AgentSessionFiles, model: String?)
-}
-
 /// Where an agent starts in a pane and what it may read besides.
 package struct AgentLaunchPlace: Sendable, Hashable {
     /// Working directory; a resumed session must start in the folder it ran in.
