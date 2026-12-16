@@ -1,3 +1,4 @@
+import DrakkarModel
 import DrakkarTestSupport
 import Foundation
 import Testing
@@ -14,7 +15,7 @@ extension SSHIntegrationTests {
             "/usr/bin/ssh", "-F", server.options.configFile ?? "", "-N", "-o", "ControlMaster=yes",
             "-o", "ControlPersist=no", "-o", "ControlPath=\(ssh)", "-o", "BatchMode=yes", "--", host,
         ]
-        .map(RemoteCommand.quoted).joined(separator: " ")
+        .map(ShellQuote.quoted).joined(separator: " ")
         _ = try await runToEnd(
             "/bin/sh",
             ["-c", line + " </dev/null >/dev/null 2>&1 &"],

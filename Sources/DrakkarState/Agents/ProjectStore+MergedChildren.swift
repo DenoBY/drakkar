@@ -143,10 +143,11 @@ extension ProjectStore {
     private func mergeCheck(of child: WorkspaceModel, review: ReviewStore) async throws -> MergedChildrenRequest {
         let delete = try await review.deleteRequest(of: child, caller: "")
         let key = PathKey.normalized(child.path)
+        let hold = removalHold(of: child, folders: [child.path], checking: [.finishing, .running, .onlyIdleAgents])
         let told = MergedChildTold(
             workspace: child.path,
             told: delete.told,
-            idle: onlyIdleAgents(in: child) && !runsCommand(at: child.path) && !finishingByUser.contains(key),
+            idle: hold == nil,
             seenAhead: child.wasAhead ? [key] : []
         )
         return MergedChildrenRequest(project: project.root, layout: delete.layout, children: [told])
@@ -162,11 +163,12 @@ extension ProjectStore {
     ) async throws -> MergedChildrenRequest {
         guard let app else { throw CancellationError() }
         let delete = try await review.groupDeleteRequest(of: row, group: group, caller: "")
-        let key = PathKey.normalized(row.path)
-        let folders = [row.path] + members.map(\.worktree.path)
-        let busy =
-            review.isRunning || finishingByUser.contains(key) || isAddingProject(to: group.id)
-            || folders.contains { folder in app.allStores.contains { $0.runsCommand(at: folder) } }
+        let hold = removalHold(
+            of: row,
+            folders: [row.path] + members.map(\.worktree.path),
+            group: group.id,
+            checking: [.reviewBusy, .finishing, .running, .onlyIdleAgents]
+        )
         let told = MergedChildTold(
             workspace: row.path,
             told: DeleteTold(
@@ -178,7 +180,7 @@ extension ProjectStore {
                 branchChoice: app.settings.defaultBranchChoice
             ),
             group: delete,
-            idle: onlyIdleAgents(in: row) && !busy,
+            idle: hold == nil,
             seenAhead: members.filter(\.worktree.wasAhead).map { PathKey.normalized($0.worktree.path) }
         )
         return MergedChildrenRequest(project: project.root, layout: worktreeLayout, children: [told])
@@ -209,23 +211,15 @@ extension ProjectStore {
     /// Why the window keeps an agent's merged child when the host asks before its folders go; `nil` when it may go:
     /// it is still listed on the same target, its tabs hold only idle agents, and no setup, Merge or Delete runs there.
     func keepsMergedChild(_ workspace: WorkspaceModel, _ retiring: DeleteRetiring, into: MergeTarget) -> String? {
-        let key = PathKey.normalized(workspace.path)
-        if finishingByUser.contains(key) || review?.isRunning == true {
-            return "It is being merged or removed right now."
-        }
         if retiring.group == nil, mergeTarget(of: workspace).branch != into.branch {
             return "Where it merges changed meanwhile."
         }
-        if let group = retiring.group, isAddingProject(to: group) {
-            return AgentGroupDelete.addingProject
-        }
-        guard onlyIdleAgents(in: workspace) else { return "An agent in it is working, or a tab holds a shell." }
-        if let reason = app?.unsavedRefusal(at: Set(retiring.folders.map(PathKey.normalized))) { return reason }
-        let stores = app?.allStores ?? [self]
-        if retiring.folders.contains(where: { folder in stores.contains { $0.runsCommand(at: folder) } }) {
-            return "Its setup is running. Try again once it ends."
-        }
-        return nil
+        return removalHold(
+            of: workspace,
+            folders: retiring.folders,
+            group: retiring.group,
+            checking: [.reviewBusy, .finishing, .running, .onlyIdleAgents, .unsaved]
+        )?.sentence
     }
 
     /// Undo on the notice of a merged child Drakkar removed, or of Clean up: brings the folders back.

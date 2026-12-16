@@ -186,20 +186,6 @@ package final class BacklogStore {
         try change { backlog throws(BacklogError) in try backlog.take(number, link: link, listed: listed) }
     }
 
-    /// Makes the changes of `body` all or none, such as an agent's status and fields at once: one refused leaves
-    /// the backlog as it was.
-    ///
-    /// - Parameter body: Changes a copy of the backlog; it gets the time of Done and which workspaces the
-    ///   project lists.
-    /// - Throws: The first refusal of `body`, ``BacklogError/notLoaded``.
-    func changeAll(
-        _ body: (inout Backlog, Date, (String) -> Bool) throws(BacklogError) -> Void
-    ) throws(BacklogError) {
-        let now = now()
-        let listed = isListed
-        try change { backlog throws(BacklogError) in try body(&backlog, now, listed) }
-    }
-
     /// Moves the tasks an event of a workspace or a Delete concerns; before the saved backlog is read,
     /// the event waits for it.
     package func record(_ event: BacklogEvent) {

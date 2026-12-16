@@ -66,7 +66,9 @@ extension FilesStore {
         guard let project else { return [] }
         var hidden = Set(project.inventory.map { project.nested(in: $0, of: copy) } ?? [])
         if PathKey.normalized(copy) == PathKey.normalized(project.main.path) {
-            hidden.insert(project.app?.settings.inRepositoryWorktreesFolder ?? Settings.oldDefaultWorktreesFolder)
+            hidden.insert(
+                project.app?.settings.inRepositoryWorktreesFolder ?? Settings.inRepositoryDefaultWorktreesFolder
+            )
         }
         return hidden.subtracting([""])
     }

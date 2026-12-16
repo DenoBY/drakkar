@@ -30,6 +30,26 @@ package struct WorkspaceChangeFacts: Codable, Hashable, Sendable {
         case addingProject
         /// The window could not read what the Merge or Delete needs, or the workspace went meanwhile, for this reason.
         case kept(String)
+
+        /// The hold for a reason the window's removal check gave; one the engine has no case for goes as its sentence.
+        package init(_ hold: WorkspaceHold) {
+            switch hold {
+            case .reviewBusy: self = .reviewBusy
+            case .beingFinished: self = .beingFinished
+            case .addingProject: self = .addingProject
+            default: self = .kept(hold.sentence)
+            }
+        }
+
+        /// The refusal the agent reads.
+        package var reason: String {
+            switch self {
+            case .reviewBusy: WorkspaceHold.reviewBusy.sentence
+            case .beingFinished: WorkspaceHold.beingFinished.sentence
+            case .addingProject: WorkspaceHold.addingProject.sentence
+            case .kept(let reason): reason
+            }
+        }
     }
 
     /// A Delete the window asks for.

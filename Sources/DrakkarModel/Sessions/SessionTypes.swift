@@ -252,7 +252,7 @@ package struct Exploration: Codable, Sendable, Hashable {
             Phrase(amount: fetches, verb: "fetched", one: "URL", many: "URLs"),
         ]
         let text = phrases.filter { $0.amount > 0 }
-            .map { "\($0.verb) \(TranscriptPhrase.plural($0.amount, $0.one, $0.many))" }
+            .map { "\($0.verb) \(plural($0.amount, $0.one, $0.many))" }
             .joined(separator: ", ")
         return text.prefix(1).uppercased() + text.dropFirst()
     }

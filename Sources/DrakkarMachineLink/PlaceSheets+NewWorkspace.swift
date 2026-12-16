@@ -5,7 +5,7 @@ import Foundation
 
 /// The Machine row of New workspace: the machines of the project's places, the one the dialog opened on chosen, Add
 /// to for the servers without a place.
-extension PlaceSheets {
+extension PlaceSheets: ProjectPlaces {
     /// The machines New workspace offers for `project`; `nil` while the project lives on this Mac alone and no server
     /// could take it.
     package func newWorkspaceMachines(for project: ProjectStore) -> NewWorkspaceMachines? {

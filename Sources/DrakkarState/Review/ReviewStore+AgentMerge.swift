@@ -185,7 +185,7 @@ extension ReviewStore {
             let title = stop.rightBeforeGit ? "Nothing merged" : "\(call.name) not merged"
             notice = .failure(title: title, detail: stop.sentence)
         case .failed(let failure):
-            notice = .failure(title: "Merge failed", detail: failure.sentence)
+            notice = .failure(title: "Merge failed", detail: ErrorText.of(failure))
             await project?.refreshGit()
         case .syncedChanged:
             // An agent's merge writes no choices.
@@ -357,8 +357,8 @@ extension ReviewStore {
     /// - Returns: One sentence; `nil` when the workspace may go.
     func keepsAfterTurn(_ workspace: WorkspaceModel, tabs asked: Set<UUID>, paneID: String) -> String? {
         guard let project else { return nil }
-        if let open = openDialogName(of: workspace) { return "It is open in Review's \(open) dialog." }
-        if hasWorkingAgent(in: workspace, besides: nil) { return "An agent in it is working." }
+        if let open = openDialogName(of: workspace) { return WorkspaceHold.openDialog(open).sentence }
+        if hasWorkingAgent(in: workspace, besides: nil) { return WorkspaceHold.agentWorking.sentence }
         let tabs = project.tabs(for: workspace)
         if tabs.contains(where: { !asked.contains($0.id) }) { return "A tab was opened in it after the merge." }
         let others = tabs.filter { tab in !tab.orderedPanes.contains { $0.agentID == paneID } }

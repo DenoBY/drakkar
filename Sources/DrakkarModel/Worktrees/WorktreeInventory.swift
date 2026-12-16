@@ -37,17 +37,17 @@ package protocol WorktreeInventory: Sendable {
     ///
     /// - Parameters:
     ///   - repository: Any worktree of the repository.
-    ///   - legacyFolder: The folder inside the repository that held workspaces before the workspace root.
+    ///   - inRepositoryFolder: The folder inside the repository with in-repository workspaces.
     ///   - drakkarRoot: The workspace root, `nil` while workspaces live in the repository.
     /// - Returns: The worktrees with their kinds, parents, nesting and gitdirs.
     /// - Throws: `GitError` when git cannot list the worktrees or find the common dir; when the machine cannot be
     ///   asked, its error.
-    func inventory(of repository: URL, legacyFolder: String, drakkarRoot: URL?) async throws -> Inventory
+    func inventory(of repository: URL, inRepositoryFolder: String, drakkarRoot: URL?) async throws -> Inventory
 
     /// Returns the workspaces of a project laid out as `layout`, as its machine lists them: a host follows the
     /// project from then on and tells when they change.
     ///
-    /// - Throws: As ``inventory(of:legacyFolder:drakkarRoot:)``.
+    /// - Throws: As ``inventory(of:inRepositoryFolder:drakkarRoot:)``.
     func workspaces(of project: URL, layout: WorktreeLayout) async throws -> Inventory
 
     /// Lets go of a project ``workspaces(of:layout:)`` listed, as when it closed: its machine stops following it.
@@ -106,10 +106,10 @@ package protocol AgentCopyProbe: Sendable {
 }
 
 extension WorktreeInventory {
-    /// The project's worktrees read as ``inventory(of:legacyFolder:drakkarRoot:)`` reads them, for an inventory
+    /// The project's worktrees read as ``inventory(of:inRepositoryFolder:drakkarRoot:)`` reads them, for an inventory
     /// that follows nothing.
     package func workspaces(of project: URL, layout: WorktreeLayout) async throws -> Inventory {
-        try await inventory(of: project, legacyFolder: layout.legacyFolder, drakkarRoot: layout.root)
+        try await inventory(of: project, inRepositoryFolder: layout.inRepositoryFolder, drakkarRoot: layout.root)
     }
 
     /// An inventory that follows nothing has nothing to let go of.

@@ -43,7 +43,7 @@ struct EditScopeFacts: Sendable {
         /// The main checkout or workspace an agent's copy is shown under.
         var owner: URL?
 
-        var isWorkspace: Bool { kind == .workspace || kind == .legacyWorkspace }
+        var isWorkspace: Bool { kind == .workspace || kind == .inRepositoryWorkspace }
     }
 
     /// The copies of the project itself and of one of its members.
@@ -132,12 +132,12 @@ struct EditScopeFacts: Sendable {
                 && (isMultiRepo || entry.marker?.groupID == nil)
         }
         var copies = Copies()
-        for entry in entries where entry.kind == .workspace || entry.kind == .legacyWorkspace {
+        for entry in entries where entry.kind == .workspace || entry.kind == .inRepositoryWorkspace {
             guard !isBeingCreated(entry.worktree.path) else { continue }
             copies.workspaces.append(Self.copy(of: entry))
         }
         let mainKeys = Set([projectKey] + (inventory.entries.first.map { [Self.key($0.worktree.path)] } ?? []))
-        for entry in entries where entry.kind != .workspace && entry.kind != .legacyWorkspace {
+        for entry in entries where entry.kind != .workspace && entry.kind != .inRepositoryWorkspace {
             var copy = Self.copy(of: entry)
             if case .agent = entry.kind {
                 copy.owner = owner(of: entry, in: inventory, mainKeys: mainKeys, workspaces: copies.workspaces)

@@ -1,3 +1,4 @@
+import DrakkarModel
 import Foundation
 
 /// Why this Mac is kept awake now or not, as its host's `AwakeStatus` tells it, with the servers' agents beside:
@@ -71,19 +72,15 @@ package struct AwakeNow: Hashable, Sendable {
     package var line: String {
         if isKeeping {
             var parts: [String] = []
-            if agents > 0 { parts.append(Self.count(agents, "agent") + " working") }
-            if runs > 0 { parts.append(Self.count(runs, "automation run") + " going") }
+            if agents > 0 { parts.append(plural(agents, "agent") + " working") }
+            if runs > 0 { parts.append(plural(runs, "automation run") + " going") }
             return "Now: keeping this Mac awake — \(parts.joined(separator: " and ")) here."
         }
         let elsewhere = serverAgents.filter { $0.agents > 0 }
         guard !elsewhere.isEmpty else { return "Now: nothing works on this Mac." }
         let total = elsewhere.reduce(0) { $0 + $1.agents }
         let machines = elsewhere.map(\.machine).joined(separator: ", ")
-        return "Now: nothing works on this Mac. \(Self.count(total, "agent")) work\(total == 1 ? "s" : "") on "
+        return "Now: nothing works on this Mac. \(plural(total, "agent")) work\(total == 1 ? "s" : "") on "
             + "\(machines); \(total == 1 ? "it doesn't" : "they don't") need this Mac awake."
-    }
-
-    private static func count(_ count: Int, _ noun: String) -> String {
-        count == 1 ? "1 \(noun)" : "\(count) \(noun)s"
     }
 }

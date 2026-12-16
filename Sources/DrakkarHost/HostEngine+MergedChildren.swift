@@ -169,17 +169,14 @@ extension HostEngine {
     private func mayGo(_ retiring: DeleteRetiring) async -> String? {
         let keys = Set(retiring.folders.map(PathKey.normalized))
         if subscribers(of: .workspaces).isEmpty {
-            return onlyIdleAgentsPlaced(in: keys) ? nil : Self.notIdle
+            return onlyIdleAgentsPlaced(in: keys) ? nil : WorkspaceHold.notOnlyIdleAgents.sentence
         }
         if let kept = await askToRetire(retiring) { return kept }
         // Re-check after await: a dialog may have opened about it, or an agent another client holds started there, while
         // the clients answered.
-        if !busyStatuses(in: keys, besides: nil).isEmpty { return "An agent in it is working." }
-        return dialog(at: PathKey.normalized(retiring.workspace)).map { "It is open in Review's \($0) dialog." }
+        if !busyStatuses(in: keys, besides: nil).isEmpty { return WorkspaceHold.agentWorking.sentence }
+        return dialog(at: PathKey.normalized(retiring.workspace)).map { WorkspaceHold.openDialog($0).sentence }
     }
-
-    /// Why a merged child stays while a pane other than an idle agent's is placed there.
-    static let notIdle = "Something other than an idle agent is open in it."
 
     /// True when every pane placed in the folders `keys` is an agent's that neither works nor waits.
     ///
@@ -477,7 +474,7 @@ extension HostEngine {
     private func listed(_ project: URL, layout: WorktreeLayout) async -> Inventory? {
         try? await deleter.inventory.inventory(
             of: project,
-            legacyFolder: layout.legacyFolder,
+            inRepositoryFolder: layout.inRepositoryFolder,
             drakkarRoot: layout.root
         )
     }

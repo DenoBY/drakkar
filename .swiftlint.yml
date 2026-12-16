@@ -223,6 +223,14 @@ custom_rules:
     regex: "[lL]og\\??\\.(debug|info|notice|error|fault)\\(\\s*\"[^\"\\n]*\\\\\\((String\\(describing: )?(error|failure)(\\.localizedDescription)?\\)"
     message: "ERR-2: the message is public and reaches the log file unredacted; log an error with error(_:error:context:)"
     severity: error
+  error_text_direct:
+    included: "Sources/(DrakkarUI|DrakkarState|DrakkarMachineLink)/.*\\.swift"
+    regex: "^(?![^\\n]*(DrakkarLog|[lL]og\\w*\\??\\.(debug|info|notice|warning|error|fault)\\())[^\\n]*?(\\.localizedDescription\\b|\\b(error|failure|err)\\??\\.(description|sentence)\\b(?!\\s*\\()|\\\\\\((String\\(describing: *)?(error|failure|err)\\))"
+    excluded_match_kinds:
+      - comment
+      - doccomment
+    message: "ERR-4: words of an error for people are ErrorText.of(error), its type's UserFacingError.sentence; the raw error only in a log"
+    severity: error
   no_block_comments:
     regex: "/\\*"
     match_kinds: comment

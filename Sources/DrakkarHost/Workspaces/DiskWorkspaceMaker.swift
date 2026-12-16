@@ -82,20 +82,20 @@ package struct DiskWorkspaceMaker: WorkspaceMaker {
         self.worktreesAdded = worktreesAdded
     }
 
-    package func layout(for project: URL, root: URL?, legacyFolder: String, isRepository: Bool) async throws
+    package func layout(for project: URL, root: URL?, inRepositoryFolder: String, isRepository: Bool) async throws
         -> WorktreeLayout
     {
         let name = project.standardizedFileURL.lastPathComponent
         guard isRepository else {
             // Without a common dir the folder's own path keeps two roots named alike apart.
             let path = URL(filePath: resolvedPath(project), directoryHint: .isDirectory)
-            return WorktreeLayout(root: root, legacyFolder: legacyFolder, repoName: name, commonDir: path)
+            return WorktreeLayout(root: root, inRepositoryFolder: inRepositoryFolder, repoName: name, commonDir: path)
         }
         let commonDir = try await gitCall { try await git.commonDir(in: project) }
         // Every project laid out counts: its workspaces may lie where no other project looks for blocks.
         await ports.remember([commonDir])
         let resolved = URL(filePath: resolvedPath(commonDir), directoryHint: .isDirectory)
-        return WorktreeLayout(root: root, legacyFolder: legacyFolder, repoName: name, commonDir: resolved)
+        return WorktreeLayout(root: root, inRepositoryFolder: inRepositoryFolder, repoName: name, commonDir: resolved)
     }
 
     package func nextFreeName(in project: URL, layout: WorktreeLayout, excluding: Set<String>) async throws -> String {
@@ -348,7 +348,7 @@ package struct DiskWorkspaceMaker: WorkspaceMaker {
     /// copies folder, worktrees and local branches.
     func usedNames(in project: URL, layout: WorktreeLayout) async throws -> Set<String> {
         var used = Set<String>()
-        var folders = [project.appending(path: layout.legacyFolder, directoryHint: .isDirectory)]
+        var folders = [project.appending(path: layout.inRepositoryFolder, directoryHint: .isDirectory)]
         if layout.root != nil {
             // Subagents' copies live in `<root>/<repo key>/agents` even before the folder exists.
             used.insert(WorktreeLocation.agentsFolder)
@@ -367,13 +367,7 @@ package struct DiskWorkspaceMaker: WorkspaceMaker {
         let worktrees = try await gitCall { try await git.worktrees(in: project) }
         used.formUnion(worktrees.dropFirst().map(\.path.lastPathComponent))
         let refs = try await gitCall { try await git.refs(in: project) }
-        for ref in refs where ref.kind == .local {
-            used.insert(ref.name)
-            // Older versions named the branch of `ws-3` `worktree-ws-3`.
-            if ref.name.hasPrefix(WorktreeLocation.legacyBranchPrefix) {
-                used.insert(String(ref.name.dropFirst(WorktreeLocation.legacyBranchPrefix.count)))
-            }
-        }
+        used.formUnion(refs.filter { $0.kind == .local }.map(\.name))
         return used
     }
 

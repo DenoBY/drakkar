@@ -118,42 +118,32 @@ extension HostEngine {
     private func stop(_ target: AgentDeleteTarget, folders: Set<String>, _ ask: AgentDeleteAsk) async -> String? {
         let name = target.name
         let hold = ask.facts.hold
-        if let open = dialog(at: target.key) { return AgentDelete.openDialog(name, open) }
+        if let open = dialog(at: target.key) { return WorkspaceHold.openDialog(open).sentence }
         let busy = busyStatuses(in: folders, besides: ask.agentID)
         if !busy.isEmpty { return AgentStatus.busyRefusal(of: name, statuses: busy) }
-        let group = target.group != nil
         // Review busy keeps a workspace of several repositories before what runs in it, as the window always did.
-        if group, hold == .reviewBusy { return AgentDelete.reviewBusy }
-        if let running = await running(in: target, rows: ask.rows) {
-            return group
-                ? AgentGroupDelete.refusal(of: name, while: running) : AgentDelete.refusal(of: name, while: running)
-        }
-        switch hold {
-        case .reviewBusy?: return AgentDelete.reviewBusy
-        case .beingFinished?: return AgentDelete.beingFinished
-        case .addingProject?: return AgentGroupDelete.addingProject
-        case .kept(let reason)?: return reason
-        case nil: return nil
-        }
+        if target.group != nil, hold == .reviewBusy { return WorkspaceHold.reviewBusy.sentence }
+        if let running = await running(in: target, rows: ask.rows) { return running.sentence }
+        return hold?.reason
     }
 
     /// What runs in `target` that keeps a Delete from it: as the window's rows show it being made or deleted, else as
     /// the engine counts creations and removals; the setups the engine and its clients run, and those the window told.
-    private func running(in target: AgentDeleteTarget, rows: WorkspaceRowsFacts?) async -> AgentDelete.Running? {
+    private func running(in target: AgentDeleteTarget, rows: WorkspaceRowsFacts?) async -> WorkspaceHold? {
         let now = await runningNow()
         let busy = { (key: String) in rows?.row(at: key)?.busy }
         let creating = rows == nil ? now.creating.contains(target.key) : busy(target.key) == .creating
         guard let record = target.group else {
             guard rows != nil else { return now.keepingDelete(of: target.key) }
-            if creating { return .creation }
-            if busy(target.key) == .deleting { return .removal }
-            return now.byPath[target.key].map { $0 == .fullSetup ? .fullSetup : .command }
+            if creating { return .beingCreated }
+            if busy(target.key) == .deleting { return .beingDeleted }
+            return now.byPath[target.key] == nil ? nil : .setupRunning
         }
-        if creating { return .creation }
+        if creating { return .beingCreated }
         for key in [target.key] + record.members.map({ PathKey.normalized($0.worktree) }) {
             let removing = rows == nil ? now.removing.contains { PathKey.isWithin(key, $0) } : busy(key) == .deleting
-            if removing { return .removal }
-            if now.byPath[key] != nil { return .command }
+            if removing { return .beingDeleted }
+            if now.byPath[key] != nil { return .setupRunning }
         }
         return nil
     }

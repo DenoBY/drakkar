@@ -592,12 +592,6 @@ package final class CSVTableView: FlippedView, NSTextFieldDelegate {
     /// The filter's field.
     package var filterField: NSTextField { field }
 
-    /// The width of each column.
-    package var columnWidthsShown: [CGFloat] {
-        guard let shown else { return [] }
-        return (0..<shown.columnCount).map(shown.columnWidth)
-    }
-
     /// The middle of a column's header, in window coordinates.
     package func headerPoint(ofColumn column: Int) -> NSPoint? {
         guard let shown, column < shown.columnCount else { return nil }

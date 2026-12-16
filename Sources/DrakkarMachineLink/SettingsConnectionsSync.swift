@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarModel
 import DrakkarProtocol
 import DrakkarState
 import DrakkarUI
@@ -146,9 +147,9 @@ package final class SettingsConnectionsSync {
         case .host(.refused(let reason)):
             "the server refused: \(reason.rawValue)"
         case .host(let error):
-            error.sentence
+            ErrorText.of(error)
         case .source(let error):
-            error.sentence
+            ErrorText.of(error)
         }
     }
 }

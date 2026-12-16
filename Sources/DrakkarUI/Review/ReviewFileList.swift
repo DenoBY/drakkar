@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 
 /// CHANGED FILES in the sidebar of the Review mode: the header and a ``ChangedFilesTree`` of the changed
@@ -177,7 +178,7 @@ package final class ReviewFileList: Surface {
         isLoading: Bool = false
     ) {
         noFiles.isHidden = !files.isEmpty || isLoading || shows.agentFiles
-        let total = ReviewNaming.plural(tracked, "file", "files")
+        let total = plural(tracked, "file", "files")
         if count.stringValue != total {
             count.stringValue = total
             needsLayout = true

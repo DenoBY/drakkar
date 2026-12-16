@@ -256,7 +256,7 @@ extension HostEngine {
         let layout = try await maker.layout(
             for: root,
             root: folder.root,
-            legacyFolder: folder.legacyFolder,
+            inRepositoryFolder: folder.inRepositoryFolder,
             isRepository: true
         )
         await lists.laidOut(root, as: layout)

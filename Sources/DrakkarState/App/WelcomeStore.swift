@@ -94,7 +94,6 @@ package final class WelcomeStore {
     private var activity: [String: Date] = [:]
     private var scanned: [FoundProject] = []
 
-    private static let log = DrakkarLog(.app)
     /// The first run lists this many folders the agent worked in.
     package static let foundLimit = 5
     /// Number of tile colours the UI has.

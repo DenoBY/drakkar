@@ -178,7 +178,7 @@ package final class ServerConnector: ServerConnecting {
         switch failure {
         case .cancelled: break
         case .authenticationFailed: if hasPublicKey { model?.lacksKey() } else { model?.lacksPublicKey() }
-        default: model?.unreachable(failure.sentence)
+        default: model?.unreachable(ErrorText.of(failure))
         }
     }
 

@@ -88,21 +88,17 @@ extension DiskWorkspaceMaker {
     /// - Returns: The folder's new name, `nil` when it could not be moved; it is left as it was then.
     private func moveAside(in workspace: URL) -> String? {
         let folder = ScriptsFolder.entry(in: workspace)
-        var number = 1
-        while true {
-            let name = number == 1 ? DrakkarFolder.keptName : "\(DrakkarFolder.keptName)-\(number)"
-            let aside = workspace.appending(path: name, directoryHint: .isDirectory)
+        func aside(_ name: String) -> URL { workspace.appending(path: name, directoryHint: .isDirectory) }
+        let name = NumberedName.free(DrakkarFolder.keptName) { name in
             var info = stat()
-            if lstat(aside.path(percentEncoded: false), &info) != 0 {
-                do {
-                    try FileManager.default.moveItem(at: folder, to: aside)
-                    return name
-                } catch {
-                    platform.log.error("Moving .drakkar/workspace aside failed", error: error)
-                    return nil
-                }
-            }
-            number += 1
+            return lstat(aside(name).path(percentEncoded: false), &info) == 0
+        }
+        do {
+            try FileManager.default.moveItem(at: folder, to: aside(name))
+            return name
+        } catch {
+            platform.log.error("Moving .drakkar/workspace aside failed", error: error)
+            return nil
         }
     }
 

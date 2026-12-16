@@ -65,7 +65,7 @@ final class AutomationsPageUI {
         do throws(AutomationActionError) {
             state.keep(read: try await automations.read(path, in: slug), at: key)
         } catch {
-            state.keep(unreadableRead: error.description, at: key)
+            state.keep(unreadableRead: ErrorText.of(error), at: key)
         }
     }
 

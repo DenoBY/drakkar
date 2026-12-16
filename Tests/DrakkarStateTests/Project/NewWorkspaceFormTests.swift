@@ -22,6 +22,6 @@ struct NewWorkspaceFormTests {
         let project = await harness.open()
         let folder = project.newWorkspaceFolder(named: "ws-4")
         #expect(folder?.lastPathComponent == "ws-4")
-        #expect(folder?.deletingLastPathComponent().lastPathComponent == Settings.oldDefaultWorktreesFolder)
+        #expect(folder?.deletingLastPathComponent().lastPathComponent == Settings.inRepositoryDefaultWorktreesFolder)
     }
 }

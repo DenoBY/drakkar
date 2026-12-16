@@ -75,7 +75,7 @@ struct WindowDeleteToolTests {
         let layout = try await maker.layout(
             for: server.repository,
             root: server.root.appending(path: "workspaces", directoryHint: .isDirectory),
-            legacyFolder: ".worktrees",
+            inRepositoryFolder: ".worktrees",
             isRepository: true
         )
         let made = try await maker.create(
@@ -109,8 +109,8 @@ struct WindowDeleteToolTests {
     func windowFactsRefuse() async throws {
         let fixture = try await fixture()
         let busy = await fixture.delete(fixture.facts(caller: "pane-main", hold: .beingFinished))
-        #expect(busy.isError && busy.text == "Not deleted: \(AgentDelete.beingFinished)")
-        #expect(busy.change == Self.kept(AgentDelete.beingFinished))
+        #expect(busy.isError && busy.text == "Not deleted: \(WorkspaceHold.beingFinished.sentence)")
+        #expect(busy.change == Self.kept(WorkspaceHold.beingFinished.sentence))
         let row = WorkspaceRowsFacts.Row(
             path: fixture.key,
             note: "No tab open",
@@ -126,7 +126,7 @@ struct WindowDeleteToolTests {
             fixture.facts(caller: "pane-main"),
             rows: WorkspaceRowsFacts(rows: [row], creating: [])
         )
-        let stillCreated = AgentDelete.refusal(of: fixture.name, while: .creation)
+        let stillCreated = WorkspaceHold.beingCreated.sentence
         #expect(creating.text == "Not deleted: \(stillCreated)" && creating.change == Self.kept(stillCreated))
         let notes = await fixture.delete(fixture.facts(caller: "pane-main", unsentNotes: 1))
         #expect(notes.isError && notes.text == "Not deleted: It has 1 unsent review note.", "\(notes.text)")

@@ -250,7 +250,7 @@ extension FlowsStore {
         do {
             return try FlowFile.parseLine(FlowFile.serialize(line), id: line.id, reserved: reserved)
         } catch {
-            throw FlowProposalRefusal("a line that is not one of a flow's files: \(error)")
+            throw FlowProposalRefusal("a line that is not one of a flow's files: \(ErrorText.of(error))")
         }
     }
 

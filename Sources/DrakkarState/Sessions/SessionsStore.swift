@@ -495,7 +495,7 @@ package final class SessionsStore {
             try await store(ofSession: id).services.sessions.rename(session, to: trimmed)
         } catch {
             Self.log.error("Rename failed", error: error)
-            project.notice = .failure(title: "Session not renamed", detail: error.sentence)
+            project.notice = .failure(title: "Session not renamed", detail: ErrorText.of(error))
             return
         }
         // Re-check after await: the list may have been reloaded with the new title already, and

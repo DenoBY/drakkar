@@ -101,11 +101,10 @@ struct WorktreeManagerTests {
         #expect(try await named.withLock { $0 }?.value == "ws-1")
     }
 
-    @Test("Next free name skips folders in the root and the old folder, branches old and new, and worktrees")
+    @Test("Next free name skips folders in the root and the in-repository folder, branches and worktrees")
     func nextFreeName() async throws {
         let project = try await project()
         #expect(try await manager.nextFreeName(in: project.url, layout: project.layout) == "ws-1")
-        try await project.repo.git("branch", "worktree-ws-1")
         try await project.repo.git("branch", "ws-2")
         let fileManager = FileManager.default
         try fileManager.createDirectory(

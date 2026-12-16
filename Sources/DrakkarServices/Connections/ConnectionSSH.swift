@@ -693,9 +693,6 @@ package struct SSHConnectionRunner: Sendable {
 
 /// The `ssh` a script finds first in its PATH: `ssh <connection> <command>` through Drakkar, which keeps the key.
 enum SSHScriptWrapper {
-    /// The variable that carries the folder to put first in a script's PATH until it starts.
-    static let pathPrefixVariable = "DRAKKAR_SSH_BIN"
-
     /// Writes the wrapper for the connections a script may reach.
     ///
     /// - Parameters:

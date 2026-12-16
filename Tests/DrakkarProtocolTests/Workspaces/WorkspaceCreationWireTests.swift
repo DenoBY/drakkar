@@ -12,7 +12,7 @@ struct WorkspaceCreationWireTests {
     private static func call(setup: CreationSetup?) -> WorkspaceCall {
         .create(
             project: project,
-            layout: WorktreeLayout(root: nil, repoKey: "app", legacyFolder: ".worktrees"),
+            layout: WorktreeLayout(root: nil, repoKey: "app", inRepositoryFolder: ".worktrees"),
             options: WorkspaceOptions(name: "ws-1", base: "main"),
             preferences: ProjectPreferences(root: project),
             setup: setup

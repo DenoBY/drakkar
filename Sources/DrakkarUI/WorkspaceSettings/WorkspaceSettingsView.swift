@@ -93,7 +93,6 @@ package enum WorkspaceSettingsMetrics {
     static let ghostOffset: CGFloat = DesignTokens.Space.s10
     /// A line inside the folder of another line stands this far in under it, as the Files tree's steps.
     package static let treeIndent = FilesMetrics.treeIndent
-    static let sendChevron: CGFloat = 9
 }
 
 /// The Workspace settings card of the machine and entry picked: a new form each time, so nothing of the last one

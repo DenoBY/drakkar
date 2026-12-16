@@ -150,10 +150,7 @@ package final class MachineStore: Service {
     /// A name for a new server like `name` that no server has yet: `dev-4`, else `dev-4-2` and on.
     package func freeName(like name: String) -> String {
         let taken = Set(servers.map(\.name) + [thisMac.client.clientInfo.name])
-        guard taken.contains(name) else { return name }
-        var number = 2
-        while taken.contains("\(name)-\(number)") { number += 1 }
-        return "\(name)-\(number)"
+        return NumberedName.free(name) { taken.contains($0) }
     }
 
     /// Adds a server that Connect a server reached, with the link its setup started or will start; a server of the

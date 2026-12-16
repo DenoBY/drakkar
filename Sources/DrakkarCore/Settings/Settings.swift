@@ -49,10 +49,6 @@ package struct Settings: Sendable, Hashable, Codable {
     /// Where new workspaces go: a path from `~` or `/` (see `WorktreeLocation`), or a folder of the
     /// repository for the in-repository layout of older versions.
     package var worktreesFolder = WorktreeLocation.defaultRoot
-    /// Prefix of the workspace branches older versions made, such as `worktree-ws-3`.
-    ///
-    /// New workspaces get `type/name` or `ws-N`; the prefix is only recognized.
-    package var branchPrefix = Settings.legacyBranchPrefix
     /// The types offered before a branch name in New workspace, such as `feature` in `feature/login`.
     package var branchTypes = BranchName.defaultTypes
     /// Whether Delete removes a merged workspace branch unless the user picks otherwise.
@@ -76,10 +72,8 @@ package struct Settings: Sendable, Hashable, Codable {
 }
 
 extension Settings {
-    /// The workspaces folder of older versions, inside the repository.
-    package static let oldDefaultWorktreesFolder = WorktreeLocation.oldDefaultFolder
-    /// The branch prefix of older versions.
-    package static let legacyBranchPrefix = WorktreeLocation.legacyBranchPrefix
+    /// The in-repository workspaces folder when the Location setting names none.
+    package static let inRepositoryDefaultWorktreesFolder = WorktreeLocation.inRepositoryDefaultFolder
 
     /// Returns the root new workspaces go to, `nil` when the setting names a folder inside the repository.
     package func worktreesRoot(home: URL) -> URL? {
@@ -88,7 +82,7 @@ extension Settings {
 
     /// The folder inside the repository that holds in-repository workspaces.
     ///
-    /// The setting itself when it is relative, else the old default, where workspaces made by older
+    /// The setting itself when it is relative, else the default in-repository folder, where workspaces made by older
     /// versions still live.
     package var inRepositoryWorktreesFolder: String {
         WorktreeLocation.inRepositoryFolder(setting: worktreesFolder)

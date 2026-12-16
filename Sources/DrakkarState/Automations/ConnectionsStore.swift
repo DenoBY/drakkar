@@ -309,7 +309,7 @@ package final class ConnectionsStore {
         do throws(ConnectionSecretError) {
             return try await config.secrets.hasValue(secret, in: connection)
         } catch {
-            throw .refused(reason: error.description)
+            throw .refused(reason: ErrorText.of(error))
         }
     }
 
@@ -566,7 +566,7 @@ package final class ConnectionsStore {
             resolved = try await services.connections.resolved(named: name)
         } catch {
             guard !Task.isCancelled else { return }
-            await finish(name, .failed(Self.refusal(error.description)))
+            await finish(name, .failed(Self.refusal(ErrorText.of(error))))
             return
         }
         let result = await services.client.test(resolved)
@@ -622,7 +622,7 @@ package final class ConnectionsStore {
             case .hostNotConfirmed: return .failed(.notTrusted)
             case .timedOut: return .failed(.timedOut(place, seconds: SSHKnownHosts.answerSeconds))
             case .failed(let failure): return .failed(failure)
-            case .refused, .notSSH, .cancelled, .local: return .failed(refusal(error.description))
+            case .refused, .notSSH, .cancelled, .local: return .failed(refusal(ErrorText.of(error)))
             }
         }
     }
@@ -872,7 +872,7 @@ package final class ConnectionsStore {
         do throws(ConnectionsConfigError) {
             result = try await config.saveFromForm(connection, replacing: shown)
         } catch {
-            throw .refused(reason: error.description)
+            throw .refused(reason: ErrorText.of(error))
         }
         await refresh()
         return result
@@ -932,7 +932,7 @@ package final class ConnectionsStore {
         do throws(ConnectionsConfigError) {
             try await services.connections.propose(connection)
         } catch {
-            throw .refused(reason: error.description)
+            throw .refused(reason: ErrorText.of(error))
         }
         // The same settings again: whatever waits was not this agent's doing.
         if before != connection {
@@ -961,7 +961,7 @@ package final class ConnectionsStore {
             try await config.allow(name, shown: shown)
         } catch {
             await refresh()
-            throw .refused(reason: error.description)
+            throw .refused(reason: ErrorText.of(error))
         }
         await refresh()
         testSignInServer(name)
@@ -981,7 +981,7 @@ package final class ConnectionsStore {
         do throws(ConnectionsConfigError) {
             try await config.remove(name)
         } catch {
-            throw .refused(reason: error.description)
+            throw .refused(reason: ErrorText.of(error))
         }
         deleted[name]?.forget.cancel()
         deleted[name] = PendingDeletion(
@@ -1042,7 +1042,7 @@ package final class ConnectionsStore {
     /// - Throws: `AutomationActionError.refused` when Keychain kept the values; the name is not to be used then.
     private func endDeletion(of name: String) async throws(AutomationActionError) {
         if let failure = await erasingDeletion(of: name) {
-            throw .refused(reason: "The values of the deleted \(name) are still in Keychain: \(failure.description)")
+            throw .refused(reason: "The values of the deleted \(name) are still in Keychain: \(ErrorText.of(failure))")
         }
     }
 
@@ -1090,7 +1090,7 @@ package final class ConnectionsStore {
             if let failure = await erasingDeletion(of: name) {
                 Self.log.error("A deleted connection's values stayed", error: failure)
             }
-            throw .refused(reason: error.description)
+            throw .refused(reason: ErrorText.of(error))
         }
         await refresh()
         await signIns.readThisMac([name], tellsExpiry: false)
@@ -1118,7 +1118,7 @@ package final class ConnectionsStore {
             try await services.connections.rename(name, to: newName)
         } catch {
             app?.connectionsSync?.renamesEnded([])
-            throw .refused(reason: error.description)
+            throw .refused(reason: ErrorText.of(error))
         }
         app?.connectionsSync?.renamesEnded([rename])
         await apply([rename], from: before, whenRenamed: whenRenamed)
@@ -1314,7 +1314,7 @@ package final class ConnectionsStore {
             renames = try await change(config, eraseDeletedValues)
         } catch {
             app?.connectionsSync?.renamesEnded([])
-            throw .refused(reason: error.description)
+            throw .refused(reason: ErrorText.of(error))
         }
         app?.connectionsSync?.renamesEnded(renames)
         await apply(renames, from: before) { whenRenamed(renames) }
@@ -1407,7 +1407,7 @@ package final class ConnectionsStore {
             case .connection(let name): try await config.bind(connection: name, to: binding)
             }
         } catch {
-            throw .refused(reason: error.description)
+            throw .refused(reason: ErrorText.of(error))
         }
         await refresh()
         // A binding changes nothing anybody has to undo, unless it stopped automations.
@@ -1498,7 +1498,7 @@ package final class ConnectionsStore {
             }
         } catch {
             await takeBackValues(of: additions.map(\.connection.name), config: config)
-            throw .refused(reason: error.description)
+            throw .refused(reason: ErrorText.of(error))
         }
     }
 
@@ -1542,7 +1542,7 @@ package final class ConnectionsStore {
         do throws(KeychainError) {
             before = try await config.secrets.values(of: Array(values.keys), in: name, asking: true)
         } catch {
-            throw .refused(reason: error.description)
+            throw .refused(reason: ErrorText.of(error))
         }
         do throws(ConnectionSecretError) {
             for (secret, value) in values.sorted(by: { $0.key < $1.key }) {
@@ -1550,7 +1550,7 @@ package final class ConnectionsStore {
             }
         } catch {
             await putBack(before, of: Array(values.keys), in: name, config: config)
-            throw .refused(reason: error.description)
+            throw .refused(reason: ErrorText.of(error))
         }
         guard isWanted() else {
             await putBack(before, of: Array(values.keys), in: name, config: config)
@@ -1602,7 +1602,7 @@ package final class ConnectionsStore {
         do throws(ConnectionSecretError) {
             try await config.secrets.set(value, for: secret, in: connection)
         } catch {
-            throw .refused(reason: error.description)
+            throw .refused(reason: ErrorText.of(error))
         }
         app?.connectionsSync?.connectionsChanged()
     }
@@ -1625,7 +1625,7 @@ package final class ConnectionsStore {
                 try await config.secrets.set(passphrase, for: SSHServer.passphraseSecretName, in: connection)
             }
         } catch {
-            throw .refused(reason: error.description)
+            throw .refused(reason: ErrorText.of(error))
         }
     }
 
@@ -1675,7 +1675,7 @@ package final class ConnectionsStore {
         do throws(ConnectionsConfigError) {
             try await config.add(imported)
         } catch {
-            throw .refused(reason: error.description)
+            throw .refused(reason: ErrorText.of(error))
         }
         await refresh()
         testSignInServer(imported.connection.name)

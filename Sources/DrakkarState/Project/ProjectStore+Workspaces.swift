@@ -368,7 +368,7 @@ extension ProjectStore {
     /// The folder new workspaces go to inside the project, which may not be made yet.
     package var workspacesFolder: URL {
         project.root.appending(
-            path: app?.settings.inRepositoryWorktreesFolder ?? Settings.oldDefaultWorktreesFolder,
+            path: app?.settings.inRepositoryWorktreesFolder ?? Settings.inRepositoryDefaultWorktreesFolder,
             directoryHint: .isDirectory
         )
     }
@@ -389,23 +389,9 @@ extension ProjectStore {
         app.remember(entry)
     }
 
-    /// Why `name` cannot be used for a new workspace, `nil` when it can.
-    package func nameProblem(_ name: String) -> WorkspaceNameProblem? {
-        let prefix = app?.settings.branchPrefix ?? Settings.legacyBranchPrefix
-        if let problem = WorkspaceName.problem(with: name, branchPrefix: prefix) { return problem }
-        return isWorkspaceNameTaken(name.trimmingCharacters(in: .whitespaces)) ? .taken : nil
-    }
-
     /// True when a workspace already uses `name` as its folder or its display name.
     package func isWorkspaceNameTaken(_ name: String) -> Bool {
         workspaces.contains { $0.folderName == name || $0.name == name }
-    }
-
-    /// A free name made from `name`, such as `ring-buffer-2`.
-    package func freeName(basedOn name: String) -> String {
-        var number = 2
-        while isWorkspaceNameTaken("\(name)-\(number)") { number += 1 }
-        return "\(name)-\(number)"
     }
 
     /// Reports files that were not copied; a failed setup shows as the strip under the workspace's tab.

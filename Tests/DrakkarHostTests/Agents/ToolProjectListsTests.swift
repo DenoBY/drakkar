@@ -32,7 +32,9 @@ struct ToolProjectListsTests {
 
     @Test("A folder inside the main checkout is listed; one where workspaces are made, or outside, is not")
     func insideTheMainCheckout() {
-        let inRepository = project(layout: WorktreeLayout(root: nil, repoKey: "shop-1a2b", legacyFolder: ".worktrees"))
+        let inRepository = project(
+            layout: WorktreeLayout(root: nil, repoKey: "shop-1a2b", inRepositoryFolder: ".worktrees")
+        )
         #expect(inRepository.lists(root))
         #expect(inRepository.lists(folder("/projects/shop/src/app")))
         #expect(inRepository.lists(folder("/projects/shop/.worktreesX")))
@@ -40,7 +42,11 @@ struct ToolProjectListsTests {
         #expect(!inRepository.lists(folder("/projects/elsewhere")))
 
         let located = project(
-            layout: WorktreeLayout(root: folder("/projects/shop/wt"), repoKey: "shop-1a2b", legacyFolder: ".worktrees")
+            layout: WorktreeLayout(
+                root: folder("/projects/shop/wt"),
+                repoKey: "shop-1a2b",
+                inRepositoryFolder: ".worktrees"
+            )
         )
         #expect(located.lists(folder("/projects/shop/src")))
         #expect(located.lists(folder("/projects/shop/wt")))
@@ -48,7 +54,11 @@ struct ToolProjectListsTests {
         #expect(!located.lists(folder("/projects/shop/.worktrees/old")))
 
         let outside = project(
-            layout: WorktreeLayout(root: folder("/home/.drakkar"), repoKey: "shop-1a2b", legacyFolder: ".worktrees")
+            layout: WorktreeLayout(
+                root: folder("/home/.drakkar"),
+                repoKey: "shop-1a2b",
+                inRepositoryFolder: ".worktrees"
+            )
         )
         #expect(outside.lists(folder("/projects/shop/src")))
     }
@@ -63,7 +73,11 @@ struct ToolProjectListsTests {
     @Test("A row the window shows where workspaces are made, and the list lacks, is missed; one elsewhere is not")
     func rowsOfTheWindow() {
         let located = project(
-            layout: WorktreeLayout(root: folder("/home/.drakkar"), repoKey: "shop-1a2b", legacyFolder: ".worktrees")
+            layout: WorktreeLayout(
+                root: folder("/home/.drakkar"),
+                repoKey: "shop-1a2b",
+                inRepositoryFolder: ".worktrees"
+            )
         )
         #expect(located.misses([root, folder("/home/.drakkar/shop-1a2b/ws-1")]))
         #expect(located.misses([folder("/projects/shop/.worktrees/old")]))

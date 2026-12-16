@@ -27,7 +27,7 @@ extension HostSuites.HostConformanceTests {
         let layout = try await maker.layout(
             for: fixture.repository,
             root: location,
-            legacyFolder: ".worktrees",
+            inRepositoryFolder: ".worktrees",
             isRepository: true
         )
         let made = try await maker.create(

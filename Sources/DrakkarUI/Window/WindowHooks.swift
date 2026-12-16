@@ -27,6 +27,13 @@ extension WorkAreaProvider {
     package func shownCopy(of project: ProjectStore) -> WorkspaceModel? { nil }
 }
 
+/// The places of projects on the machines, which the connection to servers keeps.
+@MainActor
+package protocol ProjectPlaces: AnyObject {
+    /// The machines New workspace offers for `project`; `nil` keeps this Mac alone.
+    func newWorkspaceMachines(for project: ProjectStore) -> NewWorkspaceMachines?
+}
+
 /// What the Commit window is asked to do.
 package struct CommitRequest {
     /// The copy whose changes are committed: the main checkout or a workspace.
@@ -102,8 +109,9 @@ package final class WindowHooks {
     package var machineSheets: MachineSheets?
     /// The machines' problems in the bell and what happened without this Mac; `nil` shows none.
     package var machineBell: MachineBell?
-    /// The machines where a project lives, for the Machine row of New workspace; `nil` keeps this Mac alone.
-    package var newWorkspaceMachines: ((ProjectStore) -> NewWorkspaceMachines?)?
+    /// The places of projects, for the Machine row of New workspace; weak, as the connection to servers holds them.
+    /// `nil` keeps this Mac alone.
+    package weak var places: (any ProjectPlaces)?
 
     /// Creates hooks with no part installed: every action does nothing.
     package init() {}

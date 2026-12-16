@@ -158,7 +158,7 @@ extension WorkspaceMerger {
         guard into.checkout == .inFolder else { return 0 }
         let inventory = try await deleter.inventory.inventory(
             of: part.member.project,
-            legacyFolder: part.layout.legacyFolder,
+            inRepositoryFolder: part.layout.inRepositoryFolder,
             drakkarRoot: part.layout.root
         )
         let status = try await git.status(in: into.folder).excluding(

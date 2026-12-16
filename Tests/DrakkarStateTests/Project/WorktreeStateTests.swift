@@ -566,7 +566,7 @@ struct WorkspaceNameTests {
     func names() {
         #expect(model("ws-4", branch: "feature/login-redirect", kind: .workspace).name == "login-redirect")
         #expect(model("ws-4", branch: "ws-4", kind: .workspace).name == "ws-4")
-        #expect(model("ws-2", branch: "worktree-ws-2", kind: .legacyWorkspace).name == "ws-2")
+        #expect(model("ws-2", branch: "worktree-ws-2", kind: .inRepositoryWorkspace).name == "ws-2")
         #expect(model("ws-3", branch: nil, kind: .workspace).name == "ws-3")
         let renamed = model("ws-4", branch: "fix/a", kind: .workspace)
         renamed.rename("Auth")

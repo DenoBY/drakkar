@@ -101,10 +101,10 @@ final class DeleteDialog {
     static func branchTickTitle(of noun: String, commits: Int, copyBranches: Int) -> String {
         if copyBranches > 0 {
             return "Delete the branches too: the \(noun)'s and "
-                + ReviewNaming.plural(copyBranches, "agent copy's", "agent copies'")
+                + plural(copyBranches, "agent copy's", "agent copies'")
         }
         return commits > 0
-            ? "Delete the branch too and lose " + ReviewNaming.plural(commits, "commit", "commits")
+            ? "Delete the branch too and lose " + plural(commits, "commit", "commits")
             : "Delete the branch too"
     }
 
@@ -187,7 +187,7 @@ final class DeleteDialog {
                 !losesBranch
                 ? "Off: git branch -d only, which keeps a branch that is not merged."
                 : commits > 0
-                    ? "git branch -D: the " + ReviewNaming.plural(commits, "commit is", "commits are")
+                    ? "git branch -D: the " + plural(commits, "commit is", "commits are")
                         + " on no other branch and not on origin."
                     : "git branch -D: its commits stay on other branches or on origin."
             add(tick, height: ReviewMetrics.checkboxRow)
@@ -291,7 +291,7 @@ final class DeleteDialog {
         let kept = keptChildren
         guard !kept.isEmpty, let project = store?.project else { return }
         let main = project.main.branch ?? "main"
-        let count = ReviewNaming.plural(kept.count, "child workspace", "child workspaces")
+        let count = plural(kept.count, "child workspace", "child workspaces")
         let intro =
             "\(facts.workspace.folderName) has \(count). They stay: "
             + (kept.count == 1 ? "it becomes a workspace of its own" : "each becomes a workspace of its own")
@@ -347,10 +347,10 @@ final class DeleteDialog {
         } else if !child.uncommitted.isEmpty || (child.uniqueCommits > 0 && !child.mergedIntoBase) {
             var parts: [String] = []
             if !child.uncommitted.isEmpty {
-                parts.append(ReviewNaming.plural(child.uncommitted.count, "uncommitted file", "uncommitted files"))
+                parts.append(plural(child.uncommitted.count, "uncommitted file", "uncommitted files"))
             }
             if child.uniqueCommits > 0 && !child.mergedIntoBase {
-                parts.append(ReviewNaming.plural(child.uniqueCommits, "commit", "commits"))
+                parts.append(plural(child.uniqueCommits, "commit", "commits"))
             }
             detail = parts.joined(separator: " · ") + " · unmerged"
             color = Theme.Color.statusWaiting
@@ -487,7 +487,7 @@ final class DeleteDialog {
                 row(
                     RichText()
                         .add(
-                            ReviewNaming.plural(facts.unsentNotes, "note", "notes") + " not sent to ",
+                            plural(facts.unsentNotes, "note", "notes") + " not sent to ",
                             font,
                             Theme.Color.textBody
                         )
@@ -503,7 +503,7 @@ final class DeleteDialog {
                 let files = removedWorktree(at: entry.worktree)?.uncommitted ?? []
                 let shown = files.prefix(2).joined(separator: ", ") + (files.count > 2 ? ", …" : "")
                 let text = RichText().add(
-                    ReviewNaming.plural(entry.uncommittedFiles, "uncommitted file", "uncommitted files")
+                    plural(entry.uncommittedFiles, "uncommitted file", "uncommitted files")
                         + " in \(name)" + (shown.isEmpty ? "" : ": "),
                     font,
                     Theme.Color.textBody
@@ -516,7 +516,7 @@ final class DeleteDialog {
                 rows.append(
                     row(
                         RichText().add(
-                            ReviewNaming.plural(entry.lostCommits, "commit", "commits") + " only in \(name)" + place,
+                            plural(entry.lostCommits, "commit", "commits") + " only in \(name)" + place,
                             font,
                             Theme.Color.textBody
                         ),
@@ -543,7 +543,7 @@ final class DeleteDialog {
             let shown = paths.prefix(2).joined(separator: ", ") + (paths.count > 2 ? ", …" : "")
             let text = RichText()
                 .add(
-                    ReviewNaming.plural(paths.count, "unsaved file", "unsaved files")
+                    plural(paths.count, "unsaved file", "unsaved files")
                         + " in \(copy.lastPathComponent): ",
                     font,
                     Theme.Color.textBody
@@ -678,7 +678,7 @@ final class DeleteDialog {
         switch kind {
         case .agent: .agent
         case .external: .external
-        case .main, .workspace, .legacyWorkspace: .workspace
+        case .main, .workspace, .inRepositoryWorkspace: .workspace
         }
     }
 

@@ -12,33 +12,43 @@ package struct WorktreeLayout: Sendable, Hashable, Codable {
     package var repoKey: String
     /// The folder inside the repository with in-repository workspaces: new ones when `root` is `nil`,
     /// the ones older versions made otherwise.
-    package var legacyFolder: String
+    package var inRepositoryFolder: String
 
-    package init(root: URL?, repoKey: String, legacyFolder: String = WorktreeLocation.oldDefaultFolder) {
+    // The data files keep the folder under its former name.
+    private enum CodingKeys: String, CodingKey {
+        case root, repoKey
+        case inRepositoryFolder = "legacyFolder"
+    }
+
+    package init(
+        root: URL?,
+        repoKey: String,
+        inRepositoryFolder: String = WorktreeLocation.inRepositoryDefaultFolder
+    ) {
         self.root = root
         self.repoKey = repoKey
-        self.legacyFolder = legacyFolder
+        self.inRepositoryFolder = inRepositoryFolder
     }
 
     /// Creates the layout of a repository.
     ///
     /// - Parameters:
     ///   - root: The workspace root, `nil` for workspaces inside the repository.
-    ///   - legacyFolder: The folder inside the repository with in-repository workspaces.
+    ///   - inRepositoryFolder: The folder inside the repository with in-repository workspaces.
     ///   - repoName: The folder name of the main checkout.
     ///   - commonDir: The repository's common git directory, with symlinks resolved.
-    package init(root: URL?, legacyFolder: String, repoName: String, commonDir: URL) {
+    package init(root: URL?, inRepositoryFolder: String, repoName: String, commonDir: URL) {
         self.init(
             root: root,
             repoKey: WorktreeLocation.repoKey(name: repoName, commonDir: commonDir),
-            legacyFolder: legacyFolder
+            inRepositoryFolder: inRepositoryFolder
         )
     }
 
     /// Returns the folder that holds the repository's new workspaces.
     package func workspacesFolder(project: URL) -> URL {
         guard let root else {
-            return project.appending(path: legacyFolder, directoryHint: .isDirectory)
+            return project.appending(path: inRepositoryFolder, directoryHint: .isDirectory)
         }
         return root.appending(path: repoKey, directoryHint: .isDirectory)
     }
@@ -484,12 +494,12 @@ package protocol WorkspaceMaker: Sendable {
     /// - Parameters:
     ///   - project: The main checkout, or the folder of several repositories.
     ///   - root: The workspace root the Location setting names, `nil` for workspaces inside the repository.
-    ///   - legacyFolder: The folder inside the repository with in-repository workspaces.
+    ///   - inRepositoryFolder: The folder inside the repository with in-repository workspaces.
     ///   - isRepository: False for a folder of several repositories that is no repository: its own path keeps
     ///     two folders named alike apart.
     /// - Returns: The layout.
     /// - Throws: `WorktreeError.git` when git cannot find the repository.
-    func layout(for project: URL, root: URL?, legacyFolder: String, isRepository: Bool) async throws
+    func layout(for project: URL, root: URL?, inRepositoryFolder: String, isRepository: Bool) async throws
         -> WorktreeLayout
 
     /// Returns the first `ws-N` that no folder, worktree or branch of `project` uses and `excluding` lacks.
@@ -503,7 +513,7 @@ package protocol WorkspaceMaker: Sendable {
     /// - Parameters:
     ///   - options: Name, branch, base and who asked.
     ///   - project: Root of the main checkout.
-    ///   - layout: From ``layout(for:root:legacyFolder:isRepository:)``.
+    ///   - layout: From ``layout(for:root:inRepositoryFolder:isRepository:)``.
     ///   - preferences: The project's copy list and approvals.
     ///   - events: Told once the worktree is there and while files are copied.
     /// - Returns: The workspace, its ports and what its copy did.

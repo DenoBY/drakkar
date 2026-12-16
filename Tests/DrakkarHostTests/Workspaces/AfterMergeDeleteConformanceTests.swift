@@ -30,7 +30,7 @@ extension HostSuites.HostConformanceTests {
         let layout = try await maker.layout(
             for: fixture.repository,
             root: fixture.root.appending(path: "workspaces", directoryHint: .isDirectory),
-            legacyFolder: ".worktrees",
+            inRepositoryFolder: ".worktrees",
             isRepository: true
         )
         let preferences = ProjectPreferences(root: fixture.repository)

@@ -90,7 +90,7 @@ struct ConnectionEnvironmentRow: View {
                         try await store.setEnvironment(picked, of: name)
                         state.changeProblems[name] = nil
                     } catch {
-                        state.changeProblems[name] = error.description
+                        state.changeProblems[name] = ErrorText.of(error)
                     }
                 }
             }

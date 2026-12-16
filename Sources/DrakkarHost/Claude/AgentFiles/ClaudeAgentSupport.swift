@@ -113,8 +113,6 @@ package enum ClaudeAgentSupport {
 
     /// The settings file of `claude --settings`.
     package static let settingsName = HookSettings.fileName
-    /// The status line command of a server.
-    package static let statusLineName = StatusLineScript.fileName
 
     /// Writes the files of `profile` for `address` into `folder`, replacing those of an earlier start.
     ///

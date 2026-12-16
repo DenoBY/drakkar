@@ -396,7 +396,7 @@ extension NoticePresenter {
     /// - Returns: The notice's text.
     static func mergedDetail(commits: Int, files: Int, deleted: Bool, later: Bool, stash: String?) -> String {
         var detail =
-            ReviewNaming.plural(commits, "commit", "commits") + ", " + ReviewNaming.plural(files, "file", "files")
+            plural(commits, "commit", "commits") + ", " + plural(files, "file", "files")
         if deleted { detail += " · workspace deleted" }
         if later { detail += " · deleted when \(AgentKind.defaultAgent.name)’s turn ends" }
         if let stash { detail += " · your changes stay in stash \(stash.prefix(7))" }

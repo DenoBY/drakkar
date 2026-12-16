@@ -556,11 +556,6 @@ package actor HostEngine {
     /// How long nothing has to work before the machine may sleep again: the gaps between an agent's turns.
     package static let awakeReleaseDelay = Duration.seconds(30)
 
-    /// How many outcomes of changes the engine keeps for repeats.
-    var rememberedChanges: Int {
-        get async { await changes.count }
-    }
-
     /// The folders the list of `project` follows, by their real paths, and how deep.
     func followedFolders(of project: URL) async -> [String: WatchDepth] {
         await lists.followedFolders(of: project)

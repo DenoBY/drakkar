@@ -637,13 +637,13 @@ extension ReviewWorktrees: WorktreeOccupancy {
 extension ReviewWorktrees: WorktreeInventory {
     func forgetEntry(gitdir: URL) async throws {}
 
-    func inventory(of repository: URL, legacyFolder: String, drakkarRoot: URL?) async throws -> Inventory {
+    func inventory(of repository: URL, inRepositoryFolder: String, drakkarRoot: URL?) async throws -> Inventory {
         let listed = try await workspaces(in: repository).map {
             Worktree(path: $0.path, head: "abc", branch: $0.branch)
         }
         let context = ClassifierContext(
             mainRoot: repository,
-            legacyFolder: legacyFolder,
+            inRepositoryFolder: inRepositoryFolder,
             drakkarRoot: drakkarRoot,
             home: repository,
             agents: AgentDefinitions.known.registry

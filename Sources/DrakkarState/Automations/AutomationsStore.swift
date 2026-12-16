@@ -247,7 +247,7 @@ package final class AutomationsStore {
         do throws(AutomationStoreError) {
             return try await home.store.files(of: home.slug)
         } catch {
-            throw .refused(reason: error.description)
+            throw .refused(reason: ErrorText.of(error))
         }
     }
 
@@ -259,7 +259,7 @@ package final class AutomationsStore {
         do throws(AutomationStoreError) {
             return try await home.store.read(path, in: home.slug)
         } catch {
-            throw .refused(reason: error.description)
+            throw .refused(reason: ErrorText.of(error))
         }
     }
 
@@ -593,7 +593,7 @@ package final class AutomationsStore {
             entry.slug = Self.rowKey(entry.slug, on: machine)
             return self.entry(slug: entry.slug) ?? entry
         } catch {
-            throw .refused(reason: error.description)
+            throw .refused(reason: ErrorText.of(error))
         }
     }
 
@@ -631,7 +631,7 @@ package final class AutomationsStore {
             await refresh()
             return entry
         } catch {
-            throw .refused(reason: error.description)
+            throw .refused(reason: ErrorText.of(error))
         }
     }
 
@@ -657,7 +657,7 @@ package final class AutomationsStore {
             try await home.store.allow(home.slug, shown: shown)
         } catch {
             await reread(home)
-            throw .refused(reason: error.description)
+            throw .refused(reason: ErrorText.of(error))
         }
         await reread(home)
     }
@@ -680,7 +680,7 @@ package final class AutomationsStore {
         do throws(AutomationStoreError) {
             try await home.store.setEnabled(isEnabled, for: id)
         } catch {
-            throw .refused(reason: error.description)
+            throw .refused(reason: ErrorText.of(error))
         }
         await reread(home)
     }
@@ -697,7 +697,7 @@ package final class AutomationsStore {
         do throws(AutomationStoreError) {
             try await home.store.writeData(data, path: path, in: home.slug)
         } catch {
-            throw .refused(reason: error.description)
+            throw .refused(reason: ErrorText.of(error))
         }
     }
 
@@ -724,7 +724,7 @@ package final class AutomationsStore {
                 actionsLastUntil: until
             )
         } catch {
-            throw .refused(reason: error.description)
+            throw .refused(reason: ErrorText.of(error))
         }
     }
 
@@ -738,7 +738,7 @@ package final class AutomationsStore {
         do throws(AutomationStoreError) {
             try await home.store.restore(restored)
         } catch {
-            throw .refused(reason: error.description)
+            throw .refused(reason: ErrorText.of(error))
         }
         await reread(home)
     }

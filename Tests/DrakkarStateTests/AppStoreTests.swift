@@ -332,7 +332,7 @@ struct ProjectStoreTests {
         #expect(workspace.folderName == "ws-1")
         #expect(project.renaming == nil)
         #expect(project.isWorkspaceNameTaken("reattach"))
-        #expect(project.freeName(basedOn: "ws-1") == "ws-1-2")
+        #expect(project.isWorkspaceNameTaken("ws-1"))
     }
 
     @Test("A closed project starts no merge or agent-file checks, as a refresh that ends after the close asks")
@@ -640,18 +640,6 @@ struct ProjectStoreTests {
 @MainActor
 @Suite("Workspace names and races")
 struct WorkspaceRaceTests {
-    @Test("Names follow the branch rules of git and never contain a slash")
-    func names() {
-        #expect(WorkspaceName.problem(with: "ws-4", branchPrefix: "worktree-") == nil)
-        #expect(WorkspaceName.problem(with: "fix_reattach.2", branchPrefix: "worktree-") == nil)
-        #expect(WorkspaceName.problem(with: "  ", branchPrefix: "worktree-") == .empty)
-        #expect(WorkspaceName.problem(with: "feat/login", branchPrefix: "worktree-") == .slash)
-        for bad in ["a b", "a..b", "a~1", "x^", "a:b", "a?", "a*", "a[b", "a\\b", "a.lock", "a.", "a@{1}"] {
-            #expect(WorkspaceName.problem(with: bad, branchPrefix: "worktree-") == .invalidBranch, "\(bad)")
-        }
-        #expect(WorkspaceName.problem(with: "x", branchPrefix: "-") == .invalidBranch)
-    }
-
     @Test("A branch name with nothing to keep is refused before git runs")
     func emptySlugRefused() async {
         let harness = Harness()
@@ -664,7 +652,6 @@ struct WorkspaceRaceTests {
             Issue.record("expected a notice")
             return
         }
-        #expect(project.nameProblem("feat/login") == .slash)
     }
 
     @Test("A worktree in a subfolder of .worktrees is no workspace but still listed, under EXTERNAL")

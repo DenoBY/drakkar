@@ -141,7 +141,7 @@ extension ReviewStore {
     static func busyNotice(_ workspace: WorkspaceModel, _ outcome: String) -> ReviewNotice {
         .failure(
             title: "\(workspace.name) \(outcome)",
-            detail: AgentDelete.beingFinished
+            detail: WorkspaceHold.beingFinished.sentence
         )
     }
 
@@ -240,7 +240,7 @@ extension ReviewStore {
             case (.keepBranch(let branch, _), .keptBranch(let commits)):
                 title = title ?? "Deleted \(name); a branch stays"
                 let only =
-                    commits > 0 ? ", " + ReviewNaming.plural(commits, "commit is", "commits are") + " only there" : ""
+                    commits > 0 ? ", " + plural(commits, "commit is", "commits are") + " only there" : ""
                 details.append("\(branch) is not merged into \(target)\(only).")
             case (let step, .failed(let reason)) where !step.continuesOnFailure:
                 stopped = reason

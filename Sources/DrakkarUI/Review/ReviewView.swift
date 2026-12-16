@@ -1381,13 +1381,13 @@ private final class ReviewHeader: Surface {
             ? RichText.counts(0, 0, font: ReviewType.mono12)
             : RichText.counts(groups.additions, groups.deletions, font: ReviewType.mono12)
         counts.add(
-            " · " + ReviewNaming.plural(groups.tracked.count, "file", "files"),
+            " · " + plural(groups.tracked.count, "file", "files"),
             ReviewType.mono12,
             Theme.Color.textMuted
         )
         stats.attributedStringValue = counts.value
         stats.isHidden = store.files.isEmpty && !store.isTargetMerged
-        let ahead = ReviewNaming.plural(store.commitsAhead, "commit", "commits")
+        let ahead = plural(store.commitsAhead, "commit", "commits")
         commits.isHidden = store.comparison != .sinceBase || store.commitsAhead == 0
         // Against the parent's branch the parent goes by its name, as in Merge into login-redirect.
         let into = store.mergeTarget(of: target)
@@ -1541,7 +1541,7 @@ enum ReviewNotesLabel {
         }
         let files = Set(notes.map(\.note.path)).count
         label.add(
-            ReviewNaming.plural(notes.count, "note", "notes") + " in " + ReviewNaming.plural(files, "file", "files"),
+            plural(notes.count, "note", "notes") + " in " + plural(files, "file", "files"),
             font,
             Theme.Color.textBody
         )
@@ -1555,7 +1555,7 @@ enum ReviewNotesLabel {
 
     /// ` · 2 drafts`, empty without drafts: drafts are not sent, their count reminds of them before Send.
     private static func draftCount(_ drafts: Int) -> String {
-        drafts > 0 ? " · " + ReviewNaming.plural(drafts, "draft", "drafts") : ""
+        drafts > 0 ? " · " + plural(drafts, "draft", "drafts") : ""
     }
 }
 
@@ -1650,7 +1650,7 @@ private final class ReviewFooter: Surface {
             delete.title = "Delete agent worktree…"
         case .external:
             delete.title = "Delete…"
-        case .main, .workspace, .legacyWorkspace:
+        case .main, .workspace, .inRepositoryWorkspace:
             delete.title = "Delete workspace…"
         }
         // Note actions show only with notes; Send only when a running agent can take them.

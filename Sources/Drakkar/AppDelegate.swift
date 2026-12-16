@@ -321,7 +321,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         sessions.machines = machines?.marks
         hooks.machineBell = machines?.bell
         if machines != nil, let places = servers?.places {
-            hooks.newWorkspaceMachines = { [weak places] project in places?.newWorkspaceMachines(for: project) }
+            hooks.places = places
             places.hooks = hooks
             let sheets = MachineSheets()
             sheets.moveTargets = { [weak places] project, workspace in

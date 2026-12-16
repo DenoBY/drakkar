@@ -18,7 +18,7 @@ extension HostSuites.HostConformanceTests {
         let layout = try await HostWorkspaceMaker(client: client).layout(
             for: fixture.repository,
             root: fixture.root.appending(path: "location", directoryHint: .isDirectory),
-            legacyFolder: ".worktrees",
+            inRepositoryFolder: ".worktrees",
             isRepository: true
         )
         return (fixture, layout)

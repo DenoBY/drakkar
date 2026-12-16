@@ -549,7 +549,7 @@ package enum ServerStartFailure: Hashable, Sendable {
         if case .agentSetup(_, .notInstalled) = error {
             self = .agentNotInstalled
         } else {
-            self = .refused(error.sentence)
+            self = .refused(ErrorText.of(error))
         }
     }
 }

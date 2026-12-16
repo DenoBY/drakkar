@@ -110,7 +110,7 @@ struct WorkspaceDeleter: Sendable {
         // A squash leaves the branch's commits outside the target: its tip is what went in.
         let squashed = told.mergedTip != nil && told.mergedTip == head && commits > 0
         if commits > 0, !squashed {
-            let counted = TranscriptPhrase.plural(commits, "commit", "commits")
+            let counted = plural(commits, "commit", "commits")
             return .failure(
                 DeleteRefusal(
                     reason: "\(told.name) has \(counted) not merged into \(target.branch). Ask the user to delete it "
@@ -307,7 +307,7 @@ struct WorkspaceDeleter: Sendable {
         // Unless a dialog agreed to stop an agent: read right before the tabs retire, as a prompt typed since the
         // checks would start a turn there.
         if !agreedToStopAgents, !(await agents.busy(keys, nil)).isEmpty {
-            return .kept(DeleteRefusal(reason: "An agent in it is working."))
+            return .kept(DeleteRefusal(reason: WorkspaceHold.agentWorking.sentence))
         }
         let batch = UUID()
         if let kept = await retire(folders, batch) { return .kept(DeleteRefusal(reason: kept)) }
@@ -386,11 +386,10 @@ struct WorkspaceDeleter: Sendable {
             return "synced file conflict: \(conflicts.map(\.path).joined(separator: ", ")). Settle it in Review."
         }
         if told.unsentNotes > 0 {
-            return "It has " + TranscriptPhrase.plural(told.unsentNotes, "unsent review note", "unsent review notes")
-                + "."
+            return WorkspaceHold.unsentNotes(told.unsentNotes).sentence
         }
         if !(await agents.busy([PathKey.normalized(request.workspace)], besides)).isEmpty {
-            return "An agent in it is working."
+            return WorkspaceHold.agentWorking.sentence
         }
         do {
             let nested = try await nestedCopies(of: request)
@@ -581,7 +580,7 @@ struct WorkspaceDeleter: Sendable {
     func nestedCopies(of request: WorkspaceDeleteRequest) async throws -> [String] {
         let listed = try await inventory.inventory(
             of: request.project,
-            legacyFolder: request.layout.legacyFolder,
+            inRepositoryFolder: request.layout.inRepositoryFolder,
             drakkarRoot: request.layout.root
         )
         let key = PathKey.normalized(request.workspace)

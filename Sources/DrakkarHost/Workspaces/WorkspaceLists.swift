@@ -160,7 +160,7 @@ actor WorkspaceLists {
         if let listed = known.listed, !known.watches.isEmpty { return listed }
         return try? await inventory.inventory(
             of: known.url,
-            legacyFolder: known.layout.legacyFolder,
+            inRepositoryFolder: known.layout.inRepositoryFolder,
             drakkarRoot: known.layout.root
         )
     }
@@ -170,7 +170,7 @@ actor WorkspaceLists {
         guard let project = projects[key] else { throw HostError.refused(.notLaidOut) }
         let read = try await inventory.inventory(
             of: project.url,
-            legacyFolder: project.layout.legacyFolder,
+            inRepositoryFolder: project.layout.inRepositoryFolder,
             drakkarRoot: project.layout.root
         )
         // Re-check after await: the project is kept for the engine's life, but its layout may have changed, and the

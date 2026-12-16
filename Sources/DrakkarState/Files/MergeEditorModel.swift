@@ -584,22 +584,22 @@ package struct MergeEditorModel: Sendable, Hashable {
         let conflicts = openConflictCount
         guard open > 0 else { return "All changes resolved" }
         if open == changes.count {
-            return ReviewNaming.plural(changes.count, "change", "changes") + " · "
-                + ReviewNaming.plural(changes.count { $0.kind.isConflict }, "conflict", "conflicts")
+            return plural(changes.count, "change", "changes") + " · "
+                + plural(changes.count { $0.kind.isConflict }, "conflict", "conflicts")
         }
-        if open == conflicts { return ReviewNaming.plural(conflicts, "conflict", "conflicts") + " left" }
-        return ReviewNaming.plural(open, "change", "changes") + " left"
-            + (conflicts > 0 ? " · " + ReviewNaming.plural(conflicts, "conflict", "conflicts") : "")
+        if open == conflicts { return plural(conflicts, "conflict", "conflicts") + " left" }
+        return plural(open, "change", "changes") + " left"
+            + (conflicts > 0 ? " · " + plural(conflicts, "conflict", "conflicts") : "")
     }
 
     /// The title of the question Apply asks, `nil` when every change is resolved.
     package var applyQuestion: String? {
         let conflicts = openConflictCount
         if conflicts > 0 {
-            return "Apply with " + ReviewNaming.plural(conflicts, "unresolved conflict", "unresolved conflicts") + "?"
+            return "Apply with " + plural(conflicts, "unresolved conflict", "unresolved conflicts") + "?"
         }
         let open = openChangeCount
-        return open > 0 ? "Apply with " + ReviewNaming.plural(open, "change", "changes") + " not applied?" : nil
+        return open > 0 ? "Apply with " + plural(open, "change", "changes") + " not applied?" : nil
     }
 
     // MARK: - Moving between conflicts

@@ -1,3 +1,4 @@
+import DrakkarModel
 import DrakkarProtocol
 import Foundation
 
@@ -84,7 +85,7 @@ package nonisolated enum ServerPaste {
         case .refused(.notOnThisMachine): "This machine doesn’t take pasted files."
         case .notFound: "The terminal’s session has ended."
         case .outcomeUnknown: "The connection dropped while \(name) was uploading."
-        default: error.sentence
+        default: ErrorText.of(error)
         }
     }
 }

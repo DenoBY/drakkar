@@ -445,7 +445,7 @@ final class FakeWorktrees: WorktreeManager, Sendable {
         WorktreeLayout(
             root: nil,
             repoKey: project.lastPathComponent,
-            legacyFolder: settings.inRepositoryWorktreesFolder
+            inRepositoryFolder: settings.inRepositoryWorktreesFolder
         )
     }
 
@@ -680,13 +680,18 @@ final class FakeInventory: WorktreeInventory, Sendable {
         try entries.drop(gitdir)
     }
 
-    func inventory(of repository: URL, legacyFolder: String, drakkarRoot: URL?) async throws -> Inventory {
-        try await inventory(of: repository, legacyFolder: legacyFolder, drakkarRoot: drakkarRoot, for: .window)
+    func inventory(of repository: URL, inRepositoryFolder: String, drakkarRoot: URL?) async throws -> Inventory {
+        try await inventory(
+            of: repository,
+            inRepositoryFolder: inRepositoryFolder,
+            drakkarRoot: drakkarRoot,
+            for: .window
+        )
     }
 
     func inventory(
         of repository: URL,
-        legacyFolder: String,
+        inRepositoryFolder: String,
         drakkarRoot: URL?,
         for reader: FakeWorktrees.Reader
     ) async throws -> Inventory {
@@ -702,7 +707,7 @@ final class FakeInventory: WorktreeInventory, Sendable {
         }
         let context = ClassifierContext(
             mainRoot: repository,
-            legacyFolder: legacyFolder,
+            inRepositoryFolder: inRepositoryFolder,
             drakkarRoot: drakkarRoot,
             home: URL(filePath: "/home/", directoryHint: .isDirectory),
             agents: AgentDefinitions.known.registry
@@ -727,10 +732,10 @@ final class MarkedInventory: WorktreeInventory, Sendable {
         self.base = base
     }
 
-    func inventory(of repository: URL, legacyFolder: String, drakkarRoot: URL?) async throws -> Inventory {
+    func inventory(of repository: URL, inRepositoryFolder: String, drakkarRoot: URL?) async throws -> Inventory {
         var listed = try await base.inventory(
             of: repository,
-            legacyFolder: legacyFolder,
+            inRepositoryFolder: inRepositoryFolder,
             drakkarRoot: drakkarRoot,
             for: .host
         )
@@ -738,7 +743,8 @@ final class MarkedInventory: WorktreeInventory, Sendable {
         listed.entries.removeAll { removed.contains($0.worktree.path.standardizedFileURL) }
         let made = base.worktrees.createdOptions.withLock { $0 }
         let requesters = base.worktrees.requesters.withLock { $0 }
-        for index in listed.entries.indices where [.workspace, .legacyWorkspace].contains(listed.entries[index].kind) {
+        for index in listed.entries.indices
+        where [.workspace, .inRepositoryWorkspace].contains(listed.entries[index].kind) {
             let worktree = listed.entries[index].worktree
             let name = worktree.path.lastPathComponent
             guard let options = made.last(where: { ($0.name ?? "ws-1") == name }) else { continue }
@@ -759,7 +765,7 @@ final class MarkedInventory: WorktreeInventory, Sendable {
     }
 
     func workspaces(of project: URL, layout: WorktreeLayout) async throws -> Inventory {
-        try await inventory(of: project, legacyFolder: layout.legacyFolder, drakkarRoot: layout.root)
+        try await inventory(of: project, inRepositoryFolder: layout.inRepositoryFolder, drakkarRoot: layout.root)
     }
 
     func unfollow(_ project: URL) async {}

@@ -267,7 +267,7 @@ package enum WorktreeRemovalPlan: Sendable, Hashable {
     }
 
     private static func isWorkspace(_ worktree: ClassifiedWorktree) -> Bool {
-        worktree.kind == .workspace || worktree.kind == .legacyWorkspace
+        worktree.kind == .workspace || worktree.kind == .inRepositoryWorkspace
     }
 
     /// Returns the worktrees of the removal, children before their parents, the target last.

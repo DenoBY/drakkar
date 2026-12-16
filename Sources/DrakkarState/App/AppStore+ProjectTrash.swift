@@ -702,7 +702,7 @@ extension AppStore {
             facts.copies = entries.filter(Self.isCopy).map(\.worktree.path)
             facts.workspacesFolder =
                 layout.root.map { $0.appending(path: layout.repoKey, directoryHint: .isDirectory) }
-                ?? root.appending(path: layout.legacyFolder, directoryHint: .isDirectory)
+                ?? root.appending(path: layout.inRepositoryFolder, directoryHint: .isDirectory)
         case .failure(let error):
             // A folder without git has no workspaces to read; a root not read at all is noted already.
             if isRepository { facts.unread.append(Self.unreadReason(error)) }

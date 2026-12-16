@@ -79,6 +79,8 @@ final class WindowHarness {
     private let backlog: BacklogMode
     /// The servers of the remote states (``RemoteScreensHarness``).
     private let remote: RemoteScreensHarness?
+    /// The machines New workspace offers in the nw-machines states.
+    private let places: HarnessProjectPlaces?
 
     init(terminalApp: TerminalApp) {
         let environment = ProcessInfo.processInfo.environment
@@ -122,6 +124,8 @@ final class WindowHarness {
         hooks.backlog = backlog
         remote = state.hasPrefix("remote") ? RemoteScreensHarness(state: state) : nil
         remote?.install(in: hooks)
+        places = state.hasPrefix("nw-machines") ? HarnessProjectPlaces(state: state) : nil
+        hooks.places = places
         if state == "multi-branch" || state == "multi-log" {
             let feature = GitFeature(services: GitScreenServices(details: DemoGitDetails(), files: DemoFileReader()))
             feature.install(in: hooks)
@@ -715,9 +719,6 @@ final class WindowHarness {
         controller: ProjectWindowController,
         window: NSWindow
     ) async {
-        controller.newWorkspaceMachines = { project in
-            MachinesHarnessFixture.newWorkspace(project: project.project.name, state: state)
-        }
         if state == "nw-machines-only" {
             controller.newWorkspace(filledWith: NewWorkspaceRequest(branchType: "feature", base: "feature/login"))
         } else {
@@ -2219,7 +2220,7 @@ private actor DemoWorktrees: WorktreeManager {
 extension DemoWorktrees: WorktreeInventory {
     func forgetEntry(gitdir: URL) async throws {}
 
-    func inventory(of repository: URL, legacyFolder: String, drakkarRoot: URL?) async throws -> Inventory {
+    func inventory(of repository: URL, inRepositoryFolder: String, drakkarRoot: URL?) async throws -> Inventory {
         if let entries = DemoMultiRepo.entries(of: repository, demo: root) {
             let made = madeGroupWorktrees[repository.standardizedFileURL.lastPathComponent] ?? []
             return Inventory(entries: entries + made)
@@ -2233,7 +2234,7 @@ extension DemoWorktrees: WorktreeInventory {
                     branch: workspace.branch,
                     prunableReason: gone.contains(workspace.name) ? "gitdir file points to non-existent location" : nil
                 ),
-                kind: workspace.isMain ? .main : .legacyWorkspace,
+                kind: workspace.isMain ? .main : .inRepositoryWorkspace,
                 parent: workspace.isMain ? nil : repository
             )
         }

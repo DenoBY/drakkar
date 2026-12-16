@@ -252,7 +252,7 @@ enum TrashFilesDialog {
                 spacing: DesignTokens.Space.s6
             )
         } else {
-            let count = ReviewNaming.plural(facts.files.count, "file", "files")
+            let count = plural(facts.files.count, "file", "files")
             title = facts.folder == nil ? "Delete \(count)?" : "Delete \(count) in"
             accessory = facts.folder.map {
                 TextLabel($0 + "?", font: ReviewType.monoTitle, color: Theme.Color.textPrimary)

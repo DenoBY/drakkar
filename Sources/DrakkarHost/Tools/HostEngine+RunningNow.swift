@@ -24,14 +24,10 @@ struct RunningNow: Sendable {
     }
 
     /// What runs in the workspace at the normalized path `key` that keeps a Delete from it, `nil` for nothing.
-    func keepingDelete(of key: String) -> AgentDelete.Running? {
-        if creating.contains(key) { return .creation }
-        if removing.contains(where: { PathKey.isWithin(key, $0) }) { return .removal }
-        switch byPath[key] {
-        case .fullSetup?: return .fullSetup
-        case .command?: return .command
-        case nil: return nil
-        }
+    func keepingDelete(of key: String) -> WorkspaceHold? {
+        if creating.contains(key) { return .beingCreated }
+        if removing.contains(where: { PathKey.isWithin(key, $0) }) { return .beingDeleted }
+        return byPath[key] == nil ? nil : .setupRunning
     }
 
     /// Notes `running` at `key`; a full setup noted there stays.

@@ -306,7 +306,7 @@ package final class ServerSetter: MachineSetting {
                 if case .downloadFailed = failure {
                     claudeDownloadFailed = true
                 }
-                set(.claude, .failed(failure.sentence))
+                set(.claude, .failed(ErrorText.of(failure)))
                 return false
             }
         }
@@ -369,7 +369,7 @@ package final class ServerSetter: MachineSetting {
                 case .signInPage(let page): self?.model?.signInURL = page
                 case .waitingForCode: break
                 case .signedIn: await self?.tookSignIn(.account)
-                case .failed(let failure): self?.model?.signInFailed(failure.sentence)
+                case .failed(let failure): self?.model?.signInFailed(ErrorText.of(failure))
                 }
             }
             if self?.login?.id == id { self?.login = nil }

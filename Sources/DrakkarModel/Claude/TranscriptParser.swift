@@ -402,7 +402,7 @@ private struct TranscriptBuilder: Sendable {
             return
         }
         if call.state == .succeeded, call.name == "Write", let created {
-            call.summary = "Wrote \(TranscriptPhrase.plural(created.additions, "line"))"
+            call.summary = "Wrote \(plural(created.additions, "line"))"
         }
         items[index] = .toolCall(call)
     }

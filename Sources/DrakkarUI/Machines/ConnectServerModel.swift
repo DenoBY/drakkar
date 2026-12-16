@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarModel
 import Foundation
 import Observation
 
@@ -275,10 +276,7 @@ package final class ConnectServerModel {
     package var suggestedName: String {
         guard let name = pickedTarget?.name else { return "" }
         let taken = Set(machineNames.map { $0.lowercased() })
-        guard taken.contains(name.lowercased()) else { return name }
-        var number = 2
-        while taken.contains("\(name)-\(number)".lowercased()) { number += 1 }
-        return "\(name)-\(number)"
+        return NumberedName.free(name) { taken.contains($0.lowercased()) }
     }
 
     /// The name the server gets: the one typed, the suggested one while the field is empty.

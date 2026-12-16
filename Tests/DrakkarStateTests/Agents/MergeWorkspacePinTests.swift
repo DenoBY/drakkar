@@ -152,7 +152,7 @@ struct MergeWorkspacePinTests {
             Issue.record("expected the Merge dialog, got \(String(describing: fixture.review.dialog))")
             return
         }
-        refused(await fixture.mergeByName(), "\(fixture.workspace.name) is open in Review's Merge dialog.", fixture)
+        refused(await fixture.mergeByName(), "It is open in Review's Merge dialog.", fixture)
     }
 
     @Test("Another agent at work in it keeps it")
@@ -537,7 +537,7 @@ struct MergeWorkspacePinTests {
         }
         let open = await fixture.merge()
         #expect(open.isError)
-        #expect(open.text == "Not merged: form is open in Review's Merge dialog.")
+        #expect(open.text == "Not merged: It is open in Review's Merge dialog.")
         #expect(fixture.review.notice == nil)
         fixture.review.closeDialog()
 
@@ -548,7 +548,7 @@ struct MergeWorkspacePinTests {
         #expect(busy.text == "Not merged: It is being merged or removed right now. Try again when that is done.")
         #expect(
             fixture.review.notice
-                == .failure(title: "\(fixture.model.name) not merged", detail: AgentDelete.beingFinished)
+                == .failure(title: "\(fixture.model.name) not merged", detail: WorkspaceHold.beingFinished.sentence)
         )
         fixture.root.finishingByUser.remove(key)
         #expect(!fixture.disk.exists(fixture.disk.repo("ivroshe/api").appending(path: "a.txt")))

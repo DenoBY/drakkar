@@ -1,4 +1,5 @@
 import AppKit
+import DrakkarModel
 import DrakkarState
 
 /// The right-click menus of CHANGED FILES: a file, a folder (its changed files, counted), the
@@ -144,7 +145,7 @@ enum ReviewTreeMenu {
         delete.isDestructive = true
         delete.isEnabled = files.contains { $0.kind != .deleted }
         if files.count > 1 || scope.isUnversionedGroup {
-            delete.note = ReviewNaming.plural(files.count, "file", "files")
+            delete.note = plural(files.count, "file", "files")
         }
         return delete
     }
@@ -173,7 +174,7 @@ enum ReviewTreeMenu {
             guard let store else { return }
             Task { await store.addToGit(scope) }
         }
-        if case .file = scope {} else { item.note = ReviewNaming.plural(count, "file", "files") }
+        if case .file = scope {} else { item.note = plural(count, "file", "files") }
         return item
     }
 

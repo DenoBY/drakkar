@@ -85,7 +85,6 @@ package enum ConnectionsMetrics {
     static let signInNameGap: CGFloat = DesignTokens.Space.s4
     /// Under the box of a machine's failed sign-in.
     static let signInBoxBottom: CGFloat = DesignTokens.Space.s10
-    static let reasonBottom: CGFloat = DesignTokens.Space.s12
     static let errorInsets = EdgeInsets(
         top: DesignTokens.Space.s8,
         leading: DesignTokens.Space.s20,
@@ -200,7 +199,7 @@ struct SettingsConnectionsPage: View {
                     .padding(.top, DesignTokens.Space.s2)
                 }
                 if let problem = store.snapshot.fileProblem {
-                    Text(problem.description)
+                    Text(ErrorText.of(problem))
                         .font(fonts.small)
                         .foregroundStyle(Theme.Color.statusError.color)
                         .fixedSize(horizontal: false, vertical: true)
@@ -866,7 +865,7 @@ extension SettingsModel {
                 if state.selected == name { state.select(nil) }
             } catch {
                 Self.connectionsLog.error("Delete failed", detail: error.description)
-                state.changeProblems[name] = error.description
+                state.changeProblems[name] = ErrorText.of(error)
             }
         }
     }

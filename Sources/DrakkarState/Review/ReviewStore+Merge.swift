@@ -274,7 +274,7 @@ extension ReviewStore {
         case .failed(let failure):
             await asked.synced?.written()
             dismiss(generation)
-            let detail = failure.sentence
+            let detail = ErrorText.of(failure)
             notice = .failure(title: "Merge failed", detail: detail)
             await project?.refreshGit()
             return .stopped(detail)

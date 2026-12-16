@@ -191,7 +191,7 @@ final class MoveWorkspace: Sendable {
         let layout = try await maker.layout(
             for: project,
             root: root.appending(path: "workspaces", directoryHint: .isDirectory),
-            legacyFolder: ".worktrees",
+            inRepositoryFolder: ".worktrees",
             isRepository: true
         )
         let made = try await maker.create(
@@ -270,7 +270,7 @@ final class MoveWorkspace: Sendable {
         let layout = try await HostWorkspaceMaker(client: target.client).layout(
             for: targetProject,
             root: targetRoot.appending(path: "workspaces", directoryHint: .isDirectory),
-            legacyFolder: ".worktrees",
+            inRepositoryFolder: ".worktrees",
             isRepository: true
         )
         return MovePlace(disk: target.disk, root: targetRoot, project: targetProject, layout: layout)

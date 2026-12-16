@@ -65,7 +65,7 @@ struct RunningNowTests {
                 await server.call(WorkspaceSettingsMCPTools.workspaceSettings).text.contains(#""workspace":"fix-it""#)
             }
         )
-        for (script, running) in [(WorkspaceScript.setup, AgentDelete.Running.command), (.fullSetup, .fullSetup)] {
+        for script in [WorkspaceScript.setup, .fullSetup] {
             let request = ScriptRequest(
                 script: script,
                 workspace: folder,
@@ -81,7 +81,7 @@ struct RunningNowTests {
             // Its own agent, still at work, asks: another agent at work there would refuse first.
             let delete = await server.call(DrakkarMCPTools.deleteWorkspace, as: started.agentID)
             #expect(delete.isError)
-            let refusal = AgentDelete.refusal(of: "fix-it", while: running)
+            let refusal = WorkspaceHold.setupRunning.sentence
             #expect(delete.text == "Not deleted: \(refusal)", "\(delete.text)")
             await server.engine.clientScript(request, running: false)
         }
@@ -96,7 +96,7 @@ struct RunningNowTests {
         let layout = try await maker.layout(
             for: server.repository,
             root: server.root.appending(path: "workspaces", directoryHint: .isDirectory),
-            legacyFolder: ".worktrees",
+            inRepositoryFolder: ".worktrees",
             isRepository: true
         )
         var preferences = ProjectPreferences(root: server.repository)

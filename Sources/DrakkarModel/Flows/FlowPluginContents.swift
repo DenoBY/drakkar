@@ -81,8 +81,8 @@ package struct FlowPluginContents: Sendable, Hashable {
     /// Returns the short note of its line, such as `4 skills, 1 agent, hooks`, for the plugin of `agent`.
     package func detail(agent: AgentKind) -> String {
         var parts: [String] = []
-        if !skills.isEmpty { parts.append(Self.count(skills.count, "skill")) }
-        if !agents.isEmpty { parts.append(Self.count(agents.count, "agent")) }
+        if !skills.isEmpty { parts.append(plural(skills.count, "skill")) }
+        if !agents.isEmpty { parts.append(plural(agents.count, "agent")) }
         if !hooks.isEmpty { parts.append("hooks") }
         if servers.contains(where: { $0.kind == .mcp }) { parts.append("MCP") }
         if servers.contains(where: { $0.kind == .lsp }) { parts.append("LSP") }
@@ -105,10 +105,6 @@ package struct FlowPluginContents: Sendable, Hashable {
         }
         lines += runningFiles
         return lines.joined(separator: "\n")
-    }
-
-    private static func count(_ number: Int, _ noun: String) -> String {
-        "\(number) \(noun)\(number == 1 ? "" : "s")"
     }
 }
 

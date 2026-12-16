@@ -301,14 +301,14 @@ struct DeleteWorkspaceToolTests {
         expectRefused(
             await deleteByName(fixture),
             fixture,
-            "\(fixture.workspace.name)'s full setup is running. Try again once it ends."
+            "A setup or teardown is running in it. Try again once it ends."
         )
         fixture.project.runningFullSetups[key] = nil
         #expect(fixture.project.markSetupRunning(at: fixture.workspace.path))
         expectRefused(
             await deleteByName(fixture),
             fixture,
-            "\(fixture.workspace.name)'s setup or teardown is running. Try again once it ends."
+            "A setup or teardown is running in it. Try again once it ends."
         )
     }
 

@@ -160,7 +160,7 @@ package struct RemovalSnapshot: Sendable, Hashable, Codable {
             return "The branch got new commits."
         }
         if nowCommits > unmerged {
-            return TranscriptPhrase.plural(nowCommits, "commit is", "commits are") + " not in \(target)."
+            return plural(nowCommits, "commit is", "commits are") + " not in \(target)."
         }
         return nil
     }
@@ -304,10 +304,10 @@ package struct RemovalSnapshot: Sendable, Hashable, Codable {
             guard !choice.confirmedLosingWork, !entry.isTarget else { continue }
             var work: [String] = []
             if entry.uncommittedFiles > 0 {
-                work.append(TranscriptPhrase.plural(entry.uncommittedFiles, "uncommitted file", "uncommitted files"))
+                work.append(plural(entry.uncommittedFiles, "uncommitted file", "uncommitted files"))
             }
             if entry.lostCommits > 0 {
-                work.append(TranscriptPhrase.plural(entry.lostCommits, "commit", "commits") + " on no other branch")
+                work.append(plural(entry.lostCommits, "commit", "commits") + " on no other branch")
             }
             if !work.isEmpty { sentences.append("\(name) has " + work.joined(separator: " and ") + ".") }
         }

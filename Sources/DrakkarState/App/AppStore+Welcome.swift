@@ -266,7 +266,7 @@ extension AppStore {
     private static func placeKind(of workspace: WorkspaceModel, in project: ProjectStore) -> BusyPlace.Kind {
         switch workspace.kind {
         case .main: project.repository.isGit ? .yourBranch : .yourFolder
-        case .workspace, .legacyWorkspace: .workspace
+        case .workspace, .inRepositoryWorkspace: .workspace
         case .agent: .agentWorktree
         case .external: .external
         }

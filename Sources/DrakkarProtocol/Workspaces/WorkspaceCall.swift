@@ -30,7 +30,7 @@ package enum WorkspaceCall: Codable, Hashable, Sendable {
     case visibleToGit(project: URL, paths: [String])
     /// Where a project's workspaces live (``WorktreeLayout``); the host counts the project's blocks of ports from
     /// then on.
-    case layout(project: URL, root: URL?, legacyFolder: String, isRepository: Bool)
+    case layout(project: URL, root: URL?, inRepositoryFolder: String, isRepository: Bool)
     /// The next free `ws-N` of a project.
     case nextFreeName(project: URL, layout: WorktreeLayout, excluding: [String])
     /// The next `ws-N` free in every project of a folder of several repositories.
@@ -175,7 +175,7 @@ package enum WorkspaceCall: Codable, Hashable, Sendable {
     /// stream.
     case agentFilesResolveForMerge(resolutions: [AgentFileResolution], copy: URL, base: AgentFilesBase)
     /// The classified worktrees of a repository; the answer is an ``Inventory`` on a stream.
-    case inventory(repository: URL, legacyFolder: String, drakkarRoot: URL?)
+    case inventory(repository: URL, inRepositoryFolder: String, drakkarRoot: URL?)
     /// The workspaces of a project laid out before (`workspace.layout`), read from the disk; the answer is a
     /// ``WorkspaceList`` on a stream. The host follows the project from then on and tells each workspace that comes,
     /// changes or goes on the topic `workspaces` (``WorkspaceListEvent``).
@@ -204,6 +204,17 @@ package enum WorkspaceCall: Codable, Hashable, Sendable {
     /// Keeps and drops workspaces of several repositories, record by record; the topic `workspaces` tells the other
     /// clients, an event per record keyed by its id.
     case groupsChange(change: WorkspaceGroupsChange)
+
+    // The wire keeps the in-repository folder under its former name.
+    private enum LayoutCodingKeys: String, CodingKey {
+        case project, root, isRepository
+        case inRepositoryFolder = "legacyFolder"
+    }
+
+    private enum InventoryCodingKeys: String, CodingKey {
+        case repository, drakkarRoot
+        case inRepositoryFolder = "legacyFolder"
+    }
 
     /// The method's name.
     package var method: String {

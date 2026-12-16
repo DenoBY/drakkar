@@ -57,7 +57,7 @@ package actor AttachedTerminals: ServerTerminals {
             "--cols", String(size.cols), "--rows", String(size.rows),
         ]
         return PaneCommand(
-            command: arguments.map(Self.quoted).joined(separator: " "),
+            command: arguments.map(ShellQuote.quoted).joined(separator: " "),
             directory: directory,
             environment: [attachTokenVariable: token]
         )
@@ -74,10 +74,5 @@ package actor AttachedTerminals: ServerTerminals {
 
     package func release(pane: UUID) async {
         await broker?.remove(pane.uuidString.lowercased())
-    }
-
-    /// `value` in single quotes for the surface's shell.
-    private static func quoted(_ value: String) -> String {
-        "'" + value.replacing("'", with: "'\\''") + "'"
     }
 }

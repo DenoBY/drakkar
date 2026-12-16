@@ -42,7 +42,7 @@ extension HostSuites.HostConformanceTests {
             let layout = try await maker.layout(
                 for: project,
                 root: location,
-                legacyFolder: ".worktrees",
+                inRepositoryFolder: ".worktrees",
                 isRepository: true
             )
             projects.append(
@@ -56,7 +56,12 @@ extension HostSuites.HostConformanceTests {
         }
         var options = GroupWorkspaceOptions(
             root: root,
-            layout: try await maker.layout(for: root, root: location, legacyFolder: ".worktrees", isRepository: false),
+            layout: try await maker.layout(
+                for: root,
+                root: location,
+                inRepositoryFolder: ".worktrees",
+                isRepository: false
+            ),
             rootPreferences: ProjectPreferences(root: root),
             projects: projects,
             allProjects: projects.map(\.project)

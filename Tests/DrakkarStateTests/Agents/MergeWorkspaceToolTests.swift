@@ -780,7 +780,7 @@ struct MergeWorkspaceToolTests {
         let fixture = try await fixture()
         await fixture.review.beginMerge(fixture.workspace)
         let result = await merge(fixture, ["workspace": .string(fixture.name)])
-        #expect(result.text == "Not merged: \(fixture.workspace.name) is open in Review's Merge dialog.")
+        #expect(result.text == "Not merged: It is open in Review's Merge dialog.")
         #expect(read("work.txt", in: fixture.repo) == nil)
     }
 

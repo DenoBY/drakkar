@@ -38,14 +38,14 @@ extension HostEngine {
         if !request.byUser {
             // The asking client checks its own dialogs as they are now: what it told may be a moment old.
             if let open = dialog(at: key, besides: origin) {
-                return refused(AgentDelete.openDialog(request.told.name, open))
+                return refused(WorkspaceHold.openDialog(open).sentence)
             }
             let busy = busyStatuses(in: [key], besides: request.caller)
             if !busy.isEmpty { return refused(AgentStatus.busyRefusal(of: request.told.name, statuses: busy)) }
         }
         guard claimRemoval(of: key) else {
             mergeStops.end(params.id)
-            return refused(AgentDelete.beingFinished)
+            return refused(WorkspaceHold.beingFinished.sentence)
         }
         let stops = mergeStops
         let ran = await merger.run(params, agents: mergeAgents) { stops.isStopped(params.id) }

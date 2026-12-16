@@ -48,7 +48,7 @@ struct WorkspaceMakerTests {
                     layout: try await maker.layout(
                         for: project,
                         root: location,
-                        legacyFolder: ".worktrees",
+                        inRepositoryFolder: ".worktrees",
                         isRepository: true
                     ),
                     base: "main",
@@ -58,7 +58,12 @@ struct WorkspaceMakerTests {
         }
         return GroupWorkspaceOptions(
             root: root,
-            layout: try await maker.layout(for: root, root: location, legacyFolder: ".worktrees", isRepository: false),
+            layout: try await maker.layout(
+                for: root,
+                root: location,
+                inRepositoryFolder: ".worktrees",
+                isRepository: false
+            ),
             rootPreferences: ProjectPreferences(root: root),
             projects: chosen,
             allProjects: projects
@@ -71,11 +76,16 @@ struct WorkspaceMakerTests {
         let two = try await repository()
         let location = one.sibling("location")
         let (root, projects) = try await folder(one)
-        let first = try await maker.layout(for: one.url, root: location, legacyFolder: ".worktrees", isRepository: true)
+        let first = try await maker.layout(
+            for: one.url,
+            root: location,
+            inRepositoryFolder: ".worktrees",
+            isRepository: true
+        )
         let second = try await maker.layout(
             for: two.url,
             root: location,
-            legacyFolder: ".worktrees",
+            inRepositoryFolder: ".worktrees",
             isRepository: true
         )
         let group = try await options(root: root, projects: projects, location: location)
@@ -132,7 +142,7 @@ struct WorkspaceMakerTests {
         let layout = try await maker.layout(
             for: repo.url,
             root: repo.sibling("location"),
-            legacyFolder: ".worktrees",
+            inRepositoryFolder: ".worktrees",
             isRepository: true
         )
         let (maker, url) = (maker, repo.url)
@@ -172,7 +182,7 @@ struct WorkspaceMakerTests {
         let layout = try await maker.layout(
             for: repo.url,
             root: repo.sibling("location"),
-            legacyFolder: ".worktrees",
+            inRepositoryFolder: ".worktrees",
             isRepository: true
         )
         let events = Mutex<[WorkspaceCreationEvent]>([])
@@ -213,7 +223,7 @@ struct WorkspaceMakerTests {
         let layout = try await maker.layout(
             for: repo.url,
             root: repo.url.appending(path: "wt/inner", directoryHint: .isDirectory),
-            legacyFolder: ".worktrees",
+            inRepositoryFolder: ".worktrees",
             isRepository: true
         )
         for _ in 0..<2 {
@@ -237,7 +247,7 @@ struct WorkspaceMakerTests {
         let layout = try await maker.layout(
             for: repo.url,
             root: repo.sibling("location"),
-            legacyFolder: ".worktrees",
+            inRepositoryFolder: ".worktrees",
             isRepository: true
         )
         let made = try await maker.create(

@@ -106,7 +106,7 @@ extension HostSuites.HostConformanceTests {
             _ = try await HostWorkspaceMaker(client: client).layout(
                 for: project,
                 root: fixture.root.appending(path: "workspaces", directoryHint: .isDirectory),
-                legacyFolder: ".worktrees",
+                inRepositoryFolder: ".worktrees",
                 isRepository: true
             )
             let flows = HostFlows(client: client)
