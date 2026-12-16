@@ -222,7 +222,7 @@ enum DrakkarHostCommand {
             stops: [
                 // Only the next daemon starts runs; those under way go on in their own processes.
                 ServiceGroup.Entry("the scheduler of automations", waits: stop) { await scheduler.runner?.retire() },
-                ServiceGroup.Entry("the agent's downloads", waits: stop) { await setup.installer.stop() },
+                ServiceGroup.Entry("the agent's downloads", waits: stop) { await setup.stopInstalls() },
             ]
         )
     }
