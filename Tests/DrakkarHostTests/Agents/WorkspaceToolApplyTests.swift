@@ -397,6 +397,38 @@ struct WorkspaceToolApplyTests {
         await fixture.server.finish()
     }
 
+    @Test("A trial the window shows no more being made is let go after an apply's lifetime: the next call starts one")
+    func lostTrialLetGo() async throws {
+        let fixture = try await fixture()
+        let engine = fixture.server.engine
+        await engine.setSetupAnswerLimit(.milliseconds(100))
+        await engine.setApplyLifetime(.milliseconds(300))
+        let first = try #require(await Self.trial(fixture).apply)
+        let shown = await fixture.server.engine.answerTool(
+            AgentToolParams(
+                agentID: "main",
+                tool: WorkspaceSettingsMCPTools.tryWorkspaceSetup,
+                arguments: [:],
+                settings: SettingsToolFacts(projects: [PathKey.normalized(fixture.server.repository): .init()]),
+                rows: WorkspaceRowsFacts(
+                    rows: [],
+                    creating: [WorkspaceRowsFacts.Creating(name: "setup-trial-2", createdBy: .user, copiedFiles: nil)]
+                )
+            ),
+            origin: "mac"
+        )
+        #expect(shown.apply == nil && shown.text == WorkspaceSettingsWords.trialStillRuns(seconds: 0))
+        let held = await Self.trial(fixture)
+        #expect(held.apply == nil && held.text == WorkspaceSettingsWords.trialStillRuns(seconds: 0))
+
+        try await Task.sleep(for: .milliseconds(300))
+        let next = try #require(await Self.trial(fixture).apply)
+        #expect(next.id != first.id)
+        let late = await Self.trial(fixture, applied: WorkspaceToolApplied(id: first.id, outcome: .trialFailed("busy")))
+        #expect(late.isError && late.text == WorkspaceToolAction.callForgotten)
+        await fixture.server.finish()
+    }
+
     @Test("A trial whose window went ends: the next call starts another")
     func trialClientGone() async throws {
         let fixture = try await fixture()

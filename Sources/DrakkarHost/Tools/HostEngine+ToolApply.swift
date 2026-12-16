@@ -108,6 +108,11 @@ extension HostEngine {
         }
     }
 
+    /// Sets how long an apply waits for its window's report, and an answer is kept for a repeat of the report.
+    package func setApplyLifetime(_ lifetime: Duration) {
+        applies.lifetime = lifetime
+    }
+
     /// Forgets the applies and answers of the client `origin`, gone: none of its windows reports any more.
     func appliesClientGone(_ origin: String) {
         createsClientGone(origin)

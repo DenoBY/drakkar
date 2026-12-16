@@ -32,6 +32,12 @@ struct TrialWindow: Sendable {
     let apply: UUID
     /// Takes the window's report, once.
     let report: AsyncStream<WorkspaceToolApplied.Outcome>.Continuation
+    /// The trial's name.
+    let name: String
+    /// When the window last showed the trial being made or reported that it still runs, or when it started.
+    var lastShown: ContinuousClock.Instant = .now
+    /// True once the window reported the trial made or not made.
+    var reported = false
     /// True once the call that started the trial was answered that it still runs: the outcome waits for a later call.
     var outlasted = false
 }
@@ -93,7 +99,7 @@ extension HostEngine {
             task: Task { await self.trialAnswer(words, reports) },
             projects: plan.projects.map(\.name),
             named: plan.named,
-            window: TrialWindow(origin: window.origin, apply: apply.id, report: report)
+            window: TrialWindow(origin: window.origin, apply: apply.id, report: report, name: name)
         )
         return applying(.createTrial(apply), words: .trial(words), for: window)
     }
@@ -103,6 +109,7 @@ extension HostEngine {
     func trialOutlasted(_ words: TrialWords) -> AgentToolAnswer {
         if settingsRuns.trials[words.key]?.window?.apply == words.apply {
             settingsRuns.trials[words.key]?.window?.outlasted = true
+            settingsRuns.trials[words.key]?.window?.lastShown = .now
         }
         return AgentToolAnswer(text: WorkspaceSettingsWords.trialStillRuns(seconds: Int(words.wait.components.seconds)))
     }
@@ -118,6 +125,7 @@ extension HostEngine {
         guard let trial = settingsRuns.trials[words.key], let window = trial.window, window.apply == words.apply else {
             return forgotten
         }
+        settingsRuns.trials[words.key]?.window?.reported = true
         window.report.yield(outcome)
         window.report.finish()
         let answer = await trial.task.value
@@ -126,6 +134,25 @@ extension HostEngine {
             settingsRuns.trials[words.key] = nil
         }
         return answer
+    }
+
+    /// Lets go of the trial this Mac's window makes in `project` once its report was lost.
+    ///
+    /// The rows of the window that calls, `caller`, have not shown it being made, nor the window reported it, for
+    /// longer than an apply waits for its report; a later call then starts another.
+    func releaseLostTrial(of project: ToolProject, window caller: WindowCall?) {
+        guard let rows = caller?.rows, let window = settingsRuns.trials[project.key]?.window, !window.reported else {
+            return
+        }
+        let now = ContinuousClock.now
+        if rows.creating.contains(where: { $0.name.lowercased() == window.name.lowercased() }) {
+            settingsRuns.trials[project.key]?.window?.lastShown = now
+            return
+        }
+        guard now - window.lastShown > applies.lifetime else { return }
+        window.report.finish()
+        applies.pending[window.apply] = nil
+        settingsRuns.trials[project.key] = nil
     }
 
     /// Ends the trials the client `origin`, gone, made: nothing reports them any more.

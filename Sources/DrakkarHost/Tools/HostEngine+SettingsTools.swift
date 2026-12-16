@@ -835,6 +835,7 @@ extension HostEngine {
                 WorkspaceSettingsWords.unlisted(caller.path, of: project.name, cannot: "try a workspace's setup")
             )
         }
+        releaseLostTrial(of: project, window: window)
         if project.rootProjects != nil {
             return await tryGroupSetup(
                 named: named,
