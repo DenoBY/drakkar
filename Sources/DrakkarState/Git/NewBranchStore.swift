@@ -31,26 +31,11 @@ package struct BranchNameCheck: Sendable, Hashable {
     /// - Returns: The tone and the sentence under the field.
     package static func check(_ name: String, existing: Set<String>, fine: String = plainBranch) -> BranchNameCheck {
         if name.isEmpty { return BranchNameCheck(tone: .fine, message: fine) }
-        if !isValid(name) {
+        if !BranchName.isValid(name) {
             return BranchNameCheck(tone: .error, message: "Not a valid branch name: no spaces, ~ ^ : ? * [ \\ or “..”.")
         }
         if existing.contains(name) { return BranchNameCheck(tone: .error, message: "Branch \(name) already exists.") }
         return BranchNameCheck(tone: .fine, message: fine)
-    }
-
-    /// The rules of `git check-ref-format` for a branch name.
-    static func isValid(_ name: String) -> Bool {
-        let forbidden: Set<Character> = [" ", "~", "^", ":", "?", "*", "[", "\\"]
-        if name == "@" || name.hasPrefix("-") || name.hasPrefix("/") || name.hasSuffix("/") || name.hasSuffix(".") {
-            return false
-        }
-        if name.contains("..") || name.contains("@{") || name.contains("//") { return false }
-        if name.contains(where: {
-            forbidden.contains($0) || $0.unicodeScalars.contains { $0.value < 0x20 || $0.value == 0x7F }
-        }) {
-            return false
-        }
-        return !name.split(separator: "/").contains { $0.hasPrefix(".") || $0.hasSuffix(".lock") }
     }
 }
 
