@@ -366,7 +366,7 @@ struct WorkspaceToolApplyTests {
         let layout = try await HostWorkspaceMaker(client: fixture.server.client).layout(
             for: repository,
             root: fixture.server.root.appending(path: "workspaces", directoryHint: .isDirectory),
-            legacyFolder: ".worktrees",
+            inRepositoryFolder: ".worktrees",
             isRepository: true
         )
         let told = DeleteTold(

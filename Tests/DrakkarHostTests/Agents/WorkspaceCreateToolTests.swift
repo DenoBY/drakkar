@@ -220,7 +220,7 @@ struct WorkspaceCreateToolTests {
         _ = try await HostWorkspaceMaker(client: client).layout(
             for: server.repository,
             root: server.root.appending(path: "workspaces", directoryHint: .isDirectory),
-            legacyFolder: ".worktrees",
+            inRepositoryFolder: ".worktrees",
             isRepository: true
         )
         await restarted.countWork()

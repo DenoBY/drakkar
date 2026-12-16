@@ -678,7 +678,7 @@ final class DeleteDialog {
         switch kind {
         case .agent: .agent
         case .external: .external
-        case .main, .workspace, .legacyWorkspace: .workspace
+        case .main, .workspace, .inRepositoryWorkspace: .workspace
         }
     }
 

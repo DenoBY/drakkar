@@ -185,10 +185,14 @@ struct WorkspaceService: CallService {
         switch request {
         case .list, .unfollow:
             return try await following(request, call: call)
-        case .inventory(let repository, let legacyFolder, let drakkarRoot):
+        case .inventory(let repository, let inRepositoryFolder, let drakkarRoot):
             do {
                 return .streamed(
-                    try await inventory.inventory(of: repository, legacyFolder: legacyFolder, drakkarRoot: drakkarRoot)
+                    try await inventory.inventory(
+                        of: repository,
+                        inRepositoryFolder: inRepositoryFolder,
+                        drakkarRoot: drakkarRoot
+                    )
                 )
             } catch let error as GitError {
                 throw HostError.git(error)
@@ -464,9 +468,14 @@ struct WorkspaceService: CallService {
             throw RPCErrorObject(code: RPCErrorObject.invalidParams, message: "not a call of the maker")
         case .createGroup(let options):
             return createGroup(options)
-        case .layout(let project, let root, let legacyFolder, let isRepository):
+        case .layout(let project, let root, let inRepositoryFolder, let isRepository):
             let layout = try await made {
-                try await maker.layout(for: project, root: root, legacyFolder: legacyFolder, isRepository: isRepository)
+                try await maker.layout(
+                    for: project,
+                    root: root,
+                    inRepositoryFolder: inRepositoryFolder,
+                    isRepository: isRepository
+                )
             }
             if isRepository {
                 await lists.laidOut(project, as: layout)

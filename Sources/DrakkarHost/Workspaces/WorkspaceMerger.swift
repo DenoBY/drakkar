@@ -45,7 +45,7 @@ struct WorkspaceMerger: Sendable {
     func read(_ request: MergeRequest) async throws -> Read? {
         let inventory = try await deleter.inventory.inventory(
             of: request.project,
-            legacyFolder: request.layout.legacyFolder,
+            inRepositoryFolder: request.layout.inRepositoryFolder,
             drakkarRoot: request.layout.root
         )
         let key = PathKey.normalized(request.workspace)

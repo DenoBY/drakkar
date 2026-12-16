@@ -9,7 +9,7 @@ extension GitWorktreeManager {
         try await maker.layout(
             for: root,
             root: settings.worktreesRoot(home: home),
-            legacyFolder: settings.inRepositoryWorktreesFolder,
+            inRepositoryFolder: settings.inRepositoryWorktreesFolder,
             isRepository: isRepository
         )
     }

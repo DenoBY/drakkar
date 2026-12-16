@@ -21,10 +21,12 @@ package struct HostWorkspaceMaker: WorkspaceMaker {
         self.client = client
     }
 
-    package func layout(for project: URL, root: URL?, legacyFolder: String, isRepository: Bool) async throws
+    package func layout(for project: URL, root: URL?, inRepositoryFolder: String, isRepository: Bool) async throws
         -> WorktreeLayout
     {
-        try await value(.layout(project: project, root: root, legacyFolder: legacyFolder, isRepository: isRepository))
+        try await value(
+            .layout(project: project, root: root, inRepositoryFolder: inRepositoryFolder, isRepository: isRepository)
+        )
     }
 
     package func nextFreeName(in project: URL, layout: WorktreeLayout, excluding: Set<String>) async throws -> String {

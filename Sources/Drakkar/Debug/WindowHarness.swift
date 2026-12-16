@@ -2219,7 +2219,7 @@ private actor DemoWorktrees: WorktreeManager {
 extension DemoWorktrees: WorktreeInventory {
     func forgetEntry(gitdir: URL) async throws {}
 
-    func inventory(of repository: URL, legacyFolder: String, drakkarRoot: URL?) async throws -> Inventory {
+    func inventory(of repository: URL, inRepositoryFolder: String, drakkarRoot: URL?) async throws -> Inventory {
         if let entries = DemoMultiRepo.entries(of: repository, demo: root) {
             let made = madeGroupWorktrees[repository.standardizedFileURL.lastPathComponent] ?? []
             return Inventory(entries: entries + made)
@@ -2233,7 +2233,7 @@ extension DemoWorktrees: WorktreeInventory {
                     branch: workspace.branch,
                     prunableReason: gone.contains(workspace.name) ? "gitdir file points to non-existent location" : nil
                 ),
-                kind: workspace.isMain ? .main : .legacyWorkspace,
+                kind: workspace.isMain ? .main : .inRepositoryWorkspace,
                 parent: workspace.isMain ? nil : repository
             )
         }

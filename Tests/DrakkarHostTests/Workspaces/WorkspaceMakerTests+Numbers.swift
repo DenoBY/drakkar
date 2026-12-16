@@ -13,7 +13,7 @@ extension WorkspaceMakerTests {
         try await (maker ?? self.maker).layout(
             for: repo.url,
             root: repo.sibling("location"),
-            legacyFolder: ".worktrees",
+            inRepositoryFolder: ".worktrees",
             isRepository: true
         )
     }
@@ -188,7 +188,7 @@ extension WorkspaceMakerTests {
         let layout = try await maker.layout(
             for: repo.url,
             root: repo.sibling("location"),
-            legacyFolder: ".worktrees",
+            inRepositoryFolder: ".worktrees",
             isRepository: true
         )
         let preferences = ProjectPreferences(root: repo.url)

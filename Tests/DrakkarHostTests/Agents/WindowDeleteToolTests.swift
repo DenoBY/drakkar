@@ -75,7 +75,7 @@ struct WindowDeleteToolTests {
         let layout = try await maker.layout(
             for: server.repository,
             root: server.root.appending(path: "workspaces", directoryHint: .isDirectory),
-            legacyFolder: ".worktrees",
+            inRepositoryFolder: ".worktrees",
             isRepository: true
         )
         let made = try await maker.create(

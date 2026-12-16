@@ -88,7 +88,7 @@ struct WorktreeTrashTests {
                 creationDate: FileCreationDate.of,
                 log: DrakkarLog.silent
             )
-            return try await inventory.inventory(of: repo.url, legacyFolder: ".worktrees", drakkarRoot: root)
+            return try await inventory.inventory(of: repo.url, inRepositoryFolder: ".worktrees", drakkarRoot: root)
                 .entries.map(\.worktree.path.lastPathComponent)
         }
 

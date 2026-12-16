@@ -19,7 +19,7 @@ extension DiskWorkspaceMaker {
                 try await excludeFromStatus(folder, in: exclude)
             }
         } else {
-            try await excludeFromStatus(layout.legacyFolder, in: exclude)
+            try await excludeFromStatus(layout.inRepositoryFolder, in: exclude)
         }
         for folder in agents.copyFolders {
             do {

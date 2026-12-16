@@ -368,7 +368,7 @@ extension ProjectStore {
     /// The folder new workspaces go to inside the project, which may not be made yet.
     package var workspacesFolder: URL {
         project.root.appending(
-            path: app?.settings.inRepositoryWorktreesFolder ?? Settings.oldDefaultWorktreesFolder,
+            path: app?.settings.inRepositoryWorktreesFolder ?? Settings.inRepositoryDefaultWorktreesFolder,
             directoryHint: .isDirectory
         )
     }
@@ -387,13 +387,6 @@ extension ProjectStore {
         var entry = app.preferences(for: project.root)
         change(&entry)
         app.remember(entry)
-    }
-
-    /// Why `name` cannot be used for a new workspace, `nil` when it can.
-    package func nameProblem(_ name: String) -> WorkspaceNameProblem? {
-        let prefix = app?.settings.branchPrefix ?? Settings.legacyBranchPrefix
-        if let problem = WorkspaceName.problem(with: name, branchPrefix: prefix) { return problem }
-        return isWorkspaceNameTaken(name.trimmingCharacters(in: .whitespaces)) ? .taken : nil
     }
 
     /// True when a workspace already uses `name` as its folder or its display name.

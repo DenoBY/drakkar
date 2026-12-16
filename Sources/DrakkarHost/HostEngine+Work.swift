@@ -240,7 +240,7 @@ extension HostEngine {
         let awaiting = awaitingStart(creations, in: entries, agents: agents)
         var children: [WorkspaceWork.Child] = []
         var listed: Set<String> = []
-        for entry in entries where entry.kind == .workspace || entry.kind == .legacyWorkspace {
+        for entry in entries where entry.kind == .workspace || entry.kind == .inRepositoryWorkspace {
             let path = entry.worktree.path
             let folder = EditScopeFacts.key(path)
             // Listed before its marker is written, it is still the creation's.

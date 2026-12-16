@@ -8,7 +8,9 @@ import Testing
 @Suite("Copy folders: files tree, sessions, checkout marks")
 @MainActor
 struct CopyFoldersTests {
-    @Test("The tree hides the worktrees nested in a copy and, in the main checkout, the legacy workspaces folder")
+    @Test(
+        "The tree hides the worktrees nested in a copy and, in the main checkout, the in-repository workspaces folder"
+    )
     func hiddenPaths() async {
         let harness = Harness(repository: FakeRepository(workspaces: ["ws-1"]))
         harness.inventory.nested.withLock { $0[harness.root] = [".claude/worktrees/agent-a"] }
@@ -21,7 +23,7 @@ struct CopyFoldersTests {
         #expect(files.hiddenPaths(of: harness.workspacePath("ws-1")).isEmpty)
     }
 
-    @Test("Sessions scope: the project's folder under the root, links, the legacy folder and the agent's copies")
+    @Test("Sessions scope: the project's folder under the root, links, the in-repository folder and the agent's copies")
     func sessionScope() async {
         let harness = Harness(repository: FakeRepository())
         let project = await harness.open()

@@ -117,7 +117,7 @@ struct ToolProject: Sendable {
         guard let layout else { return false }
         let made = [
             layout.workspacesFolder(project: root),
-            root.appending(path: layout.legacyFolder, directoryHint: .isDirectory),
+            root.appending(path: layout.inRepositoryFolder, directoryHint: .isDirectory),
         ]
         return made.contains { PathKey.isWithin(key, PathKey.normalized($0)) }
     }

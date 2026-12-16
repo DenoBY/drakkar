@@ -45,7 +45,7 @@ package struct GitWorktreeManager: WorktreeManager {
         try await maker.layout(
             for: project,
             root: settings.worktreesRoot(home: home),
-            legacyFolder: settings.inRepositoryWorktreesFolder,
+            inRepositoryFolder: settings.inRepositoryWorktreesFolder,
             isRepository: true
         )
     }

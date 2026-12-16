@@ -76,7 +76,12 @@ struct WorkspaceGroupToolTests {
         #expect(await eventually { FileManager.default.fileExists(atPath: held) })
         let maker = HostWorkspaceMaker(client: server.client)
         let workspaces = server.root.appending(path: "workspaces", directoryHint: .isDirectory)
-        let layout = try await maker.layout(for: api, root: workspaces, legacyFolder: ".worktrees", isRepository: true)
+        let layout = try await maker.layout(
+            for: api,
+            root: workspaces,
+            inRepositoryFolder: ".worktrees",
+            isRepository: true
+        )
         let told = GroupDeleteTold(
             name: group.name,
             branchChoice: .ifMerged,

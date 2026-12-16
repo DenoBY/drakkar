@@ -477,7 +477,7 @@ extension HostEngine {
     private func listed(_ project: URL, layout: WorktreeLayout) async -> Inventory? {
         try? await deleter.inventory.inventory(
             of: project,
-            legacyFolder: layout.legacyFolder,
+            inRepositoryFolder: layout.inRepositoryFolder,
             drakkarRoot: layout.root
         )
     }

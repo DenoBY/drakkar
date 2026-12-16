@@ -20,8 +20,13 @@ package struct HostWorktrees: WorktreeInventory, WorktreeOccupancy, LeftBehindPr
         maker = HostWorkspaceMaker(client: client)
     }
 
-    package func inventory(of repository: URL, legacyFolder: String, drakkarRoot: URL?) async throws -> Inventory {
-        let call = WorkspaceCall.inventory(repository: repository, legacyFolder: legacyFolder, drakkarRoot: drakkarRoot)
+    package func inventory(of repository: URL, inRepositoryFolder: String, drakkarRoot: URL?) async throws -> Inventory
+    {
+        let call = WorkspaceCall.inventory(
+            repository: repository,
+            inRepositoryFolder: inRepositoryFolder,
+            drakkarRoot: drakkarRoot
+        )
         return try await streamed(call, as: Inventory.self)
     }
 
@@ -40,7 +45,7 @@ package struct HostWorktrees: WorktreeInventory, WorktreeOccupancy, LeftBehindPr
             _ = try await maker.layout(
                 for: project,
                 root: layout.root,
-                legacyFolder: layout.legacyFolder,
+                inRepositoryFolder: layout.inRepositoryFolder,
                 isRepository: true
             )
             return try await streamed(.list(project: project), as: WorkspaceList.self)

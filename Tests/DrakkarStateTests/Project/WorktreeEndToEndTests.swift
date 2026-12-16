@@ -322,7 +322,7 @@ struct WorktreeEndToEndTests {
     // MARK: 6. Old in-repository workspaces
 
     @Test("An old .worktrees/ws-1 on worktree-ws-1 is listed and deletable; the next name goes above every ws-N taken")
-    func legacyWorkspace() async throws {
+    func inRepositoryWorkspace() async throws {
         let disk = try await DiskWorkspaces()
         let repo = disk.repo()
         let old = repo.appending(path: ".worktrees/ws-1", directoryHint: .isDirectory)
@@ -338,7 +338,7 @@ struct WorktreeEndToEndTests {
         try await disk.git("branch", "ws-3", in: repo)
         let project = await disk.open(repo)
         let legacy = try #require(project.workspaces.first)
-        #expect(legacy.kind == .legacyWorkspace)
+        #expect(legacy.kind == .inRepositoryWorkspace)
         #expect(legacy.folderName == "ws-1")
         #expect(project.uncommittedCount == 0)
 

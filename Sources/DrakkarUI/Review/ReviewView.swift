@@ -1650,7 +1650,7 @@ private final class ReviewFooter: Surface {
             delete.title = "Delete agent worktree…"
         case .external:
             delete.title = "Delete…"
-        case .main, .workspace, .legacyWorkspace:
+        case .main, .workspace, .inRepositoryWorkspace:
             delete.title = "Delete workspace…"
         }
         // Note actions show only with notes; Send only when a running agent can take them.

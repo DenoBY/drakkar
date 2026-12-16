@@ -161,8 +161,12 @@ private final class ChangingAfterTheFirstRead: WorktreeInventory {
         self.change = Mutex(change)
     }
 
-    func inventory(of repository: URL, legacyFolder: String, drakkarRoot: URL?) async throws -> Inventory {
-        let read = try await inner.inventory(of: repository, legacyFolder: legacyFolder, drakkarRoot: drakkarRoot)
+    func inventory(of repository: URL, inRepositoryFolder: String, drakkarRoot: URL?) async throws -> Inventory {
+        let read = try await inner.inventory(
+            of: repository,
+            inRepositoryFolder: inRepositoryFolder,
+            drakkarRoot: drakkarRoot
+        )
         if let change = change.withLock({ $0.take() }) { await change() }
         reads.withLock { $0 += 1 }
         return read

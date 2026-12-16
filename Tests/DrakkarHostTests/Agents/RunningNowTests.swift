@@ -96,7 +96,7 @@ struct RunningNowTests {
         let layout = try await maker.layout(
             for: server.repository,
             root: server.root.appending(path: "workspaces", directoryHint: .isDirectory),
-            legacyFolder: ".worktrees",
+            inRepositoryFolder: ".worktrees",
             isRepository: true
         )
         var preferences = ProjectPreferences(root: server.repository)

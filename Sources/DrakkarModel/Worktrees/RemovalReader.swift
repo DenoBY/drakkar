@@ -68,7 +68,7 @@ package struct RemovalReader: Sendable {
     package func snapshot(of path: URL, layout: WorktreeLayout, mergedTip: String?) async throws -> RemovalSnapshot {
         let inventory = try await inventory.inventory(
             of: root,
-            legacyFolder: layout.legacyFolder,
+            inRepositoryFolder: layout.inRepositoryFolder,
             drakkarRoot: layout.root
         )
         let key = PathKey.normalized(path)
@@ -106,7 +106,7 @@ package struct RemovalReader: Sendable {
                 )
             )
         }
-        let isWorkspace = target.kind == .workspace || target.kind == .legacyWorkspace
+        let isWorkspace = target.kind == .workspace || target.kind == .inRepositoryWorkspace
         var snapshot = RemovalSnapshot(
             worktrees: inventory.entries,
             target: target.worktree.path,

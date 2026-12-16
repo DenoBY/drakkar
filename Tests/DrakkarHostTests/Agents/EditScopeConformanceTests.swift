@@ -12,7 +12,7 @@ extension HostSuites.HostConformanceTests {
             let client = client(of: host)
             try await client.connect(over: try await host.connect())
             let fixture = try await repository(with: HostGitClient(client: client), on: host)
-            let layout = WorktreeLayout(root: nil, repoKey: "repo", legacyFolder: ".worktrees")
+            let layout = WorktreeLayout(root: nil, repoKey: "repo", inRepositoryFolder: ".worktrees")
             let workspace = fixture.root.appending(path: "ws-1", directoryHint: .isDirectory)
             try await fixture.git("worktree", "add", "-b", "ws-1", workspace.path(percentEncoded: false))
             _ = try await HostWorktrees(client: client).workspaces(of: fixture.repository, layout: layout)

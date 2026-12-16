@@ -96,7 +96,7 @@ extension WorkspaceMerger {
             }
             let inventory = try await merger.deleter.inventory.inventory(
                 of: request.project,
-                legacyFolder: request.layout.legacyFolder,
+                inRepositoryFolder: request.layout.inRepositoryFolder,
                 drakkarRoot: request.layout.root
             )
             let nested = WorkspaceMerger.nested(in: inventory, of: into.folder)

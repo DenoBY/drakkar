@@ -75,7 +75,7 @@ extension HostSuites.HostConformanceTests {
         let layout = try await maker.layout(
             for: fixture.repository,
             root: fixture.root.appending(path: "workspaces", directoryHint: .isDirectory),
-            legacyFolder: ".worktrees",
+            inRepositoryFolder: ".worktrees",
             isRepository: true
         )
         let family = Family(host: host, client: client, fixture: fixture, maker: maker, layout: layout)
@@ -338,7 +338,7 @@ extension HostSuites.HostConformanceTests {
             let layout = try await maker.layout(
                 for: project,
                 root: location,
-                legacyFolder: ".worktrees",
+                inRepositoryFolder: ".worktrees",
                 isRepository: true
             )
             let preferences = ProjectPreferences(root: project)
@@ -348,7 +348,12 @@ extension HostSuites.HostConformanceTests {
         }
         var options = GroupWorkspaceOptions(
             root: root,
-            layout: try await maker.layout(for: root, root: location, legacyFolder: ".worktrees", isRepository: false),
+            layout: try await maker.layout(
+                for: root,
+                root: location,
+                inRepositoryFolder: ".worktrees",
+                isRepository: false
+            ),
             rootPreferences: ProjectPreferences(root: root),
             projects: projects,
             allProjects: projects.map(\.project)

@@ -31,7 +31,7 @@ extension WorkspaceDeleter {
             guard let layout = layouts[key] else { continue }
             let entries = try await inventory.inventory(
                 of: member.project,
-                legacyFolder: layout.legacyFolder,
+                inRepositoryFolder: layout.inRepositoryFolder,
                 drakkarRoot: layout.root
             ).entries
             let worktree = PathKey.normalized(member.worktree)

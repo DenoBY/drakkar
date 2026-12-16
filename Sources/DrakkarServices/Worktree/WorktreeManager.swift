@@ -89,7 +89,7 @@ package protocol WorktreeManager: Sendable {
 
     /// Creates a worktree on a new branch, copies the chosen files and runs the setup command.
     ///
-    /// The folder is `<root>/<repo key>/<name>`, or `<project>/<legacy folder>/<name>` without a root;
+    /// The folder is `<root>/<repo key>/<name>`, or `<project>/<in-repository folder>/<name>` without a root;
     /// Drakkar's marker goes into its gitdir, with a block of ports no other workspace holds. Creations
     /// may run at once: only adding the worktree (shared refs, git's records and the ports) waits for
     /// the others; copy and setup run side by side.

@@ -581,7 +581,7 @@ struct WorkspaceDeleter: Sendable {
     func nestedCopies(of request: WorkspaceDeleteRequest) async throws -> [String] {
         let listed = try await inventory.inventory(
             of: request.project,
-            legacyFolder: request.layout.legacyFolder,
+            inRepositoryFolder: request.layout.inRepositoryFolder,
             drakkarRoot: request.layout.root
         )
         let key = PathKey.normalized(request.workspace)

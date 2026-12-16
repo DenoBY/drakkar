@@ -44,7 +44,8 @@ package struct DiskWorktreeInventory: WorktreeInventory {
         self.log = log
     }
 
-    package func inventory(of repository: URL, legacyFolder: String, drakkarRoot: URL?) async throws -> Inventory {
+    package func inventory(of repository: URL, inRepositoryFolder: String, drakkarRoot: URL?) async throws -> Inventory
+    {
         var listed = try await git.worktrees(in: repository)
         for index in listed.indices {
             listed[index].path = WorktreePaths.canonical(listed[index].path)
@@ -73,7 +74,7 @@ package struct DiskWorktreeInventory: WorktreeInventory {
         }
         let context = ClassifierContext(
             mainRoot: main.path,
-            legacyFolder: legacyFolder,
+            inRepositoryFolder: inRepositoryFolder,
             drakkarRoot: drakkarRoot.map(WorktreePaths.canonical),
             home: WorktreePaths.canonical(home),
             agents: agents

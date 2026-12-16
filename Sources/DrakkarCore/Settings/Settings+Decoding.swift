@@ -11,7 +11,7 @@ extension Settings {
         // The status bar's parts keep the key of the status line they were the parts of.
         case statusBarParts = "statusLineSegments"
         case defaultFlow, scratch
-        case worktreesFolder, branchPrefix, branchTypes, deleteBranchWhenMerged, fetchIntervalMinutes
+        case worktreesFolder, branchTypes, deleteBranchWhenMerged, fetchIntervalMinutes
         case agentsCanCreateWorkspaces
         case reviewOpenMode, autosave, updateReferencesOnRename, shortcutsFollowKeyPosition
         case keymap, excludedFolders
@@ -58,7 +58,6 @@ extension Settings {
         values.update(&defaultFlow, .defaultFlow)
         values.updateWhole(&scratch, .scratch)
         values.update(&worktreesFolder, .worktreesFolder)
-        values.update(&branchPrefix, .branchPrefix)
         values.update(&branchTypes, .branchTypes)
         values.update(&deleteBranchWhenMerged, .deleteBranchWhenMerged)
         values.update(&fetchIntervalMinutes, .fetchIntervalMinutes)
@@ -103,7 +102,6 @@ extension Settings {
         try values.encode(defaultFlow, forKey: .defaultFlow)
         try values.encode(scratch, forKey: .scratch)
         try values.encode(worktreesFolder, forKey: .worktreesFolder)
-        try values.encode(branchPrefix, forKey: .branchPrefix)
         try values.encode(branchTypes, forKey: .branchTypes)
         try values.encode(deleteBranchWhenMerged, forKey: .deleteBranchWhenMerged)
         try values.encode(fetchIntervalMinutes, forKey: .fetchIntervalMinutes)

@@ -33,10 +33,10 @@ extension ProjectStore {
     /// The folders that hold the project's workspaces: its folder under the workspace root, and the in-repository
     /// workspaces folder, where they live without a root and where older versions made them.
     var workspacesFolders: [URL] {
-        let legacy =
-            worktreeLayout?.legacyFolder
-            ?? app?.settings.inRepositoryWorktreesFolder ?? Settings.oldDefaultWorktreesFolder
-        let inRepository = project.root.appending(path: legacy, directoryHint: .isDirectory)
+        let folder =
+            worktreeLayout?.inRepositoryFolder
+            ?? app?.settings.inRepositoryWorktreesFolder ?? Settings.inRepositoryDefaultWorktreesFolder
+        let inRepository = project.root.appending(path: folder, directoryHint: .isDirectory)
         guard let layout = worktreeLayout, layout.root != nil else { return [inRepository] }
         return [layout.workspacesFolder(project: project.root), inRepository]
     }

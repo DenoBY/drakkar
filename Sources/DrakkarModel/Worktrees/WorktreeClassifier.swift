@@ -21,7 +21,7 @@ package struct GitdirFacts: Sendable, Hashable {
 package struct ClassifierContext: Sendable {
     package var mainRoot: URL
     /// The folder inside the repository that held workspaces before the workspace root moved out of it.
-    package var legacyFolder: String
+    package var inRepositoryFolder: String
     /// The workspace root, such as `~/.drakkar/worktrees`; `nil` while workspaces still live in the repository.
     package var drakkarRoot: URL?
     package var home: URL
@@ -30,13 +30,13 @@ package struct ClassifierContext: Sendable {
 
     package init(
         mainRoot: URL,
-        legacyFolder: String = ".worktrees",
+        inRepositoryFolder: String = ".worktrees",
         drakkarRoot: URL?,
         home: URL,
         agents: AgentRegistry
     ) {
         self.mainRoot = mainRoot
-        self.legacyFolder = legacyFolder
+        self.inRepositoryFolder = inRepositoryFolder
         self.drakkarRoot = drakkarRoot
         self.home = home
         self.agents = agents
@@ -49,7 +49,7 @@ package enum WorktreeClassifier {
     ///
     /// Evidence, strongest first: Drakkar's marker, the hook's folder for subagents' copies or a workspace
     /// folder under the workspace root,
-    /// a direct child of the legacy folder, an agent's gitdir marker or lock, an agent's path rule.
+    /// a direct child of the in-repository folder, an agent's gitdir marker or lock, an agent's path rule.
     /// Paths are compared as given (standardized, not resolved): callers pass canonical URLs,
     /// with symlinks resolved the same way for the entries, the facts and the context.
     ///
@@ -116,10 +116,10 @@ package enum WorktreeClassifier {
         if fact?.marker != nil || isWorkspaceFolder(path, root: context.drakkarRoot) {
             return .workspace
         }
-        let legacyFolder = directoryPath(context.mainRoot.appending(path: context.legacyFolder))
-        // A direct child only: an agent's copy inside a legacy workspace is the agent's.
-        if relativeComponents(path, under: legacyFolder)?.count == 1 {
-            return .legacyWorkspace
+        let inRepositoryFolder = directoryPath(context.mainRoot.appending(path: context.inRepositoryFolder))
+        // A direct child only: an agent's copy inside an in-repository workspace is the agent's.
+        if relativeComponents(path, under: inRepositoryFolder)?.count == 1 {
+            return .inRepositoryWorkspace
         }
         let markerFiles = fact?.markerFiles ?? []
         let conventions = context.agents.worktreeConventions
@@ -197,7 +197,7 @@ package enum WorktreeClassifier {
             switch listing.kinds[index] {
             case .workspace:
                 return workspaceName(directoryPath(entries[index].path), root: context.drakkarRoot) == name
-            case .legacyWorkspace:
+            case .inRepositoryWorkspace:
                 return entries[index].path.lastPathComponent == name
             case .main, .agent, .external:
                 return false
@@ -236,7 +236,7 @@ package enum WorktreeClassifier {
         switch kind {
         case .main, .external:
             return nil
-        case .workspace, .legacyWorkspace, .agent:
+        case .workspace, .inRepositoryWorkspace, .agent:
             break
         }
         // The hook's fallback puts a subagent's copy in the agent's own folder of the main checkout even
