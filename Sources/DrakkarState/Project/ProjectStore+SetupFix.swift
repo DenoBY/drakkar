@@ -52,7 +52,7 @@ extension ProjectStore {
             return SetupFix.Project(
                 name: failed,
                 code: code,
-                output: run.map(Self.failureText(of:)) ?? (alone ? failure.output : ""),
+                output: run.map(\.failureText) ?? (alone ? failure.output : ""),
                 settings: root.flatMap { projectStore(at: $0.path) }?.workspaceSettings()
             )
         }

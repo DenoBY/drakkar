@@ -22,7 +22,7 @@ struct HookServerTests {
         token: String?,
         agent: String? = "pane-1",
         method: String = "POST",
-        route: Route = .hook
+        route: HookRoute = .hook
     ) async throws -> (Int, Data) {
         let url = endpoint.url.deletingLastPathComponent().appending(path: route.rawValue.dropFirst())
         var request = URLRequest(url: url)
@@ -74,8 +74,8 @@ struct HookServerTests {
         let receiver = RecordingHookReceiver()
         let server = LocalHookServer(receiver: receiver, token: "t0k")
         let endpoint = try await server.start()
-        #expect(try await post(body, to: endpoint, token: "wrong").0 == 401)
-        #expect(try await post(body, to: endpoint, token: nil).0 == 401)
+        #expect(try await post(body, to: endpoint, token: "wrong").0 == 403)
+        #expect(try await post(body, to: endpoint, token: nil).0 == 403)
         #expect(try await post(Data("{not json".utf8), to: endpoint, token: "t0k").0 == 400)
         #expect(try await post(body, to: endpoint, token: "t0k", method: "GET").0 == 405)
 
@@ -143,8 +143,8 @@ struct HookServerTests {
         #expect(unknown.0 == 200 && unknown.1.isEmpty)
         #expect(try await post(none, to: endpoint, token: "t0k", agent: nil, route: .env).0 == 400)
         #expect(try await post(none, to: endpoint, token: "t0k", agent: "", route: .env).0 == 400)
-        #expect(try await post(none, to: endpoint, token: nil, agent: "pane-b", route: .env).0 == 401)
-        #expect(try await post(none, to: endpoint, token: "wrong", agent: "pane-b", route: .env).0 == 401)
+        #expect(try await post(none, to: endpoint, token: nil, agent: "pane-b", route: .env).0 == 403)
+        #expect(try await post(none, to: endpoint, token: "wrong", agent: "pane-b", route: .env).0 == 403)
         #expect(asked.withLock { $0 } == ["pane-a", "pane-x"])
         await server.stop()
     }
@@ -203,7 +203,7 @@ struct HookServerTests {
         let server = LocalHookServer(receiver: receiver, token: "t0k")
         let endpoint = try await server.start()
         let ping = Data(#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#.utf8)
-        #expect(try await post(ping, to: endpoint, token: "${DRAKKAR_TOKEN}", route: .mcp).0 == 401)
+        #expect(try await post(ping, to: endpoint, token: "${DRAKKAR_TOKEN}", route: .mcp).0 == 403)
         var signals = server.unexpandedMCPHeaders.makeAsyncIterator()
         // Without X-Drakkar-Agent-Kind the request is the default agent's.
         #expect(await signals.next() == .claude)
@@ -217,10 +217,10 @@ struct HookServerTests {
         let server = LocalHookServer(receiver: receiver, token: "t0k")
         let endpoint = try await server.start()
         let ping = Data(#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#.utf8)
-        #expect(try await post(ping, to: endpoint, token: "wrong", route: .mcp).0 == 401)
-        #expect(try await post(ping, to: endpoint, token: nil, route: .mcp).0 == 401)
-        #expect(try await post(body, to: endpoint, token: "${DRAKKAR_TOKEN}").0 == 401)
-        #expect(try await post(body, to: endpoint, token: "${DRAKKAR_TOKEN}", route: .statusLine).0 == 401)
+        #expect(try await post(ping, to: endpoint, token: "wrong", route: .mcp).0 == 403)
+        #expect(try await post(ping, to: endpoint, token: nil, route: .mcp).0 == 403)
+        #expect(try await post(body, to: endpoint, token: "${DRAKKAR_TOKEN}").0 == 403)
+        #expect(try await post(body, to: endpoint, token: "${DRAKKAR_TOKEN}", route: .statusLine).0 == 403)
         await server.stop()
         var signals = server.unexpandedMCPHeaders.makeAsyncIterator()
         #expect(await signals.next() == nil)
@@ -235,7 +235,7 @@ struct HookServerTests {
         try await client.open()
         // The body is announced and never sent: only a refusal at the head can answer this.
         try await client.send("POST /hook HTTP/1.1\r\nX-Drakkar-Token: nope\r\nContent-Length: 1000000\r\n\r\n{")
-        #expect(await client.readToEnd().hasPrefix("HTTP/1.1 401 Unauthorized\r\n"))
+        #expect(await client.readToEnd().hasPrefix("HTTP/1.1 403 Forbidden\r\n"))
         await server.stop()
     }
 
@@ -266,8 +266,7 @@ struct HookServerTests {
         let server = LocalHookServer(
             receiver: receiver,
             token: "t0k",
-            maxConnections: 2,
-            timing: HookServerTiming(requestTimeout: .seconds(600))
+            limits: HookLimits(generalConnections: 2, requestTimeout: .seconds(600))
         )
         let endpoint = try await server.start()
         let port = try #require(endpoint.url.port)
@@ -368,7 +367,7 @@ struct HookServerTests {
         await server.stop()
     }
 
-    @Test("A copy without the right token is 401, with no absolute path in its body 400; neither is copied")
+    @Test("A copy without the right token is 403, with no absolute path in its body 400; neither is copied")
     func agentCopyRefused() async throws {
         let receiver = RecordingHookReceiver()
         let server = LocalHookServer(receiver: receiver, token: "t0k")
@@ -381,8 +380,8 @@ struct HookServerTests {
             }
         }
         let good = Data(#"{"copy":"/tmp/agent-a1"}"#.utf8)
-        #expect(try await post(good, to: endpoint, token: "wrong", route: .copy).0 == 401)
-        #expect(try await post(good, to: endpoint, token: nil, route: .copy).0 == 401)
+        #expect(try await post(good, to: endpoint, token: "wrong", route: .copy).0 == 403)
+        #expect(try await post(good, to: endpoint, token: nil, route: .copy).0 == 403)
         for bad in [#"{"copy":"tmp/agent-a1"}"#, #"{"copy":""}"#, #"{"copy":5}"#, "{}", "{not json"] {
             #expect(try await post(Data(bad.utf8), to: endpoint, token: "t0k", route: .copy).0 == 400, "\(bad)")
         }
@@ -506,13 +505,6 @@ struct HookServerTests {
     private func nextEvent(of receiver: RecordingHookReceiver) async -> AgentEvent? {
         await eventually(first: receiver.events) { $0 }
     }
-
-    @Test("Tokens compare equal only when every byte matches")
-    func tokenComparison() {
-        #expect(RequestHandler.constantTimeEqual("abc", "abc"))
-        #expect(!RequestHandler.constantTimeEqual("abc", "abd"))
-        #expect(!RequestHandler.constantTimeEqual("abc", "abcd"))
-    }
 }
 
 /// Claude Code with a status line whose body is the model.
@@ -534,6 +526,8 @@ private struct PlainAgent: AgentDefinition {
 
 @Suite("HTTP request reader")
 struct HTTPRequestReaderTests {
+    private let standard = HookLimits.standard
+
     private func read(_ parts: [String]) -> HTTPRequestReader.State {
         var reader = HTTPRequestReader()
         var state = HTTPRequestReader.State.incomplete
@@ -584,23 +578,35 @@ struct HTTPRequestReaderTests {
         #expect(read(["POST / HTTP/1.1\r\nno colon\r\n\r\n"]) == .failed(.badRequest))
         #expect(read(["POST / HTTP/1.1\r\nContent-Length: -1\r\n\r\n"]) == .failed(.badRequest))
         #expect(read(["POST / HTTP/1.1\r\nContent-Length: 999999999\r\n\r\n"]) == .failed(.payloadTooLarge))
+        let overBody = "POST / HTTP/1.1\r\nContent-Length: \(standard.bodyBytes + 1)\r\n\r\n"
+        #expect(read([overBody]) == .failed(.payloadTooLarge))
         #expect(
             read(["POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n1\r\nA\r\n7fffffffffffffff\r\n"])
                 == .failed(.payloadTooLarge)
         )
-        #expect(
-            read([String(repeating: "x", count: HTTPRequestReader.maxHeaderBytes + 1)]) == .failed(.payloadTooLarge)
-        )
+    }
+
+    @Test("A head over its bytes or header fields is 431")
+    func headTooLarge() {
+        #expect(read([String(repeating: "x", count: standard.headBytes + 1)]) == .failed(.headersTooLarge))
+        let long = "POST / HTTP/1.1\r\nX-Long: " + String(repeating: "x", count: standard.headBytes) + "\r\n\r\n"
+        #expect(read([long]) == .failed(.headersTooLarge))
+        let fields = (0..<standard.headerFields).map { "X-\($0): 1\r\n" }.joined()
+        #expect(read(["POST / HTTP/1.1\r\n" + fields + "\r\n"]) != .failed(.headersTooLarge))
+        #expect(read(["POST / HTTP/1.1\r\n" + fields + "X-More: 1\r\n\r\n"]) == .failed(.headersTooLarge))
     }
 
     @Test("The head is checked before any of the body is accepted")
     func checkBeforeBody() {
-        var reader = HTTPRequestReader { $0.header("x-drakkar-token") == "t" ? nil : .unauthorized }
+        var reader = HTTPRequestReader()
+        let check: (HTTPHead) -> HookStatus? = { $0.header("x-drakkar-token") == "t" ? nil : .forbidden }
         #expect(
-            reader.append(Data("POST / HTTP/1.1\r\nX-Drakkar-Token: no\r\nContent-Length: 9000\r\n\r\n".utf8))
-                == .failed(.unauthorized)
+            reader.append(
+                Data("POST / HTTP/1.1\r\nX-Drakkar-Token: no\r\nContent-Length: 9000\r\n\r\n".utf8),
+                check: check
+            ) == .failed(.forbidden)
         )
-        #expect(reader.append(Data("more".utf8)) == .failed(.unauthorized))
+        #expect(reader.append(Data("more".utf8), check: check) == .failed(.forbidden))
     }
 
     @Test("Trailers are skipped; an endless line or too many bytes fail")
@@ -616,7 +622,7 @@ struct HTTPRequestReaderTests {
         #expect(read([chunked + "0\r\n" + longLine]) == .failed(.badRequest))
 
         var reader = HTTPRequestReader()
-        let limit = HTTPRequestReader.maxHeaderBytes + HTTPRequestReader.maxBodyBytes + HTTPRequestReader.framingBytes
+        let limit = standard.headBytes + standard.bodyBytes + HTTPRequestReader.framingBytes
         #expect(reader.append(Data((chunked + "8\r\n").utf8)) == .incomplete)
         #expect(reader.append(Data(count: limit)) == .failed(.payloadTooLarge))
 

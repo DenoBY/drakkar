@@ -125,7 +125,7 @@ extension HostSuites {
                 let endpoint = try JSONDecoder().decode(Endpoint.self, from: Data(hooks.utf8))
                 if try await home.run("command -v curl").status == 0 {
                     // A GET is no hook; the token is checked first.
-                    #expect(try await home.hookStatus(endpoint, token: endpoint.token) == "404", "\(machine)")
+                    #expect(try await home.hookStatus(endpoint, token: endpoint.token) == "405", "\(machine)")
                     #expect(try await home.hookStatus(endpoint, token: "wrong") == "403", "\(machine)")
                     let session = "5f0c2a8e-9a3c-4f5e-8b1d-2c7e6a4b9d10"
                     let hook = #"{"session_id":"\#(session)","hook_event_name":"Stop"}"#

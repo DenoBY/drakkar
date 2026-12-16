@@ -138,7 +138,8 @@ package struct MCPClient: Sendable {
     /// - Parameters:
     ///   - timeout: How long the whole conversation may take; a stdio server may be downloaded on its first start.
     ///   - clientVersion: Drakkar's version for `clientInfo`.
-    ///   - environment: What a stdio server's environment starts from, before ``ConnectionEnvironment``.
+    ///   - environment: What a stdio server's environment starts from, before
+    ///     ``MCPStdioServer/environment(over:sessions:)``.
     ///   - directory: Where a stdio server runs.
     package init(
         timeout: Duration = .seconds(30),
@@ -215,9 +216,10 @@ package struct MCPClient: Sendable {
         let connection = resolved.connection
         switch connection.kind {
         case .mcpStdio(let server):
+            let sessions = AgentDefinitions.known.sessionVariables
             return try MCPStdioChannel(
                 server: server,
-                environment: ConnectionEnvironment.forServer(base: environment(), server: server),
+                environment: server.environment(over: environment(), sessions: sessions),
                 directory: directory,
                 secrets: resolved.secrets
             )

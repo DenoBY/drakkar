@@ -213,8 +213,9 @@ package enum ClaudeAgentSupport {
     /// - Parameters:
     ///   - hookURL: Where the hooks post, `http://127.0.0.1:<port>/hook`; Drakkar's MCP server is its `/mcp`.
     ///   - support: The host's `support/` folder.
-    ///   - user: The user's own Claude Code on the server, found as it finds itself: a `statusLine` command in its
-    ///     `settings.json` is what the line runs, as on the Mac; without one it prints nothing.
+    ///   - user: The user's own Claude Code on the server, found as it finds itself: the `statusLine` command of its
+    ///     `settings.json`, read when these files are written, runs under the prompt; without one the line prints
+    ///     nothing.
     ///   - env: The variables the settings put over the project's and the user's: the proxy the client gave, else
     ///     the exceptions that keep the hooks out of any other (`ClaudeSetup.agentSettingsEnvironment()`).
     /// - Returns: The files written, the settings file for `--settings`, and what was left out, which the caller logs.
@@ -227,7 +228,7 @@ package enum ClaudeAgentSupport {
     ) throws(AgentFileFailure) -> Written {
         let own = (try? StoredFile.read(user.settings)).flatMap { $0 }.flatMap(Self.statusLineCommand(in:))
         // A server's files hold no token: its agents get it from their environment, which the host launches them with.
-        let mcpURL = String(hookURL.dropLast(HookRequest.Route.hook.rawValue.count)) + HookRequest.Route.mcp.rawValue
+        let mcpURL = String(hookURL.dropLast(HookRoute.hook.rawValue.count)) + HookRoute.mcp.rawValue
         let address = HookAddress(hookURL: hookURL, mcpURL: mcpURL, token: "")
         return try write(for: address, profile: .server(own: own, env: env), in: support)
     }

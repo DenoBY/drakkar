@@ -12,7 +12,8 @@ import DrakkarProtocol
 /// secrets' values the Mac sent.
 ///
 /// A run's stdio server starts as `drakkar-host mcp-launch <connection>`, which takes its own values, and an HTTP
-/// server gets them in its headers, as on the Mac. An SSH connection reaches its host from here with the key at the
+/// server gets them in its headers (``MCPHTTPServer/filled(with:)``): the values stay on this machine, never in
+/// what a client is sent. An SSH connection reaches its host from here with the key at the
 /// path this server has for it (`drakkar-host mcp-ssh <connection>`); without one, a run that takes it is refused.
 package struct ServerAutomationConnections: AutomationConnectionSource {
     /// The subcommand that starts a connection's stdio server with its values.
@@ -494,11 +495,11 @@ package struct ServerAutomationConnections: AutomationConnectionSource {
             )
         case .http(let server):
             let values = try await values(of: connection)
-            let filled = MCPHTTPServer(
-                url: SecretReference.substituting(in: server.url, values: values),
-                headers: server.headers.mapValues { SecretReference.substituting(in: $0, values: values) }
+            return Reaching(
+                kind: .http(server.filled(with: values)),
+                values: Array(values.values),
+                sendsKey: server.sendsKey
             )
-            return Reaching(kind: .http(filled), values: Array(values.values), sendsKey: server.sendsKey)
         case .ssh:
             return Reaching(kind: .ssh, values: [], sendsKey: false)
         case .secret:
@@ -529,7 +530,7 @@ package struct ServerAutomationConnections: AutomationConnectionSource {
     }
 
     /// What `drakkar-host mcp-launch <connection>` becomes: the stdio server of a connection with its values filled
-    /// in and its environment cleared of what reads as a secret, as on the Mac.
+    /// in, its environment that of ``MCPStdioServer/environment(over:sessions:)``.
     ///
     /// - Parameters:
     ///   - name: The connection.
@@ -542,11 +543,9 @@ package struct ServerAutomationConnections: AutomationConnectionSource {
         guard let connection = try await kept()[name], case .stdio(let server) = connection.kind else {
             throw AutomationConnectionRefusal("There is no connection \(name) with a server to start.")
         }
-        let values = try await values(of: connection)
-        func filled(_ text: String) -> String { SecretReference.substituting(in: text, values: values) }
-        var variables = environment.filter { !SecretVariableName.matches($0.key) && !$0.key.hasPrefix("DRAKKAR_") }
-        for (key, value) in server.env { variables[key] = filled(value) }
-        return MCPStdioServer(command: filled(server.command), args: server.args.map(filled), env: variables)
+        var filled = server.filled(with: try await values(of: connection))
+        filled.env = filled.environment(over: environment, sessions: AgentDefinitions.known.sessionVariables)
+        return filled
     }
 }
 

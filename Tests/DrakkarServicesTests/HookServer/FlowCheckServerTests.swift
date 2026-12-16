@@ -1,3 +1,4 @@
+import DrakkarModel
 import DrakkarTestSupport
 import Foundation
 import Synchronization
@@ -51,7 +52,7 @@ struct FlowCheckServerTests {
     @Test("A check slower than the request timeout still gets its decision back; no hook event comes out")
     func slowCheck() async throws {
         // Long enough for a loaded machine to send the request in full: a shorter one cut the connection
-        // before the request was read (NSURLErrorDomain -1005). The margin keeps the check's own deadline
+        // before the request was read (NSURLErrorDomain -1005). The line's minute keeps the check's own deadline
         // out of the way.
         let receiver = RecordingHookReceiver()
         let seen = Mutex<[FlowCheckRequest]>([])
@@ -60,7 +61,7 @@ struct FlowCheckServerTests {
         let server = LocalHookServer(
             receiver: receiver,
             token: "t0k",
-            timing: HookServerTiming(requestTimeout: .seconds(5), flowCheckMargin: .seconds(40)),
+            limits: HookLimits(requestTimeout: .seconds(5)),
             flowChecks: { request in
                 seen.withLock { $0.append(request) }
                 // An idle connection opened now times out after the check's: once the server cuts it, the
@@ -74,7 +75,7 @@ struct FlowCheckServerTests {
         )
         let endpoint = try await server.start()
         serverPort.withLock { $0 = endpoint.url.port }
-        let url = endpoint.flowURL(line: "tests", check: "c0ffee", limit: .seconds(1))
+        let url = endpoint.flowURL(line: "tests", check: "c0ffee", limit: .seconds(60))
         let (status, reply) = try await post(url, token: "t0k")
         #expect(status == 200)
         #expect(reply == decision)
@@ -98,8 +99,7 @@ struct FlowCheckServerTests {
         let server = LocalHookServer(
             receiver: receiver,
             token: "t0k",
-            maxConnections: 4,
-            maxLongRequests: 2,
+            limits: HookLimits(generalConnections: 4, longRequests: 2),
             flowChecks: { _ in
                 await gate.wait()
                 return nil
@@ -128,7 +128,11 @@ struct FlowCheckServerTests {
     @Test("A copy takes a slot of the checks' pool for as long as it copies; a check finds it full")
     func copyTakesLongSlot() async throws {
         let receiver = RecordingHookReceiver()
-        let server = LocalHookServer(receiver: receiver, token: "t0k", maxConnections: 4, maxLongRequests: 1)
+        let server = LocalHookServer(
+            receiver: receiver,
+            token: "t0k",
+            limits: HookLimits(generalConnections: 4, longRequests: 1)
+        )
         let endpoint = try await server.start()
         let gate = Gate()
         receiver.fill.withLock {
@@ -155,14 +159,13 @@ struct FlowCheckServerTests {
     @Test("A check past its line's limit plus the margin is dropped and cancelled")
     func deadline() async throws {
         // The default request timeout, 10 s, does not cut the request before it is read, as 200 ms did
-        // under load; once it is read, only the check's deadline, 1 s plus the margin, ends it. The check and
+        // under load; once it is read, only the check's deadline, 1 s plus FlowCheckCall.margin, ends it. The check and
         // the caller wait longer than the hang guard: no other end comes first.
         let receiver = RecordingHookReceiver()
         let (ends, ended) = AsyncStream.makeStream(of: Bool.self)
         let server = LocalHookServer(
             receiver: receiver,
             token: "t0k",
-            timing: HookServerTiming(flowCheckMargin: .milliseconds(300)),
             flowChecks: { _ in
                 try? await Task.sleep(for: .seconds(3600))
                 ended.yield(Task.isCancelled)
@@ -174,14 +177,14 @@ struct FlowCheckServerTests {
         let url = endpoint.flowURL(line: "tests", check: "c0ffee", limit: .seconds(1))
         await #expect(throws: (any Error).self) { try await post(url, token: "t0k", timeout: 3600) }
         // Not before the deadline; a loaded machine only makes the wait longer.
-        #expect(ContinuousClock.now - started >= .milliseconds(1300))
+        #expect(ContinuousClock.now - started >= .seconds(1) + FlowCheckCall.margin)
         // The check ends as soon as it is cancelled; uncancelled, only after its hour.
         var end = ends.makeAsyncIterator()
         #expect(await end.next() == true)
         await server.stop()
     }
 
-    @Test("A check without a line is 400, without the token 401; neither reaches the provider")
+    @Test("A check without a line is 400, without the token 403; neither reaches the provider")
     func refused() async throws {
         let receiver = RecordingHookReceiver()
         let asked = Mutex(0)
@@ -199,7 +202,7 @@ struct FlowCheckServerTests {
             try await post(base.appending(queryItems: [URLQueryItem(name: "flow", value: "w")]), token: "t0k").0 == 400
         )
         #expect(
-            try await post(endpoint.flowURL(line: "l", check: "c0ffee", limit: .seconds(1)), token: "wrong").0 == 401
+            try await post(endpoint.flowURL(line: "l", check: "c0ffee", limit: .seconds(1)), token: "wrong").0 == 403
         )
         #expect(try await post(endpoint.flowURL(line: "l", check: "c0ffee", limit: .seconds(1)), token: "t0k").0 == 200)
         #expect(asked.withLock { $0 } == 1)

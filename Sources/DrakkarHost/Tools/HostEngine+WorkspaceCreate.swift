@@ -649,8 +649,8 @@ extension HostEngine {
         case let outcome where outcome.succeeded:
             await startAgent(start)
         default:
-            // As on the Mac, its agent does not start: the failed setup is the child's report to its creator.
-            let output = WorkspaceToolFacts.lastLines(of: ran.run.output)
+            // Its agent does not start: the failed setup is the child's report to its creator.
+            let output = WorkspaceToolFacts.lastLines(of: ran.run.failureText)
             queueWork(
                 ToldWork(
                     change: .setup(workspace: start.workspace.path.path(percentEncoded: false), .failed(output: output))

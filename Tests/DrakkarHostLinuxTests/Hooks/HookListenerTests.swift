@@ -91,6 +91,47 @@ struct HookListenerTests {
         await listener.close()
     }
 
+    @Test func refusalsHaveTheCodesOfTheSharedGate() async throws {
+        let folder = try Self.folder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let served = Mutex(0)
+        let order = HookOrder()
+        let serve: @Sendable (HookRequest) -> HookOrder.Pending<HookAnswer> = { _ in
+            served.withLock { $0 += 1 }
+            return order.enqueue { HookAnswer.empty }
+        }
+        let file = folder.appending(path: "hooks.json").path
+        let listener = try #require(await HookListener.start(keptIn: file, log: DrakkarLog.silent, serve: serve))
+        let endpoint = listener.endpoint
+        func answer(_ bytes: [UInt8]) throws -> String {
+            let connection = try RawConnection(port: endpoint.port)
+            connection.send(bytes)
+            return connection.response()
+        }
+        let get = Array("GET /hook HTTP/1.1\r\n\(HookHeader.token): \(endpoint.token)\r\n\r\n".utf8)
+        let refusedGet = try answer(get)
+        #expect(refusedGet.hasPrefix("HTTP/1.1 405"))
+        #expect(refusedGet.contains("Allow: POST\r\n"))
+        let env = Self.head(agentID: "a", length: 0, token: endpoint.token, path: "/env")
+        #expect(try answer(env).hasPrefix("HTTP/1.1 404"))
+        let unexpanded = Self.head(agentID: "a", length: 0, token: HookGate.unexpandedToken)
+        #expect(try answer(unexpanded).hasPrefix("HTTP/1.1 403"))
+        let wrong = Self.head(agentID: "a", length: 0, token: "wrong", path: "/elsewhere")
+        #expect(try answer(wrong).hasPrefix("HTTP/1.1 403"))
+        let long = Self.head(
+            agentID: String(repeating: "a", count: HookLimits.standard.headBytes),
+            length: 0,
+            token: endpoint.token
+        )
+        #expect(try answer(long).hasPrefix("HTTP/1.1 431"))
+        let fields = (0..<HookLimits.standard.headerFields).map { "X-\($0): 1\r\n" }.joined()
+        let many = Array("POST /hook HTTP/1.1\r\n\(HookHeader.token): \(endpoint.token)\r\n\(fields)\r\n".utf8)
+        #expect(try answer(many).hasPrefix("HTTP/1.1 431"))
+        #expect(try answer(Array("NONSENSE\r\n\r\n".utf8)).hasPrefix("HTTP/1.1 400"))
+        #expect(served.withLock { $0 } == 0)
+        await listener.close()
+    }
+
     @Test func aRequestNotReadWholeInTimeIsClosedHoweverSteadilyItsBytesCome() async throws {
         let folder = try Self.folder()
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -100,7 +141,7 @@ struct HookListenerTests {
             await HookListener.start(
                 keptIn: folder.appending(path: "hooks.json").path,
                 log: DrakkarLog.silent,
-                requestTimeout: .seconds(1)
+                limits: HookLimits(requestTimeout: .seconds(1))
             ) { _ in
                 served.withLock { $0 += 1 }
                 return order.enqueue { HookAnswer.empty }
@@ -120,13 +161,15 @@ struct HookListenerTests {
         await listener.close()
     }
 
-    @Test func toolCallsHaveSlotsOfTheirOwnAndOneTooManyGets503() async throws {
+    @Test func toolCallsHaveSlotsOfTheirOwnAndOneTooManyGets503WhileHooksAreAnswered() async throws {
         let folder = try Self.folder()
         defer { try? FileManager.default.removeItem(at: folder) }
         let (gate, open) = AsyncStream.makeStream(of: Void.self)
         let served = Mutex(0)
         let order = HookOrder()
-        let serve: @Sendable (HookRequest) -> HookOrder.Pending<HookAnswer> = { _ in
+        let hooks = HookOrder()
+        let serve: @Sendable (HookRequest) -> HookOrder.Pending<HookAnswer> = { request in
+            guard request.route == .mcp else { return hooks.enqueue { HookAnswer.empty } }
             served.withLock { $0 += 1 }
             return order.enqueue {
                 for await _ in gate {}
@@ -134,20 +177,28 @@ struct HookListenerTests {
             }
         }
         let file = folder.appending(path: "hooks.json").path
-        let listener = try #require(await HookListener.start(keptIn: file, log: DrakkarLog.silent, serve: serve))
+        let limits = HookLimits(generalConnections: 4, toolCalls: 3)
+        let listener = try #require(
+            await HookListener.start(keptIn: file, log: DrakkarLog.silent, limits: limits, serve: serve)
+        )
         let endpoint = listener.endpoint
-        let route = HookRequest.Route.mcp.rawValue
+        let route = HookRoute.mcp.rawValue
 
         var calls: [RawConnection] = []
-        for index in 0..<HookListener.mcpCallLimit {
+        for index in 0..<limits.toolCalls {
             let call = try RawConnection(port: endpoint.port)
             call.send(Self.head(agentID: "a\(index)", length: 2, token: endpoint.token, path: route) + Array("{}".utf8))
             calls.append(call)
         }
-        #expect(await eventually { served.withLock { $0 } == HookListener.mcpCallLimit })
+        #expect(await eventually { served.withLock { $0 } == limits.toolCalls })
         let tooMany = try RawConnection(port: endpoint.port)
         tooMany.send(Self.head(agentID: "late", length: 2, token: endpoint.token, path: route) + Array("{}".utf8))
         #expect(tooMany.response().hasPrefix("HTTP/1.1 503"))
+        for index in 0..<limits.generalConnections + 1 {
+            let hook = try RawConnection(port: endpoint.port)
+            hook.send(Self.head(agentID: "h\(index)", length: 2, token: endpoint.token) + Array("{}".utf8))
+            #expect(hook.response().hasPrefix("HTTP/1.1 200"))
+        }
 
         open.finish()
         for call in calls { #expect(call.response().hasPrefix("HTTP/1.1 200")) }
@@ -164,7 +215,7 @@ struct HookListenerTests {
         agentID: String,
         length: Int,
         token: String,
-        path: String = HookRequest.Route.hook.rawValue
+        path: String = HookRoute.hook.rawValue
     ) -> [UInt8] {
         let lines = [
             "POST \(path) HTTP/1.1", "Host: 127.0.0.1", "\(HookHeader.token): \(token)",

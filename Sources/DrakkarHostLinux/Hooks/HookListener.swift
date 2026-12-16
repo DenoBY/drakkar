@@ -21,24 +21,14 @@ package struct HookEndpoint: Codable, Hashable, Sendable {
     package var token: String
 
     /// `http://127.0.0.1:<port>/hook`, the URL the agents' hooks post to.
-    package var hookURL: String { "http://127.0.0.1:\(port)\(HookRequest.Route.hook.rawValue)" }
-
-    /// A fresh random token: 32 bytes in hex.
-    static func makeToken() -> String {
-        var generator = SystemRandomNumberGenerator()
-        return (0..<32).map { _ in
-            let byte = UInt8.random(in: .min ... .max, using: &generator)
-            return String(byte, radix: 16).leftPadded(to: 2)
-        }
-        .joined()
-    }
+    package var hookURL: String { "http://127.0.0.1:\(port)\(HookRoute.hook.rawValue)" }
 
     /// The endpoint kept in `file`, `nil` when there is none or it holds something else.
     static func kept(in file: String) -> HookEndpoint? {
         let layout = stored(file)
         guard let bytes = try? HostFolder.readOwnFile(file),
             let endpoint = layout.settlingOlder(layout.decode(Data(bytes))).content,
-            (1...65535).contains(endpoint.port), endpoint.token.utf8.count == 64
+            (1...65535).contains(endpoint.port), HookGate.isToken(endpoint.token)
         else { return nil }
         return endpoint
     }
@@ -78,34 +68,13 @@ package struct HookEndpoint: Codable, Hashable, Sendable {
 
 /// The daemon's listener for the agents' hooks, HTTP/1 on 127.0.0.1.
 ///
-/// `POST /hook`, `POST /statusline`, `POST /copy`, `POST /reports` (an end of turn's wait for the reports of the
-/// workspaces its agent created), `POST /flow?line=…` (a flow line's check, answered within the line's budget) and
-/// `POST /mcp` (Drakkar's MCP server, the tools the engine answers) with the token go to the engine
-/// (`HostEngine.receiveHook`); a request without the token gets 403, any other route 404, as soon as its headers are
-/// read, and its connection closes. Any local process can connect, so a request not read whole within the listener's
-/// request timeout from the connection's start is closed, however steadily its bytes come; at most ``connectionLimit``
-/// are open at once besides ``reportWaitLimit`` waits for reports, ``flowCheckLimit`` flow checks and ``mcpCallLimit``
-/// tool calls (more of each get 503); headers are limited to ``headerLimit`` bytes and a body to ``bodyLimit``. An
-/// answer that counts only once written, such as reports, is settled by its write; a wait for reports or a flow check
-/// whose connection closes first ends.
+/// A request reads its head through ``HookGate`` with ``HookRoute/withoutShim`` and holds a slot of ``HookSlots``;
+/// admitted, it goes to the engine (`HostEngine.receiveHook`) once read whole. A refusal is answered as soon as the
+/// head is read, and its connection closes. Any local process can connect, so a request not read whole within
+/// ``HookLimits/requestTimeout`` from the connection's start is closed, however steadily its bytes come. An answer that
+/// counts only once written, such as reports, is settled by its write; a wait for reports or a flow check whose
+/// connection closes first ends.
 package final class HookListener: Sendable {
-    /// How long a request may take to arrive whole, from its connection's start: as on the Mac.
-    static let requestTimeout = TimeAmount.seconds(10)
-    /// The connections open at once besides waits for reports, flow checks and tool calls; one more is closed at once.
-    static let connectionLimit = 64
-    /// The waits for reports open at once, which last hours: as many as on the Mac, apart from the hooks.
-    static let reportWaitLimit = 64
-    /// The flow checks answered at once, which last up to their lines' budgets: as many as on the Mac, apart from the
-    /// hooks, so busy checks never take the room of status hooks.
-    static let flowCheckLimit = 16
-    /// The calls of Drakkar's MCP tools answered at once, which a workspace's creation keeps for minutes: apart from
-    /// the hooks, so long calls never take the room of status hooks.
-    static let mcpCallLimit = 16
-    /// The bytes of a request's headers.
-    static let headerLimit = 16 * 1024
-    /// The bytes of a request's body: a hook of a tool that writes a file carries the whole file, as on the Mac.
-    static let bodyLimit = 32 * 1024 * 1024
-
     package let endpoint: HookEndpoint
     private let channel: any Channel
 
@@ -121,20 +90,24 @@ package final class HookListener: Sendable {
     ///
     /// - Parameters:
     ///   - file: Where the endpoint is kept.
-    ///   - log: The daemon's log.
-    ///   - requestTimeout: How long a request may take to arrive whole, from its connection's start.
+    ///   - log: The daemon's log, which tells the requests refused for their token.
+    ///   - limits: The connections of each pool, the sizes of a request and the time it may take to arrive.
     ///   - serve: Queues a request with the token on a route the listener serves, at once as it is read whole, and
     ///     gives the wait for its answer: the engine reads the hooks in that order (``HookOrder``).
     /// - Returns: The listener, `nil` when no port could be had or the endpoint cannot be kept.
     package static func start(
         keptIn file: String,
         log: DrakkarLog,
-        requestTimeout: TimeAmount = requestTimeout,
+        limits: HookLimits = .standard,
         serve: @escaping @Sendable (HookRequest) -> HookOrder.Pending<HookAnswer>
     ) async -> HookListener? {
         let kept = HookEndpoint.kept(in: file)
-        let token = kept?.token ?? HookEndpoint.makeToken()
-        let settings = Settings(token: token, requestTimeout: requestTimeout)
+        let token = kept?.token ?? HookGate.makeToken()
+        let settings = Settings(
+            gate: HookGate(token: token, routes: HookRoute.withoutShim),
+            limits: limits,
+            log: log
+        )
         var channel: (any Channel)?
         if let kept {
             do {
@@ -173,19 +146,20 @@ package final class HookListener: Sendable {
         try? await channel.close().get()
     }
 
-    /// What the request decoder takes: headers of at most ``headerLimit`` bytes.
-    private static var decoderLimits: NIOHTTPDecoderLimitConfiguration {
-        var limits = NIOHTTPDecoderLimitConfiguration()
-        limits.maxHeaderFieldSize = headerLimit
-        limits.maxHeaderListSize = headerLimit
-        limits.maxHeaderFieldCount = 64
-        return limits
+    /// What the request decoder takes: a head of at most the bytes and fields of `limits`.
+    private static func decoderLimits(_ limits: HookLimits) -> NIOHTTPDecoderLimitConfiguration {
+        var decoder = NIOHTTPDecoderLimitConfiguration()
+        decoder.maxHeaderFieldSize = limits.headBytes
+        decoder.maxHeaderListSize = limits.headBytes
+        decoder.maxHeaderFieldCount = limits.headerFields
+        return decoder
     }
 
     /// What every connection of a listener answers by.
     struct Settings {
-        let token: String
-        let requestTimeout: TimeAmount
+        let gate: HookGate
+        let limits: HookLimits
+        let log: DrakkarLog
     }
 
     private static func bind(
@@ -193,66 +167,24 @@ package final class HookListener: Sendable {
         settings: Settings,
         serve: @escaping @Sendable (HookRequest) -> HookOrder.Pending<HookAnswer>
     ) async throws -> any Channel {
-        let open = OpenConnections()
-        let held = HeldSlots()
-        let limits = decoderLimits
+        let slots = HookSlots(limits: settings.limits)
+        let decoder = decoderLimits(settings.limits)
         // One loop: two loops setting up the HTTP handlers at once race in the Swift runtime's metadata and crash.
         return try await ServerBootstrap(group: MultiThreadedEventLoopGroup.singleton.next())
             // The port a daemon just let go may still have connections in TIME_WAIT.
             .serverChannelOption(.socketOption(.so_reuseaddr), value: 1)
             .childChannelInitializer { channel in
-                // Room for every wait for reports, flow check and tool call, so that hooks always have their own.
-                guard open.admit(within: connectionLimit + reportWaitLimit + flowCheckLimit + mcpCallLimit) else {
-                    return channel.close()
-                }
-                channel.closeFuture.whenComplete { _ in open.release() }
+                guard let slot = slots.admit() else { return channel.close() }
+                channel.closeFuture.whenComplete { _ in slot.release() }
                 return channel.eventLoop.makeCompletedFuture {
                     let operations = channel.pipeline.syncOperations
                     try operations.addHandler(HTTPResponseEncoder())
-                    try operations.addHandler(ByteToMessageHandler(HTTPRequestDecoder(limitConfiguration: limits)))
-                    try operations.addHandler(HTTPServerProtocolErrorHandler())
-                    try operations.addHandler(HookRequests(settings: settings, serve: serve, held: held))
+                    try operations.addHandler(ByteToMessageHandler(HTTPRequestDecoder(limitConfiguration: decoder)))
+                    try operations.addHandler(HookRequests(settings: settings, serve: serve, slot: slot))
                 }
             }
             .bind(host: "127.0.0.1", port: port)
             .get()
-    }
-}
-
-/// The connections a listener has open.
-private final class OpenConnections: Sendable {
-    private let count = Mutex(0)
-
-    /// Counts one more, unless `limit` are open.
-    func admit(within limit: Int) -> Bool {
-        count.withLock { count in
-            guard count < limit else { return false }
-            count += 1
-            return true
-        }
-    }
-
-    func release() {
-        count.withLock { $0 -= 1 }
-    }
-}
-
-/// The long requests a listener answers at once, each route's apart from the hooks and from the others.
-private final class HeldSlots: Sendable {
-    private let reportWaits = OpenConnections()
-    private let flowChecks = OpenConnections()
-    private let mcpCalls = OpenConnections()
-
-    /// The slots of the requests on `route` and how many there are.
-    ///
-    /// A route whose requests are short has none.
-    func slots(of route: HookRequest.Route) -> (open: OpenConnections, limit: Int)? {
-        switch route {
-        case .reports: (reportWaits, HookListener.reportWaitLimit)
-        case .flow: (flowChecks, HookListener.flowCheckLimit)
-        case .mcp: (mcpCalls, HookListener.mcpCallLimit)
-        case .hook, .statusLine, .copy: nil
-        }
     }
 }
 
@@ -261,16 +193,10 @@ private final class HookRequests: ChannelInboundHandler {
     typealias InboundIn = HTTPServerRequestPart
     typealias OutboundOut = HTTPServerResponsePart
 
-    /// The headers a request names itself with, as on the Mac.
-    static let tokenHeader = HookHeader.token
-    static let agentHeader = HookHeader.agent
-
     private let settings: HookListener.Settings
     private let serve: @Sendable (HookRequest) -> HookOrder.Pending<HookAnswer>
-    /// The slots of long requests on all connections.
-    private let held: HeldSlots
-    /// The slot this connection holds while its request is a long one.
-    private var holding: OpenConnections?
+    /// The connection's slot, moved to its route's pool once the head is admitted; the channel's close gives it back.
+    private let slot: HookSlot
     /// The wait for the engine's answer to a request for reports or a flow check, which a closed connection cancels.
     private var answerTask: Task<Void, Never>?
     /// The end of the time the request has to arrive whole.
@@ -283,22 +209,20 @@ private final class HookRequests: ChannelInboundHandler {
     /// True once the request is read whole and handed on, until its answer is written.
     private var answering = false
 
-    /// A request with the token on a route the listener serves.
+    /// A request the gate admitted.
     private struct Reading {
-        let route: HookRequest.Route
-        let agent: AgentKind
-        let agentID: String?
+        let admission: HookAdmission
         let flow: FlowCheckCall?
     }
 
     init(
         settings: HookListener.Settings,
         serve: @escaping @Sendable (HookRequest) -> HookOrder.Pending<HookAnswer>,
-        held: HeldSlots
+        slot: HookSlot
     ) {
         self.settings = settings
         self.serve = serve
-        self.held = held
+        self.slot = slot
     }
 
     func channelActive(context: ChannelHandlerContext) {
@@ -306,7 +230,7 @@ private final class HookRequests: ChannelInboundHandler {
         // keep the slots of the agents' hooks; a request read whole waits for its answer, which a copy into an
         // agent's copy takes minutes to give.
         let bound = NIOLoopBound((self, context), eventLoop: context.eventLoop)
-        deadline = context.eventLoop.scheduleTask(in: settings.requestTimeout) {
+        deadline = context.eventLoop.scheduleTask(in: TimeAmount(settings.limits.requestTimeout)) {
             let (handler, context) = bound.value
             if !handler.answering { context.close(promise: nil) }
         }
@@ -319,8 +243,6 @@ private final class HookRequests: ChannelInboundHandler {
         deadline = nil
         answerTask?.cancel()
         answerTask = nil
-        holding?.release()
-        holding = nil
         context.fireChannelInactive()
     }
 
@@ -329,13 +251,10 @@ private final class HookRequests: ChannelInboundHandler {
         switch Self.unwrapInboundIn(data) {
         case .head(let head):
             body = []
-            switch outcome(of: head) {
-            case .success(let request): reading = request
-            case .failure(let refusal): refuse(refusal.status, context: context)
-            }
+            reading = admit(head, context: context)
         case .body(var part):
             guard reading != nil else { return }
-            guard body.count + part.readableBytes <= HookListener.bodyLimit else {
+            guard body.count + part.readableBytes <= settings.limits.bodyBytes else {
                 refuse(.payloadTooLarge, context: context)
                 return
             }
@@ -346,9 +265,9 @@ private final class HookRequests: ChannelInboundHandler {
                 return
             }
             let request = HookRequest(
-                route: reading.route,
-                agent: reading.agent,
-                agentID: reading.agentID,
+                route: reading.admission.route,
+                agent: reading.admission.agent,
+                agentID: reading.admission.agentID,
                 body: body,
                 flow: reading.flow
             )
@@ -359,39 +278,49 @@ private final class HookRequests: ChannelInboundHandler {
         }
     }
 
-    /// Why a request gets a status of its own.
-    private struct Refusal: Error {
-        let status: HTTPResponseStatus
+    /// A broken head gets 400, one over the decoder's limits 431, and the connection closes.
+    func errorCaught(context: ChannelHandlerContext, error: any Error) {
+        guard let error = error as? HTTPParserError, !done else {
+            context.close(promise: nil)
+            return
+        }
+        refuse(error == .headerOverflow ? .headersTooLarge : .badRequest, context: context)
     }
 
-    /// What a request with `head` gets: a status of its own for a wrong token or route, or one long request of its
-    /// route too many, else the engine's answer.
-    private func outcome(of head: HTTPRequestHead) -> Result<Reading, Refusal> {
-        let sent = head.headers.first(name: Self.tokenHeader)
-        guard sent.map({ Self.constantTimeEqual($0, settings.token) }) == true else {
-            return .failure(Refusal(status: .forbidden))
+    /// The request `head` begins, its slot moved to its route's pool; `nil` once it is refused, by the gate or as
+    /// one request of its pool too many.
+    private func admit(_ head: HTTPRequestHead, context: ChannelHandlerContext) -> Reading? {
+        let checked = settings.gate.check(method: head.method.rawValue, target: head.uri) {
+            head.headers.first(name: $0)
         }
-        let path = String(head.uri.prefix { $0 != "?" })
-        guard head.method == .POST, let route = HookRequest.Route(rawValue: path) else {
-            return .failure(Refusal(status: .notFound))
+        switch checked {
+        case .failure(let refusal):
+            if let message = refusal.logMessage { settings.log.error(message) }
+            refuse(refusal.status, context: context)
+            return nil
+        case .success(let admission):
+            guard slot.move(to: admission.pool) else {
+                refuse(.serviceUnavailable, context: context)
+                return nil
+            }
+            let flow = admission.route == .flow ? FlowCheckCall(uri: head.uri) : nil
+            return Reading(admission: admission, flow: flow)
         }
-        if let slots = held.slots(of: route) {
-            guard slots.open.admit(within: slots.limit) else { return .failure(Refusal(status: .serviceUnavailable)) }
-            holding = slots.open
-        }
-        let agentID = head.headers.first(name: Self.agentHeader).flatMap { $0.isEmpty ? nil : $0 }
-        // Written as is by the hooks: a header of no known agent is the default agent's, as on the Mac.
-        let agent = head.headers.first(name: HookHeader.agentKind).flatMap(AgentKind.init(rawValue:))
-        let flow = route == .flow ? FlowCheckCall(uri: head.uri) : nil
-        return .success(Reading(route: route, agent: agent ?? .defaultAgent, agentID: agentID, flow: flow))
     }
 
     /// Answers the request with `status` at once, reads nothing more of it, and closes the connection.
-    private func refuse(_ status: HTTPResponseStatus, context: ChannelHandlerContext) {
+    private func refuse(_ status: HookStatus, context: ChannelHandlerContext) {
         done = true
         reading = nil
         body = []
-        respond(context: context, status: status, body: [])
+        var headers = HTTPHeaders()
+        if let allow = status.allow { headers.add(name: "Allow", value: allow) }
+        respond(
+            context: context,
+            status: HTTPResponseStatus(statusCode: status.code, reasonPhrase: status.reason),
+            headers: headers,
+            body: []
+        )
     }
 
     /// Hands `request`, read whole, to the engine and writes its answer once it comes, settling it by the write.
@@ -424,11 +353,12 @@ private final class HookRequests: ChannelInboundHandler {
     private func respond(
         context: ChannelHandlerContext,
         status: HTTPResponseStatus,
+        headers: HTTPHeaders = HTTPHeaders(),
         body: [UInt8],
         contentType: String = HookAnswer.empty.contentType,
         written: (@Sendable (Bool) -> Void)? = nil
     ) {
-        var headers = HTTPHeaders()
+        var headers = headers
         headers.add(name: "Content-Length", value: String(body.count))
         headers.add(name: "Connection", value: "close")
         if !body.isEmpty { headers.add(name: "Content-Type", value: contentType) }
@@ -445,19 +375,5 @@ private final class HookRequests: ChannelInboundHandler {
             if case .success = result { written?(true) } else { written?(false) }
             bound.value.close(promise: nil)
         }
-    }
-
-    /// Compares without leaving the length of the matching prefix in the time taken.
-    private static func constantTimeEqual(_ lhs: String, _ rhs: String) -> Bool {
-        let left = Array(lhs.utf8)
-        let right = Array(rhs.utf8)
-        guard left.count == right.count else { return false }
-        return zip(left, right).reduce(0) { $0 | ($1.0 ^ $1.1) } == 0
-    }
-}
-
-extension String {
-    fileprivate func leftPadded(to length: Int) -> String {
-        String(repeating: "0", count: max(0, length - count)) + self
     }
 }

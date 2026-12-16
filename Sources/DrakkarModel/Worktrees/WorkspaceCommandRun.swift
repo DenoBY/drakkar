@@ -67,6 +67,21 @@ package struct WorkspaceCommandRun: Sendable, Hashable, Codable {
         }
     }
 
+    /// What a failed run printed, or why it did not run when it printed nothing.
+    package var failureText: String {
+        guard output.isEmpty else { return output }
+        switch result {
+        case .couldNotStart(let reason): return reason
+        case .keptChanges(let path): return Self.keptChanges(path)
+        case .succeeded, .failed, .cancelled, .notApproved: return ""
+        }
+    }
+
+    /// Why a setup did not run over `path`, a file of `.drakkar/workspace/` changed and not committed.
+    package static func keptChanges(_ path: String) -> String {
+        "\(path) was changed in this workspace and is not committed; setup does not run over it."
+    }
+
     /// The last ``outputLines`` lines of `text`, then its last ``outputBytes`` bytes, without the
     /// surrounding newlines; true when something was cut.
     package static func tail(of text: String) -> (text: String, isCut: Bool) {

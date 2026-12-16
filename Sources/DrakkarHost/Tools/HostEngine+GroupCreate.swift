@@ -452,7 +452,7 @@ extension HostEngine {
     ///
     /// When a project's commands wait for "Run this setup?", none runs: the window asks once for all of them, and the
     /// answer goes on with all. A project whose setup passed before runs it no more. A failed setup holds the agent and
-    /// is the child's report to its creator, as on the Mac.
+    /// is the child's report to its creator (``WorkspaceToolFacts/setupFailures(_:each:)``).
     func setUpGroup(_ start: ChildStart) async {
         guard let group = start.group else { return }
         let folder = start.workspace.path
@@ -460,10 +460,8 @@ extension HostEngine {
         guard planned.waits.isEmpty else { return waitGroup(start, for: planned.waits) }
         guard let ran = await runGroupSetups(planned.runs, of: start) else { return }
         guard ran.failures.isEmpty else {
-            // As on the Mac, its agent does not start: the failed setups are the child's report to its creator.
-            let outputs = ran.failures.map { ($0.name, WorkspaceToolFacts.lastLines(of: $0.run.output)) }
-            let output =
-                outputs.count == 1 ? outputs[0].1 : outputs.map { "\($0.0):\n\($0.1)" }.joined(separator: "\n\n")
+            // Its agent does not start: the failed setups are the child's report to its creator.
+            let output = WorkspaceToolFacts.setupFailures(ran.failures.map { ($0.name, $0.run) })
             queueWork(
                 ToldWork(change: .setup(workspace: folder.path(percentEncoded: false), .failed(output: output))) {}
             )
