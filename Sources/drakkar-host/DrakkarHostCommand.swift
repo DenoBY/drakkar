@@ -261,7 +261,8 @@ enum DrakkarHostCommand {
                 program: program,
                 log: platform.log,
                 processes: processes,
-                calls: ServerConnectionCalls(inMachineFolder: folder, log: platform.log.in(.automations))
+                calls: ServerConnectionCalls(inMachineFolder: folder, log: platform.log.in(.automations)),
+                sessions: [agent.adapter.agent.sessionVariables]
             ),
             processes: processes,
             loading: agent.adapter.agent.flowLoadCommands,
@@ -370,7 +371,8 @@ enum DrakkarHostCommand {
         let connections = ServerAutomationConnections(
             store: setup.connections,
             program: Spawn.ownProgram ?? CommandLine.arguments[0],
-            log: setup.platform.log
+            log: setup.platform.log,
+            sessions: [serverAgent(platform: setup.platform).adapter.agent.sessionVariables]
         )
         let server: MCPStdioServer
         do throws(AutomationConnectionRefusal) {
@@ -398,7 +400,8 @@ enum DrakkarHostCommand {
         let connections = ServerAutomationConnections(
             store: setup.connections,
             program: Spawn.ownProgram ?? CommandLine.arguments[0],
-            log: setup.platform.log
+            log: setup.platform.log,
+            sessions: [serverAgent(platform: setup.platform).adapter.agent.sessionVariables]
         )
         let processes = setup.platform.processes
         let home = SSHKeyPath.home

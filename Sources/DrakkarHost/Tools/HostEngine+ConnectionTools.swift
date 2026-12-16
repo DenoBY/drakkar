@@ -19,7 +19,12 @@ extension HostEngine {
         if let held = heldConnectionGateway { return held }
         guard let connectionStore else { return nil }
         let gateway = ServerConnectionGateway(
-            connections: ServerAutomationConnections(store: connectionStore, program: "", log: platform.log),
+            connections: ServerAutomationConnections(
+                store: connectionStore,
+                program: "",
+                log: platform.log,
+                sessions: adapters.agents.sessionVariables
+            ),
             processes: platform.processes,
             environment: ProcessInfo.processInfo.environment,
             folder: FileManager.default.temporaryDirectory,
@@ -39,7 +44,12 @@ extension HostEngine {
     /// The plain secrets the agents of `target` start with, by variable.
     func connectionEnvironment(for target: ConnectionTarget) async -> [String: String] {
         guard let connectionStore else { return [:] }
-        let connections = ServerAutomationConnections(store: connectionStore, program: "", log: platform.log)
+        let connections = ServerAutomationConnections(
+            store: connectionStore,
+            program: "",
+            log: platform.log,
+            sessions: adapters.agents.sessionVariables
+        )
         return await connections.agentEnvironment(for: target)
     }
 
