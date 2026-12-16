@@ -1,0 +1,19 @@
+/// A command of the app menu that a text of the State sends people to, by its Settings › Keymap id.
+package enum NamedCommand: String, CaseIterable, Sendable {
+    case commit
+    case push
+    case update
+    case gitLog = "gitlog"
+}
+
+/// The shortcut Settings › Keymap gives a command, as a menu row shows it (`⇧⌘K`); `nil` when it has none.
+///
+/// The UI makes it: the keymap's defaults live there.
+package typealias CommandKeys = (NamedCommand) -> String?
+
+extension NamedCommand {
+    /// `name` with the command's shortcut, as `Push… (⇧⌘K)`; `name` alone when it has none.
+    func tip(_ name: String, keys: CommandKeys) -> String {
+        keys(self).map { "\(name) (\($0))" } ?? name
+    }
+}

@@ -110,7 +110,7 @@ struct GroupPushTests {
         }
         let refusal =
             "\(setup.unnamed) tracks origin/release, and git pushes it to origin/\(setup.unnamed). "
-            + "Push it with Push… (⇧⌘K), which shows where it goes."
+            + "Push it with Push…, which shows where it goes."
         #expect(report.projects.map(\.state) == [.failed(refusal), .pushed(remoteBranch: setup.unnamed)])
         #expect(try await setup.disk.git("rev-parse", "release", in: api) == release)
         #expect(try await setup.disk.git("branch", "--list", setup.unnamed, in: api).isEmpty)

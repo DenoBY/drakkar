@@ -94,6 +94,7 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         diffView.mode = openMode.openingMode
         pictures.mode = diffView.mode
         pictures.keymap = { [weak self] in self?.keymap ?? [:] }
+        diffView.keymap = { [weak self] in self?.keymap ?? [:] }
         emptyLine.alignment = .center
         emptyLine.isHidden = true
         offlineStrip.isHidden = true

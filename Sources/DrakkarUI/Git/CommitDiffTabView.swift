@@ -49,6 +49,7 @@ final class CommitDiffTabView: FlippedView, DiffViewDelegate, CustomTabView {
         diffView.isHidden = true
         pictures.mode = diffView.mode
         pictures.keymap = { [weak project] in project?.app?.settings.keymap ?? [:] }
+        diffView.keymap = { [weak project] in project?.app?.settings.keymap ?? [:] }
         pictures.isHidden = true
         header.isHidden = true
         header.modes.onChange = { [weak self] index in

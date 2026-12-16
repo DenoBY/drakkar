@@ -315,6 +315,7 @@ private final class CommitBody: FlippedView, DialogBody, NSTextViewDelegate {
 
     init(store: CommitStore) {
         self.store = store
+        diffView.keymap = { [weak store] in store?.project.app?.settings.keymap ?? [:] }
         list.inset = CommitMetrics.listInset
         list.onToggle = { [weak store] paths in store?.toggle(paths) }
         list.onSelect = { [weak store] path in store?.select(path) }
