@@ -249,10 +249,7 @@ extension HostEngine {
 
     /// True when `path` and `other` name the same folder, whatever slash ends them.
     private static func samePath(_ path: String, _ other: String) -> Bool {
-        func trimmed(_ text: String) -> String {
-            text.count > 1 && text.hasSuffix("/") ? String(text.dropLast()) : text
-        }
-        return trimmed(path) == trimmed(other)
+        PathKey.plain(path) == PathKey.plain(other)
     }
 
     /// True when the session `params` resumes or forks is only in the folder named after its workspace's id.

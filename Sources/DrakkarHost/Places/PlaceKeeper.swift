@@ -91,7 +91,8 @@ package actor PlaceKeeper {
     ///   place elsewhere on the machine.
     func adopt(_ project: ProjectID, at text: String) async throws -> HostPlace {
         let path = try resolve(text)
-        guard let top = try? await git.repositoryRoot(containing: path), Self.key(top) == Self.key(path) else {
+        guard let top = try? await git.repositoryRoot(containing: path), PathKey.standard(top) == PathKey.standard(path)
+        else {
             throw PlaceRefusal.notARepository
         }
         let place = HostPlace(project: project, path: path)
@@ -106,10 +107,11 @@ package actor PlaceKeeper {
         var facts = PlaceFacts(
             path: path,
             exists: exists,
-            project: loaded().places.first { Self.key($0.path) == Self.key(path) }?.project,
+            project: loaded().places.first { PathKey.standard($0.path) == PathKey.standard(path) }?.project,
             freeBytes: WorkspaceMover.freeBytes(at: path)
         )
-        guard exists, let top = try? await git.repositoryRoot(containing: path), Self.key(top) == Self.key(path)
+        guard exists, let top = try? await git.repositoryRoot(containing: path),
+            PathKey.standard(top) == PathKey.standard(path)
         else { return facts }
         facts.repository = await repository(at: path)
         return facts
@@ -160,7 +162,7 @@ package actor PlaceKeeper {
     /// Stops the clone or receipt making the folder at `path`; what it made goes.
     func cancel(_ text: String) {
         guard let path = try? resolve(text) else { return }
-        making[Self.key(path)]?.task.cancel()
+        making[PathKey.standard(path)]?.task.cancel()
     }
 
     /// Makes the place at the path `text` names, one making at a time in a folder, and tells on `stream` how it ended.
@@ -181,8 +183,8 @@ package actor PlaceKeeper {
                 .appending(path: Self.draftPrefix + UUID().uuidString.lowercased(), directoryHint: .isDirectory)
             try note(draft)
             let run = Task { try await work(draft) }
-            making[Self.key(path)] = Making(task: run, draft: draft)
-            defer { making[Self.key(path)] = nil }
+            making[PathKey.standard(path)] = Making(task: run, draft: draft)
+            defer { making[PathKey.standard(path)] = nil }
             do {
                 try await withTaskCancellationHandler {
                     try await run.value
@@ -400,7 +402,7 @@ package actor PlaceKeeper {
     ///   made from it.
     func remove(_ text: String) async throws -> PlaceRemoval {
         let path = try resolve(text)
-        guard loaded().places.contains(where: { Self.key($0.path) == Self.key(path) }) else {
+        guard loaded().places.contains(where: { PathKey.standard($0.path) == PathKey.standard(path) }) else {
             throw PlaceRefusal.notAPlace
         }
         if FileManager.default.fileExists(atPath: path.path(percentEncoded: false)) {
@@ -409,7 +411,7 @@ package actor PlaceKeeper {
         }
         // Re-read after await: another call may have removed the place or changed the list meanwhile.
         var book = loaded()
-        guard let place = book.places.first(where: { Self.key($0.path) == Self.key(path) }) else {
+        guard let place = book.places.first(where: { PathKey.standard($0.path) == PathKey.standard(path) }) else {
             throw PlaceRefusal.notAPlace
         }
         let id = UUID()
@@ -422,7 +424,7 @@ package actor PlaceKeeper {
                 throw PlaceRefusal.failed(ErrorText.of(error))
             }
         }
-        book.places.removeAll { Self.key($0.path) == Self.key(path) }
+        book.places.removeAll { PathKey.standard($0.path) == PathKey.standard(path) }
         book.removed.append(PlaceBookFile.Held(id: id, place: place, folder: held))
         try save(book)
         return PlaceRemoval(id: id, place: place)
@@ -488,9 +490,9 @@ package actor PlaceKeeper {
         if let other = loaded().places.first(where: { $0.project == project }) {
             throw PlaceRefusal.projectHasPlace(other.path)
         }
-        guard making[Self.key(path)] == nil else { throw PlaceRefusal.folderTaken }
+        guard making[PathKey.standard(path)] == nil else { throw PlaceRefusal.folderTaken }
         // Without the `/` at the end: through it, a file does not read as one.
-        let text = Self.key(path)
+        let text = PathKey.standard(path)
         var info = stat()
         guard lstat(text, &info) == 0 else {
             guard errno == ENOENT else { throw PlaceRefusal.folderTaken }
@@ -510,9 +512,9 @@ package actor PlaceKeeper {
         let place = HostPlace(project: project, path: path)
         // Re-check after await: the project may have got another place on the machine meanwhile.
         guard var book = try adding(place) else { throw PlaceRefusal.projectHasPlace(path) }
-        book.drafts.removeAll { $0 == Self.key(draft) }
+        book.drafts.removeAll { $0 == PathKey.standard(draft) }
         // rename(2) puts a folder only over an empty one: it never replaces what came to the path.
-        guard rename(Self.key(draft), Self.key(path)) == 0 else {
+        guard rename(PathKey.standard(draft), PathKey.standard(path)) == 0 else {
             let failure = Descriptor.lastError
             switch failure.code {
             case .EEXIST, .ENOTEMPTY, .ENOTDIR, .EISDIR: throw PlaceRefusal.folderTaken
@@ -522,7 +524,7 @@ package actor PlaceKeeper {
         do {
             try save(book)
         } catch {
-            if rename(Self.key(path), Self.key(draft)) == 0, before == .emptyFolder {
+            if rename(PathKey.standard(path), PathKey.standard(draft)) == 0, before == .emptyFolder {
                 try? FileManager.default.createDirectory(at: path, withIntermediateDirectories: false)
             }
             throw error
@@ -534,16 +536,16 @@ package actor PlaceKeeper {
     /// ``sweepLeftDrafts()``.
     private func note(_ draft: URL) throws {
         var book = loaded()
-        book.drafts.append(Self.key(draft))
+        book.drafts.append(PathKey.standard(draft))
         try save(book)
     }
 
     /// Drops `draft` from the list once it is gone; one that is still there waits for the next run's sweep.
     private func forget(_ draft: URL) {
         var info = stat()
-        guard lstat(Self.key(draft), &info) != 0, errno == ENOENT else { return }
+        guard lstat(PathKey.standard(draft), &info) != 0, errno == ENOENT else { return }
         var book = loaded()
-        book.drafts.removeAll { $0 == Self.key(draft) }
+        book.drafts.removeAll { $0 == PathKey.standard(draft) }
         // A failed write logs itself; the entry left over finds no folder next time.
         try? save(book)
     }
@@ -552,7 +554,7 @@ package actor PlaceKeeper {
     func sweepLeftDrafts() {
         var book = loaded()
         guard !book.drafts.isEmpty else { return }
-        let underWay = Set(making.values.map { Self.key($0.draft) })
+        let underWay = Set(making.values.map { PathKey.standard($0.draft) })
         let kept = Self.sweep(book.drafts, sparing: underWay, log: platform.log)
         guard kept != book.drafts else { return }
         book.drafts = kept
@@ -594,7 +596,7 @@ package actor PlaceKeeper {
     /// - Throws: `PlaceRefusal` when the folder is another project's place or the project has a place elsewhere.
     private func adding(_ place: HostPlace) throws -> PlaceBookFile? {
         var book = loaded()
-        if let other = book.places.first(where: { Self.key($0.path) == Self.key(place.path) }) {
+        if let other = book.places.first(where: { PathKey.standard($0.path) == PathKey.standard(place.path) }) {
             guard other.project == place.project else { throw PlaceRefusal.placeOfAnother(other.project) }
             return nil
         }
@@ -687,12 +689,6 @@ package actor PlaceKeeper {
     /// `path` as a folder.
     static func folder(_ path: URL) -> URL {
         URL(filePath: path.path(percentEncoded: false), directoryHint: .isDirectory).standardizedFileURL
-    }
-
-    /// The key two spellings of one folder share.
-    static func key(_ path: URL) -> String {
-        let text = folder(path).path(percentEncoded: false)
-        return text.count > 1 && text.hasSuffix("/") ? String(text.dropLast()) : text
     }
 }
 

@@ -41,7 +41,7 @@ extension HostEngine {
             let changes = watcher.changes(under: folder, latency: Self.automationFilesLatency)
             // FSEvents reports real paths, and the data folder may sit behind a link.
             let real = URL(
-                filePath: DiskFiles.realPath(folder.path(percentEncoded: false)),
+                filePath: PathKey.real(folder),
                 directoryHint: .isDirectory
             )
             Task { [weak self] in

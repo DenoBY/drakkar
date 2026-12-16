@@ -378,11 +378,11 @@ struct AskServiceTests {
         let folder = ClaudeFolders(root: bench.claude).projectFolders(for: bench.copy)[0]
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         _ = await bench.lines(of: bench.question(.resume(Self.session)))
-        let sessions = FolderPaths.realPath(of: folder)
+        let sessions = PathKey.real(folder)
         #expect(try bench.value(after: "--add-dir") == sessions)
         let line = "Past sessions of agents in this copy are in \(sessions) as JSONL transcripts"
         #expect(try bench.recorded("args").contains(line))
-        #expect(try bench.deniedWrites() == [FolderPaths.realPath(of: bench.copy), sessions])
+        #expect(try bench.deniedWrites() == [PathKey.real(bench.copy), sessions])
     }
 
     @Test("A stop of a question another stop came for first returns once its program is gone too")

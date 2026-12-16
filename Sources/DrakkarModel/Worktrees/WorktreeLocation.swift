@@ -76,11 +76,7 @@ package enum WorktreeLocation {
     ///   - commonDir: The repository's `git rev-parse --git-common-dir`, with symlinks resolved.
     /// - Returns: The sanitized name, a dash and 8 hex digits of FNV-1a of the common dir path.
     package static func repoKey(name: String, commonDir: URL) -> String {
-        var path = commonDir.standardizedFileURL.path(percentEncoded: false)
-        while path.count > 1, path.hasSuffix("/") {
-            path.removeLast()
-        }
-        return sanitized(name) + "-" + FNV1a.hex32(path)
+        sanitized(name) + "-" + FNV1a.hex32(PathKey.standard(commonDir))
     }
 
     /// Returns the folder of a workspace.

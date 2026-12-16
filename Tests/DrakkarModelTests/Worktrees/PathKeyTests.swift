@@ -13,6 +13,13 @@ struct PathKeyTests {
         #expect(PathKey.plain(URL(filePath: "/a/b", directoryHint: .isDirectory)) == "/a/b")
     }
 
+    @Test("A standard path takes out dot steps by the text, keeps the root and reads no disk")
+    func standard() {
+        #expect(PathKey.standard(URL(filePath: "/a/./b/../c/", directoryHint: .isDirectory)) == "/a/c")
+        #expect(PathKey.standard(URL(filePath: "/", directoryHint: .isDirectory)) == "/")
+        #expect(PathKey.standard(URL(filePath: "/private/var/x")) == "/private/var/x")
+    }
+
     @Test("Only the folders macOS links into /private lose it")
     func withoutPrivate() {
         #expect(PathKey.withoutPrivate("/private/var/x") == "/var/x")
@@ -95,7 +102,9 @@ struct PathKeyTests {
 
     private static func folder() throws -> URL {
         let folder = FileManager.default.temporaryDirectory.appending(
-            path: "PathKeyTests-\(UUID().uuidString)", directoryHint: .isDirectory)
+            path: "PathKeyTests-\(UUID().uuidString)",
+            directoryHint: .isDirectory
+        )
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         return folder
     }

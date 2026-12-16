@@ -319,7 +319,7 @@ struct ClaudeHeadlessRunnerTests {
         _ = try await run(request)
         #expect(try fixture.sandbox() == nil)
 
-        let folder = FolderPaths.realPath(of: fixture.folder)
+        let folder = PathKey.real(fixture.folder)
         let denied = [".claude", ".mcp.json", "CLAUDE.md", "PROMPT.md", "automation.json", "hooks", "skills"]
         let expected: JSONValue = [
             "enabled": true,
@@ -328,7 +328,7 @@ struct ClaudeHeadlessRunnerTests {
             "autoAllowBashIfSandboxed": false,
             "filesystem": [
                 "denyWrite": .array(
-                    (denied.map { "\(folder)/\($0)" } + [FolderPaths.realPath(of: project)]).map(JSONValue.string)
+                    (denied.map { "\(folder)/\($0)" } + [PathKey.real(project)]).map(JSONValue.string)
                 ),
                 "allowWrite": .array([.string("\(folder)/data")]),
             ],
@@ -412,7 +412,7 @@ struct ClaudeHeadlessRunnerTests {
         let resumed = try await run(request)
         #expect(try fixture.arguments() == first + ["--resume", session])
         #expect(first.contains("--add-dir"))
-        #expect(try fixture.values(after: "--add-dir") == [FolderPaths.realPath(of: project)])
+        #expect(try fixture.values(after: "--add-dir") == [PathKey.real(project)])
         #expect(try fixture.values(after: "--model") == ["haiku"])
         #expect(new.result.sessionID != session)
         #expect(resumed.result.sessionID == session)

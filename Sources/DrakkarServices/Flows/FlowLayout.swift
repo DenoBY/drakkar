@@ -247,16 +247,16 @@ struct FlowLayout {
             throw MoveError(reason: reason)
         }
         let moved = Item(id: item.id, folder: folder, isSkillFolder: item.isSkillFolder, in: flowFolder)
-        let source = plainPath(item.url)
+        let source = PathKey.plain(item.url)
         let from = item.url.deletingLastPathComponent()
         let parent = moved.url.deletingLastPathComponent()
-        let created = !FileManager.default.fileExists(atPath: plainPath(parent))
+        let created = !FileManager.default.fileExists(atPath: PathKey.plain(parent))
         do {
             try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true)
         } catch {
             throw MoveError(reason: error.localizedDescription)
         }
-        guard renamex_np(source, plainPath(moved.url), UInt32(RENAME_EXCL)) == 0 else {
+        guard renamex_np(source, PathKey.plain(moved.url), UInt32(RENAME_EXCL)) == 0 else {
             let reason = String(cString: strerror(errno))
             if created { removeIfEmpty(parent) }
             throw MoveError(reason: reason)
@@ -287,31 +287,22 @@ struct FlowLayout {
             return "\(parent.lastPathComponent)/ is a skill folder"
         }
         let name = moved.url.lastPathComponent.lowercased()
-        let names = (try? FileManager.default.contentsOfDirectory(atPath: plainPath(parent))) ?? []
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: PathKey.plain(parent))) ?? []
         if let taken = names.first(where: { $0.lowercased() == name }) {
             return "\(moved.folder.map { "\($0)/" } ?? "")\(taken) is already there"
         }
         return nil
     }
 
-    /// The path of `url` without a trailing `/`, so it names a symlink itself, not its target.
-    static func plainPath(_ url: URL) -> String {
-        var path = url.path(percentEncoded: false)
-        while path.count > 1, path.hasSuffix("/") {
-            path.removeLast()
-        }
-        return path
-    }
-
     /// Whether `url` itself is a symlink, not following it.
     static func isSymlink(_ url: URL) -> Bool {
-        let type = (try? FileManager.default.attributesOfItem(atPath: plainPath(url)))?[.type] as? FileAttributeType
+        let type = (try? FileManager.default.attributesOfItem(atPath: PathKey.plain(url)))?[.type] as? FileAttributeType
         return type == .typeSymbolicLink
     }
 
     /// Removes `folder` when nothing is left in it but Finder's `.DS_Store`; never a symlink.
     static func removeIfEmpty(_ folder: URL) {
-        let path = plainPath(folder)
+        let path = PathKey.plain(folder)
         guard !isSymlink(folder), let names = try? FileManager.default.contentsOfDirectory(atPath: path),
             names.allSatisfy({ $0 == ".DS_Store" })
         else { return }

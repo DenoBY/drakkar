@@ -27,12 +27,6 @@ struct SSHFileToolTests {
         PathKey.realIfPresent(URL(filePath: path))
     }
 
-    /// The path of a folder without its last slash.
-    private static func plain(_ folder: URL) -> String {
-        let path = folder.path(percentEncoded: false)
-        return path.hasSuffix("/") ? String(path.dropLast()) : path
-    }
-
     @Test("Every SSH connection offers exec, download and upload")
     func tools() {
         let tools = SSHExecTool.tools(of: "prod", most: Self.most)
@@ -47,7 +41,7 @@ struct SSHFileToolTests {
     @Test("The arguments of a copy: both paths, a time within the limit, and a caller with a folder")
     func arguments() throws {
         let folder = try TempFolder()
-        let folders = SSHLocalFolders(own: Self.plain(folder.url), temporary: [])
+        let folders = SSHLocalFolders(own: PathKey.plain(folder.url), temporary: [])
         func asked(_ tool: String, _ arguments: [String: JSONValue], folders: SSHLocalFolders? = folders)
             -> Result<SSHFileTool.Transfer, SSHExecFailure>
         {
@@ -59,7 +53,7 @@ struct SSHFileToolTests {
         #expect(copy.remotePath == "/var/log/app.log")
         #expect(copy.localPath == folder.url.appending(path: "logs/app.log").path(percentEncoded: false))
         #expect(copy.timeout == .seconds(600))
-        #expect(copy.roots == [Self.plain(folder.url)])
+        #expect(copy.roots == [PathKey.plain(folder.url)])
         let long = try asked("upload", ["remote_path": "a", "local_path": "a", "timeout_seconds": 1200]).get()
         #expect(long.direction == .upload)
         #expect(long.timeout == .seconds(1200))
@@ -122,8 +116,8 @@ struct SSHFileToolTests {
             at: task.appending(path: "logs"),
             withDestinationURL: temporary
         )
-        let own = Self.plain(task)
-        let tmp = Self.plain(temporary)
+        let own = PathKey.plain(task)
+        let tmp = PathKey.plain(temporary)
         let folders = SSHLocalFolders(own: own, temporary: [tmp])
         func resolve(_ path: String) -> Result<String, SSHExecFailure> {
             folders.resolve(path, canonical: Self.canonical)

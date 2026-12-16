@@ -69,14 +69,14 @@ package struct WorkspaceGroup: Sendable, Hashable, Codable, Identifiable {
 
     /// Returns the member whose worktree is `worktree`, `nil` when the folder is not one.
     package func member(at worktree: URL) -> Member? {
-        let key = WorktreeClassifier.directoryPath(worktree)
-        return members.first { WorktreeClassifier.directoryPath($0.worktree) == key }
+        let key = PathKey.standard(worktree)
+        return members.first { PathKey.standard($0.worktree) == key }
     }
 
     /// Returns the member of the project at `project`, `nil` when the project is not in the workspace.
     package func member(of project: URL) -> Member? {
-        let key = WorktreeClassifier.directoryPath(project)
-        return members.first { WorktreeClassifier.directoryPath($0.project) == key }
+        let key = PathKey.standard(project)
+        return members.first { PathKey.standard($0.project) == key }
     }
 
     /// Returns the names of the workspace's projects in the order of the folder, `$DRAKKAR_PROJECTS`.
@@ -91,12 +91,12 @@ package struct WorkspaceGroup: Sendable, Hashable, Codable, Identifiable {
     /// those not in it come last, in their own order.
     package static func projectNames(of projects: [URL], in folderProjects: [URL]) -> [String] {
         let place = Dictionary(
-            folderProjects.enumerated().map { (WorktreeClassifier.directoryPath($1), $0) },
+            folderProjects.enumerated().map { (PathKey.standard($1), $0) },
             uniquingKeysWith: { first, _ in first }
         )
         let ordered = projects.enumerated().sorted { lhs, rhs in
-            let left = place[WorktreeClassifier.directoryPath(lhs.element)] ?? folderProjects.count + lhs.offset
-            let right = place[WorktreeClassifier.directoryPath(rhs.element)] ?? folderProjects.count + rhs.offset
+            let left = place[PathKey.standard(lhs.element)] ?? folderProjects.count + lhs.offset
+            let right = place[PathKey.standard(rhs.element)] ?? folderProjects.count + rhs.offset
             return left < right
         }
         return ordered.map { $0.element.standardizedFileURL.lastPathComponent }
@@ -104,7 +104,7 @@ package struct WorkspaceGroup: Sendable, Hashable, Codable, Identifiable {
 
     /// Returns true for the workspace's folder and anything inside it.
     package func contains(_ path: URL) -> Bool {
-        WorktreeClassifier.directoryPath(path).hasPrefix(WorktreeClassifier.directoryPath(folder))
+        PathKey.isWithin(PathKey.standard(path), PathKey.standard(folder))
     }
 
     /// Returns what the agent learns when a session starts in the workspace's folder: its projects, each a
@@ -152,7 +152,7 @@ package struct WorkspaceGroup: Sendable, Hashable, Codable, Identifiable {
     ///   - root: The folder of several repositories.
     /// - Returns: The folder of the workspace's copy.
     package static func copyFolder(of projectCopy: URL, project: URL, root: URL) -> URL {
-        guard WorktreeClassifier.directoryPath(project) != WorktreeClassifier.directoryPath(root) else {
+        guard PathKey.standard(project) != PathKey.standard(root) else {
             return projectCopy
         }
         return projectCopy.standardizedFileURL.deletingLastPathComponent()
@@ -161,7 +161,7 @@ package struct WorkspaceGroup: Sendable, Hashable, Codable, Identifiable {
     /// Returns where the worktree of the project at `project` goes: the folder itself for the root, else
     /// `<folder>/<project folder name>`.
     package static func memberFolder(of project: URL, root: URL, in folder: URL) -> URL {
-        guard WorktreeClassifier.directoryPath(project) != WorktreeClassifier.directoryPath(root) else {
+        guard PathKey.standard(project) != PathKey.standard(root) else {
             return folder
         }
         return folder.appending(path: project.standardizedFileURL.lastPathComponent, directoryHint: .isDirectory)

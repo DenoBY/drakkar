@@ -623,7 +623,7 @@ struct LiveClaudeTests {
             .appending(path: "drakkar-live-\(UUID().uuidString)", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: temp, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: temp) }
-        let base = URL(filePath: FilePaths.realPath(of: temp), directoryHint: .isDirectory)
+        let base = URL(filePath: PathKey.real(temp), directoryHint: .isDirectory)
         // A space in the path, as the real folder has.
         let folder = base.appending(path: "Application Support/automations/morning", directoryHint: .isDirectory)
         let data = folder.appending(path: "data", directoryHint: .isDirectory)

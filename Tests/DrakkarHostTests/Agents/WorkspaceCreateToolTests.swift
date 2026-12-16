@@ -224,7 +224,7 @@ struct WorkspaceCreateToolTests {
             isRepository: true
         )
         await restarted.countWork()
-        let folder = EditScopeFacts.key(URL(filePath: waiting.wait.workspace, directoryHint: .isDirectory))
+        let folder = PathKey.normalized(URL(filePath: waiting.wait.workspace, directoryHint: .isDirectory))
         let child = await restarted.workWaits.count.children.first { $0.child.folder == folder }
         #expect(child?.child.isPreparing == true)
         _ = try await client.call(

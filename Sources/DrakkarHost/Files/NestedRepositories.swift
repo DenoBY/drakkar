@@ -24,8 +24,7 @@ package enum NestedRepositories {
     /// True when the folder at `path` has a `.git` file, folder or link.
     package static func holdsRepository(atPath path: String) -> Bool {
         var info = stat()
-        let folder = path.hasSuffix("/") ? String(path.dropLast()) : path
-        return lstat(folder + "/.git", &info) == 0
+        return lstat(PathKey.joined(path, ".git"), &info) == 0
     }
 
     /// Returns the repositories on the first level of `folder`, in no order: the client sorts them by name.

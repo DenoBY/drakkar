@@ -139,9 +139,9 @@ extension DiskWorkspaceMaker {
             depth(first) == depth(second) ? first.sequence > second.sequence : depth(first) < depth(second)
         }
         for record in ordered {
-            let path = WorktreePaths.key(record.original)
+            let path = PathKey.normalized(record.original)
             // Putting a copy back would create its parent's folder and block the parent's own Undo.
-            if failures.contains(where: { path.hasPrefix(WorktreePaths.key($0.record.original)) }) {
+            if failures.contains(where: { PathKey.isWithin(path, PathKey.normalized($0.record.original)) }) {
                 failures.append(RestoreFailure(record: record, reason: "Its workspace stays in the trash."))
                 continue
             }
@@ -394,7 +394,7 @@ extension DiskWorkspaceMaker {
         }
         var seen: Set<String> = []
         var records: [TrashedWorktree] = []
-        for folder in folders where seen.insert(WorktreePaths.canonical(folder).path(percentEncoded: false)).inserted {
+        for folder in folders where seen.insert(PathKey.normalized(folder)).inserted {
             records += WorktreeTrash.records(in: folder)
         }
         return records
@@ -412,6 +412,6 @@ extension DiskWorkspaceMaker {
             path.hasPrefix("/")
             ? URL(filePath: path, directoryHint: .isDirectory)
             : dotGit.deletingLastPathComponent().appending(path: path, directoryHint: .isDirectory)
-        return WorktreePaths.canonical(target) == WorktreePaths.canonical(gitdir)
+        return PathKey.normalized(target) == PathKey.normalized(gitdir)
     }
 }

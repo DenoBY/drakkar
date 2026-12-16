@@ -66,22 +66,22 @@ enum EditScopeCheck {
     }
 
     private static func resolved(_ folders: [URL]) -> [String] {
-        folders.map { lexical(FolderPaths.realPath(of: $0)) }
+        folders.map { lexical(PathKey.real($0)) }
     }
 
     /// The file's path with `..` removed before links are followed, and after.
     static func spellings(of given: String, cwd: String) -> [String] {
         let expanded = expandingTilde(given)
-        let absolute = expanded.hasPrefix("/") ? expanded : cwd + "/" + expanded
+        let absolute = expanded.hasPrefix("/") ? expanded : PathKey.joined(cwd, expanded)
         let plain = URL(filePath: lexical(absolute), directoryHint: .notDirectory)
         let raw = URL(filePath: absolute, directoryHint: .notDirectory)
-        return [FolderPaths.realPath(of: plain), FolderPaths.realPath(of: raw)].map(lexical)
+        return [PathKey.real(plain), PathKey.real(raw)].map(lexical)
     }
 
     /// `path` with a leading `~` taken as the user's home folder, as a shell takes it.
     private static func expandingTilde(_ path: String) -> String {
         guard path == "~" || path.hasPrefix("~/") else { return path }
-        return FileManager.default.homeDirectoryForCurrentUser.path(percentEncoded: false) + "/" + path.dropFirst(2)
+        return PathKey.joined(PathKey.plain(FileManager.default.homeDirectoryForCurrentUser), String(path.dropFirst(2)))
     }
 
     /// `path` with empty, `.` and `..` components removed without touching the disk.

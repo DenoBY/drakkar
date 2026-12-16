@@ -21,7 +21,7 @@ package struct ClaudeHome: Sendable, Hashable {
         environment: [String: String] = ProcessInfo.processInfo.environment,
         home: URL = FileManager.default.homeDirectoryForCurrentUser
     ) -> URL {
-        let folder = ClaudeConfigFolder.configured(environment: environment, home: plainPath(of: home))
+        let folder = ClaudeConfigFolder.configured(environment: environment, home: PathKey.plain(home))
             .map { URL(filePath: $0, directoryHint: .isDirectory) }
         return (folder ?? home).appending(path: ".claude.json", directoryHint: .notDirectory)
     }
@@ -32,14 +32,8 @@ package struct ClaudeHome: Sendable, Hashable {
         home: URL = FileManager.default.homeDirectoryForCurrentUser
     ) {
         // The rule of the hosts' `ClaudeFolders`: the Mac and its host find the same folder.
-        let path = ClaudeConfigFolder.path(environment: environment, home: Self.plainPath(of: home))
+        let path = ClaudeConfigFolder.path(environment: environment, home: PathKey.plain(home))
         root = URL(filePath: path, directoryHint: .isDirectory)
-    }
-
-    /// The path of the home folder `home` without a trailing `/`.
-    private static func plainPath(of home: URL) -> String {
-        let path = home.path(percentEncoded: false)
-        return path.count > 1 && path.hasSuffix("/") ? String(path.dropLast()) : path
     }
 
     /// Folder with one subfolder of session transcripts per working directory.
@@ -63,7 +57,7 @@ package struct ClaudeHome: Sendable, Hashable {
     /// not `/tmp`), while Drakkar may hold a path through a symlink; both spellings are returned.
     package func projectFolders(for directory: URL) -> [URL] {
         var names: [String] = []
-        for path in [FilePaths.realPath(of: directory), FilePaths.plainPath(of: directory)] {
+        for path in [PathKey.real(directory), PathKey.plain(directory)] {
             let name = ProjectFolderName.encode(path)
             if !names.contains(name) {
                 names.append(name)
@@ -94,9 +88,8 @@ package struct ClaudeHome: Sendable, Hashable {
     ///
     /// The folder may be gone, so its parent is resolved instead.
     static func spellings(ofFolder folder: URL) -> [String] {
-        let plain = FilePaths.plainPath(of: folder)
-        let real = (FilePaths.realPath(of: folder.deletingLastPathComponent()) as NSString)
-            .appendingPathComponent(folder.lastPathComponent)
+        let plain = PathKey.plain(folder)
+        let real = PathKey.joined(PathKey.real(folder.deletingLastPathComponent()), folder.lastPathComponent)
         return real == plain ? [real] : [real, plain]
     }
 }

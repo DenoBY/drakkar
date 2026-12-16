@@ -68,8 +68,8 @@ enum AskAboutCodeScenario {
             let program = try FakeClaude.program(
                 at: s.root.url.appending(path: "asked-claude"),
                 variables: [
-                    "FAKE_CLAUDE_COMMANDS": FilePaths.plainPath(of: commands),
-                    "FAKE_CLAUDE_RECORD": FilePaths.plainPath(of: record),
+                    "FAKE_CLAUDE_COMMANDS": PathKey.plain(commands),
+                    "FAKE_CLAUDE_RECORD": PathKey.plain(record),
                     "FAKE_CLAUDE_TEXT": answer,
                 ]
             )
@@ -314,7 +314,7 @@ enum AskAboutCodeScenario {
             _ = try askPanel(in: window, s: s)
             _ = try s.ui.label(emptyTitle, in: window)
         }
-        let lines = outputs.map { "git log --output=\(FilePaths.plainPath(of: $0))" }
+        let lines = outputs.map { "git log --output=\(PathKey.plain($0))" }
         try await s.prepare("The agent's Bash tool runs “\(lines.joined(separator: "” and “"))”") {
             try Data((lines.joined(separator: "\n") + "\n").utf8).write(to: commands)
         }

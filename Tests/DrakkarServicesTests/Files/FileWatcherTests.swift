@@ -45,9 +45,7 @@ struct FileWatcherTests {
         defer { try? FileManager.default.removeItem(at: folder) }
         let file = folder.appending(path: "session.jsonl")
         try Data("line\n".utf8).write(to: file)
-        let resolved = try #require(realpath(file.path(percentEncoded: false), nil))
-        defer { free(resolved) }
-        let path = String(cString: resolved)
+        let path = try #require(PathKey.realIfPresent(file))
 
         var iterator = watcher.appends(to: file, from: 0).makeAsyncIterator()
         #expect(try await iterator.next() == .appended(Data("line\n".utf8), offset: 0))

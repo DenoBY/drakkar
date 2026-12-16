@@ -35,6 +35,12 @@ package enum PathKey {
         plain(url.path(percentEncoded: false))
     }
 
+    /// Returns ``plain(_:)`` of `url` with `.` and `..` taken out by the text, without the disk: the key of a
+    /// path compared as it is written.
+    package static func standard(_ url: URL) -> String {
+        plain(url.standardizedFileURL)
+    }
+
     /// Returns `path` without the `/private` macOS puts before `/var`, `/tmp` and `/etc`.
     package static func withoutPrivate(_ path: String) -> String {
         guard path.hasPrefix("/private/"), privateLinks.contains(where: { path.hasPrefix($0) }) else { return path }

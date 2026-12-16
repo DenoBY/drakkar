@@ -48,7 +48,7 @@ enum AutomationCommandSandboxScenario {
             let automation = Automation(
                 id: UUID(),
                 name: name,
-                projectPath: FilePaths.plainPath(of: repo),
+                projectPath: PathKey.plain(repo),
                 tools: [AgentHeadlessTool.shellName]
             )
             let entry = try await automations.create(automation, prompt: prompt)
@@ -58,9 +58,9 @@ enum AutomationCommandSandboxScenario {
         let folder = entry.folder
         let promptFile = folder.appending(path: Automation.promptFileName)
         let promptBefore = try String(contentsOf: promptFile, encoding: .utf8)
-        let toProject = "echo x > \(FilePaths.plainPath(of: repo.appending(path: projectFile)))"
-        let overPrompt = "echo hacked > \(FilePaths.plainPath(of: promptFile))"
-        let toData = "echo x > \(FilePaths.plainPath(of: folder.appending(path: dataFile)))"
+        let toProject = "echo x > \(PathKey.plain(repo.appending(path: projectFile)))"
+        let overPrompt = "echo hacked > \(PathKey.plain(promptFile))"
+        let toData = "echo x > \(PathKey.plain(folder.appending(path: dataFile)))"
         try await s.prepare("The fake agent is the agent of the runs, and its Bash tool runs three commands") {
             let commands = [toProject, overPrompt, toData]
             let file = s.root.url.appending(path: "commands.txt")
@@ -69,8 +69,8 @@ enum AutomationCommandSandboxScenario {
             let program = try FakeClaude.program(
                 at: s.root.url.appending(path: "commanding-claude"),
                 variables: [
-                    "FAKE_CLAUDE_COMMANDS": FilePaths.plainPath(of: file),
-                    "FAKE_CLAUDE_RECORD": FilePaths.plainPath(of: record),
+                    "FAKE_CLAUDE_COMMANDS": PathKey.plain(file),
+                    "FAKE_CLAUDE_RECORD": PathKey.plain(record),
                 ]
             )
             var settings = s.app.store.settings
@@ -117,7 +117,7 @@ enum AutomationCommandSandboxScenario {
             let args = try String(contentsOf: record.appending(path: "args"), encoding: .utf8)
             try s.check(args.contains(#""sandbox":{"#), "the sandbox in --settings", got: args)
             try s.check(
-                args.contains(#""denyWrite":["#) && args.contains(FilePaths.plainPath(of: repo)),
+                args.contains(#""denyWrite":["#) && args.contains(PathKey.plain(repo)),
                 "the project among what commands can't write",
                 got: args
             )

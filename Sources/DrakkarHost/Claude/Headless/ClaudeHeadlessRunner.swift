@@ -147,8 +147,8 @@ package struct ClaudeHeadlessRunner: AgentHeadlessRunning, AgentAskRunning {
                 settings: settings
             )
         }
-        let copy = FolderPaths.realPath(of: request.copy)
-        let files = FolderPaths.realPath(of: request.filesFolder)
+        let copy = PathKey.real(request.copy)
+        let files = PathKey.real(request.filesFolder)
         guard Self.isFolder(copy) else { throw Self.unusable("The copy's folder is gone: \(copy)") }
         let sessions = sessionFolder(of: request.copy, environment: request.environment)
         for folder in [copy, sessions].compactMap(\.self) where PathKey.isWithin(files, folder) {
@@ -197,7 +197,7 @@ package struct ClaudeHeadlessRunner: AgentHeadlessRunning, AgentAskRunning {
             sessionFolders
             ?? ClaudeFolders(root: Self.claudeRoot(environment: environment, home: Self.home(of: environment)))
         for folder in claude.projectFolders(for: copy) {
-            let path = FolderPaths.realPath(of: folder)
+            let path = PathKey.real(folder)
             if Self.isFolder(path) { return path }
         }
         return nil
@@ -324,10 +324,10 @@ package struct ClaudeHeadlessRunner: AgentHeadlessRunning, AgentAskRunning {
     /// The folders of `request` at their real paths, checked.
     private static func place(of request: AgentHeadlessRequest) throws(AgentHeadlessRefusal) -> ClaudeHeadlessPlace {
         try ClaudeHeadlessPlace(
-            folder: FolderPaths.realPath(of: request.folder),
-            data: FolderPaths.realPath(of: request.dataFolder),
-            files: FolderPaths.realPath(of: request.filesFolder),
-            project: request.project.map(FolderPaths.realPath(of:)),
+            folder: PathKey.real(request.folder),
+            data: PathKey.real(request.dataFolder),
+            files: PathKey.real(request.filesFolder),
+            project: request.project.map(PathKey.real),
             isFolder: isFolder
         )
     }
@@ -372,8 +372,7 @@ package struct ClaudeHeadlessRunner: AgentHeadlessRunning, AgentAskRunning {
 
     /// The home folder of this process, without a trailing slash.
     private static var processHome: String {
-        let path = FileManager.default.homeDirectoryForCurrentUser.path(percentEncoded: false)
-        return path.count > 1 && path.hasSuffix("/") ? String(path.dropLast()) : path
+        PathKey.plain(FileManager.default.homeDirectoryForCurrentUser)
     }
 
     /// `path` with a leading `~` made the home of this process and `~name` the home of that user; a user that is

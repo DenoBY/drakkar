@@ -46,18 +46,17 @@ extension DiskFiles {
             default: throw ProjectFilesError.failed(ErrorText.of(error))
             }
         }
-        let base = path.hasSuffix("/") ? path : path + "/"
-        let home = Self.realPath(path)
+        let home = PathKey.real(path)
         return names.compactMap { name -> FolderEntry? in
             guard !NoisePaths.alwaysHidden.contains(name) else { return nil }
-            let item = base + name
+            let item = PathKey.joined(path, name)
             var info = stat()
             guard lstat(item, &info) == 0, info.st_mode & S_IFMT == S_IFLNK else {
                 let isFolder = info.st_mode & S_IFMT == S_IFDIR
                 return FolderEntry(name: name, isFolder: isFolder, hasEntries: !isFolder || Self.hasEntries(item))
             }
             let isFolder = stat(item, &info) == 0 && info.st_mode & S_IFMT == S_IFDIR
-            let resolved = Self.realPath(item)
+            let resolved = PathKey.real(item)
             // Loops are found by resolved path: a link to the folder itself or to one above it.
             let isLoop = isFolder && PathKey.isWithin(home, resolved)
             return FolderEntry(
@@ -98,12 +97,12 @@ extension DiskFiles {
         var total = Int64(info.st_blocks) * 512
         guard info.st_mode & S_IFMT == S_IFDIR, let stream = opendir(path) else { return total }
         defer { closedir(stream) }
-        let folder = path.hasSuffix("/") ? path : path + "/"
         while let entry = readdir(stream) {
             guard let name = entryName(entry), name != ".", name != ".." else { continue }
+            let item = PathKey.joined(path, name)
             var inner = stat()
-            guard lstat(folder + name, &inner) == 0 else { continue }
-            total += diskBytes(at: folder + name, inner)
+            guard lstat(item, &inner) == 0 else { continue }
+            total += diskBytes(at: item, inner)
         }
         return total
     }
@@ -137,7 +136,7 @@ extension DiskFiles {
         var folders: [String] = []
         for entry in entries where !(excluded?.isExcluded(entry) ?? false) {
             if entry.hasSuffix("/") {
-                if !holdsRepository(base + entry) { folders.append(entry) }
+                if !NestedRepositories.holdsRepository(atPath: base + entry) { folders.append(entry) }
             } else if !NoisePaths.alwaysHidden.contains(lastComponent(of: entry)) {
                 files.append(entry)
             }
@@ -169,7 +168,7 @@ extension DiskFiles {
             switch info.st_mode & S_IFMT {
             case S_IFDIR:
                 // A folder with its own `.git` is a nested worktree or repository, whoever made it.
-                guard !holdsRepository(path + name) else { continue }
+                guard !NestedRepositories.holdsRepository(atPath: path + name) else { continue }
                 let folder = folder + name + "/"
                 if !(excluded?.isExcluded(folder) ?? false) { folders.append(folder) }
             case S_IFREG:
@@ -178,13 +177,6 @@ extension DiskFiles {
                 continue
             }
         }
-    }
-
-    /// True when the folder at `path` has a `.git` file, folder or link: a checkout of its own.
-    static func holdsRepository(_ path: String) -> Bool {
-        var info = stat()
-        let folder = path.hasSuffix("/") ? String(path.dropLast()) : path
-        return lstat(folder + "/.git", &info) == 0
     }
 
     private static func lastComponent(of path: String) -> String {

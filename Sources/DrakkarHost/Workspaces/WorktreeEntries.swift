@@ -69,18 +69,9 @@ struct WorktreeEntries: Sendable {
 
 /// How the trash and the removal of worktrees compare and find worktree folders on the host's disk.
 enum WorktreePaths {
-    /// The path of `url` with links resolved as far as it exists, the part that does not exist appended as given.
+    /// The folder at ``PathKey/normalized(_:)`` of `url`: links resolved as far as it exists, without `/private`.
     static func canonical(_ url: URL) -> URL {
-        let path = url.standardizedFileURL.path(percentEncoded: false)
-        let trimmed = path.count > 1 && path.hasSuffix("/") ? String(path.dropLast()) : path
-        let trimmedURL = URL(filePath: trimmed)
-        let parent = trimmedURL.deletingLastPathComponent().path(percentEncoded: false)
-        let parentTrimmed = parent.count > 1 && parent.hasSuffix("/") ? String(parent.dropLast()) : parent
-        guard !FileManager.default.fileExists(atPath: trimmed), !parentTrimmed.isEmpty, parentTrimmed != trimmed else {
-            return URL(filePath: url.resolvingSymlinksInPath().path(percentEncoded: false), directoryHint: .isDirectory)
-        }
-        return canonical(URL(filePath: parentTrimmed, directoryHint: .isDirectory))
-            .appending(path: trimmedURL.lastPathComponent, directoryHint: .isDirectory)
+        URL(filePath: PathKey.normalized(url), directoryHint: .isDirectory)
     }
 
     /// The gitdir of each linked worktree of the repository whose common dir is `commonDir`, by its canonical path.
@@ -97,38 +88,5 @@ enum WorktreePaths {
             gitdirs[canonical(dotGit.deletingLastPathComponent())] = gitdir
         }
         return gitdirs
-    }
-
-    /// A path to compare by, for folders that may be gone: links cannot be resolved then, so the `/private` git
-    /// prints for `/var` and `/tmp` is dropped instead.
-    static func key(_ url: URL) -> String {
-        var path = url.standardizedFileURL.path(percentEncoded: false)
-        if path.hasPrefix("/private/") {
-            path.removeFirst("/private".count)
-        }
-        return path.hasSuffix("/") ? path : path + "/"
-    }
-
-    /// The path of `url` with every link resolved and no trailing `/`; for one that does not exist, its
-    /// nearest existing folder's resolved, so a gone folder under `/var` still matches its `/private/var` path.
-    static func realPath(_ url: URL) -> String {
-        let given = url.standardizedFileURL.path(percentEncoded: false)
-        var missing: [String] = []
-        var existing = given
-        var path = given
-        while true {
-            if let pointer = realpath(existing, nil) {
-                defer { free(pointer) }
-                path = missing.reduce(String(cString: pointer)) { $0.hasSuffix("/") ? $0 + $1 : $0 + "/" + $1 }
-                break
-            }
-            let trimmed = existing.count > 1 && existing.hasSuffix("/") ? String(existing.dropLast()) : existing
-            guard let slash = trimmed.lastIndex(of: "/") else { break }
-            let up = slash == trimmed.startIndex ? "/" : String(trimmed[..<slash])
-            guard up != trimmed, !up.isEmpty else { break }
-            missing.insert(String(trimmed[trimmed.index(after: slash)...]), at: 0)
-            existing = up
-        }
-        return path.count > 1 && path.hasSuffix("/") ? String(path.dropLast()) : path
     }
 }

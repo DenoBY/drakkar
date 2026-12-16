@@ -86,12 +86,7 @@ package enum WatchDepth: Sendable, Hashable {
 
     /// How many levels below `root` the item at `path` is: 0 for the root itself, `nil` for a path outside it.
     package static func level(of path: String, under root: String) -> Int? {
-        let root = root.count > 1 && root.hasSuffix("/") ? String(root.dropLast()) : root
-        let path = path.count > 1 && path.hasSuffix("/") ? String(path.dropLast()) : path
-        if path == root { return 0 }
-        let prefix = root == "/" ? root : root + "/"
-        guard path.hasPrefix(prefix) else { return nil }
-        return path.dropFirst(prefix.count).split(separator: "/").count
+        PathKey.relative(path, to: root)?.split(separator: "/").count
     }
 
     /// Whether a stream this deep tells `event` under `root`.

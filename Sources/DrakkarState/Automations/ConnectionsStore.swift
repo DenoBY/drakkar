@@ -1643,7 +1643,7 @@ package final class ConnectionsStore {
     /// The file Import reads as the page names it, such as `~/.claude.json`.
     package var importPlace: String? {
         guard let path = importFile?.path(percentEncoded: false) else { return nil }
-        let home = FilePaths.plainPath(of: services?.home ?? URL(filePath: "/"))
+        let home = PathKey.plain(services?.home ?? URL(filePath: "/"))
         return PathKey.tilde(path, home: home)
     }
 

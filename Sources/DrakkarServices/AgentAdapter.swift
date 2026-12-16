@@ -145,12 +145,12 @@ package enum AgentStart: Sendable, Hashable {
         open: Set<String>,
         asked: Set<String> = []
     ) -> AgentStart? {
-        let paths = Set([FilePaths.plainPath(of: directory), FilePaths.realPath(of: directory)])
+        let paths = Set([PathKey.plain(directory), PathKey.real(directory)])
         let busy = open.union(live.map(\.sessionID)).union(asked)
         let candidates = sessions.filter { session in
             !session.isHeadless && !busy.contains(session.id)
                 && !paths.isDisjoint(with: [
-                    FilePaths.plainPath(of: session.cwd), FilePaths.realPath(of: session.cwd),
+                    PathKey.plain(session.cwd), PathKey.real(session.cwd),
                 ])
         }
         return candidates.max { $0.updatedAt < $1.updatedAt }.map { .resume(sessionID: $0.id) }

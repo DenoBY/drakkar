@@ -198,7 +198,7 @@ actor LanguageServerRuns {
     /// - Returns: False when a close of it came first: it must not start.
     func expect(_ id: UUID, directory: String, input: ProcessInput?) -> Bool {
         if stopsEarly(id) { return false }
-        runs[id] = Run(directory: LanguageServerIndexes.resolvedPath(of: directory), input: input)
+        runs[id] = Run(directory: PathKey.normalized(URL(filePath: directory)), input: input)
         return true
     }
 

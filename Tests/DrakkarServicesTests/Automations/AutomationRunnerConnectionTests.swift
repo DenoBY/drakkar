@@ -620,7 +620,7 @@ struct AutomationRunnerConnectionTests {
         #expect(allowed.status == 0)
         #expect(
             allowed.stdoutText
-                == "\(FilePaths.plainPath(of: support.url))|mcp:ssh|prod|--exec|tail -n 5|"
+                == "\(PathKey.plain(support.url))|mcp:ssh|prod|--exec|tail -n 5|"
         )
         let refused = try await runner.run(
             ProcessRequest(executable: wrapper.path(percentEncoded: false), arguments: ["other", "uptime"])

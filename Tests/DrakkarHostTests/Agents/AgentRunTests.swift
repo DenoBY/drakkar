@@ -340,12 +340,7 @@ struct AgentRunTests {
 
         // Its sessions lie where Claude Code names them after the folder, and the window lists them there.
         // Claude Code names it after the real path, `/private/var` where the path says `/var`.
-        let real = try #require(
-            realpath(scratch.path(percentEncoded: false), nil).map { pointer in
-                defer { free(pointer) }
-                return String(cString: pointer)
-            }
-        )
+        let real = try #require(PathKey.realIfPresent(scratch))
         let folder = server.setup.folders.config.appending(
             path: "projects/\(ProjectFolderName.encode(real))",
             directoryHint: .isDirectory

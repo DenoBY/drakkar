@@ -359,8 +359,7 @@ package enum AutomationToolAnswers {
 
     /// The folder of a project as an automation names it, with no `/` at its end.
     package static func projectPath(of root: URL) -> String {
-        let path = root.path(percentEncoded: false)
-        return path.count > 1 && path.hasSuffix("/") ? String(path.dropLast()) : path
+        PathKey.plain(root)
     }
 
     /// The changes `files` and `delete_files` ask for, checked before anything is written.

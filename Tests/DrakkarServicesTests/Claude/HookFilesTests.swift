@@ -1,3 +1,4 @@
+import DrakkarModel
 import DrakkarTestSupport
 import Foundation
 import Testing
@@ -61,8 +62,8 @@ struct HookFilesTests {
         let home = temp.url.appending(path: "home", directoryHint: .isDirectory)
         _ = try MacAgentFiles.write(for: try endpoint(), in: folder, shim: ShellIntegration(folder: folder), home: home)
         let shim = try String(contentsOf: folder.url.appending(path: "bin/claude"), encoding: .utf8)
-        #expect(shim.contains(FilePaths.plainPath(of: home) + "/.local/bin/claude"))
-        let userHome = FilePaths.plainPath(of: FileManager.default.homeDirectoryForCurrentUser)
+        #expect(shim.contains(PathKey.plain(home) + "/.local/bin/claude"))
+        let userHome = PathKey.plain(FileManager.default.homeDirectoryForCurrentUser)
         #expect(!shim.contains(userHome + "/.local/bin/claude"))
     }
 

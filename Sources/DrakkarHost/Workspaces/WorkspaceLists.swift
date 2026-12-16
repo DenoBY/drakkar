@@ -94,7 +94,7 @@ actor WorkspaceLists {
 
     /// Keeps where the workspaces of `project` live, for its list.
     func laidOut(_ project: URL, as layout: WorktreeLayout) {
-        let key = Self.key(project)
+        let key = PathKey.normalized(project)
         if projects[key] == nil {
             projects[key] = Project(url: project, layout: layout)
         } else {
@@ -110,7 +110,7 @@ actor WorkspaceLists {
     /// - Returns: The project's classified worktrees.
     /// - Throws: `HostError.refused(.notLaidOut)` for a project never laid out; what reading the worktrees throws.
     func list(_ project: URL, origin: String) async throws -> Inventory {
-        let key = Self.key(project)
+        let key = PathKey.normalized(project)
         guard projects[key] != nil else { throw HostError.refused(.notLaidOut) }
         projects[key]?.followers.insert(origin)
         return try await turns.run { try await self.read(key, origin: origin) }
@@ -118,14 +118,14 @@ actor WorkspaceLists {
 
     /// Stops following `project` for the client of `origin`: the last client to let it go stops the watches.
     func unfollow(_ project: URL, origin: String) {
-        let key = Self.key(project)
+        let key = PathKey.normalized(project)
         projects[key]?.followers.remove(origin)
         stopIfUnfollowed(key)
     }
 
     /// Whether a connection other than `besides` follows the list of `project`: a client that has it open.
     func isFollowed(_ project: URL, besides: String) -> Bool {
-        projects[Self.key(project)]?.followers.contains { $0 != besides } ?? false
+        projects[PathKey.normalized(project)]?.followers.contains { $0 != besides } ?? false
     }
 
     /// Stops following every project for the client of `origin`, whose connection ended.
@@ -147,7 +147,7 @@ actor WorkspaceLists {
 
     /// Where the workspaces of `project` live, `nil` for a project never laid out as a repository.
     func layout(of project: URL) -> WorktreeLayout? {
-        projects[Self.key(project)]?.layout
+        projects[PathKey.normalized(project)]?.layout
     }
 
     /// The list of `project`: the last one while its folders are watched, else read now, without following it; `nil`
@@ -156,7 +156,7 @@ actor WorkspaceLists {
     /// A list nobody watches, as on a machine that cannot or for a repository whose common dir git could not tell, is
     /// read again: no change would ever reach the last one.
     func current(of project: URL) async -> Inventory? {
-        guard let known = projects[Self.key(project)] else { return nil }
+        guard let known = projects[PathKey.normalized(project)] else { return nil }
         if let listed = known.listed, !known.watches.isEmpty { return listed }
         return try? await inventory.inventory(
             of: known.url,
@@ -191,7 +191,7 @@ actor WorkspaceLists {
     /// Reads the list of `project` again now, while clients follow it: what the host itself just added or took away is
     /// in the list before the call that did it answers, not only once its watches tell of it.
     func readAgain(_ project: URL) async {
-        let key = Self.key(project)
+        let key = PathKey.normalized(project)
         guard let known = projects[key], !known.followers.isEmpty, known.listed != nil else { return }
         await reread(key)
     }
@@ -227,9 +227,9 @@ actor WorkspaceLists {
             linked: (project.listed?.entries ?? []).filter { $0.kind != .main }.map(\.worktree.path)
         )
         projects[key]?.filter = ListEventFilter(
-            commonDir: WorktreePaths.realPath(commonDir),
-            workspaces: WorktreePaths.realPath(workspaces),
-            listed: Set((project.listed?.entries ?? []).map { WorktreePaths.realPath($0.worktree.path) }),
+            commonDir: PathKey.real(commonDir.standardizedFileURL),
+            workspaces: PathKey.real(workspaces.standardizedFileURL),
+            listed: Set((project.listed?.entries ?? []).map { PathKey.real($0.worktree.path.standardizedFileURL) }),
             records: records
         )
         for (folder, watch) in project.watches where wanted[folder] != watch.depth {
@@ -263,15 +263,15 @@ actor WorkspaceLists {
         let worktrees = commonDir.appending(path: "worktrees", directoryHint: .isDirectory)
         var wanted: [String: WatchDepth] = [:]
         if isFolder(worktrees) {
-            wanted[WorktreePaths.realPath(worktrees)] = .levels(2)
+            wanted[PathKey.real(worktrees.standardizedFileURL)] = .levels(2)
         } else {
-            wanted[WorktreePaths.realPath(commonDir)] = .levels(1)
+            wanted[PathKey.real(commonDir.standardizedFileURL)] = .levels(1)
         }
-        let folder = WorktreePaths.realPath(workspaces)
+        let folder = PathKey.real(workspaces.standardizedFileURL)
         let followsFolder = isFolder(workspaces)
         if followsFolder { wanted[folder] = .levels(2) }
         for worktree in linked where isFolder(worktree) {
-            let path = WorktreePaths.realPath(worktree)
+            let path = PathKey.real(worktree.standardizedFileURL)
             // One in the workspaces folder is followed with it.
             if followsFolder, let inner = PathKey.relative(path, to: folder), !inner.isEmpty, !inner.contains("/") {
                 continue
@@ -288,7 +288,7 @@ actor WorkspaceLists {
 
     /// The folders a project's list follows, by their real paths, and how deep.
     func followedFolders(of project: URL) -> [String: WatchDepth] {
-        (projects[Self.key(project)]?.watches ?? [:]).mapValues(\.depth)
+        (projects[PathKey.normalized(project)]?.watches ?? [:]).mapValues(\.depth)
     }
 
     // MARK: - Comparing
@@ -302,7 +302,7 @@ actor WorkspaceLists {
                 inventory.entries.map { entry in
                     var listed = entry
                     listed.worktree.head = nil
-                    return (WorktreePaths.key(entry.worktree.path), listed)
+                    return (PathKey.normalized(entry.worktree.path), listed)
                 }
             ) { first, _ in first }
         }
@@ -310,21 +310,17 @@ actor WorkspaceLists {
         let new = byPath(after)
         var changes: [(WorkspaceListEvent.Kind, URL)] = []
         for entry in after.entries {
-            let key = WorktreePaths.key(entry.worktree.path)
+            let key = PathKey.normalized(entry.worktree.path)
             if let was = old[key] {
                 if was != new[key] { changes.append((.changed, entry.worktree.path)) }
             } else {
                 changes.append((.created, entry.worktree.path))
             }
         }
-        for entry in before.entries where new[WorktreePaths.key(entry.worktree.path)] == nil {
+        for entry in before.entries where new[PathKey.normalized(entry.worktree.path)] == nil {
             changes.append((.removed, entry.worktree.path))
         }
         return changes
-    }
-
-    private static func key(_ project: URL) -> String {
-        WorktreePaths.key(project)
     }
 
     private static func isFolder(_ url: URL) -> Bool {
@@ -378,18 +374,11 @@ struct ListEventFilter: Sendable {
 
     /// `path` without `/private` macOS adds and without a trailing `/`.
     private static func plain(_ path: String) -> String {
-        WorktreePaths.key(URL(filePath: path)).dropLastSlash
+        PathKey.withoutPrivate(PathKey.plain(path))
     }
 
     private static func parent(of path: String) -> String {
         guard let slash = path.lastIndex(of: "/") else { return "" }
         return String(path[..<slash])
-    }
-}
-
-extension String {
-    /// The path without its trailing `/`, the root kept.
-    fileprivate var dropLastSlash: String {
-        count > 1 && hasSuffix("/") ? String(dropLast()) : self
     }
 }

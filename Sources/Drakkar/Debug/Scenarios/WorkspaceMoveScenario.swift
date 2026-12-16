@@ -291,12 +291,7 @@ enum WorkspaceMoveScenario {
                 "its session back on this Mac"
             )
             // Claude Code names the folder after the real path of its folder: /var is /private/var.
-            let real = path.path(percentEncoded: false).withCString { realpath($0, nil) }
-                .map { pointer in
-                    defer { free(pointer) }
-                    return String(cString: pointer)
-                }
-            let folder = ProjectFolderName.encode(real ?? PathKey.normalized(path))
+            let folder = ProjectFolderName.encode(PathKey.realIfPresent(path) ?? PathKey.normalized(path))
             try s.check(
                 file.deletingLastPathComponent().lastPathComponent == folder,
                 "in the folder of its new path, \(folder)",

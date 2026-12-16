@@ -96,7 +96,7 @@ package struct WorkspaceSettingsDisk: WorkspaceSettingsStore {
             files.config = try StoredFile.read(config)
         } catch {
             files.configReadFailure = .readFailed(
-                path: DiskFiles.realPath(config.path(percentEncoded: false)),
+                path: PathKey.real(config),
                 reason: error.reason
             )
         }
@@ -149,7 +149,7 @@ package struct WorkspaceSettingsDisk: WorkspaceSettingsStore {
     @discardableResult
     package func write(_ write: WorkspaceConfigWrite, in project: URL) async throws(WorkspaceFilesError) -> Data? {
         let file = project.appending(path: WorkspaceConfig.relativePath)
-        let home = DiskFiles.realPath(project.path(percentEncoded: false))
+        let home = PathKey.real(project)
         return try await Self.gate.run { () throws(WorkspaceFilesError) -> Data? in
             switch write {
             case .create(let config):
@@ -295,7 +295,7 @@ package struct WorkspaceSettingsDisk: WorkspaceSettingsStore {
         with make: (Data?) throws(WorkspaceFilesError) -> Data?
     ) throws(WorkspaceFilesError) -> Data? {
         let folder = PathKey.real(file.deletingLastPathComponent())
-        let entry = try inside(home, (folder.hasSuffix("/") ? folder : folder + "/") + file.lastPathComponent, file)
+        let entry = try inside(home, PathKey.joined(folder, file.lastPathComponent), file)
         let target: URL
         do {
             target = try DiskFiles.target(of: entry)

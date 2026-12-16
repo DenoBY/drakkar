@@ -166,7 +166,7 @@ struct MoveSnapshot: Sendable {
     /// Adds the files under `folder` to `files`, and the repositories of their own under it to `left`.
     private static func walk(_ folder: String, in workspace: URL, files: inout [String], left: inout [String]) {
         let url = workspace.appending(path: folder, directoryHint: .isDirectory)
-        guard !WorkspaceFileCopier.holdsRepository(atPath: url.path(percentEncoded: false)) else {
+        guard !NestedRepositories.holdsRepository(atPath: url.path(percentEncoded: false)) else {
             left.append(folder + "/")
             return
         }

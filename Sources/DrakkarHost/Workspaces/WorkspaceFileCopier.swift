@@ -32,13 +32,6 @@ struct WorkspaceFileCopier: Sendable {
     /// The reason given for a folder skipped because it is a repository or a worktree of its own.
     static let nestedRepositoryReason = "a git repository or worktree of its own; not copied"
 
-    /// True when the folder at `path` has a `.git` file, folder or link: a checkout of its own.
-    static func holdsRepository(atPath path: String) -> Bool {
-        var info = stat()
-        let folder = path.hasSuffix("/") ? String(path.dropLast()) : path
-        return lstat(folder + "/.git", &info) == 0
-    }
-
     /// Copies the untracked files of the main checkout that match `patterns` into `workspace`.
     ///
     /// Git matches the patterns (gitignore syntax, `!` negations included) and names a wholly
@@ -247,7 +240,7 @@ struct WorkspaceFileCopier: Sendable {
             tally.fail(relative, reason: ErrorText.of(errno: errno))
             return
         }
-        if (info.st_mode & S_IFMT) == S_IFDIR, holdsRepository(atPath: source) {
+        if (info.st_mode & S_IFMT) == S_IFDIR, NestedRepositories.holdsRepository(atPath: source) {
             tally.fail(relative, reason: nestedRepositoryReason)
             return
         }
@@ -257,7 +250,7 @@ struct WorkspaceFileCopier: Sendable {
             switch event {
             case .folder(let folder):
                 // An agent's worktree under a copied `.claude/` would be a second checkout sharing the git data.
-                guard folder != source, holdsRepository(atPath: folder) else { return .proceed }
+                guard folder != source, NestedRepositories.holdsRepository(atPath: folder) else { return .proceed }
                 tally.fail(folder, reason: nestedRepositoryReason)
                 return .skip
             case .copied(_, let bytes):
@@ -288,9 +281,7 @@ private struct CopyTally {
     private var lastReport = ContinuousClock.now
 
     init(root: URL, report: (@Sendable (CopyProgress) -> Void)?) {
-        var path = root.path(percentEncoded: false)
-        if !path.hasSuffix("/") { path += "/" }
-        rootPath = path
+        rootPath = PathKey.plain(root)
         self.report = report
     }
 
@@ -306,7 +297,7 @@ private struct CopyTally {
 
     /// Records a failure; an absolute path inside the project becomes relative to it.
     mutating func fail(_ path: String, reason: String) {
-        let relative = path.hasPrefix(rootPath) ? String(path.dropFirst(rootPath.count)) : path
+        let relative = PathKey.isStrictlyInside(path, rootPath) ? PathKey.relative(path, to: rootPath) ?? path : path
         failures.append(FailedCopy(path: relative, reason: reason))
     }
 }

@@ -63,7 +63,7 @@ package final class InotifyWatcher: FolderWatcher {
 
     /// Watches the folders of the tree no deeper than `depth`: a folder at its last level is told of, not watched.
     package func changes(under root: URL, latency: Duration, depth: WatchDepth) -> AsyncStream<[FileEvent]> {
-        let rootPath = Self.plain(root.path(percentEncoded: false))
+        let rootPath = PathKey.plain(root)
         let levels: Int? =
             switch depth {
             case .tree: nil
@@ -179,12 +179,6 @@ package final class InotifyWatcher: FolderWatcher {
         }
     }
 
-    /// The path without a trailing `/`.
-    static func plain(_ path: String) -> String {
-        var path = path
-        while path.count > 1, path.hasSuffix("/") { path.removeLast() }
-        return path
-    }
 }
 
 /// One event as inotify reads it.

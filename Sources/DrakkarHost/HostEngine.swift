@@ -218,8 +218,7 @@ package actor HostEngine {
         awake = AwakeKeeper(hold: platform.sleepHold, enabled: keepAwake, releaseDelay: awakeReleaseDelay)
         let runId = UUID()
         self.runId = runId
-        let homeFolder = home.path(percentEncoded: false)
-        self.homeFolder = homeFolder.count > 1 && homeFolder.hasSuffix("/") ? String(homeFolder.dropLast()) : homeFolder
+        homeFolder = PathKey.plain(home)
         journal = EventJournal(hostId: identity.hostId, runId: runId, capacity: Self.journalCapacity)
         self.platform = platform
         self.daemon = daemon
@@ -314,12 +313,11 @@ package actor HostEngine {
                 )
         )
         moveNotes = moves.notes
-        let homePath = home.path(percentEncoded: false)
         let mover = WorkspaceMover(
             maker: maker,
             platform: platform,
             folders: moves,
-            home: homePath.count > 1 && homePath.hasSuffix("/") ? String(homePath.dropLast()) : homePath
+            home: PathKey.plain(home)
         )
         let sessions = adapters.defaultAgent.sessions(
             on: AgentSessionsMachine(

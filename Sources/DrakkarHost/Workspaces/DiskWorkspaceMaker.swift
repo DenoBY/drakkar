@@ -235,7 +235,7 @@ package struct DiskWorkspaceMaker: WorkspaceMaker {
     /// markers name checkouts and layouts hash common dirs.
     func resolvedPath(_ url: URL) -> String {
         let path = url.standardizedFileURL.path(percentEncoded: false)
-        var resolved = platform.folderName(ofRealPath: DiskFiles.realPath(path))
+        var resolved = platform.folderName(ofRealPath: PathKey.real(path))
         if path.hasSuffix("/"), !resolved.hasSuffix("/") { resolved += "/" }
         return resolved
     }
@@ -375,7 +375,7 @@ package struct DiskWorkspaceMaker: WorkspaceMaker {
     /// root's trash holds: Undo brings each back to its own folder.
     func trashedNames(in workspaces: URL, root: URL) -> Set<String> {
         let trash = root.appending(path: TrashedWorktree.rootTrashFolder, directoryHint: .isDirectory)
-        let rootKey = Self.realKey(root)
+        let rootKey = PathKey.real(root.standardizedFileURL)
         var names = Set<String>()
         for record in WorktreeTrash.records(in: trash) {
             // A member of a workspace of several repositories was moved from `<workspaces>/<name>/<project>`.
@@ -383,7 +383,7 @@ package struct DiskWorkspaceMaker: WorkspaceMaker {
             while folder.pathComponents.count > 1 {
                 let parent = folder.deletingLastPathComponent()
                 if parent.lastPathComponent == workspaces.lastPathComponent,
-                    Self.realKey(parent.deletingLastPathComponent()) == rootKey
+                    PathKey.real(parent.deletingLastPathComponent().standardizedFileURL) == rootKey
                 {
                     names.insert(folder.lastPathComponent)
                     break
@@ -410,15 +410,8 @@ package struct DiskWorkspaceMaker: WorkspaceMaker {
     func holdsWorktree(at path: URL, on branch: String, in project: URL) async -> Bool {
         guard let listed = try? await git.worktrees(in: project) else { return false }
         // git prints `/private/var` where the path may say `/var`.
-        let key = Self.realKey(path)
-        return listed.contains { Self.realKey($0.path) == key && $0.branch == branch }
-    }
-
-    /// The folder key of `url` with links resolved where it exists.
-    static func realKey(_ url: URL) -> String {
-        WorktreeGroupPath.key(
-            URL(filePath: DiskFiles.realPath(url.path(percentEncoded: false)), directoryHint: .isDirectory)
-        )
+        let key = PathKey.real(path.standardizedFileURL)
+        return listed.contains { PathKey.real($0.path.standardizedFileURL) == key && $0.branch == branch }
     }
 
     func gitCall<T>(_ body: () async throws -> T) async throws -> T {

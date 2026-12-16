@@ -44,10 +44,10 @@ package struct ClaudeRunFiles {
                 description: "The run's files could not be written: \(Self.reason(of: error))"
             )
         }
-        mcpConfig = Self.plainPath(of: config)
+        mcpConfig = PathKey.plain(config)
         let skills = URL(filePath: automation, directoryHint: .isDirectory)
             .appending(path: AgentHeadlessRequest.skillsFolderName, directoryHint: .isDirectory)
-        plugin = try Self.buildPlugin(from: skills, in: folder).map(Self.plainPath(of:))
+        plugin = try Self.buildPlugin(from: skills, in: folder).map(PathKey.plain)
     }
 
     /// Writes the run's settings `text` beside its MCP config, 0600: it holds a proxy's password.
@@ -68,7 +68,7 @@ package struct ClaudeRunFiles {
                 description: "The run's files could not be written: \(Self.reason(of: error))"
             )
         }
-        return plainPath(of: file)
+        return PathKey.plain(file)
     }
 
     /// The name of the run's settings file, when it has one.
@@ -86,12 +86,6 @@ package struct ClaudeRunFiles {
     private static func store(_ data: Data, to file: URL, mode: mode_t?) throws {
         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         try AtomicFile.write(data, to: file, mode: mode)
-    }
-
-    /// The path without a trailing slash, as `claude` is given it.
-    private static func plainPath(of url: URL) -> String {
-        let path = url.path(percentEncoded: false)
-        return path.count > 1 && path.hasSuffix("/") ? String(path.dropLast()) : path
     }
 
     /// Copies `skills` into a new plugin in `folder`.
