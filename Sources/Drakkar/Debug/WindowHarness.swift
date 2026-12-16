@@ -2319,7 +2319,8 @@ private final class DemoWorkspaceFiles: WorkspaceFileTools {
         let visible = visible.withLock { $0 }
         return Set(
             paths.filter {
-                (AgentDefinitions.known.registry.preset(named: $0) != nil || Self.ignored.contains($0)) && !visible.contains($0)
+                (AgentDefinitions.known.registry.preset(named: $0) != nil || Self.ignored.contains($0))
+                    && !visible.contains($0)
                     && Self.exists($0, in: project)
             }
         )

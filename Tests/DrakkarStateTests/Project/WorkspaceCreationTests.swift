@@ -309,7 +309,9 @@ struct WorkspaceSettingsTests {
         #expect(settings.setup == "npm i")
         #expect(settings.teardown == "npm run down")
         #expect(settings.copy == [".env"])
-        #expect(project.saveWorkspaceSettings(setup: "  ", teardown: nil, copy: AgentDefinitions.known.registry.defaultCopy))
+        #expect(
+            project.saveWorkspaceSettings(setup: "  ", teardown: nil, copy: AgentDefinitions.known.registry.defaultCopy)
+        )
         settings = project.workspaceSettings()
         #expect(settings.setup == nil)
         #expect(settings.copy == AgentDefinitions.known.registry.defaultCopy)

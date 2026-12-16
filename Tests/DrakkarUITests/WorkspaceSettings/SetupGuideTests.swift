@@ -23,7 +23,9 @@ struct SetupGuideTests {
         )
         let prompt = SetupAssistant.prompt(current: snapshot, agents: AgentDefinitions.known.registry)
         #expect(
-            prompt.hasPrefix(WorkspaceSetupGuide.request(agents: AgentDefinitions.known.registry) + "\n\nCurrent settings: {")
+            prompt.hasPrefix(
+                WorkspaceSetupGuide.request(agents: AgentDefinitions.known.registry) + "\n\nCurrent settings: {"
+            )
         )
         #expect(
             prompt.contains(
@@ -46,7 +48,11 @@ struct SetupGuideTests {
                 )
             )
         }
-        #expect(!WorkspaceSetupGuide.request(agents: AgentDefinitions.known.registry).contains(WorkspaceSetupGuide.folderRules))
+        #expect(
+            !WorkspaceSetupGuide.request(agents: AgentDefinitions.known.registry).contains(
+                WorkspaceSetupGuide.folderRules
+            )
+        )
         #expect(!WorkspaceSetupGuide.rules(agents: AgentDefinitions.known.registry).contains("Projects of a folder"))
     }
 }

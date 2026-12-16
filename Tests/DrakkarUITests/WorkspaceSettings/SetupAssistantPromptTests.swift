@@ -340,12 +340,18 @@ struct SetupAssistantPromptTests {
         let about = SetupAssistant.prompt(for: backend)
         #expect(
             about.hasPrefix(
-                WorkspaceSetupGuide.request(project: "xyz-backend", folder: "xyz", agents: AgentDefinitions.known.registry)
+                WorkspaceSetupGuide.request(
+                    project: "xyz-backend",
+                    folder: "xyz",
+                    agents: AgentDefinitions.known.registry
+                )
             )
         )
         #expect(about.contains("Projects of xyz by place:\n0 auth\n1 xyz-backend\n\nCurrent settings: {"))
         let all = SetupAssistant.prompt(for: root)
-        #expect(all.hasPrefix(WorkspaceSetupGuide.request(allProjectsOf: "xyz", agents: AgentDefinitions.known.registry)))
+        #expect(
+            all.hasPrefix(WorkspaceSetupGuide.request(allProjectsOf: "xyz", agents: AgentDefinitions.known.registry))
+        )
         #expect(all.contains("Projects of xyz by place, with their current settings:\n0 auth: {"))
         #expect(all.contains("\n1 xyz-backend: {"))
 

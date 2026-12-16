@@ -423,11 +423,17 @@ struct WorkspaceSettingsCopyListTests {
     @Test("The caption under the list's name says where the list comes from")
     func caption() {
         #expect(
-            WorkspaceSettingsForm.copySource(fromRepository: false, copyListFiles: AgentDefinitions.known.registry.copyListFiles)
+            WorkspaceSettingsForm.copySource(
+                fromRepository: false,
+                copyListFiles: AgentDefinitions.known.registry.copyListFiles
+            )
                 == "Also reads .worktreeinclude if there is one."
         )
         #expect(
-            WorkspaceSettingsForm.copySource(fromRepository: true, copyListFiles: AgentDefinitions.known.registry.copyListFiles)
+            WorkspaceSettingsForm.copySource(
+                fromRepository: true,
+                copyListFiles: AgentDefinitions.known.registry.copyListFiles
+            )
                 == "The list comes from the repository: .drakkar/workspace/workspace.json or .worktreeinclude."
         )
         #expect(WorkspaceSettingsForm.copySource(fromRepository: false, copyListFiles: []).isEmpty)

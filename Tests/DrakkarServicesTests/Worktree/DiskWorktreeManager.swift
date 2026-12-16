@@ -52,7 +52,11 @@ extension WorktreeMarkerStore {
 extension AgentFilesSync {
     /// The sync of this Mac's own host, its git `git`.
     init(git: any GitClient) {
-        self.init(git: git, platform: DarwinPlatform(processes: SystemProcessRunner()), agents: AgentDefinitions.known.registry)
+        self.init(
+            git: git,
+            platform: DarwinPlatform(processes: SystemProcessRunner()),
+            agents: AgentDefinitions.known.registry
+        )
     }
 }
 
