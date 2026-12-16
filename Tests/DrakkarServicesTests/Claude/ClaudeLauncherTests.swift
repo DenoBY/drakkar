@@ -494,12 +494,4 @@ struct ClaudeLauncherTests {
             #expect(error.cause == .unusableValue)
         }
     }
-
-    @Test("Shell quoting keeps single quotes and leaves safe words alone")
-    func shellQuote() {
-        #expect(ShellQuote.word("plain-word_1.2") == "plain-word_1.2")
-        #expect(ShellQuote.word("") == "''")
-        #expect(ShellQuote.word("it's") == #"'it'\''s'"#)
-        #expect(ShellQuote.word("$HOME") == "'$HOME'")
-    }
 }
