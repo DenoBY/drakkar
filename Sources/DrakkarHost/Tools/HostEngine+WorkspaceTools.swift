@@ -185,7 +185,13 @@ extension HostEngine {
     {
         let folder = URL(filePath: place.folder, directoryHint: .isDirectory)
         // A Delete the window asks for goes by the worktrees and markers the window just read.
-        let project = await toolProject(of: place, holding: folder, rows: params.rows, readAgain: params.change != nil)
+        let project = await toolProject(
+            of: place,
+            holding: folder,
+            rows: params.rows,
+            names: Self.workspaceNamed(in: params.arguments),
+            readAgain: params.change != nil
+        )
         // Re-check after await: the pane may have been forgotten or retired meanwhile.
         guard toolPlace(of: params.agentID) == place else {
             return AgentToolAnswer(text: Self.unknownPane(params.agentID), isError: true)
@@ -240,8 +246,15 @@ extension HostEngine {
         return await createForWindow(params.arguments, from: caller, in: project, at: place, window: window)
     }
 
+    /// The workspace a tool's `arguments` name, `nil` for none or a blank name.
+    static func workspaceNamed(in arguments: [String: JSONValue]) -> String? {
+        let named = arguments["workspace"]?.stringValue?.trimmingCharacters(in: .whitespaces)
+        return named?.isEmpty == false ? named : nil
+    }
+
     /// What the engine knows now of the project of the pane placed in `place`, its list read again first when asked to
-    /// or when it may lag behind the disk: at `folder`, the caller's, or at a row the window shows in `rows`.
+    /// or when it may lag behind the disk: at `folder`, the caller's, at a row the window shows in `rows`, or for the
+    /// workspace the call `names`.
     ///
     /// A worktree made a moment ago is in the folder before the watches tell the list of it, and in git's list before
     /// its marker: the list read in between holds it without its parent until the watches tell of the marker.
@@ -249,13 +262,14 @@ extension HostEngine {
         of place: AgentWorkspace,
         holding folder: URL,
         rows: WorkspaceRowsFacts? = nil,
+        names named: String? = nil,
         readAgain: Bool = false
     ) async -> ToolProject {
         let project = await toolProject(of: place)
         let shown = (rows?.rows ?? []).map { URL(filePath: $0.path, directoryHint: .isDirectory) }
-        guard readAgain || !project.lists(folder) || project.listsUnmarked || project.misses(shown) else {
-            return project
-        }
+        let namesUnlisted = named.map { project.workspaces(named: $0).isEmpty } ?? false
+        guard readAgain || namesUnlisted || !project.lists(folder) || project.listsUnmarked || project.misses(shown)
+        else { return project }
         await lists.readAgain(project.root)
         return await toolProject(of: place)
     }

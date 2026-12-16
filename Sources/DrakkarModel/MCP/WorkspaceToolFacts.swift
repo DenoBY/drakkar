@@ -93,6 +93,7 @@ package enum WorkspaceToolFacts {
     ///   - name: Its name in Drakkar's tools.
     ///   - createdBy: Who asked for it.
     ///   - copiedFiles: The files copied into it so far; `nil` before the first count.
+    /// - Returns: The object `workspace_status` answers with.
     package static func creating(_ name: String, createdBy: WorkspaceCreator, copiedFiles: Int?) -> JSONValue {
         var object: [String: JSONValue] = [
             "workspace": .string(name),

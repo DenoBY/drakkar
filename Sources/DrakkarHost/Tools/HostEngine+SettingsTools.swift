@@ -165,7 +165,12 @@ extension HostEngine {
     {
         let refuse = { (text: String) in AgentToolAnswer(text: text, isError: true) }
         let folder = URL(filePath: place.folder, directoryHint: .isDirectory)
-        let project = await toolProject(of: place, holding: folder, rows: params.rows)
+        let project = await toolProject(
+            of: place,
+            holding: folder,
+            rows: params.rows,
+            names: Self.workspaceNamed(in: params.arguments)
+        )
         let kept = await keptPreferences(of: params.settings)
         // Re-check after await: the pane may have been forgotten or retired meanwhile.
         guard toolPlace(of: params.agentID) == place else { return refuse(Self.unknownPane(params.agentID)) }

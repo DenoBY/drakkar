@@ -618,9 +618,10 @@ extension HostEngine {
 
     // MARK: - Adding a project
 
-    /// `add_workspace_project`: one more project of the folder in a workspace of the caller's project, as Add project
-    /// in the workspace row's menu does: an agent in a workspace adds to its own and its children, the main checkout's
-    /// agent to any workspace of the project. For this Mac's `window` the engine only decides: the window adds it as
+    /// `add_workspace_project`: one more project of the folder in a workspace of the caller's project.
+    ///
+    /// As Add project in the workspace row's menu does: an agent in a workspace adds to its own and its children, the
+    /// main checkout's agent to any workspace of the project. For this Mac's `window` the engine only decides: the window adds it as
     /// its row's Add project does, with its notice, and reports how it went (``WorkspaceToolApply/addProject(_:)``).
     func addWorkspaceProject(
         _ arguments: [String: JSONValue],

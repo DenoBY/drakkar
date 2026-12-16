@@ -23,6 +23,7 @@ struct AgentWorkspaceToolsTests {
     /// - Parameter hostKeeps: Keeps the preferences and the last runs on this Mac's host, which reads the names the
     ///   user gave workspaces from them, as the app does.
     /// - Returns: The parent `login-redirect` with one commit, and the pane of its agent.
+    /// - Throws: When git or the workspace cannot be set up.
     private func parentOnDisk(hostKeeps: Bool = false) async throws -> Fixture {
         let disk = try await DiskWorkspaces(hostPreferences: hostKeeps, hostRunLog: hostKeeps)
         await disk.app.start(launchDirectory: nil)

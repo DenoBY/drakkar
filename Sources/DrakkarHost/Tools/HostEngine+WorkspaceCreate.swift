@@ -220,6 +220,7 @@ extension HostEngine {
     ///   - project: The caller's project.
     ///   - byWindow: True when this Mac's window made them, by the preferences this Mac's host keeps; else by those
     ///     the Mac told.
+    /// - Returns: The answer the agent reads; an error when no workspace was made.
     func creationAnswer(
         _ entries: [JSONValue],
         leftBehind: String?,

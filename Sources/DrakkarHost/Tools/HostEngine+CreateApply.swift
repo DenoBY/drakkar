@@ -389,9 +389,10 @@ extension HostEngine {
         return false
     }
 
-    /// The status of the child at the normalized `folder` as the window shows it in `rows`: being made, waiting for
-    /// "Run this setup?", its setup's strip, made, or `removed` once its row went; `waits` tells what a child still
-    /// being made waits for. With no rows, what it waits for.
+    /// The status of the child at the normalized `folder` as the window shows it in `rows`.
+    ///
+    /// Being made, waiting for "Run this setup?", its setup's strip, made, or `removed` once its row went; `waits`
+    /// tells what a child still being made waits for. With no rows, what it waits for.
     static func windowStatus(of folder: String, name: String, waits: Bool, in rows: WorkspaceRowsFacts?) -> String {
         let foreseen = waits ? "waiting_for_setup_approval" : "setting_up"
         guard let rows else { return foreseen }
