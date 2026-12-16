@@ -166,7 +166,7 @@ package final class TitleBarView: Surface {
                         behind: selected.behind,
                         branch: selected.main.branch
                     ),
-                operation: selected.inProgress
+                stop: selected.mainStop
             )
             branchButton.showMachine(hooks.machines?.machine(of: .branch(selected.project.root.path)))
         } else {
@@ -737,23 +737,31 @@ package final class TitleBarView: Surface {
         guard project.repository.isGit else { return }
         branchButton.isOn = true
         Task { [weak self] in
-            let refs = await project.branchRefs()
+            let refs = await BranchMenuRefresh.readRefs(of: [project])
             guard let self else { return }
             // Re-check after await: the project may have closed or another one been selected meanwhile.
             guard self.window === nsWindow, self.model.selectedProject?.shownStore === project else {
                 self.branchButton.isOn = false
                 return
             }
-            var entries = BranchMenu.entries(for: project, refs: refs, hooks: self.hooks)
-            // A place on a machine that does not answer: its git runs there, so the menu tells why it does nothing.
-            if let marks = self.hooks.machines {
-                entries = marks.offlineEntries(entries, for: .branch(project.project.root.path))
+            let hooks = self.hooks
+            let rows: BranchMenuRefresh.Rows = { refs in
+                let entries = BranchMenu.entries(for: project, refs: refs(project), hooks: hooks)
+                // A place on a machine that does not answer: its git runs there, so the menu tells why it does nothing.
+                guard let marks = hooks.machines else { return entries }
+                return marks.offlineEntries(entries, for: .branch(project.project.root.path))
             }
-            let menu = BranchMenu.menu(entries, width: Metrics.branchMenuWidth)
-            let anchor = self.branchButton.convert(self.branchButton.bounds, to: nil)
-            menu.show(in: nsWindow, anchor: anchor, placement: .belowTrailing) { [weak self] in
-                self?.branchButton.isOn = false
-            }
+            let menu = BranchMenu.menu(rows { refs[ObjectIdentifier($0)]?.refs ?? [] }, width: Metrics.branchMenuWidth)
+            self.showBranchMenu(
+                menu,
+                in: nsWindow,
+                following: BranchMenuRefresh(
+                    menu: menu,
+                    stores: { [project] },
+                    refs: refs,
+                    rows: rows
+                )
+            )
         }
     }
 
@@ -762,31 +770,42 @@ package final class TitleBarView: Surface {
     private func showProjectsMenu(of root: ProjectStore, in nsWindow: NSWindow) {
         branchButton.isOn = true
         Task { [weak self] in
-            let repositories = root.rootRepositories
-            var refs: [[BranchRef]] = []
-            for repository in repositories {
-                refs.append(await repository.store.branchRefs())
-            }
+            let refs = await BranchMenuRefresh.readRefs(of: root.rootRepositories.map(\.store))
             guard let self else { return }
             // Re-check after await: the project may have closed or another one been selected meanwhile.
             guard self.window === nsWindow, self.model.selectedProject?.shownStore === root else {
                 self.branchButton.isOn = false
                 return
             }
-            let entries = BranchMenu.rootEntries(
-                for: root,
-                projects: Array(zip(repositories, refs)),
-                hooks: self.hooks
-            )
+            let hooks = self.hooks
+            let rows: BranchMenuRefresh.Rows = { refs in
+                let projects = root.rootRepositories.map { ($0, refs($0.store)) }
+                return BranchMenu.rootEntries(for: root, projects: projects, hooks: hooks)
+            }
             let menu = PopupMenu(
-                entries,
+                rows { refs[ObjectIdentifier($0)]?.refs ?? [] },
                 width: Metrics.branchMenuWidth,
                 searchPlaceholder: "Search projects and actions"
             )
-            let anchor = self.branchButton.convert(self.branchButton.bounds, to: nil)
-            menu.show(in: nsWindow, anchor: anchor, placement: .belowTrailing) { [weak self] in
-                self?.branchButton.isOn = false
-            }
+            self.showBranchMenu(
+                menu,
+                in: nsWindow,
+                following: BranchMenuRefresh(
+                    menu: menu,
+                    stores: { root.rootRepositories.map(\.store) },
+                    refs: refs,
+                    rows: rows
+                )
+            )
+        }
+    }
+
+    /// Shows a branch menu under the branch button, its rows following the git they show while it is open.
+    private func showBranchMenu(_ menu: PopupMenu, in nsWindow: NSWindow, following refresh: BranchMenuRefresh) {
+        let anchor = branchButton.convert(branchButton.bounds, to: nil)
+        menu.show(in: nsWindow, anchor: anchor, placement: .belowTrailing) { [weak self] in
+            refresh.stop()
+            self?.branchButton.isOn = false
         }
     }
 }
@@ -967,14 +986,15 @@ private final class BranchButton: ChromeButton {
 
     /// Shows the branch and its counts, or in their place what stopped halfway on it.
     ///
-    /// `upstreamHint` is the tooltip: the counts in words, or why there are none.
-    func show(branch: String, ahead: Int, behind: Int, upstreamHint: String?, operation: GitOperation?) {
+    /// `upstreamHint` is the tooltip: the counts in words, or why there are none; a stop's tooltip names
+    /// the project of a folder of several it waits in.
+    func show(branch: String, ahead: Int, behind: Int, upstreamHint: String?, stop: MainStop?) {
         name.stringValue = branch
         let hint: String?
-        if let operation {
-            counts.stringValue = OperationText.branchState(operation)
+        if let stop {
+            counts.stringValue = OperationText.branchState(stop.operation)
             counts.color = Theme.Color.statusWaiting
-            hint = OperationText.branchHint(operation)
+            hint = (stop.project.map { "\($0): " } ?? "") + OperationText.branchHint(stop.operation)
         } else {
             counts.attributedStringValue = Self.counts(ahead: ahead, behind: behind)
             hint = upstreamHint

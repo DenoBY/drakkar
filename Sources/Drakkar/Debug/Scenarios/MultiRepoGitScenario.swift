@@ -11,7 +11,9 @@ import Foundation
 /// New branch in all projects… makes one branch everywhere and the button
 /// names it; a project's submenu acts on that project alone, so the button reads `release +1`; a file of a
 /// project's commit in the Git log opens in a tab of its diff, read from that project's repository; Push… ⇧⌘K opens
-/// Push of each project ahead in turn, the next as soon as the one before pushed.
+/// Push of each project ahead in turn, the next as soon as the one before pushed; Checkout main in each project's
+/// submenu leaves the Projects menu open, and its row names main as soon as the checkout ends; a merge stopped in api
+/// shows in the title bar and the Git log's bar, naming api, whose Abort merge ends it in api.
 enum MultiRepoGitScenario {
     static let rootName = "ivroshe"
     static let projects = ["api", "infra", "web"]
@@ -38,6 +40,8 @@ enum MultiRepoGitScenario {
             "Sources/DrakkarUI/Git/GitViews.swift",
             "Sources/DrakkarUI/Components/PopupMenu.swift",
             "Sources/DrakkarUI/Components/SubmenuPanel.swift",
+            "Sources/DrakkarUI/Window/BranchMenuRefresh.swift",
+            "Sources/DrakkarState/Project/ProjectStore+Members.swift",
             "Sources/DrakkarState/Git/CommitFileDiff.swift",
         ).adding(Scenarios.notices),
         summary:
@@ -47,7 +51,9 @@ enum MultiRepoGitScenario {
             + "⌥⌘N opens right after; New branch in all projects… makes "
             + "\(allBranch) everywhere; web's submenu makes \(webBranch) in web alone and the button "
             + "reads \(allBranch) +1; the Git log opens a file of web's commit in a tab of its diff; ⇧⌘K with api "
-            + "and infra ahead opens Push in api, then Push in infra once api's push is done"
+            + "and infra ahead opens Push in api, then Push in infra once api's push is done; Checkout main in each "
+            + "project's submenu, the Projects menu open, and each project's row reads main; a merge stopped in api "
+            + "shows as main · merging and in the Git log's bar as api's, whose Abort merge ends it"
     ) { s in
         let (root, webOrigin, apiOrigin) = try await s.prepare(
             "Make \(rootName) without git, holding \(projects.joined(separator: ", ")), each with an origin, web with "
@@ -103,6 +109,8 @@ enum MultiRepoGitScenario {
         try await projectSubmenu(root: root, window: window, s: s)
         try await commitDiff(project: project, window: window, s: s)
         try await pushInTurn(root: root, window: window, s: s)
+        try await checkoutEach(root: root, window: window, s: s)
+        try await stopInProject(root: root, window: window, s: s)
     }
 
     /// ⌥⌘T: Update project in each; web fast-forwards to the teammate's commit, infra is up to date, and api, whose
@@ -382,6 +390,113 @@ enum MultiRepoGitScenario {
                 }
             }
         }
+    }
+
+    /// Checkout main from each project's submenu: the pick closes the submenus, the Projects menu stays open,
+    /// and the project's row names main once git switched.
+    private static func checkoutEach(root: URL, window: NSWindow, s: ScenarioContext) async throws {
+        try await s.step("Click the branch in the title bar") {
+            try s.user.press(try s.ui.titleBranch(in: window).button)
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(
+                projectRowTexts("web", window: window, s: s).dropFirst().first,
+                webBranch,
+                "web's row"
+            )
+        }
+        for name in projects {
+            try await s.step("Click \(name)") {
+                try s.user.press(try s.ui.menuItem(name, in: window))
+            } expect: {
+                _ = try s.ui.menuItem("Update \(name)", in: window)
+                _ = try s.ui.menuItem("main", in: window)
+            }
+            try await s.step("Click main") {
+                try s.user.press(try s.ui.menuItem("main", in: window))
+            } expect: {
+                _ = try s.ui.menuItem("Checkout", in: window)
+            }
+            try await s.step("Click Checkout") {
+                try s.user.press(try s.ui.menuItem("Checkout", in: window))
+            } expect: {
+                let repo = root.appending(path: name, directoryHint: .isDirectory)
+                try ScenarioCheckFailure.requireEqual(
+                    try await s.disk.currentBranch(of: repo),
+                    "main",
+                    "\(name)'s branch"
+                )
+                try s.check(
+                    s.ui.menuItems(in: window).allSatisfy { $0.accessibilityLabel() != "Update \(name)" },
+                    "\(name)'s submenu closed",
+                    got: "open"
+                )
+                let texts = try projectRowTexts(name, window: window, s: s)
+                try ScenarioCheckFailure.requireEqual(texts.dropFirst().first, "main", "\(name)'s row in Projects")
+            }
+        }
+        await s.shot("checked-out-main", of: window)
+        try await s.step("Press Esc") {
+            s.user.pressInFocus("\u{1b}", [], in: window)
+        } expect: {
+            let branch = try s.ui.titleBranch(in: window)
+            try s.check(
+                branch.text.hasPrefix("main") && !branch.text.contains("+"),
+                "the button on main",
+                got: branch.text
+            )
+        }
+    }
+
+    /// A merge stopped in api: the title bar and the Git log's bar tell it, naming api, and the bar's Abort merge
+    /// ends it in api.
+    private static func stopInProject(root: URL, window: NSWindow, s: ScenarioContext) async throws {
+        let api = root.appending(path: "api", directoryHint: .isDirectory)
+        let bar = "api · Merge of topic in progress · 1 file with conflicts"
+        try await s.prepare("api merges a branch topic that changed CHANGES.md as main did; git stops on it") {
+            try await s.disk.git(["switch", "-q", "-c", "topic"], in: api)
+            try await s.disk.commit("Topic changes", writing: ["CHANGES.md": "topic\n"], in: api)
+            try await s.disk.git(["switch", "-q", "main"], in: api)
+            try await s.disk.commit("Main changes", writing: ["CHANGES.md": "main\n"], in: api)
+            try await s.disk.stopOnConflict(["merge", "topic"], leaving: "MERGE_HEAD", in: api)
+        }
+        try await s.step("Look at the branch in the title bar and the Git log") {
+        } expect: {
+            let branch = try s.ui.titleBranch(in: window)
+            try ScenarioCheckFailure.requireEqual(branch.text, "main · merging", "the title bar")
+            try s.check(
+                branch.button.toolTip?.contains("api: Merge of topic") == true,
+                "the hint naming api",
+                got: branch.button.toolTip ?? "none"
+            )
+            _ = try s.ui.requireOperationBar(bar, in: window)
+        }
+        await s.shot("project-merge-bar", of: window)
+        try await s.step("Click Abort merge") {
+            try s.user.press(
+                try s.ui.button("Abort merge", in: window, inside: s.ui.requireOperationBar(bar, in: window))
+            )
+        } expect: {
+            _ = try s.ui.requireDialog("Abort the merge?", in: window)
+        }
+        try await s.step("Confirm Abort merge") {
+            let dialog = try s.ui.requireDialog("Abort the merge?", in: window)
+            try s.user.press(try s.ui.button("Abort merge", in: window, inside: dialog))
+        } expect: {
+            try s.check(
+                !(try await s.disk.hasGitPath("MERGE_HEAD", in: api)),
+                "no MERGE_HEAD in api",
+                got: "still there"
+            )
+            try s.check(s.ui.operationBar(in: window) == nil, "no bar", got: s.ui.operationBar(in: window)?.text ?? "")
+            let branch = try s.ui.titleBranch(in: window).text
+            try s.check(!branch.contains("merging"), "the title bar without the merge", got: branch)
+        }
+    }
+
+    /// The texts of a project's row in the Projects menu: its name, then the branch it is on.
+    private static func projectRowTexts(_ name: String, window: NSWindow, s: ScenarioContext) throws -> [String] {
+        UIProbe.subtree(try s.ui.menuItem(name, in: window)).compactMap { ($0 as? NSTextField)?.stringValue }
+            .filter { !$0.isEmpty }
     }
 
     private static func requirePushReady(in name: String, window: NSWindow, s: ScenarioContext) throws {

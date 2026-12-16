@@ -856,6 +856,11 @@ package final class PopupMenu: Surface, OverlayMenu {
         return item.isCollapsed
     }
 
+    private func isCollapsible(_ index: Int) -> Bool {
+        guard case .item(let item) = entries[index] else { return false }
+        return item.isCollapsible
+    }
+
     private func isSearchOnly(_ index: Int) -> Bool {
         guard case .item(let item) = entries[index] else { return false }
         return item.isSearchOnly
@@ -869,11 +874,72 @@ package final class PopupMenu: Surface, OverlayMenu {
         item.isCollapsed.toggle()
         entries[index] = .item(item)
         buildRows(query: query)
-        if let host {
-            let height = min(contentHeight, host.bounds.height - DesignTokens.Space.s8 - frame.minY)
-            setFrameSize(NSSize(width: menuWidth, height: height))
-        }
+        fitHeight()
         highlight(rows.firstIndex { $0.entryIndex == index })
+    }
+
+    // MARK: - Refresh
+
+    /// Shows `newEntries` in place of the rows while the menu stays open, as when the state they were made
+    /// from changed.
+    ///
+    /// Folded groups, the search and the highlighted row stay, found again by their titles; a group new to the
+    /// rows folds as `newEntries` say. An open submenu
+    /// stays when its row is still there and is refreshed from the row's new submenu; when its row is gone
+    /// or its own rows no longer fit its window, it closes.
+    package func refresh(_ newEntries: [MenuEntry]) {
+        guard isShown else { return }
+        let oldKeys = entryKeys()
+        let foldable = Set(entries.indices.filter(isCollapsible).map { oldKeys[$0] })
+        let folded = Set(entries.indices.filter(isCollapsed).map { oldKeys[$0] })
+        let highlightedKey = highlighted.flatMap { $0 < rows.count ? oldKeys[rows[$0].entryIndex] : nil }
+        let submenuKey = openSubmenu?.ownerRow.map { oldKeys[$0.entryIndex] }
+        entries = newEntries
+        let keys = entryKeys()
+        for index in entries.indices {
+            guard case .item(var item) = entries[index], foldable.contains(keys[index]) else { continue }
+            item.isCollapsed = folded.contains(keys[index])
+            entries[index] = .item(item)
+        }
+        made.values.forEach { $0.removeFromSuperview() }
+        made = [:]
+        buildRows(query: query)
+        fitHeight()
+        let shownAt = { (key: [String]?) in self.rows.firstIndex { keys[$0.entryIndex] == key } }
+        guard let openSubmenu else { return highlight(shownAt(highlightedKey)) }
+        guard let index = shownAt(submenuKey), let make = rows[index].item.submenu else {
+            openSubmenu.close()
+            return highlight(shownAt(highlightedKey))
+        }
+        highlight(index)
+        openSubmenu.ownerRow = rows[index]
+        openSubmenu.refreshAsSubmenu(make().entries)
+    }
+
+    /// ``refresh(_:)`` of a submenu, whose window keeps its size: rows of another height close it instead.
+    private func refreshAsSubmenu(_ newEntries: [MenuEntry]) {
+        let height = contentHeight
+        refresh(newEntries)
+        if contentHeight != height { close() }
+    }
+
+    /// What finds each entry again in other entries: the titles of the groups and folders it sits in, then
+    /// its own; empty for a divider or header.
+    private func entryKeys() -> [[String]] {
+        let titles = entries.map { entry -> String? in
+            guard case .item(let item) = entry else { return nil }
+            return item.searchText ?? item.title
+        }
+        return zip(titles, foldingParents()).map { title, parents in
+            title.map { parents.compactMap { titles[$0] } + [$0] } ?? []
+        }
+    }
+
+    /// Fits the menu in its window to its rows, its top where it is; a submenu's window keeps its size.
+    private func fitHeight() {
+        guard let host else { return }
+        let height = min(contentHeight, host.bounds.height - DesignTokens.Space.s8 - frame.minY)
+        setFrameSize(NSSize(width: menuWidth, height: height))
     }
 
     override package func layout() {

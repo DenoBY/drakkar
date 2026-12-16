@@ -688,37 +688,28 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
     }
 
     /// Delete it… on a card whose rollback left worktrees behind: the ordinary Delete of the first one,
-    /// in the project that lists it.
+    /// in the project that lists it, a repository of a folder of several included.
     ///
     /// The rollback only schedules a refresh, so a quick click may come before any project lists the
-    /// worktree; then the project is read first.
+    /// worktree; then the project and its repositories are read first.
     private func deleteLeftBehind(of error: WorkspaceCreationError, from project: ProjectStore) {
         let worktrees = error.leftBehind
-        let candidates = [project] + (project.app?.projects.filter { $0 !== project } ?? [])
-        if openDelete(of: worktrees, in: candidates, from: project) { return }
+        if openDelete(of: worktrees, from: project) { return }
         Task { [weak self, weak project] in
-            await project?.refreshGit()
+            await project?.refreshGitWithMembers()
             // Re-check after await: the card may have been dismissed or the project closed meanwhile.
             guard let self, let project, project.workspaceError?.leftBehind == worktrees else { return }
-            _ = self.openDelete(of: worktrees, in: [project], from: project)
+            _ = self.openDelete(of: worktrees, from: project)
         }
     }
 
     /// Opens Delete of the first of `worktrees` some project lists; false when none lists any.
-    private func openDelete(of worktrees: [URL], in candidates: [ProjectStore], from project: ProjectStore) -> Bool {
-        for path in worktrees {
-            let key = Self.pathKey(path)
-            for owner in candidates {
-                guard let model = owner.workspaces.first(where: { Self.pathKey($0.path) == key }) else {
-                    continue
-                }
-                project.dismissWorkspaceError()
-                if owner !== project { project.app?.select(owner) }
-                hooks.perform(.deleteWorkspace(owner, model))
-                return true
-            }
-        }
-        return false
+    private func openDelete(of worktrees: [URL], from project: ProjectStore) -> Bool {
+        guard let (owner, model) = project.listedWorkspace(at: worktrees) else { return false }
+        project.dismissWorkspaceError()
+        if (owner.owner ?? owner) !== project { project.app?.select(owner) }
+        hooks.perform(.deleteWorkspace(owner, model))
+        return true
     }
 
     // MARK: - Layout
