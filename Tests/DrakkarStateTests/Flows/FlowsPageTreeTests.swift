@@ -444,7 +444,7 @@ extension FlowsPageTests {
     @Test("A skill's file row opens the file, its own row shows the form with no file open; the address follows")
     func selectionAndFiles() throws {
         let flow = Self.strictFlow
-        let page = FlowsPageState(reservedNames: flowDialect.reservedNames)
+        let page = FlowsPageState(reservedNames: flowDialect.reservedNames, dialect: flowDialect)
         page.select(.line("release-notes"))
         #expect(page.tab == "SKILL.md")
         #expect(page.editorAddress(in: flow) == FlowEditorAddress(flow: "strict-review", line: "release-notes"))
@@ -527,7 +527,7 @@ extension FlowsPageTests {
     @Test("A folder of a skill shows its rows until collapsed; collapsing only moves the light onto it")
     func skillFolderCollapses() throws {
         let flow = Self.nestedSkill
-        let page = FlowsPageState(reservedNames: flowDialect.reservedNames)
+        let page = FlowsPageState(reservedNames: flowDialect.reservedNames, dialect: flowDialect)
         let tree = FlowsPage.tree(of: flow, dialect: flowDialect)
         let scripts = try #require(Self.node("folder/triage/scripts", in: tree))
         let lib = try #require(Self.node("folder/triage/scripts/lib", in: tree))
@@ -566,7 +566,7 @@ extension FlowsPageTests {
     @Test("Show selects the line and expands the rows above it until the user collapses one")
     func showAndCollapse() throws {
         let flow = Self.defaultFlow
-        let page = FlowsPageState(reservedNames: flowDialect.reservedNames)
+        let page = FlowsPageState(reservedNames: flowDialect.reservedNames, dialect: flowDialect)
         let tree = FlowsPage.tree(of: flow, dialect: flowDialect)
         let planning = tree[0]
         let plan = try #require(Self.node("line/plan", in: tree))
@@ -589,7 +589,7 @@ extension FlowsPageTests {
         #expect(page.isExpanded(planning, in: "default"))
 
         // A line the Set field moves into a collapsed set stays in sight.
-        let other = FlowsPageState(reservedNames: flowDialect.reservedNames)
+        let other = FlowsPageState(reservedNames: flowDialect.reservedNames, dialect: flowDialect)
         other.select(.line("plan-gate"))
         other.keepSelectionInSight(in: "default")
         #expect(other.isExpanded(planning, in: "default"))
@@ -605,7 +605,7 @@ extension FlowsPageTests {
     @Test("Collapsing a skill with its file open keeps the file shown and moves the light to its row, and back")
     func collapseSkillWithFile() throws {
         let flow = Self.defaultFlow
-        let page = FlowsPageState(reservedNames: flowDialect.reservedNames)
+        let page = FlowsPageState(reservedNames: flowDialect.reservedNames, dialect: flowDialect)
         let tree = FlowsPage.tree(of: flow, dialect: flowDialect)
         let plan = try #require(Self.node("line/plan", in: tree))
         let file = try #require(Self.node("file/plan/critic-code.md", in: tree))
@@ -645,7 +645,7 @@ extension FlowsPageTests {
 
     @Test("⌫ deletes only the row lit: a collapsed folder, skill or set lit in the row's place deletes nothing")
     func deleteKeyFollowsTheLight() throws {
-        let page = FlowsPageState(reservedNames: flowDialect.reservedNames)
+        let page = FlowsPageState(reservedNames: flowDialect.reservedNames, dialect: flowDialect)
         let nested = FlowsPage.tree(of: Self.nestedSkill, dialect: flowDialect)
         let skill = try #require(Self.node("line/triage", in: nested))
         let scripts = try #require(Self.node("folder/triage/scripts", in: nested))
@@ -677,7 +677,7 @@ extension FlowsPageTests {
 
     @Test("A right click keeps what the selected row, or the skill of the file open, shows; other rows get selected")
     func menuKeepsWhatShows() throws {
-        let page = FlowsPageState(reservedNames: flowDialect.reservedNames)
+        let page = FlowsPageState(reservedNames: flowDialect.reservedNames, dialect: flowDialect)
         let tree = FlowsPage.tree(of: Self.nestedSkill, dialect: flowDialect)
         let skill = try #require(Self.node("line/triage", in: tree))
         let scripts = try #require(Self.node("folder/triage/scripts", in: tree))
@@ -713,7 +713,7 @@ extension FlowsPageTests {
 
     @Test("A new skill and a copy of one show their form over an expanded row, also once a save names them")
     func newSkillExpanded() throws {
-        let page = FlowsPageState(reservedNames: flowDialect.reservedNames)
+        let page = FlowsPageState(reservedNames: flowDialect.reservedNames, dialect: flowDialect)
         func row(_ line: FlowLine) throws -> FlowTreeNode {
             let flow = Flow(slug: "work", name: "Work", lines: [line])
             return try #require(FlowsPage.tree(of: flow, dialect: flowDialect).first)
@@ -743,7 +743,7 @@ extension FlowsPageTests {
         #expect(page.selection == .line("plan-copy"))
         #expect(page.isExpanded(try row(copy), in: "work"))
 
-        let role = FlowsPage.blank(.role, id: "worker")
+        let role = FlowsPage.blank(.role, id: "worker", dialect: flowDialect)
         page.showNew(role, in: "work")
         #expect(!page.toggledRows.contains("work/\(FlowSelection.line("worker").key)"))
     }
@@ -751,7 +751,7 @@ extension FlowsPageTests {
     @Test("An open file gone from the flow shows the skill's settings; one still there and SKILL.md stay")
     func openFileGone() throws {
         var flow = Self.defaultFlow
-        let page = FlowsPageState(reservedNames: flowDialect.reservedNames)
+        let page = FlowsPageState(reservedNames: flowDialect.reservedNames, dialect: flowDialect)
         page.select(.file(line: "plan", path: "critic-code.md"))
         #expect(!page.isOpenFileGone(in: flow))
         page.closeOpenFileIfGone(in: flow)
@@ -777,7 +777,7 @@ extension FlowsPageTests {
     @Test("A click on a folder only collapses it: no selection, the file open stays")
     func folderHasNoScreen() throws {
         let flow = Self.nestedSkill
-        let page = FlowsPageState(reservedNames: flowDialect.reservedNames)
+        let page = FlowsPageState(reservedNames: flowDialect.reservedNames, dialect: flowDialect)
         let tree = FlowsPage.tree(of: flow, dialect: flowDialect)
         let scripts = try #require(Self.node("folder/triage/scripts", in: tree))
         #expect(scripts.selection == nil)
@@ -792,7 +792,7 @@ extension FlowsPageTests {
     func newLineInTree() async throws {
         let flows = FlowsStore(store: FakeFlowStore([Self.defaultFlow]), plugins: nil, dialect: flowDialect)
         await flows.start()
-        let page = FlowsPageState(reservedNames: flowDialect.reservedNames)
+        let page = FlowsPageState(reservedNames: flowDialect.reservedNames, dialect: flowDialect)
         page.add(.rule, to: "default", set: "planning")
         let flow = try #require(flows.flow("default"))
         let tree = page.tree(of: flow, flows: flows)
@@ -804,7 +804,7 @@ extension FlowsPageTests {
         try await page.saveText(
             "Plan first.",
             at: address,
-            shown: FlowsPage.blank(.rule, id: FlowsPage.draftID),
+            shown: FlowsPage.blank(.rule, id: FlowsPage.draftID, dialect: flowDialect),
             flows: flows
         )
         #expect(flows.flow("default")?.line("rule")?.kind == .rule(text: "Plan first."))
@@ -813,7 +813,7 @@ extension FlowsPageTests {
         try await page.saveText(
             "Plan first, always.",
             at: address,
-            shown: FlowsPage.blank(.rule, id: FlowsPage.draftID),
+            shown: FlowsPage.blank(.rule, id: FlowsPage.draftID, dialect: flowDialect),
             flows: flows
         )
         #expect(flows.flow("default")?.line("rule")?.kind == .rule(text: "Plan first, always."))
@@ -826,7 +826,7 @@ extension FlowsPageTests {
     func deleteAndUndoLine() async throws {
         let flows = FlowsStore(store: FakeFlowStore([Self.defaultFlow]), plugins: nil, dialect: flowDialect)
         await flows.start()
-        let page = FlowsPageState(reservedNames: flowDialect.reservedNames)
+        let page = FlowsPageState(reservedNames: flowDialect.reservedNames, dialect: flowDialect)
         page.select(.line("only-plan"))
         let planning = FlowsPage.tree(of: Self.defaultFlow, dialect: flowDialect)[0]
         #expect(!page.isExpanded(planning, in: "default"))
@@ -861,7 +861,7 @@ extension FlowsPageTests {
             dialect: flowDialect
         )
         await flows.start()
-        let page = FlowsPageState(reservedNames: flowDialect.reservedNames)
+        let page = FlowsPageState(reservedNames: flowDialect.reservedNames, dialect: flowDialect)
         page.flow = "default"
         try await page.delete(.line("keep-clean"), in: "default", flows: flows)
         page.showFlow(try #require(flows.flow("strict-review")), flows: flows)
@@ -894,7 +894,7 @@ extension FlowsPageTests {
     func deleteAndUndoFile() async throws {
         let flows = FlowsStore(store: FakeFlowStore([Self.defaultFlow]), plugins: nil, dialect: flowDialect)
         await flows.start()
-        let page = FlowsPageState(reservedNames: flowDialect.reservedNames)
+        let page = FlowsPageState(reservedNames: flowDialect.reservedNames, dialect: flowDialect)
         page.select(.file(line: "plan", path: "critic-code.md"))
         let flow = try #require(flows.flow("default"))
         let address = try #require(page.editorAddress(in: flow))
@@ -928,7 +928,7 @@ extension FlowsPageTests {
         }
         let flows = FlowsStore(store: store, plugins: nil, dialect: flowDialect)
         await flows.start()
-        let page = FlowsPageState(reservedNames: flowDialect.reservedNames)
+        let page = FlowsPageState(reservedNames: flowDialect.reservedNames, dialect: flowDialect)
         page.select(.line("keep-clean"))
 
         let versions = await flows.history(ofFile: "critic-code.md", line: "plan", in: "default")
@@ -956,7 +956,7 @@ extension FlowsPageTests {
 
     @Test("A skill's own file shows as a click on its row does, only if it does not show yet")
     func showFile() {
-        let page = FlowsPageState(reservedNames: flowDialect.reservedNames)
+        let page = FlowsPageState(reservedNames: flowDialect.reservedNames, dialect: flowDialect)
         page.select(.line("plan"))
         page.history = [FlowHistoryEntry(line: nil, date: nil, changedBy: nil)]
         page.showFile("SKILL.md", of: "plan")
@@ -971,7 +971,7 @@ extension FlowsPageTests {
     func deleteAndUndoSet() async throws {
         let flows = FlowsStore(store: FakeFlowStore([Self.defaultFlow]), plugins: nil, dialect: flowDialect)
         await flows.start()
-        let page = FlowsPageState(reservedNames: flowDialect.reservedNames)
+        let page = FlowsPageState(reservedNames: flowDialect.reservedNames, dialect: flowDialect)
         page.select(.set("planning"))
         try await page.delete(.set("planning"), in: "default", flows: flows)
         let flow = try #require(flows.flow("default"))
@@ -998,7 +998,7 @@ extension FlowsPageTests {
             dialect: flowDialect
         )
         await flows.start()
-        let page = FlowsPageState(reservedNames: flowDialect.reservedNames)
+        let page = FlowsPageState(reservedNames: flowDialect.reservedNames, dialect: flowDialect)
         page.select(.pluginItem(plugin: "team", item: "skill:commits"))
 
         try await page.delete(.plugin("team"), in: "strict-review", flows: flows)
@@ -1032,7 +1032,7 @@ extension FlowsPageTests {
             dialect: flowDialect
         )
         await flows.start()
-        let page = FlowsPageState(reservedNames: flowDialect.reservedNames)
+        let page = FlowsPageState(reservedNames: flowDialect.reservedNames, dialect: flowDialect)
         try await page.delete(.plugin("team"), in: "strict-review", flows: flows)
         try await page.delete(.plugin("team"), in: "other", flows: flows)
         #expect(imports.removed.withLock { $0 }.isEmpty)
@@ -1048,7 +1048,7 @@ extension FlowsPageTests {
         let store = FakeFlowStore([Self.defaultFlow])
         let flows = FlowsStore(store: store, plugins: nil, dialect: flowDialect)
         await flows.start()
-        let page = FlowsPageState(reservedNames: flowDialect.reservedNames)
+        let page = FlowsPageState(reservedNames: flowDialect.reservedNames, dialect: flowDialect)
         page.select(.line("keep-clean"))
         var flow = try #require(flows.flow("default"))
         let rule = try #require(page.editorAddress(in: flow))

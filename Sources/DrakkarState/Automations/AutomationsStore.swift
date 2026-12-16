@@ -199,7 +199,7 @@ package final class AutomationsStore {
     ///   agent's adapter marked it.
     package func readableLines(of line: Data, agent: AgentKind) -> [RunOutputLine] {
         let servers = Set(app?.connections.snapshot.entries.map(\.name) ?? [])
-        return app?.services.adapters[agent]?.readableHeadlessLines(of: line, servers: servers)
+        return app?.services.adapters[agent]?.agent.readableHeadlessLines(of: line, servers: servers)
             ?? [RunOutputLine(String(bytes: line, encoding: .utf8) ?? "")]
     }
 
@@ -236,7 +236,7 @@ package final class AutomationsStore {
     package func failureExplanation(of item: InboxItem) -> RunFailureExplanation? {
         guard case .failure(_, _, let code?) = item.kind else { return nil }
         return RunFailureExplanation.ofDrakkar(code)
-            ?? app?.services.adapters[agent(of: item)]?.headlessFailureExplanation(of: code)
+            ?? app?.services.adapters[agent(of: item)]?.agent.headlessFailureExplanation(of: code)
     }
 
     /// Lists the files of an automation's folder for the tree, `automation.json` left out.

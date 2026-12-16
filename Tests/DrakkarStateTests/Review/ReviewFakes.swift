@@ -646,7 +646,7 @@ extension ReviewWorktrees: WorktreeInventory {
             legacyFolder: legacyFolder,
             drakkarRoot: drakkarRoot,
             home: repository,
-            agents: AgentAdapters.registry
+            agents: AgentDefinitions.known.registry
         )
         var entries = WorktreeClassifier.classify(entries: listed, gitdirFacts: [:], context: context)
         let state = git.state.withLock {

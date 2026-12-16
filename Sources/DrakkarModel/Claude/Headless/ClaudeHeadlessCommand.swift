@@ -103,14 +103,17 @@ package enum ClaudeHeadlessCommand {
         arguments += ["--strict-mcp-config", ClaudeCommandLine.mcpConfigOption, mcpConfig]
         if let plugin { arguments += [ClaudeCommandLine.pluginDirOption, plugin] }
         arguments += ["--tools", tools(of: request).joined(separator: ",")]
-        for rule in allowedTools(of: request, place: place) { arguments += ["--allowedTools", rule] }
+        for rule in allowedTools(of: request, place: place) {
+            arguments += [ClaudeCommandLine.allowedToolsOption, rule]
+        }
         if let project = place.project { arguments += [ClaudeCommandLine.addDirOption, project] }
         arguments += [ClaudeCommandLine.permissionModeOption, "dontAsk", "--permission-prompts", "none"]
         if let settingsFile {
-            arguments += ["--settings", settingsFile]
+            arguments += [ClaudeCommandLine.settingsOption, settingsFile]
         } else {
             arguments += [
-                "--settings", try ClaudeHeadlessSettings.text(for: request, place: place, folderEntries: folderEntries),
+                ClaudeCommandLine.settingsOption,
+                try ClaudeHeadlessSettings.text(for: request, place: place, folderEntries: folderEntries),
             ]
         }
         if let model = request.model { arguments += ["--model", try checkedModel(model)] }

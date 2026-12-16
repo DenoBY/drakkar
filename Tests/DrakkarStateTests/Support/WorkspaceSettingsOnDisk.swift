@@ -8,7 +8,7 @@ nonisolated extension ProjectWorkspaceSettings {
     static func onDisk(
         project: URL,
         preferences: ProjectPreferences,
-        agents: AgentRegistry = AgentAdapters.registry
+        agents: AgentRegistry = AgentDefinitions.known.registry
     ) -> ProjectWorkspaceSettings {
         let files = WorkspaceSettingsDisk.files(
             of: project,
@@ -22,7 +22,7 @@ nonisolated extension ProjectWorkspaceSettings {
     static func isSetUpOnDisk(
         project: URL,
         preferences: ProjectPreferences,
-        agents: AgentRegistry = AgentAdapters.registry
+        agents: AgentRegistry = AgentDefinitions.known.registry
     ) -> Bool {
         let files = WorkspaceSettingsDisk.files(
             of: project,

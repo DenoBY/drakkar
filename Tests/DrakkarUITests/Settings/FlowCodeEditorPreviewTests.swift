@@ -571,7 +571,7 @@ struct FlowCodeEditorPageTests {
         ]
     )
     func linesByKind(addition: FlowAddition, hasPreview: Bool) {
-        #expect((linePreview(FlowsPage.blank(addition, id: "l")) != nil) == hasPreview)
+        #expect((linePreview(FlowsPage.blank(addition, id: "l", dialect: ClaudeFlowDialect())) != nil) == hasPreview)
     }
 
     @Test("A role's command, a plugin's line and a check's reminder have no preview, though the reminder is Markdown")
@@ -590,10 +590,10 @@ struct FlowCodeEditorPageTests {
 
     @Test("A rule and a role reach no file: no list, no read; a skill's own text lists its folder")
     func foldersOfLines() async {
-        let rule = linePreview(FlowsPage.blank(.rule, id: "l"))
+        let rule = linePreview(FlowsPage.blank(.rule, id: "l", dialect: ClaudeFlowDialect()))
         #expect(rule?.location.files == nil)
         #expect(rule?.read == nil)
-        let role = linePreview(FlowsPage.blank(.role, id: "l"))
+        let role = linePreview(FlowsPage.blank(.role, id: "l", dialect: ClaudeFlowDialect()))
         #expect(role?.location.files == nil)
         #expect(role?.read == nil)
 
@@ -733,7 +733,7 @@ struct FlowCodeEditorPageTests {
 
     @Test("A new line keeps no mode under the id all new lines share, and keeps its editor as it gets its name")
     func draftLine() throws {
-        let state = FlowsPageState(reservedNames: [])
+        let state = FlowsPageState(reservedNames: [], dialect: ClaudeFlowDialect())
         state.add(.rule, to: "f")
         let flow = Flow(slug: "f", name: "F", lines: [])
         let draft = try #require(state.draft)
@@ -768,13 +768,13 @@ struct FlowCodeEditorPageTests {
 
     @Test("A link in a Flows skill opens a file of the same skill; not a missing one, nor while a name is typed")
     func flowsLinks() {
-        let state = FlowsPageState(reservedNames: [])
+        let state = FlowsPageState(reservedNames: [], dialect: ClaudeFlowDialect())
         let line = FlowLine(id: "l", title: "", kind: .skill(Self.skill))
         #expect(state.mayOpenLink(to: "guide.md", in: line))
         #expect(state.mayOpenLink(to: "SKILL.md", in: line))
         #expect(!state.mayOpenLink(to: "gone.md", in: line))
         #expect(!state.mayOpenLink(to: "../other/SKILL.md", in: line))
-        #expect(!state.mayOpenLink(to: "guide.md", in: FlowsPage.blank(.rule, id: "l")))
+        #expect(!state.mayOpenLink(to: "guide.md", in: FlowsPage.blank(.rule, id: "l", dialect: ClaudeFlowDialect())))
 
         state.startFileNaming(line: "l", in: "f")
         #expect(!state.mayOpenLink(to: "guide.md", in: line))

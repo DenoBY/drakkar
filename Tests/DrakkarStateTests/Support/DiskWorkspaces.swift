@@ -322,7 +322,7 @@ final class DiskWorkspaces {
     ) -> RemovalSpy {
         let disk = DiskWorkspaceMaker(
             platform: DarwinPlatform(processes: runner, shell: "/bin/sh"),
-            agents: AgentAdapters.registry,
+            agents: AgentDefinitions.known.registry,
             ports: ports,
             trash: WorktreeTrash(move: mover)
         )

@@ -25,7 +25,7 @@ enum AutomationCommandSandboxScenario {
     static let scenario = Scenario(
         block: .settings,
         covers: ScenarioPaths(
-            "Sources/DrakkarServices/Claude/Headless/",
+            "Sources/DrakkarLocalFiles/Claude/",
             "Sources/DrakkarModel/Claude/Headless/",
             "Sources/DrakkarServices/Claude/ClaudeSettingsEnvironment+Read.swift",
             "Sources/DrakkarModel/Claude/ClaudeSettingsEnvironment.swift",

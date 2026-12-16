@@ -320,7 +320,7 @@ final class FakeFlowStore: FlowStore, Sendable {
             from: name,
             taken: reserved,
             fallback: "flow",
-            reserved: AgentAdapters.reservedFlowNames
+            reserved: AgentDefinitions.known.reservedFlowNames
         )
         replace(state.withLock { $0.flows } + [Flow(slug: slug, name: name)])
         return slug
@@ -338,7 +338,7 @@ final class FakeFlowStore: FlowStore, Sendable {
             from: name,
             taken: reserved,
             fallback: "flow",
-            reserved: AgentAdapters.reservedFlowNames
+            reserved: AgentDefinitions.known.reservedFlowNames
         )
         copy.name = name
         replace(state.withLock { $0.flows } + [copy])

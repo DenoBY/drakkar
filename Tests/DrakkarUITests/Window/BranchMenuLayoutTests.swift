@@ -44,7 +44,7 @@ struct BranchMenuLayoutTests {
         ]
         let favourites = BranchFavourites(starred: ["refs/heads/feature/x"])
         let defaults = BranchFavourites.defaults(defaultBranch: "main", remote: "origin")
-        let slots = BranchMenu.slots(refs, holders: [:], agents: AgentAdapters.registry) {
+        let slots = BranchMenu.slots(refs, holders: [:], agents: AgentDefinitions.known.registry) {
             favourites.split($0, defaults: defaults)
         }
         #expect(
@@ -59,7 +59,7 @@ struct BranchMenuLayoutTests {
     @Test("Local and Remote start folded; Recent leaves out a branch another copy holds")
     func foldsAndHolders() {
         let refs = [Self.ref("main", .local), Self.ref("ws", .local, age: 1), Self.ref("origin/main", .remote)]
-        let slots = BranchMenu.slots(refs, holders: ["ws": "ws-1"], agents: AgentAdapters.registry) {
+        let slots = BranchMenu.slots(refs, holders: ["ws": "ws-1"], agents: AgentDefinitions.known.registry) {
             (favourites: [], others: $0)
         }
         #expect(Self.lines(slots) == ["Recent/", " main", "Local/", " main", " ws", "Remote/", " origin/", "   main"])
@@ -77,7 +77,7 @@ struct BranchMenuLayoutTests {
             Self.ref("feat/login", .local, age: 1),
             Self.ref("origin/feature/bots", .remote),
         ]
-        let slots = BranchMenu.slots(refs, holders: [:], agents: AgentAdapters.registry) {
+        let slots = BranchMenu.slots(refs, holders: [:], agents: AgentDefinitions.known.registry) {
             (favourites: [], others: $0)
         }
         let folders = slots.compactMap { slot -> String? in
@@ -103,7 +103,7 @@ struct BranchMenuLayoutTests {
             Self.ref("origin/main", .remote),
             Self.ref("origin/drakkar/agent-a1b2c3", .remote),
         ]
-        let slots = BranchMenu.slots(refs, holders: [:], agents: AgentAdapters.registry) {
+        let slots = BranchMenu.slots(refs, holders: [:], agents: AgentDefinitions.known.registry) {
             (favourites: [], others: $0)
         }
         #expect(
@@ -115,7 +115,7 @@ struct BranchMenuLayoutTests {
         )
         // A star the user put on one keeps it in its place among the favourites.
         let starred = refs[1]
-        let withStar = BranchMenu.slots(refs, holders: [:], agents: AgentAdapters.registry) { refs in
+        let withStar = BranchMenu.slots(refs, holders: [:], agents: AgentDefinitions.known.registry) { refs in
             (favourites: refs.filter { $0 == starred }, others: refs.filter { $0 != starred })
         }
         #expect(Self.lines(withStar).contains(" drakkar/agent-a1b2c3"))

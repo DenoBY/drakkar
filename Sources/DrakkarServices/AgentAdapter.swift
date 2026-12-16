@@ -2,13 +2,14 @@ import DrakkarCore
 import DrakkarModel
 import Foundation
 
-/// How Drakkar runs one agent: finds its program, starts its sessions and reads the user's own status line.
+/// How this Mac runs one agent: finds its program and starts its sessions; what the agent is comes from its
+/// ``AgentDefinition``, which a server's host reads too.
 ///
 /// The composition root makes one per agent with what it needs, and the stores take them through
 /// ``AgentAdapterSet``; a new agent is a new adapter beside the Claude one.
 package protocol AgentAdapter: Sendable {
-    /// The agent it runs.
-    var kind: AgentKind { get }
+    /// The agent it runs, as the Mac and a server's host both describe it.
+    var agent: any AgentDefinition { get }
 
     /// Finds the agent's program.
     var locator: any AgentLocator { get }
@@ -28,30 +29,6 @@ package protocol AgentAdapter: Sendable {
         environment: [String: String],
         proxy: AgentProxy?
     ) throws -> any AgentLauncher
-
-    /// How the agent runs flows: its check calls and replies, and its words for Settings › Flows.
-    var flowDialect: any FlowDialect { get }
-
-    /// How soon the agent follows up its own events.
-    var timings: AgentTimings { get }
-
-    /// How the hook server reads the agent's hooks and answers them.
-    var hookDialect: any AgentHookDialect { get }
-
-    /// Returns what a whole line of a run's output says for a person; scripts print into the same output.
-    ///
-    /// - Parameters:
-    ///   - line: The line, without its line break.
-    ///   - servers: The connections there are, by full name, for telling the agent's own name of a tool back.
-    /// - Returns: The lines to show, none for what only the program reads; the part of a line that tells an error
-    ///   is marked here, as the agent's format tells it, so that no one looks for it in the words.
-    func readableHeadlessLines(of line: Data, servers: Set<String>) -> [RunOutputLine]
-
-    /// Returns what a code of a failed run means for the person, as ``AgentHeadlessResult/failureCode`` gave it.
-    ///
-    /// - Parameter code: The code.
-    /// - Returns: The explanation, `nil` for a code the adapter doesn't know.
-    func headlessFailureExplanation(of code: String) -> RunFailureExplanation?
 
     /// Writes what a session in a terminal needs to go on from a run without a terminal.
     ///
@@ -73,13 +50,8 @@ package protocol AgentAdapter: Sendable {
 }
 
 extension AgentAdapter {
-    /// An agent with no format of its own prints for people.
-    package func readableHeadlessLines(of line: Data, servers: Set<String>) -> [RunOutputLine] {
-        [RunOutputLine(line.lossyUTF8)]
-    }
-
-    /// An agent with no codes of its own explains none.
-    package func headlessFailureExplanation(of code: String) -> RunFailureExplanation? { nil }
+    /// The agent it runs.
+    package var kind: AgentKind { agent.kind }
 
     /// An agent with no runs without a terminal has none to go on from.
     package func writeSessionFiles(_ session: AgentSessionRequest) async throws(AgentHeadlessRefusal)
@@ -98,17 +70,23 @@ package struct AgentAdapterSet: Sendable {
     /// The adapter of ``AgentKind/defaultAgent``, which speaks for agents where no kind is known, such as
     /// on Settings › Flows.
     package let defaultAgent: any AgentAdapter
+    /// The agents the adapters run, as the Mac and a server's host both describe them.
+    package let agents: AgentDefinitions
+    /// The default agent's flow dialect, whose words Settings › Flows speaks.
+    package let flowDialect: any FlowDialect
 
     /// Makes the set; a later adapter of the same kind replaces an earlier one.
     ///
-    /// - Precondition: `adapters` holds the adapter of ``AgentKind/defaultAgent``.
+    /// - Precondition: `adapters` holds the adapter of ``AgentKind/defaultAgent``, whose agent runs flows.
     package init(_ adapters: [any AgentAdapter]) {
         let byKind = Dictionary(adapters.map { ($0.kind, $0) }) { _, later in later }
-        guard let defaultAgent = byKind[.defaultAgent] else {
-            preconditionFailure("Drakkar runs no agents without the default agent's adapter")
+        guard let defaultAgent = byKind[.defaultAgent], let flowDialect = defaultAgent.agent.flowDialect else {
+            preconditionFailure("Drakkar runs no agents without the default agent's adapter, which runs flows")
         }
         self.adapters = byKind
         self.defaultAgent = defaultAgent
+        self.flowDialect = flowDialect
+        agents = AgentDefinitions(adapters.map(\.agent))
     }
 
     /// The adapter of an agent, `nil` for a kind none runs.
@@ -119,30 +97,6 @@ package struct AgentAdapterSet: Sendable {
     /// Every adapter, in the order of ``AgentKind/agents``.
     package var all: [any AgentAdapter] {
         AgentKind.agents.compactMap { adapters[$0] }
-    }
-
-    /// How soon the agent of `kind` follows up its own events; the default agent's pace for a kind no
-    /// adapter runs.
-    package func timings(of kind: AgentKind) -> AgentTimings {
-        (adapters[kind] ?? defaultAgent).timings
-    }
-
-    /// How the hook server reads each agent's hooks.
-    package var hookDialects: AgentHookDialects {
-        AgentHookDialects(Dictionary(all.map { ($0.kind, $0.hookDialect) }) { _, later in later })
-    }
-
-    /// The words every agent reserves for the skills and agents of its plugins, which no flow name may
-    /// start with: a flow is built into each agent's plugin.
-    package var reservedFlowNames: [String] {
-        var seen = Set<String>()
-        return all.flatMap(\.flowDialect.reservedNames).filter { seen.insert($0).inserted }
-    }
-
-    /// What any agent runs by itself as it loads a skill's text: a flow is built into each agent's
-    /// plugin, so a line waits for Allow when any of them would run something.
-    package var flowLoadCommands: any FlowLoadCommands {
-        AnyAgentLoadCommands(all.map(\.flowDialect))
     }
 }
 
@@ -242,18 +196,6 @@ package protocol AgentLauncher: Sendable {
 package enum AgentLaunchError: Error, Sendable, Hashable {
     /// The settings of a clean start could not be written, and a regular file would bring Drakkar's tools.
     case cleanSettingsMissing
-}
-
-/// What Drakkar gives an agent it starts.
-package enum AgentLaunchProfile: Sendable, Hashable {
-    /// Drakkar's tools, flows and copies, in the agent's own permission mode.
-    case regular
-    /// What reports its status to Drakkar and Drakkar's tools, which for this agent hold no workspaces, in
-    /// `permissionMode`: no flows, no copies, and otherwise the agent runs as the user's own.
-    case clean(permissionMode: AgentPermissionMode)
-    /// What a run of an automation had and what reports its status, in the agent's usual permission mode: the session
-    /// goes on in a terminal, with the automation's model; `nil` for the agent's default.
-    case automationSession(tools: [AgentHeadlessTool], files: AgentSessionFiles, model: String?)
 }
 
 /// Where an agent starts in a pane and what it may read besides.

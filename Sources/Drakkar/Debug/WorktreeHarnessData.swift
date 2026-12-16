@@ -29,7 +29,7 @@ nonisolated enum DemoWorktreeCopies {
                 worktree: Worktree(path: path, head: nil, branch: "worktree-\(name)", lockReason: lock),
                 kind: .agent(owner),
                 parent: parent,
-                lock: lock.map { WorktreeLock(reason: $0, agents: AgentAdapters.registry) },
+                lock: lock.map { WorktreeLock(reason: $0, agents: AgentDefinitions.known.registry) },
                 marker: underTab && parent == project ? marker(name, parent: parent) : nil
             )
         }
@@ -49,7 +49,7 @@ nonisolated enum DemoWorktreeCopies {
             ClassifiedWorktree(
                 worktree: Worktree(path: path, head: nil, branch: branch, lockReason: lock),
                 kind: .external,
-                lock: lock.map { WorktreeLock(reason: $0, agents: AgentAdapters.registry) }
+                lock: lock.map { WorktreeLock(reason: $0, agents: AgentDefinitions.known.registry) }
             )
         }
         let fix = project.appending(path: ".worktrees/fix-reattach", directoryHint: .isDirectory)

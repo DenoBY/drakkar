@@ -1,22 +1,11 @@
+import DrakkarLocalFiles
 import DrakkarModel
 import Foundation
 
 /// Runs Claude Code: finds `claude`, writes its hook files and starts it with them.
 package struct ClaudeAdapter: AgentAdapter {
-    /// `claude` in shells, run through the shim of the host's `ClaudeShim`.
-    ///
-    /// A Drakkar started from a `claude` pane inherits that pane's id, and one started from a Claude Code
-    /// session its marker: the shim would take every run for a nested one and skip the hooks.
-    package static let shellCommand = ShellCommand(
-        name: "claude",
-        emptiedVariables: [DrakkarEnvironment.agentID, ClaudeCommandLine.insideClaude]
-    )
-
-    package let kind = AgentKind.claude
+    package let agent: any AgentDefinition = ClaudeAgent()
     package let locator: any AgentLocator
-    package let flowDialect: any FlowDialect = ClaudeFlowDialect()
-    package let timings = AgentTimings.claude
-    package let hookDialect: any AgentHookDialect = ClaudeHookDialect()
     private let writeHookFiles: @Sendable (HookEndpoint, _ env: [String: String]) throws -> HookFiles
     private let userSettings: @Sendable (_ environment: [String: String]) -> [String: String]
 
@@ -75,20 +64,15 @@ package struct ClaudeAdapter: AgentAdapter {
     private static func writing(_ session: AgentSessionRequest) async throws(AgentHeadlessRefusal)
         -> AgentSessionFiles
     {
-        let written = try ClaudeHeadlessFiles(writing: session)
-        return AgentSessionFiles(
-            mcpConfig: written.mcpConfig,
-            plugin: written.plugin,
-            environment: ClaudeSettingsEnvironment.variables(environment: SessionEnvironment.current)
+        let written = try ClaudeSessionFiles(
+            servers: session.mcpServers,
+            automation: session.folder,
+            model: session.model,
+            into: session.filesFolder
         )
-    }
-
-    package func readableHeadlessLines(of line: Data, servers: Set<String>) -> [RunOutputLine] {
-        ClaudeStreamParser.readableLines(of: line, servers: servers)
-    }
-
-    package func headlessFailureExplanation(of code: String) -> RunFailureExplanation? {
-        ClaudeFailureExplanation.of(code)
+        var files = written.files
+        files.environment = ClaudeSettingsEnvironment.variables(environment: SessionEnvironment.current)
+        return files
     }
 
     package func connectionsFile(environment: [String: String], home: URL) -> URL? {

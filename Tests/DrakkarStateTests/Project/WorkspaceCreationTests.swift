@@ -142,7 +142,7 @@ struct WorkspaceCreationTests {
     func quickWorkspaceCopies() async {
         let harness = Harness()
         let project = await harness.open()
-        #expect(project.workspaceSettings().copy == AgentAdapters.registry.defaultCopy)
+        #expect(project.workspaceSettings().copy == AgentDefinitions.known.registry.defaultCopy)
         await project.newWorkspace(agent: .claude)
         #expect(harness.worktrees.createdPreferences.withLock { $0.first?.copyPaths } == nil)
 
@@ -309,10 +309,12 @@ struct WorkspaceSettingsTests {
         #expect(settings.setup == "npm i")
         #expect(settings.teardown == "npm run down")
         #expect(settings.copy == [".env"])
-        #expect(project.saveWorkspaceSettings(setup: "  ", teardown: nil, copy: AgentAdapters.registry.defaultCopy))
+        #expect(
+            project.saveWorkspaceSettings(setup: "  ", teardown: nil, copy: AgentDefinitions.known.registry.defaultCopy)
+        )
         settings = project.workspaceSettings()
         #expect(settings.setup == nil)
-        #expect(settings.copy == AgentAdapters.registry.defaultCopy)
+        #expect(settings.copy == AgentDefinitions.known.registry.defaultCopy)
         let saved = harness.store.preferences(for: project.project.root)
         #expect(saved.copyPaths == nil)
     }

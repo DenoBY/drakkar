@@ -812,7 +812,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             hookServer: LocalHookServer(
                 receiver: hooks,
                 version: version,
-                dialects: adapters.hookDialects,
+                agents: adapters.agents,
                 workspaceReports: { await hooks.waitForReports(ofAgent: $0) },
                 flowChecks: { await hooks.flowCheck($0) }
             ),
@@ -840,7 +840,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             asksFirstWorkspaceSetup: true,
             workspaceRuns: HostWorkspaceRunLog(client: client, failed: ThisMacHost.failed),
             supportFolder: folder.url,
-            agents: AgentAdapters.registry,
+            agents: adapters.agents.registry,
             automations: automations
         )
         services.connectionsSource = KeychainConnectionsSource(config: automations.connections)

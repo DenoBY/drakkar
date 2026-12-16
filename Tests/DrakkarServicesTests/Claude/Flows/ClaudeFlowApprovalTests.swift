@@ -72,7 +72,7 @@ struct ClaudeFlowApprovalTests {
         for (line, stored) in keys {
             #expect(Self.key(line) == stored, "\(line.id)")
             // The adapters' reading, which the stores use, gives the same key.
-            #expect(Self.key(line, loading: AgentAdapters.flowLoadCommands) == stored, "\(line.id)")
+            #expect(Self.key(line, loading: AgentDefinitions.known.flowLoadCommands) == stored, "\(line.id)")
         }
         for plain in ["Plain text.", "A `code` span and ! alone.", "``` not a !block"] {
             #expect(Self.key(Self.skill(plain)) == nil, "\(plain.debugDescription)")
@@ -90,7 +90,7 @@ struct ClaudeFlowApprovalTests {
         #expect(Self.dialect.loadCommands(in: "Blank !`  `") == ["!`  `"])
         #expect(Self.dialect.loadCommands(in: "Plain text with `code` and ! marks.").isEmpty)
         #expect(Self.dialect.loadCommands(in: "``` not a !block").isEmpty)
-        #expect(AgentAdapters.flowLoadCommands.loadCommands(in: body) == Self.dialect.loadCommands(in: body))
+        #expect(AgentDefinitions.known.flowLoadCommands.loadCommands(in: body) == Self.dialect.loadCommands(in: body))
     }
 
     @Test("A waiting skill shows its executable files, then what it runs as it loads")

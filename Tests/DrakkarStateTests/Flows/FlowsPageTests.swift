@@ -165,10 +165,10 @@ struct FlowsPageTests {
                 "Check before finishing", "Command on each message", "Hook",
             ]
         )
-        let role = FlowsPage.blank(.role, id: FlowsPage.draftID)
+        let role = FlowsPage.blank(.role, id: FlowsPage.draftID, dialect: flowDialect)
         #expect(role.title.isEmpty)
         #expect(role.kind == .role(FlowRole(callItFor: "", instructions: "", model: .sameAsMain, access: .readOnly)))
-        guard case .finishCheck(let check) = FlowsPage.blank(.finishCheck, id: "x").kind else {
+        guard case .finishCheck(let check) = FlowsPage.blank(.finishCheck, id: "x", dialect: flowDialect).kind else {
             Issue.record("not a finish check")
             return
         }
@@ -176,20 +176,30 @@ struct FlowsPageTests {
         #expect(check.action == .command(""))
 
         let flow = Flow(slug: "f", name: "F", lines: [FlowLine(id: "release-notes", title: "", kind: .rule(text: ""))])
-        var skill = FlowsPage.blank(.skill, id: FlowsPage.draftID)
+        var skill = FlowsPage.blank(.skill, id: FlowsPage.draftID, dialect: flowDialect)
         skill.title = "Release notes"
         let named = FlowsPage.named(skill, addition: .skill, in: flow, reserved: flowDialect.reservedNames)
         #expect(named.id == "release-notes-2")
         #expect(named.kind == .skill(FlowSkill(name: "release-notes-2", when: "", body: "")))
         #expect(
             FlowsPage.named(
-                FlowsPage.blank(.rawHook, id: FlowsPage.draftID),
+                FlowsPage.blank(.rawHook, id: FlowsPage.draftID, dialect: flowDialect),
                 addition: .rawHook,
                 in: flow,
                 reserved: flowDialect.reservedNames
             ).id == "hook"
         )
-        let hook = FlowsPage.blank(.rawHook, id: "hook")
+        let hook = FlowsPage.blank(.rawHook, id: "hook", dialect: flowDialect)
+        guard case .rawHook(let rawHook) = hook.kind else {
+            Issue.record("not a hook")
+            return
+        }
+        #expect(rawHook.event == "SessionStart")
+        guard case .toolCheck(let toolCheck) = FlowsPage.blank(.toolCheck, id: "x", dialect: flowDialect).kind else {
+            Issue.record("not a check before tool")
+            return
+        }
+        #expect(toolCheck.tools == "Edit, Write")
         #expect(
             (try? FlowFile.parseLine(FlowFile.serialize(hook), id: "hook", reserved: flowDialect.reservedNames)) == hook
         )
@@ -335,7 +345,7 @@ struct FlowsPageTests {
     @Test("A new set is written once named, its id from the name; New set… moves its line in on that save")
     func newSet() throws {
         let flow = Flow(slug: "work", name: "Work", sets: [FlowSet(id: "planning", name: "Planning")])
-        let page = FlowsPageState(reservedNames: flowDialect.reservedNames)
+        let page = FlowsPageState(reservedNames: flowDialect.reservedNames, dialect: flowDialect)
         page.addSet(to: "work", moving: "tests")
         #expect(page.openSet == FlowsPage.draftID)
 
@@ -362,7 +372,7 @@ struct FlowsPageTests {
 
     @Test("+ Add to a set opens a new line already in it")
     func addToSet() throws {
-        let page = FlowsPageState(reservedNames: flowDialect.reservedNames)
+        let page = FlowsPageState(reservedNames: flowDialect.reservedNames, dialect: flowDialect)
         page.add(.skill, to: "work", set: "planning")
         #expect(page.draft?.line.set == "planning")
         #expect(page.selection == .line(FlowsPage.draftID))
@@ -379,13 +389,13 @@ struct FlowsPageTests {
         let harness = Harness(flowStore: flowStore)
         _ = await harness.open()
         let flows = harness.store.flows
-        let page = FlowsPageState(reservedNames: flowDialect.reservedNames)
+        let page = FlowsPageState(reservedNames: flowDialect.reservedNames, dialect: flowDialect)
         page.add(.rule, to: "work")
         #expect(page.openLine == FlowsPage.draftID)
 
         // Another selection closes the line first; the Name field commits as it goes away.
         page.select(nil)
-        var typed = FlowsPage.blank(.rule, id: FlowsPage.draftID)
+        var typed = FlowsPage.blank(.rule, id: FlowsPage.draftID, dialect: flowDialect)
         typed.title = "Tests first"
         let flow = try #require(flows.flow("work"))
         let line = try #require(page.lineToSave(typed, in: flow))
@@ -401,9 +411,9 @@ struct FlowsPageTests {
     @Test("A new line closed before a save is named on the late save; a deleted line's late save is dropped")
     func lateSaves() throws {
         let flow = Flow(slug: "work", name: "Work", lines: [FlowLine(id: "rule", title: "", kind: .rule(text: ""))])
-        let page = FlowsPageState(reservedNames: flowDialect.reservedNames)
+        let page = FlowsPageState(reservedNames: flowDialect.reservedNames, dialect: flowDialect)
         page.add(.role, to: "work")
-        var role = FlowsPage.blank(.role, id: FlowsPage.draftID)
+        var role = FlowsPage.blank(.role, id: FlowsPage.draftID, dialect: flowDialect)
         role.title = "Reviewer"
         let saved = try #require(page.lineToSave(role, in: flow))
         #expect(saved.id == "reviewer")
@@ -412,10 +422,10 @@ struct FlowsPageTests {
 
         page.add(.rule, to: "work")
         page.remove(FlowsPage.draftID, in: "work")
-        #expect(page.lineToSave(FlowsPage.blank(.rule, id: FlowsPage.draftID), in: flow) == nil)
+        #expect(page.lineToSave(FlowsPage.blank(.rule, id: FlowsPage.draftID, dialect: flowDialect), in: flow) == nil)
         // The next new line saves, the one deleted before it holding nothing back.
         page.add(.rule, to: "work")
-        var next = FlowsPage.blank(.rule, id: FlowsPage.draftID)
+        var next = FlowsPage.blank(.rule, id: FlowsPage.draftID, dialect: flowDialect)
         next.title = "Next"
         #expect(page.lineToSave(next, in: flow)?.id == "next")
         page.remove("rule", in: "work")

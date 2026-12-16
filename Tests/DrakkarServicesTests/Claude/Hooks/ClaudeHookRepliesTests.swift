@@ -6,8 +6,8 @@ import Testing
 
 private let testSession = "1b6e0002-4c2d-4e8f-9a1b-2c3d4e5f6a7b"
 
-@Suite("Claude hook dialect")
-struct ClaudeHookDialectTests {
+@Suite("Claude hook replies")
+struct ClaudeHookRepliesTests {
     @Test("The SessionStart output is the documented hookSpecificOutput object")
     func sessionStartOutput() {
         let output = ClaudeContextOutput.json("Also \"here\"/there", at: .sessionStart)

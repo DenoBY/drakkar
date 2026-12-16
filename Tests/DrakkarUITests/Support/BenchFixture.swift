@@ -146,7 +146,7 @@ struct BenchProject {
         let watcher = SystemFileWatcher(folders: FSEventsWatcher())
         let disk = DiskWorkspaceMaker(
             platform: DarwinPlatform(processes: runner, shell: "/bin/zsh"),
-            agents: AgentAdapters.registry
+            agents: AgentDefinitions.known.registry
         )
         let platform = DarwinPlatform(processes: runner, shell: "/bin/zsh")
         let probes: [AgentKind: any AgentCopyProbe] = [
@@ -186,11 +186,11 @@ struct BenchProject {
             workspaceSettings: WorkspaceSettingsDisk(log: DrakkarLog.silent),
             agentFiles: AgentFilesSync(
                 platform: DarwinPlatform(processes: runner, shell: "/bin/zsh"),
-                agents: AgentAdapters.registry
+                agents: AgentDefinitions.known.registry
             ),
             inventory: DiskWorktreeInventory(
                 git: git,
-                agents: AgentAdapters.registry,
+                agents: AgentDefinitions.known.registry,
                 probes: probes,
                 home: homes.home,
                 creationDate: FileCreationDate.of,

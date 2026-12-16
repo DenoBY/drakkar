@@ -397,8 +397,8 @@ package actor FileFlowStore: FlowStore {
         watcher: any FileWatcher,
         now: @escaping @Sendable () -> Date = Date.init,
         trash: FlowTrash? = nil,
-        reservedNames: [String] = AgentAdapters.reservedFlowNames,
-        loading: any FlowLoadCommands = AgentAdapters.flowLoadCommands
+        reservedNames: [String] = AgentDefinitions.known.reservedFlowNames,
+        loading: any FlowLoadCommands = AgentDefinitions.known.flowLoadCommands
     ) {
         self.reservedNames = reservedNames
         self.loading = loading

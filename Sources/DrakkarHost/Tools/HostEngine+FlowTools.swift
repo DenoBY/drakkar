@@ -42,7 +42,7 @@ extension HostEngine {
         let answers = Self.flowToolAnswers(
             copy,
             assigned: assigned,
-            reserved: adapters.reservedFlowNames,
+            reserved: adapters.agents.reservedFlowNames,
             facts: params.flow,
             fold: flowFold
         )

@@ -106,7 +106,7 @@ struct HookServerTests {
         let server = LocalHookServer(
             receiver: receiver,
             token: "t0k",
-            dialects: AgentHookDialects([.claude: PlainDialect()])
+            agents: AgentDefinitions([PlainAgent()])
         )
         receiver.contextAnswers.withLock { $0["pane-1"] = Data("context: ctx".utf8) }
         let endpoint = try await server.start()
@@ -515,11 +515,21 @@ struct HookServerTests {
     }
 }
 
-/// A dialect whose status line body is the model.
-private struct PlainDialect: AgentHookDialect {
+/// Claude Code with a status line whose body is the model.
+private struct PlainAgent: AgentDefinition {
+    private let base = ClaudeAgent()
+
+    var kind: AgentKind { base.kind }
+    var profile: AgentProfile { base.profile }
+    var sessionVariables: SessionVariables { base.sessionVariables }
+    var flowDialect: (any FlowDialect)? { base.flowDialect }
+    var timings: AgentTimings { base.timings }
+
     func usage(statusLine body: Data) throws -> AgentUsage {
         AgentUsage(model: String(bytes: body, encoding: .utf8))
     }
+
+    func command(for request: AgentCommandRequest) -> AgentCommand { base.command(for: request) }
 }
 
 @Suite("HTTP request reader")

@@ -173,7 +173,7 @@ enum FlowsHarnessFixture {
                 slug: flow.slug,
                 manifest: manifest,
                 lines: flow.lines.compactMap {
-                    try? FlowFile.parseLine($0.1, id: $0.0, reserved: AgentAdapters.reservedFlowNames)
+                    try? FlowFile.parseLine($0.1, id: $0.0, reserved: AgentDefinitions.known.reservedFlowNames)
                 }
             )
             for (id, text) in flow.lines {

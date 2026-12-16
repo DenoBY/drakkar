@@ -267,10 +267,10 @@ final class AutomationRunnerFixture: Sendable {
         return AutomationRunnerParts(
             folder: support.url,
             agents: [.claude: agent ?? self.agent],
-            sessions: AgentAdapters.sessionVariables,
+            sessions: AgentDefinitions.known.sessionVariables,
             connections: MacAutomationConnections(folder: support, connections: connections, program: program),
             processes: SystemProcessRunner(),
-            loading: AgentAdapters.flowLoadCommands,
+            loading: AgentDefinitions.known.flowLoadCommands,
             hashing: { SHA256Digest.Hasher() },
             watcher: watcher,
             trash: FileFlowStore.trash(into: temp.url),

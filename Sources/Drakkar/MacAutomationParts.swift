@@ -40,10 +40,10 @@ enum MacAutomationParts {
                     proxy: { await MacAgentProxy.proxy(settings: settings(), keychain: proxyKeychain) }
                 )
             ],
-            sessions: AgentAdapters.sessionVariables,
+            sessions: AgentDefinitions.known.sessionVariables,
             connections: MacAutomationConnections(folder: folder, connections: connections, program: program),
             processes: processes,
-            loading: AgentAdapters.flowLoadCommands,
+            loading: AgentDefinitions.known.flowLoadCommands,
             hashing: DarwinPlatform.sha256,
             watcher: SystemFileWatcher(folders: FSEventsWatcher()),
             trash: trash,

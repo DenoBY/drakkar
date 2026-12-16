@@ -547,7 +547,7 @@ struct WorkspaceSettingsToolTests {
         fixture.project.saveWorkspaceSettings(
             setup: "make yours",
             teardown: nil,
-            copy: AgentAdapters.registry.defaultCopy
+            copy: AgentDefinitions.known.registry.defaultCopy
         )
         await fixture.app.undoWorkspaceSettings(notice)
         saved = fixture.preferences
@@ -577,7 +577,7 @@ struct WorkspaceSettingsToolTests {
             fixture.project.saveWorkspaceSettings(
                 setup: shown.setup,
                 teardown: "make halt",
-                copy: AgentAdapters.registry.defaultCopy,
+                copy: AgentDefinitions.known.registry.defaultCopy,
                 shown: shown
             )
         )
