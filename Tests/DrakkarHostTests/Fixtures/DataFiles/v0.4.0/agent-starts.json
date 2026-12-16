@@ -1,0 +1,59 @@
+{
+  "started" : [
+    {
+      "agent" : "claude",
+      "agentID" : "agent-1",
+      "requester" : "agent-0",
+      "session" : "term-1",
+      "sessionID" : "sess-1",
+      "workspace" : {
+        "folder" : "/Users/me/code/shop-ws-1",
+        "id" : "ws-1",
+        "project" : "/Users/me/code/shop"
+      }
+    }
+  ],
+  "version" : 1,
+  "waiting" : [
+    {
+      "start" : {
+        "agent" : "claude",
+        "layout" : {
+          "legacyFolder" : ".worktrees",
+          "repoKey" : "shop-1a2b"
+        },
+        "markerID" : "A3D5F7B9-1C2E-4F60-8A9B-C0D1E2F3A4B5",
+        "name" : "ws-2",
+        "ports" : {
+          "base" : 41050,
+          "count" : 10
+        },
+        "project" : "file:///Users/me/code/shop/",
+        "projectName" : "shop",
+        "requester" : "agent-1",
+        "task" : "Fix x",
+        "workspace" : {
+          "branch" : "fix/x",
+          "isMain" : false,
+          "name" : "ws-2",
+          "path" : "file:///Users/me/code/shop-ws-2/"
+        }
+      },
+      "wait" : {
+        "commands" : {
+          "files" : {
+
+          },
+          "setup" : "make setup"
+        },
+        "origin" : {
+          "agent" : {
+            "_0" : "claude"
+          }
+        },
+        "project" : "/Users/me/code/shop",
+        "workspace" : "/Users/me/code/shop-ws-2"
+      }
+    }
+  ]
+}

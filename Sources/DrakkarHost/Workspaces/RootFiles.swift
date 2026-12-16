@@ -161,8 +161,20 @@ enum RootCopyNotes {
     }
 
     /// The note at `file`, version 1 which it does not state, one line as `JSONEncoder` writes it.
-    private static func record(at file: URL) -> VersionedFile<[String: String]> {
-        VersionedFile(url: file, version: 1, stamp: .implied, coding: .compact)
+    static func record(at file: URL) -> VersionedFile<[String: String]> {
+        VersionedFile(url: file, versions: RecordVersions.self, stamp: .implied, coding: .compact)
+    }
+
+    private enum RecordVersions: Int, DataFileVersions {
+        case v1 = 1
+
+        static let kind = DataFileKind.userData
+
+        func upgraded(_ file: JSONValue) -> JSONValue? {
+            switch self {
+            case .v1: nil
+            }
+        }
     }
 
     /// SHA-256 of what is at `url`: each file's bytes, each link's target and each folder's entries, links not

@@ -1,0 +1,1 @@
+{"logs":{"at":"2026-05-07T08:55:00Z","caller":"x"},"shop\/db":{"at":"2026-05-07T08:53:20Z","caller":"claude in shop","failingSince":"2026-05-07T08:53:20Z","failure":{"cause":{"other":{"_0":"Host not found"}},"detail":"db.example","fix":"Check the address.","output":""}}}

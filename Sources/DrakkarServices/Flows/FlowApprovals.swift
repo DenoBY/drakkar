@@ -128,12 +128,38 @@ package struct FlowApprovals: Sendable {
         changedBy = changes
     }
 
-    private static func file(_ url: URL) -> VersionedFile<Stored> {
-        VersionedFile(url: url, version: 1)
+    static func file(_ url: URL) -> VersionedFile<Stored> {
+        url.lastPathComponent == fileName
+            ? VersionedFile(url: url, versions: LineApprovalsVersions.self)
+            : VersionedFile(url: url, versions: PluginApprovalsVersions.self)
+    }
+
+    private enum LineApprovalsVersions: Int, DataFileVersions {
+        case v1 = 1
+
+        static let kind = DataFileKind.userData
+
+        func upgraded(_ file: JSONValue) -> JSONValue? {
+            switch self {
+            case .v1: nil
+            }
+        }
+    }
+
+    private enum PluginApprovalsVersions: Int, DataFileVersions {
+        case v1 = 1
+
+        static let kind = DataFileKind.userData
+
+        func upgraded(_ file: JSONValue) -> JSONValue? {
+            switch self {
+            case .v1: nil
+            }
+        }
     }
 
     /// The file: `{"version": 1, …}`.
-    private struct Stored: Codable, Sendable {
+    struct Stored: Codable, Sendable {
         var approved: [String]
         /// Missing in files written before agents were named.
         var changedBy: [String: String]?

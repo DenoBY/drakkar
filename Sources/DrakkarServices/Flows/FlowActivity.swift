@@ -86,15 +86,27 @@ struct FlowActivity: Sendable, Hashable {
     }
 
     /// The file: `{"version": 1, …}`.
-    private static func file(in folder: AppSupportFolder) -> VersionedFile<Stored> {
-        VersionedFile(url: folder.file(fileName), version: 1)
+    static func file(in folder: AppSupportFolder) -> VersionedFile<Stored> {
+        VersionedFile(url: folder.file(fileName), versions: Versions.self)
+    }
+
+    private enum Versions: Int, DataFileVersions {
+        case v1 = 1
+
+        static let kind = DataFileKind.cache
+
+        func upgraded(_ file: JSONValue) -> JSONValue? {
+            switch self {
+            case .v1: nil
+            }
+        }
     }
 
     private init(stored: Stored) {
         flows = stored.flows
     }
 
-    private struct Stored: Codable, Sendable {
+    struct Stored: Codable, Sendable {
         var flows: [String: Lines]
     }
 }

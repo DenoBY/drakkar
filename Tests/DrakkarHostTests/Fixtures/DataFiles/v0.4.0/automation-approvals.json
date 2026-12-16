@@ -1,0 +1,26 @@
+{
+  "approved" : {
+    "6f1c2a9e-3b7d-4e0a-9c55-1d2e3f4a5b6c" : {
+      "files" : [
+        {
+          "digest" : "ab12cd34",
+          "executable" : true,
+          "path" : "scripts/run.sh"
+        }
+      ],
+      "hash" : "9f2c1e",
+      "runs" : [
+        {
+          "kind" : "run_first",
+          "value" : "make lint"
+        },
+        {
+          "kind" : "project",
+          "value" : "/Users/me/code/shop"
+        }
+      ],
+      "slug" : "nightly-report"
+    }
+  },
+  "version" : 1
+}

@@ -10,15 +10,14 @@ private let stateLog = DrakkarLog(.automations)
 /// Each file is read fresh on every use and written by one process only, so a write from one process has
 /// nothing of the other's to lose.
 struct AutomationStateFile<Value: Codable & Sendable>: Sendable {
-    /// Version of the files' layout; a file from a newer Drakkar is not read nor written over.
-    static var currentVersion: Int { 1 }
-
     let url: URL
+    /// The same versions as the host's of the same file.
+    let versions: any DataFileVersions.Type
     /// What the file holds before anything was written to it.
     let empty: Value
 
-    private var stored: VersionedFile<Value> {
-        VersionedFile(url: url, version: Self.currentVersion, coding: VersionedFileCoding.readable.dates(.iso8601))
+    var stored: VersionedFile<Value> {
+        VersionedFile(url: url, versions: versions, coding: VersionedFileCoding.readable.dates(.iso8601))
     }
 
     /// The file's value; a missing, unreadable or newer file gives the empty one.

@@ -1,3 +1,4 @@
+import DrakkarLocalFiles
 import DrakkarModel
 import Foundation
 
@@ -5,11 +6,19 @@ extension MacAutomationFiles {
     /// The versions the app told of itself: the program's file has one writer, and it writes while the app is open
     /// without telling anybody.
     var appChangeNotices: AutomationStateFile<AutomationChangeNotices> {
-        AutomationStateFile(url: folder.file("automation-app-change-notices.json"), empty: AutomationChangeNotices())
+        AutomationStateFile(
+            url: folder.file("automation-app-change-notices.json"),
+            versions: AppChangeNoticesVersions.self,
+            empty: AutomationChangeNotices()
+        )
     }
 
     var changeNotices: AutomationStateFile<AutomationChangeNotices> {
-        AutomationStateFile(url: folder.file("automation-change-notices.json"), empty: AutomationChangeNotices())
+        AutomationStateFile(
+            url: folder.file("automation-change-notices.json"),
+            versions: ChangeNoticesVersions.self,
+            empty: AutomationChangeNotices()
+        )
     }
 
     /// The file the one background program holds its lock on.

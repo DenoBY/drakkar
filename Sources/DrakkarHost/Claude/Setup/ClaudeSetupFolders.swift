@@ -64,9 +64,9 @@ package struct ClaudeSetupFolders: Sendable, Hashable {
     /// The proxy the client gave the agents.
     var proxy: URL { secrets.appending(path: "claude-proxy.json", directoryHint: .notDirectory) }
 
-    /// The host's own file at `url`, one of the above: version 1, which it does not state, 0600.
-    func stored<Content>(_ url: URL) -> VersionedFile<Content> {
-        VersionedFile(url: url, version: 1, stamp: .implied, mode: 0o600)
+    /// The host's own file at `url`, one of the above, of `versions`: version 1, which it does not state, 0600.
+    func stored<Content, Versions: DataFileVersions>(_ url: URL, versions: Versions.Type) -> VersionedFile<Content> {
+        VersionedFile(url: url, versions: versions, stamp: .implied, mode: 0o600)
     }
 
     /// The folders of the agents' Claude Code, for its sessions.

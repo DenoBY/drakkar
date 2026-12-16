@@ -22,9 +22,6 @@ package protocol MachineListStore: Sendable {
 /// names, without servers. A server that does not read costs only itself, and a save keeps it with the keys this
 /// Drakkar does not know: a newer one may have written them.
 package actor FileMachineList: MachineListStore {
-    /// The layout this Drakkar writes and reads: 2 keeps each server's consent to sync connections as the user gave it.
-    package static let currentVersion = 2
-
     private let url: URL
     /// The file on disk is of another layout or cannot be read: this run must not replace it.
     private var keepsFile = false
@@ -96,7 +93,8 @@ package actor FileMachineList: MachineListStore {
         }
         // The id it names is this Mac's on the servers' hosts: a new one would make it a stranger there.
         let client = (try? JSONDecoder().decode(Header.self, from: data))?.client
-        switch stored(url).decode(data) {
+        let file = stored(url)
+        switch file.settlingOlder(file.decode(data)) {
         case .content(let stored, _):
             if stored.unreadServers > 0 {
                 log.error("machines.json has \(stored.unreadServers) servers that do not read")
@@ -109,7 +107,20 @@ package actor FileMachineList: MachineListStore {
             log.error("machines.json does not read", error: error)
             guard let client else { return setAside(url) }
             return .leftAsItIs(client: client)
-        case .missing, .unreadable:
+        case .missing:
+            return client.map { keepClient($0, setAsideFrom: url) }
+        case .unreadable:
+            return .leftAsItIs(client: client)
+        }
+    }
+
+    /// A new list in `url` with the id the list set aside as older named: it stays this Mac's on the servers.
+    private static func keepClient(_ client: String, setAsideFrom url: URL) -> Read {
+        let list = MachineList(client: client)
+        do throws(PersistenceError) {
+            return .list(list, file: try write(list, to: url))
+        } catch {
+            log.error("machines.json not written", error: error)
             return .leftAsItIs(client: client)
         }
     }
@@ -148,8 +159,21 @@ package actor FileMachineList: MachineListStore {
     }
 
     /// The file: `{"version": 2, …}`, indented, keys sorted, ISO 8601 dates.
-    private static func stored(_ url: URL) -> VersionedFile<Stored> {
-        VersionedFile(url: url, version: currentVersion, coding: VersionedFileCoding.readable.dates(.iso8601))
+    static func stored(_ url: URL) -> VersionedFile<Stored> {
+        VersionedFile(url: url, versions: Versions.self, coding: VersionedFileCoding.readable.dates(.iso8601))
+    }
+
+    /// 2 keeps each server's consent to sync connections as the user gave it.
+    private enum Versions: Int, DataFileVersions {
+        case v2 = 2
+
+        static let kind = DataFileKind.userData
+
+        func upgraded(_ file: JSONValue) -> JSONValue? {
+            switch self {
+            case .v2: nil
+            }
+        }
     }
 
     private static func encoder() -> JSONEncoder {
@@ -202,7 +226,7 @@ package actor FileMachineList: MachineListStore {
 
     /// The list of this layout, each server read apart, with the file's object it was read from, which a save
     /// writes over.
-    private struct Stored: Codable, Sendable {
+    struct Stored: Codable, Sendable {
         var list = MachineList()
         /// The file's object without its version.
         var object: [String: JSONValue]

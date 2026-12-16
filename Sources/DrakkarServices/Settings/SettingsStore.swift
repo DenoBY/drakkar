@@ -28,7 +28,7 @@ package actor FileSettingsStore: SettingsStore {
     package static let fileName = "settings.json"
 
     /// Version 1, which the file does not state: a key it does not know is a newer Drakkar's setting.
-    private let file: VersionedFile<JSONValue>
+    let file: VersionedFile<JSONValue>
     private var current: Settings?
     /// The file as this run read it, whose settings of newer versions a save keeps.
     private var fileAsRead = SettingsFile()
@@ -38,7 +38,19 @@ package actor FileSettingsStore: SettingsStore {
 
     /// Creates a store on `file`; nothing is read until the first `load()`.
     package init(file: URL) {
-        self.file = VersionedFile(url: file, version: 1, stamp: .implied)
+        self.file = VersionedFile(url: file, versions: Versions.self, stamp: .implied)
+    }
+
+    private enum Versions: Int, DataFileVersions {
+        case v1 = 1
+
+        static let kind = DataFileKind.userData
+
+        func upgraded(_ file: JSONValue) -> JSONValue? {
+            switch self {
+            case .v1: nil
+            }
+        }
     }
 
     /// Creates a store on `settings.json` in `folder`.

@@ -15,10 +15,9 @@ import DrakkarModel
 /// written over in this run. Each change that changes something writes the file whole.
 actor WorkspaceRunFile {
     static let fileName = "workspace-runs.json"
-    static let currentVersion = 1
 
     /// The file's layout of ``WorkspaceRuns``, whose own `version` goes over the wire.
-    private struct Content: Codable, Sendable {
+    struct Content: Codable, Sendable {
         var workspaces: [String: WorkspaceLastRuns]
         var removed: [String: RemovedWorkspaceRun]
     }
@@ -35,8 +34,20 @@ actor WorkspaceRunFile {
         self.log = log
     }
 
-    private var file: VersionedFile<Content>? {
-        url.map { VersionedFile(url: $0, version: Self.currentVersion, mode: 0o600) }
+    var file: VersionedFile<Content>? {
+        url.map { VersionedFile(url: $0, versions: Versions.self, mode: 0o600) }
+    }
+
+    private enum Versions: Int, DataFileVersions {
+        case v1 = 1
+
+        static let kind = DataFileKind.cache
+
+        func upgraded(_ file: JSONValue) -> JSONValue? {
+            switch self {
+            case .v1: nil
+            }
+        }
     }
 
     /// What the log holds; the file is read on the first call.
@@ -77,7 +88,7 @@ actor WorkspaceRunFile {
             log.error("Workspace runs not read", detail: reason)
         case .newer(let version), .older(let version):
             // Reading a newer layout could drop what this version does not know, and the next write would erase it.
-            log.error("Workspace runs are of version \(version), not \(Self.currentVersion); left as they are")
+            log.error("Workspace runs are of version \(version), not \(file.version); left as they are")
         case .broken:
             log.error("Workspace runs file is not readable; starting empty")
         }

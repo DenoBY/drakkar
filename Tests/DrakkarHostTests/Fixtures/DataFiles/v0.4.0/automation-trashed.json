@@ -1,0 +1,11 @@
+{
+  "files" : {
+    "cleanup" : "/Users/me/.Trash/cleanup",
+    "nightly-report" : "/Users/me/.Trash/nightly-report 2"
+  },
+  "order" : [
+    "cleanup",
+    "nightly-report"
+  ],
+  "version" : 1
+}

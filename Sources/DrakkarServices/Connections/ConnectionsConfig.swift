@@ -76,8 +76,6 @@ package actor ConnectionsConfig {
     package typealias NameFreeing = @Sendable ([String]) async throws(ConnectionsConfigError) -> Void
 
     private static let log = DrakkarLog(.automations)
-    /// 2 from when a connection's name holds its folder.
-    private static let formatVersion = 2
 
     /// The file agents and editors change.
     package static let fileName = "connections.json"
@@ -1038,7 +1036,8 @@ package actor ConnectionsConfig {
 
     private func decoded(_ data: Data, of file: URL) throws(PersistenceError) -> StoredConnections {
         let path = file.path(percentEncoded: false)
-        switch storedFile(file).decode(data) {
+        let stored = storedFile(file)
+        switch stored.settlingOlder(stored.decode(data)) {
         case .content(let content, _): return content
         case .missing: return StoredConnections(connections: [])
         case .unreadable(let reason): throw .readFailed(path: path, reason: reason)
@@ -1073,15 +1072,54 @@ package actor ConnectionsConfig {
         }
     }
 
-    /// `file` of ``formatVersion``; owner only: a value pasted as it is instead of `${NAME}` would otherwise be
-    /// readable by anyone.
-    private func storedFile(_ file: URL) -> VersionedFile<StoredConnections> {
-        VersionedFile(url: file, version: Self.formatVersion, mode: 0o600)
+    /// `file`, the live one or the allowed copy; owner only: a value pasted as it is instead of `${NAME}` would
+    /// otherwise be readable by anyone.
+    func storedFile(_ file: URL) -> VersionedFile<StoredConnections> {
+        file == allowedFile
+            ? VersionedFile(url: file, versions: AllowedVersions.self, mode: 0o600)
+            : VersionedFile(url: file, versions: LiveVersions.self, mode: 0o600)
     }
 
     /// A list of renames in `file`, version 1, which it does not state; owner only, as the connections' files.
-    private static func renamesFile(_ file: URL) -> VersionedFile<[ConnectionRename]> {
-        VersionedFile(url: file, version: 1, stamp: .implied, mode: 0o600)
+    static func renamesFile(_ file: URL) -> VersionedFile<[ConnectionRename]> {
+        VersionedFile(url: file, versions: MovingVersions.self, stamp: .implied, mode: 0o600)
+    }
+
+    /// 2 from when a connection's name holds its folder.
+    private enum LiveVersions: Int, DataFileVersions {
+        case v2 = 2
+
+        static let kind = DataFileKind.userData
+
+        func upgraded(_ file: JSONValue) -> JSONValue? {
+            switch self {
+            case .v2: nil
+            }
+        }
+    }
+
+    private enum AllowedVersions: Int, DataFileVersions {
+        case v2 = 2
+
+        static let kind = DataFileKind.userData
+
+        func upgraded(_ file: JSONValue) -> JSONValue? {
+            switch self {
+            case .v2: nil
+            }
+        }
+    }
+
+    private enum MovingVersions: Int, DataFileVersions {
+        case v1 = 1
+
+        static let kind = DataFileKind.userData
+
+        func upgraded(_ file: JSONValue) -> JSONValue? {
+            switch self {
+            case .v1: nil
+            }
+        }
     }
 
     /// The connections of a kind this Drakkar does not know that `file` holds, but those `connections` take the name
@@ -1122,7 +1160,7 @@ package actor ConnectionsConfig {
 ///
 /// A connection of a kind this Drakkar does not know, such as one a newer Drakkar added, is not read and is written back
 /// as it was.
-private struct StoredConnections: Codable, Sendable {
+struct StoredConnections: Codable, Sendable {
     var connections: [Connection]
     /// The connections of a kind this Drakkar does not know, as the file has them.
     var foreign: [JSONValue] = []

@@ -1,0 +1,11 @@
+{
+  "current" : {
+    "by" : "user",
+    "digest" : "d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4"
+  },
+  "version" : 1,
+  "versions" : {
+    "20261215-090000-000" : "outside",
+    "20261216-101500-123" : "claude"
+  }
+}

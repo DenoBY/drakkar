@@ -15,10 +15,20 @@ import DrakkarModel
 struct WorkspaceNumbers: Sendable {
     static let fileName = ".drakkar-workspace-numbers.json"
 
-    private struct Saved: Codable, Sendable {
-        static let currentVersion = 1
-
+    struct Saved: Codable, Sendable {
         var highest: Int
+    }
+
+    private enum Versions: Int, DataFileVersions {
+        case v1 = 1
+
+        static let kind = DataFileKind.userData
+
+        func upgraded(_ file: JSONValue) -> JSONValue? {
+            switch self {
+            case .v1: nil
+            }
+        }
     }
 
     private struct Kept {
@@ -83,11 +93,10 @@ struct WorkspaceNumbers: Sendable {
         }
     }
 
-    private static func file(in folder: URL) -> VersionedFile<Saved> {
+    static func file(in folder: URL) -> VersionedFile<Saved> {
         VersionedFile(
             url: folder.appending(path: fileName),
-            version: Saved.currentVersion,
-            oldestVersion: 1,
+            versions: Versions.self,
             mode: 0o600
         )
     }

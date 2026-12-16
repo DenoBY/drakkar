@@ -50,7 +50,19 @@ package struct SignInRenameQueue: Sendable {
     }
 
     /// The file: version 1, which it does not state, owner only.
-    private var stored: VersionedFile<[String: [ConnectionRename]]> {
-        VersionedFile(url: file, version: 1, stamp: .implied, mode: 0o600)
+    var stored: VersionedFile<[String: [ConnectionRename]]> {
+        VersionedFile(url: file, versions: Versions.self, stamp: .implied, mode: 0o600)
+    }
+
+    private enum Versions: Int, DataFileVersions {
+        case v1 = 1
+
+        static let kind = DataFileKind.userData
+
+        func upgraded(_ file: JSONValue) -> JSONValue? {
+            switch self {
+            case .v1: nil
+            }
+        }
     }
 }

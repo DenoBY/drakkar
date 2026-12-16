@@ -624,9 +624,7 @@ package actor PlaceKeeper {
         case .unreadable(let reason):
             platform.log.error("places.json does not read", detail: reason)
         case .newer(let version), .older(let version):
-            platform.log.error(
-                "places.json is of version \(version), not \(PlaceBookFile.currentVersion); left as it is"
-            )
+            platform.log.error("places.json is of version \(version), not \(file.version); left as it is")
         case .broken(let error):
             platform.log.error("places.json does not read", detail: String(describing: error))
             if file.setAside() == nil { keepsFile = true }
@@ -705,17 +703,25 @@ struct PlaceReceipt: Sendable {
 
 /// `places.json`: the places a host keeps and those taken away and held aside.
 struct PlaceBookFile: Codable, Hashable, Sendable {
-    /// The layout of the file this host writes; a newer one is not written over.
-    static let currentVersion = 1
-
     /// The file in the host's data folder `folder`, 0600: origins may carry a token.
     static func file(in folder: URL) -> VersionedFile<Self> {
         VersionedFile(
             url: folder.appending(path: PlaceKeeper.fileName, directoryHint: .notDirectory),
-            version: currentVersion,
-            oldestVersion: 1,
+            versions: Versions.self,
             mode: 0o600
         )
+    }
+
+    private enum Versions: Int, DataFileVersions {
+        case v1 = 1
+
+        static let kind = DataFileKind.userData
+
+        func upgraded(_ file: JSONValue) -> JSONValue? {
+            switch self {
+            case .v1: nil
+            }
+        }
     }
 
     /// A place taken away, held aside in `folder`.

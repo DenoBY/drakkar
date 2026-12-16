@@ -214,7 +214,7 @@ struct OfflinePlaceTests {
         await opened.server.client.disconnect()
     }
 
-    @Test func notesQueuedByAnEarlierDrakkarWaitForTheCopysAgent() async throws {
+    @Test func notesWaitingForNoPaneWaitForTheCopysAgent() async throws {
         let opened = try await opened()
         let place = opened.place
         let workspace = place.workspaces[0]
@@ -231,8 +231,8 @@ struct OfflinePlaceTests {
         opened.harness.store.machines.noteUnreached(opened.server.name)
         place.cachedHeldNotes = HeldReviewNotes(
             base: [:],
-            notes: [key: CopyReviewNotes(notes: [note])],
-            queued: [key]
+            notes: [:],
+            waiting: [WaitingReviewNotes(copy: key, pane: nil, notes: [note])]
         )
         #expect(place.waitingNoteCount(in: pane) == 0)
         let review = Self.review(of: place)
@@ -271,7 +271,7 @@ struct OfflinePlaceTests {
             onRemovedLine: false
         )
         var snapshot = opened.place.snapshot(home: URL(filePath: "/home/dev", directoryHint: .isDirectory))
-        snapshot.heldNotes = HeldReviewNotes(base: [:], notes: [key: CopyReviewNotes(notes: [note])], queued: [])
+        snapshot.heldNotes = HeldReviewNotes(base: [:], notes: [key: CopyReviewNotes(notes: [note])])
 
         let relaunch = Harness(servers: opened.server.parts)
         let reopened = await relaunch.open()

@@ -1,3 +1,4 @@
+import DrakkarLocalFiles
 import DrakkarModel
 import DrakkarProtocol
 import Synchronization
@@ -135,8 +136,6 @@ struct WaitingChild: Sendable, Codable {
 /// starts the agent. This Mac's host keeps them in memory: its window starts its agents' children itself.
 struct EngineChildStarts {
     static let fileName = "agent-starts.json"
-    /// Version of the file's layout.
-    static let currentVersion = 1
 
     /// The agents the engine started, by pane, until a client closes the pane.
     var started: [String: HostStartedAgent] = [:] {
@@ -172,14 +171,26 @@ struct EngineChildStarts {
 
     private var files: StateFiles
 
-    private struct File: Codable, Sendable {
+    struct File: StateFileContent {
         var started: [HostStartedAgent]
         var waiting: [WaitingChild]
+
+        enum Versions: Int, DataFileVersions {
+            case v1 = 1
+
+            static let kind = DataFileKind.cache
+
+            func upgraded(_ file: JSONValue) -> JSONValue? {
+                switch self {
+                case .v1: nil
+                }
+            }
+        }
     }
 
     /// Reads what `folder` keeps, leaving out the agents and setups whose workspace is gone; `nil` keeps them in memory.
     init(folder: URL?, log: DrakkarLog) {
-        files = StateFiles(folder: folder, version: Self.currentVersion, log: log)
+        files = StateFiles(folder: folder, log: log)
         guard let file = files.read(File.self, from: Self.fileName) else { return }
         let isThere = { (folder: String) in FileManager.default.fileExists(atPath: folder) }
         let started = file.started.filter { isThere($0.workspace.folder) }

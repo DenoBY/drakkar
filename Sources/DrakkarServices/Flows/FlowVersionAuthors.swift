@@ -44,7 +44,19 @@ struct FlowVersionAuthors: Codable, Sendable, Equatable {
         }
     }
 
-    private static func file(in folder: URL) -> VersionedFile<FlowVersionAuthors> {
-        VersionedFile(url: folder.appending(path: fileName, directoryHint: .notDirectory), version: 1)
+    static func file(in folder: URL) -> VersionedFile<FlowVersionAuthors> {
+        VersionedFile(url: folder.appending(path: fileName, directoryHint: .notDirectory), versions: Versions.self)
+    }
+
+    private enum Versions: Int, DataFileVersions {
+        case v1 = 1
+
+        static let kind = DataFileKind.userData
+
+        func upgraded(_ file: JSONValue) -> JSONValue? {
+            switch self {
+            case .v1: nil
+            }
+        }
     }
 }

@@ -1,0 +1,97 @@
+{
+  "agentsCanCreateWorkspaces" : true,
+  "askBeforeClosingRunningPane" : true,
+  "askBeforeClosingWorkingAgent" : true,
+  "askBeforeQuitWhileWorking" : true,
+  "autosave" : true,
+  "branchPrefix" : "me/",
+  "branchTypes" : [
+    "feature",
+    "fix",
+    "chore",
+    "refactor",
+    "docs",
+    "test"
+  ],
+  "checkForUpdates" : true,
+  "closingSwitchesSplit" : true,
+  "copyOnSelect" : false,
+  "cursor" : "bar",
+  "defaultFlow" : "default",
+  "deleteBranchWhenMerged" : true,
+  "dockBadge" : true,
+  "excludedFolders" : {
+    "added" : [
+
+    ],
+    "removedBuiltIns" : [
+
+    ]
+  },
+  "fetchIntervalMinutes" : 10,
+  "interfaceFontSize" : 13,
+  "keepAwakeWhileWorking" : true,
+  "keymap" : {
+
+  },
+  "notifications" : {
+    "app" : {
+      "inWindow" : true,
+      "macOS" : true,
+      "sound" : "none"
+    },
+    "finished" : {
+      "inWindow" : true,
+      "macOS" : true,
+      "sound" : "Glass"
+    },
+    "gitReview" : {
+      "inWindow" : true,
+      "macOS" : false,
+      "sound" : "none"
+    },
+    "needsYou" : {
+      "inWindow" : true,
+      "macOS" : true,
+      "sound" : "Ping"
+    },
+    "projectChanged" : {
+      "inWindow" : true,
+      "macOS" : false,
+      "sound" : "none"
+    },
+    "server" : {
+      "inWindow" : true,
+      "macOS" : true,
+      "sound" : "none"
+    },
+    "soundFiles" : [
+
+    ],
+    "terminal" : {
+      "inWindow" : true,
+      "macOS" : true,
+      "sound" : "none"
+    }
+  },
+  "onStart" : "reopen",
+  "optionKey" : "symbols",
+  "reviewOpenMode" : "diff",
+  "scratch" : {
+    "permissionMode" : "manual"
+  },
+  "scrollbackLines" : 10000,
+  "shell" : "/bin/zsh",
+  "shortcutsFollowKeyPosition" : true,
+  "statusLineSegments" : {
+    "context" : true,
+    "cost" : false,
+    "effort" : true,
+    "limits" : true,
+    "model" : true
+  },
+  "terminalFont" : "JetBrains Mono",
+  "terminalFontSize" : 12,
+  "updateReferencesOnRename" : true,
+  "worktreesFolder" : "~/.drakkar/worktrees"
+}
