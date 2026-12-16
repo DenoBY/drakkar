@@ -72,17 +72,20 @@ package struct AgentAdapterSet: Sendable {
     package let defaultAgent: any AgentAdapter
     /// The agents the adapters run, as the Mac and a server's host both describe them.
     package let agents: AgentDefinitions
+    /// The default agent's flow dialect, whose words Settings › Flows speaks.
+    package let flowDialect: any FlowDialect
 
     /// Makes the set; a later adapter of the same kind replaces an earlier one.
     ///
-    /// - Precondition: `adapters` holds the adapter of ``AgentKind/defaultAgent``.
+    /// - Precondition: `adapters` holds the adapter of ``AgentKind/defaultAgent``, whose agent runs flows.
     package init(_ adapters: [any AgentAdapter]) {
         let byKind = Dictionary(adapters.map { ($0.kind, $0) }) { _, later in later }
-        guard let defaultAgent = byKind[.defaultAgent] else {
-            preconditionFailure("Drakkar runs no agents without the default agent's adapter")
+        guard let defaultAgent = byKind[.defaultAgent], let flowDialect = defaultAgent.agent.flowDialect else {
+            preconditionFailure("Drakkar runs no agents without the default agent's adapter, which runs flows")
         }
         self.adapters = byKind
         self.defaultAgent = defaultAgent
+        self.flowDialect = flowDialect
         agents = AgentDefinitions(adapters.map(\.agent))
     }
 

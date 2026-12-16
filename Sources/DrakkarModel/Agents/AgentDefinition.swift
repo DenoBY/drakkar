@@ -90,22 +90,18 @@ package struct AgentDefinitions: Sendable {
     /// What any agent runs by itself as it loads a skill's text: a flow is built into each agent's plugin, so a line
     /// waits for Allow when any of them would run something.
     package let flowLoadCommands: any FlowLoadCommands
-    /// The default agent's flow dialect, whose words Settings › Flows speaks.
-    package let flowDialect: any FlowDialect
-
     /// Makes the set; a later definition of the same kind replaces an earlier one.
     ///
-    /// - Precondition: `agents` holds the definition of ``AgentKind/defaultAgent``, and it runs flows.
+    /// - Precondition: `agents` holds the definition of ``AgentKind/defaultAgent``.
     package init(_ agents: [any AgentDefinition]) {
         let byKind = Dictionary(agents.map { ($0.kind, $0) }) { _, later in later }
-        guard let defaultAgent = byKind[.defaultAgent], let flowDialect = defaultAgent.flowDialect else {
-            preconditionFailure("Drakkar runs no agents without the default agent, which runs flows")
+        guard let defaultAgent = byKind[.defaultAgent] else {
+            preconditionFailure("Drakkar runs no agents without the default agent's definition")
         }
         let all = AgentKind.agents.compactMap { byKind[$0] }
         var seen = Set<String>()
         self.agents = byKind
         self.defaultAgent = defaultAgent
-        self.flowDialect = flowDialect
         registry = AgentRegistry(all.map(\.profile))
         sessionVariables = all.map(\.sessionVariables)
         shellCommands = all.compactMap(\.shellCommand)

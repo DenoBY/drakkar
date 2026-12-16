@@ -33,7 +33,7 @@ extension ClaudeAgent {
         // `--add-dir` takes several values: each goes before another option, never before a prompt.
         var arguments = ClaudeCommandLine.sessionArguments(for: request.session)
         arguments += folders.flatMap { [ClaudeCommandLine.addDirOption, $0] }
-        arguments += tools + ["--settings", request.settings]
+        arguments += tools + [ClaudeCommandLine.settingsOption, request.settings]
         // The prompt goes last, after `--`: Claude Code starts interactive and sends it.
         if let prompt = request.session.prompt { arguments += ["--", prompt] }
         environment[DrakkarEnvironment.agentID] = request.agentID

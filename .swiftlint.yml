@@ -288,7 +288,7 @@ custom_rules:
       - "Sources/DrakkarCore/Machines/SavedServer\\.swift"
       # Setting up a server and the machine cards install Claude Code, sign it in and read its version and its
       # settings' proxy: one agent's screens until a second one sets up on a machine.
-      - "Sources/DrakkarMachineLink/(ServerSetter|ServerMachines(\\+(Actions|Cards|Known))?|MachineState)\\.swift"
+      - "Sources/DrakkarMachineLink/(ServerSetter|ServerMachines(\\+(Actions|Cards|Known))?|ServerRequirements|MachineState)\\.swift"
       - "Sources/DrakkarUI/Machines/(MachineSetupModel|MachineSetupView|MachineSetupTaskView|SetupStepParts|MachineModels|MachineDetail)\\.swift"
       - "Sources/DrakkarState/Machines/AgentProxyStore\\.swift"
     regex: "\\w*[Cc]laude\\w*"

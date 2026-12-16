@@ -840,7 +840,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             asksFirstWorkspaceSetup: true,
             workspaceRuns: HostWorkspaceRunLog(client: client, failed: ThisMacHost.failed),
             supportFolder: folder.url,
-            agents: AgentDefinitions.known.registry,
+            agents: adapters.agents.registry,
             automations: automations
         )
         services.connectionsSource = KeychainConnectionsSource(config: automations.connections)

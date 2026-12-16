@@ -63,7 +63,7 @@ package enum ClaudeAskCommand {
         // `--add-dir` takes several values: an option must follow it.
         if let sessions { arguments += [ClaudeCommandLine.addDirOption, sessions] }
         arguments += [ClaudeCommandLine.permissionModeOption, "dontAsk", "--permission-prompts", "none"]
-        arguments += ["--settings", settingsFile]
+        arguments += [ClaudeCommandLine.settingsOption, settingsFile]
         arguments += ["--system-prompt-snapshot", "off", "--append-system-prompt", instructions(sessions: sessions)]
         switch session {
         case .new(let id): arguments += ["--session-id", id]

@@ -356,7 +356,7 @@ package final class AppStore {
             store: services.flowStore,
             plugins: services.flowPlugins,
             imports: services.flowImports,
-            dialect: services.adapters.agents.flowDialect,
+            dialect: services.adapters.flowDialect,
             reservedNames: services.adapters.agents.reservedFlowNames,
             loading: services.adapters.agents.flowLoadCommands
         )

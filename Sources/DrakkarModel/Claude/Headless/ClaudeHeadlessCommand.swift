@@ -109,10 +109,11 @@ package enum ClaudeHeadlessCommand {
         if let project = place.project { arguments += [ClaudeCommandLine.addDirOption, project] }
         arguments += [ClaudeCommandLine.permissionModeOption, "dontAsk", "--permission-prompts", "none"]
         if let settingsFile {
-            arguments += ["--settings", settingsFile]
+            arguments += [ClaudeCommandLine.settingsOption, settingsFile]
         } else {
             arguments += [
-                "--settings", try ClaudeHeadlessSettings.text(for: request, place: place, folderEntries: folderEntries),
+                ClaudeCommandLine.settingsOption,
+                try ClaudeHeadlessSettings.text(for: request, place: place, folderEntries: folderEntries),
             ]
         }
         if let model = request.model { arguments += ["--model", try checkedModel(model)] }
