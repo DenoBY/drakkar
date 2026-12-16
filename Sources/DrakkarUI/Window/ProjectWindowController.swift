@@ -42,8 +42,6 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
     private var isAskingToClose = false
     /// Opens a folder in a project tab of this window.
     package var onOpenFolder: (() -> Void)?
-    /// The machines where a project lives, for the Machine row of New workspace; `nil` keeps this Mac alone.
-    package var newWorkspaceMachines: ((ProjectStore) -> NewWorkspaceMachines?)?
 
     /// Creates the window for `model`.
     ///
@@ -365,7 +363,7 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
                 suggestedName: name,
                 refs: refs,
                 filledWith: request,
-                machines: self.newWorkspaceMachines?(project) ?? self.hooks.newWorkspaceMachines?(project)
+                machines: self.hooks.places?.newWorkspaceMachines(for: project)
             )
             dialog.onOpenWorkspaceSettings = { [weak self, weak project] in
                 guard let self, let project else { return }
