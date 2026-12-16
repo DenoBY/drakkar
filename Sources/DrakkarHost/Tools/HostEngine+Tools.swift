@@ -17,19 +17,19 @@ extension HostEngine {
         .union(automationToolNames).union(settingsToolNames)
 
     /// The tools the engine answers only for an agent's own call to `/mcp`: the Mac's window answers its agents'
-    /// connection tools itself, the workspace tools that create, merge or delete a workspace, and the workspace settings
-    /// tool that saves the settings.
+    /// connection tools itself, the workspace tools that merge or delete a workspace, and the workspace settings tool
+    /// that saves the settings.
     static let agentOnlyToolNames = workspaceToolNames.union(AutomationMCPTools.connectionNames)
         .union(settingsToolNames).subtracting(clientToolNames)
 
     /// The workspace and workspace settings tools the engine answers for the Mac's window too: what only the window
-    /// knows comes as ``AgentToolParams/workspaceInfo``, ``AgentToolParams/rows`` and ``AgentToolParams/settings``, and
-    /// what only it can do it applies (``AgentToolAnswer/apply``).
+    /// knows comes as ``AgentToolParams/workspaceInfo``, ``AgentToolParams/rows``, ``AgentToolParams/settings`` and
+    /// ``AgentToolParams/creation``, and what only it can do it applies (``AgentToolAnswer/apply``).
     static let clientToolNames: Set<String> = [
         DrakkarMCPTools.workspaceInfo, DrakkarMCPTools.listWorkspaces, DrakkarMCPTools.workspaceStatus,
         WorkspaceSettingsMCPTools.workspaceSettings, WorkspaceSettingsMCPTools.workspaceSetupGuide,
         WorkspaceSettingsMCPTools.runWorkspaceSetup, WorkspaceSettingsMCPTools.tryWorkspaceSetup,
-        DrakkarMCPTools.addWorkspaceProject,
+        DrakkarMCPTools.addWorkspaceProject, DrakkarMCPTools.createWorkspaces,
     ]
 
     /// Runs one of the engine's tools for the agent of the pane `params` names.
@@ -40,7 +40,7 @@ extension HostEngine {
     ///   - agent: The caller's agent as its call names it, which a flow change names when the engine has not seen the
     ///     pane's agent start or speak.
     /// - Returns: The answer; an unknown pane, one outside every project or a tool the engine does not answer gets an
-    ///   error the agent reads. A client gets no connection tool, no workspace tool that creates, merges or deletes a
+    ///   error the agent reads. A client gets no connection tool, no workspace tool that merges or deletes a
     ///   workspace and no settings tool that saves the settings, as the Mac's window answers its agents' own, and a
     ///   flow tool only with ``AgentToolParams/flow``: the window applies the change itself. A client's report of what
     ///   it applied is answered even once the pane went, as a trial's after its call was answered.
@@ -48,7 +48,7 @@ extension HostEngine {
         -> AgentToolAnswer
     {
         if origin != nil, let applied = params.applied {
-            return await answerApplied(applied, origin: origin, agentID: params.agentID)
+            return await answerApplied(applied, origin: origin, agentID: params.agentID, rows: params.rows)
         }
         if let origin, let answer = await answerWindowCall(params, origin: origin, agent: agent) { return answer }
         guard let place = toolPlace(of: params.agentID) else {

@@ -19,7 +19,8 @@ extension AppStore {
     ///   - backlog: What the window knows of a backlog tool's call by the agent of its Scratch.
     ///   - workspaceInfo: What the window knows of a `workspace_info` call that the host does not.
     ///   - rows: What the window shows of the workspaces of the caller's project, for `list_workspaces`,
-    ///     `workspace_status`, `run_workspace_setup` and `try_workspace_setup`.
+    ///     `workspace_status`, `run_workspace_setup`, `try_workspace_setup` and `create_workspaces`.
+    ///   - creation: What the window knows of a `create_workspaces` call that the host does not.
     ///   - applied: What came of what the host's answer to the same call had the window apply.
     /// - Returns: The host's answer, or why there is none: `outcomeUnknown` when it may have run.
     func runInHost(
@@ -32,6 +33,7 @@ extension AppStore {
         backlog: BacklogToolFacts? = nil,
         workspaceInfo: WorkspaceInfoFacts? = nil,
         rows: WorkspaceRowsFacts? = nil,
+        creation: CreationToolFacts? = nil,
         applied: WorkspaceToolApplied? = nil
     ) async -> Result<AgentToolAnswer, HostError> {
         placeAgents()
@@ -46,6 +48,7 @@ extension AppStore {
             backlog: backlog,
             workspaceInfo: workspaceInfo,
             rows: rows,
+            creation: creation,
             applied: applied
         )
         do {
@@ -74,17 +77,19 @@ extension AppStore {
         }
     }
 
-    /// Tells this Mac's host what came of what its answer to `tool` had the window apply, and returns the host's
-    /// answer, or why there is none: a lost answer is asked for once more under the same id.
+    /// Tells this Mac's host what came of what its answer to `tool` had the window apply, with what the window shows
+    /// of the caller's project by then, `rows`, and returns the host's answer, or why there is none: a lost answer is
+    /// asked for once more under the same id.
     func reportAppliedAnswer(
         _ applied: WorkspaceToolApplied,
         of tool: String,
         arguments: [String: JSONValue],
-        agentID: String
+        agentID: String,
+        rows: WorkspaceRowsFacts? = nil
     ) async -> Result<AgentToolAnswer, HostError> {
         var lost = HostError.internal
         for _ in 0..<2 {
-            switch await runInHost(tool, arguments: arguments, agentID: agentID, applied: applied) {
+            switch await runInHost(tool, arguments: arguments, agentID: agentID, rows: rows, applied: applied) {
             case .success(let answer): return .success(answer)
             case .failure(let error): lost = error
             }
@@ -120,7 +125,7 @@ extension AppStore {
     /// What the window shows of the main checkout, the workspaces and the other worktrees of `project`, in the order of
     /// its sidebar, then of the worktrees of the projects of its folder, and of the workspaces it is still creating
     /// there: the rows' notes, the agents of their tabs, their setup strips and questions, whether they are being made or
-    /// deleted, and Review's merged marks.
+    /// deleted, Review's merged marks, and the names and branches it holds for workspaces about to be created.
     func workspaceRowsFacts(of project: ProjectStore) -> WorkspaceRowsFacts {
         let shown = ([project.main] + project.copies).map { (project, $0) }
         let members = project.members.flatMap { member in member.workspaces.map { (member, $0) } }
@@ -151,7 +156,12 @@ extension AppStore {
                 copiedFiles: pending.progress?.files
             )
         }
-        return WorkspaceRowsFacts(rows: rows, creating: creating)
+        return WorkspaceRowsFacts(
+            rows: rows,
+            creating: creating,
+            reservedNames: ([project] + project.members).flatMap(\.reservedChildNames).sorted(),
+            reservedBranches: project.reservedBranches.sorted()
+        )
     }
 
     /// Whether the window still makes `workspace` or deletes it.

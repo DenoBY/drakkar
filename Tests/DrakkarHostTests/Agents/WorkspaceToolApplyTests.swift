@@ -332,7 +332,10 @@ struct WorkspaceToolApplyTests {
         #expect(!outlasted.isError && outlasted.text == stillRuns)
 
         let folder = fixture.folder.deletingLastPathComponent().appending(path: trial.name, directoryHint: .isDirectory)
-        let kept = WorkspaceToolApplied.TrialMade(workspace: folder, delete: .kept("It is open in Review's Delete dialog."))
+        let kept = WorkspaceToolApplied.TrialMade(
+            workspace: folder,
+            delete: .kept("It is open in Review's Delete dialog.")
+        )
         let made = await Self.trial(fixture, applied: WorkspaceToolApplied(id: trial.id, outcome: .trialMade(kept)))
         #expect(!made.isError && made.change == nil)
         #expect(
@@ -346,7 +349,10 @@ struct WorkspaceToolApplyTests {
         #expect(await engine.settingsRuns.trials.isEmpty)
 
         let next = try #require(await Self.trial(fixture).apply)
-        let failed = await Self.trial(fixture, applied: WorkspaceToolApplied(id: next.id, outcome: .trialFailed("busy")))
+        let failed = await Self.trial(
+            fixture,
+            applied: WorkspaceToolApplied(id: next.id, outcome: .trialFailed("busy"))
+        )
         #expect(failed.isError && failed.text == WorkspaceSettingsWords.trialNotMade("setup-trial-2", "busy"))
         #expect(await engine.settingsRuns.trials.isEmpty)
         await fixture.server.finish()
@@ -377,6 +383,210 @@ struct WorkspaceToolApplyTests {
         await window.disconnect()
         #expect(await eventually { await fixture.server.engine.settingsRuns.trials.isEmpty })
         #expect(await Self.trial(fixture).apply != nil)
+        await fixture.server.finish()
+    }
+
+    // MARK: - create_workspaces
+
+    /// `create_workspaces` from this Mac's window for the main checkout's agent, which shows the workspace `draft`
+    /// being made, and `rows` besides.
+    private static func create(
+        _ fixture: Fixture,
+        _ tasks: [JSONValue],
+        rows: [WorkspaceRowsFacts.Row] = [],
+        applied: WorkspaceToolApplied? = nil,
+        origin: String = "mac"
+    ) async -> AgentToolAnswer {
+        await fixture.server.engine.answerTool(
+            AgentToolParams(
+                agentID: "main",
+                tool: DrakkarMCPTools.createWorkspaces,
+                arguments: ["tasks": .array(tasks)],
+                rows: WorkspaceRowsFacts(
+                    rows: rows,
+                    creating: [WorkspaceRowsFacts.Creating(name: "draft", createdBy: .user, copiedFiles: nil)]
+                ),
+                creation: CreationToolFacts(canCreate: true, branchTypes: ["feature", "fix"], names: []),
+                applied: applied
+            ),
+            origin: origin
+        )
+    }
+
+    private static func task(_ name: String, type: String = "feature") -> JSONValue {
+        ["task": .string("Do \(name)"), "name": .string(name), "type": .string(type)]
+    }
+
+    /// The window's row of the child at `folder`.
+    private static func childRow(_ folder: URL, setup: WorkspaceToolFacts.Setup) -> WorkspaceRowsFacts.Row {
+        WorkspaceRowsFacts.Row(
+            path: PathKey.normalized(folder),
+            note: "working",
+            agent: nil,
+            agentDetail: nil,
+            setup: setup,
+            setupError: nil,
+            fullSetup: nil,
+            merged: false
+        )
+    }
+
+    @Test("For the window the engine checks the names past what it makes, makes nothing itself and words its report")
+    func createsThroughTheWindow() async throws {
+        let fixture = try await fixture()
+        let engine = fixture.server.engine
+        let tasks = [Self.task("fix-it", type: "fix"), Self.task("form"), Self.task("draft"), Self.task("Main")]
+        let asked = await Self.create(fixture, tasks)
+        guard case .createChildren(let create)? = asked.apply else {
+            Issue.record("expected children to make, got \(asked.text)")
+            return
+        }
+        #expect(!asked.isError && create.parent == PathKey.normalized(fixture.server.repository))
+        #expect(create.children == [WorkspaceTaskArguments(task: "Do form", name: "form", type: "feature")])
+        #expect(await engine.childStarts.reserved.isEmpty)
+        #expect(await engine.childStarts.started.count == 1)
+
+        let folder = fixture.folder.deletingLastPathComponent().appending(path: "form", directoryHint: .isDirectory)
+        let added = WorkspaceToolApplied.AddedChild(name: "form", branch: "feature/form", path: folder, waits: true)
+        let answer = await Self.create(
+            fixture,
+            tasks,
+            rows: [Self.childRow(folder, setup: .waitingForApproval)],
+            applied: WorkspaceToolApplied(id: create.id, outcome: .children([.added(added)]))
+        )
+        #expect(!answer.isError && answer.apply == nil)
+        let entries = try JSONDecoder().decode(
+            JSONValue.self,
+            from: Data(try #require(answer.text.split(separator: "\n").first).utf8)
+        )
+        #expect(
+            entries.arrayValue?.map { $0["error"]?.stringValue ?? $0["status"]?.stringValue } == [
+                ChildNameConflict.workspace(project: "shop").message(for: "fix-it"),
+                "waiting_for_setup_approval",
+                ChildNameConflict.workspace(project: "shop").message(for: "draft"),
+                ChildNameConflict.mainCheckout.message(for: "main"),
+            ]
+        )
+        #expect(answer.text.hasSuffix(WorkspaceCreationWords.reportsNote))
+
+        let refused = await Self.create(fixture, [Self.task("main")])
+        #expect(refused.isError && refused.apply == nil)
+        #expect(await engine.childStarts.calls.values.count(where: { $0.origin == "mac" }) == 1)
+        await fixture.server.finish()
+    }
+
+    @Test("The same call again waits for the window's report, then tells each child's status by the window's rows")
+    func repeatedCreation() async throws {
+        let fixture = try await fixture()
+        let tasks = [Self.task("form")]
+        let asked = await Self.create(fixture, tasks)
+        let apply = try #require(asked.apply, "\(asked.text)")
+        let joined = Task { await Self.create(fixture, tasks) }
+        try await Task.sleep(for: .milliseconds(50))
+
+        let folder = fixture.folder.deletingLastPathComponent().appending(path: "form", directoryHint: .isDirectory)
+        let added = WorkspaceToolApplied.AddedChild(name: "form", branch: "feature/form", path: folder, waits: false)
+        let first = await Self.create(
+            fixture,
+            tasks,
+            rows: [Self.childRow(folder, setup: .running)],
+            applied: WorkspaceToolApplied(id: apply.id, outcome: .children([.added(added)]))
+        )
+        #expect(
+            first.text.contains(#""status":"setting_up""#) && first.text.contains(WorkspaceCreationWords.inProgressNote)
+        )
+        let repeated = await joined.value
+        #expect(repeated.text == first.text && repeated.apply == nil)
+
+        let made = await Self.create(fixture, tasks, rows: [Self.childRow(folder, setup: .ok)])
+        #expect(made.apply == nil && made.text.contains(#""status":"created""#), "\(made.text)")
+        #expect(!made.text.contains(WorkspaceCreationWords.inProgressNote))
+        let stopped = await Self.create(fixture, tasks, rows: [Self.childRow(folder, setup: .stopped)])
+        #expect(stopped.text.contains(#""status":"setup_stopped""#))
+        let removed = await Self.create(fixture, tasks)
+        #expect(removed.apply == nil && removed.text.contains(#""status":"removed""#) && !removed.isError)
+        await fixture.server.finish()
+    }
+
+    @Test("A call whose window went before it reported made nothing: a joined call says so, the next one starts again")
+    func creationClientGone() async throws {
+        let fixture = try await fixture()
+        let window = HostClient(
+            identity: HostClient.Identity(
+                build: "test-build",
+                client: ClientInfo(kind: .mac, id: "window", name: "Window"),
+                requiresExactBuild: true
+            )
+        )
+        _ = try await window.connect(over: await fixture.server.engine.connectInMemory())
+        let params = AgentToolParams(
+            agentID: "main",
+            tool: DrakkarMCPTools.createWorkspaces,
+            arguments: ["tasks": [Self.task("form")]],
+            rows: WorkspaceRowsFacts(rows: [], creating: []),
+            creation: CreationToolFacts(canCreate: true, branchTypes: ["feature"], names: [])
+        )
+        let engine = fixture.server.engine
+        let asked = try await window.agentTool(params)
+        let apply = try #require(asked.apply, "\(asked.text)")
+        let origin = try #require(await engine.applies.pending[apply.id]?.origin)
+        let joined = Task { await engine.answerTool(params, origin: origin) }
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(await engine.childStarts.calls.values.contains { $0.origin == origin })
+        await window.disconnect()
+        let answer = await joined.value
+        #expect(answer.isError && answer.text.contains("The workspace was not created."), "\(answer.text)")
+        #expect(await !engine.childStarts.calls.values.contains { $0.origin == origin })
+        #expect(await Self.create(fixture, [Self.task("form")]).apply != nil)
+        await fixture.server.finish()
+    }
+
+    @Test(
+        "The window's names stand for the tasks', and @main and main without such a branch start at the main checkout"
+    )
+    func windowNamesAndBases() async throws {
+        let fixture = try await fixture()
+        let engine = fixture.server.engine
+        let tasks: [JSONValue] = [
+            ["task": "Форма входа", "name": "Форма входа", "base": "@main"],
+            ["task": "Do cart", "name": "cart", "base": "main", "type": "chore"],
+            ["task": "Do list", "name": "list", "base": "feature/fix-it"],
+        ]
+        let asked = await engine.answerTool(
+            AgentToolParams(
+                agentID: "main",
+                tool: DrakkarMCPTools.createWorkspaces,
+                arguments: ["tasks": .array(tasks)],
+                rows: WorkspaceRowsFacts(rows: [], creating: [], reservedBranches: ["feature/list"]),
+                creation: CreationToolFacts(
+                    canCreate: true,
+                    branchTypes: ["feature"],
+                    names: ["forma-vkhoda", "cart", "list"]
+                )
+            ),
+            origin: "mac"
+        )
+        guard case .createChildren(let create)? = asked.apply else {
+            Issue.record("expected children to make, got \(asked.text)")
+            return
+        }
+        #expect(
+            create.children == [
+                WorkspaceTaskArguments(task: "Форма входа", name: "forma-vkhoda", type: "feature", base: .main),
+                WorkspaceTaskArguments(task: "Do cart", name: "cart", type: "feature", base: .main),
+            ]
+        )
+        let off = await engine.answerTool(
+            AgentToolParams(
+                agentID: "main",
+                tool: DrakkarMCPTools.createWorkspaces,
+                arguments: ["tasks": .array(tasks)],
+                rows: WorkspaceRowsFacts(rows: [], creating: []),
+                creation: CreationToolFacts(canCreate: false, branchTypes: [], names: [])
+            ),
+            origin: "mac"
+        )
+        #expect(off.isError && off.text == WorkspaceCreationWords.creationOff)
         await fixture.server.finish()
     }
 }

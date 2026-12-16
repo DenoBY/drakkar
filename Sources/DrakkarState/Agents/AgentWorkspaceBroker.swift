@@ -6,12 +6,12 @@ import Foundation
 /// Answers Drakkar's MCP tools for the agents in Drakkar's panes.
 ///
 /// The caller is only ever the pane named by `X-Drakkar-Agent`, found with `AppStore.place(ofAgent:)`;
-/// an unknown pane gets an error result. `create_workspaces` goes through
-/// ``ProjectStore/newChildWorkspaces(parent:requests:)``; `merge_workspace` runs Review's Merge
+/// an unknown pane gets an error result. `merge_workspace` runs Review's Merge
 /// (``ReviewStore/mergeForAgent(_:deleteAfter:title:caller:)``) and `delete_workspace` its Delete
-/// (``ReviewStore/deleteForAgent(_:caller:)``); `workspace_info`, `list_workspaces`, `workspace_status` and
-/// `add_workspace_project` this Mac's host answers (`agent.tool`), told what only the window knows
-/// (`WorkspaceInfoFacts`, `WorkspaceRowsFacts`), and the window adds the project the host decides on. No tool
+/// (``ReviewStore/deleteForAgent(_:caller:)``); `workspace_info`, `list_workspaces`, `workspace_status`,
+/// `add_workspace_project` and `create_workspaces` this Mac's host answers (`agent.tool`), told what only the window
+/// knows (`WorkspaceInfoFacts`, `WorkspaceRowsFacts`, `CreationToolFacts`), and the window adds the project, or makes
+/// the children through ``ProjectStore/newChildWorkspaces(parent:requests:)``, the host decides on. No tool
 /// pushes, and none merges or deletes but those two, which the user asks for (SEC-5). In a folder of several
 /// repositories the workspaces are of several (``WorkspaceGroup``): `create_workspaces` takes each task's
 /// projects, `add_workspace_project` adds one, and `merge_workspace` merges them together, each into its own
@@ -19,9 +19,6 @@ import Foundation
 @MainActor  // Spelled out: a nonisolated Sendable protocol would make the class nonisolated.
 final class AgentWorkspaceBroker: MCPToolHandler {
     weak var app: AppStore?
-    /// `create_workspaces` calls still creating or ended within ``retryWindow``, so a repeated call
-    /// makes no duplicates.
-    var creationCalls: [CreationCall.Key: CreationCall] = [:]
 
     init(app: AppStore) {
         self.app = app
@@ -143,7 +140,7 @@ final class AgentWorkspaceBroker: MCPToolHandler {
             DrakkarMCPTools.addWorkspaceProject:
             return await askHost(tool, arguments, agentID: agentID)
         case DrakkarMCPTools.createWorkspaces:
-            return await createWorkspaces(arguments, for: info, agentID: agentID)
+            return await createWorkspaces(arguments, agentID: agentID)
         case DrakkarMCPTools.mergeWorkspace:
             return await mergeWorkspace(arguments, for: info, agentID: agentID)
         case DrakkarMCPTools.deleteWorkspace:

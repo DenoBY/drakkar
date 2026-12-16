@@ -188,13 +188,7 @@ extension HostEngine {
         case DrakkarMCPTools.mergeWorkspace:
             return await mergeWorkspace(params.arguments, from: caller, in: project, at: place, agentID: params.agentID)
         case DrakkarMCPTools.createWorkspaces:
-            return await createWorkspaces(
-                params.arguments,
-                from: caller,
-                in: project,
-                at: place,
-                agentID: params.agentID
-            )
+            return await answerCreation(params, from: caller, in: project, at: place, origin: origin)
         case DrakkarMCPTools.addWorkspaceProject:
             let window = origin.flatMap { origin in
                 params.rows.map { WindowCall(origin: origin, agentID: params.agentID, rows: $0) }
@@ -211,6 +205,31 @@ extension HostEngine {
         default:
             return AgentToolAnswer(text: "Drakkar has no tool \(params.tool).", isError: true)
         }
+    }
+
+    /// `create_workspaces` for the agent's own call, or for this Mac's window `origin`, which makes the children and
+    /// tells what only it knows.
+    private func answerCreation(
+        _ params: AgentToolParams,
+        from caller: ToolWorkspace,
+        in project: ToolProject,
+        at place: AgentWorkspace,
+        origin: String?
+    ) async -> AgentToolAnswer {
+        guard let origin else {
+            return await createWorkspaces(
+                params.arguments,
+                from: caller,
+                in: project,
+                at: place,
+                agentID: params.agentID
+            )
+        }
+        guard let rows = params.rows, let facts = params.creation else {
+            return AgentToolAnswer(text: "Drakkar has no tool \(params.tool).", isError: true)
+        }
+        let window = CreationWindow(call: WindowCall(origin: origin, agentID: params.agentID, rows: rows), facts: facts)
+        return await createForWindow(params.arguments, from: caller, in: project, at: place, window: window)
     }
 
     /// What the engine knows now of the project of the pane placed in `place`.

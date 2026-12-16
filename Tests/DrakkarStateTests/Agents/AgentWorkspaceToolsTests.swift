@@ -209,7 +209,7 @@ struct AgentWorkspaceToolsTests {
 
     @Test("create_workspaces in a project never set up makes the children, says what they miss, and notices once")
     func notSetUp() async throws {
-        let fixture = try await parentOnDisk()
+        let fixture = try await parentOnDisk(hostKeeps: true)
         let repo = fixture.disk.repo()
         try fixture.disk.write(".gitignore", "vendor/\n", in: repo)
         try fixture.disk.write("vendor/lib.php", "<?php\n", in: repo)
@@ -297,7 +297,7 @@ struct AgentWorkspaceToolsTests {
 
     @Test("Uncommitted changes in the parent add a line naming them and the commit the children start from")
     func uncommittedParent() async throws {
-        let fixture = try await parentOnDisk()
+        let fixture = try await parentOnDisk(hostKeeps: true)
         // Set up, so no line about it follows.
         fixture.project.markWorkspaceSetupAnswered()
         try fixture.disk.write("a.txt", "a\n", in: fixture.parent.path)

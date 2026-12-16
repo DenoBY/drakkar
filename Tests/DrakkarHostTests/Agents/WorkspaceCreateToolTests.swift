@@ -50,6 +50,15 @@ struct WorkspaceCreateToolTests {
         #expect(answer.text.contains(#""branch":"feature/login-form""#), "\(answer.text)")
         #expect(answer.text.contains(#""status":"setting_up""#), "\(answer.text)")
         #expect(answer.text.contains(WorkspaceCreationWords.reportsNote))
+        // The project was never set up: the line the Mac's agents read says what its workspaces miss.
+        #expect(
+            answer.text.hasSuffix(
+                "\n" + WorkspaceCreationWords.reportsNote + "\n"
+                    + "Workspaces of shop aren't set up: they get only the branch and synced files. The user sets them "
+                    + "up in Drakkar's Workspace settings, or asks you to with save_workspace_settings."
+            ),
+            "\(answer.text)"
+        )
         let started = try #require(
             await eventuallyRead { await server.engine.childStarts.started.values.first }
         )

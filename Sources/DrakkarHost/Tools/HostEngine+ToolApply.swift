@@ -33,6 +33,7 @@ enum ApplyWords: Sendable {
     case runSetup(RunSetupWords)
     case addProject(AddProjectWords)
     case trial(TrialWords)
+    case create(CreateWords)
 }
 
 /// The answer to a window's report of an apply.
@@ -56,7 +57,8 @@ struct WindowCall: Sendable {
 // and reports what came of it under the apply's id (`AgentToolParams.applied`), which the engine words for the agent. A
 // repeated report, as after a lost answer, gets the same answer; a report of an apply the engine no longer keeps, after
 // its lifetime or once its client went, gets `callForgotten`. A trial reports that it still runs, and again once it is
-// made: its apply is kept until then (`HostEngine+TrialApply`).
+// made: its apply is kept until then (`HostEngine+TrialApply`), and so are the children of `create_workspaces` until
+// the window tells how each got on (`HostEngine+CreateApply`).
 extension HostEngine {
     /// The answer that has the window of `window` apply `apply`, kept with `words` until the window reports.
     func applying(_ apply: WorkspaceToolApply, words: ApplyWords, for window: WindowCall) -> AgentToolAnswer {
@@ -70,8 +72,14 @@ extension HostEngine {
         return AgentToolAnswer(text: "", apply: apply)
     }
 
-    /// Answers the report `applied` of the client `origin` for the agent of the pane `agentID`.
-    func answerApplied(_ applied: WorkspaceToolApplied, origin: String?, agentID: String) async -> AgentToolAnswer {
+    /// Answers the report `applied` of the client `origin` for the agent of the pane `agentID`, with what its window
+    /// shows of the caller's project now, `rows`.
+    func answerApplied(
+        _ applied: WorkspaceToolApplied,
+        origin: String?,
+        agentID: String,
+        rows: WorkspaceRowsFacts? = nil
+    ) async -> AgentToolAnswer {
         forgetOldApplies()
         let forgotten = AgentToolAnswer(text: WorkspaceToolAction.callForgotten, isError: true)
         if let answered = applies.answered[applied.id] {
@@ -83,35 +91,41 @@ extension HostEngine {
         }
         if case .trial(let trial) = pending.words, applied.outcome == .stillRuns { return trialOutlasted(trial) }
         applies.pending[applied.id] = nil
-        let answer = Task { await self.answer(pending.words, applied.outcome) }
+        let answer = Task { await self.answer(pending.words, applied.outcome, rows: rows) }
         applies.answered[applied.id] = AnsweredApply(origin: pending.origin, answer: answer, since: .now)
         return await answer.value
     }
 
     /// The answer the agent gets for what came of an apply.
-    private func answer(_ words: ApplyWords, _ outcome: WorkspaceToolApplied.Outcome) async -> AgentToolAnswer {
+    private func answer(_ words: ApplyWords, _ outcome: WorkspaceToolApplied.Outcome, rows: WorkspaceRowsFacts?) async
+        -> AgentToolAnswer
+    {
         switch words {
         case .runSetup(let run): await runSetupAnswer(run, outcome)
         case .addProject(let add): await addProjectAnswer(add, outcome)
         case .trial(let trial): await trialReported(trial, outcome)
+        case .create(let create): await createReported(create, outcome, rows: rows)
         }
     }
 
     /// Forgets the applies and answers of the client `origin`, gone: none of its windows reports any more.
     func appliesClientGone(_ origin: String) {
+        createsClientGone(origin)
         applies.pending = applies.pending.filter { $0.value.origin != origin }
         applies.answered = applies.answered.filter { $0.value.origin != origin }
         trialsClientGone(origin)
     }
 
     /// Forgets the applies and answers past their lifetime; a trial's apply waits for its window however long the trial
-    /// runs.
+    /// runs, and the children of `create_workspaces` however long their creations take.
     private func forgetOldApplies() {
         let now = ContinuousClock.now
         let lifetime = applies.lifetime
         applies.pending = applies.pending.filter { pending in
-            if case .trial = pending.value.words { return true }
-            return now - pending.value.since < lifetime
+            switch pending.value.words {
+            case .trial, .create: true
+            case .runSetup, .addProject: now - pending.value.since < lifetime
+            }
         }
         applies.answered = applies.answered.filter { now - $0.value.since < lifetime }
     }

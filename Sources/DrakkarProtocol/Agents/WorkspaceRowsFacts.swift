@@ -10,6 +10,10 @@ package struct WorkspaceRowsFacts: Codable, Hashable, Sendable {
     package var rows: [Row]
     /// The workspaces the window is still creating, in the order of the sidebar.
     package var creating: [Creating]
+    /// The names, lowercased, the window chose for agents' workspaces it is about to create.
+    package var reservedNames: [String]
+    /// The branches of the workspaces the window creates, before git has made them.
+    package var reservedBranches: [String]
 
     /// The row of the main checkout or of a worktree.
     package struct Row: Codable, Hashable, Sendable {
@@ -75,9 +79,11 @@ package struct WorkspaceRowsFacts: Codable, Hashable, Sendable {
         }
     }
 
-    package init(rows: [Row], creating: [Creating]) {
+    package init(rows: [Row], creating: [Creating], reservedNames: [String] = [], reservedBranches: [String] = []) {
         self.rows = rows
         self.creating = creating
+        self.reservedNames = reservedNames
+        self.reservedBranches = reservedBranches
     }
 
     /// The row of the folder at the normalized path `key`; `nil` for one the window does not show.

@@ -569,7 +569,7 @@ extension HostEngine {
             return AgentToolAnswer(
                 text: WorkspaceSettingsWords.stillRuns(subject, seconds: seconds, onRow: words.onRow)
             )
-        case .projectAdded, .addFailed, .trialMade, .trialFailed:
+        case .projectAdded, .addFailed, .trialMade, .trialFailed, .children:
             return AgentToolAnswer(text: WorkspaceToolAction.callForgotten, isError: true)
         }
         if words.full { object["full_setup"] = true }

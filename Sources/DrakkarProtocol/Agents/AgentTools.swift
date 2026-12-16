@@ -31,8 +31,12 @@ package struct AgentToolParams: Codable, Hashable, Sendable {
     /// to `/mcp`.
     package var workspaceInfo: WorkspaceInfoFacts?
     /// What this Mac's window shows of the workspaces of the caller's project, for `list_workspaces`,
-    /// `workspace_status`, `run_workspace_setup` and `try_workspace_setup`; `nil` from the agent's own call to `/mcp`.
+    /// `workspace_status`, `run_workspace_setup`, `try_workspace_setup` and `create_workspaces`, and with the report of
+    /// what it made for `create_workspaces`; `nil` from the agent's own call to `/mcp`.
     package var rows: WorkspaceRowsFacts?
+    /// What this Mac's window knows of a `create_workspaces` call that the engine does not; `nil` from the agent's own
+    /// call to `/mcp`.
+    package var creation: CreationToolFacts?
     /// What came of what the engine's answer to the same call had this Mac's window apply; `nil` for the call itself.
     package var applied: WorkspaceToolApplied?
 
@@ -46,6 +50,7 @@ package struct AgentToolParams: Codable, Hashable, Sendable {
         backlog: BacklogToolFacts? = nil,
         workspaceInfo: WorkspaceInfoFacts? = nil,
         rows: WorkspaceRowsFacts? = nil,
+        creation: CreationToolFacts? = nil,
         applied: WorkspaceToolApplied? = nil
     ) {
         self.agentID = agentID
@@ -57,7 +62,26 @@ package struct AgentToolParams: Codable, Hashable, Sendable {
         self.backlog = backlog
         self.workspaceInfo = workspaceInfo
         self.rows = rows
+        self.creation = creation
         self.applied = applied
+    }
+}
+
+/// What this Mac's window tells the engine of a `create_workspaces` call: the user's Settings, which the Mac keeps, and
+/// the names it makes of the tasks.
+package struct CreationToolFacts: Codable, Hashable, Sendable {
+    /// Whether the Settings let agents create workspaces.
+    package var canCreate: Bool
+    /// The branch types the Settings offer, in their order.
+    package var branchTypes: [String]
+    /// The name the window makes of each task's `name`, else of its `task`, in the call's order: it spells other
+    /// scripts in Latin letters, which the engine cannot. Empty when the call's tasks do not read.
+    package var names: [String]
+
+    package init(canCreate: Bool, branchTypes: [String], names: [String]) {
+        self.canCreate = canCreate
+        self.branchTypes = branchTypes
+        self.names = names
     }
 }
 

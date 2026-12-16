@@ -99,7 +99,7 @@ extension HostEngine {
             }
         }
         return CreationMade(
-            answer: Self.answer(entries, leftBehind: leftBehind),
+            answer: await creationAnswer(entries, leftBehind: leftBehind, tasks: tasks, in: project),
             entries: entries,
             leftBehind: leftBehind
         )
@@ -696,7 +696,7 @@ extension HostEngine {
                 AddedProjectWords.notAdded(name, to: words.workspace, AddedProjectWords.wentAway(words.workspace))
             )
         case .addFailed(let reason): return refuse(AddedProjectWords.notAdded(name, to: words.workspace, reason))
-        case .setupRan, .groupRan, .alreadyRunning, .stillRuns, .trialMade, .trialFailed:
+        case .setupRan, .groupRan, .alreadyRunning, .stillRuns, .trialMade, .trialFailed, .children:
             return refuse(WorkspaceToolAction.callForgotten)
         }
         let group = await groups.load().first { $0.id == words.group.id } ?? words.group

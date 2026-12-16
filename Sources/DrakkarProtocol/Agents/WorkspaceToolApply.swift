@@ -19,6 +19,9 @@ package enum WorkspaceToolApply: Codable, Hashable, Sendable {
     /// Make the trial workspace of `try_workspace_setup`, as the user's creations are made but with no agent and no
     /// question, and wait for it a while.
     case createTrial(CreateTrial)
+    /// Make the child workspaces of `create_workspaces`, as the window makes them for its agents, each with its
+    /// "creating…" row, its setup and its agent in a background tab.
+    case createChildren(CreateChildren)
 
     /// What the window reports under.
     package var id: UUID {
@@ -26,6 +29,7 @@ package enum WorkspaceToolApply: Codable, Hashable, Sendable {
         case .runSetup(let run): run.id
         case .addProject(let add): add.id
         case .createTrial(let trial): trial.id
+        case .createChildren(let create): create.id
         }
     }
 
@@ -88,6 +92,24 @@ package enum WorkspaceToolApply: Codable, Hashable, Sendable {
     }
 }
 
+extension WorkspaceToolApply {
+    /// The child workspaces to make of the caller's workspace.
+    package struct CreateChildren: Codable, Hashable, Sendable {
+        package var id: UUID
+        /// The caller's workspace, normalized: the children's parent.
+        package var parent: String
+        /// The tasks whose workspaces to make, in the call's order, the others refused: each with its checked name, its
+        /// branch type and its bases, `@main` read as the main checkout.
+        package var children: [WorkspaceTaskArguments]
+
+        package init(id: UUID = UUID(), parent: String, children: [WorkspaceTaskArguments]) {
+            self.id = id
+            self.parent = parent
+            self.children = children
+        }
+    }
+}
+
 /// What the engine did for this Mac's window that the window shows as its own: the notices, the trash with Undo, the
 /// tabs of what went.
 package enum WorkspaceToolChange: Codable, Hashable, Sendable {
@@ -95,6 +117,24 @@ package enum WorkspaceToolChange: Codable, Hashable, Sendable {
     case deleted(DeleteDone)
     /// The Delete of a workspace of several repositories the window asked for.
     case groupDeleted(GroupDeleteDone)
+    /// The workspaces just made of projects never set up: the window offers to set them up.
+    case notSetUp([NotSetUp])
+
+    /// A project never set up whose new workspaces got only their branch and synced files.
+    package struct NotSetUp: Codable, Hashable, Sendable {
+        /// The project's main checkout.
+        package var project: URL
+        /// The names of the workspaces the call made.
+        package var made: [String]
+        /// What they did not get.
+        package var notCopied: [NotCopiedEntry]
+
+        package init(project: URL, made: [String], notCopied: [NotCopiedEntry]) {
+            self.project = project
+            self.made = made
+            self.notCopied = notCopied
+        }
+    }
 }
 
 /// What came of a ``WorkspaceToolApply`` in this Mac's window, which the engine words for the agent.
@@ -120,6 +160,36 @@ package struct WorkspaceToolApplied: Codable, Hashable, Sendable {
         case trialMade(TrialMade)
         /// The window did not make the trial workspace, for the reason it gives.
         case trialFailed(String)
+        /// How each child of ``WorkspaceToolApply/CreateChildren/children`` got on, in their order: its worktree is
+        /// added, or why it was not made.
+        case children([MadeChild])
+    }
+
+    /// One child workspace of `create_workspaces` as the window reports it.
+    package enum MadeChild: Codable, Hashable, Sendable {
+        case added(AddedChild)
+        /// It was not made, for the reason the window gives.
+        case failed(String)
+    }
+
+    /// A child workspace whose worktree is added; its files, setup and agent may still come.
+    package struct AddedChild: Codable, Hashable, Sendable {
+        /// Its name in the tools.
+        package var name: String
+        package var branch: String
+        package var path: URL
+        /// True when its setup waits for "Run this setup?".
+        package var waits: Bool
+        /// The project whose window lists it, when that is not the caller's.
+        package var project: String?
+
+        package init(name: String, branch: String, path: URL, waits: Bool, project: String? = nil) {
+            self.name = name
+            self.branch = branch
+            self.path = path
+            self.waits = waits
+            self.project = project
+        }
     }
 
     /// A trial workspace the window made, and how it asks for its Delete.
