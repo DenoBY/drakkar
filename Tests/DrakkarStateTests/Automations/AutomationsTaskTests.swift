@@ -426,7 +426,11 @@ struct AutomationsTaskTests {
         var preferences = fixture.app.preferences(for: project.project.root)
         preferences.approvedCommands.append(commands)
         fixture.app.remember(preferences)
-        fixture.harness.worktrees.createSetup.withLock { $0 = .needsApproval(command: "make up", commands: commands) }
+        var changed = commands
+        changed.setup = "make up && make seed"
+        fixture.harness.worktrees.createSetup.withLock {
+            $0 = .needsApproval(command: "make up && make seed", commands: changed)
+        }
         let (_, run) = try await fixture.taskAutomation(limit: 1)
         try await fixture.askInTurn(["One", "Two"], run: run.id)
         #expect(await eventually { fixture.task("One")?.path != nil })
