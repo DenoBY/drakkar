@@ -606,7 +606,7 @@ package enum Keymap {
         in keymap: [String: String],
         fixed: [FixedKey] = menuFixedKeys
     ) -> String {
-        keys(ofCommand: id, in: keymap, fixed: fixed).map { "\(name) (\($0))" } ?? name
+        shortcutTip(name, keys: keys(ofCommand: id, in: keymap, fixed: fixed))
     }
 
     /// The shortcut of a tree command as its menu item shows it, as `⌘C`; `nil` when it has none.

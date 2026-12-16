@@ -14,6 +14,11 @@ package typealias CommandKeys = (NamedCommand) -> String?
 extension NamedCommand {
     /// `name` with the command's shortcut, as `Push… (⇧⌘K)`; `name` alone when it has none.
     func tip(_ name: String, keys: CommandKeys) -> String {
-        keys(self).map { "\(name) (\($0))" } ?? name
+        shortcutTip(name, keys: keys(self))
     }
+}
+
+/// `name` with `keys`, as `Push… (⇧⌘K)`; `name` alone when `keys` is `nil`.
+package func shortcutTip(_ name: String, keys: String?) -> String {
+    keys.map { "\(name) (\($0))" } ?? name
 }
