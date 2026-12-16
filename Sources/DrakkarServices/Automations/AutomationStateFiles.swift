@@ -20,43 +20,28 @@ struct AutomationStateFile<Value: Codable & Sendable>: Sendable {
         VersionedFile(url: url, versions: versions, coding: VersionedFileCoding.readable.dates(.iso8601))
     }
 
-    /// The file's value; a missing, unreadable or newer file gives the empty one.
+    /// The file's value; a missing, unreadable, newer or older file gives the empty one, an older one left where it is
+    /// for a writer to set aside (``VersionedFile/readLeavingOlder()``).
     ///
     /// Losing any of this only asks again: nothing is allowed or ticked, and the schedule counts from now.
     func read() -> Value {
-        let found = stored.read()
+        let found = stored.readLeavingOlder()
         log(found)
         return found.content ?? empty
     }
 
-    /// Changes the value and writes it atomically.
+    /// Changes the value and writes it atomically; only a writer sets an older file aside
+    /// (``VersionedFile/update(from:_:)``).
     ///
     /// A broken file is set aside first, so it can still be fixed by hand; a newer or unreadable one is left as it is.
     ///
     /// - Throws: `PersistenceError.writeFailed`, `.unsupportedVersion`, `.readFailed`.
     func update(_ change: (inout Value) -> Void) throws(PersistenceError) {
-        let file = stored
-        let found = file.read()
-        log(found)
-        let path = url.path(percentEncoded: false)
-        var value = empty
-        switch found {
-        case .content(let content, _):
-            value = content
-        case .missing:
-            break
-        case .broken:
-            _ = file.setAside()
-        case .newer(let version), .older(let version):
-            throw .unsupportedVersion(path: path, version: version)
-        case .unreadable(let reason):
-            throw .readFailed(path: path, reason: reason)
-        }
-        change(&value)
         do throws(VersionedFileError) {
-            try file.write(value)
+            try stored.update(from: empty) { value throws(VersionedFileError) in change(&value) }
         } catch {
-            throw .writeFailed(path: path, reason: error.sentence)
+            stateLog.error("Automation state not written", detail: "\(url.lastPathComponent): \(error.sentence)")
+            throw PersistenceError(writing: url, error)
         }
     }
 

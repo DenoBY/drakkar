@@ -19,6 +19,8 @@ package struct FlowApprovals: Sendable {
     static let changeLimit = 200
 
     private let url: URL
+    /// Why this run leaves the file as it is: it was newer, older, unreadable, or broken and not set aside.
+    private let keptAsIs: VersionedFileError?
     /// Approval keys, see ``key(for:inFlow:loading:)``.
     package private(set) var keys: Set<String>
     /// Who wrote each text still waiting for Allow, a ``FlowChange/mark`` (an agent, `imported`,
@@ -27,30 +29,46 @@ package struct FlowApprovals: Sendable {
     /// It only says who to name on the page; it never approves anything.
     package private(set) var changedBy: [String: String]
 
-    /// Reads the approvals in `folder`; a missing or unreadable file approves nothing.
+    /// Reads the approvals in `folder`; a file that does not read approves nothing.
+    ///
+    /// A broken file is set aside (``VersionedFile/setAside()``) for fixing by hand; a newer, older or unreadable
+    /// one, or a broken one that could not be set aside, is left as it is, and no change of these approvals is
+    /// saved over it.
     ///
     /// - Parameters:
     ///   - folder: Drakkar's Application Support folder.
     ///   - name: The file: ``fileName`` for flow lines, another for the imported plugins, whose keys
     ///     their own store keeps.
-    /// - Returns: The approvals, empty when the file is missing, unreadable or a newer Drakkar's.
+    /// - Returns: The approvals, empty when the file is missing or does not read.
     package static func read(folder: AppSupportFolder, name: String = fileName) -> FlowApprovals {
         let url = folder.file(name)
-        let found = file(url).read()
+        let file = file(url)
+        let found = file.read()
+        var keptAsIs: VersionedFileError?
         // Losing approvals only asks again; it never lets a command run unapproved.
         switch found {
         case .missing, .content:
             break
-        case .newer(let version), .older(let version):
-            log.error("Flow approvals of version \(version), nothing is approved", detail: name)
+        case .newer(let version):
+            keptAsIs = .newer(version: version)
+        case .older(let version):
+            keptAsIs = .older(version: version)
         case .unreadable(let reason):
-            log.error("Unreadable flow approvals, nothing is approved", detail: "\(name): \(reason)")
+            keptAsIs = .readFailed(reason: reason)
         case .broken(let error):
-            log.error("Unreadable flow approvals, nothing is approved", error: error, context: name)
+            if file.setAside() == nil {
+                keptAsIs = .readFailed(reason: String(describing: error))
+            } else {
+                log.error("Broken flow approvals set aside, nothing is approved", error: error, context: name)
+            }
+        }
+        if let keptAsIs {
+            log.error("Flow approvals left as they are, nothing is approved", detail: "\(name): \(keptAsIs.sentence)")
         }
         let stored = found.content
         return FlowApprovals(
             url: url,
+            keptAsIs: keptAsIs,
             keys: Set(stored?.approved ?? []),
             changedBy: stored?.changedBy ?? [:]
         )
@@ -117,10 +135,14 @@ package struct FlowApprovals: Sendable {
         try save(updated, changedBy)
     }
 
+    /// Writes the approvals, unless the file read was left as it is; one broken since is set aside first.
     private mutating func save(_ updated: Set<String>, _ changes: [String: String]) throws(PersistenceError) {
+        if let keptAsIs { throw PersistenceError(writing: url, keptAsIs) }
         let stored = Stored(approved: updated.sorted(), changedBy: changes.isEmpty ? nil : changes)
+        let file = Self.file(url)
         do throws(VersionedFileError) {
-            try Self.file(url).write(stored)
+            _ = try file.contentToChange()
+            try file.write(stored)
         } catch {
             throw PersistenceError(writing: url, error)
         }
@@ -161,7 +183,7 @@ package struct FlowApprovals: Sendable {
     /// The file: `{"version": 1, …}`.
     struct Stored: Codable, Sendable {
         var approved: [String]
-        /// Missing in files written before agents were named.
+        /// Missing when no text waits for Allow.
         var changedBy: [String: String]?
     }
 }

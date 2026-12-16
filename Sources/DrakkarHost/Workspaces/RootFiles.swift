@@ -135,17 +135,17 @@ enum RootCopyNotes {
     static let byteLimit: Int64 = 512 * 1024 * 1024
 
     /// Notes the fingerprints of the entries `names` of the folder of a workspace without git, beside what is
-    /// noted already; an entry too big to read is left out, so it never counts as unchanged.
+    /// noted already; an entry too big to read is left out, so it never counts as unchanged. A broken note is set
+    /// aside first (``VersionedFile/update(from:_:)``).
     ///
-    /// - Throws: The error of writing the note.
+    /// - Throws: The error of writing the note, or `VersionedFileError` for a note left as it is.
     static func note(_ names: [String], in workspace: URL, sha256: SHA256Source) throws {
         guard !names.isEmpty, let file = try WorkspaceNotes.file(recordFile, of: workspace) else { return }
-        let stored = Self.record(at: file)
-        var record = stored.read().content ?? [:]
-        for name in names {
-            record[name] = fingerprint(of: workspace.appending(path: name), sha256: sha256)
+        try Self.record(at: file).update(from: [:]) { record throws(VersionedFileError) in
+            for name in names {
+                record[name] = fingerprint(of: workspace.appending(path: name), sha256: sha256)
+            }
         }
-        try stored.write(record)
     }
 
     /// Returns the names of the entries noted as copied into the folder of a workspace without git that are still as

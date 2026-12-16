@@ -138,7 +138,7 @@ private struct Check<Content: Codable & Sendable> {
         }
         #expect(version == stated)
         try writer(content, file)
-        let copy = Self.sibling(of: file.url, marked: "v\(stated)")
+        let copy = file.sibling(marked: "v\(stated)")
         #expect(try Data(contentsOf: copy) == sample)
         guard case .content(_, file.version) = file.read() else {
             Issue.record("The file written after the upgrade did not read as the current version")
@@ -182,7 +182,7 @@ private struct Check<Content: Codable & Sendable> {
         }
         switch file.kind(ofVersion: stated) {
         case .userData:
-            #expect(try Data(contentsOf: Self.sibling(of: file.url, marked: "v\(stated).old")) == sample)
+            #expect(try Data(contentsOf: file.sibling(marked: "v\(stated).old")) == sample)
             #expect(!FileManager.default.fileExists(atPath: file.url.path(percentEncoded: false)))
         case .cache:
             guard let content else { return }
@@ -278,15 +278,6 @@ private struct Check<Content: Codable & Sendable> {
         default:
             value
         }
-    }
-
-    private static func sibling(of file: URL, marked mark: String) -> URL {
-        let ext = file.pathExtension
-        let name = file.deletingPathExtension().lastPathComponent
-        return file.deletingLastPathComponent().appending(
-            path: ext.isEmpty ? "\(name).\(mark)" : "\(name).\(mark).\(ext)",
-            directoryHint: .notDirectory
-        )
     }
 
     private static func names(beside file: URL) throws -> [String] {

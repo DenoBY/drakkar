@@ -82,6 +82,9 @@ package struct VersionedFile<Content: Codable & Sendable>: Sendable {
     package let replacesNewer: Bool
     /// The file this one's content was part of, read while there is none of its own.
     package let splitFrom: DataFileSplit?
+    /// True for a file of a folder of one file per element: the files kept beside it have names starting with a dot,
+    /// which a listing of the elements skips (``sibling(marked:)``).
+    package let inElementFolder: Bool
     private let upgrade: @Sendable (JSONValue, Int) throws -> JSONValue
     private let kindOfVersion: @Sendable (Int) -> DataFileKind
 
@@ -94,7 +97,8 @@ package struct VersionedFile<Content: Codable & Sendable>: Sendable {
         temporaryFolder: URL? = nil,
         coding: Coding = .readable,
         replacesNewer: Bool = false,
-        splitFrom: DataFileSplit? = nil
+        splitFrom: DataFileSplit? = nil,
+        inElementFolder: Bool = false
     ) {
         precondition(Versions.countsUpByOne, "\(Versions.self) skips a version")
         precondition(!replacesNewer || Versions.kind == .cache, "Only a cache replaces a newer file")
@@ -108,6 +112,7 @@ package struct VersionedFile<Content: Codable & Sendable>: Sendable {
         self.coding = coding
         self.replacesNewer = replacesNewer
         self.splitFrom = splitFrom
+        self.inElementFolder = inElementFolder
         upgrade = { try Versions.upgrade($0, from: $1) }
         kindOfVersion = { Versions.kind(ofVersion: $0) }
     }
@@ -197,7 +202,7 @@ package struct VersionedFile<Content: Codable & Sendable>: Sendable {
         case .cache:
             return .missing
         case .userData:
-            if OlderFiles.setAside(url, version: older) != nil { return .missing }
+            if OlderFiles.setAside(url, version: older, hidden: inElementFolder) != nil { return .missing }
             let movedByAnother = access(url.path(percentEncoded: false), F_OK) != 0
             return movedByAnother ? .missing : found
         }
@@ -259,8 +264,8 @@ package struct VersionedFile<Content: Codable & Sendable>: Sendable {
     /// Checks the file on disk before a write, and keeps a copy of the user's file of an older version.
     ///
     /// A newer file stops the write, unless ``replacesNewer``; an older one of the user's, as its version's kind
-    /// tells, is copied to `<name>.v<version>.<extension>` beside it, the copy of an earlier version removed. A caller
-    /// that writes the bytes of ``encode(_:)`` itself calls it first.
+    /// tells, is copied to `<name>.v<version>.<extension>` beside it (``sibling(marked:)``), the copy of an earlier
+    /// version removed. A caller that writes the bytes of ``encode(_:)`` itself calls it first.
     ///
     /// - Throws: ``VersionedFileError/newer(version:)``, or ``VersionedFileError/writeFailed(reason:)`` when the copy
     ///   could not be made.
@@ -272,14 +277,14 @@ package struct VersionedFile<Content: Codable & Sendable>: Sendable {
             throw .newer(version: found)
         }
         guard found < version, kind(ofVersion: found) == .userData else { return }
-        let copy = OlderFiles.sibling(of: url, marked: "v\(found)")
+        let copy = sibling(marked: "v\(found)")
         do {
             try AtomicFile.write(data, to: copy, mode: mode, temporaryFolder: temporaryFolder)
         } catch {
             throw .writeFailed(reason: ErrorText.of(error))
         }
         for earlier in stride(from: 1, to: found, by: 1) {
-            _ = unlink(OlderFiles.sibling(of: url, marked: "v\(earlier)").path(percentEncoded: false))
+            _ = unlink(sibling(marked: "v\(earlier)").path(percentEncoded: false))
         }
     }
 
@@ -303,7 +308,14 @@ package struct VersionedFile<Content: Codable & Sendable>: Sendable {
     ///
     /// - Returns: Where it went; `nil` when it could not be moved.
     package func setAside() -> URL? {
-        BrokenFile.setAside(url)
+        BrokenFile.setAside(url, hidden: inElementFolder)
+    }
+
+    /// The file kept beside this one under `mark`: `<name>.<mark>.<extension>`, its name starting with a dot
+    /// ``inElementFolder``; `v<N>` is the copy before a write, `v<N>.old` the set-aside older file, `broken` the
+    /// set-aside broken one.
+    package func sibling(marked mark: String) -> URL {
+        OlderFiles.sibling(of: url, marked: mark, hidden: inElementFolder)
     }
 
     /// Removes the file; one that is not there is no failure.
@@ -458,14 +470,10 @@ extension VersionedFileError: UserFacingError {
 package enum BrokenFile {
     /// Moves `file` to `<name>.broken.<extension>` beside it, replacing an older one.
     ///
+    /// - Parameter hidden: Whether the name starts with a dot, for a folder of one file per element.
     /// - Returns: Where it went; `nil` when it could not be moved.
-    package static func setAside(_ file: URL) -> URL? {
-        let name = file.deletingPathExtension().lastPathComponent
-        let ext = file.pathExtension
-        let broken = file.deletingLastPathComponent().appending(
-            path: ext.isEmpty ? "\(name).broken" : "\(name).broken.\(ext)",
-            directoryHint: .notDirectory
-        )
+    package static func setAside(_ file: URL, hidden: Bool = false) -> URL? {
+        let broken = OlderFiles.sibling(of: file, marked: "broken", hidden: hidden)
         guard rename(file.path(percentEncoded: false), broken.path(percentEncoded: false)) == 0 else { return nil }
         return broken
     }

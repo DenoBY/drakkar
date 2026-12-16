@@ -117,7 +117,12 @@ package struct AutomationRequestFolder: Sendable {
 
     /// A request's file, one line as `JSONEncoder` writes it.
     func stored(_ file: URL) -> VersionedFile<AutomationRequest> {
-        AutomationRecordFile.at(file, versions: Versions.self, coding: VersionedFileCoding.compact.dates(.iso8601))
+        AutomationRecordFile.at(
+            file,
+            versions: Versions.self,
+            coding: VersionedFileCoding.compact.dates(.iso8601),
+            inElementFolder: true
+        )
     }
 
     private enum Versions: Int, DataFileVersions {

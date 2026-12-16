@@ -11,7 +11,7 @@ import Synchronization
 ///
 /// The log is loaded from the host once, right after this is made; what is recorded or forgotten before that wins
 /// over it. Each change goes to the host as it is made, one after another in the order they were made. A host that
-/// cannot be asked loses the change, told to `failed`: the log is a cache.
+/// cannot be asked loses the change, told to `failed`: the log is a journal of past runs, which nothing needs to work.
 package final class HostWorkspaceRunLog: WorkspaceRunRecording {
     private let cache: WorkspaceRunCache
     private let sends: Sends

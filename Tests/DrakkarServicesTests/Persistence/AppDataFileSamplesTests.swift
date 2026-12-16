@@ -41,7 +41,7 @@ struct AppDataFileSamplesTests {
             await FileMachineCache(folder: AppSupportFolder(url: folder)).seenFile(in: folder)
         },
         .of("state.json") { FileAppStateStore.file(at: $0.appending(path: "state.json")) },
-        .of("settings.json") { await FileSettingsStore(file: $0.appending(path: FileSettingsStore.fileName)).file },
+        .of("settings.json") { FileSettingsStore(file: $0.appending(path: FileSettingsStore.fileName)).file },
     ]
 
     private static let flowSamples: [DataFileSamples] = [

@@ -27,8 +27,7 @@ package actor FileSettingsStore: SettingsStore {
     /// Name of the settings file in the Application Support folder.
     package static let fileName = "settings.json"
 
-    /// Version 1, which the file does not state: a key it does not know is a newer Drakkar's setting.
-    let file: VersionedFile<JSONValue>
+    private let url: URL
     private var current: Settings?
     /// The file as this run read it, whose settings of newer versions a save keeps.
     private var fileAsRead = SettingsFile()
@@ -38,7 +37,12 @@ package actor FileSettingsStore: SettingsStore {
 
     /// Creates a store on `file`; nothing is read until the first `load()`.
     package init(file: URL) {
-        self.file = VersionedFile(url: file, versions: Versions.self, stamp: .implied)
+        url = file
+    }
+
+    /// Version 1, which the file does not state: a key it does not know is a newer Drakkar's setting.
+    nonisolated var file: VersionedFile<JSONValue> {
+        VersionedFile(url: url, versions: Versions.self, stamp: .implied)
     }
 
     private enum Versions: Int, DataFileVersions {

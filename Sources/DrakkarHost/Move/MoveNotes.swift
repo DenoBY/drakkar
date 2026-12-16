@@ -42,7 +42,8 @@ struct MoveNotes: Sendable {
         )
     }
 
-    /// Keeps `text` for each of `sessions`, replacing a note one of them waits with.
+    /// Keeps `text` for each of `sessions`, replacing a note one of them waits with; a broken note is set aside
+    /// first.
     func write(_ text: String, for sessions: [String]) throws {
         let files = sessions.compactMap(file(of:))
         guard !files.isEmpty else { return }
@@ -51,18 +52,25 @@ struct MoveNotes: Sendable {
             withIntermediateDirectories: true,
             attributes: [.posixPermissions: 0o700]
         )
-        for file in files { try file.write(Note(text: text)) }
+        for file in files {
+            _ = try file.contentToChange()
+            try file.write(Note(text: text))
+        }
     }
 
-    /// The note `session` waits with, which it no longer waits with then; `nil` for none.
+    /// The note `session` waits with, which it no longer waits with then; `nil` for none. A broken note is set
+    /// aside, for fixing by hand.
     ///
     /// A note the disk does not let go goes to `log`: the agent would read it with each prompt.
     func take(_ session: String, log: DrakkarLog) -> String? {
         guard let file = file(of: session) else { return nil }
         let found = file.read()
         switch found {
-        case .content, .broken: break
+        case .content: break
         case .missing, .newer, .older, .unreadable: return nil
+        case .broken:
+            if file.setAside() == nil { log.error("A broken note of a move stays", detail: file.url.lastPathComponent) }
+            return nil
         }
         do {
             try FileManager.default.removeItem(at: file.url)

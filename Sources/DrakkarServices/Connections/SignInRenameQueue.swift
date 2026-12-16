@@ -36,14 +36,17 @@ package struct SignInRenameQueue: Sendable {
         return [:]
     }
 
-    /// Keeps `renames` in place of what the file held; none removes it.
+    /// Keeps `renames` in place of what the file held; none removes it. A broken file is set aside first; a newer,
+    /// older or unreadable one is neither written over nor removed.
     package func save(_ renames: [String: [ConnectionRename]]) {
-        guard !renames.isEmpty else {
-            try? FileManager.default.removeItem(at: file)
-            return
-        }
+        let stored = stored
         do throws(VersionedFileError) {
-            try stored.write(renames)
+            _ = try stored.contentToChange()
+            if renames.isEmpty {
+                try stored.remove()
+            } else {
+                try stored.write(renames)
+            }
         } catch {
             Self.log.error("The renames waiting for servers were not kept", detail: error.sentence)
         }
