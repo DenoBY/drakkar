@@ -227,8 +227,7 @@ package enum AutomationsPage {
 
     /// The folder of a project as an automation names it, with no `/` at its end.
     static func projectPath(of root: URL) -> String {
-        let path = root.path(percentEncoded: false)
-        return path.count > 1 && path.hasSuffix("/") ? String(path.dropLast()) : path
+        PathKey.plain(root)
     }
 
     /// The name a project goes by when it is not among the known ones.
@@ -736,10 +735,11 @@ package enum AutomationsPage {
         }
     }
 
-    /// A line of what runs as the yellow block shows it: a command without what marks it in the file.
-    static func runValue(_ item: AutomationRunItem) -> String {
+    /// A line of what runs as the yellow block shows it: a command without what marks it in the file, the project's
+    /// folder under `home`, the home folder of the machine the automation runs on.
+    static func runValue(_ item: AutomationRunItem, home: URL?) -> String {
         let value = item.value
-        if item.kind == .project { return (value as NSString).abbreviatingWithTildeInPath }
+        if item.kind == .project { return PathKey.tilde(PathKey.plain(value), home: home) }
         guard item.kind == .command, value.hasPrefix("!`"), value.hasSuffix("`"), value.count > 3 else { return value }
         return String(value.dropFirst(2).dropLast())
     }
@@ -769,10 +769,11 @@ package enum AutomationsPage {
     /// needs no second look; all that runs, as Added for a new automation and without groups when no difference can
     /// be named, so the block is not left empty.
     ///
-    /// A file that has a line of what runs is shown by that line alone; the commands are one line, Commands.
-    static func allowRows(_ request: AutomationAllowRequest) -> [AllowRow] {
+    /// A file that has a line of what runs is shown by that line alone; the commands are one line, Commands. The
+    /// project's folder is shown under `home`, the home folder of the machine the automation runs on.
+    static func allowRows(_ request: AutomationAllowRequest, home: URL?) -> [AllowRow] {
         let items = request.runs.map(\.item)
-        if request.isNewAutomation { return runRows(items, commands: commands(of: items), in: .added) }
+        if request.isNewAutomation { return runRows(items, commands: commands(of: items), in: .added, home: home) }
         let changed = Set(request.changes.map(\.path))
         let kept = request.runs.filter { !$0.isNew && namesFile($0.item) && changed.contains($0.item.value) }
         let added = request.runs.filter(\.isNew).map(\.item)
@@ -782,13 +783,18 @@ package enum AutomationsPage {
         let before = commands(of: items.filter { item in !added.contains(item) } + request.removedRuns)
         let commandsChanged = !same(now, before)
         let rows =
-            runRows(added, commands: commandsChanged && now != .off ? now : nil, in: .added)
+            runRows(added, commands: commandsChanged && now != .off ? now : nil, in: .added, home: home)
             + files.filter { $0.kind == .added }.map { AllowRow($0.path, in: .added) }
-            + runRows(request.removedRuns, commands: commandsChanged && now == .off ? before : nil, in: .removed)
+            + runRows(
+                request.removedRuns,
+                commands: commandsChanged && now == .off ? before : nil,
+                in: .removed,
+                home: home
+            )
             + files.filter { $0.kind == .removed }.map { AllowRow($0.path, in: .removed) }
-            + runRows(kept.map(\.item), commands: nil, in: .changed)
+            + runRows(kept.map(\.item), commands: nil, in: .changed, home: home)
             + files.filter { $0.kind == .changed }.map { AllowRow($0.path, in: .changed) }
-        return rows.isEmpty ? runRows(items, commands: now, in: nil) : rows
+        return rows.isEmpty ? runRows(items, commands: now, in: nil, home: home) : rows
     }
 
     /// The rows of `items` in `group`, every command left out but for one row of `commands`, which goes where the
@@ -796,9 +802,10 @@ package enum AutomationsPage {
     private static func runRows(
         _ items: [AutomationRunItem],
         commands: AutomationCommands?,
-        in group: AllowRow.Group?
+        in group: AllowRow.Group?,
+        home: URL?
     ) -> [AllowRow] {
-        var rows = items.filter { !isCommandRun($0) }.map { AllowRow(runText($0), in: group) }
+        var rows = items.filter { !isCommandRun($0) }.map { AllowRow(runText($0, home: home), in: group) }
         guard let commands, let text = commandsText(commands) else { return rows }
         let place = items.firstIndex(where: isCommandRun).map { at in items[..<at].count { !isCommandRun($0) } } ?? 0
         rows.insert(AllowRow(text, in: group), at: place)
@@ -829,9 +836,9 @@ package enum AutomationsPage {
         item.kind == .tool && isCommand(item.value)
     }
 
-    private static func runText(_ item: AutomationRunItem) -> String {
+    private static func runText(_ item: AutomationRunItem, home: URL?) -> String {
         if item.kind == .tool, let title = builtInTitle(item.value) { return title }
-        return "\(runLabel(item.kind)) \(runValue(item))"
+        return "\(runLabel(item.kind)) \(runValue(item, home: home))"
     }
 
     /// The name the Built-in group and Allow give a tool of the agent's own other than a command: `Web search`.

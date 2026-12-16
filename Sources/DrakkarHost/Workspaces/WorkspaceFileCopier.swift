@@ -217,7 +217,7 @@ struct WorkspaceFileCopier: Sendable {
         tally: inout CopyTally,
         platform: any HostPlatform
     ) {
-        let relative = path.hasSuffix("/") ? String(path.dropLast()) : path
+        let relative = PathKey.plain(path)
         let source = project.appending(path: relative).path(percentEncoded: false)
         let destination = workspace.appending(path: relative)
         // A tracked file is already checked out; the copy must not overwrite it. Nor write through a

@@ -438,8 +438,7 @@ enum WorkspaceMoveScenario {
     private static func writeTranscript(_ session: String, cwd: URL, version: ClaudeVersion, s: ScenarioContext)
         throws -> String
     {
-        var path = cwd.path(percentEncoded: false)
-        if path.count > 1, path.hasSuffix("/") { path.removeLast() }
+        let path = PathKey.plain(cwd)
         let user: [String: Any] = [
             "type": "user", "uuid": "u-1", "parentUuid": NSNull(), "sessionId": session, "cwd": path,
             "version": version.description, "message": ["role": "user", "content": "draft the notes"],

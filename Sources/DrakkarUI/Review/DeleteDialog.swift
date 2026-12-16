@@ -386,7 +386,7 @@ final class DeleteDialog {
         rows.append(
             row(
                 IconView(.folder, size: ReviewMetrics.dialogIcon, color: Theme.Color.textMuted),
-                Self.shown(folder: facts.folder),
+                shown(folder: facts.folder),
                 facts.removed.isMissing
                     ? "already gone · git's entry" : "folder, all files in it",
                 color: Theme.Color.textMuted
@@ -629,16 +629,12 @@ final class DeleteDialog {
     }
 
     private static func same(_ one: URL, _ other: URL) -> Bool {
-        func key(_ url: URL) -> String {
-            let path = url.standardizedFileURL.path(percentEncoded: false)
-            return path.hasSuffix("/") && path.count > 1 ? String(path.dropLast()) : path
-        }
-        return key(one) == key(other)
+        PathKey.standard(one) == PathKey.standard(other)
     }
 
-    /// An absolute folder with the home folder as `~`.
-    private static func shown(folder: String) -> String {
-        folder.hasPrefix("/") ? (folder as NSString).abbreviatingWithTildeInPath : folder
+    /// An absolute folder with the home folder of its machine as `~`.
+    private func shown(folder: String) -> String {
+        folder.hasPrefix("/") ? PathKey.tilde(PathKey.plain(folder), home: store?.project?.machineHome) : folder
     }
 
     /// True when a busy process is an agent outside Drakkar's tabs, by the command it was started as.

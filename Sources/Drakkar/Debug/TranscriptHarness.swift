@@ -43,7 +43,7 @@ final class TranscriptHarness: NSObject, NSWindowDelegate, NSSearchFieldDelegate
         let isBoard = source == "board"
         let isWide = source == "wide"
         let width = environment["DRAKKAR_TRANSCRIPT_WIDTH"].flatMap { Double($0) } ?? 885
-        let transcript = TranscriptView(projectRoot: isBoard ? TranscriptBoardSample.root : nil)
+        let transcript = TranscriptView(projectRoot: isBoard ? TranscriptBoardSample.root : nil, home: .homeDirectory)
         transcript.delegate = self
         self.transcript = transcript
 

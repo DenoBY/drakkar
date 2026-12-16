@@ -465,8 +465,8 @@ enum AskAboutCodeScenario {
         if let sessions {
             let added = try s.found(added, "--add-dir")
             try ScenarioCheckFailure.requireEqual(
-                URL(filePath: added).resolvingSymlinksInPath().path,
-                sessions.resolvingSymlinksInPath().path,
+                PathKey.normalized(URL(filePath: added)),
+                PathKey.normalized(sessions),
                 "--add-dir"
             )
         } else {
@@ -484,8 +484,8 @@ enum AskAboutCodeScenario {
         try ScenarioCheckFailure.requireEqual(settings["sandbox"]?["enabled"]?.boolValue, true, "the sandbox")
         let denied = settings["sandbox"]?["filesystem"]?["denyWrite"]?.arrayValue?.compactMap(\.stringValue) ?? []
         try ScenarioCheckFailure.requireEqual(
-            denied.map { URL(filePath: $0).resolvingSymlinksInPath().path },
-            [copy, sessions].compactMap { $0?.resolvingSymlinksInPath().path },
+            denied.map { PathKey.normalized(URL(filePath: $0)) },
+            [copy, sessions].compactMap { $0.map(PathKey.normalized) },
             "what commands can't write"
         )
     }
@@ -532,8 +532,7 @@ enum AskAboutCodeScenario {
     ///
     /// - Returns: The folder of the copy's transcripts.
     private static func writeTranscript(id: String, of repo: URL, home: URL) throws -> URL {
-        var path = repo.path(percentEncoded: false)
-        if path.count > 1, path.hasSuffix("/") { path.removeLast() }
+        let path = PathKey.plain(repo)
         let folder = home.appending(
             path: "claude/projects/\(ProjectFolderName.encode(path))",
             directoryHint: .isDirectory

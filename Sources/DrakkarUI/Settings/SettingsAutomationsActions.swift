@@ -405,10 +405,9 @@ final class AutomationsPageUI {
 extension SettingsModel {
     /// The status bar's path on Settings › Automations: the selected one's folder, else where they all live.
     var automationsFooterPath: String {
-        let folder =
-            automationsPage.selection.flatMap { app.automations.entry(slug: $0.slug)?.folder } ?? automationsFolder
-        guard let folder else { return "" }
-        let path = (folder.standardizedFileURL.path(percentEncoded: false) as NSString).abbreviatingWithTildeInPath
+        let selected = automationsPage.selection.flatMap { app.automations.entry(slug: $0.slug) }
+        let folder = automationsFolder.map { PathKey.tilde(PathKey.standard($0), home: .homeDirectory) }
+        guard let path = selected.map(app.shownFolder(ofAutomation:)) ?? folder else { return "" }
         return path.hasSuffix("/") ? path : path + "/"
     }
 }

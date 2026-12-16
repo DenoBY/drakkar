@@ -421,8 +421,7 @@ enum SessionsScenario {
     /// prompt, for ``cart`` the edit its agent made, and the assistant's reply, one compact JSON record a line.
     static func write(_ sessions: [Session], of repo: URL, home: URL) throws {
         // As git and Claude Code spell it, /private/var and all, without the trailing slash.
-        var path = repo.path(percentEncoded: false)
-        if path.count > 1, path.hasSuffix("/") { path.removeLast() }
+        let path = PathKey.plain(repo)
         let folder = home.appending(
             path: "claude/projects/\(ProjectFolderName.encode(path))",
             directoryHint: .isDirectory

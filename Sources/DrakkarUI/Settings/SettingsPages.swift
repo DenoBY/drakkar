@@ -699,7 +699,10 @@ struct SettingsPageView: View {
 
     /// The Location as the hint shows it, `~/…` for a folder in the home folder.
     private var locationExample: String {
-        (settings.worktreesFolder.trimmingCharacters(in: .whitespaces) as NSString).abbreviatingWithTildeInPath
+        PathKey.tilde(
+            PathKey.plain(settings.worktreesFolder.trimmingCharacters(in: .whitespaces)),
+            home: .homeDirectory
+        )
     }
 
     private func chooseWorktreesFolder() {

@@ -7,8 +7,9 @@ import Observation
 
 /// Why the Scratch agent did not start.
 package enum ScratchStartFailure: Sendable, Hashable {
-    /// The folder its session runs in is gone, or the default one could not be made.
-    case folderNotFound(URL)
+    /// The folder its session runs in is gone, or the default one could not be made; `home` is the home folder of
+    /// its machine, `nil` when not known.
+    case folderNotFound(URL, home: URL? = .homeDirectory)
     /// Its process ended before the agent reported anything.
     case exited(code: Int32)
     /// The terminal refused to start.
@@ -31,8 +32,7 @@ package enum ScratchStartFailure: Sendable, Hashable {
     /// The line under the title.
     package var reason: String {
         switch self {
-        case .folderNotFound(let folder):
-            "folder not found: \((folder.path(percentEncoded: false) as NSString).abbreviatingWithTildeInPath)"
+        case .folderNotFound(let folder, let home): "folder not found: \(PathKey.tilde(folder, home: home))"
         // 0 is often the code of the `login` wrapper around the program: it says nothing about how that ended.
         case .exited(let code): code == 0 ? "exited" : "exited with code \(code)"
         case .terminalRefused: "the terminal could not start"
@@ -551,7 +551,9 @@ package final class ScratchStore {
         preparingID = nil
         if let empty = target.replacedEmptySession { forget(empty) }
         guard folderIsReady == true else {
-            startFailure = folderIsReady == nil ? .notConnected : .folderNotFound(target.folder)
+            startFailure =
+                folderIsReady == nil
+                ? .notConnected : .folderNotFound(target.folder, home: app?.home(of: target.server?.host))
             // The agent it replaced may have left a session nothing can resume.
             app?.scheduleSave()
             return

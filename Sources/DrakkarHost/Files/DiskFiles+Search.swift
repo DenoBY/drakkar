@@ -138,7 +138,7 @@ extension DiskFiles {
 
     /// The search's folder without a trailing `/`; `nil` for the whole copy.
     private static func trimmedFolder(_ folder: String?) -> String? {
-        let folder = folder.map { $0.hasSuffix("/") ? String($0.dropLast()) : $0 }
+        let folder = folder.map { PathKey.plain($0) }
         return folder.flatMap { $0.isEmpty ? nil : $0 }
     }
 

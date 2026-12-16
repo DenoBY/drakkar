@@ -379,7 +379,7 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
         let folder = project.newWorkspaceFolder(named: suggestedName)
         folderPreview.text =
             serverPlace.map { "\($0.workspacesFolder)/\(suggestedName)" }
-            ?? folder.map { ($0.path(percentEncoded: false) as NSString).abbreviatingWithTildeInPath } ?? ""
+            ?? folder.map(project.shownPath) ?? ""
         branchNote.stringValue = noteText()
 
         let problem = branchCheck.problem

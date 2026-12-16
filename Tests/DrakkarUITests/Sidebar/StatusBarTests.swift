@@ -13,8 +13,10 @@ struct StatusBarTests {
     @Test("A copy inside the project folder is named from the project")
     func insideProject() {
         let path = root.appending(path: ".worktrees/ws-3", directoryHint: .isDirectory)
-        #expect(StatusBarView.locationPath(of: path, root: root, name: "drakkar") == "drakkar/.worktrees/ws-3")
-        #expect(StatusBarView.locationPath(of: root, root: root, name: "drakkar") == "drakkar")
+        #expect(
+            StatusBarView.locationPath(of: path, root: root, name: "drakkar", home: nil) == "drakkar/.worktrees/ws-3"
+        )
+        #expect(StatusBarView.locationPath(of: root, root: root, name: "drakkar", home: nil) == "drakkar")
     }
 
     @Test("This Mac's main checkout has no location, its folder is the project's tab; any other copy has one")
@@ -28,14 +30,17 @@ struct StatusBarTests {
     func outsideProject() {
         let home = URL(filePath: NSHomeDirectory(), directoryHint: .isDirectory)
         let path = home.appending(path: ".drakkar/worktrees/drakkar-1a2b3c4d/ws-3", directoryHint: .isDirectory)
-        let shown = StatusBarView.locationPath(of: path, root: root, name: "drakkar")
+        let shown = StatusBarView.locationPath(of: path, root: root, name: "drakkar", home: home)
         #expect(shown == "~/.drakkar/worktrees/drakkar-1a2b3c4d/ws-3")
     }
 
     @Test("A folder that only starts like the project's is not inside it")
     func siblingFolder() {
         let path = URL(filePath: "/Users/someone/Projects/drakkar2", directoryHint: .isDirectory)
-        #expect(StatusBarView.locationPath(of: path, root: root, name: "drakkar") == "/Users/someone/Projects/drakkar2")
+        #expect(
+            StatusBarView.locationPath(of: path, root: root, name: "drakkar", home: nil)
+                == "/Users/someone/Projects/drakkar2"
+        )
     }
 
     @Test("A long path is cut in the middle and keeps the copy's folder")

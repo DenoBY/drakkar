@@ -256,10 +256,7 @@ struct AutomationGeneralFields: View {
         guard let path = automation.projectPath, let machine = model.automationMachines?.label(of: slug) else {
             return nil
         }
-        guard var home = model.app.machines.reached[machine.name]?.home.path(percentEncoded: false) else { return path }
-        if home.hasSuffix("/") { home.removeLast() }
-        if path == home { return "~" }
-        return PathKey.tilde(path, home: home)
+        return PathKey.tilde(path, home: model.app.machines.reached[machine.name]?.home)
     }
 
     private var projectRow: some View {

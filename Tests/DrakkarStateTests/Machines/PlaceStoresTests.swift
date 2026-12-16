@@ -166,6 +166,25 @@ struct PlaceStoresTests {
         await server.client.disconnect()
     }
 
+    @Test func aServersPathIsShownUnderTheServersHomeNotThisMacs() async throws {
+        let server = Server(workspaces: [])
+        let harness = Harness(servers: server.parts)
+        let project = await harness.open()
+        let result = try await server.add(to: harness, project: project)
+        let home = URL(filePath: "/home/dev", directoryHint: .isDirectory)
+        harness.store.machines.noteReached(server.name, ServerReach(hostId: result.hostId, home: home))
+        let place = try #require(project.placeStores.first)
+        let inMacHome = URL.homeDirectory.appending(path: "projects/sundial", directoryHint: .isDirectory)
+
+        #expect(harness.store.shownPath(server.root, on: result.hostId) == "~/projects/sundial")
+        #expect(harness.store.shownPath(inMacHome, on: result.hostId) == PathKey.plain(inMacHome))
+        #expect(harness.store.shownPath(inMacHome, on: nil) == "~/projects/sundial")
+        #expect(harness.store.shownPath(server.root, on: HostID(rawValue: "gone")) == "/home/dev/projects/sundial")
+        #expect(place.shownPath(server.root) == "~/projects/sundial")
+        #expect(project.shownPath(inMacHome) == "~/projects/sundial")
+        await server.client.disconnect()
+    }
+
     @Test func aServerThatStopsAnsweringKeepsItsListAndItsCacheListsItAfterARelaunch() async throws {
         let server = Server(workspaces: ["ring-buffer", "api-auth"])
         let harness = Harness(servers: server.parts)

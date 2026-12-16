@@ -56,6 +56,11 @@ package final class InboxPanes: InboxSessions {
         panes[id]
     }
 
+    /// The folder of the pane's session as people read it on its machine, `~` for that machine's home.
+    package func shownFolder(of pane: PaneModel) -> String {
+        PathKey.tilde(pane.directory, home: app?.home(of: servers[pane.id]?.host))
+    }
+
     /// True when the item shows its terminal in place of the card.
     package func showsTerminal(ofItem id: UUID) -> Bool {
         panes[id] != nil && showingTerminal.contains(id)

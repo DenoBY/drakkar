@@ -124,6 +124,16 @@ extension ProjectStore {
         services.server != nil
     }
 
+    /// The home folder of the machine of the store's place: this Mac's, or its server's.
+    package var machineHome: URL? {
+        isServerPlace ? services.serverHome : .homeDirectory
+    }
+
+    /// `path` as people read it on the machine of the store's place, `~` for that machine's home.
+    package func shownPath(_ path: URL) -> String {
+        PathKey.tilde(path, home: machineHome)
+    }
+
     /// Shows `store`, one of the project's places, in the project's tab; the tab stays in its mode.
     package func showPlace(_ store: ProjectStore) {
         let tab = tabStore

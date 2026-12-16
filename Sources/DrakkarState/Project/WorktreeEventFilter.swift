@@ -46,14 +46,10 @@ nonisolated struct WorktreeEventFilter: Sendable, Hashable {
         path.hasSuffix("/") ? path : path + "/"
     }
 
-    /// The spellings of a folder's path FSEvents and git may use: the canonical one (`/private/var/…`),
-    /// the one with symlinks resolved by Foundation (`/var/…`) and the one given.
+    /// The spellings of a folder's path FSEvents and git may use: the real one (`/private/var/…`), the key
+    /// without `/private` (`/var/…`) and the one given.
     @MainActor static func spellings(of folder: URL) -> [String] {
-        var paths = [folder.standardizedFileURL.path(percentEncoded: false), PathKey.normalized(folder)]
-        // A folder that is gone has no canonical path; the other spellings still match its events.
-        if let canonical = PathKey.realIfPresent(folder) {
-            paths.append(canonical)
-        }
+        let paths = [PathKey.standard(folder), PathKey.normalized(folder), PathKey.real(folder)]
         var unique: [String] = []
         for path in paths.map(folderPath) where !unique.contains(path) {
             unique.append(path)

@@ -44,6 +44,11 @@ extension PathKey {
         return tilde(path, home: home.path(percentEncoded: false))
     }
 
+    /// Returns ``tilde(_:home:)`` of the path of `url`, without a trailing slash.
+    package static func tilde(_ url: URL, home: URL?) -> String {
+        tilde(plain(url), home: home)
+    }
+
     private static func remainder(of path: String, in folder: String) -> (start: String.Index, isFolder: Bool)? {
         guard !path.isEmpty, !folder.isEmpty, isAbsolute(path) == isAbsolute(folder) else { return nil }
         var outer = Components(folder)

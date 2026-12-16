@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import Observation
 import SwiftUI
 
@@ -305,7 +306,7 @@ package final class RemoteFolderModel {
             guard let parent = parentPath else { return }
             path = parent
         } else {
-            path = (path.hasSuffix("/") ? path : path + "/") + name + "/"
+            path = PathKey.joined(path, name) + "/"
         }
         load()
     }
@@ -321,7 +322,7 @@ package final class RemoteFolderModel {
     /// The folder Open opens: the one lit, else the one typed.
     package var target: String {
         guard let selected, selected != ".." else { return path }
-        return (path.hasSuffix("/") ? path : path + "/") + selected
+        return PathKey.joined(path, selected)
     }
 
     /// Whether Open is on.

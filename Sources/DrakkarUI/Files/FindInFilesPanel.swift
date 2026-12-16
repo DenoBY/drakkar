@@ -225,10 +225,7 @@ package final class FindInFilesPanel: Surface, NSTextFieldDelegate, NSOpenSavePa
 
     /// The folder `url` names relative to `root`, without a trailing `/`: empty for the root itself, `nil` outside it.
     static func folder(_ url: URL, in root: URL) -> String? {
-        let base = root.standardizedFileURL.resolvingSymlinksInPath().pathComponents
-        let path = url.standardizedFileURL.resolvingSymlinksInPath().pathComponents
-        guard path.count >= base.count, Array(path.prefix(base.count)) == base else { return nil }
-        return path.dropFirst(base.count).joined(separator: "/")
+        PathKey.relative(PathKey.normalized(url), to: PathKey.normalized(root))
     }
 
     package func panel(_ sender: Any, shouldEnable url: URL) -> Bool {

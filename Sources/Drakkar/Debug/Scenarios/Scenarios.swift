@@ -1,6 +1,7 @@
 #if DEBUG
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 import DrakkarUI
 import Foundation
@@ -593,10 +594,9 @@ extension ScenarioContext {
     /// Fails unless `url`, symlinks resolved, lies inside the scenario's root: what the run writes must
     /// never land in the user's folders, even through a broken sandbox.
     func requireInsideRoot(_ url: URL, _ what: String) throws {
-        let resolvedRoot = root.url.resolvingSymlinksInPath().path(percentEncoded: false)
-        let prefix = resolvedRoot.hasSuffix("/") ? resolvedRoot : resolvedRoot + "/"
-        let resolved = url.resolvingSymlinksInPath().path(percentEncoded: false)
-        try check(resolved.hasPrefix(prefix), "\(what) inside \(prefix)", got: resolved)
+        let resolvedRoot = PathKey.normalized(root.url)
+        let resolved = PathKey.normalized(url)
+        try check(PathKey.isStrictlyInside(resolved, resolvedRoot), "\(what) inside \(resolvedRoot)", got: resolved)
     }
 
     /// The last lines of a terminal screen, for a failure message.

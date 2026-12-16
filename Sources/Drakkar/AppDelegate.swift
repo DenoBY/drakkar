@@ -1027,9 +1027,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// `url` with `~` for the home folder, as Settings shows the settings file.
     private static func displayPath(_ url: URL) -> String {
-        let path = url.path(percentEncoded: false)
-        let home = FileManager.default.homeDirectoryForCurrentUser.path(percentEncoded: false)
-        return path.hasPrefix(home) ? "~/" + path.dropFirst(home.count) : path
+        PathKey.tilde(url, home: .homeDirectory)
     }
 
     /// Review's services: the files of working copies and their rollback on the host of their machine.

@@ -1,6 +1,7 @@
 #if DEBUG
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 import DrakkarUI
 import Foundation
@@ -797,8 +798,7 @@ enum MultiRepoScenario {
 
     /// The same folder, links and `/private` resolved.
     static func same(_ first: URL, _ second: URL) -> Bool {
-        first.standardizedFileURL.resolvingSymlinksInPath().path
-            == second.standardizedFileURL.resolvingSymlinksInPath().path
+        PathKey.normalized(first) == PathKey.normalized(second)
     }
 }
 #endif

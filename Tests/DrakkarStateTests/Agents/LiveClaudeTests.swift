@@ -348,7 +348,7 @@ struct LiveClaudeTests {
             #expect(!task.isEmpty)
             #expect(tab.customTitle == child.branch?.split(separator: "/").last.map(String.init))
             #expect(await eventually { tab.agentPane?.command?.command?.contains(" -- ") == true })
-            let mark = URL(filePath: DiskWorkspaces.realPath(child.path) + ".setup-ran")
+            let mark = URL(filePath: PathKey.real(child.path) + ".setup-ran")
             #expect(await eventually { fixture.disk.exists(mark) })
             LiveClaude.report("1: tab \(tab.customTitle ?? "?") task \(task.prefix(80))")
         }
@@ -523,13 +523,13 @@ struct LiveClaudeTests {
         await project.refreshGit(.paths([changed.path.appending(path: "edit.txt").path(percentEncoded: false)]))
         let targeted = ContinuousClock.now - clock
         let targetedFolders = runner.gitFolders.withLock { $0 }
-        let changedPath = DiskWorkspaces.realPath(changed.path)
+        let changedPath = PathKey.real(changed.path)
         LiveClaude.report(
             "8: full pass \(full), \(fullFolders.count) git runs in \(Set(fullFolders).count) folders; one file → "
                 + "\(targeted), \(targetedFolders.count) git runs, folders \(Set(targetedFolders).map { URL(filePath: $0).lastPathComponent })"
         )
         #expect(!targetedFolders.isEmpty)
-        #expect(Set(targetedFolders.map { DiskWorkspaces.realPath(URL(filePath: $0)) }) == [changedPath])
+        #expect(Set(targetedFolders.map { PathKey.real(URL(filePath: $0)) }) == [changedPath])
     }
 
     // MARK: - 10: a claude that claude runs

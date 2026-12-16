@@ -11,10 +11,10 @@ struct PaneNamesTests {
     @Test("A shell is named by the last folder of its header's path")
     func folder() {
         let tests = root.appending(path: ".worktrees/fix-reattach/tests", directoryHint: .isDirectory)
-        #expect(PaneNames.folder(of: tests, root: root, name: "drakkar") == "tests")
-        #expect(PaneNames.folder(of: root, root: root, name: "drakkar") == "drakkar")
+        #expect(PaneNames.folder(of: tests, root: root, name: "drakkar", home: nil) == "tests")
+        #expect(PaneNames.folder(of: root, root: root, name: "drakkar", home: nil) == "drakkar")
         let outside = URL(filePath: "/Volumes/ssd/wt/ws-3", directoryHint: .isDirectory)
-        #expect(PaneNames.folder(of: outside, root: root, name: "drakkar") == "ws-3")
+        #expect(PaneNames.folder(of: outside, root: root, name: "drakkar", home: nil) == "ws-3")
     }
 
     @Test("Shells in one folder go by their titles; a lone folder name stays")

@@ -1,6 +1,7 @@
 #if DEBUG
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 import DrakkarUI
 import Foundation
@@ -46,9 +47,9 @@ enum GitLogBranchDeleteScenario {
             try await s.disk.commit(pushed, writing: ["cart.txt": "cart\n"], in: repo)
             let origin = try await s.disk.addOrigin("shop.git", to: repo)
             // Deleting on the remote goes only to this bare repository, in the scenario's root.
-            let root = s.disk.repos.resolvingSymlinksInPath().path(percentEncoded: false)
+            let root = PathKey.normalized(s.disk.repos)
             try s.check(
-                origin.resolvingSymlinksInPath().path(percentEncoded: false).hasPrefix(root),
+                PathKey.isStrictlyInside(PathKey.normalized(origin), root),
                 "origin in the scenario's root \(root)",
                 got: origin.path(percentEncoded: false)
             )

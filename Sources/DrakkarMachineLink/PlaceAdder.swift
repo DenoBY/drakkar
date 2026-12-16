@@ -110,7 +110,7 @@ package final class PlaceAdder: PlaceAdding {
             machine: target.server,
             origin: mac.repository?.origin.map(shown(origin:)),
             path: "~/projects/\(target.root.lastPathComponent)",
-            folderWithoutGit: mac.repository == nil ? homeRelative(target.root) : nil,
+            folderWithoutGit: mac.repository == nil ? PathKey.tilde(target.root, home: .homeDirectory) : nil,
             adder: adder
         )
         adder.model = model
@@ -415,15 +415,6 @@ package final class PlaceAdder: PlaceAdding {
         if path.hasSuffix("/") { path = path.dropLast() }
         if path.hasSuffix(".git") { path = path.dropLast(4) }
         return path.isEmpty ? host : "\(host):\(path)"
-    }
-
-    /// `~/Documents/notes` of a folder under the home.
-    private static func homeRelative(_ folder: URL) -> String {
-        let home = FileManager.default.homeDirectoryForCurrentUser.path(percentEncoded: false)
-        let path = folder.path(percentEncoded: false)
-        let trimmed = path.count > 1 && path.hasSuffix("/") ? String(path.dropLast()) : path
-        guard trimmed.hasPrefix(home) else { return trimmed }
-        return "~/" + trimmed.dropFirst(home.hasSuffix("/") ? home.count : home.count + 1)
     }
 
     /// The send's line: `129 of 212 MB · 8.3 MB/s`, the speed once it is known.

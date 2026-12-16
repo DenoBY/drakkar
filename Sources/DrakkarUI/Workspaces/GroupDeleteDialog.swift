@@ -243,7 +243,7 @@ final class GroupDeleteDialog {
                 )
             )
         }
-        let folder = (removal.removed.path.path(percentEncoded: false) as NSString).abbreviatingWithTildeInPath
+        let folder = PathKey.tilde(removal.removed.path, home: store?.project?.machineHome)
         rows.append(
             row(
                 IconView(.folder, size: ReviewMetrics.dialogIcon, color: Theme.Color.textMuted),

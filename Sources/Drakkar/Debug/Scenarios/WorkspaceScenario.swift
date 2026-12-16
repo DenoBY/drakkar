@@ -600,8 +600,7 @@ enum WorkspaceScenario {
             try ScenarioCheckFailure.requireEqual(links, ["Forget", "Show where it was"], "the links in the block")
             // The nearest folder still there on this Mac: the one the workspace was in.
             let shown = try s.ui.button("Show where it was", in: window, inside: row).toolTip ?? ""
-            let above = (workspace.path.deletingLastPathComponent().path(percentEncoded: false) as NSString)
-                .abbreviatingWithTildeInPath
+            let above = PathKey.tilde(workspace.path.deletingLastPathComponent(), home: .homeDirectory)
             try s.check(shown.hasSuffix(above), "the hint names \(above)", got: shown)
             let nameX = try s.found(nameLabel(name, in: row), "the name on the row").frame.minX
             let forget = try s.ui.button("Forget", in: window, inside: row)
@@ -671,8 +670,7 @@ enum WorkspaceScenario {
     /// Writes the transcript of `session` as Claude Code does, a prompt and its answer, where sessions
     /// that ran in `cwd` go.
     private static func writeTranscript(_ session: String, cwd: URL, in claude: ClaudeHome) throws {
-        var path = cwd.path(percentEncoded: false)
-        if path.count > 1, path.hasSuffix("/") { path.removeLast() }
+        let path = PathKey.plain(cwd)
         let folder = claude.projects.appending(path: ProjectFolderName.encode(path), directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let started = Date.now.addingTimeInterval(-120)

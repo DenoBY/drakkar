@@ -1,3 +1,4 @@
+import DrakkarModel
 import Foundation
 
 /// What a git refresh reads again.
@@ -57,8 +58,6 @@ nonisolated struct GitRefreshRouter: Sendable {
 
     /// Git's records of a worktree whose change changes the list, which the host reads again.
     private static let recordFiles: Set<String> = ["locked", "gitdir", "drakkar.json"]
-    /// The folders macOS links into `/private`; FSEvents reports the `/private` spelling.
-    private static let privateLinks = ["/private/var/", "/private/tmp/", "/private/etc/"]
 
     private let mainRoot: String
     private let mainGitdir: String?
@@ -163,12 +162,9 @@ nonisolated struct GitRefreshRouter: Sendable {
         targets.main = true
     }
 
-    /// The path as a key: without the `/private` macOS adds and with one `/` at the end.
+    /// The path as a key: without the `/private` macOS adds, which FSEvents reports, and with one `/` at the end.
     static func key(_ path: String) -> String {
-        var path = path
-        if privateLinks.contains(where: { path.hasPrefix($0) }) {
-            path.removeFirst("/private".count)
-        }
+        let path = PathKey.withoutPrivate(path)
         return path.hasSuffix("/") ? path : path + "/"
     }
 }

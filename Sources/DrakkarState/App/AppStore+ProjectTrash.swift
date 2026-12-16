@@ -22,6 +22,8 @@ package struct ProjectTrashFacts: Sendable, Hashable {
     package var name: String
     /// The server of a project that lives only there, whose folder goes; `nil` for this Mac's.
     package var server: String?
+    /// The home folder of the machine of ``root``; `nil` when not known.
+    package var home: URL? = .homeDirectory
     /// The server whose place stays, for a project of this Mac that also has one; `nil` for none.
     package var keptOn: String?
     /// The folders of the project's workspaces on the machine.
@@ -47,6 +49,11 @@ package struct ProjectTrashFacts: Sendable, Hashable {
     package var folderBytes: Int64?
     package var workspaceBytes: Int64?
     package var copyBytes: Int64?
+
+    /// ``root`` as people read it, `~` for the home folder of its machine.
+    package var shownRoot: String {
+        PathKey.tilde(root, home: home)
+    }
 }
 
 /// A step of a project's purge, for whoever shows it going: the teardown of which workspace runs, or the folder going.
@@ -111,6 +118,7 @@ extension AppStore {
         var facts = ProjectTrashFacts(root: root, name: known.name)
         let machine = serverOnlyHost(ofProjectAt: root)
         facts.server = machine.flatMap(machines.serverName(of:))
+        facts.home = home(of: machine)
         if machine == nil, let first = known.places.first { facts.keptOn = machines.serverName(of: first.hostId) }
         guard let (services, client) = machineParts(of: root, on: machine) else { return facts }
         if let open = project(at: root) {
@@ -611,16 +619,15 @@ extension AppStore {
     /// Tells the user what the purge of the project of `record` left at `path`.
     private func tell(_ part: PurgeLeftoverPart, at path: URL, of record: TrashedProjectRecord) {
         let name = record.project.name
-        var shown = path.path(percentEncoded: false)
+        let shown: String
         let title: String
         if let machine = record.machine {
             let server = machines.serverName(of: machine) ?? "its server"
             title = "\(name) not deleted on \(server)"
-            if shown.count > 1, shown.hasSuffix("/") { shown.removeLast() }
-            shown += " on \(server)"
+            shown = PathKey.plain(path) + " on \(server)"
         } else {
             title = "\(name) not moved to the Trash"
-            shown = (shown as NSString).abbreviatingWithTildeInPath
+            shown = shownPath(path, on: nil)
         }
         let detail =
             switch part {

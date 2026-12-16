@@ -20,7 +20,7 @@ nonisolated struct TranscriptBlockBuilder {
 
     /// Paths inside it are shown relative to it.
     var root: String?
-    /// Paths inside it are shown with `~`.
+    /// The home folder of the machine the agent runs on: paths inside it are shown with `~`.
     var home: String?
     var timeZone: TimeZone = .current
 
@@ -439,20 +439,14 @@ nonisolated struct TranscriptBlockBuilder {
 
     /// A path inside the project relative to it, one in the home folder with `~`, as the agent shows them.
     func displayPath(_ text: String) -> String {
-        if let root, !root.isEmpty {
-            let prefix = root.hasSuffix("/") ? root : root + "/"
-            // A standardized root drops `/private` from `/private/tmp`; the agent logs the real path.
-            for prefix in [prefix, "/private" + prefix] where text.hasPrefix(prefix) {
-                return String(text.dropFirst(prefix.count))
-            }
+        // A standardized root drops `/private` from `/private/tmp`; the agent logs the real path.
+        if let root, let inner = PathKey.relative(PathKey.withoutPrivate(text), to: PathKey.withoutPrivate(root)),
+            !inner.isEmpty
+        {
+            return inner
         }
-        if let home, !home.isEmpty {
-            let prefix = home.hasSuffix("/") ? home : home + "/"
-            if text.hasPrefix(prefix) {
-                return "~/" + text.dropFirst(prefix.count)
-            }
-        }
-        return text
+        guard let home else { return text }
+        return PathKey.tilde(text, home: home)
     }
 }
 

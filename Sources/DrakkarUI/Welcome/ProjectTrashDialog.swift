@@ -237,8 +237,7 @@ private final class TrashBody: FlippedView, DialogBody {
 
     /// The folder, the workspaces, the copies and Drakkar's data, as far as the project has them.
     private static func goes(_ facts: ProjectTrashFacts) -> [TrashLine] {
-        let path = (facts.root.path(percentEncoded: false) as NSString).abbreviatingWithTildeInPath
-        let shown = path.hasSuffix("/") && path.count > 1 ? String(path.dropLast()) : path
+        let shown = facts.shownRoot
         var lines: [TrashLine]
         if let server = facts.server {
             lines = [
@@ -293,13 +292,11 @@ private final class TrashBody: FlippedView, DialogBody {
 
     /// `~/.drakkar/worktrees/primrose-77c1e0a2`; a folder inside the project as `drakkar/.worktrees`.
     private static func folderName(_ folder: URL, of facts: ProjectTrashFacts) -> String {
-        let path = folder.path(percentEncoded: false)
-        let root = facts.root.path(percentEncoded: false)
-        let trimmed = path.hasSuffix("/") ? String(path.dropLast()) : path
-        if let inner = PathKey.relative(trimmed, to: root), !inner.isEmpty {
+        let path = PathKey.plain(folder)
+        if let inner = PathKey.relative(path, to: facts.root.path(percentEncoded: false)), !inner.isEmpty {
             return facts.root.lastPathComponent + "/" + inner
         }
-        return (trimmed as NSString).abbreviatingWithTildeInPath
+        return PathKey.tilde(path, home: facts.home)
     }
 
     /// What stays of the project: the agent's sessions, or its place on a server.

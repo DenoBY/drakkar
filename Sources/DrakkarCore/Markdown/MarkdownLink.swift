@@ -1,3 +1,4 @@
+import DrakkarModel
 import Foundation
 
 /// Where a link or an image of a Markdown file points.
@@ -156,10 +157,10 @@ package struct FileReference: Sendable, Hashable {
     package init?(answer text: String, inCopyAt root: String?) {
         var path = Substring(text)
         if path.first == "/" {
-            guard let root, root != "/" else { return nil }
-            let prefix = root.hasSuffix("/") ? root : root + "/"
-            guard path.hasPrefix(prefix) else { return nil }
-            path = path.dropFirst(prefix.count)
+            guard let root, root != "/", let inner = PathKey.relative(text, to: root), !inner.isEmpty else {
+                return nil
+            }
+            path = Substring(inner)
         }
         var line: Int?
         if let colon = path.lastIndex(of: ":") {

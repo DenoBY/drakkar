@@ -1,6 +1,7 @@
 #if DEBUG
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarServices
 import DrakkarState
 import DrakkarUI
@@ -251,7 +252,7 @@ extension ScratchScenario {
         } expect: {
             let content = try run.content()
             _ = try s.ui.label(didNotStart, in: window, inside: content)
-            let shown = (folder.path(percentEncoded: false) as NSString).abbreviatingWithTildeInPath
+            let shown = PathKey.tilde(folder, home: .homeDirectory)
             _ = try s.ui.label("folder not found: \(shown)", in: window, inside: content)
             _ = try s.ui.button("Try again", in: window, inside: content)
             try run.requireStatus("error", .error)
@@ -283,8 +284,8 @@ extension ScratchScenario {
         } expect: {
             let fresh = try run.agent()
             try s.requireTyping(into: fresh, in: window)
-            let wanted = folder.resolvingSymlinksInPath().path(percentEncoded: false)
-            let directory = fresh.directory.resolvingSymlinksInPath().path(percentEncoded: false)
+            let wanted = PathKey.normalized(folder)
+            let directory = PathKey.normalized(fresh.directory)
             try ScenarioCheckFailure.requireEqual(directory, wanted, "the agent's folder")
         }
     }

@@ -1,4 +1,5 @@
 import Darwin
+import DrakkarModel
 import Foundation
 
 /// A folder only this user can enter: control sockets of ssh masters, the askpass socket and its
@@ -25,7 +26,7 @@ package struct PrivateDirectory: Sendable, Hashable {
         let name = "dks-" + String(fnv1a([dataFolder]).prefix(8))
         guard length > 0 else { return "/tmp/\(name)-\(getuid())" }
         let temporary = String(printed: buffer.prefix(length - 1).map { UInt8(bitPattern: $0) })
-        return (temporary.hasSuffix("/") ? temporary : temporary + "/") + name
+        return PathKey.joined(temporary, name)
     }
 
     /// Creates the folder with mode 0700, or checks the one that is there.
@@ -35,7 +36,7 @@ package struct PrivateDirectory: Sendable, Hashable {
     /// - Throws: `SSHError.unsafeDirectory` when the path is a link, not a folder, someone else's
     ///   or open to others; `.socketPathTooLong` when a socket in it would not fit `sun_path`.
     package static func prepare(_ path: String) throws(SSHError) -> PrivateDirectory {
-        let path = path.hasSuffix("/") && path.count > 1 ? String(path.dropLast()) : path
+        let path = PathKey.plain(path)
         // The longest name placed here is a control socket's.
         guard path.utf8.count + 1 + ControlSocketName.length <= socketPathLimit else {
             throw .socketPathTooLong(path)

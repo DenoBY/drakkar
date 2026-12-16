@@ -98,6 +98,8 @@ struct PathKeyTests {
         #expect(PathKey.tilde("/home/dev", home: URL(filePath: server, directoryHint: .isDirectory)) == "~")
         #expect(PathKey.tilde("/home/dev/x", home: nil as URL?) == "/home/dev/x")
         #expect(PathKey.tilde("/Users/deno/x", home: "/Users/den") == "/Users/deno/x")
+        let folder = URL(filePath: "/home/dev/projects/", directoryHint: .isDirectory)
+        #expect(PathKey.tilde(folder, home: URL(filePath: server, directoryHint: .isDirectory)) == "~/projects")
     }
 
     private static func folder() throws -> URL {

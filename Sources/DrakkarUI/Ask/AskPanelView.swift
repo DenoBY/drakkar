@@ -131,7 +131,7 @@ package final class AskPanelView: Surface {
     /// The copy's root and its files, once listed: the answers link the files it has.
     private func location(of copy: URL) -> MarkdownLocation {
         let root = copy.path(percentEncoded: false)
-        let trimmed = root.count > 1 && root.hasSuffix("/") ? String(root.dropLast()) : root
+        let trimmed = PathKey.plain(root)
         guard let files = files?(place) else { return MarkdownLocation(path: "", root: trimmed) }
         let listing = files.listings[copy]
         if listing?.isListed != true, !listedCopies.contains(copy) {
