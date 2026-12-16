@@ -267,8 +267,9 @@ extension HostEngine {
     ) async -> ToolProject {
         let project = await toolProject(of: place)
         let shown = (rows?.rows ?? []).map { URL(filePath: $0.path, directoryHint: .isDirectory) }
-        let namesUnlisted = named.map { project.workspaces(named: $0).isEmpty } ?? false
-        guard readAgain || namesUnlisted || !project.lists(folder) || project.listsUnmarked || project.misses(shown)
+        // A list that lags may hold one workspace of a name two share, or none: a name is found only in a fresh one.
+        let namesWorkspace = named != nil
+        guard readAgain || namesWorkspace || !project.lists(folder) || project.listsUnmarked || project.misses(shown)
         else { return project }
         await lists.readAgain(project.root)
         return await toolProject(of: place)
