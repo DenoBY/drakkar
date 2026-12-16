@@ -62,7 +62,7 @@ struct SettingsRootView: View {
     }
 
     private var nav: some View {
-        VStack(alignment: .leading, spacing: DesignTokens.Space.s2) {
+        VStack(alignment: .leading, spacing: SettingsMetrics.navItemGap) {
             SettingsSearchField(
                 text: $model.query,
                 placeholder: "Search settings",
@@ -73,8 +73,7 @@ struct SettingsRootView: View {
             .padding(.bottom, DesignTokens.Space.s8)
             ForEach(model.visibleGroups, id: \.self) { group in
                 if group != model.visibleGroups.first {
-                    // The gap between groups is 12 with the list's own gap on each side; no line, no title.
-                    Color.clear.frame(height: DesignTokens.Space.s12 - 2 * DesignTokens.Space.s2)
+                    Color.clear.frame(height: SettingsMetrics.navGroupGap)
                 }
                 ForEach(group) { page in
                     NavItem(page: page, isCurrent: page == model.page, count: model.matchCount(on: page)) {
@@ -341,7 +340,7 @@ struct SettingsPageView: View {
                         : "Each project still opens with the tabs it had when you closed it.",
                     highlighted: lit(.start)
                 ) {
-                    SettingsSegmented(
+                    KitSegmented(
                         options: [
                             SettingsSegment(
                                 id: DrakkarCore.Settings.StartBehavior.reopen.rawValue,
@@ -514,7 +513,7 @@ struct SettingsPageView: View {
                     + "Block and Underline apply everywhere.",
                 highlighted: lit(.cursor)
             ) {
-                SettingsSegmented(
+                KitSegmented(
                     options: [
                         SettingsSegment(id: "bar", label: "Bar"), SettingsSegment(id: "block", label: "Block"),
                         SettingsSegment(id: "underline", label: "Underline"),
@@ -523,7 +522,7 @@ struct SettingsPageView: View {
                 ) { id in model.update { $0.cursor = DrakkarCore.Settings.CursorStyle(rawValue: id) ?? .block } }
             }
             SettingsRow(.option, hint: optionHint, highlighted: lit(.option)) {
-                SettingsSegmented(
+                KitSegmented(
                     options: [
                         SettingsSegment(id: DrakkarCore.Settings.OptionKey.symbols.rawValue, label: "Types symbols"),
                         SettingsSegment(id: DrakkarCore.Settings.OptionKey.leftMeta.rawValue, label: "Left ⌥ is Meta"),
@@ -615,8 +614,8 @@ struct SettingsPageView: View {
                             width: nil,
                             commit: saveWorktreesFolder
                         )
-                        SettingsButton(title: "Choose…") { chooseWorktreesFolder() }
-                        SettingsButton(title: "Reset") {
+                        KitButton(title: "Choose…") { chooseWorktreesFolder() }
+                        KitButton(title: "Reset") {
                             model.update { $0.worktreesFolder = WorktreeLocation.defaultRoot }
                         }
                     }
@@ -670,7 +669,7 @@ struct SettingsPageView: View {
                         : "The file as it will be after merge, changes marked in the gutter.",
                     highlighted: lit(.review)
                 ) {
-                    SettingsSegmented(
+                    KitSegmented(
                         options: [
                             SettingsSegment(id: DrakkarCore.Settings.ReviewOpenMode.diff.rawValue, label: "Diff"),
                             SettingsSegment(
@@ -777,7 +776,7 @@ private struct AgentPathField: View {
         VStack(alignment: .leading, spacing: DesignTokens.Space.s6) {
             HStack(spacing: DesignTokens.Space.s8) {
                 SettingsMonoLine(text: shownPath)
-                SettingsButton(title: "Choose…") { choose() }
+                KitButton(title: "Choose…") { choose() }
             }
             .frame(maxWidth: SettingsMetrics.pathWidth)
             status
@@ -852,7 +851,7 @@ private struct TerminalPreview: View {
     var family: String
     var size: Double
 
-    private typealias Palette = DesignTokens.Color
+    private typealias Palette = Theme.Color
 
     private var lines: [[(String, RGBA)]] {
         [

@@ -6,11 +6,11 @@ import DrakkarState
 /// Sizes of "Move settings to the project?": script rows 26 tall in a box with 6-point corners, the
 /// Committed select 120×26 beside its note.
 enum MoveToProjectMetrics {
-    static let rowHeight = Scale.length(26)
+    static let rowHeight: CGFloat = DesignTokens.Size.s26
     static let rowInset: CGFloat = DesignTokens.Space.s10
     static let iconGap: CGFloat = DesignTokens.Space.s6
     static let selectWidth = Scale.length(120)
-    static let selectHeight = Scale.length(26)
+    static let selectHeight: CGFloat = DesignTokens.Size.s26
     static let selectGap: CGFloat = DesignTokens.Space.s10
     /// The note starts this much lower than the select, level with its text.
     static let noteTop: CGFloat = DesignTokens.Space.s4

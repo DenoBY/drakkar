@@ -9,14 +9,11 @@ import DrakkarState
 private enum ResolveConflictMetrics {
     static let width = Scale.length(480)
     static let questionWidth = Scale.length(460)
-    static let pathFont = DesignTokens.Text.small.size
     static let linkArrow: CGFloat = 10
-    static let sideHead = Scale.length(30)
-    static let valueMono = DesignTokens.Text.monoHint.size
+    static let sideHead: CGFloat = DesignTokens.Size.s30
     static let valueInsets = Scale.size(width: 12, height: 11)
-    static let valueMinHeight = Scale.length(40)
-    static let fileFont = DesignTokens.Text.small.size
-    static let fileLine: CGFloat = DesignTokens.Space.s20
+    static let valueMinHeight: CGFloat = DesignTokens.Size.s40
+    static let fileLine: CGFloat = DesignTokens.Size.s20
 }
 
 /// Resolve conflict: what each side of a conflict no edit of a file resolves did to it, and the choices
@@ -79,7 +76,7 @@ enum ResolveConflictDialog {
             default: FileIconContent(fileName: (path as NSString).lastPathComponent)
             }
         let folder = (path as NSString).deletingLastPathComponent
-        let font = DesignTokens.Text.code.resized(to: ResolveConflictMetrics.pathFont)
+        let font = DesignTokens.Text.monoLabel.nsFont
         let text = NSMutableAttributedString(
             attributedString: GitFormat.text(folder.isEmpty ? "" : folder + "/", font, Theme.Color.textMuted)
         )
@@ -127,7 +124,7 @@ enum ConflictChoiceQuestion {
                 gapBefore: 0
             )
         ]
-        let font = DesignTokens.Text.code.resized(to: ResolveConflictMetrics.fileFont)
+        let font = DesignTokens.Text.monoLabel.nsFont
         for (index, file) in question.files.enumerated() {
             items.append(
                 .init(
@@ -222,7 +219,7 @@ private final class SideColumn: FlippedView {
         value.attributedStringValue = ResolveConflictDialog.text(
             content,
             font: Typography.row,
-            mono: DesignTokens.Text.code.resized(to: ResolveConflictMetrics.valueMono),
+            mono: DesignTokens.Text.monoHint.nsFont,
             lineHeight: DesignTokens.Text.small.lineHeight
         )
         head.dividers = [.bottom]

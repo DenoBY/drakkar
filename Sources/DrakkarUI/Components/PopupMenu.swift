@@ -4,7 +4,7 @@ import DrakkarCore
 /// The search row of a menu, as the branch menu has it: a muted magnifier, then a borderless field.
 enum MenuSearchRow {
     /// The row's height, the icon and where the field starts.
-    static let height = Scale.length(32)
+    static let height: CGFloat = DesignTokens.Size.s32
     static let icon: CGFloat = 14
     static let iconX: CGFloat = DesignTokens.Space.s8
     static let iconTop = ((height - icon) / 2).rounded()
@@ -51,9 +51,6 @@ private enum MenuMetrics {
     static let anchorGap: CGFloat = DesignTokens.Space.s4
     /// Gap between a split button and the menu of its `⌄` above it.
     static let splitGap: CGFloat = DesignTokens.Space.s6
-    /// Divider: `height: 1px; margin: 5px 4px`.
-    static let dividerInset: CGFloat = DesignTokens.Space.s4
-    static let dividerMargin = Scale.length(5)
     /// The left column of a row: icon or glyph.
     static let iconColumn: CGFloat = 16
     static let icon: CGFloat = 14
@@ -61,23 +58,18 @@ private enum MenuMetrics {
     static let disclosureGap: CGFloat = DesignTokens.Space.s4
     /// The `›` column of rows that lead further.
     static let moreColumn: CGFloat = 12
-    /// The ✓ column before the icon and title, as wide as the icon's: ticked rows and rows with an icon keep
-    /// their titles in one column.
-    static let tickColumn: CGFloat = iconColumn
     /// Room always kept for the title when a note is long.
-    static let titleReserve = Scale.length(40)
-    /// Font size of group rows (Recent, Local, Remote).
-    static let groupFont = DesignTokens.Text.body.size
+    static let titleReserve: CGFloat = DesignTokens.Size.s40
     /// Icon in a header row.
     static let headerIcon: CGFloat = 12
     /// The tag on the right of a row: `height: 18px; padding: 0 6px`.
-    static let tagHeight = Scale.length(18)
+    static let tagHeight: CGFloat = DesignTokens.Size.s18
     static let tagPadding: CGFloat = DesignTokens.Space.s6
     /// The key hint line at the bottom: 24 tall, 5 below the rows, reaching the menu's edges;
     /// `padding: 0 14px`.
-    static let hintsHeight: CGFloat = DesignTokens.Space.s24
+    static let hintsHeight: CGFloat = DesignTokens.Size.s24
     static let hintsGap = Scale.length(5)
-    static let hintsPadding = Scale.length(14)
+    static let hintsPadding: CGFloat = DesignTokens.Space.s14
     /// The footnote of the compare base list: `margin: 6px 0 2px; padding: 6px 8px 0` under a divider.
     static let footnoteGap: CGFloat = DesignTokens.Space.s6
     static let footnoteInset: CGFloat = DesignTokens.Space.s8
@@ -86,7 +78,7 @@ private enum MenuMetrics {
     static let submenuHoverDelay: Duration = .milliseconds(200)
     /// A row with a second line: `padding: 6px 8px`, the title's line, 1, the caption's line.
     static let twoLineTop: CGFloat = DesignTokens.Space.s6
-    static let twoLineTitle = Scale.length(18)
+    static let twoLineTitle: CGFloat = DesignTokens.Size.s18
     static let twoLineGap: CGFloat = 1
     static let twoLineSubtitle: CGFloat = DesignTokens.Space.s16
     static let twoLineRowHeight = twoLineTop * 2 + twoLineTitle + twoLineGap + twoLineSubtitle
@@ -749,11 +741,10 @@ package final class PopupMenu: Surface, OverlayMenu {
                 rows.append(row)
                 y += MenuRowView.height(of: item)
             case .divider:
-                let inset = MenuMetrics.dividerInset
-                let line = view(at: index) { Surface(background: Theme.Color.borderDivider) }
-                line.frame = NSRect(x: inset, y: y + MenuMetrics.dividerMargin, width: width - inset * 2, height: 1)
+                let line = view(at: index) { MenuDivider.view() }
+                line.frame = MenuDivider.frame(top: y, width: width)
                 line.autoresizingMask = .width
-                y += MenuMetrics.dividerMargin * 2 + 1
+                y += MenuDivider.height
             case .header(let title, let glyph, let glyphColor, let icon, let trailing):
                 let header = view(at: index) {
                     MenuHeaderView(title: title, glyph: glyph, glyphColor: glyphColor, icon: icon, trailing: trailing)
@@ -1111,7 +1102,7 @@ extension PopupMenu {
                 width += side + TextLabel(note, style: DesignTokens.Text.monoSmall).fittingWidth
             }
             if item.showsMore { width += MenuMetrics.moreColumn + side }
-            if item.tick != nil { width += MenuMetrics.tickColumn + side }
+            if item.tick != nil { width += MenuTick.column + side }
             if let status = item.status {
                 width += side + Metrics.dotMedium
                 if let word = status.word {
@@ -1250,7 +1241,7 @@ final class MenuRowView: Surface {
             item.monoTitle
             ? Typography.monoRow
             : (item.isGroup
-                ? DesignTokens.Text.heading.resized(to: MenuMetrics.groupFont) : DesignTokens.Text.body.nsFont)
+                ? DesignTokens.Text.bodySemibold.nsFont : DesignTokens.Text.body.nsFont)
         title = TextLabel(item.title, font: font, color: foreground)
         if let count = item.titleCount {
             let text = NSMutableAttributedString(
@@ -1306,15 +1297,7 @@ final class MenuRowView: Surface {
         subtitle = item.subtitle.map {
             TextLabel($0, style: DesignTokens.Text.caption, color: disabled ?? Theme.Color.textMuted)
         }
-        tick = item.tick.map {
-            let tick = TextLabel(
-                $0 ? "✓" : "",
-                style: DesignTokens.Text.caption,
-                color: disabled ?? Theme.Color.textBody
-            )
-            tick.alignment = .center
-            return tick
-        }
+        tick = item.tick.map { MenuTick.label($0, color: disabled ?? Theme.Color.textBody) }
         super.init(cornerRadius: DesignTokens.Radius.sm)
         toolTip = item.hint
         [disclosure, iconView, title, titleDot, statusWord, statusDot, detail, note, tagView, more, tick, subtitle]
@@ -1381,8 +1364,8 @@ final class MenuRowView: Surface {
         let height = subtitle == nil ? bounds.height : MenuMetrics.twoLineTitle
         var x = DesignTokens.Space.s8 + item.indent
         if let tick {
-            place(tick, x: x, top: top, height: height, width: MenuMetrics.tickColumn)
-            x += MenuMetrics.tickColumn + DesignTokens.Space.s8
+            place(tick, x: x, top: top, height: height, width: MenuTick.column)
+            x += MenuTick.column + DesignTokens.Space.s8
         }
         if let disclosure {
             let side = MenuMetrics.iconColumn
@@ -1560,6 +1543,37 @@ private final class MenuTagView: Surface {
     override func layout() {
         super.layout()
         place(label, x: MenuMetrics.tagPadding, height: bounds.height, width: label.fittingWidth)
+    }
+}
+
+/// The ✓ of the current choice in a menu or list: caption `text-body` centred in a column as wide as an icon's, 8 in
+/// from the row's left; the other rows keep the column empty, so their titles stay in one column.
+enum MenuTick {
+    static let left = DesignTokens.Space.s8
+    static let column: CGFloat = 16
+
+    /// The ✓ when `isOn`, an empty column otherwise.
+    static func label(_ isOn: Bool, color: RGBA = Theme.Color.textBody) -> TextLabel {
+        let tick = TextLabel(isOn ? "✓" : "", style: DesignTokens.Text.caption, color: color)
+        tick.alignment = .center
+        return tick
+    }
+}
+
+/// The line between groups of a menu: `border-divider`, `height: 1px; margin: 5px 4px`.
+enum MenuDivider {
+    static let inset: CGFloat = DesignTokens.Space.s4
+    static let margin = Scale.length(5)
+    /// The room it takes in the list, its margins included.
+    static var height: CGFloat { margin * 2 + 1 }
+
+    static func view() -> Surface {
+        Surface(background: Theme.Color.borderDivider)
+    }
+
+    /// The line's frame in a list `width` wide, its room starting at `top`.
+    static func frame(top: CGFloat, width: CGFloat) -> NSRect {
+        NSRect(x: inset, y: top + margin, width: width - inset * 2, height: 1)
     }
 }
 

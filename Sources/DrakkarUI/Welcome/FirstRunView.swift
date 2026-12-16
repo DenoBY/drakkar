@@ -248,7 +248,7 @@ private final class AgentWarning: Surface {
         let text = NSMutableAttributedString(
             string: agent.name,
             attributes: [
-                .font: DesignTokens.Text.monoSmall.resized(to: DesignTokens.Text.small.size),
+                .font: DesignTokens.Text.monoLabel.nsFont,
                 .foregroundColor: Theme.Color.textPrimary.nsColor,
             ]
         )

@@ -601,7 +601,7 @@ private final class PictureCanvas: FlippedView {
 /// PDFKit draws pages on its own threads, so the page knows no actor.
 private nonisolated final class PaperPage: PDFPage {
     override func draw(with box: PDFDisplayBox, to context: CGContext) {
-        let paper = DesignTokens.Color.pdfPage
+        let paper = Theme.Color.pdfPage
         context.setFillColor(paper.nsColor.cgColor)
         context.fill(bounds(for: box))
         super.draw(with: box, to: context)

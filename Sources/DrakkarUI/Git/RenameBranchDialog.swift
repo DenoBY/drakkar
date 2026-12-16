@@ -5,7 +5,7 @@ import DrakkarState
 
 /// Sizes of Rename branch besides ``NewBranchMetrics``, whose form it has.
 private enum RenameBranchMetrics {
-    static let checkboxRow: CGFloat = DesignTokens.Space.s28
+    static let checkboxRow: CGFloat = DesignTokens.Size.s28
     /// The explanation sits 2 under the box's row, its text in line with the box's label.
     static let explanationGap: CGFloat = DesignTokens.Space.s2
     static let explanationIndent = Metrics.checkboxSize + DesignTokens.Space.s8

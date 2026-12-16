@@ -7,7 +7,7 @@ import DrakkarState
 enum MergeMessageMetrics {
     /// The space above the block, so a Rebase, which has no field, leaves none.
     static let top: CGFloat = DesignTokens.Space.s12
-    static let labelHeight = Scale.length(18)
+    static let labelHeight: CGFloat = DesignTokens.Size.s18
     static let gap: CGFloat = DesignTokens.Space.s6
     static let lineHeight = Scale.length(19)
     static let inset = Scale.size(width: 10, height: 7)

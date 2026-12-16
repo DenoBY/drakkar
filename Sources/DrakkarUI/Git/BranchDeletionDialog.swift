@@ -6,8 +6,6 @@ import DrakkarState
 /// Sizes of the question before deleting branches.
 private enum BranchDeletionMetrics {
     static let width = Scale.length(480)
-    /// The branches' names: mono 12, as the copies' names of Clean up.
-    static let listFont = DesignTokens.Text.small.size
     /// `gap: 2px` between the lines of a group.
     static let lineGap: CGFloat = DesignTokens.Space.s2
 }
@@ -152,7 +150,7 @@ struct BranchDeletionDialog {
     /// The group's header, muted, over a line per branch: its name in mono, then its word muted.
     private static func text(of group: BranchDeletionQuestion.Group) -> NSAttributedString {
         let sans = DesignTokens.Text.small.nsFont
-        let mono = DesignTokens.Text.code.resized(to: BranchDeletionMetrics.listFont)
+        let mono = DesignTokens.Text.monoLabel.nsFont
         let text = RichText(lineGap: BranchDeletionMetrics.lineGap)
         text.add(group.header, sans, Theme.Color.textMuted)
         for line in group.lines {

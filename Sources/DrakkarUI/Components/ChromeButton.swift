@@ -2,13 +2,15 @@ import AppKit
 import DrakkarCore
 import DrakkarModel
 
-/// Sizes of buttons: primary `padding: 0 14px`, icon buttons 32×28, the `▾` of "+ New workspace"
+/// Sizes of buttons, AppKit and SwiftUI: primary `padding: 0 14px`, icon buttons 32×28, the `▾` of "+ New workspace"
 /// with an 11-point chevron.
-private enum ButtonMetrics {
+enum ButtonMetrics {
     static let icon: CGFloat = 15
-    static let primaryPadding = Scale.length(14)
-    /// Toolbar icon buttons are a little wider than tall.
-    static let toolbarExtraWidth: CGFloat = DesignTokens.Space.s4
+    /// The icon before the title of a SwiftUI button, as `+ Add`.
+    static let labelIcon: CGFloat = 14
+    static let primaryPadding: CGFloat = DesignTokens.Space.s14
+    /// Toolbar icon buttons are a little wider than tall: 32 by `size-control`.
+    static let toolbarWidth: CGFloat = DesignTokens.Size.s32
     static let splitChevron: CGFloat = 11
     static let trailingIcon: CGFloat = 10
     /// The icon of an ``ChromeButton/Style/icon`` button.
@@ -273,7 +275,7 @@ package class ChromeButton: NSControl {
     override package var intrinsicContentSize: NSSize {
         if style == .toolbar, title.isEmpty {
             return NSSize(
-                width: DesignTokens.Size.control + ButtonMetrics.toolbarExtraWidth,
+                width: ButtonMetrics.toolbarWidth,
                 height: DesignTokens.Size.control
             )
         }
@@ -308,7 +310,7 @@ package class ChromeButton: NSControl {
         if [.secondary, .destructive, .outline].contains(style) {
             let border = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: radius, yRadius: radius)
             Theme.Color.borderControl.nsColor.setStroke()
-            border.lineWidth = 1
+            border.lineWidth = Metrics.borderWidth
             border.stroke()
         }
         drawContent()

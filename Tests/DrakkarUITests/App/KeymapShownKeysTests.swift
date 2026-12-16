@@ -17,6 +17,18 @@ struct KeymapShownKeysTests {
         #expect(Keymap.tip("Open a project", command: "openProject", in: [:], fixed: []) == "Open a project")
     }
 
+    @Test("Every command a text of the State names is a Keymap command, and its text follows the keymap")
+    func namedCommands() throws {
+        let ids = Set(Keymap.commands.map(\.id))
+        #expect(NamedCommand.allCases.allSatisfy { ids.contains($0.rawValue) })
+        let push = try #require(Keymap.commands.first { $0.id == "push" })
+        let keymap = Keymap.assigning(Shortcut("⌥⌘P"), to: push, in: [:])
+        #expect(
+            UpstreamText.branchHint(.unset, ahead: 0, behind: 0, branch: "x", keys: Keymap.commandKeys(in: keymap))
+                == "Not on origin yet: Push… (⌥⌘P) puts it there"
+        )
+    }
+
     @Test("After Commit gets another shortcut, the Git log's Commit… link and the branch menu's Commit… show it")
     func commitFollowsKeymap() async throws {
         let bench = try BenchProject(name: "keymap")

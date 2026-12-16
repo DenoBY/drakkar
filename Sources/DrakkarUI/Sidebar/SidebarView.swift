@@ -6,7 +6,7 @@ import DrakkarState
 /// Sizes of the status bar, the same in every window.
 private enum SidebarMetrics {
     /// Status bar: `gap: 18px; padding: 0 14px`.
-    static let statusGap = Scale.length(18)
+    static let statusGap: CGFloat = DesignTokens.Space.s18
     static let statusPadding = Metrics.statusBarPadding
     /// Labels carry a little slack on the right; the gap takes it back.
     static let labelSlack: CGFloat = 4

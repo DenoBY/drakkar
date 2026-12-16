@@ -233,7 +233,7 @@ package final class NoteEditorView: Surface, NSTextViewDelegate {
     }
 
     private static func caption(agent: AgentKind?, lines: String, commit: NoteCommit?) -> NSAttributedString {
-        let font = DesignTokens.Text.caption.resized(to: ReviewMetrics.editorCaption)
+        let font = DesignTokens.Text.hint.nsFont
         let rich = RichText()
         if let agent {
             let reader = commit.map { "\(agent.name) in \($0.copy)" } ?? agent.name
@@ -241,7 +241,7 @@ package final class NoteEditorView: Surface, NSTextViewDelegate {
         }
         rich.add(lines, font, Theme.Color.textMuted)
         guard let commit else { return rich.value }
-        let mono = DesignTokens.Text.monoSmall.resized(to: ReviewMetrics.editorCaption)
+        let mono = DesignTokens.Text.monoHint.nsFont
         return rich.add(" of ", font, Theme.Color.textMuted).add(commit.hash, mono, Theme.Color.textMuted).value
     }
 

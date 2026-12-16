@@ -1,18 +1,19 @@
 import AppKit
+import DrakkarCore
 import DrakkarModel
 import DrakkarState
 
 /// Sizes of the scrolling tab strips and their ▾.
 enum TabOverflowMetrics {
     /// The ▾: at least 28 wide, `padding: 0 7px; gap: 5px` around the dot and the 12-point chevron.
-    static let buttonMinWidth: CGFloat = Theme.Space.s28
+    static let buttonMinWidth: CGFloat = DesignTokens.Size.s28
     static let buttonPadding = Scale.length(7)
     static let dotGap = Scale.length(5)
     static let chevron: CGFloat = 12
     /// Room before the ▾, after the divider line in front of it.
-    static let leadingPadding: CGFloat = Theme.Space.s4
+    static let leadingPadding: CGFloat = DesignTokens.Space.s4
     /// Gap between the ▾ and "+".
-    static let gap: CGFloat = Theme.Space.s2
+    static let gap: CGFloat = DesignTokens.Space.s2
     /// Points one line of a mouse wheel moves the strip; trackpads give points themselves.
     ///
     /// About one short tab name per few lines.

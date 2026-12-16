@@ -1,4 +1,5 @@
 import AppKit
+import DrakkarCore
 
 /// Geometry and fonts of diff rows, shared by Review, the Commit dialog and the
 /// edits in a session transcript.
@@ -31,23 +32,23 @@ package struct DiffMetrics {
     package let bottomPadding: CGFloat = 0
 
     /// Column for note dots; clicking a line number adds a note there.
-    package let noteColumn: CGFloat = Theme.Space.Base.s16
+    package let noteColumn: CGFloat = DesignTokens.Space.Base.s16
     /// Space left of the note column: Review's 4 points keep the background of ↶ off the diff's edge.
     package let noteInset: CGFloat
     /// Fewest digits a number column is sized for.
     package let minimumNumberDigits = 2
     /// Space between a line number and the column's right edge.
-    package let numberPadding: CGFloat = Theme.Space.Base.s8
-    package let signColumn: CGFloat = Theme.Space.Base.s20
+    package let numberPadding: CGFloat = DesignTokens.Space.Base.s8
+    package let signColumn: CGFloat = DesignTokens.Space.Base.s20
     /// Left inset of the text on hunk header and fold rows.
     package let bannerInset: CGFloat = 32
     /// Space after the longest line before the document's right edge, when that line is cut off.
-    package let trailingPadding: CGFloat = Theme.Space.Base.s16
+    package let trailingPadding: CGFloat = DesignTokens.Space.Base.s16
     /// Space kept between a search hit scrolled into view sideways and the edges of the code.
-    package let revealMargin: CGFloat = Theme.Space.Base.s16
+    package let revealMargin: CGFloat = DesignTokens.Space.Base.s16
 
     /// Final: space between the number and its column edge.
-    package let finalNumberPadding: CGFloat = Theme.Space.Base.s10
+    package let finalNumberPadding: CGFloat = DesignTokens.Space.Base.s10
     /// Final: width of the change bar in the margin.
     package let finalBarWidth: CGFloat = 3
     /// Final: height of the red tick where code was cut.
@@ -56,7 +57,7 @@ package struct DiffMetrics {
     package let finalBarGap: CGFloat = 15
 
     /// "no newline at end of file" after a line's code: its font, the space before it and its crossed-out ⏎.
-    package let lineBreakNoteFont = Theme.Text.Base.caption.nsFont
+    package let lineBreakNoteFont = DesignTokens.Text.Base.caption.nsFont
     package let lineBreakNoteGap: CGFloat = 14
     package let lineBreakIcon: CGFloat = 12
     package let lineBreakIconGap: CGFloat = 5
@@ -68,7 +69,7 @@ package struct DiffMetrics {
     /// Inset of change marks from the sides of the map.
     package let changeMapInset: CGFloat = 1
     /// Smallest change mark, so a one-line change in a long file is still visible.
-    package let changeMapMinimumMark: CGFloat = Theme.Space.Base.s2
+    package let changeMapMinimumMark: CGFloat = DesignTokens.Space.Base.s2
 
     package let numberColumns: NumberColumns
 
@@ -87,10 +88,10 @@ package struct DiffMetrics {
     ///   - numberColumns: Which line numbers the gutter shows.
     ///   - noteInset: Space left of the note column.
     package init(numberColumns: NumberColumns = .oldAndNew, noteInset: CGFloat = 0) {
-        let style = Theme.Text.code
+        let style = DesignTokens.Text.code
         let font = style.nsFont
         codeFont = font
-        foldFont = Theme.Text.Base.small.nsFont
+        foldFont = DesignTokens.Text.Base.small.nsFont
         advance = ("0" as NSString).size(withAttributes: [.font: font]).width
         rowHeight = style.lineHeight
         baseline = ((style.lineHeight - (font.ascender - font.descender)) / 2 + font.ascender).rounded()

@@ -33,13 +33,13 @@ enum PaneDragMetrics {
     /// The copy of the header sits below and right of the mouse (`margin: 10px 0 0 14px`).
     static let ghostOffset = NSPoint(x: 14, y: 10)
     /// The copy of the header: 28 tall, `padding: 0 12px; gap: 8px`, 6-point corners, 96 % opaque.
-    static let ghostHeight: CGFloat = DesignTokens.Space.s28
+    static let ghostHeight: CGFloat = DesignTokens.Size.s28
     static let ghostPadding: CGFloat = DesignTokens.Space.s12
     static let ghostGap: CGFloat = DesignTokens.Space.s8
-    static let ghostRadius: CGFloat = 6
+    static let ghostRadius = DesignTokens.Radius.sm
     static let ghostAlpha = CGFloat(DesignTokens.Opacity.ghost)
     /// The rule between the header and the hint: 1×14.
-    static let ruleHeight = Scale.length(14)
+    static let ruleHeight: CGFloat = DesignTokens.Size.s14
     /// The copy is lighter than any surface so it reads above the panes; its border is also the rule's colour.
     static let ghostFill = Theme.Color.dragGhostFill
     static let ghostBorder = Theme.Color.dragGhostBorder
@@ -57,7 +57,7 @@ enum PaneDragMetrics {
     static let zoneRadius = DesignTokens.Radius.sm
     static let dash: [CGFloat] = [3, 3]
     /// The Swap chip: 26 tall, `padding: 0 10px; gap: 6px`, a 13-point icon.
-    static let chipHeight = Scale.length(26)
+    static let chipHeight: CGFloat = DesignTokens.Size.s26
     static let chipPadding: CGFloat = DesignTokens.Space.s10
     static let chipGap: CGFloat = DesignTokens.Space.s6
     static let chipIcon: CGFloat = 13

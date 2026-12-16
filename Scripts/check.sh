@@ -62,9 +62,11 @@ step() {
 }
 
 # The Swift theme and the kit's tokens.css are generated from Design/tokens.json: a token changed without
-# gen_theme.swift leaves the app and the mockups on different values. Regenerates them and fails if either changed.
+# gen_theme.swift leaves the app and the mockups on different values. The generator also rewrites the design
+# system's rgba copy of a colour taken at an alpha (`of`, `alpha`) whose base changed. Regenerates them and fails if
+# any changed.
 tokens_fresh() {
-    generated="Sources/DrakkarCore/Design/DesignTokens+Generated.swift Design/tokens.css"
+    generated="Sources/DrakkarCore/Design/DesignTokens+Generated.swift Design/tokens.css Design/tokens.json"
     before=$(cat $generated | shasum)
     swift Scripts/gen_theme.swift || return 1
     [ "$(cat $generated | shasum)" = "$before" ] && return
@@ -72,10 +74,21 @@ tokens_fresh() {
     return 1
 }
 
+# The kit is what drafts copy: a radius or font size typed in its CSS drifts from the app when the token changes.
+kit_tokens() {
+    found=$(awk '/<style id="kit">/,/<\/style>/' Design/kit.html | sed -E 's/calc\((var\([^)]*\)|[^()])*\)//g' |
+        grep -nE 'border-radius:[^;}]*[0-9](px|%)|font-size: *[0-9]|font: *[0-9]+ +[0-9.]+px')
+    [ -z "$found" ] && return
+    echo "✘ Design/kit.html: radii and font sizes in <style id=\"kit\"> come from tokens.css (var(--radius-*), var(--text-*-size))"
+    echo "$found"
+    return 1
+}
+
 if runs build || runs tests; then step ghosttykit Scripts/build_ghosttykit.sh; fi
 if runs build; then step build swift build --explicit-target-dependency-import-check error; fi
 if runs lint; then
     step tokens tokens_fresh
+    step kit kit_tokens
     step lint swiftlint lint --strict --quiet
     step format swift format lint --strict --recursive Package.swift Sources Tests Scripts
 fi

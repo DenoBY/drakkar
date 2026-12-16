@@ -14,16 +14,14 @@ private enum ErrorCardMetrics {
     static let dotTop = Scale.length(5)
     static let close: CGFloat = 22
     static let closeIcon: CGFloat = 12
-    static let titleHeight = Scale.length(18)
+    static let titleHeight: CGFloat = DesignTokens.Size.s18
     static let gap: CGFloat = DesignTokens.Space.s8
     static let boxInsetX: CGFloat = DesignTokens.Space.s8
     static let boxInsetY: CGFloat = DesignTokens.Space.s6
     static let boxRight: CGFloat = DesignTokens.Space.s4
-    static let buttonHeight = Scale.length(26)
+    static let buttonHeight: CGFloat = DesignTokens.Size.s26
     /// Buttons that do not fit side by side go under each other.
     static let buttonGap: CGFloat = DesignTokens.Space.s6
-    /// Font size of the card's primary button.
-    static let buttonFont = DesignTokens.Text.small.size
 }
 
 /// What a button of the error card does.
@@ -111,7 +109,7 @@ package final class WorkspaceErrorCard: Surface {
             let result = ChromeButton(title, style: style)
             result.textFont =
                 style == .primary
-                ? DesignTokens.Text.title.resized(to: ErrorCardMetrics.buttonFont) : DesignTokens.Text.small.nsFont
+                ? DesignTokens.Text.smallSemibold.nsFont : DesignTokens.Text.small.nsFont
             return (result, action)
         }
         if !error.leftBehind.isEmpty {

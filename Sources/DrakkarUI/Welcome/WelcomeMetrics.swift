@@ -20,7 +20,7 @@ enum WelcomeMetrics {
     static let brandMark = NSSize(width: 44, height: 36)
     static let brandGap: CGFloat = DesignTokens.Space.s12
     /// Sidebar items: 32 tall, `padding: 0 10px`, `gap: 10px`, 15-point icons.
-    static let navHeight = Scale.length(32)
+    static let navHeight: CGFloat = DesignTokens.Size.s32
     static let navPadding: CGFloat = DesignTokens.Space.s10
     static let navIcon: CGFloat = 15
     /// Between Projects and the MACHINES group.
@@ -41,24 +41,24 @@ enum WelcomeMetrics {
     static let buttonGap: CGFloat = DesignTokens.Space.s24
     static let foundGap = Scale.length(40)
     /// The warning that the agent's program is missing: 36 tall, `padding: 4px 12px`, `gap: 10px`, an 8-point spacer before the links.
-    static let warningHeight = Scale.length(36)
+    static let warningHeight: CGFloat = DesignTokens.Size.s36
     static let warningPadding: CGFloat = DesignTokens.Space.s12
     static let warningGap2: CGFloat = DesignTokens.Space.s10
     static let warningSpacer: CGFloat = DesignTokens.Space.s8
     /// Found rows: 48 tall; their heading row `padding: 0 12px 8px`, 20 tall.
     static let foundRowHeight = Scale.length(48)
-    static let foundHeadingHeight: CGFloat = DesignTokens.Space.s28
+    static let foundHeadingHeight: CGFloat = DesignTokens.Size.s28
     static let rowPadding: CGFloat = DesignTokens.Space.s12
-    static let whenWidth: CGFloat = DesignTokens.Space.s28
+    static let whenWidth: CGFloat = DesignTokens.Size.s28
 
     // MARK: - Buttons and fields
 
     /// Open folder: 34 tall, `padding: 0 14px`, 14-point icon, `gap: 8px`.
     static let primaryHeight = Scale.length(34)
-    static let primaryPadding = Scale.length(14)
+    static let primaryPadding: CGFloat = DesignTokens.Space.s14
     static let primaryIcon: CGFloat = 14
     /// Row buttons (Open, …): 28 tall, `padding: 0 12px`.
-    static let rowButtonHeight: CGFloat = DesignTokens.Space.s28
+    static let rowButtonHeight: CGFloat = DesignTokens.Size.s28
 
     // MARK: - List
 
@@ -72,23 +72,23 @@ enum WelcomeMetrics {
         right: DesignTokens.Space.s24
     )
     /// Group header: 36 tall, `padding: 0 12px`, `gap: 10px`.
-    static let groupHeight = Scale.length(36)
+    static let groupHeight: CGFloat = DesignTokens.Size.s36
     /// A project row: 56 tall header, 8-point corners, 22 points in when inside a group.
     static let projectHeight = Scale.length(56)
-    static let projectRadius: CGFloat = 8
+    static let projectRadius = DesignTokens.Radius.md
     static let groupIndent = Scale.length(22)
     static let chevron: CGFloat = 12
     /// The coloured tile with initials.
-    static let tile = Scale.length(32)
+    static let tile: CGFloat = DesignTokens.Size.s32
     /// The tab list under an unfolded project: `padding: 0 8px 8px 60px`, note 24 tall, rows 36.
     static let tabsLeft = Scale.length(60)
-    static let tabsNoteHeight: CGFloat = DesignTokens.Space.s24
-    static let tabRowHeight = Scale.length(36)
+    static let tabsNoteHeight: CGFloat = DesignTokens.Size.s24
+    static let tabRowHeight: CGFloat = DesignTokens.Size.s36
     static let tabDot: CGFloat = 9
     /// Columns of a tab row: `16px 1.1fr 64px 2.4fr 36px`, `column-gap: 12px`.
     static let tabDotColumn: CGFloat = 16
     static let tabPanesColumn = Scale.length(64)
-    static let tabWhenColumn = Scale.length(36)
+    static let tabWhenColumn: CGFloat = DesignTokens.Size.s36
     static let tabNameShare: CGFloat = 1.1
     static let tabActivityShare: CGFloat = 2.4
     /// The rename field: 220×24; the new group field: 200×26.

@@ -1,9 +1,9 @@
 import AppKit
 import DrakkarCore
 
-/// Sizes and text styles of the interface that the design tokens do not name yet.
+/// Sizes and text styles of the interface, from the design tokens where they are shared.
 ///
-/// They live in one place so they can move into `Design/tokens.json` without touching the views.
+/// A size that becomes shared moves into `Design/tokens.json` first; the views keep reading it here.
 package enum Metrics {
     // MARK: - Window
 
@@ -27,7 +27,7 @@ package enum Metrics {
     /// Padding from the sidebar's divider, which takes a point of the panel's width.
     package static let sidebarTrailingPadding = sidebarPadding - 1
     /// Height of the inner tab strip above the panes.
-    package static let tabStripHeight = Scale.length(36)
+    package static let tabStripHeight: CGFloat = DesignTokens.Size.tabStrip
     /// Top of a control `height` tall in the window's first row, centred on the inner tab strip's line (its bottom
     /// divider aside): the rail icons and the side panels' first rows stand level with the tabs.
     package static func tabStripLineTop(height: CGFloat) -> CGFloat {
@@ -36,13 +36,13 @@ package enum Metrics {
     /// Top of a side panel's content: its first row, `size-panel-header` tall, on the tab strip's line.
     package static var panelContentTop: CGFloat { tabStripLineTop(height: DesignTokens.Size.panelHeader) }
     /// Height of a pane header (`✻ claude  path  ● status`).
-    package static let paneHeaderHeight = Scale.length(26)
+    package static let paneHeaderHeight: CGFloat = DesignTokens.Size.paneHeader
     /// Height of the status bar at the bottom of the window.
-    package static let statusBarHeight = Scale.length(26)
+    package static let statusBarHeight: CGFloat = DesignTokens.Size.statusBar
     /// Side padding of the status bar: `padding: 0 14px`.
-    package static let statusBarPadding = Scale.length(14)
+    package static let statusBarPadding: CGFloat = DesignTokens.Space.s14
     /// Between the groups of the status bar: `gap: 18px`.
-    package static let statusBarGap = Scale.length(18)
+    package static let statusBarGap: CGFloat = DesignTokens.Space.s18
     /// The bar of the main background activity in the corner of the status bar: `.pbar { width: 64px; height: 4px }`;
     /// only its width follows the interface's size.
     package static let activityBarWidth = Scale.length(64)
@@ -57,13 +57,13 @@ package enum Metrics {
     /// Workspace rows and the YOUR BRANCH row.
     package static let workspaceRowHeight = CGFloat(DesignTokens.Size.row)
     /// Tab rows under YOUR BRANCH.
-    package static let subRowHeight = Scale.length(26)
+    package static let subRowHeight: CGFloat = DesignTokens.Size.subRow
     /// Rows of the Workspaces panel such as `+ New workspace`, and the bottom panel buttons.
-    package static let modeRowHeight = Scale.length(32)
+    package static let modeRowHeight: CGFloat = DesignTokens.Size.modeRow
     /// Rows of a menu.
-    package static let menuRowHeight: CGFloat = DesignTokens.Space.s28
+    package static let menuRowHeight: CGFloat = DesignTokens.Size.menuRow
     /// Header row of a menu (`TAB  ✻ fix-reattach`).
-    package static let menuHeaderHeight = Scale.length(26)
+    package static let menuHeaderHeight: CGFloat = DesignTokens.Size.menuHeader
     /// Width of the menu of a sidebar row.
     package static let rowMenuWidth = Scale.length(240)
     /// Widest the menu of one branch in the title bar grows to fit `Merge '…' into 'main'` (board Main, branch menu).
@@ -84,11 +84,11 @@ package enum Metrics {
     // MARK: - Dialogs and notices
 
     /// Height of a dialog's title row.
-    package static let dialogTitleHeight = Scale.length(44)
+    package static let dialogTitleHeight: CGFloat = DesignTokens.Size.dialogTitle
     /// Height of buttons in dialog footers.
-    package static let dialogButtonHeight = CGFloat(DesignTokens.Size.buttonLg)
+    package static let dialogButtonHeight = CGFloat(DesignTokens.Size.button)
     /// Width of every in-app notice, so the stack at the bottom right keeps one edge.
-    package static let noticeWidth = Scale.length(400)
+    package static let noticeWidth: CGFloat = DesignTokens.Size.notice
     /// Distance of a notice from the window's right edge and from the status bar above which it sits.
     package static let noticeInset: CGFloat = DesignTokens.Space.s16
     /// Space between stacked notices.
@@ -116,15 +116,14 @@ package enum Metrics {
     package static let unseenRingGap: CGFloat = 2
     /// The ring of a waiting dot as a share of its diameter: 2 round an 8-point dot.
     package static let waitingRingShare: CGFloat = 0.25
+    /// Width of every border, divider and outline.
+    package static let borderWidth: CGFloat = 1
     /// Stroke width of interface icons, in units of their 24-point grid.
     package static let iconStroke: CGFloat = 1.8
     /// Thickness of the accent line on top of the active inner tab.
     package static let activeTabLine = CGFloat(-DesignTokens.Shadow.tabActive.offsetY)
     /// Size of the checkbox square.
     package static let checkboxSize: CGFloat = 14
-    /// The grey icon over an empty state's title, as on the empty Inbox, and the gap under it.
-    package static let emptyStateIcon: CGFloat = 40
-    package static let emptyStateIconGap = DesignTokens.Space.s8
 }
 
 /// Fonts of the interface between the token sizes, derived from the token styles.
@@ -141,7 +140,7 @@ package enum Typography {
         .monospacedDigitSystemFont(ofSize: DesignTokens.Text.caption.nsFont.pointSize, weight: .regular)
     }
     /// Branch names and other mono text in chrome (12.5 pt); code itself keeps ``DesignTokens/Text/code``.
-    package static var monoRow: NSFont { DesignTokens.Text.code.scaled(by: InterfaceScale.factor).nsFont }
+    package static var monoRow: NSFont { DesignTokens.Text.monoRow.nsFont }
     /// Primary buttons (12.5 pt, semibold).
     package static var button: NSFont { DesignTokens.Text.button.nsFont }
     /// Agent glyphs (`✻`, `❯`) next to names.

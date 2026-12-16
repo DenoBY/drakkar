@@ -134,12 +134,8 @@ struct FlowPluginPane: View {
             Spacer(minLength: 0)
             FlowFooter {
                 if case .plugin(let slug) = line.kind, isGit {
-                    FlowBorderedButton {
-                        ui.actions.updatePlugin(slug, line: line.id)
-                    } label: {
-                        Text("Update").font(fonts.field).foregroundStyle(Theme.Color.textBody.color)
-                    }
-                    .help("Pulls it again from git")
+                    KitButton(title: "Update") { ui.actions.updatePlugin(slug, line: line.id) }
+                        .help("Pulls it again from git")
                 }
                 Spacer(minLength: 0)
                 FlowDeleteButton(title: "Remove") { ui.delete(.plugin(line.id), in: flow.slug) }

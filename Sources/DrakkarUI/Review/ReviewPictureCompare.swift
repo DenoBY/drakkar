@@ -210,7 +210,7 @@ private final class PicturePane: FlippedView {
         super.layout()
         let top = ReviewMetrics.pictureCaptionHeight
         let bottom = ReviewMetrics.pictureInfoHeight
-        let inset = Theme.Space.s8
+        let inset = DesignTokens.Space.s8
         let width = max(0, bounds.width - inset * 2)
         let captionHeight = ceil(DesignTokens.Text.caption.lineHeight)
         caption.frame = NSRect(x: inset, y: ((top - captionHeight) / 2).rounded(), width: width, height: captionHeight)

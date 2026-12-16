@@ -6,7 +6,7 @@ import DrakkarState
 /// Sizes of the sidebar rows under YOUR BRANCH and WORKSPACES.
 private enum RowMetrics {
     /// Left edge of the dot's column, 14 from the row's highlight: room for the unseen ring.
-    static let dotX = Scale.length(14)
+    static let dotX: CGFloat = DesignTokens.Space.s14
     /// The dot's column (`grid-template-columns: 10px …`).
     static let dotColumn: CGFloat = DesignTokens.Space.s10
     /// Gap between the dot column and the text: with the label's own inset, 10 between the ring and the text.
@@ -14,8 +14,8 @@ private enum RowMetrics {
     /// The highlight keeps this off the row's top and bottom: two highlighted rows stand 2 apart.
     static let selectionInset = Scale.length(1)
     /// The `+a −d` chip.
-    static let chipHeight: CGFloat = DesignTokens.Space.s24
-    static let noteHeight: CGFloat = DesignTokens.Space.s16
+    static let chipHeight: CGFloat = DesignTokens.Size.s24
+    static let noteHeight: CGFloat = DesignTokens.Size.s16
     /// The rename row: padding `6px 10px 8px`, the field pulled left onto the text column.
     static let renameTop: CGFloat = DesignTokens.Space.s6
     static let renameBottom: CGFloat = DesignTokens.Space.s8
@@ -25,14 +25,14 @@ private enum RowMetrics {
     /// A row with links on a third line (a missing workspace): `padding: 4px 0`, the name on an 18-point
     /// line, 2 between the note and the links.
     static let blockPadding: CGFloat = DesignTokens.Space.s4
-    static let nameLine = Scale.length(18)
+    static let nameLine: CGFloat = DesignTokens.Size.s18
     static let linksGap: CGFloat = DesignTokens.Space.s2
     /// The × that stops a running setup, in place of the chip: 22 square, a 12-point icon.
     static let stopButton: CGFloat = 22
     static let stopIcon: CGFloat = 12
     /// A project's label after the note of a workspace of several repositories: `height: 16px; padding: 0 5px`,
     /// 4 apart, 8 after the note.
-    static let projectLabelHeight: CGFloat = DesignTokens.Space.s16
+    static let projectLabelHeight: CGFloat = DesignTokens.Size.s16
     static let projectLabelPadding = Scale.length(5)
     static let projectLabelGap: CGFloat = DesignTokens.Space.s4
     static let projectLabelsGap: CGFloat = DesignTokens.Space.s8
@@ -52,7 +52,7 @@ package enum SidebarGridMetrics {
     /// Between the chevron and the icon column: the chevron's centre then stands under the centre of the icon
     /// one level up (`levelStep − iconColumn / 2 − chevronSlot / 2`).
     static let chevronGap = Scale.length(5)
-    static let iconColumn = Scale.length(14)
+    static let iconColumn: CGFloat = DesignTokens.Size.s14
     /// Between the icon column and the name.
     static let nameGap: CGFloat = DesignTokens.Space.s3
     /// The status column's least width, 10 from the row's right edge: the dot alone.

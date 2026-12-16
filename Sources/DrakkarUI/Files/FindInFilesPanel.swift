@@ -10,12 +10,12 @@ package final class FindInFilesPanel: Surface, NSTextFieldDelegate, NSOpenSavePa
     private let search: FileSearch
     private let searchIcon = IconView(.search, size: FilesMetrics.panelIcon, color: Theme.Color.textMuted)
     private let field = FindQueryField(font: FilesFonts.findPanelField, placeholder: "Text to find")
-    private let matchCase = OptionToggle("Aa", hint: "Match case", fontSize: FilesMetrics.findPanelOptionFont)
-    private let words = OptionToggle("W", hint: "Whole words", fontSize: FilesMetrics.findPanelOptionFont)
+    private let matchCase = OptionToggle("Aa", hint: "Match case", style: FilesMetrics.findPanelOptionFont)
+    private let words = OptionToggle("W", hint: "Whole words", style: FilesMetrics.findPanelOptionFont)
     private let regex = OptionToggle(
         ".*",
         hint: "Regex: the query is a regular expression",
-        fontSize: FilesMetrics.findPanelOptionFont
+        style: FilesMetrics.findPanelOptionFont
     )
     private let queryLine = Surface(background: Theme.Color.borderDivider)
     private let scope = SegmentedControl(
@@ -24,7 +24,7 @@ package final class FindInFilesPanel: Surface, NSTextFieldDelegate, NSOpenSavePa
             Segment("Directory"),
         ],
         selectedIndex: 0,
-        size: .compact
+        size: .small
     )
     private let folderBox = FieldSurface()
     private let folderIcon = ChromeButton(icon: .folder, style: .statusIcon)
@@ -964,15 +964,15 @@ private final class RowLight: Surface {
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
 
-/// The empty results area of a search panel: "No matches for “…” in …" with what narrowed the search and
-/// a way to widen it, the regex problem with what to do about it, what to type while the field is empty, or a
-/// spinner and `Searching…` while a search runs without hits.
+/// The empty results area of a search panel: an ``EmptyStateView`` with "No matches for “…” in …", what narrowed the
+/// search and a way to widen it, or the regex problem with what to do about it; what to type while the field is
+/// empty; or a spinner and `Searching…` while a search runs without hits.
 package final class SearchEmptyState: FlippedView {
     var onWiden: (() -> Void)?
-    private let icon = IconView(.search, size: Metrics.emptyStateIcon, color: Theme.Color.borderControl)
-    private let title = TextLabel("", style: DesignTokens.Text.body, color: Theme.Color.textPrimary).wraps()
-    private let note = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textMuted).wraps()
-    private let widen = ChromeButton("", style: .link)
+    private let result = EmptyStatePlace()
+    private var shownResult: Result?
+    private let hint = TextLabel("", style: DesignTokens.Text.body, color: Theme.Color.textMuted).wraps()
+    private let note = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textFaint).wraps()
     private let spinner = SpinnerView(
         diameter: FilesMetrics.findLoadingSpinner,
         line: FilesMetrics.spinnerLine,
@@ -980,18 +980,23 @@ package final class SearchEmptyState: FlippedView {
     )
     private let loading = TextLabel("", style: DesignTokens.Text.body, color: Theme.Color.textMuted)
 
+    /// What the result says, to build its view only when that changes.
+    private struct Result: Equatable {
+        var title: String
+        var note: String
+        var widen: String?
+        var icon: Icon?
+    }
+
     override init(frame: NSRect) {
         super.init(frame: frame)
         wantsLayer = true
         layer?.backgroundColor = Theme.Color.surfaceTerminal.nsColor.cgColor
-        title.alignment = .center
+        hint.alignment = .center
         note.alignment = .center
-        widen.textFont = DesignTokens.Text.small.nsFont
-        widen.onPress = { [weak self] in self?.onWiden?() }
         spinner.isHidden = true
         loading.isHidden = true
-        icon.isHidden = true
-        [icon, title, note, widen, spinner, loading].forEach(addSubview)
+        [result, hint, note, spinner, loading].forEach(addSubview)
     }
 
     @available(*, unavailable)
@@ -999,8 +1004,8 @@ package final class SearchEmptyState: FlippedView {
         fatalError("init(coder:) is not supported")
     }
 
-    /// Shows the title, with the query in code type between `lead` and `tail`, and the note under it, none
-    /// when `text` is empty; `icon` over the title, as on the empty Inbox.
+    /// Shows the title, with the query between `lead` and `tail`, and the note under it, none when `text` is empty;
+    /// `icon` over the title, as on the empty Inbox.
     func show(
         lead: String,
         query: String,
@@ -1009,86 +1014,74 @@ package final class SearchEmptyState: FlippedView {
         widen label: String? = nil,
         icon shown: Icon? = nil
     ) {
-        let line = Self.titleLine(lead: lead, query: query, tail: tail, color: Theme.Color.textPrimary)
-        show(line, note: text, noteColor: Theme.Color.textMuted, widen: label)
-        if let shown { icon.icon = shown }
-        icon.isHidden = shown == nil
+        showLines(nil)
+        let next = Result(title: lead + query + tail, note: text, widen: label, icon: shown)
+        guard next != shownResult else { return }
+        shownResult = next
+        var actions: [NSView] = []
+        if let label {
+            let widen = ChromeButton(label, style: .link)
+            widen.onPress = { [weak self] in self?.onWiden?() }
+            actions.append(widen)
+        }
+        result.show(
+            EmptyStateView(
+                icon: shown,
+                title: next.title,
+                message: text.isEmpty ? nil : text,
+                actions: actions
+            )
+        )
     }
 
     /// Shows what to type while the field is empty, dimmer than a result: `text` as a hint, `note` under it.
     func showHint(_ text: String, note: String = "") {
-        let line = Self.titleLine(lead: text, query: "", tail: "", color: Theme.Color.textMuted)
-        show(line, note: note, noteColor: Theme.Color.textFaint, widen: nil)
+        clearResult()
+        showLines(hint)
+        hint.stringValue = text
+        self.note.stringValue = note
+        self.note.isHidden = note.isEmpty
+        needsLayout = true
     }
 
     /// Shows a spinner and `text`, such as `Searching…`, on one line in the middle; nothing at all for `nil`, as in
     /// the first moments of a search.
     func showLoading(_ text: String?) {
-        show(NSAttributedString(), note: "", noteColor: Theme.Color.textMuted, widen: nil)
+        clearResult()
+        showLines(text == nil ? nil : loading)
         loading.stringValue = text ?? ""
-        loading.isHidden = text == nil
-        spinner.isHidden = text == nil
-        spinner.isSpinning = text != nil
     }
 
-    private func show(_ line: NSAttributedString, note text: String, noteColor: RGBA, widen label: String?) {
-        icon.isHidden = true
-        spinner.isHidden = true
-        spinner.isSpinning = false
-        loading.isHidden = true
-        title.attributedStringValue = line
-        note.stringValue = text
-        note.color = noteColor
-        note.isHidden = text.isEmpty
-        widen.title = label ?? ""
-        widen.isHidden = label == nil
+    private func clearResult() {
+        result.show(nil)
+        shownResult = nil
+    }
+
+    /// Shows the hint or the loading line, `nil` for neither.
+    private func showLines(_ shown: NSView?) {
+        hint.isHidden = shown !== hint
+        note.isHidden = shown !== hint || note.stringValue.isEmpty
+        loading.isHidden = shown !== loading
+        spinner.isHidden = shown !== loading
+        spinner.isSpinning = shown === loading
         needsLayout = true
-    }
-
-    /// The title: the query in code type between `lead` and `tail`, centred, all in `color`.
-    private static func titleLine(lead: String, query: String, tail: String, color: RGBA) -> NSAttributedString {
-        let font = DesignTokens.Text.body.nsFont
-        // An attributed string carries its own paragraph style, so the label's `alignment` is ignored.
-        let paragraph = NSMutableParagraphStyle()
-        paragraph.alignment = .center
-        paragraph.lineBreakMode = .byWordWrapping
-        let line = NSMutableAttributedString()
-        for (text, pieceFont) in [(lead, font), (query, FilesFonts.findPanelField), (tail, font)] {
-            line.append(
-                NSAttributedString(
-                    string: text,
-                    attributes: [.font: pieceFont, .foregroundColor: color.nsColor, .paragraphStyle: paragraph]
-                )
-            )
-        }
-        return line
     }
 
     override package func layout() {
         super.layout()
+        result.frame = bounds
         let width = min(FilesMetrics.findEmptyTextWidth, bounds.width - DesignTokens.Space.s24 * 2)
+        let hintHeight = hint.fittingHeight(width: width)
         let noteHeight = note.isHidden ? 0 : note.fittingHeight(width: width)
-        let titleLine = DesignTokens.Text.body.lineHeight + DesignTokens.Space.s2
-        let titleHeight = max(titleLine, title.fittingHeight(width: width))
-        let linkHeight: CGFloat = widen.isHidden ? 0 : DesignTokens.Text.small.lineHeight + DesignTokens.Space.s4
-        let iconHeight = icon.isHidden ? 0 : Metrics.emptyStateIcon + Metrics.emptyStateIconGap
-        let total =
-            iconHeight + titleHeight + (note.isHidden ? 0 : DesignTokens.Space.s6 + noteHeight)
-            + (widen.isHidden ? 0 : DesignTokens.Space.s6 + linkHeight)
-        var y = ((bounds.height - total) / 2).rounded()
-        let side = Metrics.emptyStateIcon
-        icon.frame = NSRect(x: ((bounds.width - side) / 2).rounded(), y: y, width: side, height: side)
-        y += iconHeight
-        title.frame = NSRect(x: (bounds.width - width) / 2, y: y, width: width, height: titleHeight)
-        y += titleHeight
-        if !note.isHidden {
-            y += DesignTokens.Space.s6
-            note.frame = NSRect(x: (bounds.width - width) / 2, y: y, width: width, height: noteHeight)
-            y += noteHeight
-        }
-        y += DesignTokens.Space.s6
-        let linkWidth = widen.intrinsicContentSize.width
-        widen.frame = NSRect(x: (bounds.width - linkWidth) / 2, y: y, width: linkWidth, height: linkHeight)
+        let total = hintHeight + (note.isHidden ? 0 : DesignTokens.Space.s6 + noteHeight)
+        let top = ((bounds.height - total) / 2).rounded()
+        hint.frame = NSRect(x: (bounds.width - width) / 2, y: top, width: width, height: hintHeight)
+        note.frame = NSRect(
+            x: (bounds.width - width) / 2,
+            y: top + hintHeight + DesignTokens.Space.s6,
+            width: width,
+            height: noteHeight
+        )
         let spinnerSide = FilesMetrics.findLoadingSpinner
         let wordsWidth = loading.fittingWidth
         let left = (bounds.width - spinnerSide - FilesMetrics.findLoadingGap - wordsWidth) / 2

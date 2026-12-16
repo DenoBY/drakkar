@@ -116,7 +116,7 @@ extension DesignTokens {
         /// Changed words inside a line of a waiting change in Merge… that modifies base lines, on its merge-change-fill rows.
         package static let mergeChangeWord = RGBA(hex: 0x6897BB, alpha: 0.30)
         /// Changed words inside a line of a waiting conflict in Merge…, on its merge-conflict-fill band.
-        package static let mergeConflictWord = RGBA(hex: 0xE5776F, alpha: 0.30)
+        package static let mergeConflictWord = RGBA(hex: 0xE5776F, alpha: 0.3)
         /// Lines of a waiting one-side change in Merge… that modifies base lines, across the column and the gutter; its lines are merge-marker-change.
         package static let mergeChangeFill = RGBA(hex: 0x77A6CB, alpha: 0.16)
         /// Lines of a waiting one-side change in Merge… that adds lines to base; its lines are merge-marker-add.
@@ -301,12 +301,18 @@ extension DesignTokens {
         package static var body: TextStyle { Base.body.scaled(by: InterfaceScale.factor) }
         /// Workspace and file names in rows.
         package static var bodyStrong: TextStyle { Base.bodyStrong.scaled(by: InterfaceScale.factor) }
+        /// Strong words inside body text: a commit subject, matched letters, a project name in a row.
+        package static var bodySemibold: TextStyle { Base.bodySemibold.scaled(by: InterfaceScale.factor) }
         /// Tab rows, field text and pane text in chrome.
         package static var row: TextStyle { Base.row.scaled(by: InterfaceScale.factor) }
         /// Primary buttons; bold folder rows in Review.
         package static var button: TextStyle { Base.button.scaled(by: InterfaceScale.factor) }
         /// Form labels, hints, secondary buttons.
         package static var small: TextStyle { Base.small.scaled(by: InterfaceScale.factor) }
+        /// The strong lead of a small sentence; a chosen value in a small field.
+        package static var smallStrong: TextStyle { Base.smallStrong.scaled(by: InterfaceScale.factor) }
+        /// Small action buttons and project rows in small lists.
+        package static var smallSemibold: TextStyle { Base.smallSemibold.scaled(by: InterfaceScale.factor) }
         /// Hints and details under rows and fields, compact controls, menu details.
         package static var hint: TextStyle { Base.hint.scaled(by: InterfaceScale.factor) }
         /// Counts, badges.
@@ -325,13 +331,23 @@ extension DesignTokens {
         package static let terminal = Base.terminal
         /// Diff and code in review; 22px rows.
         package static let code = Base.code
+        /// Code in the Files editor; 22px rows.
+        package static let editor = Base.editor
+        /// A table's header row in the Files editor.
+        package static let editorStrong = Base.editorStrong
+        /// Mono text beside body text: the query of Find in files, a file name being typed.
+        package static var monoBody: TextStyle { Base.monoBody.scaled(by: InterfaceScale.factor) }
+        /// Branch and workspace names in rows and fields of the chrome; find fields.
+        package static var monoRow: TextStyle { Base.monoRow.scaled(by: InterfaceScale.factor) }
         /// Task numbers, paths and names in mono beside small text.
         package static var monoLabel: TextStyle { Base.monoLabel.scaled(by: InterfaceScale.factor) }
         /// Branch names, counts and mono details beside hint text.
         package static var monoHint: TextStyle { Base.monoHint.scaled(by: InterfaceScale.factor) }
         /// Paths, diff stats, branch names, shortcuts in chrome.
         package static var monoSmall: TextStyle { Base.monoSmall.scaled(by: InterfaceScale.factor) }
-        /// Swatch labels; nowhere in the app.
+        /// Letters on a project tile.
+        package static var monoSmallStrong: TextStyle { Base.monoSmallStrong.scaled(by: InterfaceScale.factor) }
+        /// Short mono marks beside a row: the count of more projects, a workspace label, session and flow tags.
         package static var monoTiny: TextStyle { Base.monoTiny.scaled(by: InterfaceScale.factor) }
 
         /// The styles at Interface font size 13, before `InterfaceScale`.
@@ -341,9 +357,12 @@ extension DesignTokens {
             package static let heading = TextStyle(family: Font.sans, size: 14, lineHeight: 20, weight: 600, tracking: 0)
             package static let body = TextStyle(family: Font.sans, size: 13, lineHeight: 18, weight: 400, tracking: 0)
             package static let bodyStrong = TextStyle(family: Font.sans, size: 13, lineHeight: 18, weight: 500, tracking: 0)
+            package static let bodySemibold = TextStyle(family: Font.sans, size: 13, lineHeight: 18, weight: 600, tracking: 0)
             package static let row = TextStyle(family: Font.sans, size: 12.5, lineHeight: 18, weight: 400, tracking: 0)
             package static let button = TextStyle(family: Font.sans, size: 12.5, lineHeight: 18, weight: 600, tracking: 0)
             package static let small = TextStyle(family: Font.sans, size: 12, lineHeight: 18, weight: 400, tracking: 0)
+            package static let smallStrong = TextStyle(family: Font.sans, size: 12, lineHeight: 18, weight: 500, tracking: 0)
+            package static let smallSemibold = TextStyle(family: Font.sans, size: 12, lineHeight: 18, weight: 600, tracking: 0)
             package static let hint = TextStyle(family: Font.sans, size: 11.5, lineHeight: 16, weight: 400, tracking: 0)
             package static let caption = TextStyle(family: Font.sans, size: 11, lineHeight: 16, weight: 400, tracking: 0)
             package static let glyphLarge = TextStyle(family: Font.sans, size: 26, lineHeight: 32, weight: 400, tracking: 0)
@@ -353,9 +372,14 @@ extension DesignTokens {
             package static let mdBody = TextStyle(family: Font.sans, size: 13, lineHeight: 22, weight: 400, tracking: 0)
             package static let terminal = TextStyle(family: Font.mono, size: 13, lineHeight: 20.15, weight: 400, tracking: 0)
             package static let code = TextStyle(family: Font.mono, size: 12.5, lineHeight: 22, weight: 400, tracking: 0)
+            package static let editor = TextStyle(family: Font.mono, size: 13, lineHeight: 22, weight: 400, tracking: 0)
+            package static let editorStrong = TextStyle(family: Font.mono, size: 13, lineHeight: 22, weight: 500, tracking: 0)
+            package static let monoBody = TextStyle(family: Font.mono, size: 13, lineHeight: 18, weight: 400, tracking: 0)
+            package static let monoRow = TextStyle(family: Font.mono, size: 12.5, lineHeight: 18, weight: 400, tracking: 0)
             package static let monoLabel = TextStyle(family: Font.mono, size: 12, lineHeight: 16, weight: 400, tracking: 0)
             package static let monoHint = TextStyle(family: Font.mono, size: 11.5, lineHeight: 16, weight: 400, tracking: 0)
             package static let monoSmall = TextStyle(family: Font.mono, size: 11, lineHeight: 16, weight: 400, tracking: 0)
+            package static let monoSmallStrong = TextStyle(family: Font.mono, size: 11, lineHeight: 16, weight: 500, tracking: 0)
             package static let monoTiny = TextStyle(family: Font.mono, size: 10.5, lineHeight: 14, weight: 400, tracking: 0)
         }
     }
@@ -375,8 +399,12 @@ extension DesignTokens {
         package static var s10: Double { InterfaceScale.length(Base.s10) }
         /// Tab and button side padding; gap between groups.
         package static var s12: Double { InterfaceScale.length(Base.s12) }
+        /// Padding of dialog footers, notices and the status bar; a primary button's side padding.
+        package static var s14: Double { InterfaceScale.length(Base.s14) }
         /// Row and title bar side padding; panel gaps.
         package static var s16: Double { InterfaceScale.length(Base.s16) }
+        /// Between groups of the status bar; between an empty state's text and its buttons.
+        package static var s18: Double { InterfaceScale.length(Base.s18) }
         /// Side panel padding.
         package static var s20: Double { InterfaceScale.length(Base.s20) }
         /// Main area padding; gap between sections.
@@ -393,7 +421,9 @@ extension DesignTokens {
             package static let s8: Double = 8
             package static let s10: Double = 10
             package static let s12: Double = 12
+            package static let s14: Double = 14
             package static let s16: Double = 16
+            package static let s18: Double = 18
             package static let s20: Double = 20
             package static let s24: Double = 24
             package static let s28: Double = 28
@@ -401,6 +431,12 @@ extension DesignTokens {
     }
 
     package enum Radius {
+        /// Marks of the change map beside code.
+        package static let s4xs: Double = 1
+        /// A filter match's pill in a table cell.
+        package static let s3xs: Double = 2
+        /// Small boxes and pills inside text and rows: a search match in code, a toggle box, a highlighted word, a remove ×.
+        package static let s2xs: Double = 3
         /// Badges, small chips.
         package static let xs: Double = 4
         /// Buttons, inputs, tabs, segmented controls (the default).
@@ -409,19 +445,19 @@ extension DesignTokens {
         package static let md: Double = 8
         /// Menus, dialogs, notices and popovers (Quick open, Find in files, Review target list).
         package static let lg: Double = 10
-        /// Status dots.
+        /// Fully round ends: status dots, thin bars (context meter, background activity).
         package static func full(side: Double) -> Double { side * 0.5 }
     }
 
     package enum Size {
-        /// Inner tabs, icon buttons in pane headers.
+        /// Icon buttons (pane headers, toolbars, find bars) and the small rows of a dialog list.
         package static var controlSm: Double { InterfaceScale.length(Base.controlSm) }
         /// Segments, row buttons, workspace tabs.
         package static var control: Double { InterfaceScale.length(Base.control) }
         /// Inputs, selects, radio buttons in forms.
         package static var field: Double { InterfaceScale.length(Base.field) }
-        /// Buttons in dialog footers.
-        package static var buttonLg: Double { InterfaceScale.length(Base.buttonLg) }
+        /// Buttons with words: dialog footers, forms, Settings and machine screens, a button in a red box.
+        package static var button: Double { InterfaceScale.length(Base.button) }
         /// Title bar with workspace tabs.
         package static var titlebar: Double { InterfaceScale.length(Base.titlebar) }
         /// Width of the mode rail at the window's left edge.
@@ -434,6 +470,50 @@ extension DesignTokens {
         package static var row: Double { InterfaceScale.length(Base.row) }
         /// Shortest a split pane can be dragged to: its header and a few terminal rows.
         package static var paneMin: Double { InterfaceScale.length(Base.paneMin) }
+        /// Inner tab strip above the panes; the first rows of the side panels and the rail stand on its line.
+        package static var tabStrip: Double { InterfaceScale.length(Base.tabStrip) }
+        /// Header of a pane: mark, path, status.
+        package static var paneHeader: Double { InterfaceScale.length(Base.paneHeader) }
+        /// Status bar at the bottom of the project window.
+        package static var statusBar: Double { InterfaceScale.length(Base.statusBar) }
+        /// Tab rows under YOUR BRANCH and a workspace in the sidebar.
+        package static var subRow: Double { InterfaceScale.length(Base.subRow) }
+        /// Rows of the Workspaces panel such as + New workspace, and the bottom panel buttons.
+        package static var modeRow: Double { InterfaceScale.length(Base.modeRow) }
+        /// Row of a menu.
+        package static var menuRow: Double { InterfaceScale.length(Base.menuRow) }
+        /// Header row of a menu (TABS, COMMIT).
+        package static var menuHeader: Double { InterfaceScale.length(Base.menuHeader) }
+        /// Title row of a dialog.
+        package static var dialogTitle: Double { InterfaceScale.length(Base.dialogTitle) }
+        /// Width of every in-app notice, so the stack at the bottom right keeps one edge.
+        package static var notice: Double { InterfaceScale.length(Base.notice) }
+        /// Steps for the heights and widths of one component's own lines, rows, chips and columns (size-12 to size-44); a size several components share has a name above. A height or a width is a size, never a space-* step.
+        package static var s12: Double { InterfaceScale.length(Base.s12) }
+        /// Step: a column or square 14 wide.
+        package static var s14: Double { InterfaceScale.length(Base.s14) }
+        /// Step: a caption line, a 16 square.
+        package static var s16: Double { InterfaceScale.length(Base.s16) }
+        /// Step: a line of 12–13 text, a small chip.
+        package static var s18: Double { InterfaceScale.length(Base.s18) }
+        /// Step: a title line, a chip.
+        package static var s20: Double { InterfaceScale.length(Base.s20) }
+        /// Step: a field or button in a row, a header line.
+        package static var s24: Double { InterfaceScale.length(Base.s24) }
+        /// Step: a list row, a small bar.
+        package static var s26: Double { InterfaceScale.length(Base.s26) }
+        /// Step: a row with a control, a header.
+        package static var s28: Double { InterfaceScale.length(Base.s28) }
+        /// Step: a heading row, a toolbar.
+        package static var s30: Double { InterfaceScale.length(Base.s30) }
+        /// Step.
+        package static var s32: Double { InterfaceScale.length(Base.s32) }
+        /// Step.
+        package static var s36: Double { InterfaceScale.length(Base.s36) }
+        /// Step: a bar over a file, a two-line row.
+        package static var s40: Double { InterfaceScale.length(Base.s40) }
+        /// Step: a two-line row, a strip.
+        package static var s44: Double { InterfaceScale.length(Base.s44) }
         /// Width of the thin scroller knob; its corners are fully round.
         package static let scrollerKnob: Double = 6
         /// Width of a scroller knob under the pointer or while dragged.
@@ -448,13 +528,35 @@ extension DesignTokens {
             package static let controlSm: Double = 26
             package static let control: Double = 28
             package static let field: Double = 34
-            package static let buttonLg: Double = 30
+            package static let button: Double = 30
             package static let titlebar: Double = 40
             package static let rail: Double = 40
             package static let railButton: Double = 28
             package static let panelHeader: Double = 28
             package static let row: Double = 44
             package static let paneMin: Double = 52
+            package static let tabStrip: Double = 36
+            package static let paneHeader: Double = 26
+            package static let statusBar: Double = 26
+            package static let subRow: Double = 26
+            package static let modeRow: Double = 32
+            package static let menuRow: Double = 28
+            package static let menuHeader: Double = 26
+            package static let dialogTitle: Double = 44
+            package static let notice: Double = 400
+            package static let s12: Double = 12
+            package static let s14: Double = 14
+            package static let s16: Double = 16
+            package static let s18: Double = 18
+            package static let s20: Double = 20
+            package static let s24: Double = 24
+            package static let s26: Double = 26
+            package static let s28: Double = 28
+            package static let s30: Double = 30
+            package static let s32: Double = 32
+            package static let s36: Double = 36
+            package static let s40: Double = 40
+            package static let s44: Double = 44
         }
     }
 

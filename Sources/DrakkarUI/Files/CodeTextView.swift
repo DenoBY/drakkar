@@ -1,4 +1,5 @@
 import AppKit
+import DrakkarCore
 import DrakkarState
 
 /// The command of the code view that every owner carries out.
@@ -225,6 +226,8 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
     }
 
     /// Width of one column of the monospaced code font.
+    private static let matchRadius = DesignTokens.Radius.s2xs
+
     static var columnWidth: CGFloat {
         ("0" as NSString).size(withAttributes: [.font: FilesFonts.code]).width
     }
@@ -439,7 +442,8 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
     /// A match is a rounded pill inset from the line box and a point wider than the glyphs,
     /// so neighbouring characters are not butted against its edges.
     private func fillMatch(_ rect: NSRect) {
-        NSBezierPath(roundedRect: rect.insetBy(dx: -1, dy: 1.5), xRadius: 3, yRadius: 3).fill()
+        NSBezierPath(roundedRect: rect.insetBy(dx: -1, dy: 1.5), xRadius: Self.matchRadius, yRadius: Self.matchRadius)
+            .fill()
     }
 
     /// The text in `rect` by whole lines, with the newline after the last: only what meets it is
@@ -589,7 +593,7 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
             up.toggle()
         }
         color.setStroke()
-        path.lineWidth = 1
+        path.lineWidth = Metrics.borderWidth
         path.stroke()
     }
 

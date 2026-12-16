@@ -1,4 +1,5 @@
 import AppKit
+import DrakkarCore
 
 /// The document view of the transcript's scroll view: draws only the rows in the dirty rect.
 final class TranscriptCanvas: NSView {
@@ -199,7 +200,7 @@ final class TranscriptCanvas: NSView {
             width: geometry.contentWidth,
             height: card.upperBound - card.lowerBound
         )
-        let path = NSBezierPath(roundedRect: rect, xRadius: Theme.Radius.sm, yRadius: Theme.Radius.sm)
+        let path = NSBezierPath(roundedRect: rect, xRadius: DesignTokens.Radius.sm, yRadius: DesignTokens.Radius.sm)
         Theme.Color.surfaceChrome.nsColor.setFill()
         path.fill()
         guard block == currentPromptBlock else { return }
@@ -411,7 +412,7 @@ final class TranscriptCanvas: NSView {
         let end = CTLineGetOffsetForStringIndex(ctLine, range.upperBound - slice.lowerBound, nil)
         color.setFill()
         let rect = NSRect(x: origin.x + start, y: origin.y, width: end - start, height: style.lineHeight)
-        NSBezierPath(roundedRect: rect, xRadius: Theme.Radius.xs, yRadius: Theme.Radius.xs).fill()
+        NSBezierPath(roundedRect: rect, xRadius: DesignTokens.Radius.xs, yRadius: DesignTokens.Radius.xs).fill()
     }
 
     private func draw(_ line: CTLine, x: CGFloat, rowTop: CGFloat, in context: CGContext) {

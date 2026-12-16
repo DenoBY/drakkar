@@ -9,7 +9,7 @@ enum ConnectServerMetrics {
     static let portWidth = Scale.length(110)
     static let hostRowHeight = Scale.length(34)
     static let hostNameWidth = Scale.length(98)
-    static let stepHeight: CGFloat = DesignTokens.Space.s28
+    static let stepHeight: CGFloat = DesignTokens.Size.s28
     static let fieldHeight = DesignTokens.Size.field
 }
 
@@ -70,8 +70,8 @@ struct ConnectServerView: View {
             CardFooter(hints: model.hints) {
                 EmptyView()
             } buttons: {
-                MachineButton(title: "Cancel", kind: .plain) { model.cancel() }
-                MachineButton(title: model.actionTitle, kind: .primary, isEnabled: model.canConfirm) {
+                KitButton(title: "Cancel", style: .plain) { model.cancel() }
+                KitButton(title: model.actionTitle, style: .primary, isEnabled: model.canConfirm) {
                     model.confirm()
                 }
                 .keyboardShortcut(.defaultAction)

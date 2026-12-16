@@ -10,13 +10,13 @@ private enum GroupFormMetrics {
     static let rowPadding: CGFloat = DesignTokens.Space.s10
     static let rowGap: CGFloat = DesignTokens.Space.s10
     /// The checkbox of a row: 14 square, a tick of 11.
-    static let box: CGFloat = 14
+    static let box = Metrics.checkboxSize
     static let tick: CGFloat = 11
     static let folderIcon: CGFloat = 14
     /// Between the name and `on main`.
     static let branchGap: CGFloat = DesignTokens.Space.s8
     /// The base select of a checked row: `height: 26px; min-width: 120px`.
-    static let baseHeight = Scale.length(26)
+    static let baseHeight: CGFloat = DesignTokens.Size.s26
     static let baseMinWidth = Scale.length(120)
     /// Between `Folder` and the workspace's path.
     static let folderGap: CGFloat = DesignTokens.Space.s12

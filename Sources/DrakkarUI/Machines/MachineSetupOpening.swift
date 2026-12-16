@@ -152,11 +152,11 @@ struct MachineSetupOpeningView: View {
                 EmptyView()
             } buttons: {
                 if opening.failure != nil {
-                    MachineButton(title: "Close", kind: .secondary) { opening.close() }
-                    MachineButton(title: "Try again", kind: .primary) { opening.retry() }
+                    KitButton(title: "Close", style: .secondary) { opening.close() }
+                    KitButton(title: "Try again", style: .primary) { opening.retry() }
                         .keyboardShortcut(.defaultAction)
                 } else {
-                    MachineButton(title: "Close", kind: .secondary) { opening.close() }
+                    KitButton(title: "Close", style: .secondary) { opening.close() }
                 }
             }
         }

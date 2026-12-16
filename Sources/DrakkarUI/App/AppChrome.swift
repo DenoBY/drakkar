@@ -6,7 +6,7 @@ import DrakkarState
 /// centred, a 28-point status bar.
 package enum AppChromeMetrics {
     /// The status bar under Welcome and Settings: `min-height: 28px`.
-    package static let statusBarHeight: CGFloat = DesignTokens.Space.s28
+    package static let statusBarHeight: CGFloat = DesignTokens.Size.s28
     /// Window buttons: 12-point circles.
     package static let trafficLight: CGFloat = 12
     /// Gap between items of the status bar: `gap: 20px`.
@@ -21,7 +21,7 @@ package final class AppTitleBar: Surface {
     package init(title: String) {
         self.title = TextLabel(
             title,
-            font: DesignTokens.Text.title.resized(to: DesignTokens.Text.body.size),
+            font: DesignTokens.Text.bodySemibold.nsFont,
             color: Theme.Color.textPrimary
         )
         self.title.alignment = .center

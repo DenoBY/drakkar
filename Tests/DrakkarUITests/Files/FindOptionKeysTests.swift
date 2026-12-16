@@ -1,4 +1,5 @@
 import AppKit
+import DrakkarCore
 import Testing
 
 @testable import DrakkarUI
@@ -24,7 +25,7 @@ struct FindOptionKeysTests {
     }
 
     private func toggle(_ hint: String) -> OptionToggle {
-        OptionToggle("Aa", hint: hint, fontSize: 12)
+        OptionToggle("Aa", hint: hint, style: DesignTokens.Text.monoLabel)
     }
 
     @Test("⌥C, ⌥W and ⌥X press the three options; the letter alone and ⌘C press none")

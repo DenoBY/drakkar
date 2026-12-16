@@ -135,8 +135,8 @@ package protocol MoveSheetModel: AnyObject, Observable {
 /// Sizes of the move sheets: 560 wide, lines 32 tall in a framed list, steps 28 tall.
 enum MoveSheetMetrics {
     static let width = Scale.length(560)
-    static let lineHeight = Scale.length(32)
-    static let stepHeight: CGFloat = DesignTokens.Space.s28
+    static let lineHeight: CGFloat = DesignTokens.Size.s32
+    static let stepHeight: CGFloat = DesignTokens.Size.s28
     static let progressHeight: CGFloat = 4
 }
 
@@ -333,19 +333,19 @@ struct MoveSheetView<Model: MoveSheetModel>: View {
             }
         } buttons: {
             ForEach(Array(sheet.buttons.enumerated()), id: \.offset) { _, button in
-                let kind: MachineButton.Kind =
+                let kind: KitButton.Style =
                     switch button.kind {
                     case .primary: .primary
                     case .secondary: .secondary
                     case .plain: .plain
                     }
                 if button.kind == .primary {
-                    MachineButton(title: button.title, kind: kind, isEnabled: button.isEnabled) {
+                    KitButton(title: button.title, style: kind, isEnabled: button.isEnabled) {
                         model.press(button.action)
                     }
                     .keyboardShortcut(.defaultAction)
                 } else {
-                    MachineButton(title: button.title, kind: kind, isEnabled: button.isEnabled) {
+                    KitButton(title: button.title, style: kind, isEnabled: button.isEnabled) {
                         model.press(button.action)
                     }
                 }

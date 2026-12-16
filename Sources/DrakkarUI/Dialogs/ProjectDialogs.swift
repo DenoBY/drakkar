@@ -14,23 +14,22 @@ private enum ProjectDialogMetrics {
     static let setUpWidth = Scale.length(480)
     static let setUpSpacing: CGFloat = DesignTokens.Space.s6
     /// One line of the close dialog: 18 points, 400 wide before the dialog sizes it.
-    static let lineHeight = Scale.length(18)
+    static let lineHeight: CGFloat = DesignTokens.Size.s18
     static let lineWidth = Scale.length(400)
     /// The status line: dot 8 points at 5 down, text after a 16-point column, detail 6 points after.
     static let dotTop = Scale.length(5)
-    static let dotColumn: CGFloat = DesignTokens.Space.s16
+    static let dotColumn: CGFloat = DesignTokens.Size.s16
     static let detailGap: CGFloat = DesignTokens.Space.s6
     /// The note under "Don't ask again" lines up with its text: checkbox 14 + gap 8.
     static let noteIndent = Metrics.checkboxSize + DesignTokens.Space.s8
     /// `✻ fix-reattach?` after the title: name in mono 13, 4 points after the glyph, 20 tall.
     static let nameFont = DesignTokens.Text.body.size
     static let nameGap: CGFloat = DesignTokens.Space.s4
-    static let nameHeight: CGFloat = DesignTokens.Space.s20
+    static let nameHeight: CGFloat = DesignTokens.Size.s20
     /// A tab of Close other tabs: glyph centred in 16 points, name and programs 8 apart, rows 4
     /// apart; the programs in mono 12.
-    static let tabGlyphColumn: CGFloat = DesignTokens.Space.s16
+    static let tabGlyphColumn: CGFloat = DesignTokens.Size.s16
     static let tabRowGap: CGFloat = DesignTokens.Space.s4
-    static let programFont = DesignTokens.Text.small.size
     /// Tabs listed by name in Close other tabs; more are counted.
     static let listedTabs = 6
 }
@@ -431,7 +430,7 @@ private final class TabProgramsLine: FlippedView {
         glyph.alignment = .center
         self.name = TextLabel(name, font: Typography.row, color: Theme.Color.textPrimary)
         super.init(frame: .zero)
-        let mono = DesignTokens.Text.code.resized(to: ProjectDialogMetrics.programFont)
+        let mono = DesignTokens.Text.monoLabel.nsFont
         let text = NSMutableAttributedString()
         for part in RunningPrograms.parts(tabPrograms) {
             let font = part.isCommand ? mono : Typography.row

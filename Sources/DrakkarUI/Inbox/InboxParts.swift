@@ -8,16 +8,16 @@ enum InboxPartMetrics {
     /// A label's own inset at each side, which the padding around it takes in.
     static let labelInset: CGFloat = 2
     /// A plate: `small` on its line of 18, `padding: 1px 6px`.
-    static let plaqueHeight: CGFloat = DesignTokens.Space.s20
+    static let plaqueHeight: CGFloat = DesignTokens.Size.s20
     static let plaqueSide: CGFloat = DesignTokens.Space.s6 - labelInset
     /// A chip: 11 or 12 on a line of 16, `padding: 1px 6px`.
-    static let chipHeight = Scale.length(18)
+    static let chipHeight: CGFloat = DesignTokens.Size.s18
     static let chipSide: CGFloat = DesignTokens.Space.s6 - labelInset
     static let chipIcon: CGFloat = 12
     /// A project's name to `suggested` after it: the chip's 4 and the word's own 4.
     static let suggestedGap = DesignTokens.Space.s8
     /// The line of a group's head, `heading`.
-    static let groupHeadHeight: CGFloat = DesignTokens.Space.s20
+    static let groupHeadHeight: CGFloat = DesignTokens.Size.s20
     /// The level's edge at the left of a problem's card.
     static let edgeWidth: CGFloat = 3
     /// The warning under an item's head: `padding: 8px 12px`, its lock 2 down the first line.
@@ -26,7 +26,7 @@ enum InboxPartMetrics {
     static let warningIcon: CGFloat = 14
     static let warningIconTop: CGFloat = 2
     /// A line of quiet actions.
-    static let actionsHeight = Scale.length(18)
+    static let actionsHeight: CGFloat = DesignTokens.Size.s18
 }
 
 /// Text on lines of a set height, as a page's `line-height` sets them: every line that tall, its letters in the middle.

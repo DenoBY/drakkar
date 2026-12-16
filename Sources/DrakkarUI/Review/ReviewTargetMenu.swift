@@ -50,10 +50,16 @@ final class ReviewTargetMenu: Surface, OverlayMenu {
         let width = Dims.targetMenuWidth - padding * 2
         var y = padding
         func header(_ title: String) {
-            let label = MenuCaps(title)
-            label.frame = NSRect(x: padding, y: y, width: width, height: Dims.targetHeaderHeight)
+            let label = MenuHeaderView(
+                title: title,
+                glyph: nil,
+                glyphColor: Theme.Color.textMuted,
+                icon: nil,
+                trailing: nil
+            )
+            label.frame = NSRect(x: padding, y: y, width: width, height: Metrics.menuHeaderHeight)
             content.addSubview(label)
-            y += Dims.targetHeaderHeight
+            y += Metrics.menuHeaderHeight
         }
         func add(_ row: TargetMenuRow, height: CGFloat) {
             row.frame = NSRect(x: padding, y: y, width: width, height: height)
@@ -73,7 +79,7 @@ final class ReviewTargetMenu: Surface, OverlayMenu {
             var look = ReviewTargetLook(workspace, in: project)
             if workspace === current { look.useCounts(of: store) }
             let row = TargetRow(workspace: workspace, look: look, isCurrent: workspace === current)
-            row.indent = WorkspaceRowContent.indent(ofDepth: depth)
+            row.indent = MenuTick.column + WorkspaceRowContent.indent(ofDepth: depth)
             add(row, height: Dims.targetRowHeight)
         }
         func copies(under parent: WorkspaceModel, depth: Int) {
@@ -91,7 +97,8 @@ final class ReviewTargetMenu: Surface, OverlayMenu {
                 color: Theme.Color.textMuted
             )
             // Under the copies' names.
-            let left = WorkspaceRowContent.indent(ofDepth: depth - 1) + SidebarGridMetrics.nameX(level: 1)
+            let left =
+                MenuTick.column + WorkspaceRowContent.indent(ofDepth: depth - 1) + SidebarGridMetrics.nameX(level: 1)
             note.frame = NSRect(
                 x: padding + left,
                 y: y + Dims.targetCopyNoteTop,
@@ -102,16 +109,10 @@ final class ReviewTargetMenu: Surface, OverlayMenu {
             y += Dims.targetCopyNoteHeight
         }
         func divider() {
-            let divider = Surface(background: Theme.Color.borderControl)
-            y += Dims.targetDividerMargin
-            divider.frame = NSRect(
-                x: padding + Dims.targetDividerInset,
-                y: y,
-                width: width - Dims.targetDividerInset * 2,
-                height: 1
-            )
+            let divider = MenuDivider.view()
+            divider.frame = MenuDivider.frame(top: y, width: width).offsetBy(dx: padding, dy: 0)
             content.addSubview(divider)
-            y += 1 + Dims.targetDividerMargin
+            y += MenuDivider.height
         }
         header("YOUR BRANCH")
         row(project.main, depth: 0)
@@ -214,37 +215,12 @@ final class ReviewTargetMenu: Surface, OverlayMenu {
     }
 }
 
-/// A caps group label of the target menu: YOUR BRANCH, WORKSPACES, EXTERNAL.
-private final class MenuCaps: FlippedView {
-    private let label: TextLabel
-
-    init(_ title: String) {
-        label = TextLabel(title, style: DesignTokens.Text.labelCaps, color: Theme.Color.textMuted)
-        super.init(frame: .zero)
-        addSubview(label)
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) is not supported")
-    }
-
-    override func layout() {
-        super.layout()
-        let height = label.fittingSize.height
-        label.frame = NSRect(
-            x: ReviewMetrics.targetLabelLeft,
-            y: (bounds.height - height) / 2,
-            width: bounds.width - ReviewMetrics.targetLabelLeft,
-            height: height
-        )
-    }
-}
-
-/// A row of the target menu: highlighted by the pointer or the arrows, picks its target on click.
+/// A row of the target menu: highlighted by the pointer or the arrows, picks its target on click; the review's target
+/// has the menu's ✓ in a column before the row of the sidebar.
 private class TargetMenuRow: Surface {
     let workspace: WorkspaceModel
     let isCurrent: Bool
+    private let tick: TextLabel
     var onHover: (() -> Void)?
     var onPick: (() -> Void)?
     var isHighlighted = false {
@@ -254,15 +230,24 @@ private class TargetMenuRow: Surface {
     init(workspace: WorkspaceModel, isCurrent: Bool) {
         self.workspace = workspace
         self.isCurrent = isCurrent
+        tick = MenuTick.label(isCurrent)
         super.init(cornerRadius: DesignTokens.Radius.sm)
         showsPointingHand = true
         setAccessibilityRole(.menuItem)
+        addSubview(tick)
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         fatalError("init(coder:) is not supported")
     }
+
+    override func layout() {
+        super.layout()
+        place(tick, x: MenuTick.left, height: bounds.height, width: MenuTick.column)
+    }
+
+    override func isAccessibilitySelected() -> Bool { isCurrent }
 
     override func updateTrackingAreas() {
         resetTrackingArea([.mouseEnteredAndExited, .cursorUpdate, .activeAlways, .inVisibleRect])
@@ -354,7 +339,7 @@ private final class CopyTargetRow: TargetMenuRow {
     /// Creates the row of `copy`, `depth` steps in: one under main or a top workspace.
     init(copy: WorkspaceModel, in project: ProjectStore, depth: Int, isCurrent: Bool) {
         super.init(workspace: copy, isCurrent: isCurrent)
-        row.depthIndent = WorkspaceRowContent.indent(ofDepth: depth - 1)
+        row.depthIndent = MenuTick.column + WorkspaceRowContent.indent(ofDepth: depth - 1)
         row.show(copy: copy, in: project, state: CopyStateDisplay(copy, in: project))
         setAccessibilityLabel("\(row.accessibilityLabel() ?? ""), \(row.spokenState)")
         addSubview(row)

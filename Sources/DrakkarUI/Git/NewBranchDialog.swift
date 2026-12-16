@@ -8,7 +8,7 @@ enum NewBranchMetrics {
     /// A two-column form: labels 44 wide, 12 to the fields, 10 between rows; `padding: 16px 16px 4px`.
     static let top: CGFloat = DesignTokens.Space.s16
     static let bottom: CGFloat = DesignTokens.Space.s4
-    static let labelWidth = Scale.length(44)
+    static let labelWidth: CGFloat = DesignTokens.Size.s44
     static let columnGap: CGFloat = DesignTokens.Space.s12
     static let rowGap: CGFloat = DesignTokens.Space.s10
     static let messageGap: CGFloat = DesignTokens.Space.s6
@@ -16,7 +16,7 @@ enum NewBranchMetrics {
     /// The From list: `padding: 4px`, rows 28, at most this many before it scrolls.
     static let listPadding: CGFloat = DesignTokens.Space.s4
     static let listRows = 6
-    static let checkoutRow: CGFloat = DesignTokens.Space.s28
+    static let checkoutRow: CGFloat = DesignTokens.Size.s28
     static let icon: CGFloat = 13
     static let chevron: CGFloat = 10
 }

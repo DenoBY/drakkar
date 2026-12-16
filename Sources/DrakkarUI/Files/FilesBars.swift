@@ -218,7 +218,7 @@ package final class SaveFailedBanner: Surface {
         FilesIcon.alert,
         size: FilesMetrics.bannerIcon,
         color: Theme.Color.statusError,
-        lineWidth: 2
+        lineWidth: FilesMetrics.bannerIconStroke
     )
     private let message = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textPrimary)
     private let keys = KeyHintLine([KeyHint("⌘S", "try again")])

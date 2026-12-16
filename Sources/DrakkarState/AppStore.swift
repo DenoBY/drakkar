@@ -232,6 +232,10 @@ package final class AppStore {
     @ObservationIgnored var purgeActivities: [UUID: ActivityHandle] = [:]
     /// Gets each step of a project's purge as it goes, and its end.
     @ObservationIgnored package var onProjectPurge: ((ProjectPurgeProgress) -> Void)?
+    /// The shortcuts ``settings`` give the commands a text names.
+    ///
+    /// The UI fills it: the keymap's defaults live there. Until then a text names no shortcut.
+    @ObservationIgnored package var commandKeys: CommandKeys = { _ in nil }
     /// The tabs of projects that live only on a server, waiting at launch for what is known of their servers.
     @ObservationIgnored var serverTabsToRestore: [ServerTabToRestore] = []
     /// True once the servers and what this Mac kept of them are read: the tabs of projects that live only on a server

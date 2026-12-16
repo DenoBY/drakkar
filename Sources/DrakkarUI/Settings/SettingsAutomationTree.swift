@@ -36,21 +36,10 @@ struct AutomationTreeView: View {
                 }
             }
             FlowFooter {
-                FlowBorderedButton(highlighted: model.isHighlighted(.automationList)) {
+                KitButton(title: "Add", icon: .plus, highlighted: model.isHighlighted(.automationList)) {
                     model.openMenu = nil
                     ui.add()
-                } label: {
-                    HStack(spacing: DesignTokens.Space.s6) {
-                        SettingsIcon(data: Icon.plus.pathData)
-                            .icon(
-                                size: FlowsSettingsMetrics.smallIcon,
-                                color: Theme.Color.textBody.color,
-                                lineWidth: Icon.plus.strokeWidth
-                            )
-                        Text("Add").font(fonts.field).foregroundStyle(Theme.Color.textBody.color)
-                    }
                 }
-                .accessibilityLabel("Add")
                 .id(SettingsKey.automationList.rawValue)
                 Spacer(minLength: 0)
             }
@@ -240,7 +229,7 @@ private struct AutomationRow: View {
                 isExpanded: state.expanded.contains(entry.slug),
                 height: FlowsSettingsMetrics.lineRowHeight
             ) { state.toggle(entry.slug) }
-            FlowCheckbox(check: check) {
+            KitCheckbox(check: check) {
                 ui.endEditing()
                 ui.toggleTick(entry)
             }
@@ -312,7 +301,7 @@ private struct AutomationRow: View {
 
     private func words(_ text: String, _ shown: AutomationRowState) -> some View {
         Text(text)
-            .font(fonts.font(DesignTokens.Text.caption, size: FlowsSettingsMetrics.captionSize))
+            .font(fonts.font(DesignTokens.Text.hint))
             .foregroundStyle((shown.tone.color ?? (isSelected ? Theme.Color.textBody : Theme.Color.textMuted)).color)
             .lineLimit(1)
             .truncationMode(.tail)
@@ -359,7 +348,7 @@ private struct AutomationSkillRow: View {
                     .lineLimit(1)
                     .truncationMode(.tail)
                 Text("the agent loads it")
-                    .font(fonts.font(DesignTokens.Text.caption, size: FlowsSettingsMetrics.captionSize))
+                    .font(fonts.font(DesignTokens.Text.hint))
                     .foregroundStyle((isSelected ? Theme.Color.textBody : Theme.Color.textMuted).color)
                     .lineLimit(1)
             }

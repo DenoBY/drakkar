@@ -13,11 +13,11 @@ private enum CheckoutMetrics {
     static let listHeight = Scale.length(336)
     static let listSide: CGFloat = DesignTokens.Space.s10
     static let listBottom: CGFloat = DesignTokens.Space.s6
-    static let groupRow = Scale.length(26)
+    static let groupRow: CGFloat = DesignTokens.Size.s26
     static let groupGap: CGFloat = DesignTokens.Space.s4
     static let icon: CGFloat = 13
     /// The note bar: at least 36 tall, `padding: 9px 16px`, 18-point lines.
-    static let noteMinimum = Scale.length(36)
+    static let noteMinimum: CGFloat = DesignTokens.Size.s36
     static let notePadding = Scale.length(9)
 }
 

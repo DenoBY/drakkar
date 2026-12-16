@@ -90,7 +90,7 @@ enum AskPage {
 
     /// The rules after the stylesheet's: the panel's surface, the question's box and chips, the answer's type.
     static var css: String {
-        typealias Color = DesignTokens.Color
+        typealias Color = Theme.Color
         typealias Text = DesignTokens.Text
         let mono = "\"\(DesignTokens.Font.mono)\", ui-monospace, monospace"
         let radius = { (value: Double) in "\(Int(value))px" }
