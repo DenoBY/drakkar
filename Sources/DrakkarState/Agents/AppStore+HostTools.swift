@@ -19,11 +19,12 @@ extension AppStore {
     ///   - backlog: What the window knows of a backlog tool's call by the agent of its Scratch.
     ///   - workspaceInfo: What the window knows of a `workspace_info` call that the host does not.
     ///   - rows: What the window shows of the workspaces of the caller's project, for `list_workspaces`,
-    ///     `workspace_status`, `run_workspace_setup`, `try_workspace_setup`, `create_workspaces` and
-    ///     `delete_workspace`.
+    ///     `workspace_status`, `add_workspace_project`, `run_workspace_setup`, `try_workspace_setup`,
+    ///     `create_workspaces` and `delete_workspace`, and with the report of what it applied.
     ///   - creation: What the window knows of a `create_workspaces` call that the host does not.
     ///   - applied: What came of what the host's answer to the same call had the window apply.
-    ///   - change: What the window knows of the Delete a `delete_workspace` call asks for.
+    ///   - change: What the window knows of the Merge or Delete a `merge_workspace` or `delete_workspace` call asks
+    ///     for.
     /// - Returns: The host's answer, or why there is none: `outcomeUnknown` when it may have run.
     func runInHost(
         _ tool: String,

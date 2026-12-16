@@ -31,8 +31,8 @@ package struct AgentToolParams: Codable, Hashable, Sendable {
     /// to `/mcp`.
     package var workspaceInfo: WorkspaceInfoFacts?
     /// What this Mac's window shows of the workspaces of the caller's project, for `list_workspaces`,
-    /// `workspace_status`, `run_workspace_setup`, `try_workspace_setup`, `create_workspaces` and `delete_workspace`,
-    /// and with the report of what it made for `create_workspaces`; `nil` from the agent's own call to `/mcp`.
+    /// `workspace_status`, `add_workspace_project`, `run_workspace_setup`, `try_workspace_setup`, `create_workspaces`
+    /// and `delete_workspace`, and with the report of what it applied; `nil` from the agent's own call to `/mcp`.
     package var rows: WorkspaceRowsFacts?
     /// What this Mac's window knows of a `create_workspaces` call that the engine does not; `nil` from the agent's own
     /// call to `/mcp`.
@@ -40,7 +40,8 @@ package struct AgentToolParams: Codable, Hashable, Sendable {
     /// What came of what the engine's answer to the same call had this Mac's window apply; `nil` for the call itself.
     package var applied: WorkspaceToolApplied?
     /// What this Mac's window knows of the Merge or Delete a `merge_workspace` or `delete_workspace` call asks for;
-    /// `nil` from the agent's own call to `/mcp`, or when the window's Review is not ready.
+    /// `nil` from the agent's own call to `/mcp`, and when the window's Review is not ready or it finds no workspace the
+    /// call names.
     package var change: WorkspaceChangeFacts?
 
     package init(
