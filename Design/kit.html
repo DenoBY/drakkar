@@ -337,6 +337,8 @@
   .giterr .line { font-size: var(--text-small-size); color: var(--status-error); }
   .giterr .fixline { margin-top: 2px; font-size: var(--text-small-size); color: var(--text-body); }
   .errbox .act, .giterr .act { margin-top: 6px; }
+  .errbox .act.link { margin-top: 4px; }
+  .errbox .act.link a { color: var(--accent-text); text-decoration: none; }
   .gitout { position: relative; margin-top: 6px; padding: 6px 48px 4px 10px; border-radius: var(--radius-md); border: 1px solid var(--border-divider); background: var(--surface-terminal); font: 400 var(--text-mono-small-size)/16px var(--font-mono); color: var(--text-terminal); white-space: pre; overflow: hidden; }
   .gitout.one { display: flex; align-items: center; white-space: nowrap; }
   .gitout .copy, .gitout .all { font-family: var(--font-sans); font-size: var(--text-small-size); color: var(--accent-text); text-decoration: none; }
@@ -1124,13 +1126,14 @@
   <!-- ═══════════════════════════════════════════════════════════════ -->
   <section class="kb" id="errors">
     <div class="kb-label"><h2>Warnings and errors</h2><span class="id">KIT: errors</span></div>
-    <ul class="kb-note"><li>Warning — a yellow bar: <code>prompt-border</code> border, <code>prompt-fill</code> fill, radius 6, icon 14 <code>status-waiting</code>, text <code>text-body</code>, the action that settles it on the right (<code>accent-text</code>).</li><li>A short reason — a red box (<code>ConnectionProblemBox</code>, SwiftUI <code>ProblemBox</code>): <code>status-error</code> border, <code>status-error-fill</code> fill, radius 6, the reason in red 400, what to do in <code>text-body</code> 2 under it, a link or a button 30 6 under them.</li><li>With a command or output — like <code>GitErrorView</code>: a red line on the normal background, what to do under it, and a dark <code>surface-terminal</code> block with a <code>border-divider</code> border, no red fill; a button that helps goes under the block.</li><li>Output in <code>text-terminal</code>, Copy always in the top-right corner; over 8 lines it is cut, with «N more lines» and «Show all» below.</li></ul>
+    <ul class="kb-note"><li>Warning — a yellow bar: <code>prompt-border</code> border, <code>prompt-fill</code> fill, radius 6, icon 14 <code>status-waiting</code>, text <code>text-body</code>, the action that settles it on the right (<code>accent-text</code>).</li><li>A short reason — a red box (<code>ConnectionProblemBox</code>, SwiftUI <code>ProblemBox</code>): <code>status-error</code> border, <code>status-error-fill</code> fill, radius 6, the reason in red 400, what to do in <code>text-body</code> 2 under it, a link 4 or a button 30 6 under them.</li><li>With a command or output — like <code>GitErrorView</code>: a red line on the normal background, what to do under it, and a dark <code>surface-terminal</code> block with a <code>border-divider</code> border, no red fill; a button that helps goes under the block.</li><li>Output in <code>text-terminal</code>, Copy always in the top-right corner; over 8 lines it is cut, with «N more lines» and «Show all» below.</li></ul>
     <div class="spec">
 <!-- KIT: errors -->
 <div class="k" style="display: flex; flex-direction: column; gap: 22px; max-width: 560px">
   <div class="warnbox"><svg class="ic"><use href="#i-lock"/></svg><span>Agent wasn't allowed to use <span class="mono" style="color: var(--text-primary)">jira.search</span> — this report may be missing what it would have found.</span><a class="act" href="#">Allow in Tools</a></div>
   <div class="errbox"><div class="why">Can't reach api.github.com</div><div class="fix">Check the network and the token in Settings › Connections.</div></div>
   <div class="errbox"><div class="why">Claude sign-in expired on 6 Nov</div><div class="fix">Agents on the server wait until you sign in again; their sessions are kept.</div><div class="act"><button class="btn primary">Sign in again…</button></div></div>
+  <div class="errbox"><div class="why">The server answered 401: it did not take the key.</div><div class="fix">The key may be wrong or expired: set a new one.</div><div class="act link"><a href="#">Change key…</a></div></div>
   <div class="giterr"><div class="line">The server exited with code 1 before it answered.</div><div class="fixline">Install the server, or check "command" in the config.</div><div class="gitout">Error: LOGS_TOKEN is not set
     at main (file:///…/logs-mcp/dist/index.js:14:11)
 npm error code 1<a class="copy" href="#">Copy</a></div></div>

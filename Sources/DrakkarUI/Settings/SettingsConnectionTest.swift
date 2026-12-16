@@ -100,16 +100,16 @@ struct ConnectionTestRow: View {
         var title = failure.detail
         var fix = failure.fix
         if case .lastCall(let record) = shown { (title, fix) = ConnectionsPage.lastCallBox(record) }
-        return ConnectionTestBox(title: title, fix: fix, output: failure.output, hasAction: hasAction(failure)) {
+        return ConnectionTestBox(title: title, fix: fix, output: failure.output, actionKind: actionKind(of: failure)) {
             action(of: failure)
         }
     }
 
-    private func hasAction(_ failure: ConnectionFailure) -> Bool {
+    private func actionKind(of failure: ConnectionFailure) -> ProblemActionKind? {
         switch failure.cause {
-        case .keyChanged, .notTrusted: true
-        case .keyNotAccepted: ConnectionsPage.version(of: entry)?.secretNames.isEmpty == false
-        default: false
+        case .keyChanged, .notTrusted: .button
+        case .keyNotAccepted: ConnectionsPage.version(of: entry)?.secretNames.isEmpty == false ? .link : nil
+        default: nil
         }
     }
 
@@ -139,18 +139,18 @@ struct ConnectionTestBox<Action: View>: View {
     var title: String
     var fix: String
     var output: String
-    /// Whether ``action`` holds a button: an empty one takes no line.
-    var hasAction: Bool
+    /// What ``action`` holds; `nil` when it is empty, which takes no line.
+    var actionKind: ProblemActionKind?
     @ViewBuilder var action: Action
 
     var body: some View {
         if output.isEmpty {
-            if hasAction {
-                ProblemBox(reason: title, detail: fix.isEmpty ? nil : fix) { action }
+            if let actionKind {
+                ProblemBox(reason: title, detail: fix.isEmpty ? nil : fix, actionKind: actionKind) { action }
             } else {
                 ProblemBox(reason: title, detail: fix.isEmpty ? nil : fix)
             }
-        } else if hasAction {
+        } else if actionKind != nil {
             ProblemOutput(reason: title, fix: fix, output: output, program: "the server") { action }
         } else {
             ProblemOutput(reason: title, fix: fix, output: output, program: "the server") { EmptyView() }

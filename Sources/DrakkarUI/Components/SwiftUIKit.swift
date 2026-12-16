@@ -280,6 +280,7 @@ struct ProblemBox<Actions: View>: View {
     var detail: AttributedString?
     /// A way out at the end of the detail, such as Go up.
     var link: ProblemLink?
+    var actionKind: ProblemActionKind = .button
     @ViewBuilder var actions: Actions
     @Environment(\.settingsFonts) private var fonts
 
@@ -307,7 +308,7 @@ struct ProblemBox<Actions: View>: View {
                 .padding(.top, DesignTokens.Space.s2)
             }
             if Actions.self != EmptyView.self {
-                HStack(spacing: DesignTokens.Space.s8) { actions }.padding(.top, DesignTokens.Space.s6)
+                HStack(spacing: DesignTokens.Space.s8) { actions }.padding(.top, actionKind.gap)
             }
         }
         .font(fonts.font(DesignTokens.Text.row))
@@ -329,8 +330,20 @@ struct ProblemBox<Actions: View>: View {
 }
 
 extension ProblemBox {
-    init(reason: String, detail: String?, link: ProblemLink? = nil, @ViewBuilder actions: () -> Actions) {
-        self.init(reason: reason, detail: detail.map { AttributedString($0) }, link: link, actions: actions)
+    init(
+        reason: String,
+        detail: String?,
+        link: ProblemLink? = nil,
+        actionKind: ProblemActionKind = .button,
+        @ViewBuilder actions: () -> Actions
+    ) {
+        self.init(
+            reason: reason,
+            detail: detail.map { AttributedString($0) },
+            link: link,
+            actionKind: actionKind,
+            actions: actions
+        )
     }
 }
 
@@ -341,6 +354,19 @@ extension ProblemBox where Actions == EmptyView {
 
     init(reason: String, detail: AttributedString?) {
         self.init(reason: reason, detail: detail, link: nil) { EmptyView() }
+    }
+}
+
+/// What stands under the text of a ``ProblemBox``: a link sits closer to it than a button.
+enum ProblemActionKind {
+    case button
+    case link
+
+    var gap: Double {
+        switch self {
+        case .button: DesignTokens.Space.s6
+        case .link: DesignTokens.Space.s4
+        }
     }
 }
 
