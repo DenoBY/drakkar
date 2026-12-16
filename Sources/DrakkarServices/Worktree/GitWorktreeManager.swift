@@ -264,14 +264,4 @@ package struct GitWorktreeManager: WorktreeManager {
             throw WorktreeError.unanswered(mayHaveRun: !error.notReached)
         }
     }
-
-    /// A path to compare by, for folders that may be gone: symlinks cannot be resolved then, so the
-    /// `/private` git prints for `/var` and `/tmp` is dropped instead.
-    static func pathKey(_ url: URL) -> String {
-        var path = url.standardizedFileURL.path(percentEncoded: false)
-        if path.hasPrefix("/private/") {
-            path.removeFirst("/private".count)
-        }
-        return path.hasSuffix("/") ? path : path + "/"
-    }
 }

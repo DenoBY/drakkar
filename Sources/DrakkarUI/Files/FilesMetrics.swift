@@ -272,8 +272,6 @@ enum FilesFonts {
     static var monoSmall: NSFont { DesignTokens.Text.monoSmall.nsFont }
     /// Tree rows and tab names.
     static var row: NSFont { Typography.row }
-    /// Mono 12 in the code: the Merge… editor's small glyphs.
-    static var codeCaption: NSFont { DesignTokens.Text.code.resized(to: 12) }
     /// Mono 12 for paths in the chrome: Find in files' folder field and preview header.
     static var pathCaption: NSFont { DesignTokens.Text.monoLabel.nsFont }
     /// A table's header: the code font at 13 pt, medium.

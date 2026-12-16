@@ -582,12 +582,6 @@ final class ConnectionsDialogs {
         )
     }
 
-    private static let monoRow = DesignTokens.Text.monoSmall.resized(to: Typography.row.pointSize)
-
-    private static func rich() -> RichText {
-        RichText()
-    }
-
     private static func note(_ text: RichText) -> TextLabel {
         let label = note("")
         label.attributedStringValue = text.value

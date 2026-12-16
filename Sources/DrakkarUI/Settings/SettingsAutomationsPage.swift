@@ -25,8 +25,6 @@ enum AutomationsMetrics {
     static let cronWidth = Scale.length(112)
     static let missedWidth = Scale.length(40)
     static let scriptWidth = Scale.length(300)
-    static let secretWidth = Scale.length(150)
-    static let secretListWidth = Scale.length(240)
     static let showWidth = Scale.length(240)
     static let modelWidth = Scale.length(110)
     static let tasksAtOnceWidth = Scale.length(72)

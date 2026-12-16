@@ -85,7 +85,6 @@ package enum ConnectionsMetrics {
     static let signInNameGap: CGFloat = DesignTokens.Space.s4
     /// Under the box of a machine's failed sign-in.
     static let signInBoxBottom: CGFloat = DesignTokens.Space.s10
-    static let reasonBottom: CGFloat = DesignTokens.Space.s12
     static let errorInsets = EdgeInsets(
         top: DesignTokens.Space.s8,
         leading: DesignTokens.Space.s20,
