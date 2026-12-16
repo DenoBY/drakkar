@@ -176,37 +176,6 @@ package struct AutomationModeStore: Sendable {
     }
 }
 
-/// Which version of each automation the user was already told changed.
-///
-/// The scheduler writes its own file and banners only while no window is there; the window's side writes its own and
-/// tells while it is there.
-struct AutomationChangeLog: Sendable {
-    private let program: AutomationStateFile<AutomationChangeNotices>
-    private let app: AutomationStateFile<AutomationChangeNotices>
-
-    init(places: AutomationPlaces) {
-        program = places.changeNotices
-        app = places.appChangeNotices
-    }
-
-    /// Whether the window told of `hash` of the automation.
-    func toldByApp(_ id: UUID, hash: String) -> Bool {
-        app.read()[id] == hash
-    }
-
-    /// Whether the scheduler, which banners only while no window is there, took note of `hash` of the automation.
-    func toldByProgram(_ id: UUID, hash: String) -> Bool {
-        program.read()[id] == hash
-    }
-
-    /// Notes that the window told of `hash` of the automation.
-    ///
-    /// - Throws: `AutomationStoreError.writeFailed`.
-    func noteToldByApp(_ id: UUID, hash: String) throws(AutomationStoreError) {
-        try app.update { $0[id] = hash }
-    }
-}
-
 /// ``AutomationScheduleStore`` on `automation-schedule.json`, the one file the scheduler writes.
 actor FileAutomationScheduleStore: AutomationScheduleStore {
     private let file: AutomationStateFile<AutomationScheduleTimes>

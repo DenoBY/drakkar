@@ -76,26 +76,17 @@ struct AutomationPlaces: Sendable {
 
     /// The versions the scheduler told of, while no window was there to tell them.
     var changeNotices: AutomationStateFile<AutomationChangeNotices> {
-        AutomationStateFile(
-            url: file("automation-change-notices.json"),
-            versions: ChangeNoticesVersions.self,
-            empty: AutomationChangeNotices()
-        )
+        SharedAutomationFiles(folder: folder).changeNotices
     }
 
-    /// The versions the window told of itself: the scheduler's file has one writer.
+    /// The versions the window told of itself.
     var appChangeNotices: AutomationStateFile<AutomationChangeNotices> {
-        AutomationStateFile(
-            url: file("automation-app-change-notices.json"),
-            versions: AppChangeNoticesVersions.self,
-            empty: AutomationChangeNotices()
-        )
+        SharedAutomationFiles(folder: folder).appChangeNotices
     }
 
-    /// Which agent saved which version through the host's tools, written only by them; the same file as this Mac's,
-    /// whose app writes it too: a change is made under its `FileLock`.
+    /// Which agent saved which version through the host's tools; this Mac's app writes it too.
     var agentChanges: AutomationStateFile<AgentChanges> {
-        AutomationStateFile(url: file("agent-changes.json"), versions: AgentChangesVersions.self, empty: AgentChanges())
+        SharedAutomationFiles(folder: folder).agentChanges
     }
 
     /// Where the trash holds what the host deleted, for an Undo after it starts again.
@@ -215,61 +206,6 @@ struct AutomationPlaces: Sendable {
     /// The items one run's process left to tell of, in ``runNotices``.
     func runNotices(of run: UUID) -> URL {
         runNotices.appending(path: run.uuidString.lowercased() + ".json", directoryHint: .notDirectory)
-    }
-}
-
-/// One small JSON file of the host's automation state, with a single writer, `{"version": 1, …}`.
-///
-/// Each file is read fresh on every use and written by one process only, so a write from one process has nothing of
-/// another's to lose.
-struct AutomationStateFile<Value: Codable & Sendable>: Sendable {
-    let url: URL
-    let versions: any DataFileVersions.Type
-    /// What the file holds before anything was written to it.
-    let empty: Value
-
-    // The process's umask decides its mode: these files hold no secret.
-    var stored: VersionedFile<Value> {
-        VersionedFile(url: url, versions: versions, coding: VersionedFileCoding.readable.dates(.iso8601))
-    }
-
-    /// The file's value; a missing, unreadable, newer or older file gives the empty one, an older one left where it is
-    /// for a writer to set aside (``VersionedFile/readLeavingOlder()``).
-    ///
-    /// Losing any of this only asks again: nothing is allowed or ticked, and the schedule counts from now.
-    func read(log: DrakkarLog = .silent) -> Value {
-        let found = stored.readLeavingOlder()
-        self.log(found, to: log)
-        return found.content ?? empty
-    }
-
-    /// Changes the value and writes it in one step; only a writer sets an older file aside
-    /// (``VersionedFile/update(from:_:)``).
-    ///
-    /// A broken file is set aside first, so it can still be fixed by hand; a newer or unreadable one is left as it is.
-    ///
-    /// - Throws: `AutomationStoreError.writeFailed`.
-    func update(log: DrakkarLog = .silent, _ change: (inout Value) -> Void) throws(AutomationStoreError) {
-        let file = stored
-        do throws(VersionedFileError) {
-            try file.update(from: empty) { value throws(VersionedFileError) in change(&value) }
-        } catch {
-            log.error("Automation state not written", detail: "\(url.lastPathComponent): \(error.sentence)")
-            throw .writeFailed(path: url.path(percentEncoded: false), reason: error.sentence)
-        }
-    }
-
-    private func log(_ found: VersionedFile<Value>.Found, to log: DrakkarLog) {
-        switch found {
-        case .missing, .content:
-            return
-        case .newer(let version), .older(let version):
-            log.error("Automation state of another version", detail: "\(url.lastPathComponent): \(version)")
-        case .unreadable(let reason):
-            log.error("Unreadable automation state", detail: "\(url.lastPathComponent): \(reason)")
-        case .broken(let error):
-            log.error("Unreadable automation state", detail: "\(url.lastPathComponent): \(error)")
-        }
     }
 }
 

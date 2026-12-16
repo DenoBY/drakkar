@@ -1,3 +1,4 @@
+import DrakkarLocalFiles
 import DrakkarModel
 import DrakkarProtocol
 import Synchronization
@@ -135,13 +136,13 @@ struct AutomationService: CallService {
             let found = places.agentChanges.read(log: parts.log).authors(ofAutomations: asked)
             return .value(found.map { AutomationAuthorNote(id: $0.key, author: $0.value) })
         case .told(let versions, let includingScheduler):
-            let log = AutomationChangeLog(places: places)
+            let log = AutomationChangeLog(folder: places.folder)
             let told = versions.filter { version in
                 log.toldByApp(version.id, hash: version.hash)
                     || (includingScheduler && log.toldByProgram(version.id, hash: version.hash))
             }
             return .value(told.map(\.id))
-        case .noteTold(let id, let hash): try AutomationChangeLog(places: places).noteToldByApp(id, hash: hash)
+        case .noteTold(let id, let hash): try AutomationChangeLog(folder: places.folder).noteToldByApp(id, hash: hash)
         case .export, .exportSize, .import:
             // `move(_:call:)` answers them.
             break

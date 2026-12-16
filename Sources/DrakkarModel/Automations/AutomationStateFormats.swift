@@ -154,7 +154,7 @@ package struct AutomationChangeNotices: Codable, Sendable {
 /// What `agent-changes.json` holds: which agent saved which version, through Drakkar's tools.
 ///
 /// It lives outside the automations' folders on purpose: what can write a file of a folder must not be able to name an
-/// author for it. On this Mac only the app writes it, on a server only its host's tools; it allows nothing.
+/// author for it. Only Drakkar's tools write it, the app's and the host's, under a lock; it allows nothing.
 package struct AgentChanges: Codable, Sendable {
     /// The version an agent saved, and who.
     package struct Saved: Codable, Sendable, Hashable {
