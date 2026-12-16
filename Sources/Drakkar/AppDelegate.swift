@@ -170,6 +170,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             )
             if !run.environment.activatesApp {
                 hooks.activatesApp = false
+                ScenarioActivation.watchRequests()
                 ScenarioWindowLevels.keepBehind()
             }
             // The scenario's own log file, beside its data: the user's stays the user's.

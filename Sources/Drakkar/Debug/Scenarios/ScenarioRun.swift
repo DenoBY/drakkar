@@ -143,7 +143,7 @@ final class ScenarioRun {
             takesShots: takesShots,
             recorder: recorder
         )
-        var handedBack = false
+        var handedTo: String?
         do {
             try await context.step("Drakkar starts") {
             } expect: {
@@ -152,15 +152,26 @@ final class ScenarioRun {
                     "the saved windows restored",
                     got: "still starting"
                 )
-                // A launch becomes active by itself while the app in front has no windows of its own, such
-                // as a screenshot tool: the user's clicks and keys would then reach the scenario's window, and
-                // switching away would close its menus. It goes behind again, as a scenario runs.
-                guard !environment.activatesApp, NSApp.isActive else { return }
-                NSApp.deactivate()
-                handedBack = true
-                throw ScenarioCheckFailure(expected: "this Drakkar behind the user's apps", actual: "active")
+                guard !environment.activatesApp else { return }
+                let requests = ScenarioActivation.requests
+                try context.check(
+                    requests.isEmpty,
+                    "this Drakkar not asking macOS to make it active",
+                    got: requests.joined(separator: ", ")
+                )
+                // Made active by macOS, the scenario's window would take the user's clicks and keys, and switching
+                // away would close its menus.
+                guard NSApp.isActive else { return }
+                handedTo = ScenarioActivation.handFrontBack()
+                let handing = handedTo.map { "handed the front to \($0)" } ?? "no app took the front"
+                throw ScenarioCheckFailure(
+                    expected: "this Drakkar behind the user's apps",
+                    actual: "active, made so by macOS; \(handing)"
+                )
             }
-            if handedBack { context.note("macOS made this Drakkar active at launch; it went behind again") }
+            if let handedTo {
+                context.note("macOS made this Drakkar active at launch; it handed the front to \(handedTo)")
+            }
             try await scenario.body(context)
             if launch < scenario.launches, !context.hasQuit {
                 recorder.failRun(
