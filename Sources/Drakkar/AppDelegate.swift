@@ -54,6 +54,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var servers: ServerWiring?
     /// The terminals of the sessions on servers in panes.
     private var serverTerminals: AttachedTerminals?
+    /// This Mac's host, which the quit stops once the machines let go of it.
+    private var thisMacEngine: HostEngine?
     /// Why this Mac is kept awake now, for Settings › General.
     private var settingsAwake: SettingsAwake?
     private var connectionsSync: SettingsConnectionsSync?
@@ -259,6 +261,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 headlessClaude: environment.headlessClaude
             )
         )
+        thisMacEngine = thisMacHooks.engine
         let thisMacGit = HostGitClient(client: thisMac.client)
         let thisMacFiles = HostProjectFiles(client: thisMac.client, failed: ThisMacHost.failed)
         var services = Self.makeServices(
@@ -531,6 +534,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// What quitting stops, in order: the app's own services around the store's part.
     private func quitServices() -> ServiceGroup {
         let (store, updates, channel, servers, serverTerminals) = (store, updates, channel, servers, serverTerminals)
+        let engine = thisMacEngine
         let stop = ServiceGroup.Wait.within(AppStore.quitStopLimit)
         let machineStop = ServiceGroup.Wait.within(AppStore.quitMachineStopLimit)
         return ServiceGroup(
@@ -543,6 +547,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             ]
                 + (store?.quitServices ?? [])
                 + [
+                    // Each step of its own has its limit; a write of the user's data waits to its end.
+                    ServiceGroup.Entry("this Mac's engine", waits: .toEnd) { await engine?.stop() },
                     ServiceGroup.Entry("the connections' servers", waits: machineStop) {
                         await store?.connections.gateway?.stopAll()
                     },
@@ -957,7 +963,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             flowFold: FlowSlug.folded,
             keepAwake: keepAwake
         )
-        Task { await engine.followLid() }
+        engine.background.follow { await engine.followLid() }
         let host = LocalHost(
             hostId: identity.hostId,
             build: build,
