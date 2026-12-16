@@ -30,8 +30,6 @@ package struct ServerAutomationConnections: AutomationConnectionSource {
     private let processes: (any ProcessRunner)?
     /// Where the gateway of a run keeps how each call went; `nil` keeps it nowhere.
     private let calls: ServerConnectionCalls?
-    /// The variables the agents' sessions set, which a stdio server does not inherit.
-    private let sessions: [SessionVariables]
 
     /// Creates the source.
     ///
@@ -41,17 +39,14 @@ package struct ServerAutomationConnections: AutomationConnectionSource {
     ///   - log: Where a store that does not read is told.
     ///   - processes: Runs what the gateway of a run starts.
     ///   - calls: Where the gateway of a run keeps how each call went.
-    ///   - sessions: The variables the agents' sessions set (``AgentDefinitions/sessionVariables``).
     package init(
         store: ConnectionStore,
         program: String,
         log: DrakkarLog,
         processes: (any ProcessRunner)? = nil,
-        calls: ServerConnectionCalls? = nil,
-        sessions: [SessionVariables]
+        calls: ServerConnectionCalls? = nil
     ) {
         self.processes = processes
-        self.sessions = sessions
         self.store = store
         self.program = program
         self.log = log
@@ -549,7 +544,7 @@ package struct ServerAutomationConnections: AutomationConnectionSource {
             throw AutomationConnectionRefusal("There is no connection \(name) with a server to start.")
         }
         var filled = server.filled(with: try await values(of: connection))
-        filled.env = filled.environment(over: environment, sessions: sessions)
+        filled.env = filled.environment(over: environment, sessions: AgentDefinitions.known.sessionVariables)
         return filled
     }
 }

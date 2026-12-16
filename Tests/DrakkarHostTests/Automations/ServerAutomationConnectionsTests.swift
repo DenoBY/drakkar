@@ -68,12 +68,7 @@ struct ServerAutomationConnectionsTests {
         try await store.putSecret(SecretKey(connection: "docs", name: "TOKEN"), value: "d0cs", stamp: "1")
         try await store.putSecret(SecretKey(connection: "billing.API_KEY", name: "API_KEY"), value: "k3y", stamp: "1")
         return (
-            ServerAutomationConnections(
-                store: store,
-                program: program,
-                log: DrakkarLog.silent,
-                sessions: AgentDefinitions.known.sessionVariables
-            ), store
+            ServerAutomationConnections(store: store, program: program, log: DrakkarLog.silent), store
         )
     }
 

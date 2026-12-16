@@ -91,12 +91,7 @@ struct ServerConnectionGatewayTests {
             value: "sk",
             stamp: "1"
         )
-        let connections = ServerAutomationConnections(
-            store: store,
-            program: "/bin/false",
-            log: DrakkarLog.silent,
-            sessions: AgentDefinitions.known.sessionVariables
-        )
+        let connections = ServerAutomationConnections(store: store, program: "/bin/false", log: DrakkarLog.silent)
         let gateway = ServerConnectionGateway(
             connections: connections,
             processes: TestProcesses(),
@@ -149,12 +144,7 @@ struct ServerConnectionGatewayTests {
         try await store.putSecret(SecretKey(connection: "broken", name: "KEY"), value: "b-secret", stamp: "1")
         let journal = ServerConnectionCalls(inMachineFolder: temp.url.appending(path: "machine"), log: .silent)
         let gateway = ServerConnectionGateway(
-            connections: ServerAutomationConnections(
-                store: store,
-                program: "/bin/false",
-                log: DrakkarLog.silent,
-                sessions: AgentDefinitions.known.sessionVariables
-            ),
+            connections: ServerAutomationConnections(store: store, program: "/bin/false", log: DrakkarLog.silent),
             processes: TestProcesses(),
             environment: ["PATH": "/usr/bin:/bin"],
             folder: temp.url,
@@ -269,12 +259,7 @@ struct ServerConnectionGatewayTests {
         let denied = Data("deploy@app.example: Permission denied (publickey).".utf8)
         let journal = ServerConnectionCalls(inMachineFolder: temp.url.appending(path: "machine"), log: .silent)
         let gateway = ServerConnectionGateway(
-            connections: ServerAutomationConnections(
-                store: store,
-                program: "/bin/false",
-                log: DrakkarLog.silent,
-                sessions: AgentDefinitions.known.sessionVariables
-            ),
+            connections: ServerAutomationConnections(store: store, program: "/bin/false", log: DrakkarLog.silent),
             processes: SSHAnswers([
                 .success(ProcessResult(status: 255, stderr: denied)),
                 .failure(.timedOut(executable: "ssh")),
@@ -359,12 +344,7 @@ struct ServerConnectionGatewayTests {
         )
         let host = CopyHost(bytes: Data("remote bytes\n".utf8), statuses: [0, 255, 0])
         let gateway = ServerConnectionGateway(
-            connections: ServerAutomationConnections(
-                store: store,
-                program: "/bin/false",
-                log: DrakkarLog.silent,
-                sessions: AgentDefinitions.known.sessionVariables
-            ),
+            connections: ServerAutomationConnections(store: store, program: "/bin/false", log: DrakkarLog.silent),
             processes: host,
             environment: ["PATH": "/usr/bin:/bin"],
             folder: temp.url,
@@ -436,12 +416,7 @@ struct ServerConnectionGatewayTests {
     func environment() async throws {
         let temp = try TempFolder()
         let (_, store) = try await Self.gateway(in: temp.url)
-        let connections = ServerAutomationConnections(
-            store: store,
-            program: "/bin/false",
-            log: DrakkarLog.silent,
-            sessions: AgentDefinitions.known.sessionVariables
-        )
+        let connections = ServerAutomationConnections(store: store, program: "/bin/false", log: DrakkarLog.silent)
         #expect(await connections.agentEnvironment(for: .scratch) == ["DB": "db"])
         #expect(await connections.agentEnvironment(for: .project(Self.site)) == ["DB": "db", "TOKEN": "o"])
         #expect(await connections.agentEnvironment(for: .project("/srv/other")).isEmpty)

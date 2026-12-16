@@ -261,12 +261,7 @@ struct ConnectionSignInTests {
         try await store.signIns.put(record, of: "atlassian")
         let journal = ServerConnectionCalls(inMachineFolder: temp.url.appending(path: "machine"), log: .silent)
         let gateway = ServerConnectionGateway(
-            connections: ServerAutomationConnections(
-                store: store,
-                program: "/bin/false",
-                log: .silent,
-                sessions: AgentDefinitions.known.sessionVariables
-            ),
+            connections: ServerAutomationConnections(store: store, program: "/bin/false", log: .silent),
             processes: curl,
             environment: [:],
             folder: temp.url,
