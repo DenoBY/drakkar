@@ -79,7 +79,7 @@ enum AutomationsSettingsScenario {
             "Sources/DrakkarServices/Automations/",
             "Sources/DrakkarHost/Automations/",
             "Sources/Drakkar/MacAutomationParts.swift",
-            "Sources/DrakkarServices/Claude/Headless/",
+            "Sources/DrakkarLocalFiles/Claude/",
         ),
         summary: "Settings › Automations: + Add, rename in place, the tick, Run now (an icon) with the fake agent, "
             + "Runs, Tasks at once last on General and in the file, Project offering a closed project of a Welcome "
