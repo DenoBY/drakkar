@@ -67,7 +67,8 @@ extension HostEngine {
         guard target.isWorkspace else { return refuse(AgentMerge.notWorkspace(target.name)) }
         if let reason = stop(target, folders: [target.key], ask) { return refuse(reason) }
         guard ask.facts.workspace == target.key, let merge = ask.facts.merge,
-            case .workspace(let request) = merge.request
+            case .workspace(let request) = merge.request,
+            PathKey.normalized(request.workspace) == target.key, request.caller == ask.agentID
         else { return refuse(ask.missing) }
         let params = MergeParams(
             request: request,
@@ -109,7 +110,8 @@ extension HostEngine {
         }
         if let reason = stop(target, folders: Self.folders(of: record), ask) { return refuse(reason) }
         guard ask.facts.workspace == target.key, let merge = ask.facts.merge,
-            case .group(let request) = merge.request
+            case .group(let request) = merge.request,
+            request.delete.group == record.id, request.delete.caller == ask.agentID, request.delete.copy == nil
         else { return refuse(ask.missing) }
         let params = GroupMergeParams(
             request: request,

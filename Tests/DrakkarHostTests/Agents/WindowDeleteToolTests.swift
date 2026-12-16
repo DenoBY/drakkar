@@ -19,10 +19,14 @@ struct WindowDeleteToolTests {
 
         var key: String { PathKey.normalized(folder) }
 
-        /// The Delete the window tells for the agent of `caller`, as Review asks for it.
-        func facts(caller: String, unsentNotes: Int = 0, hold: WorkspaceChangeFacts.Hold? = nil)
-            -> WorkspaceChangeFacts
-        {
+        /// The Delete the window tells for the agent of `caller`, as Review asks for it, of the folder `workspace`
+        /// in its request, the workspace's by default.
+        func facts(
+            caller: String,
+            unsentNotes: Int = 0,
+            hold: WorkspaceChangeFacts.Hold? = nil,
+            workspace: URL? = nil
+        ) -> WorkspaceChangeFacts {
             guard hold == nil else { return WorkspaceChangeFacts(workspace: key, hold: hold) }
             let told = DeleteTold(
                 name: name,
@@ -36,7 +40,7 @@ struct WindowDeleteToolTests {
             let request = WorkspaceDeleteRequest(
                 project: server.repository,
                 layout: layout,
-                workspace: folder,
+                workspace: workspace ?? folder,
                 caller: caller,
                 told: told
             )
@@ -170,6 +174,22 @@ struct WindowDeleteToolTests {
             return
         }
         #expect(!FileManager.default.fileExists(atPath: fixture.folder.path(percentEncoded: false)))
+        await fixture.server.finish()
+    }
+
+    @Test("A request of another folder or another caller than the call's deletes nothing")
+    func mismatchingRequestRefused() async throws {
+        let fixture = try await fixture()
+        let changed = Self.kept(RemovalSnapshot.changedMeanwhile)
+        let otherFolder = await fixture.delete(
+            fixture.facts(caller: "pane-main", workspace: fixture.server.repository)
+        )
+        #expect(otherFolder.isError && otherFolder.change == changed, "\(otherFolder.text)")
+        let otherCaller = await fixture.delete(fixture.facts(caller: "pane-ws"))
+        #expect(otherCaller.isError && otherCaller.change == changed, "\(otherCaller.text)")
+        #expect(otherCaller.text == "Not deleted: \(RemovalSnapshot.changedMeanwhile)")
+        #expect(FileManager.default.fileExists(atPath: fixture.folder.path(percentEncoded: false)))
+        #expect(FileManager.default.fileExists(atPath: fixture.server.repository.path(percentEncoded: false)))
         await fixture.server.finish()
     }
 }

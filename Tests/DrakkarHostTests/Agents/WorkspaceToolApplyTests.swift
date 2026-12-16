@@ -358,6 +358,45 @@ struct WorkspaceToolApplyTests {
         await fixture.server.finish()
     }
 
+    @Test("A trial's Delete the window asks for of a workspace other than the trial deletes nothing")
+    func trialDeleteOfAnotherWorkspace() async throws {
+        let fixture = try await fixture()
+        let repository = fixture.server.repository
+        let trial = try #require(await Self.trial(fixture).apply)
+        let layout = try await HostWorkspaceMaker(client: fixture.server.client).layout(
+            for: repository,
+            root: fixture.server.root.appending(path: "workspaces", directoryHint: .isDirectory),
+            legacyFolder: ".worktrees",
+            isRepository: true
+        )
+        let told = DeleteTold(
+            name: "fix-it",
+            toolName: "fix-it",
+            mergedTip: nil,
+            agentFilesBaseName: nil,
+            preferences: ProjectPreferences(root: repository),
+            branchChoice: .ifMerged
+        )
+        let request = WorkspaceDeleteRequest(
+            project: repository,
+            layout: layout,
+            workspace: fixture.folder,
+            caller: "main",
+            told: told
+        )
+        let facts = WorkspaceChangeFacts(
+            workspace: fixture.key,
+            delete: .workspace(WorkspaceDeleteParams(request: request, id: UUID()))
+        )
+        let made = WorkspaceToolApplied.TrialMade(workspace: fixture.folder, delete: .asked(facts))
+        let answer = await Self.trial(fixture, applied: WorkspaceToolApplied(id: trial.id, outcome: .trialMade(made)))
+        #expect(answer.change == nil)
+        let kept = #""deleted":"Not deleted: \#(RemovalSnapshot.changedMeanwhile)""#
+        #expect(answer.text.contains(kept), "\(answer.text)")
+        #expect(FileManager.default.fileExists(atPath: fixture.folder.path(percentEncoded: false)))
+        await fixture.server.finish()
+    }
+
     @Test("A trial whose window went ends: the next call starts another")
     func trialClientGone() async throws {
         let fixture = try await fixture()

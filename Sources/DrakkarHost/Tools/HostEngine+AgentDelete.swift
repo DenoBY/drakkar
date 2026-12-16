@@ -53,9 +53,9 @@ extension HostEngine {
         }
         guard target.isWorkspace else { return refuse(AgentDelete.notWorkspace(target.name)) }
         if let reason = await stop(target, folders: [target.key], ask) { return refuse(reason) }
-        guard ask.facts.workspace == target.key, case .workspace(let params)? = ask.facts.delete else {
-            return refuse(ask.missing)
-        }
+        guard ask.facts.workspace == target.key, case .workspace(let params)? = ask.facts.delete,
+            PathKey.normalized(params.request.workspace) == target.key, params.request.caller == ask.agentID
+        else { return refuse(ask.missing) }
         // Deleting its own folder now would end the call: it goes once the caller's turn ends.
         if own {
             let answer = await delete(params.request)
@@ -95,9 +95,9 @@ extension HostEngine {
             )
         }
         if let reason = await stop(target, folders: Self.folders(of: record), ask) { return refuse(reason) }
-        guard ask.facts.workspace == target.key, case .group(let params)? = ask.facts.delete else {
-            return refuse(ask.missing)
-        }
+        guard ask.facts.workspace == target.key, case .group(let params)? = ask.facts.delete,
+            params.request.group == record.id, params.request.caller == ask.agentID, params.request.copy == nil
+        else { return refuse(ask.missing) }
         let done = await groupDelete(params, origin: ask.origin)
         let report = Self.report(of: done, named: target.name)
         return AgentToolAnswer(

@@ -21,10 +21,13 @@ struct WindowMergeToolTests {
         var key: String { PathKey.normalized(folder) }
 
         /// The Merge the window tells for the agent of `caller`, as Review asks for it, the Delete after it under
-        /// `delete`.
-        func facts(caller: String, delete: UUID = UUID(), hold: WorkspaceChangeFacts.Hold? = nil)
-            -> WorkspaceChangeFacts
-        {
+        /// `delete`, of the folder `workspace` in its request, the workspace's by default.
+        func facts(
+            caller: String,
+            delete: UUID = UUID(),
+            hold: WorkspaceChangeFacts.Hold? = nil,
+            workspace: URL? = nil
+        ) -> WorkspaceChangeFacts {
             guard hold == nil else { return WorkspaceChangeFacts(workspace: key, hold: hold) }
             let told = DeleteTold(
                 name: name,
@@ -37,7 +40,7 @@ struct WindowMergeToolTests {
             let request = MergeRequest(
                 project: server.repository,
                 layout: layout,
-                workspace: folder,
+                workspace: workspace ?? folder,
                 caller: caller,
                 told: told
             )
@@ -163,6 +166,22 @@ struct WindowMergeToolTests {
         }
         #expect(went.deferred == .deferred(keptBranch: nil))
         #expect(await fixture.server.engine.deletes.deferred["pane-ws"] != nil)
+        await fixture.server.finish()
+    }
+
+    @Test("A request of another folder or another caller than the call's merges nothing")
+    func mismatchingRequestRefused() async throws {
+        let fixture = try await fixture()
+        let changed = Self.stopped(RemovalSnapshot.changedMeanwhile)
+        let otherFolder = await fixture.merge(
+            fixture.facts(caller: "pane-main", workspace: fixture.server.repository),
+            delete: true
+        )
+        #expect(otherFolder.isError && otherFolder.change == changed, "\(otherFolder.text)")
+        let otherCaller = await fixture.merge(fixture.facts(caller: "pane-ws"), delete: true)
+        #expect(otherCaller.isError && otherCaller.change == changed, "\(otherCaller.text)")
+        #expect(otherCaller.text == "Not merged: \(RemovalSnapshot.changedMeanwhile)")
+        #expect(FileManager.default.fileExists(atPath: fixture.folder.path(percentEncoded: false)))
         await fixture.server.finish()
     }
 }

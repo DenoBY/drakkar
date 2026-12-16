@@ -48,6 +48,8 @@ struct TrialWords: Sendable {
     let wait: Duration
     let origin: String
     let apply: UUID
+    /// The pane of the agent whose call started the trial.
+    let agentID: String
 }
 
 // A trial of `try_workspace_setup` for an agent of this Mac: the engine decides it, names it and holds the project's one
@@ -84,7 +86,8 @@ extension HostEngine {
             projects: plan.projects,
             wait: apply.wait,
             origin: window.origin,
-            apply: apply.id
+            apply: apply.id,
+            agentID: window.agentID
         )
         settingsRuns.trials[project.key] = EngineTrial(
             task: Task { await self.trialAnswer(words, reports) },
@@ -169,27 +172,28 @@ extension HostEngine {
                 }
             )
         }
-        let deleted = await deleteMadeTrial(made.delete, named: words.name, origin: words.origin)
+        let deleted = await deleteMadeTrial(made, words)
         object["deleted"] = .string(deleted.text)
         return AgentToolAnswer(text: BacklogToolAnswers.text(of: .object(object)), change: deleted.change)
     }
 
-    /// Runs the Delete of the trial `name` as the window asks for it: as an agent's Delete of another workspace; what
-    /// came of it, for the answer and the window.
-    private func deleteMadeTrial(_ delete: WorkspaceToolApplied.TrialDelete, named name: String, origin: String) async
+    /// Runs the Delete of the trial `words` tells of as the window asks for it: as an agent's Delete of another
+    /// workspace, once the engine's own lists show the workspace there is the trial it planned; what came of it, for
+    /// the answer and the window.
+    private func deleteMadeTrial(_ made: WorkspaceToolApplied.TrialMade, _ words: TrialWords) async
         -> (text: String, change: WorkspaceToolChange?)
     {
+        let name = words.name
+        let kept = { (reason: String) -> (text: String, change: WorkspaceToolChange?) in
+            (AgentDelete(outcome: .refused(reason), workspace: name).answer(undo: EngineTrash.undoWindow), nil)
+        }
         let facts: WorkspaceChangeFacts
-        switch delete {
-        case .kept(let reason):
-            return (AgentDelete(outcome: .refused(reason), workspace: name).answer(undo: EngineTrash.undoWindow), nil)
+        switch made.delete {
+        case .kept(let reason): return kept(reason)
         case .asked(let asked): facts = asked
         }
-        let caller: String
-        switch facts.delete {
-        case .workspace(let params)?: caller = params.request.caller
-        case .group(let params)?: caller = params.request.caller
-        case nil: caller = ""
+        guard PathKey.normalized(made.workspace) == facts.workspace, await isTrial(made.workspace, words) else {
+            return kept(RemovalSnapshot.changedMeanwhile)
         }
         let record = await groups.load().first { PathKey.normalized($0.folder) == facts.workspace }
         let target = AgentDeleteTarget(name: name, key: facts.workspace, group: record, isWorkspace: true)
@@ -197,8 +201,8 @@ extension HostEngine {
             facts: facts,
             rows: nil,
             missing: RemovalSnapshot.changedMeanwhile,
-            agentID: caller,
-            origin: origin
+            agentID: words.agentID,
+            origin: words.origin
         )
         let answer = await agentDelete(target, ask)
         switch answer.change {
@@ -206,5 +210,16 @@ extension HostEngine {
         case .groupDeleted(let done)?: return (Self.trialDeleted(done, named: name), answer.change)
         default: return (answer.text, answer.change)
         }
+    }
+
+    /// True when the engine's lists hold at `folder` a workspace of the trial's project that goes by the trial's name
+    /// and branch.
+    private func isTrial(_ folder: URL, _ words: TrialWords) async -> Bool {
+        let place = AgentWorkspace(project: words.root.path, folder: folder.path)
+        let project = await toolProject(of: place, holding: folder)
+        let key = PathKey.normalized(folder)
+        guard let workspace = project.workspaces.first(where: { $0.key == key }) else { return false }
+        return workspace.isWorkspace && workspace.name.lowercased() == words.name.lowercased()
+            && workspace.branch == Self.trialBranchType + "/" + words.name
     }
 }
