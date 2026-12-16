@@ -30,6 +30,19 @@ package struct AgentToolParams: Codable, Hashable, Sendable {
     /// What this Mac's window knows of a `workspace_info` call that the engine does not; `nil` from the agent's own call
     /// to `/mcp`.
     package var workspaceInfo: WorkspaceInfoFacts?
+    /// What this Mac's window shows of the workspaces of the caller's project, for `list_workspaces`,
+    /// `workspace_status`, `add_workspace_project`, `run_workspace_setup`, `try_workspace_setup`, `create_workspaces`
+    /// and `delete_workspace`, and with the report of what it applied; `nil` from the agent's own call to `/mcp`.
+    package var rows: WorkspaceRowsFacts?
+    /// What this Mac's window knows of a `create_workspaces` call that the engine does not; `nil` from the agent's own
+    /// call to `/mcp`.
+    package var creation: CreationToolFacts?
+    /// What came of what the engine's answer to the same call had this Mac's window apply; `nil` for the call itself.
+    package var applied: WorkspaceToolApplied?
+    /// What this Mac's window knows of the Merge or Delete a `merge_workspace` or `delete_workspace` call asks for;
+    /// `nil` from the agent's own call to `/mcp`, and when the window's Review is not ready or it finds no workspace the
+    /// call names.
+    package var change: WorkspaceChangeFacts?
 
     package init(
         agentID: String,
@@ -39,7 +52,11 @@ package struct AgentToolParams: Codable, Hashable, Sendable {
         settings: SettingsToolFacts? = nil,
         flow: FlowToolFacts? = nil,
         backlog: BacklogToolFacts? = nil,
-        workspaceInfo: WorkspaceInfoFacts? = nil
+        workspaceInfo: WorkspaceInfoFacts? = nil,
+        rows: WorkspaceRowsFacts? = nil,
+        creation: CreationToolFacts? = nil,
+        applied: WorkspaceToolApplied? = nil,
+        change: WorkspaceChangeFacts? = nil
     ) {
         self.agentID = agentID
         self.tool = tool
@@ -49,6 +66,30 @@ package struct AgentToolParams: Codable, Hashable, Sendable {
         self.flow = flow
         self.backlog = backlog
         self.workspaceInfo = workspaceInfo
+        self.rows = rows
+        self.creation = creation
+        self.applied = applied
+        self.change = change
+    }
+}
+
+/// What this Mac's window tells the engine of a `create_workspaces` call: the user's Settings, which the Mac keeps, and
+/// the names it makes of the tasks.
+package struct CreationToolFacts: Codable, Hashable, Sendable {
+    /// Whether the Settings let agents create workspaces.
+    package var canCreate: Bool
+    /// The branch types the Settings offer, in their order.
+    package var branchTypes: [String]
+    /// The name the window makes of each task's `name`, else of its `task`, in the call's order.
+    ///
+    /// The window spells other scripts in Latin letters, which the engine cannot. Empty when the call's tasks do not
+    /// read.
+    package var names: [String]
+
+    package init(canCreate: Bool, branchTypes: [String], names: [String]) {
+        self.canCreate = canCreate
+        self.branchTypes = branchTypes
+        self.names = names
     }
 }
 
@@ -225,17 +266,28 @@ package struct AgentToolAnswer: Codable, Hashable, Sendable {
     /// The change of the flows the engine checked for this Mac's window, which applies it as its agent's change and
     /// answers the agent with what it did in place of ``text``; `nil` for none.
     package var flow: FlowProposalChange?
+    /// What this Mac's window applies before the agent gets its answer, which the window asks for with
+    /// ``AgentToolParams/applied``; ``text`` says what the agent reads should the window not get that far. `nil` for
+    /// none.
+    package var apply: WorkspaceToolApply?
+    /// What the engine did for this Mac's window that the window shows as its own, before the agent gets ``text``;
+    /// `nil` for none.
+    package var change: WorkspaceToolChange?
 
     package init(
         text: String,
         isError: Bool = false,
         backlog: BacklogAgentChange? = nil,
-        flow: FlowProposalChange? = nil
+        flow: FlowProposalChange? = nil,
+        apply: WorkspaceToolApply? = nil,
+        change: WorkspaceToolChange? = nil
     ) {
         self.text = text
         self.isError = isError
         self.backlog = backlog
         self.flow = flow
+        self.apply = apply
+        self.change = change
     }
 
     /// The result the agent gets.

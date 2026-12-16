@@ -4,8 +4,8 @@
     import Foundation
 #endif
 
-// What `merge_workspace` and `delete_workspace` did, and the answers and refusals the agent reads: the Mac's window and
-// the engine of a server word them alike.
+// What `merge_workspace` and `delete_workspace` did, and the answers and refusals the agent reads: the engine words them
+// for this Mac's agents and a server's alike.
 
 /// What a workspace tool does to a workspace other than the caller's, as its refusals name it.
 package enum WorkspaceToolAction: Sendable, Hashable {
@@ -74,6 +74,11 @@ package enum WorkspaceToolAction: Sendable, Hashable {
             + "sidebar, then call again."
     }
 
+    /// The answer to what Drakkar's window did for a call when the host no longer knows the call, as after a restart.
+    package static let callForgotten =
+        "Drakkar's host no longer knows this call, so what it did is unknown. Check it with list_workspaces and "
+        + "workspace_settings."
+
     /// The refusal of a name no workspace of the project goes by.
     package static func notFound(_ name: String, in project: String) -> String {
         "No workspace \(name) in \(project); list_workspaces shows the workspaces by name."
@@ -132,8 +137,6 @@ package struct AgentMerge: Sendable, Hashable {
     package var deletesByItself = false
     /// Why the workspace stayed although Delete was asked for.
     package var kept: String?
-    /// True when this Mac's host did not say how the Delete asked for went: it may have run.
-    package var deleteUnknown = false
     /// The stash commit the target's uncommitted changes stay in.
     package var stash: String?
 
@@ -289,10 +292,6 @@ extension AgentMerge {
         lines += Self.notCarriedAdvice(merge)
         if merge.deleted {
             lines.append("Deleted \(name) with its branch.")
-        } else if merge.deleteUnknown {
-            lines.append(
-                "Whether \(name) was deleted is unknown: Drakkar's host did not say. Check it with list_workspaces."
-            )
         } else if let kept = merge.kept, !merge.deletesAfterTurn {
             lines.append("\(name) was kept, not deleted: \(kept)")
         }
@@ -371,6 +370,26 @@ extension AgentDelete {
         "\(name) is not a workspace: only workspaces are deleted here."
     }
 
+    /// Why an agent's merge or Delete waits while Review runs another one.
+    package static let reviewBusy = "Review is running another merge, push or delete. Try again when it is done."
+
+    /// Why a workspace is not merged or deleted while a merge or removal of it runs.
+    package static let beingFinished = "It is being merged or removed right now. Try again when that is done."
+
+    /// Why an agent's merge or Delete does not run before the Mac's Review is ready.
+    package static let reviewNotReady = "Drakkar's Review is not ready yet. Try again in a few seconds."
+
+    /// Why an agent's merge or Delete leaves `name` alone while a Review dialog about it, `Merge`, `Conflicts` or
+    /// `Delete`, is open.
+    package static func openDialog(_ name: String, _ dialog: String) -> String {
+        "\(name) is open in Review's \(dialog) dialog."
+    }
+
+    /// Why `name`, gone from the window's list meanwhile, is not deleted.
+    package static func gone(_ name: String) -> String {
+        "\(name) is gone."
+    }
+
     /// What runs in a workspace that keeps `delete_workspace` from it.
     package enum Running: Sendable, Hashable {
         case creation
@@ -437,6 +456,17 @@ extension AgentDelete {
 }
 
 extension AgentGroupDelete {
+    /// Why a workspace of several repositories is not deleted while a project is being added to it.
+    package static let addingProject = "A project is being added to it. Try again once that is done."
+
+    /// Why workspace `name` of several repositories is not deleted while `running` runs in it or its projects.
+    package static func refusal(of name: String, while running: AgentDelete.Running) -> String {
+        switch running {
+        case .creation, .removal: AgentDelete.refusal(of: name, while: running)
+        case .fullSetup, .command: "A setup or teardown is running in \(name). Try again once it ends."
+        }
+    }
+
     /// True when nothing went, or only some projects did, and nothing waits for the turn's end: the answer is an error.
     package var isError: Bool {
         switch outcome {

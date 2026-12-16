@@ -6,21 +6,16 @@ import Foundation
 /// Answers Drakkar's MCP tools for the agents in Drakkar's panes.
 ///
 /// The caller is only ever the pane named by `X-Drakkar-Agent`, found with `AppStore.place(ofAgent:)`;
-/// an unknown pane gets an error result. `create_workspaces` goes through
-/// ``ProjectStore/newChildWorkspaces(parent:requests:)``; `merge_workspace` runs Review's Merge
-/// (``ReviewStore/mergeForAgent(_:deleteAfter:title:caller:)``) and `delete_workspace` its Delete
-/// (``ReviewStore/deleteForAgent(_:caller:)``); `workspace_info` this Mac's host answers (`agent.tool`), told what
-/// only the window knows (`WorkspaceInfoFacts`); the other tools read the models and run no git. No tool
-/// pushes, and none merges or deletes but those two, which the user asks for (SEC-5). In a folder of several
-/// repositories the workspaces are of several (``WorkspaceGroup``): `create_workspaces` takes each task's
-/// projects, `add_workspace_project` adds one, and `merge_workspace` merges them together, each into its own
-/// target.
+/// an unknown pane gets an error result. Every workspace tool this Mac's host decides and words (`agent.tool`), told
+/// what only the window knows (`WorkspaceInfoFacts`, `WorkspaceRowsFacts`, `CreationToolFacts`,
+/// `WorkspaceChangeFacts`); the window only does what the host's answer asks of it: adds the project, makes the
+/// children through ``ProjectStore/newChildWorkspaces(parent:requests:)``, or holds the workspace for a Merge or Delete
+/// and shows it as Review's own (``ReviewStore/mergeForAgent(_:deleteAfter:caller:ask:)``,
+/// ``ReviewStore/deleteForAgent(_:caller:ask:)``). No tool pushes, and none merges or deletes but those two, which the
+/// user asks for (SEC-5).
 @MainActor  // Spelled out: a nonisolated Sendable protocol would make the class nonisolated.
 final class AgentWorkspaceBroker: MCPToolHandler {
     weak var app: AppStore?
-    /// `create_workspaces` calls still creating or ended within ``retryWindow``, so a repeated call
-    /// makes no duplicates.
-    var creationCalls: [CreationCall.Key: CreationCall] = [:]
 
     init(app: AppStore) {
         self.app = app
@@ -129,29 +124,22 @@ final class AgentWorkspaceBroker: MCPToolHandler {
         // The agent may have just edited the files of workspace settings: the tools see them as they are now.
         for project in [found.project] + found.project.members { await project.reloadWorkspaceSettings() }
         // Re-check after await: the pane may have closed or retired meanwhile, or moved to another workspace's tab.
-        guard let info = info(forAgent: agentID) else { return refusal(forAgent: agentID) }
-        return await run(tool, arguments, for: info, agentID: agentID)
+        guard info(forAgent: agentID) != nil else { return refusal(forAgent: agentID) }
+        return await run(tool, arguments, agentID: agentID)
     }
 
-    /// Runs workspace tool `tool` for the agent in pane `agentID`, found at `info`.
-    private func run(_ tool: String, _ arguments: [String: JSONValue], for info: AgentInfo, agentID: String) async
-        -> MCPToolResult
-    {
+    /// Runs workspace tool `tool` for the agent in pane `agentID`.
+    private func run(_ tool: String, _ arguments: [String: JSONValue], agentID: String) async -> MCPToolResult {
         switch tool {
-        case DrakkarMCPTools.workspaceInfo:
+        case DrakkarMCPTools.workspaceInfo, DrakkarMCPTools.listWorkspaces, DrakkarMCPTools.workspaceStatus,
+            DrakkarMCPTools.addWorkspaceProject:
             return await askHost(tool, arguments, agentID: agentID)
         case DrakkarMCPTools.createWorkspaces:
-            return await createWorkspaces(arguments, for: info, agentID: agentID)
-        case DrakkarMCPTools.listWorkspaces:
-            return await listWorkspaces(for: info)
-        case DrakkarMCPTools.workspaceStatus:
-            return await workspaceStatus(arguments, for: info)
+            return await createWorkspaces(arguments, agentID: agentID)
         case DrakkarMCPTools.mergeWorkspace:
-            return await mergeWorkspace(arguments, for: info, agentID: agentID)
+            return await mergeWorkspace(arguments, agentID: agentID)
         case DrakkarMCPTools.deleteWorkspace:
-            return await deleteWorkspace(arguments, for: info, agentID: agentID)
-        case DrakkarMCPTools.addWorkspaceProject:
-            return await addWorkspaceProject(arguments, for: info)
+            return await deleteWorkspace(arguments, agentID: agentID)
         default:
             return .error("Drakkar has no tool \(tool).")
         }
@@ -164,7 +152,7 @@ final class AgentWorkspaceBroker: MCPToolHandler {
 
     /// The answer to an agent ``info(forAgent:)`` finds no place for: its pane is gone, or its tab is in a folder
     /// that is no copy the project lists.
-    private func refusal(forAgent agentID: String) -> MCPToolResult {
+    func refusal(forAgent agentID: String) -> MCPToolResult {
         guard let place = app?.place(ofAgent: agentID) else { return Self.noPane(agentID) }
         return .error(
             "This agent runs in \(WorkspaceEnvironment.path(of: place.tab.workspacePath)), which is no workspace "
@@ -184,11 +172,9 @@ final class AgentWorkspaceBroker: MCPToolHandler {
         let pane: PaneModel
         /// The caller's agent.
         let agent: AgentKind
-        /// The name the tools give the caller's workspace, such as `login-form`; `main` for the main checkout.
-        let workspaceName: String
     }
 
-    private func info(forAgent agentID: String) -> AgentInfo? {
+    func info(forAgent agentID: String) -> AgentInfo? {
         guard let app, let place = app.place(ofAgent: agentID) else { return nil }
         let workspace = place.project.workspace(of: place.tab)
         // `workspace(of:)` falls back to main for a tab in no listed copy, such as one of a workspace that went
@@ -197,58 +183,50 @@ final class AgentWorkspaceBroker: MCPToolHandler {
         {
             return nil
         }
-        let name = place.project.toolName(of: workspace)
         return AgentInfo(
             project: place.project,
             workspace: workspace,
             tab: place.tab,
             pane: place.pane,
-            agent: place.pane.kind,
-            workspaceName: name
+            agent: place.pane.kind
         )
     }
 
-    /// The workspace of `project` that `name` names in the tools, or why none does.
-    enum Lookup {
-        case found(WorkspaceModel)
-        case missing
-        /// The user gave several the same name.
-        case ambiguous([WorkspaceModel])
-    }
-
-    /// Finds the workspace of `project`, the main checkout included, that goes by `name` in the tools.
-    func lookUp(_ name: String, in project: ProjectStore) -> Lookup {
-        let named = project.workspaces(toolNamed: name)
-        switch named.count {
-        case 0: return .missing
-        case 1: return .found(named[0])
-        default: return .ambiguous(named)
-        }
-    }
-
-    /// The refusal of a name that several workspaces of `project` share, with each one's branch and folder.
-    static func ambiguity(of name: String, among workspaces: [WorkspaceModel], in project: ProjectStore) -> String {
-        let named = workspaces.map(places(of: project).named)
-        return WorkspaceToolAction.ambiguity(of: name, among: named, in: project.project.name)
-    }
-
-    /// The refusal of a name no workspace of `project` goes by.
-    static func notFound(_ name: String, in project: ProjectStore) -> String {
-        WorkspaceToolAction.notFound(name, in: project.project.name)
-    }
-
-    /// Has this Mac's host answer `workspace_info` for the agent of `agentID`, with what only the window knows of its
-    /// workspace: the preferences and the last runs go to the host first, which reads them itself.
+    /// Has this Mac's host answer `tool` for the agent of `agentID`, with what only the window knows.
+    ///
+    /// The window tells of the caller's workspace for `workspace_info`, of its project's workspaces for the others,
+    /// and adds the project the host decides on for `add_workspace_project`. The preferences, the records of the
+    /// workspaces of several repositories and the last runs go to the host first, which reads them itself.
     private func askHost(_ tool: String, _ arguments: [String: JSONValue], agentID: String) async -> MCPToolResult {
         guard let app, let found = info(forAgent: agentID) else { return refusal(forAgent: agentID) }
         await app.services.preferences?.flush()
+        await app.groupRecords.flush()
         for store in [found.project] + found.project.members { await store.services.workspaceRuns.saved() }
         // Re-check after await: the pane may have closed or retired meanwhile, or moved to another workspace's tab.
         guard let info = info(forAgent: agentID) else { return refusal(forAgent: agentID) }
-        let facts = WorkspaceInfoFacts(syncsFiles: info.workspace.syncsAgentFiles)
-        switch await app.runInHost(tool, arguments: arguments, agentID: agentID, workspaceInfo: facts) {
-        case .success(let answer): return answer.result
-        case .failure(let error): return .error(AppStore.hostToolFailure(tool, error, check: tool))
+        let answer =
+            if tool == DrakkarMCPTools.workspaceInfo {
+                await app.runInHost(
+                    tool,
+                    arguments: arguments,
+                    agentID: agentID,
+                    workspaceInfo: WorkspaceInfoFacts(syncsFiles: info.workspace.syncsAgentFiles)
+                )
+            } else {
+                await app.runInHost(
+                    tool,
+                    arguments: arguments,
+                    agentID: agentID,
+                    rows: app.workspaceRowsFacts(of: info.project)
+                )
+            }
+        switch answer {
+        case .success(let answer):
+            guard case .addProject(let add)? = answer.apply else { return answer.result }
+            return await addProject(add, arguments, agentID: agentID)
+        case .failure(let error):
+            let check = tool == DrakkarMCPTools.addWorkspaceProject ? DrakkarMCPTools.listWorkspaces : tool
+            return .error(AppStore.hostToolFailure(tool, error, check: check))
         }
     }
 

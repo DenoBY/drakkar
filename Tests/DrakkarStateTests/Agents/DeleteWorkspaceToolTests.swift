@@ -37,16 +37,17 @@ struct DeleteWorkspaceToolTests {
 
     /// A repository opened with one workspace; `commit` gives it a commit of its own, `merged` merges that
     /// into main from a terminal; `agentFiles` keeps ``skill`` out of git, so the workspace syncs it; `cut` stands
-    /// between the app and this Mac's host.
+    /// between the app and this Mac's host; `hostPreferences` keeps the preferences on this Mac's host, as the app does.
     private func fixture(
         commit: Bool = false,
         merged: Bool = false,
         agentFiles: Bool = false,
-        cut: CallCut? = nil
+        cut: CallCut? = nil,
+        hostPreferences: Bool = false
     ) async throws -> Fixture {
         var transport: (@Sendable (any HostTransport) -> any HostTransport)?
         if let cut { transport = { cut.wrap($0) } }
-        let disk = try await DiskWorkspaces(transport: transport)
+        let disk = try await DiskWorkspaces(transport: transport, hostPreferences: hostPreferences)
         let repo = disk.repo()
         if agentFiles {
             try disk.write(".gitignore", ".claude/\n", in: repo)
@@ -367,7 +368,8 @@ struct DeleteWorkspaceToolTests {
 
     @Test("A workspace's agent deletes its child workspace at once")
     func childWorkspace() async throws {
-        let fixture = try await fixture()
+        // This Mac's host knows the child by the name the window gave it.
+        let fixture = try await fixture(hostPreferences: true)
         let task: JSONValue = ["task": "Do the form", "name": "form", "type": "feature"]
         let made = await fixture.broker.call(
             tool: DrakkarMCPTools.createWorkspaces,
@@ -721,7 +723,7 @@ struct DeleteWorkspaceToolTests {
         deletion.stopped = ["ugrep (pid 2)"]
         deletion.stillRunning = ["tail (pid 1)"]
         #expect(
-            AgentWorkspaceBroker.text(of: deletion)
+            deletion.answer(undo: TrashKeeper.undoWindow)
                 == "Deleted cart \(Self.deleted)\nStopped what agents left running in it: ugrep (pid 2).\n"
                 + "Did not stop, and runs on in Drakkar's trash: tail (pid 1)."
         )

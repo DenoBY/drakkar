@@ -99,7 +99,7 @@ extension HostEngine {
             }
         }
         return CreationMade(
-            answer: Self.answer(entries, leftBehind: leftBehind),
+            answer: await creationAnswer(entries, leftBehind: leftBehind, tasks: tasks, in: project),
             entries: entries,
             leftBehind: leftBehind
         )
@@ -169,13 +169,13 @@ extension HostEngine {
             var memberBranch: String?
             if let member { memberBranch = await checkedOutBranch(of: member) ?? parent?.branch }
             let main = await mainBranch(of: root.path)
-            let hasMain = taken[PathKey.normalized(root.path)]?.contains("main") == true
+            let branches = taken[PathKey.normalized(root.path)] ?? []
             let base: String =
                 switch asked {
                 case .parent: memberBranch ?? main
                 case .main: main
-                // A project's main checkout's branch by name, and `main` while it has no such branch, start there.
-                case .ref(let ref): ref == main || (ref == "main" && !hasMain) ? main : ref
+                case .ref(let ref):
+                    ChildWorkspaceNaming.readsMainCheckout(ref, mainBranch: main, branches: branches) ? main : ref
                 }
             do {
                 projects.append(
@@ -223,36 +223,29 @@ extension HostEngine {
         let rootKey = project.key
         let names = Set(([project.main] + project.workspaces).map { $0.name.lowercased() })
         childStarts.made = childStarts.made.filter { FileManager.default.fileExists(atPath: $0.value) }
-        let creating = childStarts.reserved.union(childStarts.made.keys)
+        let creating = childStarts.holding(in: rootKey)
+        // The folder's creations hold their branches after its projects' own, which a refusal names first.
+        let folder = ChildNameHolders(project: project.name, names: names.union(creating), branches: creating)
         var chosen: Set<String> = []
         for index in plans.indices where plans[index].refusal == nil {
             let plan = plans[index]
-            let key = plan.name.lowercased()
-            let holding = plan.options?.projects.first { option in
-                taken[PathKey.normalized(option.project)]?.contains(plan.branch) == true
+            let holders = (plan.options?.projects ?? []).map { option in
+                let key = PathKey.normalized(option.project)
+                return ChildNameHolders(
+                    project: option.project.standardizedFileURL.lastPathComponent,
+                    names: [],
+                    branches: taken[key] ?? []
+                ) { trashed[key + "\n" + $0] }
             }
-            let conflict: ChildNameConflict? =
-                if key == Self.mainToolName { .mainCheckout } else if ChildWorkspaceNaming.isNumbered(plan.name) {
-                    .numbered
-                } else if chosen.contains(key) {
-                    .sameCall
-                } else if names.contains(key) || creating.contains(rootKey + "\n" + key) {
-                    .workspace(project: project.name)
-                } else if let holding, let holder = trashed[PathKey.normalized(holding.project) + "\n" + plan.branch] {
-                    .trashedBranch(
-                        plan.branch,
-                        project: holding.project.standardizedFileURL.lastPathComponent,
-                        holder: holder
-                    )
-                } else if let holding {
-                    .branch(plan.branch, project: holding.project.standardizedFileURL.lastPathComponent)
-                } else if creating.contains(rootKey + "\n" + plan.branch) {
-                    .branch(plan.branch, project: project.name)
-                } else { nil }
-            if let conflict {
+            if let conflict = ChildWorkspaceNaming.conflict(
+                plan.name,
+                branch: plan.branch,
+                chosen: chosen,
+                in: holders + [folder]
+            ) {
                 plans[index].refusal = conflict.message(for: plan.name)
             } else {
-                chosen.insert(key)
+                chosen.insert(plan.name.lowercased())
             }
         }
     }
@@ -625,20 +618,20 @@ extension HostEngine {
 
     // MARK: - Adding a project
 
-    /// `add_workspace_project`: one more project of the folder in a workspace of the caller's project, as Add project
-    /// in the workspace row's menu does: an agent in a workspace adds to its own and its children, the main checkout's
-    /// agent to any workspace of the project.
+    /// `add_workspace_project`: one more project of the folder in a workspace of the caller's project.
+    ///
+    /// As Add project in the workspace row's menu does: an agent in a workspace adds to its own and its children, the
+    /// main checkout's agent to any workspace of the project. For this Mac's `window` the engine only decides: the window adds it as
+    /// its row's Add project does, with its notice, and reports how it went (``WorkspaceToolApply/addProject(_:)``).
     func addWorkspaceProject(
         _ arguments: [String: JSONValue],
         from caller: ToolWorkspace,
-        in project: ToolProject
+        in project: ToolProject,
+        window: WindowCall?
     ) async -> AgentToolAnswer {
         let refuse = { (text: String) in AgentToolAnswer(text: text, isError: true) }
         guard let rootProjects = project.rootProjects else {
-            return refuse(
-                "\(DrakkarMCPTools.addWorkspaceProject) is only for a project of several repositories; "
-                    + "\(project.name) is one repository."
-            )
+            return refuse(AddedProjectWords.oneRepository(project.name))
         }
         let asked: AddWorkspaceProjectArguments
         switch AddWorkspaceProjectArguments.parse(arguments, rootProjects: rootProjects.map(\.name)) {
@@ -652,47 +645,86 @@ extension HostEngine {
         case .failure(let refusal): return refuse(refusal.message)
         }
         guard let group = workspace.group, let root = rootProjects.first(where: { $0.name == asked.project }) else {
-            return refuse("\(workspace.name) is not a workspace of \(project.name)'s projects.")
+            return refuse(AddedProjectWords.notOfProjects(workspace.name, of: project.name))
         }
         if let member = group.member(of: root.path) {
-            return refuse(
-                "\(asked.project) is in \(workspace.name) already, at \(WorkspaceEnvironment.path(of: member.worktree))."
-            )
+            return refuse(AddedProjectWords.alreadyIn(root.name, workspace.name, at: member.worktree))
         }
-        switch await addProject(root, to: group, named: workspace.name, in: project) {
-        case .failure(let refusal):
-            return refuse("\(asked.project) not added to \(workspace.name): \(refusal.message)")
-        case .success(let added):
-            var lines = [
-                AddedProjectWords.added(
-                    asked.project,
-                    to: workspace.name,
-                    at: added.member.worktree,
-                    branch: added.group.branch,
-                    base: added.member.base,
-                    isCaller: workspace.key == caller.key
-                ),
-                AddedProjectWords.setup(added.setup, project: root.name),
-            ]
-            let neighbours = await projectsWithSetup(in: added.group, besides: root, of: project)
-            if let line = AddedProjectWords.neighbours(neighbours, of: root.name, in: workspace.name) {
-                lines.append(line)
+        let words = AddProjectWords(
+            root: root,
+            workspace: workspace.name,
+            group: group,
+            rootProjects: rootProjects,
+            folderKey: project.key,
+            isCaller: workspace.key == caller.key,
+            byWindow: window != nil
+        )
+        if let window {
+            let apply = WorkspaceToolApply.AddProject(workspace: workspace.key, project: root.path)
+            return applying(.addProject(apply), words: .addProject(words), for: window)
+        }
+        let outcome: WorkspaceToolApplied.Outcome =
+            switch await addProject(root, to: group, named: workspace.name, in: project) {
+            case .failure(let refusal): .addFailed(refusal.message)
+            case .success(let added):
+                .projectAdded(
+                    WorkspaceToolApplied.AddedProject(
+                        worktree: added.member.worktree,
+                        base: added.member.base,
+                        setup: added.setup
+                    )
+                )
             }
-            return AgentToolAnswer(text: lines.joined(separator: "\n"))
-        }
+        return await addProjectAnswer(words, outcome)
     }
 
-    /// The projects of `group` with a setup, besides `root` and the folder's own root, in the folder's order.
-    private func projectsWithSetup(
-        in group: WorkspaceGroup,
-        besides root: WorkspaceToolInstructions.Project,
-        of project: ToolProject
-    ) async -> [String] {
+    /// The answer of `add_workspace_project` once the project was added, or not, as `words` tell of the call.
+    func addProjectAnswer(_ words: AddProjectWords, _ outcome: WorkspaceToolApplied.Outcome) async -> AgentToolAnswer {
+        let refuse = { (text: String) in AgentToolAnswer(text: text, isError: true) }
+        let name = words.root.name
+        let added: WorkspaceToolApplied.AddedProject
+        switch outcome {
+        case .projectAdded(let project?): added = project
+        case .projectAdded(nil):
+            return refuse(
+                AddedProjectWords.notAdded(name, to: words.workspace, AddedProjectWords.wentAway(words.workspace))
+            )
+        case .addFailed(let reason): return refuse(AddedProjectWords.notAdded(name, to: words.workspace, reason))
+        case .setupRan, .groupRan, .alreadyRunning, .stillRuns, .trialMade, .trialFailed, .children:
+            return refuse(WorkspaceToolAction.callForgotten)
+        }
+        let group = await groups.load().first { $0.id == words.group.id } ?? words.group
+        var lines = [
+            AddedProjectWords.added(
+                name,
+                to: words.workspace,
+                at: added.worktree,
+                branch: group.branch,
+                base: added.base,
+                isCaller: words.isCaller
+            ),
+            AddedProjectWords.setup(added.setup, project: name),
+        ]
+        let neighbours = await projectsWithSetup(in: group, besides: words)
+        if let line = AddedProjectWords.neighbours(neighbours, of: name, in: words.workspace) {
+            lines.append(line)
+        }
+        return AgentToolAnswer(text: lines.joined(separator: "\n"))
+    }
+
+    /// The projects of `group` with a setup, besides the one `words` adds and the folder's own root, in the folder's
+    /// order: by the preferences this Mac's host keeps when its window added it, else by those the Mac told.
+    private func projectsWithSetup(in group: WorkspaceGroup, besides words: AddProjectWords) async -> [String] {
         let settings = flows.macSettings
         var names: [String] = []
-        for other in project.rootProjects ?? [] where other.path != root.path && group.member(of: other.path) != nil {
-            guard PathKey.normalized(other.path) != project.key else { continue }
-            let preferences = settings?.preferences(of: other.path) ?? ProjectPreferences(root: other.path)
+        for other in words.rootProjects where other.path != words.root.path && group.member(of: other.path) != nil {
+            guard PathKey.normalized(other.path) != words.folderKey else { continue }
+            let preferences =
+                if words.byWindow {
+                    await self.preferences.entry(for: other.path)
+                } else {
+                    settings?.preferences(of: other.path) ?? ProjectPreferences(root: other.path)
+                }
             if await maker.settings(of: other.path, preferences: preferences).setup != nil { names.append(other.name) }
         }
         return names
@@ -805,4 +837,22 @@ extension HostEngine {
         await runLog.change(.record(ran.run, as: .setup, workspace: key))
         return ran.run
     }
+}
+
+/// What `add_workspace_project` tells of a call's project once it was added, or not.
+struct AddProjectWords: Sendable {
+    /// The project to add.
+    let root: WorkspaceToolInstructions.Project
+    /// The workspace's name.
+    let workspace: String
+    /// The workspace's record when the call was decided.
+    let group: WorkspaceGroup
+    /// The projects of the folder, the root first when it is one.
+    let rootProjects: [WorkspaceToolInstructions.Project]
+    /// The folder's root, normalized.
+    let folderKey: String
+    /// True when the caller works in the workspace.
+    let isCaller: Bool
+    /// True when this Mac's window adds it.
+    let byWindow: Bool
 }

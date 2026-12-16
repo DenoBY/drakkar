@@ -77,6 +77,26 @@ struct EngineTrial: Sendable {
     var projects: [String] = []
     /// The project the call that started it named, `nil` for every project with a setup.
     var named: String?
+    /// The window of this Mac that makes it, `nil` for a trial the engine makes itself.
+    var window: TrialWindow?
+}
+
+/// What `run_workspace_setup` tells of a call's run once it ended or outlasted the call.
+struct RunSetupWords: Sendable {
+    /// The workspace's name.
+    let name: String
+    let full: Bool
+    /// The projects of a workspace of several repositories whose setups run; `nil` for one repository.
+    let projects: [String]?
+    /// The project whose commands a full setup not allowed as they are is refused by.
+    let project: URL
+    /// The preferences the engine ran it by; `nil` when this Mac's window ran it, by those this Mac's host keeps.
+    let preferences: ProjectPreferences?
+    /// How long the call waited for it.
+    let wait: Duration
+    /// True when it runs on the workspace's row in this Mac's window, which asks "Run this setup?" of a setup not
+    /// allowed as it is.
+    let onRow: Bool
 }
 
 /// A setup or full setup the engine runs in a workspace.
@@ -130,16 +150,27 @@ struct SettingsSaveAsk {
 // user allowed, run by the engine in a workspace; a trial workspace's setup. In a folder of several repositories each
 // project's own settings, setups and trial (`+GroupSettingsTools`). The user keeps the project's settings on the Mac,
 // so a save goes to the Mac's window, which saves it as it saves its own agents' (`agentStarts`, `settingsSave`): with
-// no Mac connected it is refused. The guide and the settings answer this Mac's agents too, through its window
-// (`agent.tool`), which tells the preferences and the workspaces as it holds them (`SettingsToolFacts`).
+// no Mac connected it is refused. The guide, the settings, the run of a setup and the trial answer this Mac's agents
+// too, through its window (`agent.tool`), which tells the preferences and the workspaces as it holds them
+// (`SettingsToolFacts`, `WorkspaceRowsFacts`), starts the setup the engine decides on the workspace's row
+// (`HostEngine+ToolApply`) and makes the trial workspace (`HostEngine+TrialApply`).
 extension HostEngine {
     /// The workspace settings tools the engine answers.
     static let settingsToolNames = WorkspaceSettingsMCPTools.names
 
-    /// Runs workspace settings tool `params.tool` for the agent placed in `place`.
-    func answerSettingsTool(_ params: AgentToolParams, at place: AgentWorkspace) async -> AgentToolAnswer {
+    /// Runs workspace settings tool `params.tool` for the agent placed in `place`, for the client `origin`, `nil` for
+    /// the agent's own call to `/mcp`.
+    func answerSettingsTool(_ params: AgentToolParams, at place: AgentWorkspace, origin: String?) async
+        -> AgentToolAnswer
+    {
         let refuse = { (text: String) in AgentToolAnswer(text: text, isError: true) }
-        let project = await toolProject(of: place)
+        let folder = URL(filePath: place.folder, directoryHint: .isDirectory)
+        let project = await toolProject(
+            of: place,
+            holding: folder,
+            rows: params.rows,
+            names: Self.workspaceNamed(in: params.arguments)
+        )
         let kept = await keptPreferences(of: params.settings)
         // Re-check after await: the pane may have been forgotten or retired meanwhile.
         guard toolPlace(of: params.agentID) == place else { return refuse(Self.unknownPane(params.agentID)) }
@@ -159,12 +190,23 @@ extension HostEngine {
         case .success(let found): (preferences, named) = found
         case .failure(let refusal): return refuse(refusal.message)
         }
-        let caller = project.workspace(holding: URL(filePath: place.folder, directoryHint: .isDirectory))
+        let caller = project.workspace(holding: folder)
+        let window = origin.flatMap { origin in
+            params.rows.map { WindowCall(origin: origin, agentID: params.agentID, rows: $0) }
+        }
         switch params.tool {
         case WorkspaceSettingsMCPTools.workspaceSettings:
             return await readSettings(named: named, in: project, preferences, told: told)
         case WorkspaceSettingsMCPTools.runWorkspaceSetup:
-            return await runSetup(params.arguments, named: named, from: caller, in: project, preferences)
+            return await runSetup(
+                params.arguments,
+                named: named,
+                from: caller,
+                in: project,
+                preferences,
+                told: told,
+                window: window
+            )
         case WorkspaceSettingsMCPTools.tryWorkspaceSetup:
             return await trySetup(
                 params.arguments,
@@ -172,6 +214,8 @@ extension HostEngine {
                 from: caller,
                 in: project,
                 preferences,
+                told: told,
+                window: window,
                 agentID: params.agentID
             )
         default:
@@ -361,6 +405,12 @@ extension HostEngine {
 
     // MARK: - Running
 
+    /// Sets how long `run_workspace_setup` and `try_workspace_setup` wait for the setup before they answer that it still
+    /// runs.
+    package func setSetupAnswerLimit(_ limit: Duration) {
+        settingsRuns.answerLimit = limit
+    }
+
     /// The setups and full setups running on the machine, by the normalized path of their workspace: the engine's own
     /// and those its clients run.
     func runningSetups() -> [String: RunningSetup] {
@@ -424,13 +474,17 @@ extension HostEngine {
     ///
     /// An agent in a workspace runs its own, the main checkout's agent that of any workspace of the project. Only a
     /// setup the user allowed runs; the answer comes when it ends, or after ``EngineSettingsRuns/answerLimit``. A
-    /// workspace of several repositories runs those of its projects, or of the one `named` names.
-    private func runSetup(
+    /// workspace of several repositories runs those of its projects, or of the one `named` names. For this Mac's
+    /// `window` the engine only decides: the window starts the setup on the workspace's row, with its strip, Stop and
+    /// log, and reports how it went (``WorkspaceToolApply/runSetup(_:)``).
+    private func runSetup(  // swiftlint:disable:this function_parameter_count
         _ arguments: [String: JSONValue],
         named: String?,
         from caller: ToolWorkspace,
         in project: ToolProject,
-        _ preferences: ProjectPreferences
+        _ preferences: ProjectPreferences,
+        told: ToldSettings,
+        window: WindowCall?
     ) async -> AgentToolAnswer {
         let refuse = { (text: String) in AgentToolAnswer(text: text, isError: true) }
         let full: Bool
@@ -439,55 +493,93 @@ extension HostEngine {
         case .failure(let refusal): return refuse(refusal.message)
         }
         let target: ToolWorkspace
-        switch Self.setupTarget(arguments["workspace"]?.stringValue, from: caller, in: project) {
+        let creating = { (name: String) in self.createsWorkspace(named: name, in: project, rows: window?.rows) }
+        switch Self.setupTarget(arguments["workspace"]?.stringValue, from: caller, in: project, creating: creating) {
         case .success(let found): target = found
         case .failure(let refusal): return refuse(refusal.message)
         }
         if let group = target.group {
-            return await runGroupSetup(group, in: target, only: named, full: full, of: project)
+            return await runGroupSetup(
+                group,
+                in: target,
+                only: named,
+                full: full,
+                of: project,
+                told: told,
+                window: window
+            )
         }
-        if case .failure(let refusal) = settingsProject(named: named, in: project, preferences) {
+        if case .failure(let refusal) = settingsProject(named: named, in: project, preferences, told: told) {
             return refuse(refusal.message)
         }
         let facts = SetupFacts(
             settings: await maker.settings(of: project.root, preferences: preferences),
             preferences: preferences,
-            lastSetup: await runLog.load().workspaces[target.key]?.setup
+            lastSetup: await runLog.load().workspaces[target.key]?.setup,
+            rows: window?.rows
         )
         if let refusal = setupRefusal(target, of: project.name, facts, full: full) { return refuse(refusal) }
+        let limit = settingsRuns.answerLimit
+        let words = RunSetupWords(
+            name: target.name,
+            full: full,
+            projects: nil,
+            project: project.root,
+            preferences: window == nil ? preferences : nil,
+            wait: limit,
+            onRow: window != nil
+        )
+        if let window {
+            let apply = WorkspaceToolApply.RunSetup(workspace: target.key, full: full, projects: nil, wait: limit)
+            return applying(.runSetup(apply), words: .runSetup(words), for: window)
+        }
         let command = (full ? facts.settings.fullSetup : facts.settings.setup) ?? ""
         let running = startSetup(full ? .fullSetup : .setup, command, in: target, of: project, preferences)
-        return await answer(await wait(for: running), of: target, full: full, in: project, preferences)
+        let outcome: WorkspaceToolApplied.Outcome =
+            switch await wait(for: running) {
+            case .ended(let run): .setupRan(run)
+            case .stillRunning: .stillRuns
+            }
+        return await runSetupAnswer(words, outcome)
     }
 
-    /// The answer of `run_workspace_setup` once the run in `target` ended or outlasted the call.
-    private func answer(
-        _ waited: SetupWait<WorkspaceCommandRun?>,
-        of target: ToolWorkspace,
-        full: Bool,
-        in project: ToolProject,
-        _ preferences: ProjectPreferences
-    ) async -> AgentToolAnswer {
-        let name = full ? "full setup" : "setup"
-        switch waited {
-        case .ended(nil):
-            return AgentToolAnswer(text: "\(target.name) went away while its \(name) ran.", isError: true)
-        case .ended(let run?) where run.result == .notApproved:
-            // The commands or their approval changed since they were read.
-            let now = await maker.settings(of: project.root, preferences: preferences)
-            let commands = WorkspaceSettingsWords.Commands(settings: now, preferences: preferences)
+    /// The answer of `run_workspace_setup` once its run ended or outlasted the call, as `words` tell of the call.
+    func runSetupAnswer(_ words: RunSetupWords, _ outcome: WorkspaceToolApplied.Outcome) async -> AgentToolAnswer {
+        let command = words.full ? "full setup" : "setup"
+        var object: [String: JSONValue]
+        switch outcome {
+        case .setupRan(nil):
+            return AgentToolAnswer(text: WorkspaceSettingsWords.wentAway(words.name, full: words.full), isError: true)
+        case .setupRan(let run?) where run.result == .notApproved && (words.full || !words.onRow):
+            // The commands or their approval changed since they were read. On a row, Run this setup? asks of a setup.
+            let kept: ProjectPreferences
+            if let told = words.preferences { kept = told } else { kept = await preferences.entry(for: words.project) }
+            let now = await maker.settings(of: words.project, preferences: kept)
+            let commands = WorkspaceSettingsWords.Commands(settings: now, preferences: kept)
             return AgentToolAnswer(text: WorkspaceSettingsWords.notRun(commands), isError: true)
-        case .ended(let run?):
-            var object = WorkspaceSettingsWords.setupRun(run)
-            object["workspace"] = .string(target.name)
-            if full { object["full_setup"] = true }
-            return AgentToolAnswer(text: BacklogToolAnswers.text(of: .object(object)))
-        case .stillRunning:
-            let seconds = Int(settingsRuns.answerLimit.components.seconds)
+        case .setupRan(let run?):
+            object = WorkspaceSettingsWords.setupRun(run)
+            object["workspace"] = .string(words.name)
+        case .groupRan(let runs):
+            object = [
+                "workspace": .string(words.name),
+                "projects": .array(runs.map { Self.facts(of: $0.run, project: $0.project, full: words.full) }),
+            ]
+        case .alreadyRunning(let full):
+            return AgentToolAnswer(text: WorkspaceSettingsWords.alreadyRunning(words.name, full: full), isError: true)
+        case .stillRuns:
+            let subject =
+                words.projects.map { "The \(command) of \(WorkspaceTaskArguments.list($0)) in \(words.name)" }
+                ?? "\(words.name)'s \(command)"
+            let seconds = Int(words.wait.components.seconds)
             return AgentToolAnswer(
-                text: WorkspaceSettingsWords.stillRuns("\(target.name)'s \(name)", seconds: seconds, onRow: false)
+                text: WorkspaceSettingsWords.stillRuns(subject, seconds: seconds, onRow: words.onRow)
             )
+        case .projectAdded, .addFailed, .trialMade, .trialFailed, .children:
+            return AgentToolAnswer(text: WorkspaceToolAction.callForgotten, isError: true)
         }
+        if words.full { object["full_setup"] = true }
+        return AgentToolAnswer(text: BacklogToolAnswers.text(of: .object(object)))
     }
 
     /// Whether the arguments of `run_workspace_setup` ask for the full setup, or what is wrong with them.
@@ -523,13 +615,17 @@ extension HostEngine {
         let preferences: ProjectPreferences
         /// The workspace's last setup in the run log, which a full setup needs to have passed.
         let lastSetup: WorkspaceCommandRun?
+        /// What this Mac's window shows of the project's workspaces; `nil` for the agent's own call to `/mcp`.
+        let rows: WorkspaceRowsFacts?
     }
 
-    /// The workspace `name` names, the caller's own without one, if the caller may run its setup.
+    /// The workspace `name` names, the caller's own without one, if the caller may run its setup; `creating` tells a
+    /// name of a workspace still being made.
     static func setupTarget(
         _ name: String?,
         from caller: ToolWorkspace,
-        in project: ToolProject
+        in project: ToolProject,
+        creating: (String) -> Bool
     ) -> Result<ToolWorkspace, WorkspaceRefusal> {
         guard caller.isMain || caller.entry?.kind.isWorkspace == true || caller.group != nil else {
             return .failure(
@@ -552,7 +648,15 @@ extension HostEngine {
         } else {
             switch WorkspaceToolAction.lookUp(name, in: project.places) {
             case .success(let found): target = found
-            case .failure(let refusal): return .failure(refusal)
+            case .failure(let refusal):
+                guard project.workspaces(named: name).isEmpty else { return .failure(refusal) }
+                if Self.isAgentCopy(named: name, in: project) {
+                    return .failure(WorkspaceRefusal(message: WorkspaceSettingsWords.agentCopy(name)))
+                }
+                if creating(name) {
+                    return .failure(WorkspaceRefusal(message: WorkspaceSettingsWords.stillCreating(name)))
+                }
+                return .failure(refusal)
             }
         }
         guard !target.isMain else { return .failure(WorkspaceRefusal(message: WorkspaceSettingsWords.mainRunsNoSetup)) }
@@ -562,25 +666,55 @@ extension HostEngine {
         return .success(target)
     }
 
+    /// True when `name` is the folder of an agent's copy of `project`.
+    private static func isAgentCopy(named name: String, in project: ToolProject) -> Bool {
+        project.others.contains { other in
+            guard case .agent = other.entry?.kind else { return false }
+            return other.path.lastPathComponent.lowercased() == name.lowercased()
+        }
+    }
+
+    /// True when a workspace named `name` is being made in `project`: one this Mac's window makes when it tells its
+    /// `rows`, else one the engine's agents asked for.
+    func createsWorkspace(named name: String, in project: ToolProject, rows: WorkspaceRowsFacts?) -> Bool {
+        let asked = name.lowercased()
+        if let rows { return rows.creating.contains { $0.name.lowercased() == asked } }
+        let named = project.key + "\n" + asked
+        return childStarts.reserved.contains(named) || childStarts.made[named] != nil
+    }
+
     /// Why the setup, or the full setup with `full`, must not run in `workspace` of the project `project` names now,
     /// `nil` when it may.
+    ///
+    /// A workspace this Mac's window shows is as its row says: being made or deleted, its setup or full setup running
+    /// or waiting for Run this setup?, its setup's strip; beside it only what the engine runs itself counts. Else what
+    /// the engine and its clients run, and the run log.
     func setupRefusal(_ workspace: ToolWorkspace, of project: String, _ facts: SetupFacts, full: Bool)
         -> String?
     {
         let id = workspace.name
-        if deletes.removing.contains(workspace.key) { return "\(id) is being deleted, so its setup does not run." }
-        if childStarts.waiting[workspace.key] != nil { return WorkspaceSettingsWords.waitsForAnswer(id) }
-        if let running = runningSetups()[workspace.key] {
-            // A full setup waits for the setup running there to pass.
-            if full, !running.isFull { return WorkspaceSettingsWords.fullSetupRefusal(id, .setupRunning) }
-            return WorkspaceSettingsWords.alreadyRunning(id, full: running.isFull)
+        let key = workspace.key
+        let byWindow = facts.rows != nil
+        let row = facts.rows?.row(at: key)
+        if row?.busy == .creating || (!byWindow && editScopes.creatingKeys().contains(key)) {
+            return WorkspaceSettingsWords.stillCreating(id)
+        }
+        if row?.busy == .deleting || deletes.removing.contains(key) { return WorkspaceSettingsWords.beingDeleted(id) }
+        let running = byWindow ? settingsRuns.running[key] : runningSetups()[key]
+        if row?.fullSetup == .running || running?.isFull == true {
+            return WorkspaceSettingsWords.alreadyRunning(id, full: true)
+        }
+        if row?.setup == .running || running != nil { return WorkspaceSettingsWords.alreadyRunning(id, full: false) }
+        if row?.setup == .waitingForApproval || childStarts.waiting[key] != nil {
+            return WorkspaceSettingsWords.waitsForAnswer(id)
         }
         guard (full ? facts.settings.fullSetup : facts.settings.setup) != nil else {
             return WorkspaceSettingsWords.nothingToRun(project, full: full)
         }
-        if full, let block = WorkspaceSettingsWords.FullSetupBlock(logged: facts.lastSetup?.result) {
-            return WorkspaceSettingsWords.fullSetupRefusal(id, block)
-        }
+        let block =
+            WorkspaceSettingsWords.FullSetupBlock(shown: row?.setup)
+            ?? WorkspaceSettingsWords.FullSetupBlock(logged: facts.lastSetup?.result)
+        if full, let block { return WorkspaceSettingsWords.fullSetupRefusal(id, block) }
         let commands = WorkspaceSettingsWords.Commands(settings: facts.settings, preferences: facts.preferences)
         // Only commands the user allowed run; asking is the user's to do, on the Mac.
         return commands.runsWithoutAsking ? nil : WorkspaceSettingsWords.notRun(commands)
@@ -683,13 +817,16 @@ extension HostEngine {
     ///
     /// Makes a trial workspace `setup-trial-N` without an agent, runs its setup, deletes it as an agent's Delete does,
     /// and answers how the setup and the Delete went. One trial runs per project at a time: a call while one runs waits
-    /// for that one.
+    /// for that one. For this Mac's `window` the engine decides and deletes: the window makes the trial workspace as
+    /// it makes the user's, with its row and Stop (``WorkspaceToolApply/createTrial(_:)``).
     private func trySetup(  // swiftlint:disable:this function_parameter_count
         _ arguments: [String: JSONValue],
         named: String?,
         from caller: ToolWorkspace,
         in project: ToolProject,
         _ preferences: ProjectPreferences,
+        told: ToldSettings,
+        window: WindowCall?,
         agentID: String
     ) async -> AgentToolAnswer {
         let refuse = { (text: String) in AgentToolAnswer(text: text, isError: true) }
@@ -703,23 +840,43 @@ extension HostEngine {
                 WorkspaceSettingsWords.unlisted(caller.path, of: project.name, cannot: "try a workspace's setup")
             )
         }
+        releaseLostTrial(of: project, window: window)
         if project.rootProjects != nil {
-            return await tryGroupSetup(named: named, in: project, preferences, agentID: agentID)
+            return await tryGroupSetup(
+                named: named,
+                in: project,
+                preferences,
+                told: told,
+                window: window,
+                agentID: agentID
+            )
         }
-        if case .failure(let refusal) = settingsProject(named: named, in: project, preferences) {
+        if case .failure(let refusal) = settingsProject(named: named, in: project, preferences, told: told) {
             return refuse(refusal.message)
         }
-        if let running = settingsRuns.trials[project.key] { return await answer(running.task, key: project.key) }
-        guard let layout = project.layout else { return refuse(Self.notReadYet(project)) }
-        let settings = await maker.settings(of: project.root, preferences: preferences)
-        guard settings.setup != nil else { return refuse(WorkspaceSettingsWords.nothingToTry(project.name)) }
-        let commands = WorkspaceSettingsWords.Commands(settings: settings, preferences: preferences)
-        guard commands.runsWithoutAsking else { return refuse(WorkspaceSettingsWords.notTried(project.name, commands)) }
+        if let running = settingsRuns.trials[project.key] {
+            return await answer(running, asked: named, key: project.key)
+        }
+        // This Mac's window makes the trial by its own lists.
+        if window == nil, project.layout == nil { return refuse(Self.notReadYet(project)) }
+        if let refusal = await trialRefusal(of: project, preferences) { return refuse(refusal) }
         // Re-check after await: a trial may have started meanwhile.
-        if let running = settingsRuns.trials[project.key] { return await answer(running.task, key: project.key) }
+        if let running = settingsRuns.trials[project.key] {
+            return await answer(running, asked: named, key: project.key)
+        }
+        if let window { return await trialApply(TrialPlan(project: project, projects: [], named: named), for: window) }
+        guard let layout = project.layout else { return refuse(Self.notReadYet(project)) }
         let trial = Task { await self.runTrial(in: project, layout: layout, preferences, agentID: agentID) }
         settingsRuns.trials[project.key] = EngineTrial(task: trial)
         return await answer(trial, key: project.key)
+    }
+
+    /// Why `project` has no setup a trial may run, `nil` when it has one the user allowed.
+    private func trialRefusal(of project: ToolProject, _ preferences: ProjectPreferences) async -> String? {
+        let settings = await maker.settings(of: project.root, preferences: preferences)
+        guard settings.setup != nil else { return WorkspaceSettingsWords.nothingToTry(project.name) }
+        let commands = WorkspaceSettingsWords.Commands(settings: settings, preferences: preferences)
+        return commands.runsWithoutAsking ? nil : WorkspaceSettingsWords.notTried(project.name, commands)
     }
 
     /// Waits for `trial` at most ``EngineSettingsRuns/answerLimit``; the outcome, once told, is forgotten.
@@ -764,28 +921,28 @@ extension HostEngine {
             )
         } catch {
             let failure = DiskWorkspaceMaker.worktreeError(error)
-            return AgentToolAnswer(text: "The trial workspace \(name) was not made: \(failure)", isError: true)
+            return AgentToolAnswer(text: WorkspaceSettingsWords.trialNotMade(name, failure.sentence), isError: true)
         }
         let trial = ToolWorkspace(name: name, path: prepared.workspace.path, isMain: false, branch: branch)
         let command = await maker.settings(of: project.root, preferences: preferences).setup ?? ""
         let ran = await startSetup(.setup, command, in: trial, of: project, preferences).value
-        var object: [String: JSONValue] = [
-            "workspace": .string(name),
-            "setup": ran.map { .object(WorkspaceSettingsWords.setupRun($0)) } ?? "no run recorded",
-        ]
+        var object: [String: JSONValue] = ["workspace": .string(name), "setup": WorkspaceSettingsWords.trialRun(ran)]
         object["deleted"] = .string(await deleteTrial(trial, in: project, agentID: agentID))
         return AgentToolAnswer(text: BacklogToolAnswers.text(of: .object(object)))
     }
 
-    /// The first `setup-trial-N` no workspace of `project` goes by and whose branch none of `roots`, the project's own
-    /// repository without them, has.
-    func trialName(in project: ToolProject, roots: [URL]? = nil) async -> String {
+    /// The first `setup-trial-N` no workspace of `project` goes by, nor one being made named in `creating`, and whose
+    /// branch none of `roots`, the project's own repository without them, has.
+    func trialName(in project: ToolProject, roots: [URL]? = nil, creating: [String] = []) async -> String {
         var branches: Set<String> = []
         for root in roots ?? [project.root] {
             let refs = (try? await deleter.git.refs(in: root)) ?? []
             branches.formUnion(refs.filter { $0.kind == .local }.map { $0.name.lowercased() })
         }
-        let names = Set(([project.main] + project.workspaces + project.others).map { $0.name.lowercased() })
+        let names = Set(
+            ([project.main] + project.workspaces + project.others).map { $0.name.lowercased() }
+                + creating.map { $0.lowercased() }
+        )
         var number = 1
         while names.contains("\(Self.trialPrefix)\(number)")
             || branches.contains("\(Self.trialBranchType)/\(Self.trialPrefix)\(number)")

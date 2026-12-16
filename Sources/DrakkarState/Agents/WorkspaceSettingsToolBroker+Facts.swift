@@ -26,7 +26,7 @@ extension WorkspaceSettingsToolBroker {
 
     /// What the window holds of the project `place` and of each project of its folder it has read: the machines and
     /// the workspaces it lists.
-    private func settingsFacts(of place: ProjectStore, app: AppStore) -> SettingsToolFacts {
+    func settingsFacts(of place: ProjectStore, app: AppStore) -> SettingsToolFacts {
         let members = place.repository.projects.filter { !$0.isRoot }.compactMap { place.projectStore(at: $0.path) }
         var projects: [String: SettingsToolFacts.Project] = [:]
         for store in [place] + members {
@@ -55,23 +55,5 @@ extension WorkspaceSettingsToolBroker {
             let name = folder.workspaces.first { PathKey.normalized($0.path) == folderKey }.map(folder.toolName(of:))
             return SettingsToolFacts.Workspace(name: name ?? group.name, path: PathKey.normalized(member.worktree))
         }
-    }
-
-    /// One setup run for the agent: command, outcome, exit status, start, duration and the end of the output; a
-    /// stopped setup says who stopped it.
-    static func facts(ofSetup run: WorkspaceCommandRun) -> [String: JSONValue] {
-        WorkspaceSettingsWords.setupRun(run)
-    }
-
-    /// Whether the commands run, as the tools' words name it.
-    static func commands(of settings: WorkspaceSettingsSnapshot) -> WorkspaceSettingsWords.Commands {
-        WorkspaceSettingsWords.Commands(
-            hasCommands: settings.setup != nil || settings.fullSetup != nil || settings.teardown != nil,
-            isTheUsers: settings.approvable == nil,
-            waitsForNewText: settings.waitsForNewText,
-            isSkipped: settings.isSkipped,
-            isApproved: settings.isApproved,
-            changedScripts: settings.changedScripts
-        )
     }
 }

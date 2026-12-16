@@ -71,11 +71,6 @@ final class BacklogToolBroker {
     private static func items(of change: BacklogAgentChange) -> [BacklogNotice.Item] {
         change.items.map { BacklogNotice.Item(task: $0.task, index: $0.index) }
     }
-
-    /// One sentence for the agent on why a change was refused.
-    static func message(_ error: BacklogError) -> String {
-        BacklogToolAnswers.message(error)
-    }
 }
 
 extension AppStore {
@@ -112,25 +107,5 @@ extension BacklogNotice.Change {
         case .done: self = .done
         case .deleted: self = .deleted
         }
-    }
-}
-
-extension AgentWorkspaceBroker {
-    /// Why `create_workspaces` refuses the backlog tasks its tasks name: a number with no task, a task in progress
-    /// in another workspace, or one named twice; `nil` when every one can go in progress.
-    func backlogRefusal(of tasks: [WorkspaceTaskArguments], in project: ProjectStore) async -> String? {
-        let numbers = tasks.compactMap(\.backlogTask)
-        guard !numbers.isEmpty else { return nil }
-        guard let backlog = project.rootBacklog else { return BacklogToolBroker.message(.notLoaded) }
-        await backlog.load()
-        var seen: Set<Int> = []
-        for number in numbers {
-            guard seen.insert(number).inserted else { return WorkspaceCreationWords.namedTwice(number) }
-            guard let task = backlog.task(number) else { return BacklogToolBroker.message(.noTask(number)) }
-            if backlog.isHeld(task), let workspace = task.link?.workspace {
-                return BacklogToolBroker.message(.heldByWorkspace(workspace))
-            }
-        }
-        return nil
     }
 }

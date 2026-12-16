@@ -5,9 +5,9 @@
 #endif
 
 /// One task of a `create_workspaces` call, checked for shape; names and types are normalized later.
-package struct WorkspaceTaskArguments: Sendable, Hashable {
+package struct WorkspaceTaskArguments: Codable, Sendable, Hashable {
     /// Where the task's branch starts.
-    package enum Base: Sendable, Hashable {
+    package enum Base: Codable, Sendable, Hashable {
         /// The caller's branch; the default.
         case parent
         /// The main checkout's branch.
@@ -18,7 +18,7 @@ package struct WorkspaceTaskArguments: Sendable, Hashable {
 
     /// A project of a folder of several repositories that the task's workspace takes, and where its branch
     /// starts there: the task's base, which Drakkar resolves in each project on its own.
-    package struct Project: Sendable, Hashable {
+    package struct Project: Codable, Sendable, Hashable {
         /// The project's name as the folder's projects list it.
         package var name: String
         package var base: Base

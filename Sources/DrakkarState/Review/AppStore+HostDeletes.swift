@@ -78,10 +78,10 @@ enum OthersDelete: Hashable {
 }
 
 // This Mac's host runs the Delete an agent asked for of its own workspace once the agent's turn is over, one of
-// another workspace now (``ReviewStore/deleteForAgent(_:caller:)``), and the one the user confirmed in the Delete dialog
-// (``ReviewStore/runDeleteInHost(_:key:choice:)``). Before the folders go it asks the window, which
-// retires their tabs or keeps the workspace for what only it knows; then it tells how the Delete ended, and the window
-// shows it. The end of a Delete the window asked to run now shows through its answer, unless that answer was lost.
+// another workspace now (``ReviewStore/deleteForAgent(_:caller:ask:)``), and the one the user confirmed in the Delete
+// dialog (``ReviewStore/runDeleteInHost(_:key:choice:)``). Before the folders go it asks the window, which retires
+// their tabs or keeps the workspace for what only it knows; then it tells how the Delete ended, and the window shows
+// it. The end of a Delete the window asked to run now shows through its answer, unless that answer was lost.
 extension AppStore {
     /// This Mac's host as its Deletes are asked for and followed.
     var hostDeletes: HostWorkspaceDeletes {
@@ -236,7 +236,7 @@ extension AppStore {
             kept = RemovalSnapshot.changedMeanwhile
         } else if retiring.group.map(project.isAddingProject(to:)) == true {
             // The Add would keep the record of a workspace gone.
-            kept = "A project is being added to it. Try again once that is done."
+            kept = AgentGroupDelete.addingProject
         } else if retiring.folders.contains(where: { folder in stores.all.contains { $0.runsCommand(at: folder) } }) {
             kept = "Its setup is running. Try again once it ends."
         } else if let reason = unsavedRefusal(at: keys, agreed: own?.agreedUnsaved ?? []) {
@@ -373,7 +373,7 @@ extension AppStore {
         if project.isBeingCreated(workspace) { return "\(workspace.name) is still being created." }
         // The Add would keep the record of a workspace gone.
         if retiring.group.map(project.isAddingProject(to:)) == true {
-            return "A project is being added to it. Try again once that is done."
+            return AgentGroupDelete.addingProject
         }
         if let reason = unsavedRefusal(at: Set(retiring.folders.map(PathKey.normalized))) { return reason }
         return commandRefusal(in: retiring.folders, name: workspace.name)

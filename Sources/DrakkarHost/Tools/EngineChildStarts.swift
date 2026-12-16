@@ -95,22 +95,30 @@ struct CreationMade: Sendable {
     var entries: [JSONValue]?
     /// The line on the uncommitted changes the new workspaces leave behind.
     var leftBehind: String?
+    /// The normalized folders of the children whose setup was to wait for "Run this setup?".
+    var waits: Set<String> = []
 }
 
 /// One `create_workspaces` call, which a repeat of it joins.
 final class CreationCall: Sendable {
     let made: Task<CreationMade, Never>
+    /// The client whose window makes the children, `nil` for the engine's own.
+    let origin: String?
+    /// The apply the window makes them under.
+    let apply: UUID?
     private let answeredTime = Mutex<ContinuousClock.Instant?>(nil)
 
-    init(made: Task<CreationMade, Never>) {
+    init(made: Task<CreationMade, Never>, origin: String? = nil, apply: UUID? = nil) {
         self.made = made
+        self.origin = origin
+        self.apply = apply
     }
 
     /// When it was answered, `nil` while it runs.
     var answeredAt: ContinuousClock.Instant? { answeredTime.withLock { $0 } }
 
-    func answered() {
-        answeredTime.withLock { $0 = .now }
+    func answered(at instant: ContinuousClock.Instant = .now) {
+        answeredTime.withLock { $0 = instant }
     }
 }
 
@@ -149,13 +157,23 @@ struct EngineChildStarts {
     /// a newline and the normalized root of the project.
     var adding: Set<String> = []
 
+    /// The lowercased tools' names and the branches of the children being created, or made while the list may not
+    /// show them yet, in the project at the normalized `root`.
+    func holding(in root: String) -> Set<String> {
+        let prefix = root + "\n"
+        return Set(reserved.union(made.keys).filter { $0.hasPrefix(prefix) }.map { String($0.dropFirst(prefix.count)) })
+    }
+
     /// How long an answered call is kept, so the same call repeated gets its workspaces back.
     static let retryWindow = Duration.seconds(600)
 
-    /// Drops the calls answered longer than ``retryWindow`` ago.
+    /// Drops the engine's own calls answered longer than ``retryWindow`` ago; a window's call is kept while its
+    /// children are made, which only the window's rows tell (``HostEngine/forgetOldWindowCalls(rows:)``).
     mutating func forgetOldCalls() {
         let now = ContinuousClock.now
-        calls = calls.filter { _, call in call.answeredAt.map { now - $0 < Self.retryWindow } ?? true }
+        calls = calls.filter { _, call in
+            call.origin != nil || call.answeredAt.map { now - $0 < Self.retryWindow } ?? true
+        }
     }
 
     private var files: StateFiles

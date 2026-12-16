@@ -35,15 +35,10 @@ enum MergeEnd {
 /// What followed a merge that went in.
 struct MergedWorkspace {
     var deleted = false
-    /// Why a Delete asked for after the merge kept the workspace; `nil` when it went, was not asked for,
-    /// or the workspace went meanwhile.
-    var kept: String?
     /// Agent files carried into the target.
     var agentFiles = 0
     /// The stash commit the target's uncommitted changes stay in when they could not come back.
     var stash: String?
-    /// True when this Mac's host did not say how the Delete asked for after the merge went.
-    var deleteUnknown = false
 }
 
 /// Whether a Delete after a merge removed the workspace.
@@ -51,91 +46,268 @@ enum DeleteAfterMerge {
     case deleted
     /// Kept, for the reason given; `nil` when the workspace went meanwhile.
     case kept(String?)
-    /// This Mac's host did not say how the Delete went: it may have run, and the end it tells later shows how.
-    case unknown
+}
+
+/// An agent's Merge the window asks this Mac's host for.
+private struct AgentMergeCall {
+    let workspace: WorkspaceModel
+    /// The workspace's name in Drakkar's tools.
+    let name: String
+    /// The pane of the agent that asks.
+    let caller: String
+    /// The id the window follows the Delete after the merge by.
+    let id: UUID
+    /// True when the call asks for the Delete after the merge.
+    let deleteAfter: Bool
+    /// True when that Delete is of the caller's own workspace, which goes once its turn ends: as the host decided once
+    /// it answered, before that as the window places the caller.
+    var own: Bool
+    /// True when that Delete is of another workspace, which the host runs now under ``id``.
+    var deletes: Bool { deleteAfter && !own }
 }
 
 extension ReviewStore {
-    /// Merges `workspace` for an agent's `merge_workspace` as Merge in Review does with its defaults: a
-    /// merge commit with the prefilled message or the agent's title, the same checks before, the agent
-    /// files carried after.
+    /// Has this Mac's host merge `workspace` for an agent's `merge_workspace` as Merge in Review does with its
+    /// defaults: a merge commit with the prefilled message or the agent's title, the same checks before, the synced
+    /// files carried after, the Delete after it when asked.
     ///
-    /// No dialog opens: the user sees the same notices as after a Merge in Review. Where Review would
-    /// ask, the safe side is taken: a workspace with uncommitted changes or a working agent is not
-    /// merged, and Delete keeps one with anything the Merge dialog would have listed as lost. Agent
-    /// files both sides changed in the same lines get the target's lines between conflict markers in the
-    /// workspace, as Update project does, so the agent can settle them; until it does, merging again is
-    /// refused. A workspace merged already only carries its agent files. The caller's own workspace is
-    /// deleted only once its turn ends, by this Mac's host (``deferInHost(_:caller:mergedInto:name:)``).
+    /// The host decides and words the answer. The window holds the workspace while it runs (Review busy, the workspace
+    /// being merged or removed), tells the host what only it knows (``mergeRequest(of:caller:)``) and shows what the
+    /// host did with the same notices as after a Merge in Review; the caller's own workspace goes once its turn ends.
     ///
     /// - Parameters:
     ///   - workspace: The workspace to merge.
-    ///   - deleteAfter: Deletes it and its branch afterwards when nothing would be lost.
-    ///   - title: What the branch did, in place of the message's default subject; `nil` keeps it.
+    ///   - deleteAfter: True when the call asks for the Delete after the merge.
     ///   - caller: The id of the calling agent's pane.
-    /// - Returns: What happened, for the agent's answer.
-    func mergeForAgent(_ workspace: WorkspaceModel, deleteAfter: Bool, title: String?, caller: String) async
-        -> AgentMerge
+    ///   - ask: How the host is asked.
+    /// - Returns: What the agent reads.
+    func mergeForAgent(_ workspace: WorkspaceModel, deleteAfter: Bool, caller: String, ask: HostChangeAsk) async
+        -> MCPToolResult
     {
-        let into = mergeTarget(of: workspace)
-        var report = AgentMerge(
-            outcome: .refused(""),
-            workspace: project?.toolName(of: workspace) ?? workspace.name,
-            target: into.branch,
-            folder: workspace.path
-        )
-        guard let project, canMerge(workspace) else {
-            return refuse(&report, AgentMerge.notWorkspace(workspace.name))
-        }
-        // Its projects merge together through ``mergeGroupForAgent(_:deleteAfter:caller:)``.
-        if isGroup(workspace) {
-            return refuse(&report, "\(workspace.name) holds several projects: they merge together, by project.")
-        }
-        // The host refuses a parent on a detached HEAD. The window's own dialogs are as they are now, while what it told
-        // the host may be a moment old; its tabs know an agent typed into a shell, which the host's places do not yet.
-        if let reason = occupiedRefusal(of: workspace, besides: caller) { return refuse(&report, reason) }
-        guard !isRunning else {
-            return refuse(&report, "Review is running another merge, push or delete. Try again when it is done.")
+        let name = project?.toolName(of: workspace) ?? workspace.name
+        guard let project, let app = project.app else {
+            let report = AgentMerge(
+                outcome: .refused(AgentDelete.gone(name)),
+                workspace: name,
+                target: "",
+                folder: workspace.path
+            )
+            return MCPToolResult(text: report.answer(undo: TrashKeeper.undoWindow), isError: true)
         }
         let key = PathKey.normalized(workspace.path)
-        guard project.finishingByUser.insert(key).inserted else {
-            return refuse(&report, "It is being merged or removed right now. Try again when that is done.")
+        let holds = !isRunning && project.finishingByUser.insert(key).inserted
+        var facts = WorkspaceChangeFacts(workspace: key)
+        if holds {
+            isRunning = true
+        } else {
+            facts.hold = isRunning ? .reviewBusy : .beingFinished
         }
-        isRunning = true
         defer {
-            isRunning = false
-            project.finishingByUser.remove(key)
+            if holds {
+                isRunning = false
+                project.finishingByUser.remove(key)
+            }
         }
-        return await mergeClaimed(workspace, deleteAfter: deleteAfter, title: title, caller: caller, report: report)
+        var call = AgentMergeCall(
+            workspace: workspace,
+            name: name,
+            caller: caller,
+            id: UUID(),
+            deleteAfter: deleteAfter,
+            own: deleteAfter && isOwn(workspace, caller: caller)
+        )
+        // What is no workspace has no Merge to tell: the host refuses it.
+        if holds, canMerge(workspace) { facts = await told(facts, call) }
+        // What the window knows at the ask of its own workspace's Delete: the tabs opened since are new work.
+        var asked = DeferredInHost(
+            workspace: workspace,
+            tabs: deleteAfter ? Set(project.tabs(for: workspace).map(\.id)) : [],
+            target: mergeTarget(of: workspace).branch,
+            merged: true
+        )
+        let answer: AgentToolAnswer
+        do throws(HostError) {
+            // The host reads the Review dialogs open now, not those the window told before the user closed one.
+            await app.agentPlacements.sent()
+            answer = try await ask(facts)
+        } catch {
+            return await lost(error, call, asked: asked, asksDelete: facts.merge != nil)
+        }
+        guard case .merged(let done)? = answer.change else {
+            // Nothing ran under the id: no end of it comes.
+            if deleteAfter { forget(call.id) }
+            return answer.result
+        }
+        // The host decides whose workspace it is: it keeps the Delete of the caller's own for the end of the turn.
+        call.own = deleteAfter && Self.defersDelete(done)
+        if deleteAfter, !call.deletes || !done.outcome.wentIn { forget(call.id) }
+        await show(done, call, target: asked.target)
+        if call.own {
+            if let read = done.facts { asked.target = read.into.branch }
+            takeDeferred(done, asked: asked, caller: caller)
+        }
+        return answer.result
     }
 
-    /// Returns why an agent's merge or delete leaves `workspace` alone: open in a Review dialog, or agents other
-    /// than `caller` busy there; `nil` when neither.
-    func occupiedRefusal(of workspace: WorkspaceModel, besides caller: String?) -> String? {
-        if let open = openDialogName(of: workspace) {
-            return "\(workspace.name) is open in Review's \(open) dialog."
+    /// The Merge the window asks for once it holds the workspace of `call`: Review's facts, with the Delete after it
+    /// under the call's id, followed until the host answers; why it keeps the workspace when it cannot tell them.
+    private func told(_ facts: WorkspaceChangeFacts, _ call: AgentMergeCall) async -> WorkspaceChangeFacts {
+        var facts = facts
+        let workspace = call.workspace
+        let request: MergeRequest
+        do {
+            request = try await mergeRequest(of: workspace, caller: call.caller)
+        } catch {
+            facts.hold = .kept(ErrorText.of(error))
+            return facts
         }
-        let busy = busyAgents(in: workspace, besides: caller)
-        return busy.isEmpty ? nil : Self.busyRefusal(of: workspace, statuses: busy.map(\.displayStatus))
+        // Re-check after await: the workspace may have been deleted meanwhile.
+        guard isCurrent(workspace), let app = project?.app else {
+            facts.hold = .kept(AgentDelete.gone(workspace.name))
+            return facts
+        }
+        let undo = HostWorkspaceDeletes.seconds(of: app.trash.undo)
+        facts.merge = WorkspaceChangeFacts.Merge(request: .workspace(request), delete: call.id, undoSeconds: undo)
+        if call.deleteAfter {
+            askedInHost.insert(call.id)
+            deletingInHost[call.id] = DeletingInHost(workspace: workspace, byUser: false)
+        }
+        return facts
+    }
+
+    /// Shows what this Mac's host's merge for the agent's `call` did, with the notices of a Merge in Review; `target`
+    /// is the branch the window reads it merging into.
+    private func show(_ done: MergeDone, _ call: AgentMergeCall, target: String) async {
+        let workspace = call.workspace
+        switch done.outcome {
+        case .stopped(let stop):
+            // The merge's own checks right before git said why: nothing merged.
+            let title = stop.rightBeforeGit ? "Nothing merged" : "\(call.name) not merged"
+            notice = .failure(title: title, detail: stop.sentence)
+        case .failed(let failure):
+            notice = .failure(title: "Merge failed", detail: failure.sentence)
+            await project?.refreshGit()
+        case .syncedChanged:
+            // An agent's merge writes no choices.
+            break
+        case .notCarried(let reason):
+            project?.notice = .failure(title: "Synced files of \(workspace.name) not carried", detail: reason)
+        case .conflicted(let files, _, let markers, _):
+            marked(markers, of: workspace)
+            let into = done.facts?.into.branch ?? target
+            notice = .failure(
+                title: "Not merged: \(workspace.name) can’t merge cleanly into \(into)",
+                detail: "Conflicts: " + files.map(\.label).joined(separator: ", ") + "."
+            )
+        case .merged(let went):
+            guard let read = done.facts else { break }
+            let facts = MergeFacts(read: windowSpelling(read), of: workspace, unsentNotes: 0)
+            let merged = await finishMerged(
+                facts,
+                went,
+                deleteAfter: call.deletes,
+                delete: call.id,
+                asker: .agent(caller: call.caller, deletesAfterTurn: call.own)
+            )
+            if !merged.deleted { markOpen(went.markers, of: workspace) }
+        case .alreadyMerged(let went):
+            await carried(went, of: workspace, delete: call.deletes ? call.id : nil, facts: done.facts)
+        }
+    }
+
+    /// Shows what the host did for an agent's merge of a workspace merged already: the synced files it carried, then
+    /// the Delete after it, which `delete` names.
+    private func carried(_ went: MergeWent, of workspace: WorkspaceModel, delete: UUID?, facts read: MergeDialogFacts?)
+        async
+    {
+        if let carried = went.carried { _ = showMergeCarry(carried, of: workspace, byUser: true) }
+        markOpen(went.markers, of: workspace)
+        guard let delete, let read else { return }
+        let facts = MergeFacts(read: windowSpelling(read), of: workspace, unsentNotes: 0)
+        notice = nil
+        // The Delete's notice is rewritten once it ends: only the last take is shown.
+        await holdingNotices {
+            let result = await takeDelete(went.deleted, delete: delete, of: facts)
+            if case .deleted = result, notice == nil {
+                notice = .deleted(
+                    title: "\(workspace.name) deleted",
+                    detail: "",
+                    teardownFailed: false,
+                    output: nil,
+                    undo: nil
+                )
+            }
+        }
+        await project?.refreshGit()
+        if target != nil { reload() }
+    }
+
+    /// True when the host keeps the Delete after the merge `done` for the end of the caller's turn.
+    private static func defersDelete(_ done: MergeDone) -> Bool {
+        switch done.outcome {
+        case .merged(let went), .alreadyMerged(let went): went.deferred != nil
+        default: false
+        }
+    }
+
+    /// Shows what this Mac's host did of the Delete after the merge of the caller's own workspace.
+    ///
+    /// The host checked it as it merged and keeps it for the end of the turn: the window keeps what it knew at the ask
+    /// (`asked`) for that end, whatever it shows. A refusal is not shown when the merge left synced files open, which
+    /// the answer tells.
+    private func takeDeferred(_ done: MergeDone, asked: DeferredInHost, caller: String) {
+        let went: MergeWent?
+        switch done.outcome {
+        case .merged(let merged), .alreadyMerged(let merged): went = merged
+        default: went = nil
+        }
+        switch went?.deferred {
+        case .deferred?:
+            deferredInHost[caller] = asked
+        case .refused(let refusal)?:
+            // Re-check after await: the workspace may have gone meanwhile.
+            guard openConflicts(of: asked.workspace).isEmpty, isCurrent(asked.workspace) else { return }
+            showKept(asked.workspace.name, refusal, merged: true)
+        case nil:
+            break
+        }
+    }
+
+    /// The agent's answer to the Merge `call` whose ask of this Mac's host failed with `error`, and what the window
+    /// shows of it; `asksDelete` when the window told the host the Merge and its Delete after it.
+    private func lost(_ error: HostError, _ call: AgentMergeCall, asked: DeferredInHost, asksDelete: Bool) async
+        -> MCPToolResult
+    {
+        // The host may keep its Delete for the end of the turn: its end tells how it went.
+        if call.own, asksDelete, error == .outcomeUnknown { deferredInHost[call.caller] = asked }
+        // Without the host's answer the window goes by where it places the caller: its own Delete runs under no id.
+        if call.own { forget(call.id) }
+        await lostMerge(of: call.workspace, error, delete: call.deletes && asksDelete ? call.id : nil)
+        let report = AgentMerge(
+            outcome: error == .outcomeUnknown ? .unknown : .refused(ErrorText.of(error)),
+            workspace: call.name,
+            target: asked.target,
+            folder: call.workspace.path
+        )
+        return MCPToolResult(text: report.answer(undo: TrashKeeper.undoWindow), isError: true)
+    }
+
+    /// The synced files a carry into the target left open.
+    private func openConflicts(of workspace: WorkspaceModel) -> [AgentFileConflict] {
+        workspace.agentFileConflicts.filter { $0.direction == .toBase }
+    }
+
+    /// Tells when the host could not write conflict markers into the synced files a carry into the target left open.
+    private func markOpen(_ markers: MarkedAgentFiles, of workspace: WorkspaceModel) {
+        guard !openConflicts(of: workspace).isEmpty else { return }
+        marked(markers, of: workspace)
     }
 
     /// True when an agent pane of `workspace` other than the caller's works or waits; `nil` counts all.
     func hasWorkingAgent(in workspace: WorkspaceModel, besides caller: String?) -> Bool {
-        !busyAgents(in: workspace, besides: caller).isEmpty
-    }
-
-    /// The agent panes of `workspace` other than the caller's that work or wait, for the workspaces they
-    /// created too; `nil` counts all.
-    func busyAgents(in workspace: WorkspaceModel, besides caller: String?) -> [PaneModel] {
-        (project?.tabs(for: workspace) ?? []).flatMap(\.orderedPanes).filter { pane in
+        (project?.tabs(for: workspace) ?? []).flatMap(\.orderedPanes).contains { pane in
             pane.agentID != caller && pane.kind.isAgent && pane.displayStatus.isBusy
         }
-    }
-
-    /// Why `merge_workspace` or `delete_workspace` leaves `workspace` alone while its agents are busy with
-    /// `statuses`.
-    static func busyRefusal(of workspace: WorkspaceModel, statuses: [AgentStatus]) -> String {
-        AgentStatus.busyRefusal(of: workspace.name, statuses: statuses)
     }
 
     /// The Review dialog open about `workspace`, `Merge`, `Conflicts` or `Delete`; `nil` when none is.
@@ -167,230 +339,12 @@ extension ReviewStore {
         project?.tabs(for: workspace).contains { $0.orderedPanes.contains { $0.agentID == caller } } ?? false
     }
 
-    /// Asks this Mac's host to merge the workspace once it is claimed for the merge, and tells what followed.
-    ///
-    /// The host reads it, refuses what the Merge dialog would ask about, merges, carries its synced files and runs the
-    /// Delete after it. The caller's own workspace goes after its turn: deleting it now would end the call, so the host
-    /// checks that Delete now and keeps it for then.
-    private func mergeClaimed(
-        _ workspace: WorkspaceModel,
-        deleteAfter: Bool,
-        title: String?,
-        caller: String,
-        report: AgentMerge
-    ) async -> AgentMerge {
-        var report = report
-        guard let project, let app = project.app else { return refuse(&report, "\(workspace.name) is gone.") }
-        let own = deleteAfter && isOwn(workspace, caller: caller)
-        let deletes = deleteAfter && !own
-        let request: MergeRequest
-        do {
-            request = try await mergeRequest(of: workspace, caller: caller)
-        } catch {
-            return refuse(&report, ErrorText.of(error))
-        }
-        // Re-check after await: the workspace may have been deleted meanwhile.
-        guard isCurrent(workspace) else { return refuse(&report, "\(workspace.name) is gone.") }
-        let into = mergeTarget(of: workspace)
-        // What the window knows at the ask of its own workspace's Delete: the tabs opened since are new work.
-        let asked = DeferredInHost(
-            workspace: workspace,
-            tabs: own ? Set(project.tabs(for: workspace).map(\.id)) : [],
-            target: into.branch,
-            merged: true
-        )
-        let id = UUID()
-        if deletes {
-            askedInHost.insert(id)
-            deletingInHost[id] = DeletingInHost(workspace: workspace, byUser: false)
-        }
-        let params = MergeParams(
-            request: request,
-            way: .mergeCommit,
-            title: title,
-            deleteAfter: deleteAfter,
-            delete: id
-        )
-        let done: MergeDone
-        do {
-            // The host reads the Review dialogs open now, not those the window told before the user closed one.
-            await app.agentPlacements.sent()
-            done = try await app.hostDeletes(of: project).merge(params, undo: app.trash.undo)
-        } catch {
-            // The host may keep its Delete for the end of the turn: its end tells how it went.
-            if own, error == .outcomeUnknown { deferredInHost[caller] = asked }
-            await lostMerge(of: workspace, error, delete: deletes ? id : nil)
-            report.outcome = error == .outcomeUnknown ? .unknown : .refused(ErrorText.of(error))
-            return report
-        }
-        if deletes, !done.outcome.wentIn {
-            askedInHost.remove(id)
-            deletingInHost[id] = nil
-        }
-        if let facts = done.facts { report.target = facts.into.branch }
-        let asker = MergeAsker.agent(caller: caller, deletesAfterTurn: own)
-        report = await take(done, of: workspace, delete: deletes ? id : nil, asker: asker, report: report)
-        if own {
-            var asked = asked
-            if let facts = done.facts { asked.target = facts.into.branch }
-            takeDeferred(done, asked: asked, caller: caller, report: &report)
-        }
-        // An agent's workspace goes once merged and idle (``ProjectStore/scheduleMergeChecks(after:)``).
-        report.deletesByItself = AgentMerge.deletesByItself(
-            deleteAsked: deleteAfter,
-            createdBy: workspace.createdBy,
-            merged: report.outcome.isMerged,
-            deleted: report.deleted,
-            cameBackFromTrash: workspace.cameBackFromTrash
-        )
-        return report
-    }
-
-    /// Tells what the host's merge for an agent did: in notices, as after a Merge in Review, and in the answer;
-    /// `delete` names the Delete after it, `nil` when none was asked of the host.
-    private func take(
-        _ done: MergeDone,
-        of workspace: WorkspaceModel,
-        delete: UUID?,
-        asker: MergeAsker,
-        report: AgentMerge
-    ) async -> AgentMerge {
-        var report = report
-        switch done.outcome {
-        case .stopped(let stop):
-            let reason = stop.sentence
-            guard stop.rightBeforeGit else { return refuse(&report, reason) }
-            // The merge's own checks said why: nothing merged.
-            notice = .failure(title: "Nothing merged", detail: reason)
-            report.outcome = .refused(reason)
-        case .failed(let failure):
-            let detail = failure.sentence
-            notice = .failure(title: "Merge failed", detail: detail)
-            await project?.refreshGit()
-            report.outcome = .refused(detail)
-        case .syncedChanged:
-            // An agent's merge writes no choices.
-            report.outcome = .refused(AgentMerge.changedMeanwhile(workspace.name))
-        case .notCarried(let reason):
-            project?.notice = .failure(title: "Synced files of \(workspace.name) not carried", detail: reason)
-            report.outcome = .refused(AgentMerge.notCarried(reason))
-        case .conflicted(let files, let withUncommitted, let markers, _):
-            report.outcome = .conflict(files, withUncommittedChanges: withUncommitted)
-            report.markers = marked(markers, of: workspace)
-            notice = .failure(
-                title: "Not merged: \(workspace.name) can’t merge cleanly into \(report.target)",
-                detail: "Conflicts: " + files.map(\.label).joined(separator: ", ") + "."
-            )
-        case .merged(let went):
-            guard let read = done.facts else { break }
-            let facts = MergeFacts(read: windowSpelling(read), of: workspace, unsentNotes: 0)
-            let merged = await finishMerged(
-                facts,
-                went,
-                deleteAfter: delete != nil,
-                delete: delete ?? UUID(),
-                asker: asker
-            )
-            report.outcome = .merged(commits: facts.commits.count, files: facts.fileCount)
-            report.carried = merged.agentFiles
-            report.deleted = merged.deleted
-            report.kept = merged.kept
-            report.deleteUnknown = merged.deleteUnknown
-            report.stash = merged.stash
-            if !merged.deleted { openConflicts(of: workspace, markers: went.markers, into: &report) }
-        case .alreadyMerged(let went):
-            report = await carried(went, of: workspace, delete: delete, facts: done.facts, report: report)
-        }
-        return report
-    }
-
-    /// Tells what the host did for an agent's merge of a workspace merged already: the synced files it carried, then
-    /// the Delete after it, which `delete` names.
-    private func carried(
-        _ went: MergeWent,
-        of workspace: WorkspaceModel,
-        delete: UUID?,
-        facts read: MergeDialogFacts?,
-        report: AgentMerge
-    ) async -> AgentMerge {
-        var report = report
-        report.outcome = .alreadyMerged
-        if let carried = went.carried { report.carried = showMergeCarry(carried, of: workspace, byUser: true) }
-        openConflicts(of: workspace, markers: went.markers, into: &report)
-        guard let delete, let read else { return report }
-        let facts = MergeFacts(read: windowSpelling(read), of: workspace, unsentNotes: 0)
-        notice = nil
-        // The Delete's notice is rewritten once it ends: only the last take is shown.
-        let result = await holdingNotices {
-            let result = await takeDelete(went.deleted, delete: delete, of: facts)
-            if case .deleted = result, notice == nil {
-                notice = .deleted(
-                    title: "\(workspace.name) deleted",
-                    detail: "",
-                    teardownFailed: false,
-                    output: nil,
-                    undo: nil
-                )
-            }
-            return result
-        }
-        await project?.refreshGit()
-        if target != nil { reload() }
-        switch result {
-        case .deleted: report.deleted = true
-        case .kept(let reason): report.kept = reason
-        case .unknown: report.deleteUnknown = true
-        }
-        return report
-    }
-
-    /// Tells what this Mac's host did of the Delete after the merge of the caller's own workspace.
-    ///
-    /// The host checked it as it merged and keeps it for the end of the turn: the window keeps what it knew at the ask
-    /// (`asked`) for that end, whatever it shows. A refusal is not told when the merge left synced files open, which the
-    /// answer tells.
-    private func takeDeferred(_ done: MergeDone, asked: DeferredInHost, caller: String, report: inout AgentMerge) {
-        let went: MergeWent?
-        switch done.outcome {
-        case .merged(let merged), .alreadyMerged(let merged): went = merged
-        default: went = nil
-        }
-        switch went?.deferred {
-        case .deferred?:
-            deferredInHost[caller] = asked
-            report.deletesAfterTurn = true
-        case .refused(let refusal)?:
-            // Re-check after await: the workspace may have gone meanwhile.
-            guard report.notCarried.isEmpty, isCurrent(asked.workspace) else { return }
-            showKept(asked.workspace.name, refusal, merged: true)
-            report.kept = refusal.reason
-        case nil:
-            break
-        }
-    }
-
-    /// Refuses the merge with a notice of why.
-    private func refuse(_ report: inout AgentMerge, _ reason: String) -> AgentMerge {
-        notice = .failure(title: "\(report.workspace) not merged", detail: reason)
-        report.outcome = .refused(reason)
-        return report
-    }
-
-    /// Lists the synced files a carry into the target left open, and those that got the target's lines between
-    /// conflict markers.
-    private func openConflicts(of workspace: WorkspaceModel, markers: MarkedAgentFiles, into report: inout AgentMerge) {
-        let open = workspace.agentFileConflicts.filter { $0.direction == .toBase }
-        guard !open.isEmpty else { return }
-        report.notCarried = open
-        report.markers = marked(markers, of: workspace)
-    }
-
-    /// The synced files the host wrote conflict markers into; when the write failed, the project's notice says why.
-    private func marked(_ markers: MarkedAgentFiles, of workspace: WorkspaceModel) -> [String] {
+    /// Tells when the host could not write conflict markers into the synced files of `workspace`: the project's notice
+    /// says why.
+    private func marked(_ markers: MarkedAgentFiles, of workspace: WorkspaceModel) {
         if let failure = markers.failure {
             project?.notice = .failure(title: "Synced files of \(workspace.name) not updated", detail: failure)
         }
-        return markers.paths
     }
 
     /// Why a workspace waiting for its agent's turn to end stays: what the user started since the ask, when its tabs

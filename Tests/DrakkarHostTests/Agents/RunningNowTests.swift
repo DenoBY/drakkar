@@ -78,7 +78,8 @@ struct RunningNowTests {
                 run.method,
                 try RPCCoding.encode(RPCRequest(id: RequestID(rawValue: 7), method: run.method, params: run))
             )
-            let delete = await server.call(DrakkarMCPTools.deleteWorkspace, #"{"workspace":"fix-it"}"#)
+            // Its own agent, still at work, asks: another agent at work there would refuse first.
+            let delete = await server.call(DrakkarMCPTools.deleteWorkspace, as: started.agentID)
             #expect(delete.isError)
             let refusal = AgentDelete.refusal(of: "fix-it", while: running)
             #expect(delete.text == "Not deleted: \(refusal)", "\(delete.text)")

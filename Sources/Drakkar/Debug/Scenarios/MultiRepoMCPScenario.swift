@@ -36,7 +36,7 @@ enum MultiRepoMCPScenario {
             "Sources/DrakkarState/Agents/AgentWorkspaceBroker+Create.swift",
             "Sources/DrakkarState/Agents/AgentWorkspaceBroker+Projects.swift",
             "Sources/DrakkarState/Agents/AgentWorkspaceBroker+Delete.swift",
-            "Sources/DrakkarState/Agents/AgentWorkspaceBroker+List.swift",
+            "Sources/DrakkarHost/Tools/HostEngine+WorkspaceTools.swift",
             "Sources/DrakkarState/Agents/AgentWorkspaceBroker+Merge.swift",
             "Sources/DrakkarState/Agents/ProjectStore+MergedChildren.swift",
             "Sources/DrakkarState/Project/ProjectStore+ChildWorkspaces.swift",

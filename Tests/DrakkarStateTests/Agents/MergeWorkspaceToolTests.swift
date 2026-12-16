@@ -41,7 +41,8 @@ struct MergeWorkspaceToolTests {
         commit: Bool = true,
         turns: AgentTurnTimings = AgentTurnTimings()
     ) async throws -> Fixture {
-        let disk = try await DiskWorkspaces(turns: turns)
+        // This Mac's host keeps the preferences, as the app's does: it knows the names the window gives.
+        let disk = try await DiskWorkspaces(turns: turns, hostPreferences: true)
         let repo = disk.repo()
         if agentFiles {
             try disk.write(".gitignore", ".claude/\n", in: repo)

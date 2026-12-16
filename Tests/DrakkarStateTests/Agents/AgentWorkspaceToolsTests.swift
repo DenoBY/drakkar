@@ -20,8 +20,12 @@ struct AgentWorkspaceToolsTests {
         let agent: String
     }
 
-    private func parentOnDisk() async throws -> Fixture {
-        let disk = try await DiskWorkspaces()
+    /// - Parameter hostKeeps: Keeps the preferences and the last runs on this Mac's host, which reads the names the
+    ///   user gave workspaces from them, as the app does.
+    /// - Returns: The parent `login-redirect` with one commit, and the pane of its agent.
+    /// - Throws: When git or the workspace cannot be set up.
+    private func parentOnDisk(hostKeeps: Bool = false) async throws -> Fixture {
+        let disk = try await DiskWorkspaces(hostPreferences: hostKeeps, hostRunLog: hostKeeps)
         await disk.app.start(launchDirectory: nil)
         let project = await disk.open(disk.repo())
         let parent = try await disk.newWorkspace(in: project, type: "feature", name: "login-redirect")
@@ -206,7 +210,7 @@ struct AgentWorkspaceToolsTests {
 
     @Test("create_workspaces in a project never set up makes the children, says what they miss, and notices once")
     func notSetUp() async throws {
-        let fixture = try await parentOnDisk()
+        let fixture = try await parentOnDisk(hostKeeps: true)
         let repo = fixture.disk.repo()
         try fixture.disk.write(".gitignore", "vendor/\n", in: repo)
         try fixture.disk.write("vendor/lib.php", "<?php\n", in: repo)
@@ -294,7 +298,7 @@ struct AgentWorkspaceToolsTests {
 
     @Test("Uncommitted changes in the parent add a line naming them and the commit the children start from")
     func uncommittedParent() async throws {
-        let fixture = try await parentOnDisk()
+        let fixture = try await parentOnDisk(hostKeeps: true)
         // Set up, so no line about it follows.
         fixture.project.markWorkspaceSetupAnswered()
         try fixture.disk.write("a.txt", "a\n", in: fixture.parent.path)
@@ -496,7 +500,7 @@ struct AgentWorkspaceToolsTests {
 
     @Test("Two workspaces of one name, renamed or on two branch types: workspace_status refuses, naming each")
     func statusOfAmbiguousName() async throws {
-        let fixture = try await parentOnDisk()
+        let fixture = try await parentOnDisk(hostKeeps: true)
         let (disk, project) = (fixture.disk, fixture.project)
         let feature = try await disk.newWorkspace(in: project, type: "feature", name: "login")
         let fix = try await disk.newWorkspace(in: project, type: "fix", name: "login")

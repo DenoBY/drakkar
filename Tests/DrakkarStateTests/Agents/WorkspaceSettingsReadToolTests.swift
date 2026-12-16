@@ -649,7 +649,7 @@ struct WorkspaceSettingsReadToolTests {
         setUp(fixture, setup: "echo ok")
         let workspace = try await fixture.disk.newWorkspace(in: fixture.project)
         setUp(fixture, setup: "sleep 1; echo slow")
-        fixture.tools.workspaceSettings.setupAnswerLimit = .milliseconds(100)
+        try await #require(fixture.disk.played.engine.withLock { $0 }).setSetupAnswerLimit(.milliseconds(100))
         let result = await fixture.run(workspace.name)
         #expect(!result.isError && result.text.contains("setup still runs"), "\(result.text)")
         let key = PathKey.normalized(workspace.path)

@@ -274,7 +274,7 @@ struct GroupAgentToolsTests {
         web.updatePreferences { $0.fullSetupCommand = "echo full > full.txt" }
         let (model, group) = try await group(fixture, "form", projects: ["api", "web"])
         let tools = DrakkarTools(app: fixture.disk.app)
-        tools.workspaceSettings.setupAnswerLimit = .milliseconds(300)
+        try await #require(fixture.disk.played.engine.withLock { $0 }).setSetupAnswerLimit(.milliseconds(300))
 
         let result = await tools.call(
             tool: WorkspaceSettingsMCPTools.runWorkspaceSetup,

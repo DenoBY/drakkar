@@ -6,8 +6,8 @@
 
 /// What Drakkar's workspace settings tools tell an agent of a project's commands and of a workspace's runs.
 ///
-/// The Mac's window answers its agents from its models, the engine of a server from what it keeps; both say it in these
-/// words.
+/// The engine says it in these words for this Mac's agents and a server's; the window only for what it does itself, such
+/// as a trial it could not make.
 package enum WorkspaceSettingsWords {
     /// Whether a project's setup, full setup and teardown run, as the tools tell it.
     package enum Commands: Sendable, Hashable {
@@ -138,6 +138,21 @@ package enum WorkspaceSettingsWords {
             + "outcome; it starts no second trial."
     }
 
+    /// The answer when the trial workspace `name` was not made, for `reason`.
+    package static func trialNotMade(_ name: String, _ reason: String) -> String {
+        "The trial workspace \(name) was not made: \(reason)"
+    }
+
+    /// A trial's setup as its answer tells it: the run, or that no run was recorded.
+    package static func trialRun(_ run: WorkspaceCommandRun?) -> JSONValue {
+        run.map { .object(setupRun($0)) } ?? "no run recorded"
+    }
+
+    /// Why the trial workspace `name` stays while Drakkar's Review, which deletes it, is not ready.
+    package static func reviewNotReady(_ name: String) -> String {
+        "Drakkar's Review is not ready. Ask the user to delete \(name) from Review."
+    }
+
     /// The line on how a trial workspace's teardown goes after its Delete.
     package static let trialTeardown =
         " Its teardown runs when the trash is emptied, a couple of minutes from now: workspace_settings then shows it "
@@ -159,6 +174,26 @@ package enum WorkspaceSettingsWords {
         full
             ? "\(id)'s full setup is already running; call workspace_settings once it ends."
             : "\(id)'s setup or teardown is already running; call workspace_settings once it ends."
+    }
+
+    /// The refusal of a setup of workspace `id`, which is still being made: its setup runs as part of that.
+    package static func stillCreating(_ id: String) -> String {
+        "\(id) is still being created; its setup runs as part of that."
+    }
+
+    /// The refusal of a setup of workspace `id`, which is being deleted.
+    package static func beingDeleted(_ id: String) -> String {
+        "\(id) is being deleted, so its setup does not run."
+    }
+
+    /// The refusal of a setup of the agent's copy `name`.
+    package static func agentCopy(_ name: String) -> String {
+        "\(name) is an agent's copy: agent copies get the copy list but never run setup."
+    }
+
+    /// The answer when workspace `id` went away while its setup ran, or before it started; `full` for its full setup.
+    package static func wentAway(_ id: String, full: Bool) -> String {
+        "\(id) went away while its \(full ? "full setup" : "setup") ran."
     }
 
     /// The refusal of a setup of workspace `id`, which waits for "Run this setup?".
@@ -199,6 +234,18 @@ package enum WorkspaceSettingsWords {
             case .cancelled?: self = .setupStopped
             case .notApproved?: self = .setupSkipped
             case .succeeded?, nil: return nil
+            }
+        }
+
+        /// What the setup of a workspace as Drakkar's window shows it says against a full setup, `nil` when it says
+        /// nothing: a dismissed strip shows `ok`, and the run log tells then.
+        package init?(shown setup: WorkspaceToolFacts.Setup?) {
+            switch setup {
+            case .running?, .waitingForApproval?: self = .setupRunning
+            case .failed?: self = .setupFailed
+            case .stopped?: self = .setupStopped
+            case .skipped?, .notRun?: self = .setupSkipped
+            case .ok?, nil: return nil
             }
         }
     }

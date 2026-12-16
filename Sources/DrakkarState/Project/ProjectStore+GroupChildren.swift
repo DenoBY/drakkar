@@ -52,7 +52,7 @@ extension ProjectStore {
     ) async -> [ChildWorkspaceResult] {
         let (requester, observer) = (caller.requester, caller.observer)
         guard parent.isMain || workspaceGroup(of: parent) != nil else {
-            let reason = "\(toolName(of: parent)) is not a workspace of \(project.name)'s projects."
+            let reason = AddedProjectWords.notOfProjects(toolName(of: parent), of: project.name)
             return requests.map { _ in .failure(.creation(.unavailable(reason))) }
         }
         let joinFailures = await joinParent(parent, projectsOf: requests)

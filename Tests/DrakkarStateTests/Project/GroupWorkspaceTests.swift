@@ -1,5 +1,6 @@
 import DrakkarHost
 import DrakkarModel
+import DrakkarProtocol
 import DrakkarServices
 import DrakkarTestSupport
 import Foundation
@@ -823,10 +824,25 @@ struct GroupWorkspaceTests {
         let model = try groupModel(in: root)
         let review = disk.center.store(for: root)
 
-        let refused = await review.deleteGroupForAgent(model, caller: "another-pane")
+        // As this Mac's host runs the agent's Delete the window asks for.
+        let hostDeletes = disk.app.hostDeletes
+        let refused = await review.deleteGroupForAgent(model, caller: "another-pane") { facts throws(HostError) in
+            guard case .group(let params)? = facts.delete else { throw .internal }
+            let done = try await hostDeletes.groupDelete(
+                params.request,
+                id: params.id,
+                undo: .seconds(60),
+                confirmed: nil
+            )
+            return AgentToolAnswer(text: "", isError: true, change: .groupDeleted(done))
+        }
+        #expect(refused.isError)
         #expect(
-            refused.outcome
-                == .refused("Files no project holds are in its folder: .idea. Ask the user to delete it from Review.")
+            review.notice
+                == .failure(
+                    title: "\(model.name) not deleted",
+                    detail: "Files no project holds are in its folder: .idea. Ask the user to delete it from Review."
+                )
         )
         #expect(disk.app.workspaceGroups.first?.id == group.id)
 

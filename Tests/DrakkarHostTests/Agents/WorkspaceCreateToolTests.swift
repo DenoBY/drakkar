@@ -50,6 +50,15 @@ struct WorkspaceCreateToolTests {
         #expect(answer.text.contains(#""branch":"feature/login-form""#), "\(answer.text)")
         #expect(answer.text.contains(#""status":"setting_up""#), "\(answer.text)")
         #expect(answer.text.contains(WorkspaceCreationWords.reportsNote))
+        // The project was never set up: the line the Mac's agents read says what its workspaces miss.
+        #expect(
+            answer.text.hasSuffix(
+                "\n" + WorkspaceCreationWords.reportsNote + "\n"
+                    + "Workspaces of shop aren't set up: they get only the branch and synced files. The user sets them "
+                    + "up in Drakkar's Workspace settings, or asks you to with save_workspace_settings."
+            ),
+            "\(answer.text)"
+        )
         let started = try #require(
             await eventuallyRead { await server.engine.childStarts.started.values.first }
         )
@@ -117,6 +126,8 @@ struct WorkspaceCreateToolTests {
         let wait = try #require(await eventuallyRead { await server.engine.childStarts.waiting.values.first?.wait })
         #expect(wait.commands.setup?.contains("echo ready") == true)
         #expect(await server.engine.childStarts.started.isEmpty)
+        let waiting = await server.call(DrakkarMCPTools.workspaceStatus, #"{"workspace":"fix-it"}"#)
+        #expect(waiting.text.contains(#""setup":"waiting_for_approval""#), "\(waiting.text)")
         var preferences = ProjectPreferences(root: server.repository)
         preferences.approvedCommands = [wait.commands]
         try await server.tell(preferences: preferences)
@@ -124,6 +135,27 @@ struct WorkspaceCreateToolTests {
         let ran = URL(filePath: started.workspace.folder).appending(path: "setup-ran.txt")
         #expect(FileManager.default.fileExists(atPath: ran.path(percentEncoded: false)))
         #expect(await server.engine.childStarts.waiting.isEmpty)
+        let ready = await server.call(DrakkarMCPTools.workspaceStatus, #"{"workspace":"fix-it"}"#)
+        #expect(ready.text.contains(#""setup":"ok""#), "\(ready.text)")
+        await server.finish()
+    }
+
+    @Test("A child's failed setup: its status says failed with the end of the setup's output")
+    func failedSetupInStatus() async throws {
+        let server = try await ToolServer()
+        var preferences = ProjectPreferences(root: server.repository)
+        preferences.setupCommand = "echo broke; exit 3"
+        preferences.workspaceSetupAnswered = true
+        try await server.tell(preferences: preferences)
+        let answer = await server.create(#"[{"task":"Fix it.","name":"fix-it","type":"fix"}]"#)
+        #expect(!answer.isError, "\(answer.text)")
+        let failed = try #require(
+            await eventuallyRead {
+                let status = await server.call(DrakkarMCPTools.workspaceStatus, #"{"workspace":"fix-it"}"#)
+                return status.text.contains(#""setup":"failed""#) ? status.text : nil
+            }
+        )
+        #expect(failed.contains(#""setup_error":"broke"#), "\(failed)")
         await server.finish()
     }
 

@@ -178,7 +178,7 @@ extension ReviewStore {
         if project.isAddingProject(to: facts.group.id) {
             notice = .failure(
                 title: "\(workspace.name) not deleted",
-                detail: "A project is being added to it. Try again once that is done."
+                detail: AgentGroupDelete.addingProject
             )
             return
         }
@@ -213,13 +213,14 @@ extension ReviewStore {
     }
 
     /// Asks this Mac's host to delete the workspace of several repositories `group` and shows how it ended: as the user
-    /// `confirmed` it, or, without, as the agent `caller` asks.
+    /// `confirmed` it, or, without, as the agent `caller` asks, through `run` when given.
     @discardableResult
     func deleteGroupInHost(
         _ workspace: WorkspaceModel,
         group: WorkspaceGroup,
         caller: String,
-        confirmed: GroupDeleteConfirmation?
+        confirmed: GroupDeleteConfirmation?,
+        run: HostGroupDeleteRun? = nil
     ) async -> GroupDeleteAsk {
         guard let project, let app = project.app else { return .notAsked }
         let request: GroupDeleteRequest
@@ -239,14 +240,18 @@ extension ReviewStore {
         deletingInHost[id] = DeletingInHost(workspace: workspace, group: group, byUser: confirmed != nil)
         // Its notice is read as the reason it stopped: an older one must not pass for it.
         notice = nil
+        let ask: HostGroupDeleteRun =
+            run ?? { request, id throws(HostError) in
+                try await app.hostDeletes(of: project).groupDelete(
+                    request,
+                    id: id,
+                    undo: app.trash.undo,
+                    confirmed: confirmed
+                )
+            }
         let done: GroupDeleteDone
         do {
-            done = try await app.hostDeletes(of: project).groupDelete(
-                request,
-                id: id,
-                undo: app.trash.undo,
-                confirmed: confirmed
-            )
+            done = try await ask(request, id)
         } catch {
             let lost = await failedInHost(id, error, name: workspace.name)
             if case .notReached(let reason) = lost {

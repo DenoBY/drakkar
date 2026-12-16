@@ -1,8 +1,10 @@
 import DrakkarModel
+import DrakkarProtocol
 import DrakkarServices
 import Foundation
 
-/// The tools in a folder of several repositories: its projects, and `add_workspace_project`.
+/// The tools in a folder of several repositories: its projects, and the project `add_workspace_project` adds, which
+/// this Mac's host decides on.
 extension AgentWorkspaceBroker {
     /// The names of the projects of `project` when it is a folder of several repositories, the root first
     /// when it is one; `nil` for a single repository.
@@ -11,132 +13,51 @@ extension AgentWorkspaceBroker {
         return projects.isEmpty ? nil : projects.map(\.name)
     }
 
-    /// `add_workspace_project`: one more project of the folder in a workspace of the caller's project, as Add
-    /// project in the workspace row's menu does.
+    /// Adds the project `add` names to the workspace it names, as Add project of the workspace's row does, with its
+    /// notice, and has this Mac's host word how it went for the agent of the pane `agentID`.
     ///
-    /// An agent in a workspace adds to its own and its child workspaces; the main checkout's agent to any
-    /// workspace of the project. The user sees the same notice as for Add project.
-    func addWorkspaceProject(_ arguments: [String: JSONValue], for info: AgentInfo) async -> MCPToolResult {
-        let project = info.project
-        guard let names = Self.rootProjects(of: project) else {
-            return .error(
-                "\(DrakkarMCPTools.addWorkspaceProject) is only for a project of several repositories; "
-                    + "\(project.project.name) is one repository."
-            )
-        }
-        let asked: AddWorkspaceProjectArguments
-        switch AddWorkspaceProjectArguments.parse(arguments, rootProjects: names) {
-        case .success(let parsed): asked = parsed
-        case .failure(let error): return .error(error.message)
-        }
-        let workspace: WorkspaceModel
-        let named: [String: JSONValue] = asked.workspace.map { ["workspace": .string($0)] } ?? [:]
-        switch target(of: named, for: info, to: .addProject) {
-        case .workspace(let found): workspace = found
-        case .refused(let error): return error
-        }
-        let name = project.toolName(of: workspace)
-        guard let group = project.workspaceGroup(of: workspace),
-            let root = project.repository.projects.first(where: { $0.name == asked.project })
-        else { return .error("\(name) is not a workspace of \(project.project.name)'s projects.") }
-        if let member = group.member(of: root.path) {
-            return .error(
-                "\(asked.project) is in \(name) already, at \(WorkspaceEnvironment.path(of: member.worktree))."
-            )
-        }
-        switch await project.addProject(root.path, to: workspace) {
+    /// A lost answer of the host to the report is asked for once more under the same id, which the host answers as the
+    /// first.
+    func addProject(
+        _ add: WorkspaceToolApply.AddProject,
+        _ arguments: [String: JSONValue],
+        agentID: String
+    ) async -> MCPToolResult {
+        // Re-check after await: an agent that is gone is answered by no one.
+        guard let app, let info = info(forAgent: agentID) else { return refusal(forAgent: agentID) }
+        let outcome = await Self.added(add, in: info.project)
+        await app.groupRecords.flush()
+        return await app.reportApplied(
+            WorkspaceToolApplied(id: add.id, outcome: outcome),
+            of: DrakkarMCPTools.addWorkspaceProject,
+            arguments: arguments,
+            agentID: agentID,
+            check: DrakkarMCPTools.listWorkspaces
+        )
+    }
+
+    /// Adds the project `add` names to the workspace of `project` it names, and tells how it went.
+    private static func added(_ add: WorkspaceToolApply.AddProject, in project: ProjectStore) async
+        -> WorkspaceToolApplied.Outcome
+    {
+        guard let workspace = project.workspaces.first(where: { PathKey.normalized($0.path) == add.workspace }),
+            let group = project.workspaceGroup(of: workspace)
+        else { return .projectAdded(nil) }
+        let key = PathKey.normalized(add.project)
+        let root = project.repository.projects.first { PathKey.normalized($0.path) == key }?.path ?? add.project
+        switch await project.addProject(root, to: workspace) {
         case .failure(let failure):
-            return .error("\(asked.project) not added to \(name): \(failure.message)")
+            return .addFailed(failure.message)
         case .success:
-            let member = project.workspaceGroup(of: workspace)?.member(of: root.path)
-            let path =
-                member?.worktree ?? WorkspaceGroup.memberFolder(of: root.path, root: group.root, in: group.folder)
-            var lines = [
-                AddedProjectWords.added(
-                    asked.project,
-                    to: name,
-                    at: path,
-                    branch: group.branch,
+            let member = project.workspaceGroup(of: workspace)?.member(of: root)
+            let worktree = member?.worktree ?? WorkspaceGroup.memberFolder(of: root, root: group.root, in: group.folder)
+            return .projectAdded(
+                WorkspaceToolApplied.AddedProject(
+                    worktree: worktree,
                     base: member?.base,
-                    isCaller: workspace === info.workspace
+                    setup: project.services.workspaceRuns.lastRuns(in: PathKey.normalized(worktree))?.setup
                 )
-            ]
-            let run = project.services.workspaceRuns.lastRuns(in: PathKey.normalized(path))?.setup
-            lines.append(AddedProjectWords.setup(run, project: root.name))
-            let after = project.workspaceGroup(of: workspace) ?? group
-            if let neighbours = Self.neighboursLine(of: root, in: after, named: name, project: project) {
-                lines.append(neighbours)
-            }
-            return MCPToolResult(text: lines.joined(separator: "\n"))
-        }
-    }
-
-    /// The line naming the workspace's other projects whose setup ran before `root` was in it, and how to run
-    /// one again that connects to it; `nil` when none has a setup.
-    private static func neighboursLine(
-        of root: RootProject,
-        in group: WorkspaceGroup,
-        named name: String,
-        project: ProjectStore
-    ) -> String? {
-        let others = project.repository.projects.filter { other in
-            guard !other.isRoot, other.path != root.path, group.member(of: other.path) != nil else { return false }
-            return project.projectStore(at: other.path)?.workspaceSettings().setup != nil
-        }
-        return AddedProjectWords.neighbours(others.map(\.name), of: root.name, in: name)
-    }
-
-    /// Each project of a folder of several repositories with the store that reads its git: the folder's own
-    /// for the root, a member's for the others; `nil` for a member not made yet.
-    static func projectStores(of project: ProjectStore) -> [(project: RootProject, store: ProjectStore?)] {
-        project.repository.projects.map { root in
-            if root.isRoot { return (root, project) }
-            let key = PathKey.normalized(root.path)
-            return (root, project.members.first { PathKey.normalized($0.project.root) == key })
-        }
-    }
-
-    /// What `list_workspaces` and `workspace_status` say of each project of the main checkout of a folder of
-    /// several repositories: its name, branch and uncommitted files.
-    static func mainProjectCounts(of project: ProjectStore) -> [JSONValue] {
-        projectStores(of: project).map { root, store in
-            var object: [String: JSONValue] = ["project": .string(root.name)]
-            if let store {
-                if let branch = store.main.branch { object["branch"] = .string(branch) }
-                object["uncommitted_files"] = .number(Double(store.uncommittedCount))
-            }
-            return .object(object)
-        }
-    }
-
-    /// Each project of a workspace of several repositories with its worktree's row as the project's store
-    /// lists it.
-    static func memberModels(of group: WorkspaceGroup, in project: ProjectStore) -> [GroupMemberModel] {
-        let rootKey = PathKey.normalized(project.project.root)
-        return group.members.map { member in
-            let key = PathKey.normalized(member.project)
-            let store = key == rootKey ? project : project.members.first { PathKey.normalized($0.project.root) == key }
-            let worktree = PathKey.normalized(member.worktree)
-            let model = store?.workspaces.first { PathKey.normalized($0.path) == worktree }
-            return GroupMemberModel(
-                name: member.project.standardizedFileURL.lastPathComponent,
-                member: member,
-                model: model
             )
-        }
-    }
-
-    /// What `list_workspaces` and `workspace_status` say of each project of a workspace of several
-    /// repositories: its name, branch, commits ahead and uncommitted files, as its store last read them.
-    static func groupCounts(of group: WorkspaceGroup, in project: ProjectStore) -> [JSONValue] {
-        memberModels(of: group, in: project).map { entry in
-            let model = entry.model
-            var object: [String: JSONValue] = [
-                "project": .string(entry.name), "branch": .string(model?.branch ?? group.branch),
-            ]
-            if let ahead = model?.commitsAhead { object["commits_ahead"] = .number(Double(ahead)) }
-            if let uncommitted = model?.uncommittedCount { object["uncommitted_files"] = .number(Double(uncommitted)) }
-            return .object(object)
         }
     }
 
@@ -144,21 +65,15 @@ extension AgentWorkspaceBroker {
     /// worktrees, the others at their main checkouts.
     static func groupProjects(of group: WorkspaceGroup, in project: ProjectStore) -> WorkspaceToolInstructions.Group {
         WorkspaceToolInstructions.Group(
-            own: memberModels(of: group, in: project).map { entry in
-                WorkspaceToolInstructions.Project(name: entry.name, path: entry.member.worktree)
+            own: group.members.map { member in
+                WorkspaceToolInstructions.Project(
+                    name: member.project.standardizedFileURL.lastPathComponent,
+                    path: member.worktree
+                )
             },
             readOnly: project.projectsLeftOut(of: group).map { root in
                 WorkspaceToolInstructions.Project(name: root.standardizedFileURL.lastPathComponent, path: root)
             }
         )
     }
-}
-
-/// A project of a workspace of several repositories: its worktree and the row its project's store lists for it.
-struct GroupMemberModel {
-    /// The project's folder name.
-    let name: String
-    let member: WorkspaceGroup.Member
-    /// `nil` before the project's store read the worktree.
-    let model: WorkspaceModel?
 }

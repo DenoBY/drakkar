@@ -207,7 +207,7 @@ package struct HostWorkspaceDeletes: Sendable {
     }
 
     /// `duration` in seconds, as the wire carries an Undo window.
-    private static func seconds(of duration: Duration) -> Double {
+    package static func seconds(of duration: Duration) -> Double {
         Double(duration.components.seconds) + Double(duration.components.attoseconds) / 1e18
     }
 
