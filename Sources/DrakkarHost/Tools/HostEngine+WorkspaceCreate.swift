@@ -495,7 +495,7 @@ extension HostEngine {
         await withCheckedContinuation { (answered: CheckedContinuation<JSONValue, Never>) in
             // Answered once: on the add, or with the failure that came before it.
             let waiting = Mutex<CheckedContinuation<JSONValue, Never>?>(answered)
-            Task {
+            background.run {
                 await self.runChild(plan, creation) { entry in waiting.withLock { $0.take() }?.resume(returning: entry)
                 }
                 waiting.withLock { $0.take() }?.resume(returning: ChildEntry.failed("The workspace was not created."))
@@ -700,7 +700,7 @@ extension HostEngine {
             {
                 continue
             }
-            Task { await self.setUp(child.start) }
+            background.run { await self.setUp(child.start) }
         }
     }
 

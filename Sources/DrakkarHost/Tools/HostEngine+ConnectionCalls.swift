@@ -30,7 +30,7 @@ extension HostEngine {
             attributes: [.posixPermissions: 0o700]
         )
         let changes = watcher?.changes(under: journal.folder, latency: Self.connectionCallsLatency)
-        Task { [weak self] in
+        background.follow { [weak self] in
             await self?.primeConnectionCalls()
             guard let changes else { return }
             for await events in changes where events.contains(where: journal.isJournal) {
@@ -74,7 +74,7 @@ extension HostEngine {
     nonisolated func followSignIns(watcher: (any FolderWatcher)?) {
         guard let store = connectionStore else { return }
         let (triggers, trigger) = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
-        Task {
+        background.follow {
             for await _ in store.changes { trigger.yield() }
         }
         if let folder = store.signIns.folder, let watcher {
@@ -85,7 +85,7 @@ extension HostEngine {
                 attributes: [.posixPermissions: 0o700]
             )
             let changes = watcher.changes(under: folder, latency: Self.connectionCallsLatency)
-            Task {
+            background.follow {
                 for await events in changes
                 where events.contains(where: { $0.path.hasSuffix(".json") || $0.flags.contains(.mustRescan) }) {
                     trigger.yield()
@@ -93,7 +93,7 @@ extension HostEngine {
             }
         }
         // One teller at a time: two would tell what each read, the older last.
-        Task { [weak self] in
+        background.follow { [weak self] in
             await self?.tellSignIns(quietly: true)
             for await _ in triggers {
                 guard let self else { return }

@@ -295,7 +295,7 @@ extension HostEngine {
         await withCheckedContinuation { (answered: CheckedContinuation<JSONValue, Never>) in
             // Answered once: on the add, or with the failure that came before it.
             let waiting = Mutex<CheckedContinuation<JSONValue, Never>?>(answered)
-            Task {
+            background.run {
                 await self.runGroupChild(plan, creation) { entry in
                     waiting.withLock { $0.take() }?.resume(returning: entry)
                 }

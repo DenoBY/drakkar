@@ -30,6 +30,8 @@ package actor ClaudeInstaller {
     private let proxy: @Sendable () -> [String: String]
     /// The installs under way, by version, with whoever follows each.
     private var installs: [ClaudeVersion: Install] = [:]
+    /// Their downloads, which ``stop()`` cancels.
+    private let downloads = TaskBag()
 
     private struct Install {
         var listeners: [UUID: AsyncStream<ClaudeInstallLine>.Continuation] = [:]
@@ -95,6 +97,13 @@ package actor ClaudeInstaller {
         continuation.onTermination = { _ in Task { await self.drop(id) } }
         Task { await self.start(version, listener: id, continuation) }
         return lines
+    }
+
+    /// Cancels the downloads under way, which end as failed, starts no more, and returns once they ended: their `curl`
+    /// is a child of the host's process.
+    package func stop() async {
+        downloads.cancelFollowing()
+        await downloads.ended()
     }
 
     /// Installs the newest release now and every `interval`, and removes the versions nothing runs.
@@ -183,15 +192,15 @@ package actor ClaudeInstaller {
             return
         }
         installs[version] = Install(listeners: [listener: continuation])
-        Task {
+        downloads.follow {
             let end: ClaudeInstallLine
             do throws(ClaudeSetupFailure) {
-                try await download(version)
+                try await self.download(version)
                 end = .installed(version)
             } catch {
                 end = .failed(error)
             }
-            self.finish(version, with: end)
+            await self.finish(version, with: end)
         }
     }
 

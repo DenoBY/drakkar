@@ -32,6 +32,12 @@ package actor HostEngine {
     }
 
     package nonisolated let identity: Identity
+    /// The engine's own background work, which ``stop()`` ends; a composition root adds what serves the engine alone.
+    package nonisolated let background: TaskBag
+    /// The stop under way, once ``stop()`` came: the engine takes no new connection or call.
+    private var stopping: Task<Void, Never>?
+    /// The index of the agents' sessions, which the stop writes.
+    private let sessionIndex: any SessionStore
     /// The run of this engine: it keeps no `requestKey` results from an earlier one.
     private let runId: UUID
     /// The home folder of the engine's user, without a trailing slash.
@@ -214,6 +220,8 @@ package actor HostEngine {
         deleteParts: DeleteParts = DeleteParts()
     ) {
         self.identity = identity
+        let background = TaskBag()
+        self.background = background
         notices = NoticeBook(folder: keepsNotices ? storage.folder : nil, log: platform.log)
         awake = AwakeKeeper(hold: platform.sleepHold, enabled: keepAwake, releaseDelay: awakeReleaseDelay)
         let runId = UUID()
@@ -331,6 +339,7 @@ package actor HostEngine {
             )
         )
         let sessionStore = sessions.store
+        sessionIndex = sessionStore
         liveSessionUpdates = liveSessions ?? { sessionStore.liveSessionUpdates() }
         let (toldTurns, turnTold) = AsyncStream.makeStream(of: ToldTurnFact.self)
         let (toldWork, workTold) = AsyncStream.makeStream(of: ToldWork.self)
@@ -370,7 +379,7 @@ package actor HostEngine {
             // A Mac's git reaches origin the user's way, asking nothing of a terminal it has not got.
             await gitAccess?.remoteEnvironment(in: nil) ?? ["GIT_TERMINAL_PROMPT": "0"]
         }
-        Task { await placeKeeper.sweepLeftDrafts() }
+        background.run { await placeKeeper.sweepLeftDrafts() }
         var services: [any CallService] = [
             GitService(git: git, languageServerIndexes: indexes),
             FilesService(files: files, watcher: platform.watcher, watches: Watches(), sha256: platform.sha256),
@@ -415,7 +424,8 @@ package actor HostEngine {
                 scopes: scopes,
                 processes: processes,
                 work: workSource,
-                deletes: deleteSource
+                deletes: deleteSource,
+                background: background
             ),
             MoveService(mover: mover, sessions: sessions.mover),
             HostCheckService(platform: platform, started: Date()),
@@ -453,12 +463,12 @@ package actor HostEngine {
         if let automations, let watcher = platform.watcher { followAutomationFiles(automations, watcher: watcher) }
         followConnectionCalls(watcher: platform.watcher)
         followSignIns(watcher: platform.watcher)
-        Task { [weak self] in
+        background.follow { [weak self] in
             for await news in listNews {
                 await self?.publish(news)
             }
         }
-        Task { [weak self] in
+        background.follow { [weak self] in
             // Sessions of Inbox items an earlier daemon started and nobody forgot: their files go after a day.
             self?.removeLeftAutomationSessionFiles()
             for await agentID in forgottenPanes {
@@ -467,7 +477,7 @@ package actor HostEngine {
                 await self?.forgetStartedAgent(agentID)
             }
         }
-        Task { [weak self] in
+        background.follow { [weak self] in
             for await told in toldTurns {
                 guard let self else {
                     told.queued()
@@ -575,10 +585,15 @@ package actor HostEngine {
     }
 
     private func accept(_ transport: any HostTransport, configuration: FrameConnection.Configuration) async {
+        guard stopping == nil else {
+            await transport.close()
+            return
+        }
         let connection = FrameConnection(transport: transport, role: .host, configuration: configuration)
         let key = ObjectIdentifier(connection)
         clients[key] = Client(connection: connection)
         await connection.start()
+        // The connection's own: they end with it, and the engine's stop closes it.
         Task { [weak self] in
             for await stream in connection.laggingStreams {
                 await self?.lagged(stream, from: key)
@@ -638,6 +653,10 @@ package actor HostEngine {
     private func answer(_ id: RequestID, _ method: String, _ incoming: Incoming, from key: ObjectIdentifier) {
         let message = incoming.message
         guard var client = clients[key] else { return }
+        guard stopping == nil else {
+            send(RPCFailure(id: id, error: RPCErrorObject(.refused(.stopping))), on: client.connection)
+            return
+        }
         if method == RPCMethod.initialize.name {
             do {
                 let params = try RPCCoding.decode(RPCRequest<InitializeParams>.self, from: message).params
@@ -727,20 +746,26 @@ package actor HostEngine {
         )
         let log = platform.log
         let changes = changes
-        let task = Task {
-            let outcome: CallOutcome
-            if let requestKey {
-                outcome = await changes.outcome(of: requestKey) { await Self.run(call, on: service, log: log) }
-            } else {
-                outcome = await Self.run(call, on: service, log: log)
+        guard let requestKey else {
+            clients[key]?.running[id] = Task {
+                self.conclude(id, await Self.run(call, on: service, log: log), of: call, from: key)
             }
-            self.deliver(outcome, to: id, from: key)
-            for notice in call.notices.posted {
-                self.publish(notice.topic, key: notice.key, .changed(kind: method, origin: notice.origin))
-            }
+            return
         }
-        // A change runs to its end: a repeat of it on another connection may be waiting for its outcome.
-        if requestKey == nil { clients[key]?.running[id] = task }
+        // A change runs to its end, the engine's stop waits for it: a repeat of it on another connection may be waiting
+        // for its outcome.
+        background.run {
+            let outcome = await changes.outcome(of: requestKey) { await Self.run(call, on: service, log: log) }
+            await self.conclude(id, outcome, of: call, from: key)
+        }
+    }
+
+    /// Delivers the outcome of `call` and tells the subscribers of what it changed.
+    private func conclude(_ id: RequestID, _ outcome: CallOutcome, of call: HostCall, from key: ObjectIdentifier) {
+        deliver(outcome, to: id, from: key)
+        for notice in call.notices.posted {
+            publish(notice.topic, key: notice.key, .changed(kind: call.method, origin: notice.origin))
+        }
     }
 
     /// Answers a request whose params did not fit a frame once the whole of it came on the client's stream.
@@ -1196,6 +1221,7 @@ package actor HostEngine {
             send(RPCFailure(id: id, error: RPCErrorObject(.refused(.notADaemon))), on: connection)
             return
         }
+        // Not the engine's background work: the daemon's end, which it ends in, waits for the engine's stop.
         Task {
             do throws(HostError) {
                 try await body(daemon, params)
@@ -1250,6 +1276,60 @@ package actor HostEngine {
             json = plain
         }
         try? connection.sendRPC(json)
+    }
+
+    // MARK: - Stop
+
+    /// How long a step of the stop that ends the engine's own work may take.
+    static let stopLimit = Duration.seconds(2)
+    /// How long a step of the stop that ends processes or connections, or waits for the engine's work, may take.
+    static let processStopLimit = Duration.seconds(10)
+
+    /// Stops the engine, as its daemon ends or the app quits: it takes no new connection or call, ends its own
+    /// background work, the servers its gateway keeps with their processes and its clients' connections, and keeps the
+    /// session index. The machine's sessions, terminals and automation runs go on.
+    ///
+    /// Returns once it stopped; a second call waits for the same stop.
+    package func stop() async {
+        if let stopping { return await stopping.value }
+        let services = stopServices()
+        let stop = Task { await services.stop() }
+        stopping = stop
+        await stop.value
+    }
+
+    /// What the engine's stop ends, in order.
+    private func stopServices() -> ServiceGroup {
+        let (background, hookOrder, sessionIndex) = (background, hookOrder, sessionIndex)
+        let stop = ServiceGroup.Wait.within(Self.stopLimit)
+        let processStop = ServiceGroup.Wait.within(Self.processStopLimit)
+        return ServiceGroup(
+            [
+                ServiceGroup.Entry("the engine's follow-ups", waits: stop) { await self.cancelFollowUps() },
+                ServiceGroup.Entry("the hooks queued", waits: stop) { await hookOrder.enqueue {}.value(or: ()) },
+                ServiceGroup.Entry("the connections' servers", waits: processStop) {
+                    await self.heldConnectionGateway?.stopAll()
+                },
+                ServiceGroup.Entry("the engine's work", waits: processStop) { await background.ended() },
+                ServiceGroup.Entry("the session index", waits: .toEnd) { await sessionIndex.saveIndex() },
+                ServiceGroup.Entry("the clients' connections", waits: processStop) { await self.closeClients() },
+            ],
+            log: platform.log
+        )
+    }
+
+    private func cancelFollowUps() {
+        background.cancelFollowing()
+        turnWaits.registry?.cancel()
+    }
+
+    /// Closes the clients' connections and waits for what ran on them, the live streams of language servers and
+    /// questions among it.
+    private func closeClients() async {
+        let tasks = clients.values.flatMap { Array($0.running.values) + Array($0.live.values) }
+        for client in clients.values { await client.connection.close() }
+        for task in tasks { task.cancel() }
+        for task in tasks { await task.value }
     }
 
     private func ended(_ key: ObjectIdentifier) async {

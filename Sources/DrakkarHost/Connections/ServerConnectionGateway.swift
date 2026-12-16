@@ -162,9 +162,15 @@ package actor ServerConnectionGateway: ConnectionGateway {
         }
     }
 
-    /// Stops every server it keeps.
+    /// Stops every server it keeps, side by side, and returns once their processes are gone.
     package func stopAll() async {
-        for name in Array(sessions.keys) { await stop(name) }
+        let channels = sessions.values.map(\.channel)
+        for reaper in reapers.values { reaper.cancel() }
+        reapers = [:]
+        sessions = [:]
+        await withTaskGroup(of: Void.self) { group in
+            for channel in channels { group.addTask { await channel.close() } }
+        }
     }
 
     /// The servers it keeps running, by name; for tests.

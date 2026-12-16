@@ -223,7 +223,7 @@ extension HostEngine {
         guard deletes.deferred[agentID] != nil || deletes.deferredGroups[agentID] != nil else { return }
         switch step {
         case .waits: break
-        case .runs: Task { await self.runDeferredDelete(of: agentID) }
+        case .runs: background.run { await self.runDeferredDelete(of: agentID) }
         case .drops: dropDeferredDelete(of: agentID, tells: true)
         }
     }
@@ -369,7 +369,7 @@ extension HostEngine {
     /// (``EngineTrash/sweepOnLayout(root:project:now:)``): a server has no window that asks.
     nonisolated func sweepTrash(of project: URL, layout: WorktreeLayout) {
         let trash = deleter.trash
-        Task { await trash.sweepOnLayout(root: layout.root, project: project) }
+        background.run { await trash.sweepOnLayout(root: layout.root, project: project) }
     }
 
     /// Takes what a purge of the engine's trash did: the last teardown of each project, and the clients are told.

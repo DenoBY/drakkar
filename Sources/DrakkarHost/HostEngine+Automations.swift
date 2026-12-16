@@ -44,7 +44,7 @@ extension HostEngine {
                 filePath: DiskFiles.realPath(folder.path(percentEncoded: false)),
                 directoryHint: .isDirectory
             )
-            Task { [weak self] in
+            background.follow { [weak self] in
                 for await events in changes {
                     guard let self else { return }
                     guard events.contains(where: { Self.matters($0, of: topic, under: real) }) else { continue }
