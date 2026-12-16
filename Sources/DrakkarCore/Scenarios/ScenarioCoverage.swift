@@ -1,3 +1,4 @@
+#if DEBUG
 import Foundation
 
 /// The part of the app a scenario checks: `Scripts/scenarios.sh --block <name>` runs a block, and every
@@ -142,3 +143,4 @@ package struct ScenarioPlan: Sendable, Equatable {
         return files.count == 1 ? first : "\(first) and \(files.count - 1) more"
     }
 }
+#endif

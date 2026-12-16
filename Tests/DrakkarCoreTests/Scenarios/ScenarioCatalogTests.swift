@@ -1,3 +1,4 @@
+#if DEBUG
 import DrakkarCore
 import Testing
 
@@ -33,3 +34,4 @@ func shotStems() {
     #expect(ScenarioShot.stem(index: 12, name: "Close the pane?") == "12-close-the-pane")
     #expect(ScenarioShot.stem(index: 3, name: "  ") == "03")
 }
+#endif

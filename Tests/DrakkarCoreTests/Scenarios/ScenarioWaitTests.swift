@@ -1,3 +1,4 @@
+#if DEBUG
 import DrakkarCore
 import Foundation
 import Synchronization
@@ -63,3 +64,4 @@ func checkMessages() {
         try ScenarioCheckFailure.requireEqual("develop", "main", "the branch")
     }
 }
+#endif
