@@ -48,15 +48,35 @@ package enum StatusLineScript {
 
     /// The script, its post taking at most `seconds`.
     package static func script(answerWithin seconds: Int) -> String {
+        script(
+            about: #"""
+                # Drakkar's statusLine for claude, written on every launch: the input goes to Drakkar's status bar,
+                # and the statusLine of your Claude Code settings, read on every update, runs under the prompt.
+                """#,
+            own: #"""
+                own=$(/usr/bin/plutil -extract statusLine.command raw -o - \
+                  "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json" 2>/dev/null) || own=
+
+                """#,
+            answerWithin: seconds
+        )
+    }
+
+    /// A line that posts its input in the background and runs the user's own command with the same input, or prints
+    /// nothing; headers go on descriptor 3.
+    ///
+    /// - Parameters:
+    ///   - about: The comment lines under the shebang.
+    ///   - own: The lines that set `own` to the user's command, empty without one.
+    ///   - seconds: How long a post to Drakkar may take.
+    /// - Returns: The script.
+    private static func script(about: String, own: String, answerWithin seconds: Int) -> String {
         #"""
         #!/bin/sh
-        # Drakkar's statusLine for claude, written on every launch: the input goes to Drakkar's status bar,
-        # and the statusLine of your Claude Code settings, read on every update, runs under the prompt.
+        \#(about)
         [ -z "${\#(DrakkarEnvironment.statusLineNested)-}" ] || exit 0
         input=$(cat)
-        own=$(/usr/bin/plutil -extract statusLine.command raw -o - \
-          "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json" 2>/dev/null) || own=
-
+        \#(own)
         post() {
           [ -n "${\#(DrakkarEnvironment.hookURL)-}" ] || return 1
           printf '%s' "$input" | curl -s -f --connect-timeout 1 -m \#(seconds) -X POST -H 'Content-Type: application/json' \
@@ -81,37 +101,15 @@ package enum StatusLineScript {
         WorktreeHooks.command(script)
     }
 
-    /// A server's line, in POSIX `sh` and `curl` as the hooks.
-    ///
-    /// It posts its input to the host's `/statusline` in the background and runs `own` with the same input, or prints
-    /// nothing; headers go on descriptor 3.
+    /// A server's line: `own` is written into it, as a server has no `plutil` to read the user's settings.
     ///
     /// - Parameter own: The `statusLine` command of the user's own Claude Code there, `nil` without one.
     /// - Returns: The script.
     static func serverScript(own: String?) -> String {
-        let quotedOwn = own.map(ClaudeHookSettings.command) ?? "''"
-        return #"""
-            #!/bin/sh
-            # Drakkar's statusLine for claude on this server, written by drakkar-host.
-            [ -z "${\#(DrakkarEnvironment.statusLineNested)-}" ] || exit 0
-            input=$(cat)
-            own=\#(quotedOwn)
-            post() {
-              [ -n "${\#(DrakkarEnvironment.hookURL)-}" ] || return 1
-              printf '%s' "$input" | curl -s -f --connect-timeout 1 -m \#(answerLimit) -X POST -H 'Content-Type: application/json' \
-                -K /dev/fd/3 --data-binary @- "${\#(DrakkarEnvironment.hookURL)%/*}/statusline" 2>/dev/null 3<<DRAKKAR_HEADERS
-            header = "\#(HookHeader.token): ${\#(DrakkarEnvironment.token)-}"
-            header = "\#(HookHeader.agent): ${\#(DrakkarEnvironment.agentID)-}"
-            DRAKKAR_HEADERS
-            }
-            post >/dev/null 2>&1 &
-            if [ -n "$own" ]; then
-              \#(DrakkarEnvironment.statusLineNested)=1
-              export \#(DrakkarEnvironment.statusLineNested)
-              printf '%s\n' "$input" | /bin/sh -c "$own"
-            fi
-            exit 0
-
-            """#
+        script(
+            about: "# Drakkar's statusLine for claude on this server, written by drakkar-host.",
+            own: "own=\(own.map(ClaudeHookSettings.command) ?? "''")\n",
+            answerWithin: answerLimit
+        )
     }
 }
