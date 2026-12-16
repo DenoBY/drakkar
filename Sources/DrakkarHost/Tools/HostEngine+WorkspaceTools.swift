@@ -102,12 +102,30 @@ struct ToolProject: Sendable {
         guard workspace.isMain else { return workspace.entry != nil || workspace.group != nil }
         let key = PathKey.normalized(folder)
         guard key != main.key else { return true }
+        guard layout != nil else { return false }
+        return !isMadeIn(key)
+    }
+
+    /// True when one of `folders`, such as the window's rows, lies where the project's workspaces are made and the
+    /// list holds no worktree there: one made a moment ago, before the watches told the list of it.
+    func misses(_ folders: [URL]) -> Bool {
+        folders.contains { isMadeIn(PathKey.normalized($0)) && !lists($0) }
+    }
+
+    /// True when the normalized `key` lies in a folder the project's layout makes workspaces in.
+    private func isMadeIn(_ key: String) -> Bool {
         guard let layout else { return false }
         let made = [
             layout.workspacesFolder(project: root),
             root.appending(path: layout.legacyFolder, directoryHint: .isDirectory),
         ]
-        return !made.contains { PathKey.isWithin(key, PathKey.normalized($0)) }
+        return made.contains { PathKey.isWithin(key, PathKey.normalized($0)) }
+    }
+
+    /// True while it lists a workspace git added and Drakkar has not yet written the marker of, which names its parent
+    /// and task.
+    var listsUnmarked: Bool {
+        workspaces.contains { $0.entry?.kind == .workspace && $0.entry?.marker == nil }
     }
 
     /// The main checkout and the workspaces that go by `name` in the tools, ignoring case.
@@ -166,13 +184,8 @@ extension HostEngine {
         -> AgentToolAnswer
     {
         let folder = URL(filePath: place.folder, directoryHint: .isDirectory)
-        var project = await toolProject(of: place)
-        // A worktree made a moment ago is in the folder before the watches tell the list of it; a Delete the window
-        // asks for goes by the worktrees and markers the window just read.
-        if !project.lists(folder) || params.change != nil {
-            await lists.readAgain(project.root)
-            project = await toolProject(of: place)
-        }
+        // A Delete the window asks for goes by the worktrees and markers the window just read.
+        let project = await toolProject(of: place, holding: folder, rows: params.rows, readAgain: params.change != nil)
         // Re-check after await: the pane may have been forgotten or retired meanwhile.
         guard toolPlace(of: params.agentID) == place else {
             return AgentToolAnswer(text: Self.unknownPane(params.agentID), isError: true)
@@ -225,6 +238,26 @@ extension HostEngine {
         }
         let window = CreationWindow(call: WindowCall(origin: origin, agentID: params.agentID, rows: rows), facts: facts)
         return await createForWindow(params.arguments, from: caller, in: project, at: place, window: window)
+    }
+
+    /// What the engine knows now of the project of the pane placed in `place`, its list read again first when asked to
+    /// or when it may lag behind the disk: at `folder`, the caller's, or at a row the window shows in `rows`.
+    ///
+    /// A worktree made a moment ago is in the folder before the watches tell the list of it, and in git's list before
+    /// its marker: the list read in between holds it without its parent until the watches tell of the marker.
+    func toolProject(
+        of place: AgentWorkspace,
+        holding folder: URL,
+        rows: WorkspaceRowsFacts? = nil,
+        readAgain: Bool = false
+    ) async -> ToolProject {
+        let project = await toolProject(of: place)
+        let shown = (rows?.rows ?? []).map { URL(filePath: $0.path, directoryHint: .isDirectory) }
+        guard readAgain || !project.lists(folder) || project.listsUnmarked || project.misses(shown) else {
+            return project
+        }
+        await lists.readAgain(project.root)
+        return await toolProject(of: place)
     }
 
     /// What the engine knows now of the project of the pane placed in `place`.
@@ -341,8 +374,9 @@ extension HostEngine {
     /// not know or one outside every project.
     func instructions(forAgent agentID: String) async -> String? {
         guard let place = toolPlace(of: agentID) else { return nil }
-        let project = await toolProject(of: place)
-        let workspace = project.workspace(holding: URL(filePath: place.folder, directoryHint: .isDirectory))
+        let folder = URL(filePath: place.folder, directoryHint: .isDirectory)
+        let project = await toolProject(of: place, holding: folder)
+        let workspace = project.workspace(holding: folder)
         var facts = WorkspaceToolInstructions(
             project: project.name,
             workspace: Self.instructionsPlace(of: workspace),

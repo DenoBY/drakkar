@@ -164,7 +164,8 @@ extension HostEngine {
         -> AgentToolAnswer
     {
         let refuse = { (text: String) in AgentToolAnswer(text: text, isError: true) }
-        let project = await toolProject(of: place)
+        let folder = URL(filePath: place.folder, directoryHint: .isDirectory)
+        let project = await toolProject(of: place, holding: folder, rows: params.rows)
         let kept = await keptPreferences(of: params.settings)
         // Re-check after await: the pane may have been forgotten or retired meanwhile.
         guard toolPlace(of: params.agentID) == place else { return refuse(Self.unknownPane(params.agentID)) }
@@ -184,7 +185,7 @@ extension HostEngine {
         case .success(let found): (preferences, named) = found
         case .failure(let refusal): return refuse(refusal.message)
         }
-        let caller = project.workspace(holding: URL(filePath: place.folder, directoryHint: .isDirectory))
+        let caller = project.workspace(holding: folder)
         let window = origin.flatMap { origin in
             params.rows.map { WindowCall(origin: origin, agentID: params.agentID, rows: $0) }
         }
