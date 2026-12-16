@@ -1,4 +1,5 @@
 import AppKit
+import DrakkarCore
 import DrakkarState
 
 /// The command of the code view that every owner carries out.
@@ -225,7 +226,7 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
     }
 
     /// Width of one column of the monospaced code font.
-    private static let matchRadius = Theme.Radius.s2xs
+    private static let matchRadius = DesignTokens.Radius.s2xs
 
     static var columnWidth: CGFloat {
         ("0" as NSString).size(withAttributes: [.font: FilesFonts.code]).width

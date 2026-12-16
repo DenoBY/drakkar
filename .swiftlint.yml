@@ -306,6 +306,13 @@ custom_rules:
     excluded_match_kinds: [comment, doccomment]
     message: "A font is a text style in Design/tokens.json (DesignTokens.Text.<style>.nsFont); a new one goes there first"
     severity: error
+  colour_through_theme:
+    included: "Sources/(DrakkarUI|Drakkar)/.*\\.swift"
+    excluded: "Sources/DrakkarUI/Theme/.*"
+    regex: "\\bDesignTokens\\.Color\\b"
+    excluded_match_kinds: [comment, doccomment]
+    message: "A colour of the interface is read as Theme.Color; other tokens as DesignTokens"
+    severity: error
   no_design_refs:
     regex: "\\.dc\\.html\\b"
     match_kinds:

@@ -591,7 +591,7 @@ extension DiffView {
         let index = selectedRange()?.upperBound ?? cursorIndex() ?? 0
         let point = NSPoint(
             x: content.gutterX + content.columns.codeX + DiffMetrics.lineMenuIndent,
-            y: content.layout.top(of: index) + metrics.rowHeight + Theme.Space.s4
+            y: content.layout.top(of: index) + metrics.rowHeight + DesignTokens.Space.s4
         )
         return content.convert(point, to: nil)
     }

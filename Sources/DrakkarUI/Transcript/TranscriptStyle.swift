@@ -18,29 +18,29 @@ struct TranscriptStyle {
     let baseline: CGFloat
 
     /// Width of the gutter column; also the step between text levels. 22 pt.
-    static let gutterWidth = Theme.Space.Base.s20 + Theme.Space.Base.s2
+    static let gutterWidth = DesignTokens.Space.Base.s20 + DesignTokens.Space.Base.s2
     /// Space above a prompt card. 22 pt.
-    static let promptGap = Theme.Space.Base.s20 + Theme.Space.Base.s2
+    static let promptGap = DesignTokens.Space.Base.s20 + DesignTokens.Space.Base.s2
     /// The accent bar on the left edge of the current prompt card.
-    static let currentEdgeWidth = Theme.Space.Base.s2
+    static let currentEdgeWidth = DesignTokens.Space.Base.s2
     /// The scroll bar under a table or code block wider than the view.
-    static let stripBarHeight = Theme.Space.Base.s4
+    static let stripBarHeight = DesignTokens.Space.Base.s4
     /// The narrowest the thumb of that scroll bar gets.
-    static let stripThumbMinWidth = Theme.Space.Base.s24
+    static let stripThumbMinWidth = DesignTokens.Space.Base.s24
     /// How far a press on a fold label moves before it selects text instead of folding.
-    static let dragThreshold = Theme.Space.Base.s4
+    static let dragThreshold = DesignTokens.Space.Base.s4
     /// How often a drag held past the top or bottom of the view scrolls on.
     static let autoscrollInterval: Duration = .milliseconds(50)
 
     init() {
-        let terminal = Theme.Text.terminal
+        let terminal = DesignTokens.Text.terminal
         let font = terminal.nsFont
         let fonts = NSFontManager.shared
         self.font = font
         boldFont = fonts.convert(font, toHaveTrait: .boldFontMask)
         italicFont = fonts.convert(font, toHaveTrait: .italicFontMask)
         boldItalicFont = fonts.convert(boldFont, toHaveTrait: .italicFontMask)
-        timeFont = Theme.Text.Base.monoSmall.nsFont
+        timeFont = DesignTokens.Text.Base.monoSmall.nsFont
         diffFoldFont = DiffMetrics().foldFont
         charWidth = font.maximumAdvancement.width
         lineHeight = terminal.lineHeight.rounded()
@@ -60,17 +60,17 @@ struct TranscriptStyle {
             charWidth: charWidth,
             lineHeight: lineHeight,
             gutterWidth: Self.gutterWidth,
-            paddingTop: Theme.Space.Base.s12,
-            paddingLeft: Theme.Space.Base.s24,
-            paddingRight: Theme.Space.Base.s28,
-            paddingBottom: Theme.Space.Base.s24,
-            itemGap: Theme.Space.Base.s10,
+            paddingTop: DesignTokens.Space.Base.s12,
+            paddingLeft: DesignTokens.Space.Base.s24,
+            paddingRight: DesignTokens.Space.Base.s28,
+            paddingBottom: DesignTokens.Space.Base.s24,
+            itemGap: DesignTokens.Space.Base.s10,
             promptGap: Self.promptGap,
-            cardPadding: CGSize(width: Theme.Space.Base.s12, height: Theme.Space.Base.s8),
-            cardMarginBottom: Theme.Space.Base.s8,
-            cardMarkerWidth: charWidth + Theme.Space.Base.s10,
-            cardTimeWidth: ceil(timeWidth) + Theme.Space.Base.s10,
-            stripBarSpace: Theme.Space.Base.s12,
+            cardPadding: CGSize(width: DesignTokens.Space.Base.s12, height: DesignTokens.Space.Base.s8),
+            cardMarginBottom: DesignTokens.Space.Base.s8,
+            cardMarkerWidth: charWidth + DesignTokens.Space.Base.s10,
+            cardTimeWidth: ceil(timeWidth) + DesignTokens.Space.Base.s10,
+            stripBarSpace: DesignTokens.Space.Base.s12,
             diffGutter: gutter,
             diffFoldHeight: diff.foldHeight
         )

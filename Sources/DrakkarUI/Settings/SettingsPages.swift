@@ -851,7 +851,7 @@ private struct TerminalPreview: View {
     var family: String
     var size: Double
 
-    private typealias Palette = DesignTokens.Color
+    private typealias Palette = Theme.Color
 
     private var lines: [[(String, RGBA)]] {
         [

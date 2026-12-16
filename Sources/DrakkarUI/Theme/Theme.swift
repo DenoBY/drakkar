@@ -2,13 +2,9 @@ import AppKit
 import DrakkarCore
 import DrakkarModel
 
-/// AppKit colours and fonts built from ``DesignTokens``.
+/// The colours of the interface; text styles, spaces, sizes and radii are read from ``DesignTokens`` itself.
 package enum Theme {
     package typealias Color = DesignTokens.Color
-    package typealias Text = DesignTokens.Text
-    package typealias Space = DesignTokens.Space
-    package typealias Radius = DesignTokens.Radius
-    package typealias Size = DesignTokens.Size
 }
 
 extension RGBA {

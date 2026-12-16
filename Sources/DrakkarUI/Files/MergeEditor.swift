@@ -2032,7 +2032,7 @@ private final class FoldStrip: PressControl {
     private var strip: DiffFoldStrip {
         DiffFoldStrip(
             dashFont: FilesFonts.code,
-            labelFont: Theme.Text.Base.small.nsFont,
+            labelFont: DesignTokens.Text.Base.small.nsFont,
             inset: MergeEditorMetrics.codePadding
         )
     }
