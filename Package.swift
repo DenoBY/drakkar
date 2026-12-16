@@ -80,7 +80,8 @@ let hostPackages: [Package.Dependency] = [
 // On macOS the host's tests also run it on the platform the app gives it; on Linux they run `drakkar-host` too.
 #if os(macOS)
     let hostTestDependencies: [Target.Dependency] = [
-        "DrakkarModel", "DrakkarProtocol", "DrakkarHost", "DrakkarHostDarwin", "DrakkarTestSupport",
+        "DrakkarModel", "DrakkarProtocol", "DrakkarHost", "DrakkarHostDarwin", "DrakkarLocalFiles",
+        "DrakkarTestSupport",
         // Workaround: never built on macOS, it only marks swift-nio as used. Without it every macOS build warns
         // "dependency 'swift-nio' is not used by any target" (checkAllDependenciesAreUsed in SwiftPM's
         // Sources/PackageGraph/ModulesGraph+Loading.swift). swift-log needs none: SwiftPM skips the check for a
@@ -90,7 +91,8 @@ let hostPackages: [Package.Dependency] = [
 #else
     // DrakkarHostLinux for the parts of the Linux platform the tests' platform takes, as the server probe.
     let hostTestDependencies: [Target.Dependency] = [
-        "DrakkarModel", "DrakkarProtocol", "DrakkarHost", "DrakkarHostLinux", "DrakkarTestSupport", "drakkar-host",
+        "DrakkarModel", "DrakkarProtocol", "DrakkarHost", "DrakkarHostLinux", "DrakkarLocalFiles", "DrakkarTestSupport",
+        "drakkar-host",
     ]
 #endif
 
@@ -179,7 +181,12 @@ let appTargets: [Target] = [
         dependencies: ["DrakkarCore", "DrakkarModel", "DrakkarProtocol", "DrakkarServices"],
         swiftSettings: mainActor
     ),
-    .target(name: "DrakkarHostDarwin", dependencies: ["DrakkarHost", "DrakkarModel"], swiftSettings: strict),
+    .target(
+        name: "DrakkarHostDarwin",
+        dependencies: ["DrakkarHost", "DrakkarModel", "DrakkarProtocol"],
+        swiftSettings: strict,
+        linkerSettings: [.linkedFramework("CoreGraphics")]
+    ),
     .binaryTarget(name: "GhosttyKit", path: ghosttyKitPath),
     .target(
         name: "DrakkarTerminal",
@@ -235,25 +242,31 @@ let appTargets: [Target] = [
     // The host's macOS platform on its own: what the host's tests do not reach through the engine.
     .testTarget(
         name: "DrakkarHostDarwinTests",
-        dependencies: ["DrakkarHost", "DrakkarHostDarwin", "DrakkarModel", "DrakkarTestSupport"],
+        dependencies: ["DrakkarHost", "DrakkarHostDarwin", "DrakkarModel", "DrakkarProtocol", "DrakkarTestSupport"],
         swiftSettings: strict
     ),
     .testTarget(
         name: "DrakkarCoreTests",
-        dependencies: ["DrakkarCore", "SwiftTreeSitter"],
+        dependencies: ["DrakkarCore", "DrakkarModel", "SwiftTreeSitter"],
         exclude: ["Files/Fixtures"],
         swiftSettings: strict
     ),
     // The git the services run in their tests is the host's own.
     .testTarget(
         name: "DrakkarServicesTests",
-        dependencies: ["DrakkarHost", "DrakkarHostDarwin", "DrakkarServices", "DrakkarTestSupport"],
+        dependencies: [
+            "DrakkarCore", "DrakkarHost", "DrakkarHostDarwin", "DrakkarLocalFiles", "DrakkarModel", "DrakkarProtocol",
+            "DrakkarServices", "DrakkarTestSupport",
+        ],
         exclude: ["Fixtures"],
         swiftSettings: strict
     ),
     .testTarget(
         name: "DrakkarStateTests",
-        dependencies: ["DrakkarHost", "DrakkarHostDarwin", "DrakkarState", "DrakkarTestSupport"],
+        dependencies: [
+            "DrakkarCore", "DrakkarHost", "DrakkarHostDarwin", "DrakkarModel", "DrakkarProtocol", "DrakkarServices",
+            "DrakkarState", "DrakkarTestSupport",
+        ],
         swiftSettings: mainActor
     ),
     .testTarget(
@@ -264,8 +277,8 @@ let appTargets: [Target] = [
     .testTarget(
         name: "DrakkarUITests",
         dependencies: [
-            "DrakkarCore", "DrakkarHost", "DrakkarHostDarwin", "DrakkarServices", "DrakkarState", "DrakkarTerminal",
-            "DrakkarTestSupport", "DrakkarUI",
+            "DrakkarCore", "DrakkarHost", "DrakkarHostDarwin", "DrakkarModel", "DrakkarProtocol", "DrakkarServices",
+            "DrakkarState", "DrakkarTerminal", "DrakkarTestSupport", "DrakkarUI",
         ],
         swiftSettings: mainActor
     ),
