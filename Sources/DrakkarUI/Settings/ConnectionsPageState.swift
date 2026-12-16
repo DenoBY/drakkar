@@ -98,7 +98,7 @@ package struct ConnectionFolderNaming: Equatable, Identifiable {
     package let id = UUID()
     /// The folder renamed, `nil` for a new one.
     package var folder: String?
-    /// The connection a new folder takes, as New Folder… of a row's menu does.
+    /// The connection a new folder takes, as New folder… of a row's menu does.
     package var moving: String?
     /// The name as typed.
     package var name: String

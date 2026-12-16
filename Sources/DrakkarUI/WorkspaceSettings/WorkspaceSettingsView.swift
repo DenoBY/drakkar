@@ -470,7 +470,7 @@ struct WorkspaceSettingsView: View {
         VStack(alignment: .leading, spacing: WorkspaceSettingsMetrics.fieldGap) {
             HStack(spacing: DesignTokens.Space.s10) {
                 Text("Stored in").font(fonts.small).foregroundStyle(Theme.Color.textMuted.color).fixedSize()
-                SettingsSegmented(
+                KitSegmented(
                     options: [
                         SettingsSegment(
                             id: StoredIn.thisMac.rawValue,

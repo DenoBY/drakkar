@@ -11,7 +11,7 @@ struct MachineNoticeTests {
         #expect(MachineNotice.moved(moved).words.title == "fix-reattach moved to dev-1")
         #expect(
             moved.detail
-                == "2 Claude tabs reopened there; each continues its conversation with your next message. "
+                == "2 agent tabs reopened there; each continues its conversation with your next message. "
                 + "Setup ran: uv sync."
         )
         #expect(MovedWorkspace(workspace: "a", machine: "This Mac", agentTabs: 0, setup: nil).detail == nil)

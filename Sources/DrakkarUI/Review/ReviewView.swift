@@ -1319,7 +1319,7 @@ private final class ReviewHeader: Surface {
             Segment("Final", key: "f", hint: "The code as it will be: no +/−, markers in the margin"),
         ],
         selectedIndex: 0,
-        size: .review
+        size: .medium
     )
     let compare = ReviewCompareSwitch()
     /// `All projects ▾` of a copy of several repositories.

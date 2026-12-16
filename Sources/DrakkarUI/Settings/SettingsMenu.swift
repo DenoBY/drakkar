@@ -132,7 +132,7 @@ struct SettingsMenu: View {
         } label: {
             HStack(spacing: DesignTokens.Space.s8) {
                 if let ticked = item.isTicked {
-                    SettingsTick(isOn: ticked).frame(width: SettingsMetrics.selectTick)
+                    SettingsTick(isOn: ticked).frame(width: MenuTick.column)
                 }
                 if leadingSlot {
                     leading(item).frame(width: SettingsMenuMetrics.slot)
@@ -309,7 +309,7 @@ struct SettingsTick: View {
 
     // VoiceOver hears the row selected instead: an invisible ✓ would name every row.
     var body: some View {
-        Text("✓").font(fonts.small).foregroundStyle(isOn ? Theme.Color.textBody.color : .clear)
+        Text("✓").font(fonts.font(DesignTokens.Text.caption)).foregroundStyle(isOn ? Theme.Color.textBody.color : .clear)
             .accessibilityHidden(true)
     }
 }

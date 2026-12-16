@@ -20,8 +20,6 @@ private enum PickerMetrics {
     static let tile = Scale.length(26)
     static let columnGap: CGFloat = DesignTokens.Space.s10
     static let groupedLeft = Scale.length(22)
-    /// The ✓ column at the left of every row, before the tile.
-    static let checkColumn: CGFloat = 14
     /// `min-width` of the age of a recent project.
     static let whenMinWidth = Scale.length(22)
     /// Between a project's name and the label of its server.
@@ -622,7 +620,7 @@ private final class PickerRowView: Surface, PickerHighlightable {
     private let windowTag: WindowTag?
     private let dot: StatusDotView?
     private let when: TextLabel?
-    private let check: IconView?
+    private let check: TextLabel
     /// The server of a project that lives only on servers, after its name.
     private let label: MachineLabelView?
 
@@ -685,7 +683,7 @@ private final class PickerRowView: Surface, PickerHighlightable {
         self.dot = dot.map { StatusDotView($0, diameter: Metrics.dotLarge) }
         self.when = when.map { TextLabel($0, style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted) }
         self.when?.alignment = .right
-        check = isCurrent ? IconView(.check, size: PickerMetrics.checkColumn, color: Theme.Color.textBody) : nil
+        check = MenuTick.label(isCurrent)
         super.init(cornerRadius: DesignTokens.Radius.sm)
         showsPointingHand = true
         [tile, name, path, windowTag, self.dot, self.when, check, label].compactMap(\.self).forEach(addSubview)
@@ -736,13 +734,8 @@ private final class PickerRowView: Surface, PickerHighlightable {
         let height = bounds.height
         let gap = Dims.columnGap
         var x = left
-        check?.frame = NSRect(
-            x: x,
-            y: (height - Dims.checkColumn) / 2,
-            width: Dims.checkColumn,
-            height: Dims.checkColumn
-        )
-        x += Dims.checkColumn + gap
+        place(check, x: x, height: height, width: MenuTick.column)
+        x += MenuTick.column + gap
         tile.frame = NSRect(x: x, y: (height - Dims.tile) / 2, width: Dims.tile, height: Dims.tile)
         x += Dims.tile + gap
         var right = bounds.width - DesignTokens.Space.s8

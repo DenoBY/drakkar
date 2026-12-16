@@ -59,8 +59,6 @@ enum InboxMetrics {
     static let boxHeader = Scale.length(26)
     static let statusRow = Scale.length(30)
     static let detailsChevron: CGFloat = 12
-    static let emptyIcon = Metrics.emptyStateIcon
-    static let emptyTextWidth = Scale.length(400)
     static let filterMenuWidth = Scale.length(230)
     static let projectMenuWidth = Scale.length(220)
     static let rowMenuWidth = Scale.length(240)

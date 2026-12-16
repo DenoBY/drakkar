@@ -3,7 +3,7 @@ import DrakkarCore
 import DrakkarState
 
 /// Sizes of the history popover: as wide as a notice, `padding: 6px`, at most 470 tall; 2 under a pinned problem;
-/// a 1-point line between the rows, in line with their text; the empty state `padding: 28px 16px; gap: 4px`.
+/// a 1-point line between the rows, in line with their text; 28 above and below the empty state.
 private enum HistoryMetrics {
     static let width = Metrics.noticeWidth
     static let maxHeight = Scale.length(470)
@@ -15,8 +15,6 @@ private enum HistoryMetrics {
     static let headerTop = DesignTokens.Space.s4
     static let headerHeight: CGFloat = DesignTokens.Space.s24
     static let emptyTop = DesignTokens.Space.s28
-    static let emptySide = DesignTokens.Space.s16
-    static let emptyGap = DesignTokens.Space.s4
     /// Between the bell and the popover under it.
     static let anchorGap = DesignTokens.Space.s4
     /// How often the times and the time Undo has left move on while the popover is open.
@@ -356,21 +354,17 @@ final class NoticeHistoryMenu: Surface, OverlayMenu {
     }
 }
 
-/// The history before anything was told: what it is and what comes into it.
+/// The history before anything was told: what it is and what comes into it, an ``EmptyStateView`` with room above
+/// and below.
 private final class EmptyHistoryView: FlippedView {
-    private let title = TextLabel("No notifications yet", style: DesignTokens.Text.body, color: Theme.Color.textBody)
-    private let detail = TextLabel(
-        "What Drakkar tells you stays here until you quit.",
-        style: DesignTokens.Text.small,
-        color: Theme.Color.textMuted
+    private let state = EmptyStateView(
+        title: "No notifications yet",
+        message: "What Drakkar tells you stays here until you quit."
     )
-    .wraps()
 
     init() {
         super.init(frame: .zero)
-        title.alignment = .center
-        detail.alignment = .center
-        [title, detail].forEach(addSubview)
+        addSubview(state)
     }
 
     @available(*, unavailable)
@@ -379,19 +373,11 @@ private final class EmptyHistoryView: FlippedView {
     }
 
     func fittingHeight(width: CGFloat) -> CGFloat {
-        let inner = max(0, width - HistoryMetrics.emptySide * 2)
-        return HistoryMetrics.emptyTop * 2 + DesignTokens.Text.body.lineHeight + HistoryMetrics.emptyGap
-            + detail.fittingHeight(width: inner)
+        HistoryMetrics.emptyTop * 2 + state.fittingHeight(width: width)
     }
 
     override func layout() {
         super.layout()
-        let inner = max(0, bounds.width - HistoryMetrics.emptySide * 2)
-        var y = HistoryMetrics.emptyTop
-        let lineHeight = DesignTokens.Text.body.lineHeight
-        title.frame = NSRect(x: HistoryMetrics.emptySide, y: y, width: inner, height: lineHeight)
-        y += lineHeight + HistoryMetrics.emptyGap
-        let height = detail.fittingHeight(width: inner)
-        detail.frame = NSRect(x: HistoryMetrics.emptySide, y: y, width: inner, height: height)
+        state.frame = bounds
     }
 }

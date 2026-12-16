@@ -341,7 +341,7 @@ struct SettingsPageView: View {
                         : "Each project still opens with the tabs it had when you closed it.",
                     highlighted: lit(.start)
                 ) {
-                    SettingsSegmented(
+                    KitSegmented(
                         options: [
                             SettingsSegment(
                                 id: DrakkarCore.Settings.StartBehavior.reopen.rawValue,
@@ -514,7 +514,7 @@ struct SettingsPageView: View {
                     + "Block and Underline apply everywhere.",
                 highlighted: lit(.cursor)
             ) {
-                SettingsSegmented(
+                KitSegmented(
                     options: [
                         SettingsSegment(id: "bar", label: "Bar"), SettingsSegment(id: "block", label: "Block"),
                         SettingsSegment(id: "underline", label: "Underline"),
@@ -523,7 +523,7 @@ struct SettingsPageView: View {
                 ) { id in model.update { $0.cursor = DrakkarCore.Settings.CursorStyle(rawValue: id) ?? .block } }
             }
             SettingsRow(.option, hint: optionHint, highlighted: lit(.option)) {
-                SettingsSegmented(
+                KitSegmented(
                     options: [
                         SettingsSegment(id: DrakkarCore.Settings.OptionKey.symbols.rawValue, label: "Types symbols"),
                         SettingsSegment(id: DrakkarCore.Settings.OptionKey.leftMeta.rawValue, label: "Left ⌥ is Meta"),
@@ -670,7 +670,7 @@ struct SettingsPageView: View {
                         : "The file as it will be after merge, changes marked in the gutter.",
                     highlighted: lit(.review)
                 ) {
-                    SettingsSegmented(
+                    KitSegmented(
                         options: [
                             SettingsSegment(id: DrakkarCore.Settings.ReviewOpenMode.diff.rawValue, label: "Diff"),
                             SettingsSegment(

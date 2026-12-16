@@ -25,7 +25,6 @@ package final class AskPanelView: Surface {
         icon: .ask,
         title: AskPanelText.emptyTitle,
         message: AskPanelText.emptyMessage,
-        messageColor: Theme.Color.textMuted,
         messageFont: Typography.row,
         messageWidth: AskMetrics.emptyTextWidth
     )

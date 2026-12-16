@@ -122,9 +122,6 @@ package enum Metrics {
     package static let activeTabLine = CGFloat(-DesignTokens.Shadow.tabActive.offsetY)
     /// Size of the checkbox square.
     package static let checkboxSize: CGFloat = 14
-    /// The grey icon over an empty state's title, as on the empty Inbox, and the gap under it.
-    package static let emptyStateIcon: CGFloat = 40
-    package static let emptyStateIconGap = DesignTokens.Space.s8
 }
 
 /// Fonts of the interface between the token sizes, derived from the token styles.

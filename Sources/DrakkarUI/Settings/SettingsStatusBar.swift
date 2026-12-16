@@ -7,6 +7,7 @@ private enum StatusBarMetrics {
     /// `column-gap: 18px; row-gap: 4px` between the checkboxes.
     static let columnGap = Scale.length(18)
     static let rowGap: CGFloat = DesignTokens.Space.s4
+    static let partHeight: CGFloat = DesignTokens.Space.s24
     /// The sample: `padding: 6px 10px`, mono 11 at `line-height: 1.55`.
     static let samplePadding = EdgeInsets(
         top: DesignTokens.Space.s6,
@@ -30,7 +31,7 @@ struct StatusBarShowControl: View {
                     KitCheckbox(isOn: model.settings.statusBarParts.contains(part), title: part.label) {
                         model.toggle(part)
                     }
-                    .frame(height: SettingsMetrics.segmentHeight)
+                    .frame(height: StatusBarMetrics.partHeight)
                 }
             }
             sample

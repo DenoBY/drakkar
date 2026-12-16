@@ -94,8 +94,6 @@ package enum ConnectionsMetrics {
     static let hintSize = DesignTokens.Text.hint.size
     static let rowMenuWidth = Scale.length(220)
     static let emptyTextWidth = Scale.length(400)
-    static let emptyGap: CGFloat = DesignTokens.Space.s6
-    static let emptyButtonsTop: CGFloat = DesignTokens.Space.s10
     static let nameTop: CGFloat = DesignTokens.Space.s4
 }
 
@@ -325,7 +323,7 @@ struct SettingsConnectionsPage: View {
 
     private static let addItems = [
         SettingsMenuItem(id: "connection", label: "Add connection", icon: Icon.link.pathData),
-        SettingsMenuItem(id: newFolderItem, label: "New Folder", icon: Icon.folder.pathData),
+        SettingsMenuItem(id: newFolderItem, label: "New folder", icon: Icon.folder.pathData),
     ]
 
     // MARK: - Dragging
@@ -508,9 +506,9 @@ struct SettingsConnectionsPage: View {
                 isCurrent: name == folder
             )
         }
-        items.append(SettingsMenuItem(id: Self.newFolderItem, label: "New Folder…", icon: Icon.plus.pathData))
+        items.append(SettingsMenuItem(id: Self.newFolderItem, label: "New folder…", icon: Icon.plus.pathData))
         if folder != nil {
-            items.append(SettingsMenuItem(id: Self.unfileItem, label: "Remove from Folder", icon: Icon.close.pathData))
+            items.append(SettingsMenuItem(id: Self.unfileItem, label: "Remove from folder", icon: Icon.close.pathData))
         }
         items.append(
             SettingsMenuItem(
@@ -723,32 +721,20 @@ struct ConnectionKindIcon: View {
 /// The right side while there are no connections.
 private struct ConnectionsEmptyPane: View {
     var model: SettingsModel
-    @Environment(\.settingsFonts) private var fonts
 
     var body: some View {
-        VStack(spacing: ConnectionsMetrics.emptyGap) {
-            SettingsIcon(data: SettingsPage.connections.icon)
-                .icon(size: Metrics.emptyStateIcon, color: Theme.Color.borderControl.color)
-                .padding(.bottom, Metrics.emptyStateIconGap - ConnectionsMetrics.emptyGap)
-            Text(ConnectionsPage.emptyTitle)
-                .font(fonts.title)
-                .foregroundStyle(Theme.Color.textPrimary.color)
-            Text(ConnectionsPage.emptyText(importSource: model.app.connections.importSource))
-                .font(fonts.body)
-                .foregroundStyle(Theme.Color.textMuted.color)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: ConnectionsMetrics.emptyTextWidth)
-            HStack(spacing: DesignTokens.Space.s8) {
-                KitButton(title: "Add connection", style: .primary) { model.openAddConnection() }
-                if let source = model.app.connections.importSource {
-                    KitButton(title: "Import from \(source)") { model.openImport() }
-                }
+        let source = model.app.connections.importSource
+        KitEmptyState(
+            icon: SettingsPage.connections.icon,
+            title: ConnectionsPage.emptyTitle,
+            message: ConnectionsPage.emptyText(importSource: source),
+            messageWidth: ConnectionsMetrics.emptyTextWidth
+        ) {
+            if let source {
+                KitButton(title: "Import from \(source)") { model.openImport() }
             }
-            .padding(.top, ConnectionsMetrics.emptyButtonsTop)
+            KitButton(title: "Add connection", style: .primary) { model.openAddConnection() }
         }
-        .padding(DesignTokens.Space.s24)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 

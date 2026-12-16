@@ -227,30 +227,30 @@ enum SessionKey {
 
 /// Nothing left after the filters: what was searched, and Clear filters; with Favourites on and
 /// nothing starred, how to star a session and Show all sessions; with no filter on, where sessions
-/// come from; while the first list is read, that it is loading, quietly.
-///
-/// The block sits in the middle of the area.
+/// come from; while the first list is read, that it is loading, quietly. An ``EmptyStateView`` in the middle of the
+/// area.
 private final class EmptyResult: NSView {
     var onClear: (() -> Void)?
     var onShowAll: (() -> Void)?
-    private let icon = GlyphView(SessionGlyph.search, color: Theme.Color.textMuted)
-    private let title = TextLabel("", style: DesignTokens.Text.heading, color: Theme.Color.textPrimary)
-    private let hint = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
-    private let clear = SessionButton("Clear filters", padding: SessionListMetrics.clearButtonPadding)
-    private var isNoFavourites = false
-    private var titleHeight = SessionListMetrics.emptyTitleHeight
+    private let place = EmptyStatePlace()
+    private var shown: Shown?
+
+    /// What the state says, to build its view only when that changes.
+    private struct Shown: Equatable {
+        var icon: Icon
+        var title: String
+        var message: String?
+        var button: Action?
+        var isLoading = false
+    }
+
+    private enum Action: Equatable {
+        case clearFilters, showAll
+    }
 
     init() {
         super.init(frame: .zero)
-        title.alignment = .center
-        hint.alignment = .center
-        hint.maximumNumberOfLines = 0
-        hint.lineBreakMode = .byWordWrapping
-        clear.onPress = { [weak self] in
-            guard let self else { return }
-            if self.isNoFavourites { self.onShowAll?() } else { self.onClear?() }
-        }
-        [icon, title, hint, clear].forEach(addSubview)
+        addSubview(place)
     }
 
     @available(*, unavailable)
@@ -262,40 +262,32 @@ private final class EmptyResult: NSView {
 
     /// The sessions of `machine`, still on their way or none yet.
     func showMachine(_ machine: String, loading: Bool) {
-        isNoFavourites = false
-        icon.data = Icon.server.pathData
-        icon.lineWidth = Icon.server.strokeWidth
-        showTitle(loading ? "Loading sessions from \(machine)…" : "No sessions on \(machine) yet", loading: loading)
-        hint.attributedStringValue = Self.wrapped(
-            loading ? "The list comes as \(machine) answers." : "Agents' sessions on \(machine) show up here."
+        show(
+            Shown(
+                icon: .server,
+                title: loading ? "Loading sessions from \(machine)…" : "No sessions on \(machine) yet",
+                message: loading ? "The list comes as \(machine) answers." : "Agents' sessions on \(machine) show up here.",
+                isLoading: loading
+            )
         )
-        clear.isHidden = true
-        needsLayout = true
     }
 
     /// The first list, still being read after the loading delay.
     func showLoading() {
-        isNoFavourites = false
-        icon.data = Icon.sessions.pathData
-        icon.lineWidth = Icon.sessions.strokeWidth
-        showTitle("Loading sessions…", loading: true)
-        hint.attributedStringValue = NSAttributedString()
-        clear.isHidden = true
-        needsLayout = true
+        show(Shown(icon: .sessions, title: "Loading sessions…", isLoading: true))
     }
 
     func show(_ filter: SessionFilter, searched: Int, hasFavourites: Bool) {
-        isNoFavourites = filter.favouritesOnly && !hasFavourites
-        if isNoFavourites {
-            icon.data = Icon.star.pathData
-            icon.lineWidth = Icon.star.strokeWidth
-            showTitle("No favourite sessions yet", loading: false)
-            hint.attributedStringValue = Self.wrapped(
-                "Star a session to keep it here: ☆ on the selected row, Add to favourites in its right-click menu."
+        if filter.favouritesOnly && !hasFavourites {
+            show(
+                Shown(
+                    icon: .star,
+                    title: "No favourite sessions yet",
+                    message:
+                        "Star a session to keep it here: ☆ on the selected row, Add to favourites in its right-click menu.",
+                    button: .showAll
+                )
             )
-            clear.title = "Show all sessions"
-            clear.isHidden = false
-            needsLayout = true
             return
         }
         var parts: [String] = []
@@ -308,77 +300,49 @@ private final class EmptyResult: NSView {
         if filter.favouritesOnly { parts.append("favourites") }
         if filter.liveOnly { parts.append("live only") }
         if parts.isEmpty {
-            icon.data = Icon.sessions.pathData
-            icon.lineWidth = Icon.sessions.strokeWidth
-            showTitle("No sessions yet", loading: false)
-            hint.attributedStringValue = Self.wrapped(
-                "Sessions of \(AgentKind.defaultAgent.name) in this project show up here."
+            show(
+                Shown(
+                    icon: .sessions,
+                    title: "No sessions yet",
+                    message: "Sessions of \(AgentKind.defaultAgent.name) in this project show up here."
+                )
             )
-            clear.isHidden = true
-            needsLayout = true
             return
         }
-        icon.data = SessionGlyph.search
-        icon.lineWidth = SessionGlyph.lineWidth
-        showTitle("No sessions match " + parts.joined(separator: ", "), loading: false)
         let sessions = searched == 1 ? "1 session" : "\(searched) sessions"
-        hint.attributedStringValue = Self.wrapped(
-            "Searched \(sessions)" + (filter.showsSDK ? "" : ", sdk sessions hidden")
+        show(
+            Shown(
+                icon: .search,
+                title: "No sessions match " + parts.joined(separator: ", "),
+                message: "Searched \(sessions)" + (filter.showsSDK ? "" : ", sdk sessions hidden"),
+                button: filter.narrows ? .clearFilters : nil
+            )
         )
-        clear.title = "Clear filters"
-        clear.isHidden = !filter.narrows
-        needsLayout = true
     }
 
-    /// Shows `text` as the heading of the state, or as the quiet body line of a list still being read: loading is no
-    /// news.
-    private func showTitle(_ text: String, loading: Bool) {
-        title.stringValue = text
-        title.use(loading ? DesignTokens.Text.body : DesignTokens.Text.heading)
-        title.color = loading ? Theme.Color.textMuted : Theme.Color.textPrimary
-        titleHeight = loading ? CGFloat(DesignTokens.Text.body.lineHeight) : SessionListMetrics.emptyTitleHeight
+    private func show(_ next: Shown) {
+        guard next != shown else { return }
+        shown = next
+        place.show(view(of: next))
     }
 
-    private static func wrapped(_ text: String) -> NSAttributedString {
-        let style = NSMutableParagraphStyle()
-        style.alignment = .center
-        style.minimumLineHeight = SessionListMetrics.emptyHintLine
-        style.maximumLineHeight = SessionListMetrics.emptyHintLine
-        return NSAttributedString(
-            string: text,
-            attributes: [
-                .font: DesignTokens.Text.small.nsFont,
-                .foregroundColor: Theme.Color.textMuted.nsColor,
-                .paragraphStyle: style,
-            ]
-        )
+    private func view(of shown: Shown) -> EmptyStateView {
+        if shown.isLoading {
+            return EmptyStateView(loading: shown.title, icon: shown.icon, message: shown.message)
+        }
+        var actions: [NSView] = []
+        if let action = shown.button {
+            let button = ChromeButton(action == .showAll ? "Show all sessions" : "Clear filters", style: .secondary)
+            button.onPress = { [weak self] in
+                if action == .showAll { self?.onShowAll?() } else { self?.onClear?() }
+            }
+            actions.append(button)
+        }
+        return EmptyStateView(icon: shown.icon, title: shown.title, message: shown.message, actions: actions)
     }
 
     override func layout() {
         super.layout()
-        typealias Dims = SessionListMetrics
-        let hintWidth = min(Dims.emptyHintWidth, bounds.width)
-        let hintHeight =
-            hint.attributedStringValue.length == 0
-            ? 0
-            : ceil(
-                hint.attributedStringValue.boundingRect(
-                    with: NSSize(width: hintWidth, height: .greatestFiniteMagnitude),
-                    options: [.usesLineFragmentOrigin]
-                ).height
-            )
-        // Icon, title, hint and button with a gap between those shown; the block in the middle of the area.
-        let heights = [Dims.emptyIcon, titleHeight, hintHeight, clear.isHidden ? 0 : Dims.clearButtonHeight]
-        let shown = heights.filter { $0 > 0 }
-        let total = shown.reduce(0, +) + Dims.emptyGap * CGFloat(max(0, shown.count - 1))
-        var y = max(Dims.emptyMinTop, ((bounds.height - total) / 2).rounded())
-        icon.frame = NSRect(x: (bounds.width - Dims.emptyIcon) / 2, y: y, width: Dims.emptyIcon, height: Dims.emptyIcon)
-        y += Dims.emptyIcon + Dims.emptyGap
-        title.frame = NSRect(x: 0, y: y, width: bounds.width, height: titleHeight)
-        y += titleHeight + Dims.emptyGap
-        hint.frame = NSRect(x: (bounds.width - hintWidth) / 2, y: y, width: hintWidth, height: hintHeight)
-        if hintHeight > 0 { y += hintHeight + Dims.emptyGap }
-        let width = clear.fittingWidth
-        clear.frame = NSRect(x: (bounds.width - width) / 2, y: y, width: width, height: Dims.clearButtonHeight)
+        place.frame = bounds
     }
 }

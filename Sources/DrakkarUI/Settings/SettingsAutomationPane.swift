@@ -8,7 +8,6 @@ import SwiftUI
 struct AutomationPane: View {
     var model: SettingsModel
     var ui: AutomationsPageUI
-    @Environment(\.settingsFonts) private var fonts
 
     private var state: AutomationsPageState { model.automationsPage }
 
@@ -37,23 +36,13 @@ struct AutomationPane: View {
     }
 
     private var empty: some View {
-        VStack(spacing: DesignTokens.Space.s6) {
-            Text("No automations yet")
-                .font(fonts.title)
-                .foregroundStyle(Theme.Color.textPrimary.color)
-                .padding(.bottom, DesignTokens.Space.s2)
-            Text(
+        KitEmptyState(
+            title: "No automations yet",
+            message:
                 "An automation is a folder with a prompt and skills: it runs on a schedule and leaves its result in "
-                    + "the Inbox."
-            )
-            .font(fonts.body)
-            .foregroundStyle(Theme.Color.textMuted.color)
-            .multilineTextAlignment(.center)
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: AutomationsMetrics.emptyTextWidth)
-        }
-        .padding(DesignTokens.Space.s24)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                + "the Inbox.",
+            messageWidth: AutomationsMetrics.emptyTextWidth
+        )
     }
 }
 
@@ -311,7 +300,7 @@ private struct AutomationEntryPane: View {
     private var sections: some View {
         let tools = entry.automation?.tools ?? []
         let missingWords = AutomationsPage.missingWords(missing)
-        return SettingsSegmented(
+        return KitSegmented(
             options: AutomationSection.allCases.map { section in
                 let isTools = section == .tools
                 return SettingsSegment(
@@ -322,8 +311,7 @@ private struct AutomationEntryPane: View {
                     dot: isTools && missingWords != nil ? Theme.Color.statusError : nil
                 )
             },
-            selected: state.section.rawValue,
-            compact: true
+            selected: state.section.rawValue
         ) { id in
             guard let picked = AutomationSection(rawValue: id) else { return }
             state.section = picked

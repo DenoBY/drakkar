@@ -117,7 +117,7 @@ final class ConnectionAddBody: FlippedView, DialogBody, NSTextFieldDelegate {
         segments = SegmentedControl(
             ConnectionAddMode.allCases.map { Segment($0.title) },
             selectedIndex: draft.mode.rawValue,
-            size: .compact
+            size: .small
         )
         config = ConnectionTextArea(
             text: draft.text,

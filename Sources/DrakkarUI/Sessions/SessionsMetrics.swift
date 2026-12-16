@@ -81,17 +81,6 @@ enum SessionListMetrics {
     static let markGap: CGFloat = DesignTokens.Space.s6
     /// Search highlights: 3-point corners.
     static let highlightRadius: CGFloat = 3
-    /// Empty state: in the middle of the area and at least 24 from its top, `gap: 10px`, icon 22, Clear filters 28
-    /// tall with `padding: 0 12px`.
-    static let emptyMinTop: CGFloat = DesignTokens.Space.s24
-    static let emptyGap: CGFloat = DesignTokens.Space.s10
-    static let emptyIcon: CGFloat = 22
-    static let emptyTitleHeight: CGFloat = DesignTokens.Space.s20
-    /// Hints of every empty state: at most 420 wide, 18-point lines.
-    static let emptyHintWidth = Scale.length(420)
-    static let emptyHintLine = Scale.length(18)
-    static let clearButtonHeight: CGFloat = DesignTokens.Space.s28
-    static let clearButtonPadding: CGFloat = DesignTokens.Space.s12
 
     // MARK: - Fonts
 

@@ -615,7 +615,7 @@ private final class RejectedBody: FlippedView, DialogBody {
     )
     private var incomingRows: [IncomingCommitRow] = []
     private let updateBy = TextLabel("Update by", font: Typography.row, color: Theme.Color.textBody)
-    private let modes = SegmentedControl([Segment("Merge"), Segment("Rebase")], selectedIndex: 0, size: .compact)
+    private let modes = SegmentedControl([Segment("Merge"), Segment("Rebase")], selectedIndex: 0, size: .small)
     private let asIn = TextLabel("as in Update project", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
     private let hint = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textMuted).wraps()
     private let error = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.statusError).wraps()

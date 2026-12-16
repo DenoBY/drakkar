@@ -205,8 +205,9 @@
   .seg button { padding: 0 12px; border-radius: 6px; font-size: 12.5px; color: var(--text-body); }
   .seg button.on { background: var(--surface-pressed); color: var(--text-primary); }
   .seg .k { margin-left: 6px; font: 400 11px/16px var(--font-mono); color: var(--text-muted); }
-  .seg.panel { height: 26px; padding: 1px; gap: 1px; border-color: var(--border-divider); }
+  .seg.panel { height: 26px; padding: 1px; gap: 1px; border-radius: var(--radius-sm); border-color: var(--border-divider); }
   .seg.panel button { padding: 0 7px; border-radius: 5px; font-size: 11.5px; }
+  .seg.panel.in-settings button { padding: 0 10px; font-size: 12.5px; }
   .seg.review { height: 30px; padding: 2px; border-color: var(--border-divider); }
   .seg.review button { padding: 0 10px; font-size: 12px; }
 
@@ -326,7 +327,7 @@
   .empty { display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 24px; }
   .empty .e-ic { width: 40px; height: 40px; margin-bottom: 8px; color: var(--border-control); }
   .empty .e-title { font: 600 15px/20px var(--font-sans); color: var(--text-primary); }
-  .empty .e-text { max-width: 460px; margin-top: 8px; font-size: 13px; color: var(--text-body); }
+  .empty .e-text { max-width: 460px; margin-top: 8px; font-size: 13px; color: var(--text-muted); }
   .empty .e-acts { display: flex; gap: 18px; margin-top: 8px; }
 
   /* ── Errors: short reason — red box; command or output — red line + dark block with Copy ── */
@@ -713,7 +714,7 @@
   <!-- ═══════════════════════════════════════════════════════════════ -->
   <section class="kb" id="fields">
     <div class="kb-label"><h2>Fields</h2><span class="id">KIT: fields</span></div>
-    <ul class="kb-note"><li>Form field 34: <code>surface-terminal</code> fill, <code>border-control</code> border; <code>accent</code> with the keyboard; an error — <code>status-error</code> and a red line under it.</li><li>Names, branches, commands — mono.</li><li>Label above a field — small <code>text-muted</code>.</li><li>A search field opened by ⌘F shows <code>⌘F</code> inside on the right.</li><li>A secret (value, passphrase) is dots with an eye at the right end: icon 16, <code>text-muted</code>, in a 20 button 6 from the border, the text stops 8 before it; a press shows the value as plain text with eye-off and hides it again, the keyboard staying in the field.</li><li>Checkbox 14, radius 4 — <code>accent</code> fill with a dark tick; unchecked has no fill; its label 12.5 <code>text-body</code> 8 after. Held (on, but its set is off) — <code>fill-disabled</code> with a <code>text-muted</code> tick; disabled — the label <code>text-disabled</code>, the reason in the tooltip (<code>Allow it first</code>). SwiftUI draws the same box (<code>KitCheckbox</code>).</li><li>Segments: the chosen one on <code>surface-pressed</code>; form 34 (radius 8); in a panel 26, <code>border-divider</code> border, 11.5 (<code>.panel</code>); in Review's header 30, 12 (<code>.review</code>), the key in mono <code>text-muted</code> after the label.</li><li>Dropdown — 28 tall, 260 wide, chevron 10 on the right, <code>accent</code> border while open; its list looks like a menu.</li><li>Switch 28×16: on — <code>accent</code> with a light knob; its sentence 10 after.</li></ul>
+    <ul class="kb-note"><li>Form field 34: <code>surface-terminal</code> fill, <code>border-control</code> border; <code>accent</code> with the keyboard; an error — <code>status-error</code> and a red line under it.</li><li>Names, branches, commands — mono.</li><li>Label above a field — small <code>text-muted</code>.</li><li>A search field opened by ⌘F shows <code>⌘F</code> inside on the right.</li><li>A secret (value, passphrase) is dots with an eye at the right end: icon 16, <code>text-muted</code>, in a 20 button 6 from the border, the text stops 8 before it; a press shows the value as plain text with eye-off and hides it again, the keyboard staying in the field.</li><li>Checkbox 14, radius 4 — <code>accent</code> fill with a dark tick; unchecked has no fill; its label 12.5 <code>text-body</code> 8 after. Held (on, but its set is off) — <code>fill-disabled</code> with a <code>text-muted</code> tick; disabled — the label <code>text-disabled</code>, the reason in the tooltip (<code>Allow it first</code>). SwiftUI draws the same box (<code>KitCheckbox</code>).</li><li>Segments — one <code>SegmentedControl</code> (SwiftUI: <code>KitSegmented</code>) in three heights, the chosen one on <code>surface-pressed</code> with <code>text-primary</code>: large 34 for forms (radius 8, segment 6, <code>border-control</code>, 12.5); medium 30 for Review's header and Add to Backlog (<code>.review</code>: radius 8, segment 6, <code>border-divider</code>, inset 2, 12), the key in mono <code>text-muted</code> after the label, a segment may carry its own colour (Backlog labels, mono 11.5) or a chevron; small 26 for panels (<code>.panel</code>: radius 6, segment 5, <code>border-divider</code>, inset 1, padding 7, 11.5), in Settings with labels 12.5 and padding 10 (<code>.panel.in-settings</code>).</li><li>Dropdown — 28 tall, 260 wide, chevron 10 on the right, <code>accent</code> border while open; its list looks like a menu.</li><li>Switch 28×16: on — <code>accent</code> with a light knob; its sentence 10 after.</li></ul>
     <div class="spec">
 <!-- KIT: fields -->
 <div class="k" style="display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 20px 24px; max-width: 900px">
@@ -732,6 +733,9 @@
   <div style="display: flex; flex-direction: column; gap: 12px; align-items: flex-start">
     <div class="seg"><button class="on">Editor</button><button>Split</button><button>Preview</button></div>
     <div class="seg review"><button class="on">Whole file<span class="k">w</span></button><button>Changes<span class="k">c</span></button><button>Final<span class="k">f</span></button></div>
+    <div class="seg review"><button class="on mono" style="font-size: 11.5px; color: var(--label-bug)">bug</button><button class="mono" style="font-size: 11.5px; color: var(--label-feature)">feature</button><button class="mono" style="font-size: 11.5px; color: var(--label-idea)">idea</button><button class="mono" style="font-size: 11.5px; color: var(--label-chore)">chore</button></div>
+    <div class="seg panel"><button class="on">MCP server</button><button>SSH</button><button>Secret</button></div>
+    <div class="seg panel in-settings"><button class="on">Bar</button><button>Block</button><button>Underline</button></div>
   </div>
   <div style="display: flex; flex-direction: column; gap: 10px; align-items: flex-start">
     <button class="select">No project<svg class="ic ic-10"><use href="#i-chevron-down"/></svg></button>
@@ -807,7 +811,7 @@
   <!-- ═══════════════════════════════════════════════════════════════ -->
   <section class="kb" id="menu">
     <div class="kb-label"><h2>Menu and popover</h2><span class="id">KIT: menu</span></div>
-    <ul class="kb-note"><li><code>surface-chrome</code> fill, <code>border-control</code> border, radius 10, shadow <code>shadow-menu</code>, padding 6.</li><li>Rows 28, radius 6, the row under the pointer on <code>surface-selected</code>; a menu of actions opens with no row lit, only a choice lights the value it holds.</li><li>Columns: <code>✓</code> 16 (caption <code>text-body</code>, empty on other rows), icon 16 (14, <code>text-muted</code>), on the right a shortcut in mono-small or <code>›</code>.</li><li>Header in caps.</li><li>Unavailable — <code>text-disabled</code>, the reason on the right in mono (<code>Commit first</code>).</li><li>Delete goes last, after a separator, red text and icon.</li><li><code>…</code> only on an item that opens a dialog.</li><li>A hint line at the bottom only when keys do different things.</li><li>Ask: <code>Ask about lines N–M</code> <code>⇧⌘A</code> (one line — <code>Ask about line N</code>; no selection in the editor — <code>Ask about file</code>) with the Ask icon (none in the editor, whose rows have no icons), after <code>Add note…</code> in the diff and after Cut/Copy/Paste in the editor; <code>Ask about file</code> on a CHANGED FILES row and in the Files tree; the menu bar — View › Ask <code>⇧⌘A</code> after Files.</li></ul>
+    <ul class="kb-note"><li><code>surface-chrome</code> fill, <code>border-control</code> border, radius 10, shadow <code>shadow-menu</code>, padding 6.</li><li>Rows 28, radius 6, the row under the pointer on <code>surface-selected</code>; a menu of actions opens with no row lit, only a choice lights the value it holds.</li><li>Columns: <code>✓</code> 16 (caption <code>text-body</code>, empty on other rows; the same ✓ in every menu and list — Settings dropdowns, the project picker, Review's target menu, whose sidebar rows move right by the column — <code>MenuTick</code>), icon 16 (14, <code>text-muted</code>), on the right a shortcut in mono-small or <code>›</code>.</li><li>Header in caps.</li><li>Unavailable — <code>text-disabled</code>, the reason on the right in mono (<code>Commit first</code>).</li><li>Delete goes last, after a separator, red text and icon.</li><li><code>…</code> only on an item that opens a dialog.</li><li>A hint line at the bottom only when keys do different things.</li><li>Ask: <code>Ask about lines N–M</code> <code>⇧⌘A</code> (one line — <code>Ask about line N</code>; no selection in the editor — <code>Ask about file</code>) with the Ask icon (none in the editor, whose rows have no icons), after <code>Add note…</code> in the diff and after Cut/Copy/Paste in the editor; <code>Ask about file</code> on a CHANGED FILES row and in the Files tree; the menu bar — View › Ask <code>⇧⌘A</code> after Files.</li></ul>
     <div class="spec">
 <!-- KIT: menu -->
 <div class="k" style="display: flex; flex-wrap: wrap; align-items: flex-start; gap: 32px">
@@ -1088,7 +1092,7 @@
   <!-- ═══════════════════════════════════════════════════════════════ -->
   <section class="kb" id="empty">
     <div class="kb-label"><h2>Empty state</h2><span class="id">KIT: empty</span></div>
-    <ul class="kb-note"><li>Centred in the panel: an icon only where one exists (Inbox, No tab open <code>terminal</code>, Ask <code>ask</code>, Find in files no matches <code>search</code>, Connections: 40, <code>border-control</code>, 8 above the title, class <code>e-ic</code>), title 15/600, 8 below text <code>text-body</code> in a column up to 460 (Inbox: 400 and <code>text-muted</code>), 8 below the buttons, 18 apart, the main one on the right (<code>EmptyStateView</code>).</li></ul>
+    <ul class="kb-note"><li>Centred in the panel: an icon only where one exists (Inbox, Backlog, Sessions, No tab open <code>terminal</code>, Ask <code>ask</code>, Find in files no matches <code>search</code>, Connections, Machines: 40, <code>border-control</code>, 8 above the title, class <code>e-ic</code>), title 15/600, 8 below text <code>text-muted</code> in a column up to 460 (Connections, Machines, Automations: 400), 8 below the buttons, 18 apart, the main one on the right — <code>EmptyStateView</code>, in Settings and the machine screens <code>KitEmptyState</code>.</li><li>A list still being read: icon 22 and the title in body text, both <code>text-muted</code>, no buttons (<code>EmptyStateView(loading:)</code>).</li></ul>
     <div class="spec">
 <!-- KIT: empty -->
 <div class="k empty" style="height: 260px; background: var(--surface-terminal)">
@@ -1111,7 +1115,7 @@
   <span class="hint">↵ apply · Esc cancel</span>
   <span class="hint">⌘↵ commit · ⇥ next field · Esc cancel</span>
   <span class="hint">↑↓ select · ↵ open · Esc close</span>
-  <div style="width: 260px"><span class="field mono focus" style="height: 26px"><input value="fix-reattach"></span><div class="hint" style="margin-top: 4px">↵ rename · Esc cancel</div></div>
+  <div style="width: 260px"><span class="field mono focus" style="height: 24px"><input value="fix-reattach"></span><div class="hint" style="margin-top: 4px">↵ rename · Esc cancel</div></div>
 </div>
 <!-- /KIT: hints -->
     </div>

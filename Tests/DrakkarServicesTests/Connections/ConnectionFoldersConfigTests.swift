@@ -360,7 +360,7 @@ struct ConnectionFoldersConfigTests {
         }
     }
 
-    @Test("Remove from Folder puts the row last of those outside folders; a deleted folder's rows follow them")
+    @Test("Remove from folder puts the row last of those outside folders; a deleted folder's rows follow them")
     func outOfFolder() async throws {
         for name in ["a", "b", "c", "d"] { _ = try await config.saveFromForm(http(name), replacing: nil) }
         try await config.addFolder("f", moving: "a")

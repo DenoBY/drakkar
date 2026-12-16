@@ -38,16 +38,9 @@ enum SettingsMetrics {
     static let switchSize = CGSize(width: 28, height: 16)
     static let knob: CGFloat = 12
     static let switchHintIndent = switchSize.width + DesignTokens.Space.s10
-    /// Segments 24 tall in a 1-point inset track; dropdowns 260 wide; paths up to 480.
-    static let segmentHeight: CGFloat = DesignTokens.Space.s24
-    static let segmentRadius: CGFloat = 5
-    /// The compact segments of a flow line: 22 tall in a 7-point-radius track.
-    static let compactSegmentHeight = Scale.length(22)
-    static let compactTrackRadius: CGFloat = 7
-    static let segmentDot: CGFloat = 6
+    /// Dropdowns 260 wide; paths up to 480.
     static let selectWidth = Scale.length(260)
     static let selectChevron: CGFloat = 10
-    static let selectTick: CGFloat = 12
     /// The icon before a choice's label, such as a machine's.
     static let selectIcon: CGFloat = 13
     static let menuMaxHeight = Scale.length(320)
@@ -409,91 +402,6 @@ struct SettingsSwitchTrack: View {
     }
 }
 
-/// One choice of a ``SettingsSegmented`` control.
-struct SettingsSegment: Identifiable {
-    var id: String
-    var label: String
-    var mark: String?
-    var markColor: RGBA = Theme.Color.textMuted
-    /// False greys the label out and ignores clicks, such as Hand to a role in a flow without roles.
-    var isEnabled = true
-    /// What the choice means, shown on hover.
-    var hint: String?
-    /// A number in mono after the label, such as the tools turned on.
-    var count: String?
-    /// A small dot after the label and its number, such as for a warning inside.
-    var dot: RGBA?
-}
-
-/// A segmented control: the chosen segment pressed-grey in a dark track.
-struct SettingsSegmented: View {
-    var options: [SettingsSegment]
-    var selected: String
-    /// The smaller control of a flow line: 22-point segments, 12-point text, a 2-point inset track.
-    var compact = false
-    var pick: (String) -> Void
-    @Environment(\.settingsFonts) private var fonts
-
-    var body: some View {
-        HStack(spacing: DesignTokens.Space.s2) {
-            ForEach(options) { option in
-                let isOn = option.id == selected
-                Button {
-                    pick(option.id)
-                } label: {
-                    HStack(spacing: DesignTokens.Space.s6) {
-                        if let mark = option.mark {
-                            Text(mark).foregroundStyle(option.markColor.color)
-                        }
-                        // A segment is as wide as its label: cut off, the choices cannot be told apart.
-                        Text(option.label)
-                            .foregroundStyle(
-                                (option.isEnabled
-                                    ? (isOn ? Theme.Color.textPrimary : Theme.Color.textBody)
-                                    : Theme.Color.textDisabled)
-                                    .color
-                            )
-                            .fixedSize()
-                        if let count = option.count {
-                            Text(count).font(fonts.monoSmall).foregroundStyle(
-                                (isOn ? Theme.Color.textPrimary : Theme.Color.textBody).color
-                            )
-                        }
-                        if let dot = option.dot {
-                            Circle().fill(dot.color).frame(
-                                width: SettingsMetrics.segmentDot,
-                                height: SettingsMetrics.segmentDot
-                            )
-                        }
-                    }
-                    .font(compact ? fonts.small : fonts.field)
-                    .padding(.horizontal, DesignTokens.Space.s10)
-                    .frame(height: compact ? SettingsMetrics.compactSegmentHeight : SettingsMetrics.segmentHeight)
-                    .background(
-                        RoundedRectangle(cornerRadius: SettingsMetrics.segmentRadius)
-                            .fill(isOn ? Theme.Color.surfacePressed.color : Color.clear)
-                    )
-                    .contentShape(Rectangle())
-                }
-                .settingsButtonStyle(enabled: option.isEnabled)
-                .disabled(!option.isEnabled)
-                .help(option.hint ?? "")
-                .accessibilityAddTraits(isOn ? .isSelected : [])
-            }
-        }
-        .padding(compact ? DesignTokens.Space.s2 : 1)
-        .background(RoundedRectangle(cornerRadius: trackRadius).fill(Theme.Color.surfaceTerminal.color))
-        .overlay(
-            RoundedRectangle(cornerRadius: trackRadius)
-                .strokeBorder((compact ? Theme.Color.borderControl : Theme.Color.borderDivider).color)
-        )
-    }
-
-    private var trackRadius: CGFloat {
-        compact ? SettingsMetrics.compactTrackRadius : DesignTokens.Radius.sm
-    }
-}
-
 /// One choice of a ``SettingsSelect``.
 struct SettingsOption: Identifiable {
     var id: String
@@ -667,7 +575,7 @@ struct SettingsSelect: View {
                             pick(option.id)
                         } label: {
                             HStack(spacing: DesignTokens.Space.s8) {
-                                SettingsTick(isOn: isOn).frame(width: SettingsMetrics.selectTick)
+                                SettingsTick(isOn: isOn).frame(width: MenuTick.column)
                                 if let icon = option.icon { optionIcon(icon, isEnabled: option.isEnabled) }
                                 VStack(alignment: .leading, spacing: SettingsMetrics.menuDetailGap) {
                                     Text(option.label).font(labelFont)

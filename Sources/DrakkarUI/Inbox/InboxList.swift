@@ -19,7 +19,7 @@ final class InboxListColumn: Surface {
     /// Delete of the trees (⌘⌫, or what Settings › Keymap gives it) on the selected items, in the list's order.
     var onDelete: (([UUID]) -> Void)?
     private let head = Surface()
-    private let segments = SegmentedControl([Segment("Inbox"), Segment("Archive")], selectedIndex: 0, size: .compact)
+    private let segments = SegmentedControl([Segment("Inbox"), Segment("Archive")], selectedIndex: 0, size: .small)
     private let shown = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
     private let chip = FilterChip(name: "Project")
     private var filterMenu: PopupMenu?

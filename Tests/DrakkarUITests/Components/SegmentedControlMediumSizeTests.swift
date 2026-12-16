@@ -7,8 +7,8 @@ import Testing
 /// Whole file w / Changes c / Final f in Review's header: 30 tall, as the compare switch beside it, keys in mono
 /// after the titles.
 @MainActor
-@Suite("The review size of SegmentedControl")
-struct SegmentedControlReviewSizeTests {
+@Suite("The medium size of SegmentedControl")
+struct SegmentedControlMediumSizeTests {
     private func makeSwitch() -> SegmentedControl {
         let control = SegmentedControl(
             [
@@ -17,7 +17,7 @@ struct SegmentedControlReviewSizeTests {
                 Segment("Final", key: "f", hint: "The code as it will be: no +/−, markers in the margin"),
             ],
             selectedIndex: 1,
-            size: .review
+            size: .medium
         )
         control.frame = NSRect(origin: .zero, size: control.fittingSize)
         control.layoutSubtreeIfNeeded()

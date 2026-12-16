@@ -64,8 +64,8 @@ package final class ReviewCompareSwitch: Surface {
     init() {
         super.init(
             background: Theme.Color.surfaceTerminal,
-            border: Theme.Color.borderDivider,
-            cornerRadius: DesignTokens.Radius.md
+            border: SegmentedControl.Size.medium.border,
+            cornerRadius: SegmentedControl.Size.medium.radius
         )
         uncommitted.onPress = { [weak self] in self?.onUncommitted?() }
         base.onPress = { [weak self] in
@@ -125,10 +125,10 @@ package final class ReviewCompareSwitch: Surface {
     }
 
     override package var fittingSize: NSSize {
-        let inset = ReviewMetrics.modePadding + 1
+        let inset = SegmentedControl.Size.medium.edge
         let sides = uncommitted.fittingWidth + DesignTokens.Space.s2 + base.fittingWidth
         let width = (showsCommit ? commit.fittingWidth : sides) + inset * 2
-        return NSSize(width: width, height: ReviewMetrics.compareHeight + inset * 2)
+        return NSSize(width: width, height: SegmentedControl.Size.medium.segmentHeight + inset * 2)
     }
 
     /// The width of the switch with the branch of the "vs" side down to a few characters at each end and the
@@ -140,7 +140,7 @@ package final class ReviewCompareSwitch: Surface {
     /// The narrowest the switch gets in a narrow header: both sides stay, their words down to `…` but the
     /// branch, which keeps a few characters at each end; the commit chip stays whole.
     package var minimumWidth: CGFloat {
-        let inset = ReviewMetrics.modePadding + 1
+        let inset = SegmentedControl.Size.medium.edge
         guard !showsCommit else { return commit.fittingWidth + inset * 2 }
         return uncommitted.minimumWidth + DesignTokens.Space.s2 + base.minimumWidth + inset * 2
     }
@@ -148,8 +148,8 @@ package final class ReviewCompareSwitch: Surface {
     /// Narrower than it wants to be, the "vs" side gives up room first, then Uncommitted.
     override package func layout() {
         super.layout()
-        let inset = ReviewMetrics.modePadding + 1
-        let height = ReviewMetrics.compareHeight
+        let inset = SegmentedControl.Size.medium.edge
+        let height = SegmentedControl.Size.medium.segmentHeight
         if showsCommit {
             commit.frame = NSRect(x: inset, y: inset, width: max(0, bounds.width - inset * 2), height: height)
             return
@@ -184,13 +184,13 @@ package final class ReviewCompareSwitch: Surface {
         private let chevron: IconView?
 
         init(title text: String, compares: Bool) {
-            title = TextLabel(text, style: DesignTokens.Text.small, color: Theme.Color.textBody)
+            title = TextLabel(text, font: SegmentedControl.Size.medium.font, color: Theme.Color.textBody)
             branch = compares ? TextLabel("", font: ReviewType.mono12, color: Theme.Color.textBody) : nil
             base = compares ? TextLabel("", font: ReviewType.mono12, color: Theme.Color.textBody) : nil
             chevron =
                 compares
                 ? IconView(.chevronDown, size: ReviewMetrics.compareChevron, color: Theme.Color.textBody) : nil
-            super.init(cornerRadius: DesignTokens.Radius.sm)
+            super.init(cornerRadius: SegmentedControl.Size.medium.segmentRadius)
             branch?.lineBreakMode = .byTruncatingMiddle
             showsPointingHand = true
             [branch, title, base, chevron].compactMap(\.self).forEach(addSubview)
@@ -254,7 +254,7 @@ package final class ReviewCompareSwitch: Surface {
 
         /// Everything but the words that shorten: the paddings, and for "vs" its title and chevron.
         private var chrome: CGFloat {
-            let left = ReviewMetrics.modeSegmentPadding
+            let left = SegmentedControl.Size.medium.segmentPadding
             guard base != nil else { return left * 2 }
             let chevron = showsChevron ? DesignTokens.Space.s6 + ReviewMetrics.compareChevron : 0
             return left + title.fittingWidth + chevron + ReviewMetrics.compareBaseRight
@@ -269,7 +269,7 @@ package final class ReviewCompareSwitch: Surface {
         override func layout() {
             super.layout()
             let room = max(0, bounds.width - chrome)
-            var x = ReviewMetrics.modeSegmentPadding
+            var x = SegmentedControl.Size.medium.segmentPadding
             guard let branch, let base, let chevron else {
                 place(title, x: x, height: bounds.height, width: min(title.fittingWidth, room))
                 return

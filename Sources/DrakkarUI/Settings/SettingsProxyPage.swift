@@ -265,7 +265,7 @@ private struct ProxyPane: View {
 
     @ViewBuilder private var mode: some View {
         if let server {
-            SettingsSegmented(
+            KitSegmented(
                 options: ServerProxyMode.allCases.map { SettingsSegment(id: $0.rawValue, label: ProxyWords.title($0)) },
                 selected: source.setting(ofServer: server).mode.rawValue
             ) { id in
@@ -274,7 +274,7 @@ private struct ProxyPane: View {
                 source.setServerMode(server, mode)
             }
         } else {
-            SettingsSegmented(
+            KitSegmented(
                 options: MacProxyMode.allCases.map { SettingsSegment(id: $0.rawValue, label: ProxyWords.title($0)) },
                 selected: source.mac.mode.rawValue
             ) { id in

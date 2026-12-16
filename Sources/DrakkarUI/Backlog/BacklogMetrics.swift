@@ -44,13 +44,6 @@ enum BacklogMetrics {
     static let chipGap: CGFloat = DesignTokens.Space.s6
     /// A line of the card's project chips and its +: the + is 20 square.
     static let chipLine: CGFloat = DesignTokens.Space.s20
-    /// The empty states: their block stands in the middle of the list's place, at least 24 below its top; 10
-    /// between its parts.
-    static let emptyMinTop = DesignTokens.Space.s24
-    static let emptyGap: CGFloat = DesignTokens.Space.s10
-    static let emptyIcon: CGFloat = 22
-    static let emptyTextWidth = Scale.length(440)
-    static let emptyButtonHeight: CGFloat = DesignTokens.Space.s28
 
     // MARK: Card
 
@@ -120,12 +113,6 @@ enum BacklogMetrics {
         bottom: DesignTokens.Space.s4,
         right: DesignTokens.Space.s16
     )
-    /// The label choice: segments 24 tall, `padding: 0 10px` from the track's edge, radius 5, 2 apart and 2 in
-    /// from a 1-point track.
-    static let segmentHeight: CGFloat = DesignTokens.Space.s24
-    static let segmentPadding: CGFloat = DesignTokens.Space.s10
-    static let segmentRadius: CGFloat = 5
-    static let segmentInset: CGFloat = DesignTokens.Space.s2
 
     // MARK: Menus
 

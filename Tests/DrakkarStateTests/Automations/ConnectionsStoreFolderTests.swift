@@ -91,7 +91,7 @@ struct ConnectionsStoreFolderTests {
         store.stop()
     }
 
-    @Test("Remove from Folder puts the row last of those outside folders; a drag's move reaches the list at once")
+    @Test("Remove from folder puts the row last of those outside folders; a drag's move reaches the list at once")
     func outOfFolder() async throws {
         let fixture = try AutomationsFixture()
         await fixture.app.start(launchDirectory: nil)

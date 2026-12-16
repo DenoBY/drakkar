@@ -30,8 +30,6 @@ enum MachineMetrics {
     static let loadingGap = DesignTokens.Space.s8
     /// A tick or a cross in a status column.
     static let mark: CGFloat = 13
-    /// The icon of an empty pane.
-    static let emptyIcon: CGFloat = 40
     /// The width of Remove machine.
     static let removeWidth = Scale.length(460)
     /// A field beside buttons, as tall as they are.

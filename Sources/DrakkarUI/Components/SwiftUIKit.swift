@@ -437,3 +437,139 @@ private struct OutputBlock: View {
         .overlay(shape.strokeBorder(Theme.Color.borderDivider.color))
     }
 }
+
+/// The empty state of Settings and the machine screens: ``EmptyStateView`` drawn in SwiftUI, on its metrics.
+///
+/// Grey icon 40, title, muted text in a column, the buttons 18 apart with the main one last, on the right; all in the
+/// middle of the area.
+struct KitEmptyState<Actions: View>: View {
+    /// Path data of the icon over the title, `nil` for none.
+    var icon: String?
+    var iconLineWidth = Metrics.iconStroke
+    var title: String
+    var message: String?
+    /// The widest the text column gets.
+    var messageWidth = EmptyStateMetrics.contentWidth
+    @ViewBuilder var actions: Actions
+    @Environment(\.settingsFonts) private var fonts
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if let icon {
+                SettingsIcon(data: icon)
+                    .icon(size: EmptyStateMetrics.icon, color: Theme.Color.borderControl.color, lineWidth: iconLineWidth)
+                    .padding(.bottom, EmptyStateMetrics.iconGap)
+            }
+            Text(title)
+                .font(fonts.title)
+                .foregroundStyle(Theme.Color.textPrimary.color)
+                .multilineTextAlignment(.center)
+            if let message {
+                Text(message)
+                    .font(fonts.body)
+                    .foregroundStyle(Theme.Color.textMuted.color)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: messageWidth)
+                    .padding(.top, EmptyStateMetrics.textGap)
+            }
+            if Actions.self != EmptyView.self {
+                HStack(spacing: EmptyStateMetrics.actionGap) { actions }.padding(.top, EmptyStateMetrics.textGap)
+            }
+        }
+        .padding(DesignTokens.Space.s24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+extension KitEmptyState where Actions == EmptyView {
+    init(icon: String? = nil, title: String, message: String?, messageWidth: CGFloat = EmptyStateMetrics.contentWidth) {
+        self.init(icon: icon, title: title, message: message, messageWidth: messageWidth) { EmptyView() }
+    }
+}
+
+/// One choice of a ``KitSegmented`` control.
+struct SettingsSegment: Identifiable {
+    var id: String
+    var label: String
+    var mark: String?
+    var markColor: RGBA = Theme.Color.textMuted
+    /// False greys the label out and ignores clicks, such as Hand to a role in a flow without roles.
+    var isEnabled = true
+    /// What the choice means, shown on hover.
+    var hint: String?
+    /// A number in mono after the label, such as the tools turned on.
+    var count: String?
+    /// A small dot after the label and its number, such as for a warning inside.
+    var dot: RGBA?
+}
+
+/// The segmented control of Settings: ``SegmentedControl`` in its small size, drawn in SwiftUI, with labels as large as
+/// the Settings fields'.
+///
+/// 26 tall: the chosen segment `surface-pressed` in a `surface-terminal` track with a `border-divider` border.
+struct KitSegmented: View {
+    var options: [SettingsSegment]
+    var selected: String
+    var pick: (String) -> Void
+    @Environment(\.settingsFonts) private var fonts
+
+    private static let size = SegmentedControl.Size.small
+
+    var body: some View {
+        let size = Self.size
+        HStack(spacing: size.gap) {
+            ForEach(options) { option in
+                let isOn = option.id == selected
+                Button {
+                    pick(option.id)
+                } label: {
+                    HStack(spacing: DesignTokens.Space.s6) {
+                        if let mark = option.mark {
+                            Text(mark).foregroundStyle(option.markColor.color)
+                        }
+                        // A segment is as wide as its label: cut off, the choices cannot be told apart.
+                        Text(option.label)
+                            .foregroundStyle(
+                                (option.isEnabled
+                                    ? (isOn ? Theme.Color.textPrimary : Theme.Color.textBody)
+                                    : Theme.Color.textDisabled)
+                                    .color
+                            )
+                            .fixedSize()
+                        if let count = option.count {
+                            Text(count).font(fonts.monoSmall).foregroundStyle(
+                                (isOn ? Theme.Color.textPrimary : Theme.Color.textBody).color
+                            )
+                        }
+                        if let dot = option.dot {
+                            Circle().fill(dot.color).frame(width: KitSegmentedMetrics.dot, height: KitSegmentedMetrics.dot)
+                        }
+                    }
+                    .font(fonts.font(KitSegmentedMetrics.label))
+                    .padding(.horizontal, KitSegmentedMetrics.padding)
+                    .frame(height: size.segmentHeight)
+                    .background(
+                        RoundedRectangle(cornerRadius: size.segmentRadius)
+                            .fill(isOn ? Theme.Color.surfacePressed.color : Color.clear)
+                    )
+                    .contentShape(Rectangle())
+                }
+                .settingsButtonStyle(enabled: option.isEnabled)
+                .disabled(!option.isEnabled)
+                .help(option.hint ?? "")
+                .accessibilityAddTraits(isOn ? .isSelected : [])
+            }
+        }
+        .padding(size.edge)
+        .background(RoundedRectangle(cornerRadius: size.radius).fill(Theme.Color.surfaceTerminal.color))
+        .overlay(RoundedRectangle(cornerRadius: size.radius).strokeBorder(size.border.color))
+    }
+}
+
+/// What Settings' segments have of their own: labels in row text as its fields, `padding: 0 10px`, a warning dot 6.
+private enum KitSegmentedMetrics {
+    static let label = DesignTokens.Text.row
+    static let padding: CGFloat = DesignTokens.Space.s10
+    static let dot: CGFloat = 6
+}

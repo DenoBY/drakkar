@@ -6,9 +6,6 @@ private enum ProjectChoiceMetrics {
     /// Project rows in sight before the list scrolls: 280 tall.
     static let visibleRows: CGFloat = 10
     static let listMaxHeight = Metrics.menuRowHeight * visibleRows
-    /// Divider: `height: 1px; margin: 5px 4px`.
-    static let dividerMargin = Scale.length(5)
-    static let dividerInset: CGFloat = DesignTokens.Space.s4
     /// Between the control that opens the menu and the menu.
     static let anchorGap = DesignTokens.Space.s4
 }
@@ -169,7 +166,7 @@ package final class ProjectChoiceMenu: Surface, OverlayMenu {
     private let searchIcon = MenuSearchRow.iconView()
     private let searchField = MenuSearchRow.field(placeholder: "Filter projects…")
     private let header: MenuHeaderView?
-    private let divider = Surface(background: Theme.Color.borderDivider)
+    private let divider = MenuDivider.view()
     private let scrollView = ChromeScrollView()
     private let content = FlippedView()
     private var pinnedRow: MenuRowView?
@@ -275,7 +272,7 @@ package final class ProjectChoiceMenu: Surface, OverlayMenu {
 
     /// The search row, the header and the pinned row with its divider: all but the list.
     private var fixedHeight: CGFloat {
-        let pinned = list.pinned == nil ? 0 : Metrics.menuRowHeight + ProjectChoiceMetrics.dividerMargin * 2 + 1
+        let pinned = list.pinned == nil ? 0 : Metrics.menuRowHeight + MenuDivider.height
         return MenuSearchRow.height + pinned + (header == nil ? 0 : Metrics.menuHeaderHeight)
     }
 
@@ -390,10 +387,8 @@ package final class ProjectChoiceMenu: Surface, OverlayMenu {
         }
         func placeDivider() {
             guard pinnedRow != nil else { return }
-            let inset = ProjectChoiceMetrics.dividerInset
-            y += ProjectChoiceMetrics.dividerMargin
-            divider.frame = NSRect(x: padding + inset, y: y, width: inner - inset * 2, height: 1)
-            y += 1 + ProjectChoiceMetrics.dividerMargin
+            divider.frame = MenuDivider.frame(top: y, width: inner).offsetBy(dx: padding, dy: 0)
+            y += MenuDivider.height
         }
         switch list.mode {
         case .multiple:

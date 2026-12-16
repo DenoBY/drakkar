@@ -468,7 +468,7 @@ struct ConnectionFoldersListTests {
         )
     }
 
-    @Test("A row's menu moves it: the folders with its own ticked, New Folder…, and Remove from Folder when in one")
+    @Test("A row's menu moves it: the folders with its own ticked, New folder…, and Remove from folder when in one")
     func moveItems() {
         let folders = [ConnectionFolder(name: "stage"), ConnectionFolder(name: "Prod", connections: ["alpha"])]
         let items = SettingsConnectionsPage.menuItems(
@@ -479,14 +479,14 @@ struct ConnectionFoldersListTests {
         )
         #expect(
             items.map(\.label) == [
-                "Rename", "Test connection", "Move to", "Prod", "stage", "New Folder…", "Remove from Folder", "Delete",
+                "Rename", "Test connection", "Move to", "Prod", "stage", "New folder…", "Remove from folder", "Delete",
             ]
         )
         #expect(items.filter(\.isCurrent).map(\.label) == ["Prod"])
         #expect(items.first { $0.label == "Move to" }?.isHeader == true)
 
         let outside = SettingsConnectionsPage.menuItems(of: entry("alpha"), isUsed: false, folders: folders)
-        #expect(!outside.contains { $0.label == "Remove from Folder" })
+        #expect(!outside.contains { $0.label == "Remove from folder" })
         #expect(outside.filter(\.isCurrent).isEmpty)
     }
 

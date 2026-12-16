@@ -8,12 +8,8 @@ enum ReviewMetrics {
     /// As tall as the inner tab strip, its parts on the strip's line; `padding: 0 16px`, items 10 apart.
     static let headerHeight = Metrics.tabStripHeight
     static let headerGap: CGFloat = DesignTokens.Space.s10
-    /// The view switch: segments as tall as the compare switch's, in a 2-point padded track with 8-point corners.
-    static let modePadding: CGFloat = DesignTokens.Space.s2
-    static let modeSegmentPadding: CGFloat = DesignTokens.Space.s10
-    /// The compare switch: 24-point segments in the same track, `padding: 0 8px 0 10px` and a 10-point
+    /// The compare switch: segments of the medium ``SegmentedControl``, `padding: 0 8px 0 10px` and a 10-point
     /// chevron 6 after the base; its base list is 320 wide.
-    static let compareHeight: CGFloat = DesignTokens.Space.s24
     static let compareBaseRight: CGFloat = DesignTokens.Space.s8
     static let compareChevron: CGFloat = 10
     static let compareMenuWidth = Scale.length(320)
@@ -94,8 +90,6 @@ enum ReviewMetrics {
     /// A row: at least 44 tall, `padding: 4px 8px`, its dot and text where the sidebar's rows have them.
     static let targetRowHeight = Scale.length(44)
     static let targetRowRight: CGFloat = DesignTokens.Space.s8
-    /// Left edge of a caps group label.
-    static let targetLabelLeft: CGFloat = DesignTokens.Space.s10
     /// Between a row's text and its chip.
     static let targetRowGap: CGFloat = DesignTokens.Space.s10
     static let targetNoteLine: CGFloat = DesignTokens.Space.s16
@@ -107,10 +101,6 @@ enum ReviewMetrics {
     /// The `+N −M` chip of a row: 24 tall, `padding: 0 6px`.
     static let targetStatHeight: CGFloat = DesignTokens.Space.s24
     static let targetStatPadding: CGFloat = DesignTokens.Space.s6
-    /// Group headers 26 tall, `padding: 0 10px`; the divider `margin: 4px 6px`.
-    static let targetHeaderHeight = Scale.length(26)
-    static let targetDividerMargin: CGFloat = DesignTokens.Space.s4
-    static let targetDividerInset: CGFloat = DesignTokens.Space.s6
 
     // MARK: - Diff
 

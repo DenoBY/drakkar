@@ -197,22 +197,17 @@ struct SettingsMachinesPage: View {
     }
 
     private func empty(_ machines: MachinesModel) -> some View {
-        VStack(spacing: ConnectionsMetrics.emptyGap) {
-            MachineIcon(icon: .server, color: Theme.Color.borderControl, size: MachineMetrics.emptyIcon)
-                .padding(.bottom, DesignTokens.Space.s6)
-            Text("No servers yet").font(fonts.title).foregroundStyle(Theme.Color.textPrimary.color)
-            Text(
+        KitEmptyState(
+            icon: Icon.server.pathData,
+            iconLineWidth: Icon.server.strokeWidth,
+            title: "No servers yet",
+            message:
                 "Connect a Linux server you can ssh into. Drakkar sets it up, and agents there keep working while "
-                    + "this Mac sleeps."
-            )
-            .font(fonts.body)
-            .foregroundStyle(Theme.Color.textMuted.color)
-            .multilineTextAlignment(.center)
-            .frame(maxWidth: ConnectionsMetrics.emptyTextWidth)
+                + "this Mac sleeps.",
+            messageWidth: ConnectionsMetrics.emptyTextWidth
+        ) {
             KitButton(title: "Connect a server…", style: .primary) { machines.perform(.connectServer) }
-                .padding(.top, ConnectionsMetrics.emptyButtonsTop)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
