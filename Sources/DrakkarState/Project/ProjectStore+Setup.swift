@@ -210,7 +210,7 @@ extension ProjectStore {
         case .couldNotStart(let reason):
             (nil, reason)
         case .keptChanges(let file):
-            (nil, "\(file) was changed in this workspace and is not committed; setup does not run over it.")
+            (nil, WorkspaceCommandRun.keptChanges(file))
         // Only Stop setup and Delete cancel a setup.
         case .cancelled(let output):
             (nil, tail(output))
