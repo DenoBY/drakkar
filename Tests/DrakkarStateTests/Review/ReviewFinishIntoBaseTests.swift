@@ -146,10 +146,9 @@ struct ReviewFinishIntoBaseTests {
         let setup = try await setup()
         let disk = setup.disk
 
-        let report = await setup.review.mergeForAgent(setup.workspace, deleteAfter: false, title: nil, caller: "pane")
+        let result = try await setup.project.mergeByAgent(setup.workspace)
 
-        #expect(report.outcome == .merged(commits: 1, files: 1))
-        #expect(report.target == "develop")
+        #expect(result.text == "Merged login into develop: 1 commit, 1 file.")
         #expect(try await disk.git("show", "develop:login.txt", in: setup.repo) == "login")
         #expect(try await disk.git("log", "-1", "--format=%s", "main", in: setup.repo) == "initial")
     }
@@ -175,8 +174,8 @@ struct ReviewFinishIntoBaseTests {
         #expect(refusal.reason == "feature/holder is checked out in \(holder.name)")
         review.closeDialog()
 
-        let report = await review.mergeForAgent(workspace, deleteAfter: false, title: nil, caller: "pane")
-        #expect(report.outcome == .refused(refusal.reason))
+        let result = try await project.mergeByAgent(workspace)
+        #expect(result.text == "Not merged: \(refusal.reason)")
         #expect(try await disk.git("rev-parse", "feature/holder", in: repo) == previous)
         #expect(!disk.exists(holder.path.appending(path: "login.txt")))
     }

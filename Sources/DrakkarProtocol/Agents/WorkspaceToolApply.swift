@@ -120,6 +120,12 @@ package enum WorkspaceToolChange: Codable, Hashable, Sendable {
     case deferred(DeleteAnswer)
     /// The Delete of a workspace of several repositories the window asked for.
     case groupDeleted(GroupDeleteDone)
+    /// The Merge of a workspace of one repository the window asked for, with the Delete after it, or why it did not
+    /// run.
+    case merged(MergeDone)
+    /// The Merge of a workspace of several repositories the window asked for, with the Delete after it, or why it did
+    /// not run.
+    case groupMerged(GroupMergeDone)
     /// The workspaces just made of projects never set up: the window offers to set them up.
     case notSetUp([NotSetUp])
 

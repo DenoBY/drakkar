@@ -52,15 +52,14 @@ extension HostSuites.HostConformanceTests {
                     AgentPlacement(agentID: agentID, workspace: AgentWorkspace(project: project, folder: place))
                 )
             }
-            // The Mac's window answers its own agents' merges; of the rest, it tells facts.
-            let asked = try await client.agentTool(
-                AgentToolParams(agentID: "pane-ws", tool: DrakkarMCPTools.mergeWorkspace, arguments: [:])
-            )
-            #expect(asked.isError && asked.text == "Drakkar has no tool \(DrakkarMCPTools.mergeWorkspace).")
-            let unheld = try await client.agentTool(
-                AgentToolParams(agentID: "pane-ws", tool: DrakkarMCPTools.deleteWorkspace, arguments: [:])
-            )
-            #expect(unheld.isError && unheld.text == AgentDelete.reviewNotReady && unheld.change == nil)
+            // The Mac's window saves its own agents' workspace settings; of the rest, it tells facts.
+            let save = WorkspaceSettingsMCPTools.saveWorkspaceSettings
+            let asked = try await client.agentTool(AgentToolParams(agentID: "pane-ws", tool: save, arguments: [:]))
+            #expect(asked.isError && asked.text == "Drakkar has no tool \(save).")
+            for tool in [DrakkarMCPTools.mergeWorkspace, DrakkarMCPTools.deleteWorkspace] {
+                let unheld = try await client.agentTool(AgentToolParams(agentID: "pane-ws", tool: tool, arguments: [:]))
+                #expect(unheld.isError && unheld.text == AgentDelete.reviewNotReady && unheld.change == nil)
+            }
             let told = try await client.agentTool(
                 AgentToolParams(
                     agentID: "pane-ws",

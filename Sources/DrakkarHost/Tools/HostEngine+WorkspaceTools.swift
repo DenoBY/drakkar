@@ -140,11 +140,11 @@ struct ToolProject: Sendable {
     }
 }
 
-// The workspace tools that read, answered by the engine for a server's agents (`/mcp`): what the engine keeps of the
-// project's worktrees, records, preferences, agents and runs, and what git reads now. `workspace_info`,
-// `list_workspaces` and `workspace_status` it answers this Mac's agents too, through the window (`agent.tool`), which
-// tells what only it has: what it last found in the caller's workspace (`WorkspaceInfoFacts`) and what it shows of the
-// project's workspaces (`WorkspaceRowsFacts`).
+// The workspace tools, answered by the engine for a server's agents (`/mcp`) and this Mac's (`agent.tool`, through the
+// window): what the engine keeps of the project's worktrees, records, preferences, agents and runs, and what git reads
+// now. The window tells what only it has: what it last found in the caller's workspace (`WorkspaceInfoFacts`), what it
+// shows of the project's workspaces (`WorkspaceRowsFacts`), its Settings for creations (`CreationToolFacts`) and the
+// Merge or Delete it holds a workspace for (`WorkspaceChangeFacts`).
 extension HostEngine {
     /// The workspace tools the engine answers.
     static let workspaceToolNames: Set<String> = [
@@ -187,7 +187,7 @@ extension HostEngine {
         case DrakkarMCPTools.workspaceStatus:
             return await workspaceStatus(params.arguments, in: project, agentID: params.agentID, rows: params.rows)
         case DrakkarMCPTools.mergeWorkspace:
-            return await mergeWorkspace(params.arguments, from: caller, in: project, at: place, agentID: params.agentID)
+            return await mergeWorkspace(params, from: caller, in: project, at: place, origin: origin)
         case DrakkarMCPTools.createWorkspaces:
             return await answerCreation(params, from: caller, in: project, at: place, origin: origin)
         case DrakkarMCPTools.addWorkspaceProject:

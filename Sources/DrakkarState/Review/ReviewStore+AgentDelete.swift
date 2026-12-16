@@ -25,9 +25,9 @@ private struct AgentDeleteCall {
 }
 
 extension ReviewStore {
-    /// Asks this Mac's host for the Delete an agent asked for, as the window tells it; the host's answer, with what it
-    /// did for the window to show.
-    typealias HostDeleteAsk = @MainActor (WorkspaceChangeFacts) async throws(HostError) -> AgentToolAnswer
+    /// Asks this Mac's host for the Merge or Delete an agent asked for, as the window tells it; the host's answer, with
+    /// what it did for the window to show.
+    typealias HostChangeAsk = @MainActor (WorkspaceChangeFacts) async throws(HostError) -> AgentToolAnswer
 
     /// Has this Mac's host delete `workspace` for an agent's `delete_workspace` as Delete in Review does with its
     /// defaults: the folder to the trash with Undo, the branch as Settings say, every agent of its tabs retired; the
@@ -42,7 +42,7 @@ extension ReviewStore {
     ///   - caller: The id of the calling agent's pane.
     ///   - ask: How the host is asked.
     /// - Returns: What the agent reads.
-    func deleteForAgent(_ workspace: WorkspaceModel, caller: String, ask: HostDeleteAsk) async -> MCPToolResult {
+    func deleteForAgent(_ workspace: WorkspaceModel, caller: String, ask: HostChangeAsk) async -> MCPToolResult {
         let name = project?.toolName(of: workspace) ?? workspace.name
         guard let project, let app = project.app else { return Self.notDeleted(AgentDelete.gone(name), name: name) }
         let key = PathKey.normalized(workspace.path)

@@ -6,19 +6,21 @@ import DrakkarModel
     import Foundation
 #endif
 
-/// What this Mac's window tells the engine of a Delete an agent asks for, which only the window knows: the workspace
-/// it found, whether it holds it for the Delete and, once it does, the Delete as Review asks for it with its own facts
-/// (merged tip, synced files' base, branch choice, agents' tokens, unsent notes, tab folders) under the id the window
-/// follows it by.
+/// What this Mac's window tells the engine of a Merge or Delete an agent asks for, which only the window knows: the
+/// workspace it found, whether it holds it and, once it does, the Merge or Delete as Review asks for it with its own
+/// facts (merged tip, synced files' base, branch choice, agents' tokens, unsent notes, tab folders, the names it gives)
+/// under the id the window follows the Delete by.
 package struct WorkspaceChangeFacts: Codable, Hashable, Sendable {
     /// The workspace's folder as the window found it, normalized.
     package var workspace: String
-    /// Why the window does not hold the workspace for the Delete; `nil` once it does.
+    /// Why the window does not hold the workspace; `nil` once it does.
     package var hold: Hold?
-    /// The Delete the window asks for; `nil` while it holds nothing, or for what is no workspace.
+    /// The Delete the window asks for; `nil` while it holds nothing, for what is no workspace, or for a Merge.
     package var delete: Delete?
+    /// The Merge the window asks for; `nil` while it holds nothing, for what is no workspace, or for a Delete.
+    package var merge: Merge?
 
-    /// Why the window does not hold a workspace for an agent's Delete.
+    /// Why the window does not hold a workspace for an agent's Merge or Delete.
     package enum Hold: Codable, Hashable, Sendable {
         /// Review runs another merge, push or delete.
         case reviewBusy
@@ -26,7 +28,7 @@ package struct WorkspaceChangeFacts: Codable, Hashable, Sendable {
         case beingFinished
         /// A project is being added to the workspace of several repositories.
         case addingProject
-        /// The window could not read what the Delete needs, or the workspace went meanwhile, for this reason.
+        /// The window could not read what the Merge or Delete needs, or the workspace went meanwhile, for this reason.
         case kept(String)
     }
 
@@ -36,9 +38,30 @@ package struct WorkspaceChangeFacts: Codable, Hashable, Sendable {
         case group(GroupDeleteParams)
     }
 
-    package init(workspace: String, hold: Hold? = nil, delete: Delete? = nil) {
+    /// A Merge the window asks for: the engine takes its way, title and Delete after it from the call.
+    package struct Merge: Codable, Hashable, Sendable {
+        package var request: Request
+        /// The id the window follows the Delete after the merge by.
+        package var delete: UUID
+        /// How long the window offers Undo for that Delete, in seconds.
+        package var undoSeconds: Double?
+
+        package enum Request: Codable, Hashable, Sendable {
+            case workspace(MergeRequest)
+            case group(GroupMergeRequest)
+        }
+
+        package init(request: Request, delete: UUID, undoSeconds: Double? = nil) {
+            self.request = request
+            self.delete = delete
+            self.undoSeconds = undoSeconds
+        }
+    }
+
+    package init(workspace: String, hold: Hold? = nil, delete: Delete? = nil, merge: Merge? = nil) {
         self.workspace = workspace
         self.hold = hold
         self.delete = delete
+        self.merge = merge
     }
 }

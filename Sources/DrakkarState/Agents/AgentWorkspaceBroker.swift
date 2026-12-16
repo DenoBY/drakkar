@@ -128,14 +128,12 @@ final class AgentWorkspaceBroker: MCPToolHandler {
         // The agent may have just edited the files of workspace settings: the tools see them as they are now.
         for project in [found.project] + found.project.members { await project.reloadWorkspaceSettings() }
         // Re-check after await: the pane may have closed or retired meanwhile, or moved to another workspace's tab.
-        guard let info = info(forAgent: agentID) else { return refusal(forAgent: agentID) }
-        return await run(tool, arguments, for: info, agentID: agentID)
+        guard info(forAgent: agentID) != nil else { return refusal(forAgent: agentID) }
+        return await run(tool, arguments, agentID: agentID)
     }
 
-    /// Runs workspace tool `tool` for the agent in pane `agentID`, found at `info`.
-    private func run(_ tool: String, _ arguments: [String: JSONValue], for info: AgentInfo, agentID: String) async
-        -> MCPToolResult
-    {
+    /// Runs workspace tool `tool` for the agent in pane `agentID`.
+    private func run(_ tool: String, _ arguments: [String: JSONValue], agentID: String) async -> MCPToolResult {
         switch tool {
         case DrakkarMCPTools.workspaceInfo, DrakkarMCPTools.listWorkspaces, DrakkarMCPTools.workspaceStatus,
             DrakkarMCPTools.addWorkspaceProject:
@@ -143,7 +141,7 @@ final class AgentWorkspaceBroker: MCPToolHandler {
         case DrakkarMCPTools.createWorkspaces:
             return await createWorkspaces(arguments, agentID: agentID)
         case DrakkarMCPTools.mergeWorkspace:
-            return await mergeWorkspace(arguments, for: info, agentID: agentID)
+            return await mergeWorkspace(arguments, agentID: agentID)
         case DrakkarMCPTools.deleteWorkspace:
             return await deleteWorkspace(arguments, agentID: agentID)
         default:

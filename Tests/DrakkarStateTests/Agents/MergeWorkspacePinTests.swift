@@ -537,7 +537,7 @@ struct MergeWorkspacePinTests {
         }
         let open = await fixture.merge()
         #expect(open.isError)
-        #expect(open.text == "Not merged: \(fixture.model.name) is open in a dialog of Review.")
+        #expect(open.text == "Not merged: form is open in Review's Merge dialog.")
         #expect(fixture.review.notice == nil)
         fixture.review.closeDialog()
 

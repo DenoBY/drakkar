@@ -134,7 +134,7 @@ extension WorkspaceSettingsToolBroker {
             return await report.send(made(.kept(reason)), app: app)
         }
         let answered = TrialAnswer()
-        let ask: ReviewStore.HostDeleteAsk = { facts throws(HostError) in
+        let ask: ReviewStore.HostChangeAsk = { facts throws(HostError) in
             try answered.take(await report.send(made(.asked(facts)), app: app))
         }
         if place.workspaceGroup(of: workspace) != nil {

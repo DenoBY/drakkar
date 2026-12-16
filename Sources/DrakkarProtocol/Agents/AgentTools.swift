@@ -39,8 +39,8 @@ package struct AgentToolParams: Codable, Hashable, Sendable {
     package var creation: CreationToolFacts?
     /// What came of what the engine's answer to the same call had this Mac's window apply; `nil` for the call itself.
     package var applied: WorkspaceToolApplied?
-    /// What this Mac's window knows of the Delete a `delete_workspace` call asks for; `nil` from the agent's own call to
-    /// `/mcp`, or when the window's Review is not ready.
+    /// What this Mac's window knows of the Merge or Delete a `merge_workspace` or `delete_workspace` call asks for;
+    /// `nil` from the agent's own call to `/mcp`, or when the window's Review is not ready.
     package var change: WorkspaceChangeFacts?
 
     package init(

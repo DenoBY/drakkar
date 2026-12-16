@@ -345,7 +345,7 @@ extension ReviewStore {
     }
 
     /// Forgets the Delete `id` a merge asked for that did not go in: the host ran none.
-    private func forget(_ id: UUID) {
+    func forget(_ id: UUID) {
         askedInHost.remove(id)
         deletingInHost[id] = nil
     }

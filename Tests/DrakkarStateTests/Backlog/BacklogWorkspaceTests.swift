@@ -93,8 +93,8 @@ struct BacklogWorkspaceTests {
         let workspace = try await disk.newWorkspace(in: project, type: "feature", name: "count")
         let backlog = try await backlog(of: project, workingIn: workspace)
         try await commit("count.txt", in: workspace.path, project, disk)
-        let review = disk.center.store(for: project)
-        _ = await review.mergeForAgent(workspace, deleteAfter: false, title: nil, caller: "pane")
+        let result = try await project.mergeByAgent(workspace)
+        #expect(!result.isError, "\(result.text)")
         #expect(backlog.task(1)?.status == .done)
         #expect(backlog.task(1)?.commit == (try await disk.git("rev-parse", "main", in: disk.repo())))
     }

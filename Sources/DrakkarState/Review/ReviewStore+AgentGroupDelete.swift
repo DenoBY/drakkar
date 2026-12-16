@@ -21,7 +21,7 @@ extension ReviewStore {
     ///   - caller: The id of the calling agent's pane.
     ///   - ask: How the host is asked.
     /// - Returns: What the agent reads.
-    func deleteGroupForAgent(_ workspace: WorkspaceModel, caller: String, ask: @escaping HostDeleteAsk) async
+    func deleteGroupForAgent(_ workspace: WorkspaceModel, caller: String, ask: @escaping HostChangeAsk) async
         -> MCPToolResult
     {
         guard let project, let app = project.app, let group = project.workspaceGroup(of: workspace) else {
@@ -102,7 +102,7 @@ extension ReviewStore {
 
     /// Asks this Mac's host for an agent's Delete of a workspace of several repositories the window does not hold,
     /// which the host refuses; shows its notice.
-    private func askHeld(_ facts: WorkspaceChangeFacts, of workspace: WorkspaceModel, name: String, ask: HostDeleteAsk)
+    private func askHeld(_ facts: WorkspaceChangeFacts, of workspace: WorkspaceModel, name: String, ask: HostChangeAsk)
         async -> MCPToolResult
     {
         let answer: AgentToolAnswer

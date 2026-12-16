@@ -20,14 +20,8 @@ extension AgentWorkspaceBroker {
         let project = info.project
         guard case .workspace(let workspace) = target(of: arguments, for: info, to: .delete),
             let review = app.reviews?.presentedStore(for: project) ?? project.review
-        else {
-            switch await app.runInHost(tool, arguments: arguments, agentID: agentID) {
-            case .success(let answer): return answer.result
-            case .failure(let error):
-                return .error(AppStore.hostToolFailure(tool, error, check: DrakkarMCPTools.listWorkspaces))
-            }
-        }
-        let ask: ReviewStore.HostDeleteAsk = { facts throws(HostError) in
+        else { return await hostAnswer(tool, arguments, agentID: agentID) }
+        let ask: ReviewStore.HostChangeAsk = { facts throws(HostError) in
             let rows = app.workspaceRowsFacts(of: project)
             let answer = await app.runInHost(tool, arguments: arguments, agentID: agentID, rows: rows, change: facts)
             return try answer.get()

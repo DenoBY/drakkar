@@ -169,7 +169,7 @@ struct ReviewMergeOnDiskTests {
     @Test("merge_workspace refuses while a stop waits, before it asks to commit what is uncommitted")
     func agentMergeRefusedWhileStopped() async throws {
         let fixture = try await fixture()
-        let (review, workspace, disk) = (fixture.review, fixture.workspace, fixture.disk)
+        let (workspace, disk) = (fixture.workspace, fixture.disk)
         try disk.write("shared.txt", "workspace\n", in: workspace.path)
         try await disk.commitAll("workspace edit", in: workspace.path)
         try disk.write("shared.txt", "main\n", in: fixture.repo)
@@ -178,13 +178,11 @@ struct ReviewMergeOnDiskTests {
         _ = try? await disk.git("merge", "main", in: workspace.path)
         await fixture.project.refreshGit()
         let head = try await disk.git("rev-parse", "main", in: fixture.repo)
-        let report = await review.mergeForAgent(workspace, deleteAfter: false, title: nil, caller: "x")
+        let result = try await fixture.project.mergeByAgent(workspace)
         #expect(
-            report.outcome
-                == .refused(
-                    "A merge of main is stopped halfway in \(workspace.name): the user finishes or aborts it in "
-                        + "Review. Try again once it is done."
-                )
+            result.text
+                == "Not merged: A merge of main is stopped halfway in \(workspace.name): the user finishes or aborts it "
+                + "in Review. Try again once it is done."
         )
         #expect(try await disk.git("rev-parse", "main", in: fixture.repo) == head)
     }
