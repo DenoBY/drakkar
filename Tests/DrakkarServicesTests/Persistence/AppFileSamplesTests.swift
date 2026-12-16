@@ -151,6 +151,39 @@ struct AppFileSamplesTests {
         #expect(throws: PersistenceError.self) { try activity.write(folder: folder) }
     }
 
+    @Test("Broken flow approvals are set aside, not written over; unreadable ones are kept and refuse an Allow")
+    func flowApprovalsNotWrittenOver() throws {
+        let temp = try TempFolder()
+        let folder = AppSupportFolder(url: temp.url)
+        let broken = #"{"approved":"a1","version":1}"#
+        try temp.write(broken, to: FlowApprovals.fileName)
+        var approvals = FlowApprovals.read(folder: folder)
+        #expect(approvals.keys.isEmpty)
+        let aside = temp.url.appending(path: "flow-approvals.broken.json")
+        #expect(try Self.text(of: aside) == broken)
+        try approvals.approve("b2")
+        #expect(FlowApprovals.read(folder: folder).keys == ["b2"])
+        #expect(try Self.text(of: aside) == broken)
+
+        let plugins = temp.url.appending(path: FlowPluginImporter.approvalsName)
+        try FileManager.default.createDirectory(at: plugins, withIntermediateDirectories: false)
+        var unreadable = FlowApprovals.read(folder: folder, name: FlowPluginImporter.approvalsName)
+        #expect(throws: PersistenceError.self) { try unreadable.approve("c3") }
+        #expect(throws: PersistenceError.self) { try unreadable.recordChange("c3", by: "claude") }
+        #expect(FilePaths.isFolder(plugins))
+    }
+
+    @Test("A broken flow-activity.json is set aside before the activity is written")
+    func flowActivityBroken() throws {
+        let temp = try TempFolder()
+        let folder = AppSupportFolder(url: temp.url)
+        try temp.write("not json", to: FlowActivity.fileName)
+        #expect(FlowActivity.read(folder: folder) == nil)
+        try FlowActivity(flows: []).write(folder: folder)
+        #expect(try Self.text(of: temp.url.appending(path: "flow-activity.broken.json")) == "not json")
+        #expect(FlowActivity.read(folder: folder) == FlowActivity(flows: []))
+    }
+
     @Test("A history folder's .authors.json reads as written and is written back the same")
     func flowVersionAuthors() throws {
         let temp = try TempFolder()

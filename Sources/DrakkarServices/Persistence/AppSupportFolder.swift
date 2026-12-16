@@ -49,7 +49,8 @@ extension PersistenceError {
     init(writing file: URL, _ error: VersionedFileError) {
         let path = file.path(percentEncoded: false)
         switch error {
-        case .newer(let version): self = .unsupportedVersion(path: path, version: version)
+        case .newer(let version), .older(let version): self = .unsupportedVersion(path: path, version: version)
+        case .readFailed(let reason): self = .readFailed(path: path, reason: reason)
         case .encodeFailed(let reason), .writeFailed(let reason): self = .writeFailed(path: path, reason: reason)
         }
     }

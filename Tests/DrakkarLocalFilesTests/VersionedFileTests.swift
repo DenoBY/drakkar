@@ -366,6 +366,26 @@ struct VersionedFileTests {
         #expect(BrokenFile.setAside(temp.url.appending(path: "gone.json")) == nil)
     }
 
+    @Test("In a folder of one file per element, the copy, the older and the broken file are hidden")
+    func hiddenInElementFolder() throws {
+        let temp = try TempFolder()
+        let url = temp.url.appending(path: "api.json")
+        let upgraded = VersionedFile<Journal>(url: url, versions: TopToHead.self, inElementFolder: true)
+        _ = try temp.write(#"{"version": 3, "top": 7, "path": "/a", "at": 0}"#, to: "api.json")
+        let read = try #require(upgraded.read().content)
+        try upgraded.write(read)
+        #expect(upgraded.sibling(marked: "v3").lastPathComponent == ".api.v3.json")
+        #expect(try Self.names(in: temp) == ["api.json", ".api.v3.json"])
+
+        let older = VersionedFile<Journal>(url: url, versions: Five.self, inElementFolder: true)
+        guard case .missing = older.read() else { Issue.record("read an older file"); return }
+        #expect(try Self.names(in: temp) == [".api.v4.old.json", ".api.v3.json"])
+
+        _ = try temp.write("not json", to: "api.json")
+        #expect(older.setAside()?.lastPathComponent == ".api.broken.json")
+        #expect(try Self.names(in: temp) == [".api.v4.old.json", ".api.v3.json", ".api.broken.json"])
+    }
+
     @Test("A file that cannot be read is told apart from a broken one and is kept")
     func unreadable() throws {
         let temp = try TempFolder()

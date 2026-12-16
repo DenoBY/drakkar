@@ -278,7 +278,7 @@ package actor AutomationRunner {
     /// Tells of the Inbox items the runs' processes left, once each: a run that ended while no scheduler ran is told
     /// of by the next.
     private func tellOfLeftNotices() async {
-        for name in AutomationDisk.names(in: places.runNotices) where name.hasSuffix(".json") {
+        for name in AutomationDisk.names(in: places.runNotices) where !name.hasPrefix(".") && name.hasSuffix(".json") {
             let file = places.runNotices.appending(path: name, directoryHint: .notDirectory)
             let notices = AutomationRunNotices.read(file)
             // Gone first: another copy that reads it meanwhile tells of the same once more, at most.

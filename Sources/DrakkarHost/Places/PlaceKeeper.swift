@@ -25,7 +25,8 @@ package actor PlaceKeeper {
     private let platform: any HostPlatform
     /// The user's home on the machine, where a path with `~/` starts.
     private let home: URL
-    private let file: VersionedFile<PlaceBookFile>?
+    /// The data folder `places.json` is in; `nil` keeps the list in memory.
+    private let folder: URL?
     private let bundles: URL
     /// What git runs with to reach an origin: on a server, its own key and no prompt.
     private let remoteEnvironment: @Sendable () async -> [String: String]
@@ -65,7 +66,7 @@ package actor PlaceKeeper {
         self.git = git
         self.platform = platform
         self.home = home
-        file = folder.map { PlaceBookFile.file(in: $0) }
+        self.folder = folder
         bundles =
             folder?.appending(path: Self.bundlesFolderName, directoryHint: .isDirectory)
             ?? FileManager.default.temporaryDirectory.appending(
@@ -611,6 +612,11 @@ package actor PlaceKeeper {
         let book = read() ?? PlaceBookFile()
         self.book = book
         return book
+    }
+
+    /// The list's file, `nil` for a list kept in memory.
+    private var file: VersionedFile<PlaceBookFile>? {
+        folder.map { PlaceBookFile.file(in: $0) }
     }
 
     private func read() -> PlaceBookFile? {

@@ -10,9 +10,10 @@ import DrakkarModel
 /// The workspace run log of the host's projects, in `workspace-runs.json` of its data folder (0600: the output may
 /// hold keys), never in a repository; without a folder, only while the host runs.
 ///
-/// The file is a cache: a broken one starts empty and is replaced by the next change, and entries whose folder is gone
-/// are dropped when it is read. One from a newer Drakkar, or one that cannot be read, also starts empty but is not
-/// written over in this run. Each change that changes something writes the file whole.
+/// The file is a journal: losing it loses only past runs' output. A broken one is set aside and the log starts empty,
+/// and entries whose folder is gone are dropped when it is read. One from a newer Drakkar, one that cannot be read, or
+/// a broken one that could not be set aside, also starts empty but is not written over in this run. Each change that
+/// changes something writes the file whole.
 actor WorkspaceRunFile {
     static let fileName = "workspace-runs.json"
 
@@ -25,7 +26,7 @@ actor WorkspaceRunFile {
     private let url: URL?
     private let log: DrakkarLog
     private var runs: WorkspaceRuns?
-    /// The file on disk is one this run must not replace: unreadable, or of another version.
+    /// The file on disk is one this run must not replace: unreadable, of another version, or broken and not set aside.
     private var keepsFile = false
 
     /// Keeps the log in `folder`, `nil` for memory only.
@@ -90,7 +91,9 @@ actor WorkspaceRunFile {
             // Reading a newer layout could drop what this version does not know, and the next write would erase it.
             log.error("Workspace runs are of version \(version), not \(file.version); left as they are")
         case .broken:
-            log.error("Workspace runs file is not readable; starting empty")
+            let setAside = file.setAside() != nil
+            log.error("Workspace runs file is broken; starting empty", detail: setAside ? "set aside" : "left as it is")
+            if !setAside { keepsFile = true }
         }
         if found.keepsFile { keepsFile = true }
         return WorkspaceRuns()

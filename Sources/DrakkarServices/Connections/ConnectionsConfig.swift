@@ -92,7 +92,7 @@ package actor ConnectionsConfig {
     /// Drakkar's Application Support folder, where the confirmed keys of SSH hosts are.
     private let supportFolder: AppSupportFolder
     /// The renames whose values are on their way in Keychain; it is there only until both files hold the new names.
-    private let movingFile: VersionedFile<[ConnectionRename]>
+    private let movingURL: URL
     /// True while values move in Keychain for a rename; another one waits in ``waitingToMove``.
     private var isMoving = false
     /// The names ``add(_:)`` writes values under, before the file has them.
@@ -108,7 +108,7 @@ package actor ConnectionsConfig {
         supportFolder = folder
         liveFile = folder.file(Self.fileName)
         allowedFile = folder.file(Self.allowedFileName)
-        movingFile = Self.renamesFile(folder.file("connections-moving.json"))
+        movingURL = folder.file("connections-moving.json")
         secrets = ConnectionSecrets(keychain: keychain)
         signIns = ConnectionSignIns(secrets: secrets, folder: folder)
     }
@@ -530,11 +530,17 @@ package actor ConnectionsConfig {
 
     /// Notes renames whose values are about to move, so that a crash halfway costs no value (``recoverMoves()``).
     private func noteMoving(_ renames: [ConnectionRename]) throws(ConnectionsConfigError) {
+        let movingFile = movingFile
         do throws(VersionedFileError) {
+            _ = try movingFile.contentToChange()
             try movingFile.write(renames)
         } catch {
             throw .notSaved(PersistenceError(writing: movingFile.url, error))
         }
+    }
+
+    private var movingFile: VersionedFile<[ConnectionRename]> {
+        Self.renamesFile(movingURL)
     }
 
     private func forgetMoving() {
@@ -986,13 +992,13 @@ package actor ConnectionsConfig {
         }
     }
 
-    /// The allowed copy for adding to it: a broken one goes aside, a newer Drakkar's stays untouched.
+    /// The allowed copy for adding to it: a broken one goes aside; a newer Drakkar's, an unreadable one, or a broken
+    /// one that could not go aside stays untouched.
     private func allowedForWriting() throws(ConnectionsConfigError) -> [Connection] {
         do throws(PersistenceError) {
             return try read(allowedFile)
         } catch {
-            if case .unsupportedVersion = error { throw .notSaved(error) }
-            _ = BrokenFile.setAside(allowedFile)
+            guard case .invalidData = error, BrokenFile.setAside(allowedFile) != nil else { throw .notSaved(error) }
             return []
         }
     }
@@ -1002,8 +1008,7 @@ package actor ConnectionsConfig {
         do throws(PersistenceError) {
             return try read(liveFile)
         } catch {
-            if case .unsupportedVersion = error { throw .notSaved(error) }
-            guard BrokenFile.setAside(liveFile) != nil else { throw .notSaved(error) }
+            guard case .invalidData = error, BrokenFile.setAside(liveFile) != nil else { throw .notSaved(error) }
             return allowed
         }
     }

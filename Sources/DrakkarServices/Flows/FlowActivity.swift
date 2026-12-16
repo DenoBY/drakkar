@@ -73,12 +73,14 @@ struct FlowActivity: Sendable, Hashable {
         return found.content.map(FlowActivity.init(stored:))
     }
 
-    /// Writes the activity to `folder`.
+    /// Writes the activity to `folder`; a broken file is set aside first, and one that could not be is not written
+    /// over.
     ///
-    /// - Throws: `PersistenceError.writeFailed`, `.unsupportedVersion` over a newer Drakkar's file.
+    /// - Throws: `PersistenceError.writeFailed`, `.readFailed`, `.unsupportedVersion` over a newer Drakkar's file.
     func write(folder: AppSupportFolder) throws(PersistenceError) {
         let file = Self.file(in: folder)
         do throws(VersionedFileError) {
+            _ = try file.contentToChange()
             try file.write(Stored(flows: flows))
         } catch {
             throw PersistenceError(writing: file.url, error)

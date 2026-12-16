@@ -7,8 +7,9 @@ import Foundation
 /// this Mac read its notices.
 ///
 /// Never taken for the truth: the server's own answer replaces it as soon as it answers. The notes are the one
-/// exception: they wait here for the server, which takes them when it answers.
-package struct MachineCache: Codable, Sendable, Hashable {
+/// exception: they wait here for the server, which takes them when it answers, and are kept apart from the cache
+/// (``FileMachineCache``).
+package struct MachineCache: Sendable, Hashable {
     package var places: [PlaceSnapshot]
     /// The place in the machine's journal of notices this Mac read up to; `nil` before it read any.
     package var notices: NoticePlace?
@@ -16,7 +17,8 @@ package struct MachineCache: Codable, Sendable, Hashable {
     package var inbox: [InboxItem]?
     /// The machine's automations as last read, by their folders' names; `nil` when they were never read.
     package var automations: [AutomationEntry]?
-    /// The moves whose machine kept its copy that the bell told of, so each is told once; this Mac's cache keeps them.
+    /// The moves whose machine kept its copy that the bell told of, so each is told once; this Mac's `seen.json` keeps
+    /// them.
     package var toldStayedMoves: [UUID]?
 
     package init(
@@ -44,19 +46,6 @@ package struct MachineCache: Codable, Sendable, Hashable {
         merged.automations = newer.automations ?? automations
         merged.toldStayedMoves = newer.toldStayedMoves ?? toldStayedMoves
         return merged
-    }
-
-    private enum CodingKeys: String, CodingKey {
-        case places, notices, inbox, automations, toldStayedMoves
-    }
-
-    package init(from decoder: any Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        places = try container.decodeIfPresent([PlaceSnapshot].self, forKey: .places) ?? []
-        notices = try container.decodeIfPresent(NoticePlace.self, forKey: .notices)
-        inbox = try container.decodeIfPresent([InboxItem].self, forKey: .inbox)
-        automations = try container.decodeIfPresent([AutomationEntry].self, forKey: .automations)
-        toldStayedMoves = try container.decodeIfPresent([UUID].self, forKey: .toldStayedMoves)
     }
 }
 
@@ -200,12 +189,19 @@ package protocol MachineCacheStoring: Sendable {
     func save(_ cache: MachineCache, for host: HostID) async
 }
 
-/// What this Mac last knew of each machine, in `machines/<host id>/cache.json` of the data folder.
+/// What this Mac last knew of each machine, in `machines/<host id>/` of the data folder: the cache in `cache.json`,
+/// the notes held for its places in `held-notes.json`, what this Mac read and told of it in `seen.json`.
 package actor FileMachineCache: MachineCacheStoring {
     private let folder: URL
-    /// Servers whose cache is of another layout or cannot be read: this run must not write over the notes it may hold.
-    private var keptFiles: Set<HostID> = []
+    /// The files of each server this run must not write over: of another layout, unreadable, or the source of a split
+    /// not yet written apart.
+    private var keptFiles: [HostID: Set<Part>] = [:]
     private static let log = DrakkarLog(.machines)
+
+    /// One of a machine's files.
+    enum Part: Hashable, CaseIterable {
+        case cache, heldNotes, seen
+    }
 
     /// - Parameter folder: Drakkar's data folder.
     package init(folder: AppSupportFolder) {
@@ -213,62 +209,150 @@ package actor FileMachineCache: MachineCacheStoring {
     }
 
     package func load(_ host: HostID) -> MachineCache? {
-        guard let file = file(of: host) else { return nil }
-        switch file.read() {
-        case .missing:
-            return nil
-        case .content(let cache, _):
-            return cache
-        case .unreadable(let reason):
-            Self.log.error("A server's cache cannot be read; left as it is", detail: reason)
-        case .newer(let version), .older(let version):
-            Self.log.error("A server's cache is of layout \(version); left as it is")
-        case .broken(let error):
-            // The server's answer makes a new copy, but the notes it may hold have no other.
-            Self.log.error("A server's cache does not read", error: error)
-            if file.setAside() != nil { return nil }
+        guard let folder = folder(of: host) else { return nil }
+        var kept = Set<Part>()
+        defer { keptFiles[host] = kept }
+        // The parts split off v0.4.0's cache are read, and written apart, before the cache can be written over.
+        let held = content(of: heldNotesFile(in: folder), part: .heldNotes, kept: &kept)?.content
+        let seen = content(of: seenFile(in: folder), part: .seen, kept: &kept)?.content
+        let read = content(of: cacheFile(in: folder), part: .cache, kept: &kept)
+        let cache = read?.content
+        // A cache from before the split may still be the only copy of the part not read.
+        if let read, read.version < MachineCacheFile.Versions.v7.rawValue, !kept.isDisjoint(with: [.heldNotes, .seen]) {
+            kept.insert(.cache)
         }
-        keptFiles.insert(host)
-        return nil
+        guard held != nil || seen != nil || cache != nil else { return nil }
+        var places = (cache?.places ?? []).map { place in
+            var place = place
+            place.heldNotes = nil
+            return place
+        }
+        for heldPlace in held?.places ?? [] {
+            if let index = places.firstIndex(where: { $0.root == heldPlace.root }) {
+                places[index].heldNotes = heldPlace.notes
+            } else {
+                places.append(
+                    PlaceSnapshot(root: heldPlace.root, home: heldPlace.home, branch: nil, heldNotes: heldPlace.notes)
+                )
+            }
+        }
+        return MachineCache(
+            places: places,
+            notices: seen?.notices,
+            inbox: cache?.inbox,
+            automations: cache?.automations,
+            toldStayedMoves: seen?.toldStayedMoves
+        )
     }
 
     package func save(_ cache: MachineCache, for host: HostID) {
-        guard let file = file(of: host), !keptFiles.contains(host) else { return }
-        do throws(VersionedFileError) {
-            try file.write(cache)
-        } catch {
-            Self.log.error("A server's cache not written", detail: error.sentence)
-        }
-    }
-
-    /// The cache of `host`, `{"version": 6, …}` on one line with keys sorted; `nil` for an id that is no plain folder
-    /// name.
-    func file(of host: HostID) -> VersionedFile<MachineCache>? {
-        url(of: host).map {
-            VersionedFile(
-                url: $0,
-                versions: Versions.self,
-                coding: VersionedFileCoding(pretty: false, sortedKeys: true, escapesSlashes: true)
-            )
-        }
-    }
-
-    private enum Versions: Int, DataFileVersions {
-        case v6 = 6
-
-        static let kind = DataFileKind.userData
-
-        func upgraded(_ file: JSONValue) -> JSONValue? {
-            switch self {
-            case .v6: nil
+        guard let folder = folder(of: host) else { return }
+        let kept = keptFiles[host] ?? []
+        let held = HeldNotesFile(
+            places: cache.places.compactMap { place in
+                place.heldNotes.map { HeldNotesFile.Place(root: place.root, home: place.home, notes: $0) }
             }
+        )
+        let seen = SeenFile(notices: cache.notices, toldStayedMoves: cache.toldStayedMoves)
+        let places = cache.places.map { place in
+            var place = place
+            place.heldNotes = nil
+            return place
+        }
+        var userDataWritten = true
+        if !kept.contains(.heldNotes) { userDataWritten = write(held, to: heldNotesFile(in: folder)) }
+        if !kept.contains(.seen) { userDataWritten = write(seen, to: seenFile(in: folder)) && userDataWritten }
+        // Until the notes and what was seen are in their own files, the old cache may be the only copy of them.
+        guard userDataWritten, !kept.contains(.cache) else { return }
+        _ = write(
+            MachineCacheFile(places: places, inbox: cache.inbox, automations: cache.automations),
+            to: cacheFile(in: folder)
+        )
+    }
+
+    /// The content of `file` and the version it was read at, written at once when it came from the file it was split
+    /// off; `nil` with `part` kept when the file must be left as it is.
+    private func content<Content>(
+        of file: VersionedFile<Content>,
+        part: Part,
+        kept: inout Set<Part>
+    ) -> (content: Content, version: Int)? {
+        let name = file.url.lastPathComponent
+        switch file.read() {
+        case .missing:
+            return nil
+        case .content(let content, let version):
+            guard file.splitFrom != nil, version < file.version, !write(content, to: file) else {
+                return (content, version)
+            }
+            // The file it came from must stay until this one is written; a save tries this one again.
+            kept.insert(.cache)
+            return (content, version)
+        case .newer where file.replacesNewer:
+            return nil
+        case .unreadable(let reason):
+            Self.log.error("A server's \(name) cannot be read; left as it is", detail: reason)
+        case .newer(let version), .older(let version):
+            Self.log.error("A server's \(name) is of layout \(version); left as it is")
+        case .broken(let error):
+            Self.log.error("A server's \(name) does not read", error: error)
+            if file.setAside() != nil { return nil }
+        }
+        kept.insert(part)
+        return nil
+    }
+
+    /// Writes `content` to `file`; false when it was not written.
+    private func write<Content>(_ content: Content, to file: VersionedFile<Content>) -> Bool {
+        do throws(VersionedFileError) {
+            try file.write(content)
+            return true
+        } catch {
+            Self.log.error("A server's \(file.url.lastPathComponent) not written", detail: error.sentence)
+            return false
         }
     }
 
-    /// The cache of `host`; `nil` for an id that is no plain folder name.
-    private func url(of host: HostID) -> URL? {
+    /// The cache of the server whose files are in `folder`, `{"version": 7, …}` on one line with keys sorted.
+    func cacheFile(in folder: URL) -> VersionedFile<MachineCacheFile> {
+        VersionedFile(
+            url: folder.appending(path: "cache.json"),
+            versions: MachineCacheFile.Versions.self,
+            coding: Self.coding,
+            replacesNewer: true
+        )
+    }
+
+    /// The notes held for the server whose files are in `folder`, split off its cache.
+    func heldNotesFile(in folder: URL) -> VersionedFile<HeldNotesFile> {
+        VersionedFile(
+            url: folder.appending(path: "held-notes.json"),
+            versions: HeldNotesFile.Versions.self,
+            coding: Self.coding,
+            splitFrom: Self.splitFrom(in: folder)
+        )
+    }
+
+    /// What this Mac read and told of the server whose files are in `folder`, split off its cache.
+    func seenFile(in folder: URL) -> VersionedFile<SeenFile> {
+        VersionedFile(
+            url: folder.appending(path: "seen.json"),
+            versions: SeenFile.Versions.self,
+            coding: Self.coding,
+            splitFrom: Self.splitFrom(in: folder)
+        )
+    }
+
+    private static let coding = VersionedFileCoding(pretty: false, sortedKeys: true, escapesSlashes: true)
+
+    private static func splitFrom(in folder: URL) -> DataFileSplit {
+        .init(folder.appending(path: "cache.json"), ownSince: MachineCacheFile.Versions.v7.rawValue)
+    }
+
+    /// The folder of the files of `host`; `nil` for an id that is no plain folder name.
+    func folder(of host: HostID) -> URL? {
         let name = host.rawValue
         guard !name.isEmpty, !name.hasPrefix("."), !name.contains("/") else { return nil }
-        return folder.appending(path: name, directoryHint: .isDirectory).appending(path: "cache.json")
+        return folder.appending(path: name, directoryHint: .isDirectory)
     }
 }

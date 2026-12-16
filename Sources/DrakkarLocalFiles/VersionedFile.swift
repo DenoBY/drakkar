@@ -80,7 +80,13 @@ package struct VersionedFile<Content: Codable & Sendable>: Sendable {
     package let coding: Coding
     /// True for a cache any build rebuilds even when newer: a write replaces a newer build's file too.
     package let replacesNewer: Bool
+    /// The file this one's content was part of, read while there is none of its own.
+    package let splitFrom: DataFileSplit?
+    /// True for a file of a folder of one file per element: the files kept beside it have names starting with a dot,
+    /// which a listing of the elements skips (``sibling(marked:)``).
+    package let inElementFolder: Bool
     private let upgrade: @Sendable (JSONValue, Int) throws -> JSONValue
+    private let kindOfVersion: @Sendable (Int) -> DataFileKind
 
     /// A file of the versions `versions` lists: written as the last, read back to the first.
     package init<Versions: DataFileVersions>(
@@ -90,7 +96,9 @@ package struct VersionedFile<Content: Codable & Sendable>: Sendable {
         mode: mode_t? = nil,
         temporaryFolder: URL? = nil,
         coding: Coding = .readable,
-        replacesNewer: Bool = false
+        replacesNewer: Bool = false,
+        splitFrom: DataFileSplit? = nil,
+        inElementFolder: Bool = false
     ) {
         precondition(Versions.countsUpByOne, "\(Versions.self) skips a version")
         precondition(!replacesNewer || Versions.kind == .cache, "Only a cache replaces a newer file")
@@ -103,31 +111,98 @@ package struct VersionedFile<Content: Codable & Sendable>: Sendable {
         self.temporaryFolder = temporaryFolder
         self.coding = coding
         self.replacesNewer = replacesNewer
+        self.splitFrom = splitFrom
+        self.inElementFolder = inElementFolder
         upgrade = { try Versions.upgrade($0, from: $1) }
+        kindOfVersion = { Versions.kind(ofVersion: $0) }
     }
 
     /// Reads the file; a broken one stays where it is, an older one is settled (``settlingOlder(_:)``).
+    ///
+    /// With no file, the file ``splitFrom`` names reads in its place while it is of a version before the split this
+    /// Drakkar reads, as `content` of that version: the caller writes it to a file of its own before that file is
+    /// written over.
     package func read() -> Found {
         do {
-            guard let data = try Self.contents(of: url) else { return .missing }
+            guard let data = try Self.contents(of: url) else { return try readSplitFrom() }
             return settlingOlder(decode(data))
         } catch {
             return .unreadable(reason: ErrorText.of(error))
         }
     }
 
+    /// Reads the file as ``read()`` does, but leaves one older than ``oldestVersion`` where it is, as
+    /// ``Found/older(version:)``: for a reader of a file other processes write, where only a writer, under the
+    /// writers' lock, sets it aside, so a reader of another build cannot move a file just written.
+    package func readLeavingOlder() -> Found {
+        do {
+            guard let data = try Self.contents(of: url) else { return try readSplitFrom() }
+            return decode(data)
+        } catch {
+            return .unreadable(reason: ErrorText.of(error))
+        }
+    }
+
+    /// Reads the file for a change of it: a broken one is first set aside (``setAside()``), and an older one
+    /// settled (``settlingOlder(_:)``), so the write that follows overwrites nothing that could still be fixed or read.
+    ///
+    /// - Returns: The content; `nil` when there is no file, or it was set aside.
+    /// - Throws: ``VersionedFileError/newer(version:)``, ``VersionedFileError/older(version:)`` or
+    ///   ``VersionedFileError/readFailed(reason:)`` when the file must be left as it is.
+    package func contentToChange() throws(VersionedFileError) -> Content? {
+        switch read() {
+        case .missing:
+            return nil
+        case .content(let content, _):
+            return content
+        case .newer(let version):
+            throw .newer(version: version)
+        case .older(let version):
+            throw .older(version: version)
+        case .unreadable(let reason):
+            throw .readFailed(reason: reason)
+        case .broken:
+            guard setAside() != nil else { throw .readFailed(reason: "It does not read and could not be set aside.") }
+            return nil
+        }
+    }
+
+    /// Changes the content and writes it, from `empty` when there is no file or it was set aside
+    /// (``contentToChange()``).
+    ///
+    /// - Throws: What ``contentToChange()`` and ``write(_:)`` throw.
+    package func update(from empty: Content, _ change: (inout Content) throws(VersionedFileError) -> Void)
+        throws(VersionedFileError)
+    {
+        var content = try contentToChange() ?? empty
+        try change(&content)
+        try write(content)
+    }
+
+    /// What the file of `version` holds (``DataFileVersions/kind(ofVersion:)``).
+    package func kind(ofVersion version: Int) -> DataFileKind {
+        kindOfVersion(version)
+    }
+
+    private func readSplitFrom() throws(POSIXError) -> Found {
+        guard let splitFrom, let data = try Self.contents(of: splitFrom.url),
+            let stated = statedVersion(of: data), stated < splitFrom.ownSince, stated >= oldestVersion
+        else { return .missing }
+        return decode(data)
+    }
+
     /// What `found`, decoded from the file's bytes on disk, leaves of a file older than ``oldestVersion``.
     ///
-    /// Such a file reads as missing: the user's is first moved aside (``OlderFiles``) and stays
-    /// ``Found/older(version:)`` when it cannot be; a cache is written over by the next write. A caller that reads the
-    /// bytes itself passes ``decode(_:)`` through it.
+    /// Such a file reads as missing: the user's, as its version's kind tells, is first moved aside (``OlderFiles``)
+    /// and stays ``Found/older(version:)`` when it cannot be; a cache is written over by the next write. A caller that
+    /// reads the bytes itself passes ``decode(_:)`` through it.
     package func settlingOlder(_ found: Found) -> Found {
         guard case .older(let older) = found else { return found }
-        switch kind {
+        switch kind(ofVersion: older) {
         case .cache:
             return .missing
         case .userData:
-            if OlderFiles.setAside(url, version: older) != nil { return .missing }
+            if OlderFiles.setAside(url, version: older, hidden: inElementFolder) != nil { return .missing }
             let movedByAnother = access(url.path(percentEncoded: false), F_OK) != 0
             return movedByAnother ? .missing : found
         }
@@ -188,25 +263,28 @@ package struct VersionedFile<Content: Codable & Sendable>: Sendable {
 
     /// Checks the file on disk before a write, and keeps a copy of the user's file of an older version.
     ///
-    /// A newer file stops the write, unless ``replacesNewer``; an older one is copied to
-    /// `<name>.v<version>.<extension>` beside it, the copy of an earlier version removed. A caller that writes the
-    /// bytes of ``encode(_:)`` itself calls it first.
+    /// A newer file stops the write, unless ``replacesNewer``; an older one of the user's, as its version's kind
+    /// tells, is copied to `<name>.v<version>.<extension>` beside it (``sibling(marked:)``), the copy of an earlier
+    /// version removed. A caller that writes the bytes of ``encode(_:)`` itself calls it first.
     ///
     /// - Throws: ``VersionedFileError/newer(version:)``, or ``VersionedFileError/writeFailed(reason:)`` when the copy
     ///   could not be made.
     package func keepOlderCopy() throws(VersionedFileError) {
-        if replacesNewer { return }
+        if replacesNewer && kind(ofVersion: oldestVersion) == .cache { return }
         guard let data = try? Self.contents(of: url), let found = statedVersion(of: data) else { return }
-        if found > version { throw .newer(version: found) }
-        guard kind == .userData, found < version else { return }
-        let copy = OlderFiles.sibling(of: url, marked: "v\(found)")
+        if found > version {
+            if replacesNewer { return }
+            throw .newer(version: found)
+        }
+        guard found < version, kind(ofVersion: found) == .userData else { return }
+        let copy = sibling(marked: "v\(found)")
         do {
             try AtomicFile.write(data, to: copy, mode: mode, temporaryFolder: temporaryFolder)
         } catch {
             throw .writeFailed(reason: ErrorText.of(error))
         }
         for earlier in stride(from: 1, to: found, by: 1) {
-            _ = unlink(OlderFiles.sibling(of: url, marked: "v\(earlier)").path(percentEncoded: false))
+            _ = unlink(sibling(marked: "v\(earlier)").path(percentEncoded: false))
         }
     }
 
@@ -230,7 +308,14 @@ package struct VersionedFile<Content: Codable & Sendable>: Sendable {
     ///
     /// - Returns: Where it went; `nil` when it could not be moved.
     package func setAside() -> URL? {
-        BrokenFile.setAside(url)
+        BrokenFile.setAside(url, hidden: inElementFolder)
+    }
+
+    /// The file kept beside this one under `mark`: `<name>.<mark>.<extension>`, its name starting with a dot
+    /// ``inElementFolder``; `v<N>` is the copy before a write, `v<N>.old` the set-aside older file, `broken` the
+    /// set-aside broken one.
+    package func sibling(marked mark: String) -> URL {
+        OlderFiles.sibling(of: url, marked: mark, hidden: inElementFolder)
     }
 
     /// Removes the file; one that is not there is no failure.
@@ -312,6 +397,19 @@ package struct VersionedFile<Content: Codable & Sendable>: Sendable {
     }
 }
 
+/// The file that held the content of a ``VersionedFile`` until it was split off into a file of its own.
+package struct DataFileSplit: Sendable, Hashable {
+    package let url: URL
+    /// The first version of the file of its own: the file split from, of an earlier version the file reads, is read
+    /// through the file's steps while it has no file of its own.
+    package let ownSince: Int
+
+    package init(_ url: URL, ownSince: Int) {
+        self.url = url
+        self.ownSince = ownSince
+    }
+}
+
 /// The layout of the bytes of a ``VersionedFile``, as each file has always had them.
 package struct VersionedFileCoding: Sendable, Hashable {
     /// How dates are written.
@@ -350,6 +448,10 @@ package struct VersionedFileCoding: Sendable, Hashable {
 package enum VersionedFileError: Error, Sendable, Hashable {
     /// The file on disk is a newer Drakkar's.
     case newer(version: Int)
+    /// The file on disk is older than this Drakkar reads and could not be set aside.
+    case older(version: Int)
+    /// The file on disk could not be read, or is broken and could not be set aside.
+    case readFailed(reason: String)
     case encodeFailed(reason: String)
     case writeFailed(reason: String)
 }
@@ -358,7 +460,8 @@ extension VersionedFileError: UserFacingError {
     package var sentence: String {
         switch self {
         case .newer(let version): "It was written by a newer Drakkar (version \(version))."
-        case .encodeFailed(let reason), .writeFailed(let reason): reason
+        case .older(let version): "It was written by an older Drakkar (version \(version)) and could not be set aside."
+        case .readFailed(let reason), .encodeFailed(let reason), .writeFailed(let reason): reason
         }
     }
 }
@@ -367,14 +470,12 @@ extension VersionedFileError: UserFacingError {
 package enum BrokenFile {
     /// Moves `file` to `<name>.broken.<extension>` beside it, replacing an older one.
     ///
+    /// - Parameters:
+    ///   - file: The file.
+    ///   - hidden: Whether the name starts with a dot, for a folder of one file per element.
     /// - Returns: Where it went; `nil` when it could not be moved.
-    package static func setAside(_ file: URL) -> URL? {
-        let name = file.deletingPathExtension().lastPathComponent
-        let ext = file.pathExtension
-        let broken = file.deletingLastPathComponent().appending(
-            path: ext.isEmpty ? "\(name).broken" : "\(name).broken.\(ext)",
-            directoryHint: .notDirectory
-        )
+    package static func setAside(_ file: URL, hidden: Bool = false) -> URL? {
+        let broken = OlderFiles.sibling(of: file, marked: "broken", hidden: hidden)
         guard rename(file.path(percentEncoded: false), broken.path(percentEncoded: false)) == 0 else { return nil }
         return broken
     }

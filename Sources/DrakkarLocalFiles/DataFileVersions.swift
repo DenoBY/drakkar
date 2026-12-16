@@ -15,8 +15,12 @@ package enum DataFileKind: Sendable, Hashable {
 /// The first case is the lower bound: a file older than it is not read (``DataFileKind``). The bound moves only in a
 /// commit of its own, which deletes the oldest case and its step; the samples of the released versions stay.
 package protocol DataFileVersions: RawRepresentable<Int>, CaseIterable, Sendable where AllCases == [Self] {
-    /// What the file holds.
+    /// What the file of the current version holds.
     static var kind: DataFileKind { get }
+
+    /// What the file of `version` holds, also of one older than the oldest read: a file that held the user's data
+    /// until a version split it off stays the user's at those versions.
+    static func kind(ofVersion version: Int) -> DataFileKind
 
     /// The file of this version made the next version's file, `nil` for the last version.
     ///
@@ -26,6 +30,10 @@ package protocol DataFileVersions: RawRepresentable<Int>, CaseIterable, Sendable
 }
 
 extension DataFileVersions {
+    package static func kind(ofVersion version: Int) -> DataFileKind {
+        kind
+    }
+
     /// The version written.
     static var current: Self {
         guard let last = allCases.last else { preconditionFailure("\(Self.self) has no version") }

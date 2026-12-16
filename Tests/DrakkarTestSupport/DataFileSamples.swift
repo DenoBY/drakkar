@@ -13,9 +13,11 @@ import Testing
 package struct DataFileSamples: Sendable, CustomTestStringConvertible {
     /// The name of the samples, the file's own unless two kinds share it.
     package let sample: String
+    /// The name of the kind, when its samples are another kind's: a file split off it.
+    private let name: String?
     private let verify: @Sendable (_ samples: [Data]) async throws -> Void
 
-    package var testDescription: String { sample }
+    package var testDescription: String { name ?? sample }
 
     /// What a sample's file written back by today's Drakkar keeps of its bytes.
     package enum Bytes: Sendable {
@@ -33,6 +35,7 @@ package struct DataFileSamples: Sendable, CustomTestStringConvertible {
     ///
     /// - Parameters:
     ///   - sample: The name of the samples in each release's folder.
+    ///   - name: The kind's name, for samples of the file it was split off (``VersionedFile/splitFrom``).
     ///   - bytes: What the current version's sample keeps of its bytes when written back.
     ///   - file: The kind's file in the folder given.
     ///   - write: How the kind's writer writes the file, for one that writes the bytes itself; `nil` for
@@ -40,11 +43,12 @@ package struct DataFileSamples: Sendable, CustomTestStringConvertible {
     /// - Returns: The kind's row of a table of samples.
     package static func of<Content: Codable & Sendable>(
         _ sample: String,
+        as name: String? = nil,
         bytes: Bytes = .same,
         file: @escaping @Sendable (URL) async throws -> VersionedFile<Content>,
         write: (@Sendable (Content, VersionedFile<Content>) throws -> Void)? = nil
     ) -> DataFileSamples {
-        DataFileSamples(sample: sample) { samples in
+        DataFileSamples(sample: sample, name: name) { samples in
             try await Check(bytes: bytes, make: file, writer: write ?? { try $1.write($0) }).run(samples)
         }
     }
@@ -80,7 +84,9 @@ private struct Check<Content: Codable & Sendable> {
             let statedVersion = try Self.statedVersion(of: sample, stamp: file.stamp)
             let stated = try #require(statedVersion, "The sample states no version")
             try #require(stated <= file.version, "A sample of version \(stated), newer than \(file.version)")
-            if stated < file.oldestVersion {
+            if let split = file.splitFrom, stated < split.ownSince, stated >= file.oldestVersion {
+                try splitOff(sample, of: stated, file: file, from: split.url)
+            } else if stated < file.oldestVersion {
                 try await setAside(sample, of: stated, content: content, in: folder.url)
             } else if stated < file.version {
                 try upgraded(sample, of: stated, file: file)
@@ -132,7 +138,7 @@ private struct Check<Content: Codable & Sendable> {
         }
         #expect(version == stated)
         try writer(content, file)
-        let copy = Self.sibling(of: file.url, marked: "v\(stated)")
+        let copy = file.sibling(marked: "v\(stated)")
         #expect(try Data(contentsOf: copy) == sample)
         guard case .content(_, file.version) = file.read() else {
             Issue.record("The file written after the upgrade did not read as the current version")
@@ -144,6 +150,27 @@ private struct Check<Content: Codable & Sendable> {
         #expect(try Data(contentsOf: copy) == sample)
     }
 
+    /// A sample of the file this kind was split off reads through the kind's steps while it has no file of its own;
+    /// the write makes its own file, and leaves the other as it was.
+    private func splitOff(_ sample: Data, of stated: Int, file: VersionedFile<Content>, from source: URL) throws {
+        try Self.put(sample, at: source)
+        guard case .content(let content, let version) = file.read() else {
+            Issue.record("The sample of version \(stated) did not read in place of its own file: \(file.read())")
+            throw SampleError.notRead
+        }
+        #expect(version == stated)
+        try writer(content, file)
+        guard case .content(_, file.version) = file.read() else {
+            Issue.record("The file written from the sample did not read as the current version")
+            throw SampleError.notRead
+        }
+        #expect(try Data(contentsOf: source) == sample)
+        #expect(
+            try Self.names(beside: file.url).sorted()
+                == [file.url.lastPathComponent, source.lastPathComponent].sorted()
+        )
+    }
+
     /// A version older than the oldest read: the user's file is moved aside and reads as missing; a cache reads as
     /// missing and the next write makes the current version.
     private func setAside(_ sample: Data, of stated: Int, content: Content?, in folder: URL) async throws {
@@ -153,9 +180,9 @@ private struct Check<Content: Codable & Sendable> {
             Issue.record("A file of version \(stated), older than \(file.oldestVersion), did not read as missing")
             return
         }
-        switch file.kind {
+        switch file.kind(ofVersion: stated) {
         case .userData:
-            #expect(try Data(contentsOf: Self.sibling(of: file.url, marked: "v\(stated).old")) == sample)
+            #expect(try Data(contentsOf: file.sibling(marked: "v\(stated).old")) == sample)
             #expect(!FileManager.default.fileExists(atPath: file.url.path(percentEncoded: false)))
         case .cache:
             guard let content else { return }
@@ -251,15 +278,6 @@ private struct Check<Content: Codable & Sendable> {
         default:
             value
         }
-    }
-
-    private static func sibling(of file: URL, marked mark: String) -> URL {
-        let ext = file.pathExtension
-        let name = file.deletingPathExtension().lastPathComponent
-        return file.deletingLastPathComponent().appending(
-            path: ext.isEmpty ? "\(name).\(mark)" : "\(name).\(mark).\(ext)",
-            directoryHint: .notDirectory
-        )
     }
 
     private static func names(beside file: URL) throws -> [String] {
