@@ -189,7 +189,7 @@ package struct ServerRequirements: Sendable {
     package func fix(_ kind: ServerRequirement.Kind) -> FixCommand? {
         let library = check.cLibrary
         switch kind {
-        case .tools: return FixCommand.install(missingForClaude, on: library)
+        case .tools: return FixCommand.install(missingForAgent, on: library)
         case .installTools:
             return FixCommand.install(["gzip", "coreutils"], on: library)
         case .ssh: return FixCommand.install(["openssh-client"], on: library)
@@ -250,7 +250,7 @@ package struct ServerRequirements: Sendable {
 
     /// What Claude Code needs on the server: curl for its install, and bash and ripgrep on Alpine, whose
     /// libraries it needs too.
-    private var missingForClaude: [String] {
+    private var missingForAgent: [String] {
         let wanted = check.cLibrary == .musl ? ["bash", "curl", "rg"] : ["curl"]
         let missing = wanted.filter { check.tools[$0] == nil }.map { $0 == "rg" ? "ripgrep" : $0 }
         guard !missing.isEmpty else { return [] }
@@ -259,7 +259,7 @@ package struct ServerRequirements: Sendable {
 
     private var tools: ServerRequirement {
         let found = ["git", "bash", "curl"].filter { check.tools[$0] != nil }
-        let missing = missingForClaude
+        let missing = missingForAgent
         guard !missing.isEmpty else {
             return ServerRequirement(.tools, .met, title: found.isEmpty ? "Tools" : found.joined(separator: ", "))
         }

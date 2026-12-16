@@ -291,7 +291,7 @@ custom_rules:
       - "Sources/DrakkarMachineLink/(ServerSetter|ServerMachines(\\+(Actions|Cards|Known))?|MachineState)\\.swift"
       - "Sources/DrakkarUI/Machines/(MachineSetupModel|MachineSetupView|MachineSetupTaskView|SetupStepParts|MachineModels|MachineDetail)\\.swift"
       - "Sources/DrakkarState/Machines/AgentProxyStore\\.swift"
-    regex: "\\b[Cc]laude\\w*"
+    regex: "\\w*[Cc]laude\\w*"
     excluded_match_kinds: [comment, doccomment, string]
     message: "ARCH-10: Claude's code lives in its adapter (a Claude folder); elsewhere speak of the agent of a kind: adapters[kind], kind.productName, AgentKind.defaultAgent"
     severity: error
