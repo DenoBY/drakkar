@@ -116,7 +116,7 @@ extension DesignTokens {
         /// Changed words inside a line of a waiting change in Merge… that modifies base lines, on its merge-change-fill rows.
         package static let mergeChangeWord = RGBA(hex: 0x6897BB, alpha: 0.30)
         /// Changed words inside a line of a waiting conflict in Merge…, on its merge-conflict-fill band.
-        package static let mergeConflictWord = RGBA(hex: 0xE5776F, alpha: 0.30)
+        package static let mergeConflictWord = RGBA(hex: 0xE5776F, alpha: 0.3)
         /// Lines of a waiting one-side change in Merge… that modifies base lines, across the column and the gutter; its lines are merge-marker-change.
         package static let mergeChangeFill = RGBA(hex: 0x77A6CB, alpha: 0.16)
         /// Lines of a waiting one-side change in Merge… that adds lines to base; its lines are merge-marker-add.

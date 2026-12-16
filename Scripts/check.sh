@@ -62,9 +62,11 @@ step() {
 }
 
 # The Swift theme and the kit's tokens.css are generated from Design/tokens.json: a token changed without
-# gen_theme.swift leaves the app and the mockups on different values. Regenerates them and fails if either changed.
+# gen_theme.swift leaves the app and the mockups on different values. The generator also rewrites the design
+# system's rgba copy of a colour taken at an alpha (`of`, `alpha`) whose base changed. Regenerates them and fails if
+# any changed.
 tokens_fresh() {
-    generated="Sources/DrakkarCore/Design/DesignTokens+Generated.swift Design/tokens.css"
+    generated="Sources/DrakkarCore/Design/DesignTokens+Generated.swift Design/tokens.css Design/tokens.json"
     before=$(cat $generated | shasum)
     swift Scripts/gen_theme.swift || return 1
     [ "$(cat $generated | shasum)" = "$before" ] && return

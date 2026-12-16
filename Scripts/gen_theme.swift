@@ -12,8 +12,11 @@ let cssOutput = root.appendingPathComponent("Design/tokens.css")
 
 struct Token: Decodable {
     let name: String
-    let value: String
+    var value: String
     let usage: String?
+    /// A colour token that is another colour token at an alpha: `"of": "status-working", "alpha": 0.22`.
+    let of: String?
+    let alpha: Double?
 }
 
 struct TextStyle: Decodable {
@@ -103,7 +106,7 @@ if let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] 
     }
 }
 
-let colorValues = Dictionary(tokens.color.tokens.map { ($0.name, $0.value) }, uniquingKeysWith: { first, _ in first })
+var colorValues = Dictionary(tokens.color.tokens.map { ($0.name, $0.value) }, uniquingKeysWith: { first, _ in first })
 
 /// The token name inside `{name}`, or nil for a plain value.
 func reference(_ value: String) -> String? {
@@ -116,6 +119,65 @@ func resolve(_ value: String) -> String {
     guard let target = colorValues[name] else { fail("Unknown token reference \(value)") }
     return resolve(target)
 }
+
+/// `#77A6CB` → (119, 166, 203).
+func channels(_ hex: String, of name: String) -> (Int, Int, Int) {
+    guard hex.hasPrefix("#"), hex.count == 7, let value = Int(hex.dropFirst(), radix: 16) else {
+        fail("\(name) takes an alpha of a #rrggbb colour, not \(hex)")
+    }
+    return (value >> 16, (value >> 8) & 0xFF, value & 0xFF)
+}
+
+/// `0.22` → `.22`, as the design system's rgba values write it.
+func alphaText(_ alpha: Double) -> String {
+    let text = String(format: "%g", alpha)
+    return text.hasPrefix("0.") ? String(text.dropFirst()) : text
+}
+
+/// The rgba value of each `of` + `alpha` token, which the design system reads in place of the reference.
+var derivedValues: [String: String] = [:]
+for token in tokens.color.tokens {
+    switch (token.of, token.alpha) {
+    case (nil, nil): continue
+    case (let base?, let alpha?):
+        guard let target = colorValues[base] else { fail("Unknown colour \(base) under \(token.name)") }
+        let (red, green, blue) = channels(resolve(target), of: token.name)
+        derivedValues[token.name] = "rgba(\(red),\(green),\(blue),\(alphaText(alpha)))"
+    default: fail("\(token.name) needs both of and alpha")
+    }
+}
+
+/// Whether two rgba values are one colour, however their alpha is written (`.30` and `.3`).
+func sameRGBA(_ first: String, _ second: String) -> Bool {
+    func numbers(_ value: String) -> [Double] {
+        value.drop { $0 != "(" }.dropFirst().dropLast().split(separator: ",").compactMap {
+            Double($0.trimmingCharacters(in: .whitespaces))
+        }
+    }
+    return numbers(first) == numbers(second)
+}
+
+/// Keeps the design system's copy of each derived value in Design/tokens.json in step with its base colour.
+let staleValues = tokens.color.tokens.filter { token in
+    derivedValues[token.name].map { !sameRGBA($0, token.value) } ?? false
+}
+if !staleValues.isEmpty {
+    var text = String(decoding: data, as: UTF8.self)
+    for token in staleValues {
+        let old = "\"name\": \"\(token.name)\", \"value\": \"\(token.value)\""
+        guard let range = text.range(of: old), let value = derivedValues[token.name] else {
+            fail("Cannot find the value of \(token.name) in \(input.path) to update it")
+        }
+        text.replaceSubrange(range, with: "\"name\": \"\(token.name)\", \"value\": \"\(value)\"")
+        print("Updated \(token.name) in Design/tokens.json to \(value)")
+    }
+    do {
+        try text.write(to: input, atomically: true, encoding: .utf8)
+    } catch {
+        fail("Cannot write \(input.path): \(error)")
+    }
+}
+for (name, value) in derivedValues { colorValues[name] = value }
 
 func rgba(_ raw: String) -> String {
     let value = resolve(raw)
@@ -204,7 +266,7 @@ var out = """
 out += "    package enum Color {\n"
 for token in tokens.color.tokens where !token.name.hasPrefix("mac-") {
     out += doc(token.usage, indent: "        ")
-    out += "        package static let \(identifier(token.name)) = \(rgba(token.value))\n"
+    out += "        package static let \(identifier(token.name)) = \(rgba(colorValues[token.name] ?? token.value))\n"
 }
 out += "    }\n\n"
 
@@ -352,7 +414,7 @@ var css = """
 
     """
 for token in tokens.color.tokens {
-    css += "  --\(token.name): \(cssValue(token.value));\n"
+    css += "  --\(token.name): \(cssValue(colorValues[token.name] ?? token.value));\n"
 }
 css += "\n"
 for list in [tokens.spacing, tokens.radius, tokens.size, tokens.shadow] + [tokens.opacity].compactMap({ $0 }) {

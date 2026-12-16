@@ -57,7 +57,7 @@
   --diff-del-fill: rgba(199,84,80,.16);
   --diff-del-word: rgba(199,84,80,.38);
   --merge-change-word: rgba(104,151,187,.30);
-  --merge-conflict-word: rgba(229,119,111,.30);
+  --merge-conflict-word: rgba(229,119,111,.3);
   --merge-change-fill: rgba(119,166,203,.16);
   --merge-add-fill: var(--diff-add-fill);
   --merge-delete-fill: rgba(154,160,166,.16);
