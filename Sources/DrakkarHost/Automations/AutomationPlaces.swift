@@ -233,43 +233,29 @@ struct AutomationStateFile<Value: Codable & Sendable>: Sendable {
         VersionedFile(url: url, versions: versions, coding: VersionedFileCoding.readable.dates(.iso8601))
     }
 
-    /// The file's value; a missing, unreadable or newer file gives the empty one.
+    /// The file's value; a missing, unreadable, newer or older file gives the empty one, an older one left where it is
+    /// for a writer to set aside (``VersionedFile/readLeavingOlder()``).
     ///
     /// Losing any of this only asks again: nothing is allowed or ticked, and the schedule counts from now.
     func read(log: DrakkarLog = .silent) -> Value {
-        let found = stored.read()
+        let found = stored.readLeavingOlder()
         self.log(found, to: log)
         return found.content ?? empty
     }
 
-    /// Changes the value and writes it in one step.
+    /// Changes the value and writes it in one step; only a writer sets an older file aside
+    /// (``VersionedFile/update(from:_:)``).
     ///
     /// A broken file is set aside first, so it can still be fixed by hand; a newer or unreadable one is left as it is.
     ///
     /// - Throws: `AutomationStoreError.writeFailed`.
     func update(log: DrakkarLog = .silent, _ change: (inout Value) -> Void) throws(AutomationStoreError) {
         let file = stored
-        let found = file.read()
-        self.log(found, to: log)
-        let path = url.path(percentEncoded: false)
-        var value = empty
-        switch found {
-        case .content(let content, _):
-            value = content
-        case .missing:
-            break
-        case .broken:
-            _ = file.setAside()
-        case .newer(let version), .older(let version):
-            throw .writeFailed(path: path, reason: "It is of version \(version), not \(file.version).")
-        case .unreadable(let reason):
-            throw .writeFailed(path: path, reason: reason)
-        }
-        change(&value)
         do throws(VersionedFileError) {
-            try file.write(value)
+            try file.update(from: empty) { value throws(VersionedFileError) in change(&value) }
         } catch {
-            throw .writeFailed(path: path, reason: error.sentence)
+            log.error("Automation state not written", detail: "\(url.lastPathComponent): \(error.sentence)")
+            throw .writeFailed(path: url.path(percentEncoded: false), reason: error.sentence)
         }
     }
 
@@ -294,9 +280,17 @@ enum AutomationRecordFile {
     static func at<Content, Versions: DataFileVersions>(
         _ url: URL,
         versions: Versions.Type,
-        coding: VersionedFileCoding = VersionedFileCoding.readable.dates(.iso8601)
+        coding: VersionedFileCoding = VersionedFileCoding.readable.dates(.iso8601),
+        inElementFolder: Bool = false
     ) -> VersionedFile<Content> {
-        VersionedFile(url: url, versions: versions, stamp: .implied, mode: 0o600, coding: coding)
+        VersionedFile(
+            url: url,
+            versions: versions,
+            stamp: .implied,
+            mode: 0o600,
+            coding: coding,
+            inElementFolder: inElementFolder
+        )
     }
 }
 

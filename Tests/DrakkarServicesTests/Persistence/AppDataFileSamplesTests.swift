@@ -15,10 +15,6 @@ struct AppDataFileSamplesTests {
     private static let fixtures = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
         .appending(path: "Fixtures/DataFiles", directoryHint: .isDirectory)
 
-    private static func some<Value>(_ value: Value?) throws -> Value {
-        try #require(value)
-    }
-
     private static let connectionSamples: [DataFileSamples] = [
         .of("connection-calls.json") { ConnectionCallJournal(folder: AppSupportFolder(url: $0)).stored },
         .of("connections.json") { folder in
@@ -35,11 +31,17 @@ struct AppDataFileSamplesTests {
 
     private static let machineSamples: [DataFileSamples] = [
         .of("machines.json") { FileMachineList.stored($0.appending(path: "machines.json")) },
-        .of("machines--cache.json", bytes: .keysDropped(["queued"])) { folder in
-            try await some(FileMachineCache(folder: AppSupportFolder(url: folder)).file(of: HostID(rawValue: "host-1")))
+        .of("machines--cache.json") { folder in
+            await FileMachineCache(folder: AppSupportFolder(url: folder)).cacheFile(in: folder)
+        },
+        .of("machines--cache.json", as: "machines--held-notes.json") { folder in
+            await FileMachineCache(folder: AppSupportFolder(url: folder)).heldNotesFile(in: folder)
+        },
+        .of("machines--cache.json", as: "machines--seen.json") { folder in
+            await FileMachineCache(folder: AppSupportFolder(url: folder)).seenFile(in: folder)
         },
         .of("state.json") { FileAppStateStore.file(at: $0.appending(path: "state.json")) },
-        .of("settings.json") { await FileSettingsStore(file: $0.appending(path: FileSettingsStore.fileName)).file },
+        .of("settings.json") { FileSettingsStore(file: $0.appending(path: FileSettingsStore.fileName)).file },
     ]
 
     private static let flowSamples: [DataFileSamples] = [

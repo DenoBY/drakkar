@@ -178,10 +178,10 @@ package actor FileAppStateStore: AppStateStore {
         } catch {
             let path = file.url.path(percentEncoded: false)
             switch error {
-            case .newer(let version):
+            case .newer(let version), .older(let version):
                 keepsFile = true
                 throw .unsupportedVersion(path: path, version: version)
-            case .encodeFailed(let reason), .writeFailed(let reason):
+            case .readFailed(let reason), .encodeFailed(let reason), .writeFailed(let reason):
                 throw .writeFailed(path: path, reason: reason)
             }
         }

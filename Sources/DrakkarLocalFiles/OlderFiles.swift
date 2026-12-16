@@ -21,11 +21,15 @@ package enum OlderFiles {
     /// Moves `file`, of `version`, to `<name>.v<version>.old.<extension>` beside it, or `.old-2`, `.old-3`… when
     /// that is taken, and logs it.
     ///
+    /// - Parameters:
+    ///   - file: The file.
+    ///   - version: Its version.
+    ///   - hidden: Whether the name starts with a dot (``sibling(of:marked:hidden:)``).
     /// - Returns: Where it went; `nil` when it could not be moved.
-    static func setAside(_ file: URL, version: Int) -> URL? {
+    static func setAside(_ file: URL, version: Int, hidden: Bool) -> URL? {
         for attempt in 1...99 {
             let mark = attempt == 1 ? "old" : "old-\(attempt)"
-            let target = sibling(of: file, marked: "v\(version).\(mark)")
+            let target = sibling(of: file, marked: "v\(version).\(mark)", hidden: hidden)
             switch moveWithoutReplacing(file, to: target) {
             case 0:
                 log.notice(
@@ -42,8 +46,15 @@ package enum OlderFiles {
     }
 
     /// `<name>.<mark>.<extension>` beside `file`, or `<name>.<mark>` for a file without an extension.
-    static func sibling(of file: URL, marked mark: String) -> URL {
-        let name = file.deletingPathExtension().lastPathComponent
+    ///
+    /// - Parameters:
+    ///   - file: The file.
+    ///   - mark: What tells the sibling apart.
+    ///   - hidden: Whether the name starts with a dot, so a listing of a folder of one file per element, which skips
+    ///     such names, does not take it for an element.
+    /// - Returns: The sibling's URL.
+    static func sibling(of file: URL, marked mark: String, hidden: Bool) -> URL {
+        let name = (hidden ? "." : "") + file.deletingPathExtension().lastPathComponent
         let ext = file.pathExtension
         return file.deletingLastPathComponent().appending(
             path: ext.isEmpty ? "\(name).\(mark)" : "\(name).\(mark).\(ext)",

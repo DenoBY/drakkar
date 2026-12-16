@@ -122,22 +122,19 @@ struct AutomationRunNotices: Codable, Sendable, Hashable {
     }
 
     static func write(_ notices: AutomationRunNotices, to file: URL) throws(AutomationStoreError) {
-        try AutomationDisk.write(
-            notices,
-            to: AutomationRecordFile.at(file, versions: Versions.self, coding: runFileCoding)
-        )
+        try AutomationDisk.write(notices, to: stored(file))
     }
 
     /// - Returns: The notices, `nil` when the file is gone or does not read.
     static func read(_ file: URL) -> AutomationRunNotices? {
         guard let data = AutomationDisk.readRegularFile(atPath: file.path(percentEncoded: false), limit: 1 << 20)
         else { return nil }
-        let stored: VersionedFile<AutomationRunNotices> = AutomationRecordFile.at(
-            file,
-            versions: Versions.self,
-            coding: runFileCoding
-        )
-        return stored.settlingOlder(stored.decode(data)).content
+        let versioned = stored(file)
+        return versioned.settlingOlder(versioned.decode(data)).content
+    }
+
+    private static func stored(_ file: URL) -> VersionedFile<AutomationRunNotices> {
+        AutomationRecordFile.at(file, versions: Versions.self, coding: runFileCoding, inElementFolder: true)
     }
 }
 

@@ -99,6 +99,8 @@ package struct ConnectionCallJournal: Sendable {
         }
     }
 
+    /// Changes the journal under its lock; a broken file is set aside first, and one that does not read is left as it
+    /// is.
     private func change(_ edit: (inout [String: ConnectionCallRecord]) -> Void) async {
         let path = lock.path(percentEncoded: false)
         try? FileManager.default.createDirectory(
@@ -116,11 +118,12 @@ package struct ConnectionCallJournal: Sendable {
             return
         }
         defer { flock(descriptor, LOCK_UN) }
-        var records = self.records()
-        let before = records
-        edit(&records)
-        guard records != before else { return }
+        let stored = stored
         do throws(VersionedFileError) {
+            var records = try stored.contentToChange() ?? [:]
+            let before = records
+            edit(&records)
+            guard records != before else { return }
             try stored.write(records)
         } catch {
             Self.log.error("The journal of connection calls can't be written", detail: error.sentence)

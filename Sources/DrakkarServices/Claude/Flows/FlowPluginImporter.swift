@@ -408,8 +408,11 @@ package actor FlowPluginImporter: FlowPluginImports {
         try write(updated)
     }
 
+    /// Writes the records, unless the file on disk is one that could not be moved aside.
     private func write(_ updated: [String: Record]) throws(FlowPluginError) {
+        let sourcesFile = sourcesFile
         do throws(VersionedFileError) {
+            _ = try sourcesFile.contentToChange()
             try sourcesFile.write(StoredRecords(plugins: updated))
         } catch {
             throw .writeFailed(error.sentence)

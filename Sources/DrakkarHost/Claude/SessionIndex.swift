@@ -124,6 +124,8 @@ extension SessionIndexFile {
     }
 
     /// Reads the index; a missing or unreadable file, or one of another format or build, gives an empty one.
+    ///
+    /// A broken file is set aside first, so the next write does not erase what may show why it broke.
     func load(log: DrakkarLog) -> SessionIndexContents {
         let document: Document
         switch stored.read() {
@@ -137,6 +139,7 @@ extension SessionIndexFile {
             return SessionIndexContents()
         case .broken(let error):
             log.error("Broken session index, reading transcripts anew", detail: String(describing: error))
+            _ = stored.setAside()
             return SessionIndexContents()
         }
         var entries: [URL: SessionIndexEntry] = [:]

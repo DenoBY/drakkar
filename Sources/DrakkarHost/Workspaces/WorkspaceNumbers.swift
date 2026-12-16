@@ -44,7 +44,8 @@ struct WorkspaceNumbers: Sendable {
         kept(in: folder).highest
     }
 
-    /// Keeps the number of `name` in `folder` when that `ws-N` is above the one kept.
+    /// Keeps the number of `name` in `folder` when that `ws-N` is above the one kept; a broken file is set aside
+    /// first, and an unreadable one is not written over.
     ///
     /// A failed write goes to the log: the next name still passes every folder, worktree and branch in use.
     func raise(to name: String, in folder: URL) {
@@ -59,8 +60,10 @@ struct WorkspaceNumbers: Sendable {
             )
             return
         }
+        let file = Self.file(in: folder)
         do throws(VersionedFileError) {
-            try Self.file(in: folder).write(Saved(highest: number))
+            _ = try file.contentToChange()
+            try file.write(Saved(highest: number))
         } catch {
             log.error("The workspace numbers were not kept", error: error, context: folder.path(percentEncoded: false))
         }

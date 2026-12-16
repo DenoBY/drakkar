@@ -45,14 +45,18 @@ package final class TrashTeardownLedger: Sendable {
         }
     }
 
-    let file: VersionedFile<[String: String]>?
+    private let url: URL?
     private let log: DrakkarLog
     private let kept = Mutex(Kept())
 
     /// Creates a ledger kept in `file`; `nil` keeps it in memory only.
     package init(file: URL?, log: DrakkarLog) {
-        self.file = file.map { VersionedFile(url: $0, versions: Versions.self, stamp: .implied, mode: 0o600) }
+        url = file
         self.log = log
+    }
+
+    var file: VersionedFile<[String: String]>? {
+        url.map { VersionedFile(url: $0, versions: Versions.self, stamp: .implied, mode: 0o600) }
     }
 
     /// Creates the ledger of the host's data folder `folder`, `nil` for memory only.

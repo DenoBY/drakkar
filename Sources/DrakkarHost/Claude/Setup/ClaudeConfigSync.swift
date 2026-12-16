@@ -65,12 +65,12 @@ package actor ClaudeConfigSync {
 
     /// Makes the instructions the client's `files`.
     ///
-    /// - Throws: `ClaudeSetupFailure.diskFailed` when the list of what was sent cannot be kept; a file that could
-    ///   not be written is missing in the result, and sent again.
+    /// - Throws: `ClaudeSetupFailure.diskFailed` when the list of what was sent cannot be kept, or does not read and
+    ///   is not broken; a file that could not be written is missing in the result, and sent again.
     package func syncInstructions(_ files: [ClaudeInstructionFile]) throws(ClaudeSetupFailure)
         -> ClaudeInstructionsSyncResult
     {
-        let before = instructions()
+        let before = try Self.contentToChange(instructionsList) ?? [:]
         var after: [String: String] = [:]
         var result = ClaudeInstructionsSyncResult(written: 0, removed: 0, missing: [], refused: [])
         for file in files {
@@ -148,7 +148,7 @@ package actor ClaudeConfigSync {
         } catch {
             throw .claudeFailed("The settings.json of the agents does not read as JSON.")
         }
-        let before = Set(carriedSettings.read().content ?? [])
+        let before = Set(try Self.contentToChange(carriedSettings) ?? [])
         let merged = ClaudeSettingsTransfer.merged(server, carrying: carried.settings, carriedBefore: before)
         do {
             try writeAgentsSettings(merged)
@@ -157,6 +157,17 @@ package actor ClaudeConfigSync {
             throw .diskFailed(ErrorText.of(error))
         }
         return ClaudeSettingsSyncResult(skipped: carried.skipped)
+    }
+
+    /// What `file` holds before a sync replaces it, a broken one set aside (``VersionedFile/contentToChange()``).
+    private static func contentToChange<Content>(_ file: VersionedFile<Content>) throws(ClaudeSetupFailure)
+        -> Content?
+    {
+        do throws(VersionedFileError) {
+            return try file.contentToChange()
+        } catch {
+            throw .diskFailed(error.sentence)
+        }
     }
 
     /// The agents' `settings.json`, empty when there is none.
