@@ -9,7 +9,7 @@ extension FlowsPageTests {
     private static func started() async -> (flows: FlowsStore, page: FlowsPageState) {
         let flows = FlowsStore(store: FakeFlowStore([defaultFlow]), plugins: nil, dialect: flowDialect)
         await flows.start()
-        let page = FlowsPageState(reservedNames: flowDialect.reservedNames)
+        let page = FlowsPageState(reservedNames: flowDialect.reservedNames, dialect: flowDialect)
         page.select(.line("plan"))
         return (flows, page)
     }
@@ -204,7 +204,7 @@ extension FlowsPageTests {
         #expect(page.fieldsHeight == 120)
 
         // Another window's page keeps its own.
-        #expect(FlowsPageState(reservedNames: flowDialect.reservedNames).fieldsHeight == nil)
+        #expect(FlowsPageState(reservedNames: flowDialect.reservedNames, dialect: flowDialect).fieldsHeight == nil)
 
         page.fieldsHeight = nil
         page.select(.line("plan"))

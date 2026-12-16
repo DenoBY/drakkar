@@ -13,7 +13,7 @@ extension FlowsPageTests {
     ) {
         let flows = FlowsStore(store: store, plugins: nil, dialect: flowDialect)
         await flows.start()
-        return (flows, FlowsPageState(reservedNames: flowDialect.reservedNames))
+        return (flows, FlowsPageState(reservedNames: flowDialect.reservedNames, dialect: flowDialect))
     }
 
     @Test("The page's writes run one after another, each once the one before it is done")

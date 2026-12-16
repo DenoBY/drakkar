@@ -169,7 +169,7 @@ package final class SettingsModel {
     package init(app: AppStore, updates: AppUpdates, languages: LanguageServersStore, settingsPath: String) {
         self.app = app
         agentProxy = app.agentProxy
-        flowsPage = FlowsPageState(reservedNames: app.flows.reservedNames)
+        flowsPage = FlowsPageState(reservedNames: app.flows.reservedNames, dialect: app.flows.dialect)
         catalog = SettingsCatalog.entries(flows: app.flows.dialect)
         results = catalog
         self.updates = updates

@@ -70,6 +70,8 @@ package protocol FlowDialect: FlowLoadCommands, FlowCheckDialect {
 
     /// What the agent does with `tool` in plain words, `nil` for a tool without.
     func toolWord(_ tool: String) -> String?
+    /// The tools that edit files, as a check's tools name them: what a new check before tool runs for.
+    var fileEditTools: String { get }
     /// The tool that runs a shell command: its pattern is a command.
     var shellTool: String { get }
     /// The tool the agent calls to have its plan approved.

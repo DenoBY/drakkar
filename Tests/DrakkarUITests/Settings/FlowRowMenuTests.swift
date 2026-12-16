@@ -126,13 +126,13 @@ struct FlowRowMenuTests {
     @Test("A line picked in Add to of a set's menu goes into that set, whatever is selected")
     func addToSetLands() throws {
         for item in try addToSet() {
-            let state = FlowsPageState(reservedNames: ClaudeFlowDialect().reservedNames)
+            let state = FlowsPageState(reservedNames: ClaudeFlowDialect().reservedNames, dialect: ClaudeFlowDialect())
             state.select(.line("rule"))
             let row = SettingsFlowsPage.addInSet(item.id, "swift", of: "f", state: state)
             #expect(row == .line(FlowsPage.draftID), "\(item.label)")
             #expect(state.draft?.line.set == "swift", "\(item.label)")
         }
-        let state = FlowsPageState(reservedNames: [])
+        let state = FlowsPageState(reservedNames: [], dialect: ClaudeFlowDialect())
         #expect(SettingsFlowsPage.addInSet("rename", "swift", of: "f", state: state) == nil)
         #expect(state.draft == nil)
     }
@@ -158,14 +158,14 @@ struct FlowRowMenuTests {
     func finishLands() throws {
         let items = FlowAddMenu.items(header: nil, product: "Claude Code", withSet: true, hasRoles: true)
         let id = try #require(items.first { $0.label == "Command when it finishes" }?.id)
-        let state = FlowsPageState(reservedNames: [])
+        let state = FlowsPageState(reservedNames: [], dialect: ClaudeFlowDialect())
         state.select(.set("swift"))
         #expect(FlowTreeView.add(id, to: "f", role: "worker", state: state) == .line(FlowsPage.draftID))
         #expect(
             state.draft?.line.kind == .roleDone(FlowRoleDone(role: "worker", command: "", timeLimit: .seconds(300)))
         )
         #expect(state.draft?.line.set == nil)
-        let without = FlowsPageState(reservedNames: [])
+        let without = FlowsPageState(reservedNames: [], dialect: ClaudeFlowDialect())
         #expect(FlowTreeView.add(id, to: "f", state: without) == nil)
         #expect(without.draft == nil)
     }
@@ -175,14 +175,15 @@ struct FlowRowMenuTests {
         let items = FlowAddMenu.items(header: "Add to F", product: "Claude Code", withSet: true)
         for selection in [FlowSelection.set("swift"), .line("rule")] {
             for item in items where !item.isHeader && item.label != "Set" {
-                let state = FlowsPageState(reservedNames: ClaudeFlowDialect().reservedNames)
+                let dialect = ClaudeFlowDialect()
+                let state = FlowsPageState(reservedNames: dialect.reservedNames, dialect: dialect)
                 state.select(selection)
                 #expect(FlowTreeView.add(item.id, to: "f", state: state) == .line(FlowsPage.draftID), "\(item.label)")
                 #expect(state.draft != nil, "\(item.label)")
                 #expect(state.draft?.line.set == nil, "\(item.label)")
             }
         }
-        let state = FlowsPageState(reservedNames: [])
+        let state = FlowsPageState(reservedNames: [], dialect: ClaudeFlowDialect())
         state.select(.set("swift"))
         let set = items.first { $0.label == "Set" }?.id ?? ""
         #expect(FlowTreeView.add(set, to: "f", state: state) == .set(FlowsPage.draftID))

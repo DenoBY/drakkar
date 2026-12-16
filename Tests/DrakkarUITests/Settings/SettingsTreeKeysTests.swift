@@ -217,7 +217,7 @@ struct SettingsTreeKeysTests {
     )
 
     private func flowState() -> FlowsPageState {
-        let state = FlowsPageState(reservedNames: ClaudeFlowDialect().reservedNames)
+        let state = FlowsPageState(reservedNames: ClaudeFlowDialect().reservedNames, dialect: ClaudeFlowDialect())
         state.select(.set("review"))
         return state
     }

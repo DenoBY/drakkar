@@ -184,7 +184,7 @@ enum FlowIcon {
 
     /// The icon + Add shows for a kind of line.
     static func of(_ addition: FlowAddition) -> String {
-        of(FlowsPage.blank(addition, id: "icon"))
+        of(FlowsPage.empty(addition, id: "icon"))
     }
 }
 
