@@ -259,7 +259,10 @@ struct MachineCacheStoreTests {
             onRemovedLine: false
         )
         var place = PlaceSnapshot(root: "/home/dev/projects/sundial", home: "/home/dev", branch: "main", additions: 4)
-        place.heldNotes = HeldReviewNotes(base: [:], notes: ["/home/dev/projects/sundial": CopyReviewNotes(notes: [note])])
+        place.heldNotes = HeldReviewNotes(
+            base: [:],
+            notes: ["/home/dev/projects/sundial": CopyReviewNotes(notes: [note])]
+        )
         await store.save(MachineCache(places: [place]), for: host)
         try FileManager.default.removeItem(at: folder.url.appending(path: "machines/6f1c/cache.json"))
 

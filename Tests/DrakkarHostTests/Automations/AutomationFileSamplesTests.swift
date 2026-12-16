@@ -166,8 +166,8 @@ struct AutomationFileSamplesTests {
         #expect(try String(contentsOf: newerFile, encoding: .utf8) == newer)
     }
 
-    @Test("the files kept beside an Inbox item are hidden and never read as items")
-    func keptBesideInboxItem() throws {
+    @Test("the files kept beside an Inbox item are hidden and never read as items; only a change sets one aside")
+    func keptBesideInboxItem() async throws {
         let folder = try TempFolder()
         let inbox = InboxFolder(folder: folder.url)
         let item = InboxItem(
@@ -193,8 +193,12 @@ struct AutomationFileSamplesTests {
         stated["id"] = .string(older)
         try JSONEncoder().encode(JSONValue.object(stated)).write(to: olderFile.url)
 
+        let olderBytes = try Data(contentsOf: olderFile.url)
         #expect(inbox.all() == [item])
-        #expect(FileManager.default.fileExists(atPath: olderFile.sibling(marked: "v0.old").path(percentEncoded: false)))
+        #expect(try Data(contentsOf: olderFile.url) == olderBytes)
+        let olderID = try #require(UUID(uuidString: older))
+        #expect(try await inbox.update(olderID) { $0.title = "Changed" } == nil)
+        #expect(try Data(contentsOf: olderFile.sibling(marked: "v0.old")) == olderBytes)
         #expect(inbox.all() == [item])
     }
 }

@@ -58,9 +58,9 @@ struct MoveNotes: Sendable {
         }
     }
 
-    /// The note `session` waits with, which it no longer waits with then; `nil` for none. A broken note is set
-    /// aside, for fixing by hand.
+    /// The note `session` waits with, which it no longer waits with then; `nil` for none.
     ///
+    /// A broken note is set aside, for fixing by hand.
     /// A note the disk does not let go goes to `log`: the agent would read it with each prompt.
     func take(_ session: String, log: DrakkarLog) -> String? {
         guard let file = file(of: session) else { return nil }

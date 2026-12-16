@@ -9,7 +9,7 @@ import Foundation
 /// Never taken for the truth: the server's own answer replaces it as soon as it answers. The notes are the one
 /// exception: they wait here for the server, which takes them when it answers, and are kept apart from the cache
 /// (``FileMachineCache``).
-package struct MachineCache: Codable, Sendable, Hashable {
+package struct MachineCache: Sendable, Hashable {
     package var places: [PlaceSnapshot]
     /// The place in the machine's journal of notices this Mac read up to; `nil` before it read any.
     package var notices: NoticePlace?
@@ -17,7 +17,8 @@ package struct MachineCache: Codable, Sendable, Hashable {
     package var inbox: [InboxItem]?
     /// The machine's automations as last read, by their folders' names; `nil` when they were never read.
     package var automations: [AutomationEntry]?
-    /// The moves whose machine kept its copy that the bell told of, so each is told once; this Mac's cache keeps them.
+    /// The moves whose machine kept its copy that the bell told of, so each is told once; this Mac's `seen.json` keeps
+    /// them.
     package var toldStayedMoves: [UUID]?
 
     package init(
@@ -45,19 +46,6 @@ package struct MachineCache: Codable, Sendable, Hashable {
         merged.automations = newer.automations ?? automations
         merged.toldStayedMoves = newer.toldStayedMoves ?? toldStayedMoves
         return merged
-    }
-
-    private enum CodingKeys: String, CodingKey {
-        case places, notices, inbox, automations, toldStayedMoves
-    }
-
-    package init(from decoder: any Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        places = try container.decodeIfPresent([PlaceSnapshot].self, forKey: .places) ?? []
-        notices = try container.decodeIfPresent(NoticePlace.self, forKey: .notices)
-        inbox = try container.decodeIfPresent([InboxItem].self, forKey: .inbox)
-        automations = try container.decodeIfPresent([AutomationEntry].self, forKey: .automations)
-        toldStayedMoves = try container.decodeIfPresent([UUID].self, forKey: .toldStayedMoves)
     }
 }
 
@@ -297,8 +285,8 @@ package actor FileMachineCache: MachineCacheStoring {
             guard file.splitFrom != nil, version < file.version, !write(content, to: file) else {
                 return (content, version)
             }
-            // The file it came from must stay until this one is written.
-            kept.formUnion(Part.allCases)
+            // The file it came from must stay until this one is written; a save tries this one again.
+            kept.insert(.cache)
             return (content, version)
         case .newer where file.replacesNewer:
             return nil

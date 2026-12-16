@@ -57,7 +57,7 @@ package struct FlowApprovals: Sendable {
             keptAsIs = .readFailed(reason: reason)
         case .broken(let error):
             if file.setAside() == nil {
-                keptAsIs = .readFailed(reason: String(describing: error))
+                keptAsIs = .readFailed(reason: "It does not read and could not be set aside.")
             } else {
                 log.error("Broken flow approvals set aside, nothing is approved", error: error, context: name)
             }

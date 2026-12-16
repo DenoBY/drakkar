@@ -288,7 +288,7 @@ package struct InboxFolder: Sendable {
     {
         let lock = await takeLock()
         defer { release(lock) }
-        guard var item = item(id) else { return nil }
+        guard var item = read(file(of: id), settlingOlder: true) else { return nil }
         change(&item)
         try write(item)
         return item
@@ -337,11 +337,14 @@ package struct InboxFolder: Sendable {
         }
     }
 
-    private func read(_ file: URL) -> InboxItem? {
+    /// The item in `file`; an older one is set aside only by a change, under the folder's lock: a reader of
+    /// another build would carry off an item just written.
+    private func read(_ file: URL, settlingOlder: Bool = false) -> InboxItem? {
         let data = AutomationDisk.readRegularFile(atPath: file.path(percentEncoded: false), limit: Self.itemByteLimit)
         guard let data else { return nil }
         let versioned = stored(file)
-        return versioned.settlingOlder(versioned.decode(data)).content
+        let found = versioned.decode(data)
+        return (settlingOlder ? versioned.settlingOlder(found) : found).content
     }
 
     /// An item's file: what is kept beside it is hidden from ``all()``.

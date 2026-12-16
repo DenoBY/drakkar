@@ -161,8 +161,8 @@ package struct VersionedFile<Content: Codable & Sendable>: Sendable {
             throw .older(version: version)
         case .unreadable(let reason):
             throw .readFailed(reason: reason)
-        case .broken(let error):
-            guard setAside() != nil else { throw .readFailed(reason: String(describing: error)) }
+        case .broken:
+            guard setAside() != nil else { throw .readFailed(reason: "It does not read and could not be set aside.") }
             return nil
         }
     }
@@ -397,7 +397,7 @@ package struct VersionedFile<Content: Codable & Sendable>: Sendable {
     }
 }
 
-/// The file whose content a ``VersionedFile``'s was part of until it was split off into a file of its own.
+/// The file that held the content of a ``VersionedFile`` until it was split off into a file of its own.
 package struct DataFileSplit: Sendable, Hashable {
     package let url: URL
     /// The first version of the file of its own: the file split from, of an earlier version the file reads, is read
@@ -470,7 +470,9 @@ extension VersionedFileError: UserFacingError {
 package enum BrokenFile {
     /// Moves `file` to `<name>.broken.<extension>` beside it, replacing an older one.
     ///
-    /// - Parameter hidden: Whether the name starts with a dot, for a folder of one file per element.
+    /// - Parameters:
+    ///   - file: The file.
+    ///   - hidden: Whether the name starts with a dot, for a folder of one file per element.
     /// - Returns: Where it went; `nil` when it could not be moved.
     package static func setAside(_ file: URL, hidden: Bool = false) -> URL? {
         let broken = OlderFiles.sibling(of: file, marked: "broken", hidden: hidden)

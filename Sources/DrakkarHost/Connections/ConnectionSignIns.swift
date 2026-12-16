@@ -256,8 +256,10 @@ package actor ConnectionSignIns {
         case unreadable
     }
 
-    /// The record of `connection`; what is kept beside it is hidden from ``records()``: a connection's name may hold
-    /// a dot, so `api.v1.json` is the connection `api.v1`, not a copy of `api`'s.
+    /// The record of `connection`.
+    ///
+    /// What is kept beside it is hidden from ``records()``: a connection's name may hold a dot, so `api.v1.json` is
+    /// the connection `api.v1`, not a copy of `api`'s.
     func file(of connection: String) -> VersionedFile<SignInFile>? {
         folder.map {
             VersionedFile(

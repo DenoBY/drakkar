@@ -36,8 +36,9 @@ package struct SignInRenameQueue: Sendable {
         return [:]
     }
 
-    /// Keeps `renames` in place of what the file held; none removes it. A broken file is set aside first; a newer,
-    /// older or unreadable one is neither written over nor removed.
+    /// Keeps `renames` in place of what the file held; none removes it.
+    ///
+    /// A broken file is set aside first; a newer, older or unreadable one is neither written over nor removed.
     package func save(_ renames: [String: [ConnectionRename]]) {
         let stored = stored
         do throws(VersionedFileError) {

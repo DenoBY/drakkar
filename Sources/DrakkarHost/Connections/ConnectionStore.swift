@@ -264,8 +264,8 @@ package actor ConnectionStore {
                     throw .internal
                 }
                 log.notice("Broken connections were set aside")
-            case .newer, .older:
-                log.error("Connections not read: the file is of a newer Drakkar")
+            case .newer(let version), .older(let version):
+                log.error("Connections not read: the file is of another Drakkar", detail: "version \(version)")
                 throw .internal
             }
         }

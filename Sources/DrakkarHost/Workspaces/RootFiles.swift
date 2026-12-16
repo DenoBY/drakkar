@@ -135,8 +135,9 @@ enum RootCopyNotes {
     static let byteLimit: Int64 = 512 * 1024 * 1024
 
     /// Notes the fingerprints of the entries `names` of the folder of a workspace without git, beside what is
-    /// noted already; an entry too big to read is left out, so it never counts as unchanged. A broken note is set
-    /// aside first (``VersionedFile/update(from:_:)``).
+    /// noted already; an entry too big to read is left out, so it never counts as unchanged.
+    ///
+    /// A broken note is set aside first (``VersionedFile/update(from:_:)``).
     ///
     /// - Throws: The error of writing the note, or `VersionedFileError` for a note left as it is.
     static func note(_ names: [String], in workspace: URL, sha256: SHA256Source) throws {
