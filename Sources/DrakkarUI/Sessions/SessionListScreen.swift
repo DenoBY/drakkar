@@ -225,10 +225,11 @@ enum SessionKey {
     }
 }
 
-/// Nothing left after the filters: what was searched, and Clear filters; with Favourites on and
-/// nothing starred, how to star a session and Show all sessions; with no filter on, where sessions
-/// come from; while the first list is read, that it is loading, quietly. An ``EmptyStateView`` in the middle of the
-/// area.
+/// The empty list of sessions: an ``EmptyStateView`` in the middle of the area.
+///
+/// Nothing left after the filters: what was searched, and Clear filters; with Favourites on and nothing starred,
+/// how to star a session and Show all sessions; with no filter on, where sessions come from; while the first list
+/// is read, that it is loading, quietly.
 private final class EmptyResult: NSView {
     var onClear: (() -> Void)?
     var onShowAll: (() -> Void)?
@@ -266,7 +267,8 @@ private final class EmptyResult: NSView {
             Shown(
                 icon: .server,
                 title: loading ? "Loading sessions from \(machine)…" : "No sessions on \(machine) yet",
-                message: loading ? "The list comes as \(machine) answers." : "Agents' sessions on \(machine) show up here.",
+                message: loading
+                    ? "The list comes as \(machine) answers." : "Agents' sessions on \(machine) show up here.",
                 isLoading: loading
             )
         )

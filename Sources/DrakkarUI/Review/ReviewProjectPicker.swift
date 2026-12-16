@@ -62,7 +62,10 @@ package final class ReviewProjectPicker: Surface {
     }
 
     override package var fittingSize: NSSize {
-        NSSize(width: segment.fittingWidth + Self.inset * 2, height: SegmentedControl.Size.medium.segmentHeight + Self.inset * 2)
+        NSSize(
+            width: segment.fittingWidth + Self.inset * 2,
+            height: SegmentedControl.Size.medium.segmentHeight + Self.inset * 2
+        )
     }
 
     /// The narrowest the picker gets in a narrow header: the name down to `…`.

@@ -50,7 +50,13 @@ final class ReviewTargetMenu: Surface, OverlayMenu {
         let width = Dims.targetMenuWidth - padding * 2
         var y = padding
         func header(_ title: String) {
-            let label = MenuHeaderView(title: title, glyph: nil, glyphColor: Theme.Color.textMuted, icon: nil, trailing: nil)
+            let label = MenuHeaderView(
+                title: title,
+                glyph: nil,
+                glyphColor: Theme.Color.textMuted,
+                icon: nil,
+                trailing: nil
+            )
             label.frame = NSRect(x: padding, y: y, width: width, height: Metrics.menuHeaderHeight)
             content.addSubview(label)
             y += Metrics.menuHeaderHeight
@@ -91,7 +97,8 @@ final class ReviewTargetMenu: Surface, OverlayMenu {
                 color: Theme.Color.textMuted
             )
             // Under the copies' names.
-            let left = MenuTick.column + WorkspaceRowContent.indent(ofDepth: depth - 1) + SidebarGridMetrics.nameX(level: 1)
+            let left =
+                MenuTick.column + WorkspaceRowContent.indent(ofDepth: depth - 1) + SidebarGridMetrics.nameX(level: 1)
             note.frame = NSRect(
                 x: padding + left,
                 y: y + Dims.targetCopyNoteTop,
