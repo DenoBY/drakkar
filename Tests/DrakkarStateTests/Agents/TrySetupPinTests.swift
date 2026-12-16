@@ -34,7 +34,6 @@ struct TrySetupPinTests {
 
         /// Has a trial that outlasts this long answer that it still runs.
         func answerWithin(_ limit: Duration) async throws {
-            tools.workspaceSettings.setupAnswerLimit = limit
             try await #require(disk.played.engine.withLock { $0 }).setSetupAnswerLimit(limit)
         }
 
@@ -119,14 +118,19 @@ struct TrySetupPinTests {
     }
 
     /// Expects the Delete notice of the trial `name`, with Undo while the trash holds what it took, and nothing of
-    /// the trial left in the window.
+    /// the trial left in the window; the notice of a trial that outlasted its call may come just after the answer.
     private func expectDeleted(
         _ name: String,
         in fixture: Fixture,
         sourceLocation: SourceLocation = #_sourceLocation
-    ) throws {
+    ) async throws {
         let project = fixture.project
         let review = try #require(project.review, sourceLocation: sourceLocation)
+        let shown = {
+            guard case .deleted? = review.notice else { return false }
+            return true
+        }
+        #expect(await eventually(shown), sourceLocation: sourceLocation)
         guard case .deleted(let title, let detail, let teardownFailed, _, let undo)? = review.notice else {
             Issue.record("No Delete notice: \(String(describing: review.notice))", sourceLocation: sourceLocation)
             return
@@ -247,7 +251,7 @@ struct TrySetupPinTests {
                 + #""duration_seconds":"…","exit_status":0,"output":"trial","result":"succeeded","started":"…"},"#
                 + #""workspace":"setup-trial-1"}"#
         )
-        try expectDeleted("setup-trial-1", in: fixture)
+        try await expectDeleted("setup-trial-1", in: fixture)
         #expect(fixture.project.tabs.count == tabs)
 
         Self.allow(fixture.project, setup: "echo broke >&2; exit 3")
@@ -257,7 +261,7 @@ struct TrySetupPinTests {
                 + #""duration_seconds":"…","exit_status":3,"output":"broke","result":"failed with exit status 3","#
                 + #""started":"…"},"workspace":"setup-trial-2"}"#
         )
-        try expectDeleted("setup-trial-2", in: fixture)
+        try await expectDeleted("setup-trial-2", in: fixture)
         #expect(fixture.project.tabs.count == tabs)
     }
 
@@ -326,7 +330,7 @@ struct TrySetupPinTests {
                 + #""duration_seconds":"…","exit_status":0,"output":"slow","result":"succeeded","started":"…"},"#
                 + #""workspace":"setup-trial-1"}"#
         )
-        try expectDeleted("setup-trial-1", in: fixture)
+        try await expectDeleted("setup-trial-1", in: fixture)
     }
 
     @Test("A call for another project while a trial runs gets that trial's outcome and that its project was not tried")

@@ -312,7 +312,11 @@ extension HostEngine {
         agentID: String
     ) async -> AgentGroupDelete {
         let request = GroupDeleteRequest(group: record.id, caller: agentID, told: told)
-        let done = await groupDelete(GroupDeleteParams(request: request, id: UUID()), origin: "")
+        return Self.report(of: await groupDelete(GroupDeleteParams(request: request, id: UUID()), origin: ""), named: name)
+    }
+
+    /// What the engine's Delete of the workspace of several repositories named `name` did, for the agent's answer.
+    private static func report(of done: GroupDeleteDone, named name: String) -> AgentGroupDelete {
         var report = AgentGroupDelete(outcome: .refused(""), workspace: name)
         report.keptBranch = done.keptBranch
         switch done.outcome {
@@ -330,7 +334,13 @@ extension HostEngine {
     /// workspace does; what came of it, for the answer.
     func deleteTrialGroup(_ record: WorkspaceGroup, named name: String, agentID: String) async -> String {
         let told = await groupDeleteTold(of: record).group
-        let report = await deleteGroup(record, named: name, told: told, agentID: agentID)
+        let request = GroupDeleteRequest(group: record.id, caller: agentID, told: told)
+        return Self.trialDeleted(await groupDelete(GroupDeleteParams(request: request, id: UUID()), origin: ""), named: name)
+    }
+
+    /// What the Delete of the trial workspace of several repositories `name` did, for the answer.
+    static func trialDeleted(_ done: GroupDeleteDone, named name: String) -> String {
+        let report = report(of: done, named: name)
         let text = report.answer(undo: EngineTrash.undoWindow)
         guard case .deleted = report.outcome else { return text }
         return text + WorkspaceSettingsWords.trialTeardown
@@ -349,12 +359,17 @@ extension HostEngine {
     /// Deletes the trial workspace of `try_workspace_setup` as an agent's Delete of another workspace does; what came of
     /// it, for the answer.
     func deleteTrial(_ trial: ToolWorkspace, in project: ToolProject, agentID: String) async -> String {
-        var report = AgentDelete(outcome: .refused(""), workspace: trial.name)
-        if let request = await deleteRequest(of: trial, in: project, caller: agentID) {
-            Self.take(await deleteNow(WorkspaceDeleteParams(request: request, id: UUID()), origin: ""), into: &report)
-        } else {
-            report.outcome = .refused(Self.notLaidOut(project))
+        guard let request = await deleteRequest(of: trial, in: project, caller: agentID) else {
+            let report = AgentDelete(outcome: .refused(Self.notLaidOut(project)), workspace: trial.name)
+            return report.answer(undo: EngineTrash.undoWindow)
         }
+        return Self.trialDeleted(await deleteNow(WorkspaceDeleteParams(request: request, id: UUID()), origin: ""), named: trial.name)
+    }
+
+    /// What the Delete of the trial workspace `name` did, for the answer.
+    static func trialDeleted(_ done: DeleteDone, named name: String) -> String {
+        var report = AgentDelete(outcome: .refused(""), workspace: name)
+        take(done, into: &report)
         let text = report.answer(undo: EngineTrash.undoWindow)
         guard case .deleted = report.outcome else { return text }
         return text + WorkspaceSettingsWords.trialTeardown

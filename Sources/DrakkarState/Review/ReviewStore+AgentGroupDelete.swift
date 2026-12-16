@@ -4,6 +4,10 @@ import DrakkarServices
 import Foundation
 
 extension ReviewStore {
+    /// Runs the Delete of a workspace of several repositories an agent asked for in this Mac's host, under the id the
+    /// window follows it by; what the host did.
+    typealias HostGroupDeleteRun = @MainActor (GroupDeleteRequest, UUID) async throws(HostError) -> GroupDeleteDone
+
     /// Deletes a workspace of several repositories for an agent's `delete_workspace` as Delete in Review does
     /// with its defaults: every project's worktree, then the folder, into one trash batch with Undo.
     ///
@@ -15,8 +19,12 @@ extension ReviewStore {
     /// - Parameters:
     ///   - workspace: The workspace's row in the folder's project.
     ///   - caller: The id of the calling agent's pane.
+    ///   - run: How the host is asked for the Delete of a workspace other than the caller's own; `nil` asks it
+    ///     directly.
     /// - Returns: What happened, project by project.
-    func deleteGroupForAgent(_ workspace: WorkspaceModel, caller: String) async -> AgentGroupDelete {
+    func deleteGroupForAgent(_ workspace: WorkspaceModel, caller: String, run: HostGroupDeleteRun? = nil) async
+        -> AgentGroupDelete
+    {
         var report = AgentGroupDelete(
             outcome: .refused(""),
             workspace: project?.toolName(of: workspace) ?? workspace.name
@@ -43,7 +51,7 @@ extension ReviewStore {
                 project.finishingByUser.remove(key)
             }
         }
-        let ask = await deleteGroupInHost(workspace, group: group, caller: caller, confirmed: nil)
+        let ask = await deleteGroupInHost(workspace, group: group, caller: caller, confirmed: nil, run: own ? nil : run)
         return take(ask, of: workspace, group: group, caller: caller, report: report)
     }
 

@@ -1,221 +1,159 @@
-import DrakkarCore
 import DrakkarModel
+import DrakkarProtocol
 import DrakkarServices
 import Foundation
 
-/// A trial of `try_workspace_setup` while it runs, or ended with no call told its outcome yet.
-struct SetupTrial {
-    /// The trial, whose value is the answer.
-    let task: Task<MCPToolResult, Never>
-    /// The projects of a folder of several repositories it tries, in the folder's order; empty for one
-    /// repository.
-    let projects: [String]
-    /// The project the call that started it named, `nil` for every project with a setup.
-    let named: String?
+/// The call a trial is reported under to this Mac's host.
+private struct TrialReport {
+    let trial: WorkspaceToolApply.CreateTrial
+    let arguments: [String: JSONValue]
+    let agentID: String
+    /// The project the trial is made in: the folder's own in a folder of several repositories.
+    let place: ProjectStore
+
+    @MainActor
+    func send(_ outcome: WorkspaceToolApplied.Outcome, app: AppStore) async -> Result<AgentToolAnswer, HostError> {
+        await app.reportAppliedAnswer(
+            WorkspaceToolApplied(id: trial.id, outcome: outcome),
+            of: WorkspaceSettingsMCPTools.tryWorkspaceSetup,
+            arguments: arguments,
+            agentID: agentID
+        )
+    }
 }
 
-/// What a trial makes and runs: the projects whose setup it tries, each with its store.
-private struct TrialPlan {
-    /// The project the workspace is made in: the folder's own in a folder of several repositories.
-    let store: ProjectStore
-    /// The projects of a folder of several repositories the workspace takes; empty for one repository.
-    let projects: [(root: RootProject, store: ProjectStore)]
-    /// The repositories whose branches the trial's name must be free in.
-    let roots: [URL]
+/// The host's answer to the report of a trial's Delete, once it came or was lost.
+@MainActor
+private final class TrialAnswer {
+    var result: Result<AgentToolAnswer, HostError>?
+
+    func take(_ result: Result<AgentToolAnswer, HostError>) throws(HostError) -> AgentToolAnswer {
+        self.result = result
+        return try result.get()
+    }
 }
 
 extension WorkspaceSettingsToolBroker {
-    /// The prefix of a trial workspace's name, numbered from 1: `setup-trial-1`.
-    static let trialPrefix = "setup-trial-"
-    /// The type of a trial's branch, `test/setup-trial-1`: the workspace goes by the name after it.
-    static let trialBranchType = "test"
-
-    /// `try_workspace_setup`: makes a trial workspace `setup-trial-N` without an agent, runs its setup and
-    /// deletes it as Delete does, and answers how the setup and the Delete went.
+    /// `try_workspace_setup`, which this Mac's host answers: the window makes the trial workspace the host decided on
+    /// as it makes the user's, with its row and Stop but no agent and no question, waits for it as long as the host
+    /// says, and has the host delete it as an agent's Delete of another workspace, which the window shows as its own;
+    /// the host words the answer.
     ///
-    /// One trial runs per project at a time: a call while one runs, or after one whose outcome no call told
-    /// yet, waits for that one and starts none; when that one tried other projects of a folder, the answer
-    /// says the ones asked for were not tried. In a folder of several repositories the trial takes every
-    /// project with a setup, or the one `project` names. Commands waiting for the user's Allow, or not
-    /// approved, are refused before anything is made, and so is a caller in an agent's copy or another
-    /// worktree, as for `run_workspace_setup`.
-    func trySetup(_ arguments: [String: JSONValue], for caller: Caller, agentID: String) async -> MCPToolResult {
-        if let unknown = arguments.keys.sorted().first(where: { $0 != "project" }) {
-            return .error(
-                "`\(unknown)` is not an argument: \(WorkspaceSettingsMCPTools.tryWorkspaceSetup) takes only project."
-            )
-        }
-        let named: String?
-        switch WorkspaceSettingsArguments.project(arguments["project"]) {
-        case .success(let name): named = name
-        case .failure(let error): return .error(error.message)
-        }
+    /// A trial that outlasts the wait goes on: the host answers that it still runs, and the window asks for its Delete
+    /// once it is made, whether or not an agent waits. A lost answer of the host before the trial starts makes
+    /// nothing; a lost report is sent once more under the same id.
+    func trySetup(_ arguments: [String: JSONValue], for caller: Caller, agentID: String, app: AppStore) async
+        -> MCPToolResult
+    {
+        let tool = WorkspaceSettingsMCPTools.tryWorkspaceSetup
+        let check = WorkspaceSettingsMCPTools.workspaceSettings
         if let refusal = Self.unlisted(caller, cannot: "try a workspace's setup") { return .error(refusal.message) }
-        let key = PathKey.normalized(caller.place.project.root)
-        if let running = trials[key] {
-            var result = await answer(running, key: key)
-            if let note = Self.untried(named, by: running) { result.text += "\n" + note }
-            return result
-        }
-        let plan: TrialPlan
-        switch Self.trialPlan(for: caller.place, named: named) {
-        case .success(let found): plan = found
-        case .failure(let refusal): return .error(refusal.message)
-        }
-        let trial = SetupTrial(
-            task: Task { await self.runTrial(plan, agentID: agentID) },
-            projects: plan.projects.map(\.root.name),
-            named: named
+        let place = caller.place
+        await app.services.preferences?.flush()
+        // Re-check after await: the pane may have closed meanwhile, or moved to another workspace's tab.
+        guard app.place(ofAgent: agentID)?.project === place else { return AgentWorkspaceBroker.noPane(agentID) }
+        let asked = await app.runInHost(
+            tool,
+            arguments: arguments,
+            agentID: agentID,
+            settings: settingsFacts(of: place, app: app),
+            rows: app.workspaceRowsFacts(of: place)
         )
-        trials[key] = trial
-        return await answer(trial, key: key)
-    }
-
-    /// What a call asking for the project `asked`, every project with `nil`, learns when the trial it got is
-    /// `running`, started by an earlier call; `nil` when that trial tries what it asked.
-    private static func untried(_ asked: String?, by running: SetupTrial) -> String? {
-        WorkspaceSettingsWords.untried(asked, tried: running.projects, named: running.named)
-    }
-
-    /// Waits for `trial` at most ``setupAnswerLimit``; the outcome, once told, is forgotten.
-    private func answer(_ trial: SetupTrial, key: String) async -> MCPToolResult {
-        switch await wait(for: trial.task, within: setupAnswerLimit) {
-        case .ended(let result):
-            if trials[key]?.task == trial.task { trials[key] = nil }
-            return result
+        let answer: AgentToolAnswer
+        switch asked {
+        case .success(let got): answer = got
+        case .failure(let error): return .error(AppStore.hostToolFailure(tool, error, check: check))
+        }
+        guard case .createTrial(let trial)? = answer.apply else { return answer.result }
+        // The host holds the project's one trial until the window reports it: it is made even for an agent gone.
+        let made = Task { await Self.make(trial, in: place) }
+        let report = TrialReport(trial: trial, arguments: arguments, agentID: agentID, place: place)
+        switch await wait(for: made, within: trial.wait) {
+        case .ended(let workspace):
+            return Self.result(await finish(report, workspace, app: app))
         case .stillRunning:
-            let seconds = Int(setupAnswerLimit.components.seconds)
-            return MCPToolResult(text: WorkspaceSettingsWords.trialStillRuns(seconds: seconds))
+            let outlasted = await report.send(.stillRuns, app: app)
+            Task { _ = await self.finish(report, await made.value, app: app) }
+            return Self.result(outlasted)
         }
     }
 
-    /// What a trial in `place` makes, or why none may run: no setup, or commands the user has not allowed.
-    private static func trialPlan(for place: ProjectStore, named name: String?) -> Result<TrialPlan, Refusal> {
-        let folderProjects = place.repository.projects
-        guard !folderProjects.isEmpty else {
-            if case .failure(let refusal) = projectStore(named: name, in: place) { return .failure(refusal) }
-            if let refusal = trialRefusal(of: place, named: place.project.name) {
-                return .failure(Refusal(message: refusal))
-            }
-            return .success(TrialPlan(store: place, projects: [], roots: [place.project.root]))
-        }
-        var chosen: [(root: RootProject, store: ProjectStore)] = []
-        for root in folderProjects where !root.isRoot {
-            if let name, root.name.caseInsensitiveCompare(name) != .orderedSame { continue }
-            guard let store = place.projectStore(at: root.path) else {
-                return .failure(Refusal(message: "Drakkar is still reading \(root.name); try again in a moment."))
-            }
-            // Without a name a project with no setup stays out; named, its refusal says so.
-            if name == nil, store.workspaceSettings().setup == nil { continue }
-            chosen.append((root, store))
-        }
-        if let name, chosen.isEmpty { return .failure(Refusal(message: noProject(name, in: place))) }
-        guard !chosen.isEmpty else {
-            return .failure(Refusal(message: WorkspaceSettingsWords.nothingToTryInFolder(place.project.name)))
-        }
-        let refusals = chosen.compactMap { trialRefusal(of: $0.store, named: $0.root.name) }
-        if !refusals.isEmpty { return .failure(Refusal(message: refusals.joined(separator: " "))) }
-        let roots = folderProjects.filter { $0.isRoot }.map(\.path) + chosen.map(\.root.path)
-        return .success(TrialPlan(store: place, projects: chosen, roots: roots))
-    }
-
-    /// The refusal of a name that is no project of the folder of several repositories `place` with a worktree
-    /// in its workspaces.
-    private static func noProject(_ name: String, in place: ProjectStore) -> String {
-        let projects = place.repository.projects
-        guard projects.contains(where: { $0.isRoot && $0.name.caseInsensitiveCompare(name) == .orderedSame }) else {
-            return unknownProject(name, in: place)
-        }
-        return WorkspaceSettingsWords.trialOfFolderItself(name)
-    }
-
-    /// Why the project `store` keeps no setup a trial may run, `nil` when it has one the user allowed.
-    private static func trialRefusal(of store: ProjectStore, named name: String) -> String? {
-        let settings = store.workspaceSettings()
-        guard settings.setup != nil else { return WorkspaceSettingsWords.nothingToTry(name) }
-        guard settings.runsWithoutAsking else { return WorkspaceSettingsWords.notTried(name, commands(of: settings)) }
-        return nil
-    }
-
-    /// Makes the trial workspace, takes its setup runs and deletes it; the answer for the agent.
-    private func runTrial(_ plan: TrialPlan, agentID: String) async -> MCPToolResult {
-        let store = plan.store
-        let name = await Self.trialName(in: store, roots: plan.roots)
-        var request = NewWorkspaceRequest(branchType: Self.trialBranchType, branchName: name, agent: .shell)
-        request.projects = plan.projects.map { GroupProject(projectRoot: $0.root.path) }
-        request.setupTrial = true
-        let made =
-            plan.projects.isEmpty ? await store.createWorkspace(request) : await store.createGroupWorkspace(request)
-        let model: WorkspaceModel
-        switch made {
-        case .success(let workspace): model = workspace
-        case .failure(let failure): return .error("The trial workspace \(name) was not made: \(failure.message)")
-        }
-        var object: [String: JSONValue] = ["workspace": .string(name)]
-        if plan.projects.isEmpty {
-            object["setup"] = Self.trialRun(at: model.path, in: store)
-        } else {
-            let group = store.workspaceGroup(of: model)
-            object["projects"] = .array(
-                plan.projects.map { project in
-                    let worktree =
-                        group?.member(of: project.root.path)?.worktree
-                        ?? WorkspaceGroup.memberFolder(of: project.root.path, root: store.project.root, in: model.path)
-                    return [
-                        "project": .string(project.root.name),
-                        "setup": Self.trialRun(at: worktree, in: project.store),
-                    ]
-                }
+    /// What the agent reads of the host's answer to a trial's report.
+    private static func result(_ answer: Result<AgentToolAnswer, HostError>) -> MCPToolResult {
+        switch answer {
+        case .success(let answer): answer.result
+        case .failure(let error):
+            .error(
+                AppStore.hostToolFailure(
+                    WorkspaceSettingsMCPTools.tryWorkspaceSetup,
+                    error,
+                    check: WorkspaceSettingsMCPTools.workspaceSettings
+                )
             )
         }
-        object["deleted"] = .string(await deleteTrial(model, in: store, agentID: agentID))
-        return MCPToolResult(text: AgentWorkspaceBroker.text(of: .object(object)))
     }
 
-    /// The setup run of the trial worktree at `path`, as the run log keeps it.
-    private static func trialRun(at path: URL, in store: ProjectStore) -> JSONValue {
-        guard let run = store.services.workspaceRuns.lastRuns(in: PathKey.normalized(path))?.setup else {
-            return "no run recorded"
-        }
-        return .object(facts(ofSetup: run))
+    /// Makes the trial workspace `trial` names in `place`, as the user's workspaces are made, its setups run as part
+    /// of it.
+    private static func make(_ trial: WorkspaceToolApply.CreateTrial, in place: ProjectStore) async
+        -> WorkspaceCreationResult
+    {
+        var request = NewWorkspaceRequest(branchType: trial.branchType, branchName: trial.name, agent: .shell)
+        request.projects = trial.projects.map { GroupProject(projectRoot: $0) }
+        request.setupTrial = true
+        return trial.projects.isEmpty ? await place.createWorkspace(request) : await place.createGroupWorkspace(request)
     }
 
-    /// Deletes the trial workspace as an agent's Delete does: to the trash with Undo, its teardown at the
-    /// purge; what came of it, for the answer.
-    private func deleteTrial(_ model: WorkspaceModel, in store: ProjectStore, agentID: String) async -> String {
-        let name = store.toolName(of: model)
-        guard let review = app?.reviews?.store(for: store) ?? store.review else {
-            return "Not deleted: Drakkar's Review is not ready. Ask the user to delete \(name) from Review."
+    /// Reports the trial made, with its Delete, or not made; the host's answer.
+    private func finish(_ report: TrialReport, _ made: WorkspaceCreationResult, app: AppStore) async
+        -> Result<AgentToolAnswer, HostError>
+    {
+        let workspace: WorkspaceModel
+        switch made {
+        case .success(let model): workspace = model
+        case .failure(let failure): return await report.send(.trialFailed(failure.message), app: app)
         }
-        let teardown = WorkspaceSettingsWords.trialTeardown
-        if store.workspaceGroup(of: model) != nil {
-            let deletion = await review.deleteGroupForAgent(model, caller: agentID)
-            let text = AgentWorkspaceBroker.text(of: deletion)
-            return deletion.outcome == .deleted ? text + teardown : text
-        }
-        let deletion = await review.deleteForAgent(model, caller: agentID)
-        let text = AgentWorkspaceBroker.text(of: deletion)
-        return deletion.outcome == .deleted ? text + teardown : text
+        let place = report.place
+        for store in [place] + place.members { await store.services.workspaceRuns.saved() }
+        await app.groupRecords.flush()
+        return await deleteTrial(workspace, report, app: app)
     }
 
-    /// The first `setup-trial-N` no workspace of `store` goes by and whose branch no repository of `roots`
-    /// has: a name taken by anything else, an earlier trial in the trash among them, is left alone.
-    private static func trialName(in store: ProjectStore, roots: [URL]) async -> String {
-        var branches: Set<String> = []
-        for root in roots {
-            branches.formUnion(await store.takenBranches(in: root).map { $0.lowercased() })
+    /// Has this Mac's host delete the trial `workspace` as an agent's Delete of another workspace, which the window
+    /// claims, checks and shows as its own: the notice, the trash with Undo; the host's answer.
+    private func deleteTrial(_ workspace: WorkspaceModel, _ report: TrialReport, app: AppStore) async
+        -> Result<AgentToolAnswer, HostError>
+    {
+        let place = report.place
+        let made = { (delete: WorkspaceToolApplied.TrialDelete) in
+            WorkspaceToolApplied.Outcome.trialMade(WorkspaceToolApplied.TrialMade(workspace: workspace.path, delete: delete))
         }
-        // Read after the awaits: a workspace may have come meanwhile.
-        let names = Set(
-            store.workspaces.map { store.toolName(of: $0).lowercased() }
-                + store.creatingWorkspaces.map { ProjectStore.toolName(of: $0).lowercased() }
-        )
-        var number = 1
-        while names.contains("\(trialPrefix)\(number)")
-            || branches.contains(BranchName.compose(type: trialBranchType, name: "\(trialPrefix)\(number)"))
-        {
-            number += 1
+        guard let review = app.reviews?.store(for: place) ?? place.review else {
+            let reason = WorkspaceSettingsWords.reviewNotReady(place.toolName(of: workspace))
+            return await report.send(made(.kept(reason)), app: app)
         }
-        return "\(trialPrefix)\(number)"
+        let answered = TrialAnswer()
+        let undo = HostWorkspaceDeletes.seconds(of: app.trash.undo)
+        let refused: String?
+        if place.workspaceGroup(of: workspace) != nil {
+            let deletion = await review.deleteGroupForAgent(workspace, caller: report.agentID) { request, id throws(HostError) in
+                let params = GroupDeleteParams(request: request, id: id, undoSeconds: undo)
+                let answer = try answered.take(await report.send(made(.group(params)), app: app))
+                guard case .groupDeleted(let done)? = answer.change else { throw .internal }
+                return done
+            }
+            if case .refused(let reason) = deletion.outcome { refused = reason } else { refused = nil }
+        } else {
+            let deletion = await review.deleteForAgent(workspace, caller: report.agentID) { request, id throws(HostError) in
+                let params = WorkspaceDeleteParams(request: request, id: id, undoSeconds: undo)
+                let answer = try answered.take(await report.send(made(.workspace(params)), app: app))
+                guard case .deleted(let done)? = answer.change else { throw .internal }
+                return done
+            }
+            if case .refused(let reason) = deletion.outcome { refused = reason } else { refused = nil }
+        }
+        if let result = answered.result { return result }
+        // Kept before the host was asked: the notice says why.
+        return await report.send(made(.kept(refused ?? RemovalSnapshot.changedMeanwhile)), app: app)
     }
 }

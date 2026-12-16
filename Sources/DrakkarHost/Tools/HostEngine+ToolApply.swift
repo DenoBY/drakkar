@@ -32,6 +32,7 @@ struct PendingApply: Sendable {
 enum ApplyWords: Sendable {
     case runSetup(RunSetupWords)
     case addProject(AddProjectWords)
+    case trial(TrialWords)
 }
 
 /// The answer to a window's report of an apply.
@@ -50,10 +51,12 @@ struct WindowCall: Sendable {
 }
 
 // Agents' tools whose effect only this Mac's window can apply, such as a setup on a workspace's row with its strip,
-// Stop and log, or a project added as the row's Add project does: the engine decides and answers with what to apply
-// (`AgentToolAnswer.apply`); the window applies it once, on the answer it got, and reports what came of it under the
-// apply's id (`AgentToolParams.applied`), which the engine words for the agent. A repeated report, as after a lost answer, gets the same answer; a report of an apply the
-// engine no longer keeps, after its lifetime or once its client went, gets `callForgotten`.
+// Stop and log, a project added as the row's Add project does, or a trial workspace made as the user's are: the engine
+// decides and answers with what to apply (`AgentToolAnswer.apply`); the window applies it once, on the answer it got,
+// and reports what came of it under the apply's id (`AgentToolParams.applied`), which the engine words for the agent. A
+// repeated report, as after a lost answer, gets the same answer; a report of an apply the engine no longer keeps, after
+// its lifetime or once its client went, gets `callForgotten`. A trial reports that it still runs, and again once it is
+// made: its apply is kept until then (`HostEngine+TrialApply`).
 extension HostEngine {
     /// The answer that has the window of `window` apply `apply`, kept with `words` until the window reports.
     func applying(_ apply: WorkspaceToolApply, words: ApplyWords, for window: WindowCall) -> AgentToolAnswer {
@@ -78,6 +81,7 @@ extension HostEngine {
         guard let pending = applies.pending[applied.id], pending.origin == origin, pending.agentID == agentID else {
             return forgotten
         }
+        if case .trial(let trial) = pending.words, applied.outcome == .stillRuns { return trialOutlasted(trial) }
         applies.pending[applied.id] = nil
         let answer = Task { await self.answer(pending.words, applied.outcome) }
         applies.answered[applied.id] = AnsweredApply(origin: pending.origin, answer: answer, since: .now)
@@ -89,6 +93,7 @@ extension HostEngine {
         switch words {
         case .runSetup(let run): await runSetupAnswer(run, outcome)
         case .addProject(let add): await addProjectAnswer(add, outcome)
+        case .trial(let trial): await trialReported(trial, outcome)
         }
     }
 
@@ -96,12 +101,18 @@ extension HostEngine {
     func appliesClientGone(_ origin: String) {
         applies.pending = applies.pending.filter { $0.value.origin != origin }
         applies.answered = applies.answered.filter { $0.value.origin != origin }
+        trialsClientGone(origin)
     }
 
+    /// Forgets the applies and answers past their lifetime; a trial's apply waits for its window however long the trial
+    /// runs.
     private func forgetOldApplies() {
         let now = ContinuousClock.now
         let lifetime = applies.lifetime
-        applies.pending = applies.pending.filter { now - $0.value.since < lifetime }
+        applies.pending = applies.pending.filter { pending in
+            if case .trial = pending.value.words { return true }
+            return now - pending.value.since < lifetime
+        }
         applies.answered = applies.answered.filter { now - $0.value.since < lifetime }
     }
 }

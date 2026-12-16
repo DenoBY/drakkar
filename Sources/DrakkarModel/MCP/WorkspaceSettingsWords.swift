@@ -138,6 +138,21 @@ package enum WorkspaceSettingsWords {
             + "outcome; it starts no second trial."
     }
 
+    /// The answer when the trial workspace `name` was not made, for `reason`.
+    package static func trialNotMade(_ name: String, _ reason: String) -> String {
+        "The trial workspace \(name) was not made: \(reason)"
+    }
+
+    /// A trial's setup as its answer tells it: the run, or that no run was recorded.
+    package static func trialRun(_ run: WorkspaceCommandRun?) -> JSONValue {
+        run.map { .object(setupRun($0)) } ?? "no run recorded"
+    }
+
+    /// Why the trial workspace `name` stays while Drakkar's Review, which deletes it, is not ready.
+    package static func reviewNotReady(_ name: String) -> String {
+        "Drakkar's Review is not ready. Ask the user to delete \(name) from Review."
+    }
+
     /// The line on how a trial workspace's teardown goes after its Delete.
     package static let trialTeardown =
         " Its teardown runs when the trash is emptied, a couple of minutes from now: workspace_settings then shows it "

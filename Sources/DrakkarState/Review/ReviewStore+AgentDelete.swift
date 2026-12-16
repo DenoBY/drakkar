@@ -4,6 +4,10 @@ import DrakkarServices
 import Foundation
 
 extension ReviewStore {
+    /// Runs the Delete of another workspace an agent asked for in this Mac's host, under the id the window follows it
+    /// by; what the host did.
+    typealias HostDeleteRun = @MainActor (WorkspaceDeleteRequest, UUID) async throws(HostError) -> DeleteDone
+
     /// Deletes `workspace` for an agent's `delete_workspace` as Delete in Review does with its defaults:
     /// the folder to the trash with Undo, the branch as Settings say, every agent of its tabs retired.
     ///
@@ -16,8 +20,10 @@ extension ReviewStore {
     /// - Parameters:
     ///   - workspace: The workspace to delete.
     ///   - caller: The id of the calling agent's pane.
+    ///   - run: How the host is asked for the Delete of a workspace other than the caller's own; `nil` asks it
+    ///     directly.
     /// - Returns: What happened, for the agent's answer.
-    func deleteForAgent(_ workspace: WorkspaceModel, caller: String) async -> AgentDelete {
+    func deleteForAgent(_ workspace: WorkspaceModel, caller: String, run: HostDeleteRun? = nil) async -> AgentDelete {
         var report = AgentDelete(outcome: .refused(""), workspace: project?.toolName(of: workspace) ?? workspace.name)
         guard let project, canMerge(workspace) else {
             return refuse(&report, AgentDelete.notWorkspace(workspace.name))
@@ -36,7 +42,7 @@ extension ReviewStore {
             isRunning = false
             project.finishingByUser.remove(key)
         }
-        return await deleteClaimed(workspace, caller: caller, report: report)
+        return await deleteClaimed(workspace, caller: caller, report: report, run: run)
     }
 
     /// Why a setup, full setup or teardown that runs there keeps `workspace`, `nil` when none does.
@@ -57,15 +63,19 @@ extension ReviewStore {
     }
 
     /// Reads, checks and deletes the workspace once it is claimed for the Delete.
-    private func deleteClaimed(_ workspace: WorkspaceModel, caller: String, report: AgentDelete) async -> AgentDelete {
+    private func deleteClaimed(_ workspace: WorkspaceModel, caller: String, report: AgentDelete, run: HostDeleteRun?)
+        async -> AgentDelete
+    {
         if isOwn(workspace, caller: caller) { return await deferInHost(workspace, caller: caller, report: report) }
-        return await deleteInHost(workspace, caller: caller, report: report)
+        return await deleteInHost(workspace, caller: caller, report: report, run: run)
     }
 
     /// Has this Mac's host delete `workspace` now: it checks what the Delete would lose or stop, stops what agents
     /// left running there and removes the folders; the window retires their tabs when the host asks before they go
     /// (``AppStore/listenForHostDeletes()``) and shows how it ended, with Undo.
-    private func deleteInHost(_ workspace: WorkspaceModel, caller: String, report: AgentDelete) async -> AgentDelete {
+    private func deleteInHost(_ workspace: WorkspaceModel, caller: String, report: AgentDelete, run: HostDeleteRun?)
+        async -> AgentDelete
+    {
         var report = report
         guard project?.app != nil else { return refuse(&report, "\(workspace.name) is gone.") }
         // As a Delete after a merge: agent files carried first, then what the agent has no say over.
@@ -80,13 +90,17 @@ extension ReviewStore {
         }
         // Re-check after await: the workspace may have been deleted meanwhile.
         guard isCurrent(workspace) else { return refuse(&report, "\(workspace.name) is gone.") }
-        return await runInHost(request, of: workspace, report: report)
+        return await runInHost(request, of: workspace, report: report, run: run)
     }
 
-    /// Asks this Mac's host to run the Delete `request` of `workspace` now and shows how it ended.
-    private func runInHost(_ request: WorkspaceDeleteRequest, of workspace: WorkspaceModel, report: AgentDelete) async
-        -> AgentDelete
-    {
+    /// Asks this Mac's host to run the Delete `request` of `workspace` now, through `run` when given, and shows how it
+    /// ended.
+    private func runInHost(
+        _ request: WorkspaceDeleteRequest,
+        of workspace: WorkspaceModel,
+        report: AgentDelete,
+        run: HostDeleteRun?
+    ) async -> AgentDelete {
         var report = report
         guard let project, let app = project.app else { return refuse(&report, "\(workspace.name) is gone.") }
         // Read before anything goes: the target is the parent's branch while the parent is listed.
@@ -100,7 +114,7 @@ extension ReviewStore {
         do {
             // The host reads the Review dialogs open now, not those the window told before the user closed one.
             await app.agentPlacements.sent()
-            done = try await app.hostDeletes(of: project).deleteNow(request, id: id, undo: app.trash.undo)
+            done = try await (run ?? hostDeleteNow)(request, id)
         } catch {
             return answer(await failedInHost(id, error, name: report.workspace), report: report)
         }
@@ -130,6 +144,12 @@ extension ReviewStore {
             }
         }
         return report
+    }
+
+    /// Asks this Mac's host, or a server's for a place there, to run the Delete `request` now under `id`.
+    private func hostDeleteNow(_ request: WorkspaceDeleteRequest, id: UUID) async throws(HostError) -> DeleteDone {
+        guard let project, let app = project.app else { throw .cancelled }
+        return try await app.hostDeletes(of: project).deleteNow(request, id: id, undo: app.trash.undo)
     }
 
     /// Ends the Delete `id` once the host answered: its folders are no longer marked as being removed for it.

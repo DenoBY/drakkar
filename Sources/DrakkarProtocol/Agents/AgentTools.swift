@@ -31,7 +31,7 @@ package struct AgentToolParams: Codable, Hashable, Sendable {
     /// to `/mcp`.
     package var workspaceInfo: WorkspaceInfoFacts?
     /// What this Mac's window shows of the workspaces of the caller's project, for `list_workspaces`,
-    /// `workspace_status` and `run_workspace_setup`; `nil` from the agent's own call to `/mcp`.
+    /// `workspace_status`, `run_workspace_setup` and `try_workspace_setup`; `nil` from the agent's own call to `/mcp`.
     package var rows: WorkspaceRowsFacts?
     /// What came of what the engine's answer to the same call had this Mac's window apply; `nil` for the call itself.
     package var applied: WorkspaceToolApplied?
@@ -238,19 +238,24 @@ package struct AgentToolAnswer: Codable, Hashable, Sendable {
     /// ``AgentToolParams/applied``; ``text`` says what the agent reads should the window not get that far. `nil` for
     /// none.
     package var apply: WorkspaceToolApply?
+    /// What the engine did for this Mac's window that the window shows as its own, before the agent gets ``text``;
+    /// `nil` for none.
+    package var change: WorkspaceToolChange?
 
     package init(
         text: String,
         isError: Bool = false,
         backlog: BacklogAgentChange? = nil,
         flow: FlowProposalChange? = nil,
-        apply: WorkspaceToolApply? = nil
+        apply: WorkspaceToolApply? = nil,
+        change: WorkspaceToolChange? = nil
     ) {
         self.text = text
         self.isError = isError
         self.backlog = backlog
         self.flow = flow
         self.apply = apply
+        self.change = change
     }
 
     /// The result the agent gets.

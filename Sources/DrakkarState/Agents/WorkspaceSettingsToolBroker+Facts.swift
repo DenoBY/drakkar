@@ -56,22 +56,4 @@ extension WorkspaceSettingsToolBroker {
             return SettingsToolFacts.Workspace(name: name ?? group.name, path: PathKey.normalized(member.worktree))
         }
     }
-
-    /// One setup run for the agent: command, outcome, exit status, start, duration and the end of the output; a
-    /// stopped setup says who stopped it.
-    static func facts(ofSetup run: WorkspaceCommandRun) -> [String: JSONValue] {
-        WorkspaceSettingsWords.setupRun(run)
-    }
-
-    /// Whether the commands run, as the tools' words name it.
-    static func commands(of settings: WorkspaceSettingsSnapshot) -> WorkspaceSettingsWords.Commands {
-        WorkspaceSettingsWords.Commands(
-            hasCommands: settings.setup != nil || settings.fullSetup != nil || settings.teardown != nil,
-            isTheUsers: settings.approvable == nil,
-            waitsForNewText: settings.waitsForNewText,
-            isSkipped: settings.isSkipped,
-            isApproved: settings.isApproved,
-            changedScripts: settings.changedScripts
-        )
-    }
 }

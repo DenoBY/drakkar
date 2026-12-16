@@ -16,12 +16,16 @@ package enum WorkspaceToolApply: Codable, Hashable, Sendable {
     case runSetup(RunSetup)
     /// Add a project of the folder to a workspace of several repositories, as Add project of its row does.
     case addProject(AddProject)
+    /// Make the trial workspace of `try_workspace_setup`, as the user's creations are made but with no agent and no
+    /// question, and wait for it a while.
+    case createTrial(CreateTrial)
 
     /// What the window reports under.
     package var id: UUID {
         switch self {
         case .runSetup(let run): run.id
         case .addProject(let add): add.id
+        case .createTrial(let trial): trial.id
         }
     }
 
@@ -60,6 +64,37 @@ package enum WorkspaceToolApply: Codable, Hashable, Sendable {
             self.project = project
         }
     }
+
+    /// A trial workspace to make in the caller's project, its setups run as part of it.
+    package struct CreateTrial: Codable, Hashable, Sendable {
+        package var id: UUID
+        /// Its name, `setup-trial-N`, and its branch's after ``branchType``.
+        package var name: String
+        /// The type of its branch: `test` for `test/setup-trial-N`.
+        package var branchType: String
+        /// The roots of the projects of a folder of several repositories it takes, in the folder's order; empty for
+        /// one repository.
+        package var projects: [URL]
+        /// How long the window waits for it before it reports that it still runs; it reports again once it is made.
+        package var wait: Duration
+
+        package init(id: UUID = UUID(), name: String, branchType: String, projects: [URL], wait: Duration) {
+            self.id = id
+            self.name = name
+            self.branchType = branchType
+            self.projects = projects
+            self.wait = wait
+        }
+    }
+}
+
+/// What the engine did for this Mac's window that the window shows as its own: the notices, the trash with Undo, the
+/// tabs of what went.
+package enum WorkspaceToolChange: Codable, Hashable, Sendable {
+    /// The Delete of a workspace of one repository the window asked for.
+    case deleted(DeleteDone)
+    /// The Delete of a workspace of several repositories the window asked for.
+    case groupDeleted(GroupDeleteDone)
 }
 
 /// What came of a ``WorkspaceToolApply`` in this Mac's window, which the engine words for the agent.
@@ -81,6 +116,31 @@ package struct WorkspaceToolApplied: Codable, Hashable, Sendable {
         case projectAdded(AddedProject?)
         /// The window did not add the project, for the reason it gives.
         case addFailed(String)
+        /// The trial workspace is made, its setups ran, and the window asks for its Delete.
+        case trialMade(TrialMade)
+        /// The window did not make the trial workspace, for the reason it gives.
+        case trialFailed(String)
+    }
+
+    /// A trial workspace the window made, and how it asks for its Delete.
+    package struct TrialMade: Codable, Hashable, Sendable {
+        /// Its folder.
+        package var workspace: URL
+        package var delete: TrialDelete
+
+        package init(workspace: URL, delete: TrialDelete) {
+            self.workspace = workspace
+            self.delete = delete
+        }
+    }
+
+    /// The Delete of a trial workspace as the window asks for it: the Delete of another workspace an agent asks for,
+    /// under the id the window follows it by.
+    package enum TrialDelete: Codable, Hashable, Sendable {
+        case workspace(WorkspaceDeleteParams)
+        case group(GroupDeleteParams)
+        /// The window keeps the workspace, for this reason, which its notice shows.
+        case kept(String)
     }
 
     /// A project added to a workspace of several repositories.

@@ -59,6 +59,29 @@ struct WorkspaceToolApplyTests {
         }
     }
 
+    /// `try_workspace_setup` from this Mac's window for the main checkout's agent, which shows the workspace `draft`
+    /// being made.
+    private static func trial(
+        _ fixture: Fixture,
+        applied: WorkspaceToolApplied? = nil,
+        origin: String = "mac"
+    ) async -> AgentToolAnswer {
+        await fixture.server.engine.answerTool(
+            AgentToolParams(
+                agentID: "main",
+                tool: WorkspaceSettingsMCPTools.tryWorkspaceSetup,
+                arguments: [:],
+                settings: SettingsToolFacts(projects: [PathKey.normalized(fixture.server.repository): .init()]),
+                rows: WorkspaceRowsFacts(
+                    rows: [],
+                    creating: [WorkspaceRowsFacts.Creating(name: "setup-trial-1", createdBy: .user, copiedFiles: nil)]
+                ),
+                applied: applied
+            ),
+            origin: origin
+        )
+    }
+
     private func fixture() async throws -> Fixture {
         let server = try await ToolServer(ignored: ["*.txt"])
         try await server.tell()
@@ -288,5 +311,72 @@ struct WorkspaceToolApplyTests {
         #expect(again.isError && again.apply == nil)
         #expect(again.text == AddedProjectWords.alreadyIn("web", "endpoint", at: worktree))
         await server.finish()
+    }
+
+    @Test("For the window the engine decides a trial past the names it makes, holds it until reported, words it")
+    func trialThroughTheWindow() async throws {
+        let fixture = try await fixture()
+        let engine = fixture.server.engine
+        await engine.setSetupAnswerLimit(.milliseconds(100))
+        let asked = await Self.trial(fixture)
+        guard case .createTrial(let trial)? = asked.apply else {
+            Issue.record("expected a trial to make, got \(asked.text)")
+            return
+        }
+        #expect(!asked.isError && trial.name == "setup-trial-2" && trial.branchType == "test")
+        #expect(trial.projects.isEmpty && trial.wait == .milliseconds(100))
+        let stillRuns = WorkspaceSettingsWords.trialStillRuns(seconds: 0)
+        let joined = await Self.trial(fixture)
+        #expect(joined.apply == nil && joined.text == stillRuns, "\(joined.text)")
+        let outlasted = await Self.trial(fixture, applied: WorkspaceToolApplied(id: trial.id, outcome: .stillRuns))
+        #expect(!outlasted.isError && outlasted.text == stillRuns)
+
+        let folder = fixture.folder.deletingLastPathComponent().appending(path: trial.name, directoryHint: .isDirectory)
+        let kept = WorkspaceToolApplied.TrialMade(workspace: folder, delete: .kept("It is open in Review's Delete dialog."))
+        let made = await Self.trial(fixture, applied: WorkspaceToolApplied(id: trial.id, outcome: .trialMade(kept)))
+        #expect(!made.isError && made.change == nil)
+        #expect(
+            made.text
+                == #"{"deleted":"Not deleted: It is open in Review's Delete dialog.","setup":"no run recorded","#
+                + #""workspace":"setup-trial-2"}"#
+        )
+        #expect(await engine.settingsRuns.trials.count == 1)
+        let told = await Self.trial(fixture)
+        #expect(told.text == made.text && told.apply == nil)
+        #expect(await engine.settingsRuns.trials.isEmpty)
+
+        let next = try #require(await Self.trial(fixture).apply)
+        let failed = await Self.trial(fixture, applied: WorkspaceToolApplied(id: next.id, outcome: .trialFailed("busy")))
+        #expect(failed.isError && failed.text == WorkspaceSettingsWords.trialNotMade("setup-trial-2", "busy"))
+        #expect(await engine.settingsRuns.trials.isEmpty)
+        await fixture.server.finish()
+    }
+
+    @Test("A trial whose window went ends: the next call starts another")
+    func trialClientGone() async throws {
+        let fixture = try await fixture()
+        let window = HostClient(
+            identity: HostClient.Identity(
+                build: "test-build",
+                client: ClientInfo(kind: .mac, id: "window", name: "Window"),
+                requiresExactBuild: true
+            )
+        )
+        _ = try await window.connect(over: await fixture.server.engine.connectInMemory())
+        let asked = try await window.agentTool(
+            AgentToolParams(
+                agentID: "main",
+                tool: WorkspaceSettingsMCPTools.tryWorkspaceSetup,
+                arguments: [:],
+                settings: SettingsToolFacts(projects: [PathKey.normalized(fixture.server.repository): .init()]),
+                rows: WorkspaceRowsFacts(rows: [], creating: [])
+            )
+        )
+        #expect(asked.apply != nil, "\(asked.text)")
+        #expect(await fixture.server.engine.settingsRuns.trials.count == 1)
+        await window.disconnect()
+        #expect(await eventually { await fixture.server.engine.settingsRuns.trials.isEmpty })
+        #expect(await Self.trial(fixture).apply != nil)
+        await fixture.server.finish()
     }
 }
