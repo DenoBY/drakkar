@@ -141,8 +141,7 @@ package struct FlowApprovals: Sendable {
         let stored = Stored(approved: updated.sorted(), changedBy: changes.isEmpty ? nil : changes)
         let file = Self.file(url)
         do throws(VersionedFileError) {
-            _ = try file.contentToChange()
-            try file.write(stored)
+            try file.replace(with: stored)
         } catch {
             throw PersistenceError(writing: url, error)
         }

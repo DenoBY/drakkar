@@ -62,8 +62,7 @@ struct WorkspaceNumbers: Sendable {
         }
         let file = Self.file(in: folder)
         do throws(VersionedFileError) {
-            _ = try file.contentToChange()
-            try file.write(Saved(highest: number))
+            try file.replace(with: Saved(highest: number))
         } catch {
             log.error("The workspace numbers were not kept", error: error, context: folder.path(percentEncoded: false))
         }

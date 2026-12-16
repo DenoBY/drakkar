@@ -412,8 +412,7 @@ package actor FlowPluginImporter: FlowPluginImports {
     private func write(_ updated: [String: Record]) throws(FlowPluginError) {
         let sourcesFile = sourcesFile
         do throws(VersionedFileError) {
-            _ = try sourcesFile.contentToChange()
-            try sourcesFile.write(StoredRecords(plugins: updated))
+            try sourcesFile.replace(with: StoredRecords(plugins: updated))
         } catch {
             throw .writeFailed(error.sentence)
         }

@@ -223,8 +223,7 @@ package struct DiskWorktreeInventory: WorktreeInventory {
     private func writeLearnedParent(_ parent: URL, gitdir: URL) {
         let file = Self.learnedParent(gitdir: gitdir)
         do throws(VersionedFileError) {
-            _ = try file.contentToChange()
-            try file.write(LearnedParent(parent: parent.path(percentEncoded: false), learnedAt: Date()))
+            try file.replace(with: LearnedParent(parent: parent.path(percentEncoded: false), learnedAt: Date()))
         } catch {
             // Only the memory is lost: the next scan while the agent runs learns the parent again.
             log.error("Cannot remember the parent of an agent copy", error: error)

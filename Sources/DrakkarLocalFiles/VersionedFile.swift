@@ -179,6 +179,15 @@ package struct VersionedFile<Content: Codable & Sendable>: Sendable {
         }
     }
 
+    /// Replaces the file with `content` as ``write(_:)`` does, once a broken one is set aside (``contentToChange()``),
+    /// so what may still be fixed by hand is not written over.
+    ///
+    /// - Throws: What ``contentToChange()`` and ``write(_:)`` throw.
+    package func replace(with content: Content) throws(VersionedFileError) {
+        _ = try contentToChange()
+        try write(content)
+    }
+
     /// Changes the content and writes it, from `empty` when there is no file or it was set aside
     /// (``contentToChange()``).
     ///
