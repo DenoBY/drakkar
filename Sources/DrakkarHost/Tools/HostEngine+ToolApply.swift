@@ -31,6 +31,7 @@ struct PendingApply: Sendable {
 /// What the engine words a window's report of an apply by.
 enum ApplyWords: Sendable {
     case runSetup(RunSetupWords)
+    case addProject(AddProjectWords)
 }
 
 /// The answer to a window's report of an apply.
@@ -49,9 +50,9 @@ struct WindowCall: Sendable {
 }
 
 // Agents' tools whose effect only this Mac's window can apply, such as a setup on a workspace's row with its strip,
-// Stop and log: the engine decides and answers with what to apply (`AgentToolAnswer.apply`); the window applies it
-// once, on the answer it got, and reports what came of it under the apply's id (`AgentToolParams.applied`), which the
-// engine words for the agent. A repeated report, as after a lost answer, gets the same answer; a report of an apply the
+// Stop and log, or a project added as the row's Add project does: the engine decides and answers with what to apply
+// (`AgentToolAnswer.apply`); the window applies it once, on the answer it got, and reports what came of it under the
+// apply's id (`AgentToolParams.applied`), which the engine words for the agent. A repeated report, as after a lost answer, gets the same answer; a report of an apply the
 // engine no longer keeps, after its lifetime or once its client went, gets `callForgotten`.
 extension HostEngine {
     /// The answer that has the window of `window` apply `apply`, kept with `words` until the window reports.
@@ -87,6 +88,7 @@ extension HostEngine {
     private func answer(_ words: ApplyWords, _ outcome: WorkspaceToolApplied.Outcome) async -> AgentToolAnswer {
         switch words {
         case .runSetup(let run): await runSetupAnswer(run, outcome)
+        case .addProject(let add): await addProjectAnswer(add, outcome)
         }
     }
 

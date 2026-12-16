@@ -40,15 +40,13 @@ extension WorkspaceSettingsToolBroker {
         guard app.place(ofAgent: agentID)?.project === place else { return AgentWorkspaceBroker.noPane(agentID) }
         let outcome = await apply(run, in: place)
         await app.services.preferences?.flush()
-        let applied = WorkspaceToolApplied(id: run.id, outcome: outcome)
-        var lost = HostError.internal
-        for _ in 0..<2 {
-            switch await app.runInHost(tool, arguments: arguments, agentID: agentID, applied: applied) {
-            case .success(let answer): return answer.result
-            case .failure(let error): lost = error
-            }
-        }
-        return .error(AppStore.hostToolFailure(tool, lost, check: check))
+        return await app.reportApplied(
+            WorkspaceToolApplied(id: run.id, outcome: outcome),
+            of: tool,
+            arguments: arguments,
+            agentID: agentID,
+            check: check
+        )
     }
 
     /// Starts the setups `run` names in the workspace of `place` it names, and waits for them at most as long as it

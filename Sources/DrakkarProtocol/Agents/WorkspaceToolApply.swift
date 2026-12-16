@@ -14,11 +14,14 @@ import DrakkarModel
 package enum WorkspaceToolApply: Codable, Hashable, Sendable {
     /// Start a workspace's setup, or its full setup, as Run again and Run full setup do, and wait for it a while.
     case runSetup(RunSetup)
+    /// Add a project of the folder to a workspace of several repositories, as Add project of its row does.
+    case addProject(AddProject)
 
     /// What the window reports under.
     package var id: UUID {
         switch self {
         case .runSetup(let run): run.id
+        case .addProject(let add): add.id
         }
     }
 
@@ -42,6 +45,21 @@ package enum WorkspaceToolApply: Codable, Hashable, Sendable {
             self.wait = wait
         }
     }
+
+    /// A project to add to a workspace of several repositories of the caller's project.
+    package struct AddProject: Codable, Hashable, Sendable {
+        package var id: UUID
+        /// The workspace's folder, normalized.
+        package var workspace: String
+        /// The project's root, a repository on the folder's first level.
+        package var project: URL
+
+        package init(id: UUID = UUID(), workspace: String, project: URL) {
+            self.id = id
+            self.workspace = workspace
+            self.project = project
+        }
+    }
 }
 
 /// What came of a ``WorkspaceToolApply`` in this Mac's window, which the engine words for the agent.
@@ -59,6 +77,26 @@ package struct WorkspaceToolApplied: Codable, Hashable, Sendable {
         case alreadyRunning(full: Bool)
         /// The setup outlasted ``WorkspaceToolApply/RunSetup/wait`` and runs on.
         case stillRuns
+        /// The project is in the workspace now; `nil` when the workspace went before the window added it.
+        case projectAdded(AddedProject?)
+        /// The window did not add the project, for the reason it gives.
+        case addFailed(String)
+    }
+
+    /// A project added to a workspace of several repositories.
+    package struct AddedProject: Codable, Hashable, Sendable {
+        /// Its worktree in the workspace's folder.
+        package var worktree: URL
+        /// What its branch started from there, `nil` when not known.
+        package var base: String?
+        /// Its setup's run there, `nil` when it has no setup.
+        package var setup: WorkspaceCommandRun?
+
+        package init(worktree: URL, base: String?, setup: WorkspaceCommandRun?) {
+            self.worktree = worktree
+            self.base = base
+            self.setup = setup
+        }
     }
 
     /// One project's setup of a workspace of several repositories.

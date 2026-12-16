@@ -58,6 +58,26 @@ extension AppStore {
         }
     }
 
+    /// Tells this Mac's host what came of what its answer to `tool` had the window apply, and returns the answer the
+    /// host words for the agent of the pane `agentID`: a lost answer is asked for once more under the same id, which
+    /// the host answers as the first.
+    func reportApplied(
+        _ applied: WorkspaceToolApplied,
+        of tool: String,
+        arguments: [String: JSONValue],
+        agentID: String,
+        check: String
+    ) async -> MCPToolResult {
+        var lost = HostError.internal
+        for _ in 0..<2 {
+            switch await runInHost(tool, arguments: arguments, agentID: agentID, applied: applied) {
+            case .success(let answer): return answer.result
+            case .failure(let error): lost = error
+            }
+        }
+        return .error(Self.hostToolFailure(tool, lost, check: check))
+    }
+
     /// What the window runs in each workspace of this Mac's projects, and in each project's worktree of their
     /// workspaces of several repositories, by normalized path: from before this Mac's host hears of a run until the
     /// window saw it end, and the creations and removals the window shows.

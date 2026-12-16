@@ -48,8 +48,34 @@ package struct AddWorkspaceProjectArguments: Sendable, Hashable {
     }
 }
 
-/// What `add_workspace_project` answers, the same from the Mac's window and from a server's host.
+/// What `add_workspace_project` answers, the same on the Mac and on a server.
 package enum AddedProjectWords {
+    /// The refusal in the project `project` of one repository.
+    package static func oneRepository(_ project: String) -> String {
+        "\(DrakkarMCPTools.addWorkspaceProject) is only for a project of several repositories; \(project) is one "
+            + "repository."
+    }
+
+    /// The refusal of the workspace `workspace` of one repository in the folder `project`.
+    package static func notOfProjects(_ workspace: String, of project: String) -> String {
+        "\(workspace) is not a workspace of \(project)'s projects."
+    }
+
+    /// The refusal of the project `project`, in the workspace `workspace` already at `worktree`.
+    package static func alreadyIn(_ project: String, _ workspace: String, at worktree: URL) -> String {
+        "\(project) is in \(workspace) already, at \(WorkspaceEnvironment.path(of: worktree))."
+    }
+
+    /// The answer when the project `project` was not added to `workspace`, for `reason`.
+    package static func notAdded(_ project: String, to workspace: String, _ reason: String) -> String {
+        "\(project) not added to \(workspace): \(reason)"
+    }
+
+    /// Why a project was not added to `workspace`, gone before the project was added.
+    package static func wentAway(_ workspace: String) -> String {
+        "\(workspace) went away."
+    }
+
     /// The first line: where the project went and from what.
     ///
     /// - Parameters:

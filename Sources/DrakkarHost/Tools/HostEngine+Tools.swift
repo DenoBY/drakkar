@@ -28,7 +28,7 @@ extension HostEngine {
     static let clientToolNames: Set<String> = [
         DrakkarMCPTools.workspaceInfo, DrakkarMCPTools.listWorkspaces, DrakkarMCPTools.workspaceStatus,
         WorkspaceSettingsMCPTools.workspaceSettings, WorkspaceSettingsMCPTools.workspaceSetupGuide,
-        WorkspaceSettingsMCPTools.runWorkspaceSetup,
+        WorkspaceSettingsMCPTools.runWorkspaceSetup, DrakkarMCPTools.addWorkspaceProject,
     ]
 
     /// Runs one of the engine's tools for the agent of the pane `params` names.
@@ -62,7 +62,9 @@ extension HostEngine {
             // The pane's agent as the engine saw it start or speak.
             return await answerFlowTool(params, at: place, agent: turns[params.agentID]?.kind ?? agent)
         }
-        if Self.workspaceToolNames.contains(params.tool) { return await answerWorkspaceTool(params, at: place) }
+        if Self.workspaceToolNames.contains(params.tool) {
+            return await answerWorkspaceTool(params, at: place, origin: origin)
+        }
         if Self.automationToolNames.contains(params.tool) { return await answerAutomationTool(params, at: place) }
         if Self.settingsToolNames.contains(params.tool) {
             return await answerSettingsTool(params, at: place, origin: origin)

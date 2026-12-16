@@ -9,9 +9,9 @@ import Foundation
 /// an unknown pane gets an error result. `create_workspaces` goes through
 /// ``ProjectStore/newChildWorkspaces(parent:requests:)``; `merge_workspace` runs Review's Merge
 /// (``ReviewStore/mergeForAgent(_:deleteAfter:title:caller:)``) and `delete_workspace` its Delete
-/// (``ReviewStore/deleteForAgent(_:caller:)``); `workspace_info`, `list_workspaces` and `workspace_status` this Mac's
-/// host answers (`agent.tool`), told what only the window knows (`WorkspaceInfoFacts`, `WorkspaceRowsFacts`); the
-/// other tools read the models and run no git. No tool
+/// (``ReviewStore/deleteForAgent(_:caller:)``); `workspace_info`, `list_workspaces`, `workspace_status` and
+/// `add_workspace_project` this Mac's host answers (`agent.tool`), told what only the window knows
+/// (`WorkspaceInfoFacts`, `WorkspaceRowsFacts`), and the window adds the project the host decides on. No tool
 /// pushes, and none merges or deletes but those two, which the user asks for (SEC-5). In a folder of several
 /// repositories the workspaces are of several (``WorkspaceGroup``): `create_workspaces` takes each task's
 /// projects, `add_workspace_project` adds one, and `merge_workspace` merges them together, each into its own
@@ -139,7 +139,8 @@ final class AgentWorkspaceBroker: MCPToolHandler {
         -> MCPToolResult
     {
         switch tool {
-        case DrakkarMCPTools.workspaceInfo, DrakkarMCPTools.listWorkspaces, DrakkarMCPTools.workspaceStatus:
+        case DrakkarMCPTools.workspaceInfo, DrakkarMCPTools.listWorkspaces, DrakkarMCPTools.workspaceStatus,
+            DrakkarMCPTools.addWorkspaceProject:
             return await askHost(tool, arguments, agentID: agentID)
         case DrakkarMCPTools.createWorkspaces:
             return await createWorkspaces(arguments, for: info, agentID: agentID)
@@ -147,8 +148,6 @@ final class AgentWorkspaceBroker: MCPToolHandler {
             return await mergeWorkspace(arguments, for: info, agentID: agentID)
         case DrakkarMCPTools.deleteWorkspace:
             return await deleteWorkspace(arguments, for: info, agentID: agentID)
-        case DrakkarMCPTools.addWorkspaceProject:
-            return await addWorkspaceProject(arguments, for: info)
         default:
             return .error("Drakkar has no tool \(tool).")
         }
@@ -161,7 +160,7 @@ final class AgentWorkspaceBroker: MCPToolHandler {
 
     /// The answer to an agent ``info(forAgent:)`` finds no place for: its pane is gone, or its tab is in a folder
     /// that is no copy the project lists.
-    private func refusal(forAgent agentID: String) -> MCPToolResult {
+    func refusal(forAgent agentID: String) -> MCPToolResult {
         guard let place = app?.place(ofAgent: agentID) else { return Self.noPane(agentID) }
         return .error(
             "This agent runs in \(WorkspaceEnvironment.path(of: place.tab.workspacePath)), which is no workspace "
@@ -185,7 +184,7 @@ final class AgentWorkspaceBroker: MCPToolHandler {
         let workspaceName: String
     }
 
-    private func info(forAgent agentID: String) -> AgentInfo? {
+    func info(forAgent agentID: String) -> AgentInfo? {
         guard let app, let place = app.place(ofAgent: agentID) else { return nil }
         let workspace = place.project.workspace(of: place.tab)
         // `workspace(of:)` falls back to main for a tab in no listed copy, such as one of a workspace that went
@@ -235,11 +234,13 @@ final class AgentWorkspaceBroker: MCPToolHandler {
     }
 
     /// Has this Mac's host answer `tool` for the agent of `agentID`, with what only the window knows: of the caller's
-    /// workspace for `workspace_info`, of its project's workspaces for `list_workspaces` and `workspace_status`. The
-    /// preferences and the last runs go to the host first, which reads them itself.
+    /// workspace for `workspace_info`, of its project's workspaces for the others; the window adds the project the
+    /// host decides on for `add_workspace_project`. The preferences, the records of the workspaces of several
+    /// repositories and the last runs go to the host first, which reads them itself.
     private func askHost(_ tool: String, _ arguments: [String: JSONValue], agentID: String) async -> MCPToolResult {
         guard let app, let found = info(forAgent: agentID) else { return refusal(forAgent: agentID) }
         await app.services.preferences?.flush()
+        await app.groupRecords.flush()
         for store in [found.project] + found.project.members { await store.services.workspaceRuns.saved() }
         // Re-check after await: the pane may have closed or retired meanwhile, or moved to another workspace's tab.
         guard let info = info(forAgent: agentID) else { return refusal(forAgent: agentID) }
@@ -260,8 +261,12 @@ final class AgentWorkspaceBroker: MCPToolHandler {
                 )
             }
         switch answer {
-        case .success(let answer): return answer.result
-        case .failure(let error): return .error(AppStore.hostToolFailure(tool, error, check: tool))
+        case .success(let answer):
+            guard case .addProject(let add)? = answer.apply else { return answer.result }
+            return await addProject(add, arguments, agentID: agentID)
+        case .failure(let error):
+            let check = tool == DrakkarMCPTools.addWorkspaceProject ? DrakkarMCPTools.listWorkspaces : tool
+            return .error(AppStore.hostToolFailure(tool, error, check: check))
         }
     }
 

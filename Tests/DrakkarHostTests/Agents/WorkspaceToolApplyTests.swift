@@ -216,4 +216,77 @@ struct WorkspaceToolApplyTests {
         #expect(!told.isError && told.text.contains("not run: waiting for the user's Allow"), "\(told.text)")
         await fixture.server.finish()
     }
+
+    @Test("For the window the engine decides an Add project, adds nothing itself and words the window's report")
+    func addsProjectThroughTheWindow() async throws {
+        let server = try await ToolServer(projects: ["api": nil, "web": nil])
+        let api = server.repository.appending(path: "api", directoryHint: .isDirectory)
+        let web = server.repository.appending(path: "web", directoryHint: .isDirectory)
+        try await server.tell(also: [ProjectPreferences(root: api), ProjectPreferences(root: web)])
+        let created = await server.create(#"[{"task":"Add the endpoint.","name":"endpoint","projects":["api"]}]"#)
+        #expect(!created.isError, "\(created.text)")
+        let group = try #require(await server.engine.groups.load().first)
+        let add = { (arguments: [String: JSONValue], applied: WorkspaceToolApplied?) in
+            await server.engine.answerTool(
+                AgentToolParams(
+                    agentID: "main",
+                    tool: DrakkarMCPTools.addWorkspaceProject,
+                    arguments: arguments,
+                    rows: WorkspaceRowsFacts(rows: [], creating: []),
+                    applied: applied
+                ),
+                origin: "mac"
+            )
+        }
+        let named: [String: JSONValue] = ["project": "web", "workspace": "endpoint"]
+        let asked = await add(named, nil)
+        guard case .addProject(let apply)? = asked.apply else {
+            Issue.record("expected a project to add, got \(asked.text)")
+            return
+        }
+        #expect(!asked.isError && apply.workspace == PathKey.normalized(group.folder))
+        #expect(PathKey.normalized(apply.project) == PathKey.normalized(web))
+        #expect(await server.engine.groups.load().first?.members.count == 1)
+        #expect(
+            !FileManager.default.fileExists(atPath: group.folder.appending(path: "web").path(percentEncoded: false))
+        )
+
+        let worktree = group.folder.appending(path: "web", directoryHint: .isDirectory)
+        let added = WorkspaceToolApplied.AddedProject(worktree: worktree, base: "main", setup: nil)
+        let answer = await add([:], WorkspaceToolApplied(id: apply.id, outcome: .projectAdded(added)))
+        #expect(!answer.isError && answer.apply == nil)
+        #expect(
+            answer.text
+                == AddedProjectWords.added(
+                    "web",
+                    to: "endpoint",
+                    at: worktree,
+                    branch: group.branch,
+                    base: "main",
+                    isCaller: false
+                )
+                + "\n" + AddedProjectWords.setup(nil, project: "web")
+        )
+
+        let failing = try #require(await add(named, nil).apply)
+        let failed = await add([:], WorkspaceToolApplied(id: failing.id, outcome: .addFailed("web is being added.")))
+        #expect(
+            failed.isError && failed.text == AddedProjectWords.notAdded("web", to: "endpoint", "web is being added.")
+        )
+        let going = try #require(await add(named, nil).apply)
+        let gone = await add([:], WorkspaceToolApplied(id: going.id, outcome: .projectAdded(nil)))
+        #expect(
+            gone.isError
+                && gone.text
+                    == AddedProjectWords.notAdded("web", to: "endpoint", AddedProjectWords.wentAway("endpoint"))
+        )
+
+        var joined = group
+        joined.members.append(WorkspaceGroup.Member(project: web, worktree: worktree, base: "main"))
+        await server.engine.groups.apply(WorkspaceGroupsChange(put: [joined]))
+        let again = await add(named, nil)
+        #expect(again.isError && again.apply == nil)
+        #expect(again.text == AddedProjectWords.alreadyIn("web", "endpoint", at: worktree))
+        await server.finish()
+    }
 }

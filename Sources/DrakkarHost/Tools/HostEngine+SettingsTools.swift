@@ -564,6 +564,8 @@ extension HostEngine {
             return AgentToolAnswer(
                 text: WorkspaceSettingsWords.stillRuns(subject, seconds: seconds, onRow: words.onRow)
             )
+        case .projectAdded, .addFailed:
+            return AgentToolAnswer(text: WorkspaceToolAction.callForgotten, isError: true)
         }
         if words.full { object["full_setup"] = true }
         return AgentToolAnswer(text: BacklogToolAnswers.text(of: .object(object)))

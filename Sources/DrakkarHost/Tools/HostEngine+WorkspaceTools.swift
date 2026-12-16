@@ -160,8 +160,11 @@ extension HostEngine {
         }
     }
 
-    /// Runs workspace tool `params.tool` for the agent placed in `place`.
-    func answerWorkspaceTool(_ params: AgentToolParams, at place: AgentWorkspace) async -> AgentToolAnswer {
+    /// Runs workspace tool `params.tool` for the agent placed in `place`, for the client `origin`, `nil` for the
+    /// agent's own call to `/mcp`.
+    func answerWorkspaceTool(_ params: AgentToolParams, at place: AgentWorkspace, origin: String?) async
+        -> AgentToolAnswer
+    {
         let folder = URL(filePath: place.folder, directoryHint: .isDirectory)
         var project = await toolProject(of: place)
         if !project.lists(folder) {
@@ -193,7 +196,10 @@ extension HostEngine {
                 agentID: params.agentID
             )
         case DrakkarMCPTools.addWorkspaceProject:
-            return await addWorkspaceProject(params.arguments, from: caller, in: project)
+            let window = origin.flatMap { origin in
+                params.rows.map { WindowCall(origin: origin, agentID: params.agentID, rows: $0) }
+            }
+            return await addWorkspaceProject(params.arguments, from: caller, in: project, window: window)
         case DrakkarMCPTools.deleteWorkspace:
             return await deleteWorkspace(
                 params.arguments,
