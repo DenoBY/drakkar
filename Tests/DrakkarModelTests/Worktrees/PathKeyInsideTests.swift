@@ -87,11 +87,11 @@ struct PathKeyInsideTests {
         #expect(PathKey.relative(".claude/a/b.md", to: ".claude/a") == "b.md")
     }
 
-    @Test("A path inside home reads from ~; home itself, a path elsewhere or a home at the root stay whole")
+    @Test("A path inside home or home itself reads from ~; a path elsewhere or a home at the root stays whole")
     func tilde() {
         #expect(PathKey.tilde("/Users/dev/Projects/x", home: "/Users/dev") == "~/Projects/x")
         #expect(PathKey.tilde("/Users/dev/Projects/x", home: "/Users/dev/") == "~/Projects/x")
-        #expect(PathKey.tilde("/Users/dev", home: "/Users/dev") == "/Users/dev")
+        #expect(PathKey.tilde("/Users/dev", home: "/Users/dev") == "~")
         #expect(PathKey.tilde("/Users/devops/x", home: "/Users/dev") == "/Users/devops/x")
         #expect(PathKey.tilde("/etc/hosts", home: "/") == "/etc/hosts")
         #expect(PathKey.tilde("/etc/hosts", home: "") == "/etc/hosts")

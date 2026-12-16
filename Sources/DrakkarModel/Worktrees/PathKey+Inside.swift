@@ -1,3 +1,9 @@
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
+
 /// Whether a path lies in a folder, compared as given, component by component, without the disk: `/a/bc` is not
 /// inside `/a/b`, `/` holds every absolute path, repeated and trailing slashes and `.` steps do not count.
 ///
@@ -23,11 +29,19 @@ extension PathKey {
         return rest.isFolder ? "" : String(path[rest.start...])
     }
 
-    /// Returns `path` with `home` written as `~` when it lies inside it (`~/x`), as it is otherwise; a home at the
-    /// root, which stands for none known, shortens nothing.
+    /// Returns `path` with `home` written as `~` when it is that home or lies inside it (`~/x`), as it is
+    /// otherwise; a home at the root, which stands for none known, shortens nothing.
+    ///
+    /// `home` is the home of the machine the path is on: this Mac's home shortens no server's path.
     package static func tilde(_ path: String, home: String) -> String {
-        guard !isWithin("/", home), let inner = relative(path, to: home), !inner.isEmpty else { return path }
-        return "~/" + inner
+        guard !isWithin("/", home), let inner = relative(path, to: home) else { return path }
+        return inner.isEmpty ? "~" : "~/" + inner
+    }
+
+    /// Returns ``tilde(_:home:)`` with the home as a URL, `nil` when the machine's home is not known.
+    package static func tilde(_ path: String, home: URL?) -> String {
+        guard let home else { return path }
+        return tilde(path, home: home.path(percentEncoded: false))
     }
 
     private static func remainder(of path: String, in folder: String) -> (start: String.Index, isFolder: Bool)? {

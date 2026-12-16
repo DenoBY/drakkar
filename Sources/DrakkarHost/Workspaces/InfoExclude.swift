@@ -156,7 +156,7 @@ enum InfoExclude {
             return file
         case .exclude(let commonDir):
             let file = commonDir.appending(path: "info/exclude", directoryHint: .notDirectory)
-            let resolved = PathKey.canonicalOfExistingPart(file)
+            let resolved = PathKey.real(file)
             let home = DiskFiles.realPath(commonDir.path(percentEncoded: false))
             guard PathKey.isStrictlyInside(resolved, home) else {
                 throw .writeFailed(

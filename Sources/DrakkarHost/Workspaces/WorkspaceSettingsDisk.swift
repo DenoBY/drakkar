@@ -153,7 +153,7 @@ package struct WorkspaceSettingsDisk: WorkspaceSettingsStore {
         return try await Self.gate.run { () throws(WorkspaceFilesError) -> Data? in
             switch write {
             case .create(let config):
-                return try Self.create(config, at: try Self.inside(home, PathKey.canonicalOfExistingPart(file), file))
+                return try Self.create(config, at: try Self.inside(home, PathKey.real(file), file))
             case .replace(let edit, let expected):
                 return try Self.replace(file, in: home, expecting: expected) { current throws(WorkspaceFilesError) in
                     try Self.edited(current, by: edit, file: file)
@@ -294,7 +294,7 @@ package struct WorkspaceSettingsDisk: WorkspaceSettingsStore {
         expecting expected: Data?,
         with make: (Data?) throws(WorkspaceFilesError) -> Data?
     ) throws(WorkspaceFilesError) -> Data? {
-        let folder = PathKey.canonicalOfExistingPart(file.deletingLastPathComponent())
+        let folder = PathKey.real(file.deletingLastPathComponent())
         let entry = try inside(home, (folder.hasSuffix("/") ? folder : folder + "/") + file.lastPathComponent, file)
         let target: URL
         do {
@@ -316,7 +316,7 @@ package struct WorkspaceSettingsDisk: WorkspaceSettingsStore {
             }
             return nil
         }
-        let destination = try inside(home, PathKey.canonicalOfExistingPart(target), file)
+        let destination = try inside(home, PathKey.real(target), file)
         do {
             try writeInPlace(data, at: destination)
         } catch {

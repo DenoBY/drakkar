@@ -51,7 +51,7 @@ nonisolated struct WorktreeEventFilter: Sendable, Hashable {
     @MainActor static func spellings(of folder: URL) -> [String] {
         var paths = [folder.standardizedFileURL.path(percentEncoded: false), PathKey.normalized(folder)]
         // A folder that is gone has no canonical path; the other spellings still match its events.
-        if let canonical = PathKey.canonical(folder) {
+        if let canonical = PathKey.realIfPresent(folder) {
             paths.append(canonical)
         }
         var unique: [String] = []

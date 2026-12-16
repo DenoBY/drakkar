@@ -137,7 +137,7 @@ extension SiteShotsScenario {
     /// Writes the sessions of `project` as Claude Code keeps them, an hour apart from the newest, each file dated when
     /// its session ended.
     private static func writeSessions(of project: WelcomeProject, in folder: URL, s: ScenarioContext) throws {
-        let real = URL(filePath: PathKey.canonical(folder) ?? folder.path(percentEncoded: false))
+        let real = URL(filePath: PathKey.realIfPresent(folder) ?? folder.path(percentEncoded: false))
         let sessions = project.prompts.enumerated().map { index, prompt in
             SessionsScenario.Session(
                 id: UUID().uuidString.lowercased(),

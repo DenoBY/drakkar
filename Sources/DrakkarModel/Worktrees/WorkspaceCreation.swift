@@ -62,8 +62,8 @@ package struct WorktreeLayout: Sendable, Hashable, Codable {
     /// - Returns: The root relative to `project`, such as `wt`.
     package func rootFolder(inside project: URL) -> String? {
         guard let root else { return nil }
-        let projectPath = PathKey.canonicalOfExistingPart(project.standardizedFileURL)
-        let rootPath = PathKey.canonicalOfExistingPart(root.standardizedFileURL)
+        let projectPath = PathKey.real(project.standardizedFileURL)
+        let rootPath = PathKey.real(root.standardizedFileURL)
         guard PathKey.isStrictlyInside(rootPath, projectPath),
             var folder = PathKey.relative(rootPath, to: projectPath)
         else { return nil }

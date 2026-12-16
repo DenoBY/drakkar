@@ -24,7 +24,7 @@ struct SSHFileToolTests {
 
     /// The machine's resolution of links, which the tools are given.
     private static func canonical(_ path: String) -> String? {
-        PathKey.canonical(URL(filePath: path))
+        PathKey.realIfPresent(URL(filePath: path))
     }
 
     /// The path of a folder without its last slash.
