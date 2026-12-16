@@ -157,6 +157,13 @@ struct EngineChildStarts {
     /// a newline and the normalized root of the project.
     var adding: Set<String> = []
 
+    /// The lowercased tools' names and the branches of the children being created, or made while the list may not
+    /// show them yet, in the project at the normalized `root`.
+    func holding(in root: String) -> Set<String> {
+        let prefix = root + "\n"
+        return Set(reserved.union(made.keys).filter { $0.hasPrefix(prefix) }.map { String($0.dropFirst(prefix.count)) })
+    }
+
     /// How long an answered call is kept, so the same call repeated gets its workspaces back.
     static let retryWindow = Duration.seconds(600)
 

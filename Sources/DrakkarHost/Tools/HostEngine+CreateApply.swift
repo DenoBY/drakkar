@@ -201,12 +201,7 @@ extension HostEngine {
         let (rows, facts) = (window.call.rows, window.facts)
         let names = Set(([project.main] + project.workspaces + project.others).map { $0.name.lowercased() })
             .union(rows.creating.map { $0.name.lowercased() }).union(rows.reservedNames)
-        let held = HeldNames(
-            project: (name: project.name, key: project.key),
-            names: names,
-            branches: Set(rows.reservedBranches),
-            taken: taken
-        )
+        let reserved = Set(rows.reservedBranches)
         // The folder's own repository starts from the task's base; a folder that is no repository has no main branch.
         let ownRoot = project.rootProjects == nil || project.rootIsRepository ? project.key : nil
         var chosen: Set<String> = []
@@ -223,7 +218,15 @@ extension HostEngine {
                 + (project.rootProjects ?? []).filter {
                     named.contains($0.name) || PathKey.normalized($0.path) == ownRoot
                 }.map(\.path)
-            if let conflict = conflict(name, branch: branch, in: roots, chosen: chosen, held: held) {
+            let holders = roots.map { root in
+                let key = PathKey.normalized(root)
+                return ChildNameHolders(
+                    project: key == project.key ? project.name : root.lastPathComponent,
+                    names: key == project.key ? names : [],
+                    branches: reserved.union(taken.branches[key] ?? [])
+                ) { taken.trashed[key + "\n" + $0] }
+            }
+            if let conflict = ChildWorkspaceNaming.conflict(name, branch: branch, chosen: chosen, in: holders) {
                 return .failure(WorkspaceToolRefusal(message: conflict.message(for: name)))
             }
             chosen.insert(name.lowercased())
@@ -240,46 +243,6 @@ extension HostEngine {
         }
     }
 
-    /// What holds the names and branches of new workspaces in a window's call.
-    private struct HeldNames {
-        /// The caller's project.
-        let project: (name: String, key: String)
-        /// The names, lowercased, of the project's workspaces and worktrees and of those the window makes.
-        let names: Set<String>
-        /// The branches of the workspaces the window makes.
-        let branches: Set<String>
-        let taken: WindowTaken
-    }
-
-    /// Why `name`, with its branch `branch`, cannot be a new workspace's in the projects at `roots`, the caller's
-    /// project first; `nil` when it is free.
-    private static func conflict(
-        _ name: String,
-        branch: String,
-        in roots: [URL],
-        chosen: Set<String>,
-        held: HeldNames
-    ) -> ChildNameConflict? {
-        let project = held.project
-        let key = name.lowercased()
-        if key == mainToolName { return .mainCheckout }
-        if ChildWorkspaceNaming.isNumbered(name) { return .numbered }
-        if chosen.contains(key) { return .sameCall }
-        if held.names.contains(key) { return .workspace(project: project.name) }
-        for root in roots {
-            let rootKey = PathKey.normalized(root)
-            let projectName = rootKey == project.key ? project.name : root.lastPathComponent
-            guard held.branches.contains(branch) || held.taken.branches[rootKey]?.contains(branch) == true else {
-                continue
-            }
-            if let holder = held.taken.trashed[rootKey + "\n" + branch] {
-                return .trashedBranch(branch, project: projectName, holder: holder)
-            }
-            return .branch(branch, project: projectName)
-        }
-        return nil
-    }
-
     /// `base` as `.main` when it names the main checkout's branch of the project at the normalized `root`, or `main`
     /// while the project has no such branch.
     private static func resolvingMain(
@@ -287,10 +250,9 @@ extension HostEngine {
         in root: String,
         taken: WindowTaken
     ) -> WorkspaceTaskArguments.Base {
-        guard case .ref(let ref) = base else { return base }
-        if let main = taken.mains[root], ref == main { return .main }
-        guard ref == "main", let branches = taken.branches[root] else { return base }
-        return branches.contains(ref) ? base : .main
+        guard case .ref(let ref) = base, let branches = taken.branches[root] else { return base }
+        return ChildWorkspaceNaming.readsMainCheckout(ref, mainBranch: taken.mains[root], branches: branches)
+            ? .main : base
     }
 
     // MARK: - The answer

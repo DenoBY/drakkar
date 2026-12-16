@@ -267,28 +267,18 @@ extension ProjectStore {
         chosen: Set<String>,
         takenBranches: [URL: Set<String>]
     ) -> ChildNameConflict? {
-        let key = name.lowercased()
-        if key == Self.mainToolName { return .mainCheckout }
-        if ChildWorkspaceNaming.isNumbered(name) { return .numbered }
-        if chosen.contains(key) { return .sameCall }
-        for root in roots {
+        let projects = roots.map { root in
             let store = projectStore(at: root)
-            let projectName = store?.project.name ?? root.lastPathComponent
-            if let store {
-                let names =
-                    store.workspaces.map { store.toolName(of: $0) } + store.creatingWorkspaces.map(Self.toolName(of:))
-                if store.reservedChildNames.contains(key) || names.contains(where: { $0.lowercased() == key }) {
-                    return .workspace(project: projectName)
-                }
+            let names = store.map { store in
+                store.workspaces.map { store.toolName(of: $0) } + store.creatingWorkspaces.map(Self.toolName(of:))
             }
-            if reservedBranches.contains(branch) || takenBranches[root]?.contains(branch) == true {
-                if let holder = trashedHolder(of: branch, in: root) {
-                    return .trashedBranch(branch, project: projectName, holder: holder)
-                }
-                return .branch(branch, project: projectName)
-            }
+            return ChildNameHolders(
+                project: store?.project.name ?? root.lastPathComponent,
+                names: Set((names ?? []).map { $0.lowercased() }).union(store?.reservedChildNames ?? []),
+                branches: reservedBranches.union(takenBranches[root] ?? [])
+            ) { self.trashedHolder(of: $0, in: root) }
         }
-        return nil
+        return ChildWorkspaceNaming.conflict(name, branch: branch, chosen: chosen, in: projects)
     }
 
     /// The deleted workspace whose worktree of the project at `root`, waiting in the trash, holds `branch`.

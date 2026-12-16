@@ -351,7 +351,12 @@ extension HostEngine {
         let names = Set(([project.main] + project.workspaces + project.others).map { $0.name.lowercased() })
         // The children made before the project's list shows them hold their names too.
         childStarts.made = childStarts.made.filter { FileManager.default.fileExists(atPath: $0.value) }
-        let creating = childStarts.reserved.union(childStarts.made.keys)
+        let creating = childStarts.holding(in: rootKey)
+        let holders = ChildNameHolders(
+            project: project.name,
+            names: names.union(creating),
+            branches: taken.local.union(creating)
+        ) { taken.trashed[rootKey + "\n" + $0] }
         let mainBase = project.main.branch ?? "HEAD"
         let parentBase = caller.isMain ? mainBase : caller.branch ?? caller.entry?.worktree.head ?? "HEAD"
         var chosen: Set<String> = []
@@ -359,30 +364,17 @@ extension HostEngine {
             let name = ChildWorkspaceNaming.name(task.name, task: task.task, slug: BranchName.asciiSlug(of:maxLength:))
             let type = ChildWorkspaceNaming.branchType(task.type, offered: branchTypes)
             let branch = type.map { "\($0)/\(name)" } ?? name
-            let key = name.lowercased()
-            let conflict: ChildNameConflict? =
-                if key == Self.mainToolName { .mainCheckout } else if ChildWorkspaceNaming.isNumbered(name) {
-                    .numbered
-                } else if chosen.contains(key) {
-                    .sameCall
-                } else if names.contains(key) || creating.contains(rootKey + "\n" + key) {
-                    .workspace(project: project.name)
-                } else if let holder = taken.trashed[rootKey + "\n" + branch] {
-                    .trashedBranch(branch, project: project.name, holder: holder)
-                } else if taken.local.contains(branch) || creating.contains(rootKey + "\n" + branch) {
-                    .branch(branch, project: project.name)
-                } else { nil }
-            if let conflict {
+            if let conflict = ChildWorkspaceNaming.conflict(name, branch: branch, chosen: chosen, in: [holders]) {
                 return ChildPlan(task: task.task, name: name, branch: branch, refusal: conflict.message(for: name))
             }
-            chosen.insert(key)
+            chosen.insert(name.lowercased())
             let base: String =
                 switch task.base {
                 case .parent: parentBase
                 case .main: mainBase
-                // The main checkout's branch by name, and `main` while no branch has that name, start where it is.
                 case .ref(let ref):
-                    ref == project.main.branch || (ref == "main" && !taken.local.contains(ref)) ? mainBase : ref
+                    ChildWorkspaceNaming.readsMainCheckout(ref, mainBranch: project.main.branch, branches: taken.local)
+                        ? mainBase : ref
                 }
             return ChildPlan(task: task.task, name: name, branch: branch, base: base, backlogTask: task.backlogTask)
         }

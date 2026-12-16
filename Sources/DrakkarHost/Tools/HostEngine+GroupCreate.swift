@@ -169,13 +169,13 @@ extension HostEngine {
             var memberBranch: String?
             if let member { memberBranch = await checkedOutBranch(of: member) ?? parent?.branch }
             let main = await mainBranch(of: root.path)
-            let hasMain = taken[PathKey.normalized(root.path)]?.contains("main") == true
+            let branches = taken[PathKey.normalized(root.path)] ?? []
             let base: String =
                 switch asked {
                 case .parent: memberBranch ?? main
                 case .main: main
-                // A project's main checkout's branch by name, and `main` while it has no such branch, start there.
-                case .ref(let ref): ref == main || (ref == "main" && !hasMain) ? main : ref
+                case .ref(let ref):
+                    ChildWorkspaceNaming.readsMainCheckout(ref, mainBranch: main, branches: branches) ? main : ref
                 }
             do {
                 projects.append(
@@ -223,36 +223,29 @@ extension HostEngine {
         let rootKey = project.key
         let names = Set(([project.main] + project.workspaces).map { $0.name.lowercased() })
         childStarts.made = childStarts.made.filter { FileManager.default.fileExists(atPath: $0.value) }
-        let creating = childStarts.reserved.union(childStarts.made.keys)
+        let creating = childStarts.holding(in: rootKey)
+        // The folder's creations hold their branches after its projects' own, which a refusal names first.
+        let folder = ChildNameHolders(project: project.name, names: names.union(creating), branches: creating)
         var chosen: Set<String> = []
         for index in plans.indices where plans[index].refusal == nil {
             let plan = plans[index]
-            let key = plan.name.lowercased()
-            let holding = plan.options?.projects.first { option in
-                taken[PathKey.normalized(option.project)]?.contains(plan.branch) == true
+            let holders = (plan.options?.projects ?? []).map { option in
+                let key = PathKey.normalized(option.project)
+                return ChildNameHolders(
+                    project: option.project.standardizedFileURL.lastPathComponent,
+                    names: [],
+                    branches: taken[key] ?? []
+                ) { trashed[key + "\n" + $0] }
             }
-            let conflict: ChildNameConflict? =
-                if key == Self.mainToolName { .mainCheckout } else if ChildWorkspaceNaming.isNumbered(plan.name) {
-                    .numbered
-                } else if chosen.contains(key) {
-                    .sameCall
-                } else if names.contains(key) || creating.contains(rootKey + "\n" + key) {
-                    .workspace(project: project.name)
-                } else if let holding, let holder = trashed[PathKey.normalized(holding.project) + "\n" + plan.branch] {
-                    .trashedBranch(
-                        plan.branch,
-                        project: holding.project.standardizedFileURL.lastPathComponent,
-                        holder: holder
-                    )
-                } else if let holding {
-                    .branch(plan.branch, project: holding.project.standardizedFileURL.lastPathComponent)
-                } else if creating.contains(rootKey + "\n" + plan.branch) {
-                    .branch(plan.branch, project: project.name)
-                } else { nil }
-            if let conflict {
+            if let conflict = ChildWorkspaceNaming.conflict(
+                plan.name,
+                branch: plan.branch,
+                chosen: chosen,
+                in: holders + [folder]
+            ) {
                 plans[index].refusal = conflict.message(for: plan.name)
             } else {
-                chosen.insert(key)
+                chosen.insert(plan.name.lowercased())
             }
         }
     }

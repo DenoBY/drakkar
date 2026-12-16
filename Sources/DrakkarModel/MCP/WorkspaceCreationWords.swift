@@ -76,6 +76,78 @@ extension BranchName {
     }
 }
 
+/// What holds the names and branches of new child workspaces in one project a child goes to.
+package struct ChildNameHolders {
+    /// The project's name, which a refusal names.
+    package var project: String
+    /// The names, lowercased, its workspaces go by in Drakkar's tools, those being made among them.
+    package var names: Set<String>
+    /// Its local branches, with those of the workspaces being made.
+    package var branches: Set<String>
+    /// The deleted workspace whose worktree, waiting in the trash, holds a branch.
+    package var trashed: (String) -> TrashedBranchHolder?
+
+    package init(
+        project: String,
+        names: Set<String>,
+        branches: Set<String>,
+        trashed: @escaping (String) -> TrashedBranchHolder? = { _ in nil }
+    ) {
+        self.project = project
+        self.names = names
+        self.branches = branches
+        self.trashed = trashed
+    }
+}
+
+extension ChildWorkspaceNaming {
+    /// The main checkout's name in Drakkar's tools.
+    package static let mainCheckoutName = "main"
+
+    /// Returns why `name`, with its branch `branch`, cannot be a new child's, checked in this order: the main
+    /// checkout's name, a numbered name, a name the call asks for already, a workspace's name in any of `projects`,
+    /// then the branch, in the trash or not, in each of `projects` in turn.
+    ///
+    /// - Parameters:
+    ///   - name: The child's name.
+    ///   - branch: Its branch, `type/name`.
+    ///   - chosen: The names, lowercased, the call's earlier children got.
+    ///   - projects: The projects the child goes to, the one that holds its name first.
+    /// - Returns: The conflict; `nil` when the name and branch are free.
+    package static func conflict(
+        _ name: String,
+        branch: String,
+        chosen: Set<String>,
+        in projects: [ChildNameHolders]
+    ) -> ChildNameConflict? {
+        let key = name.lowercased()
+        if key == mainCheckoutName { return .mainCheckout }
+        if isNumbered(name) { return .numbered }
+        if chosen.contains(key) { return .sameCall }
+        if let holding = projects.first(where: { $0.names.contains(key) }) {
+            return .workspace(project: holding.project)
+        }
+        for project in projects {
+            if let holder = project.trashed(branch) {
+                return .trashedBranch(branch, project: project.project, holder: holder)
+            }
+            if project.branches.contains(branch) { return .branch(branch, project: project.project) }
+        }
+        return nil
+    }
+
+    /// Returns whether the base `ref` a task asks for is a project's main checkout.
+    ///
+    /// - Parameters:
+    ///   - ref: The base the task names.
+    ///   - mainBranch: The branch of the main checkout; `nil` while detached.
+    ///   - branches: The project's local branches.
+    /// - Returns: True for the main checkout's branch by name, and for `main` while the project has no branch so named.
+    package static func readsMainCheckout(_ ref: String, mainBranch: String?, branches: Set<String>) -> Bool {
+        ref == mainBranch || (ref == mainCheckoutName && !branches.contains(ref))
+    }
+}
+
 /// Why a new child workspace cannot have the name its request asks for.
 package enum ChildNameConflict: Sendable, Equatable {
     /// A workspace of that project goes by it, or one being created.
