@@ -1,3 +1,4 @@
+import DrakkarModel
 import Foundation
 
 /// The request line and headers of an HTTP/1.1 request.
@@ -24,44 +25,21 @@ struct HTTPRequest: Sendable, Hashable {
     }
 }
 
-/// Status codes the hook server answers with.
-enum HTTPStatus: Int, Sendable {
-    case ok = 200
-    case accepted = 202
-    case badRequest = 400
-    case unauthorized = 401
-    case notFound = 404
-    case methodNotAllowed = 405
-    case payloadTooLarge = 413
-    case serviceUnavailable = 503
-
-    var reason: String {
-        switch self {
-        case .ok: "OK"
-        case .accepted: "Accepted"
-        case .badRequest: "Bad Request"
-        case .unauthorized: "Unauthorized"
-        case .notFound: "Not Found"
-        case .methodNotAllowed: "Method Not Allowed"
-        case .payloadTooLarge: "Payload Too Large"
-        case .serviceUnavailable: "Service Unavailable"
-        }
-    }
-
+extension HookStatus {
     /// The whole response: no body, and the connection closes after it.
     ///
     /// An agent reads an empty 2xx reply to its hook as "no decision", so a hook never changes what the
-    /// agent does. A 405 names the one method the server takes, as HTTP requires.
+    /// agent does.
     var response: Data {
-        let allow = self == .methodNotAllowed ? "Allow: POST\r\n" : ""
-        return Data("HTTP/1.1 \(rawValue) \(reason)\r\n\(allow)Content-Length: 0\r\nConnection: close\r\n\r\n".utf8)
+        let allow = self.allow.map { "Allow: \($0)\r\n" } ?? ""
+        return Data("HTTP/1.1 \(code) \(reason)\r\n\(allow)Content-Length: 0\r\nConnection: close\r\n\r\n".utf8)
     }
 
     /// The response with a plain UTF-8 text body.
     func response(text: String) -> Data {
         let body = Data(text.utf8)
         let head =
-            "HTTP/1.1 \(rawValue) \(reason)\r\nContent-Type: text/plain; charset=utf-8\r\n"
+            "HTTP/1.1 \(code) \(reason)\r\nContent-Type: text/plain; charset=utf-8\r\n"
             + "Content-Length: \(body.count)\r\nConnection: close\r\n\r\n"
         return Data(head.utf8) + body
     }
@@ -69,7 +47,7 @@ enum HTTPStatus: Int, Sendable {
     /// The response with a JSON body.
     func response(json body: Data) -> Data {
         let head =
-            "HTTP/1.1 \(rawValue) \(reason)\r\nContent-Type: application/json\r\n"
+            "HTTP/1.1 \(code) \(reason)\r\nContent-Type: application/json\r\n"
             + "Content-Length: \(body.count)\r\nConnection: close\r\n\r\n"
         return Data(head.utf8) + body
     }
@@ -78,20 +56,16 @@ enum HTTPStatus: Int, Sendable {
 /// Reads one HTTP/1.1 request as its bytes arrive on a connection.
 ///
 /// Bytes are consumed as they are parsed, so every byte is looked at once whatever the size of
-/// the reads. The head goes to `check` before any of the body is accepted: a request without the
-/// token is refused without reading what it sends. Bodies come with `Content-Length` or chunked.
+/// the reads. The head goes to the `check` given to ``append(_:check:)`` before any of the body is accepted: a
+/// request without the token is refused without reading what it sends. Bodies come with `Content-Length` or chunked.
 struct HTTPRequestReader: Sendable {
     /// What the bytes so far amount to.
     enum State: Sendable, Hashable {
         case incomplete
         case complete(HTTPRequest)
-        case failed(HTTPStatus)
+        case failed(HookStatus)
     }
 
-    /// Largest header block accepted.
-    static let maxHeaderBytes = 64 * 1024
-    /// Largest body accepted; `PreToolUse` of a `Write` carries the whole file.
-    static let maxBodyBytes = 32 * 1024 * 1024
     /// Room for chunk-size lines and trailers on top of the head and the body.
     static let framingBytes = 64 * 1024
     /// Longest chunk-size or trailer line.
@@ -104,13 +78,13 @@ struct HTTPRequestReader: Sendable {
         case chunkData(remaining: Int)
         case chunkEnd
         case trailers
-        case done(HTTPStatus?)
+        case done(HookStatus?)
     }
 
     private static let crlf = Data("\r\n".utf8)
     private static let headEnd = Data("\r\n\r\n".utf8)
 
-    private let check: @Sendable (HTTPHead) -> HTTPStatus?
+    private let limits: HookLimits
     /// Bytes received and not parsed yet.
     private var buffer = Data()
     /// Offset in `buffer` up to which the head was searched without finding its end.
@@ -122,23 +96,28 @@ struct HTTPRequestReader: Sendable {
 
     /// Creates a reader.
     ///
-    /// - Parameter check: Looks at the head; a status refuses the request before its body is read.
-    init(check: @escaping @Sendable (HTTPHead) -> HTTPStatus? = { _ in nil }) {
-        self.check = check
+    /// - Parameter limits: The bytes and header fields of a head and the bytes of a body taken.
+    init(limits: HookLimits = .standard) {
+        self.limits = limits
     }
 
     /// Adds received bytes and tells whether the request is complete.
-    mutating func append(_ chunk: Data) -> State {
+    ///
+    /// - Parameters:
+    ///   - chunk: The bytes received.
+    ///   - check: Looks at the head once it is read; a status refuses the request before its body is read.
+    /// - Returns: What the bytes so far amount to.
+    mutating func append(_ chunk: Data, check: (HTTPHead) -> HookStatus? = { _ in nil }) -> State {
         if case .done(let failure) = phase {
             return failure.map(State.failed) ?? .incomplete
         }
         received += chunk.count
-        guard received <= Self.maxHeaderBytes + Self.maxBodyBytes + Self.framingBytes else {
+        guard received <= limits.headBytes + limits.bodyBytes + Self.framingBytes else {
             return finish(.payloadTooLarge)
         }
         buffer.append(chunk)
         while true {
-            switch step() {
+            switch step(check: check) {
             case .progress:
                 continue
             case .needMore:
@@ -153,7 +132,7 @@ struct HTTPRequestReader: Sendable {
         }
     }
 
-    private mutating func finish(_ status: HTTPStatus) -> State {
+    private mutating func finish(_ status: HookStatus) -> State {
         phase = .done(status)
         buffer = Data()
         body = Data()
@@ -163,14 +142,14 @@ struct HTTPRequestReader: Sendable {
     private enum Step {
         case progress
         case needMore
-        case failed(HTTPStatus)
+        case failed(HookStatus)
         case complete
     }
 
-    private mutating func step() -> Step {
+    private mutating func step(check: (HTTPHead) -> HookStatus?) -> Step {
         switch phase {
         case .head:
-            readHead()
+            readHead(check: check)
         case .sizedBody(let remaining):
             readSizedBody(remaining: remaining)
         case .chunkSize:
@@ -203,7 +182,7 @@ struct HTTPRequestReader: Sendable {
         guard let size = Int(field.trimmingCharacters(in: .whitespaces), radix: 16), size >= 0 else {
             return .failed(.badRequest)
         }
-        guard size <= Self.maxBodyBytes - body.count else { return .failed(.payloadTooLarge) }
+        guard size <= limits.bodyBytes - body.count else { return .failed(.payloadTooLarge) }
         phase = size == 0 ? .trailers : .chunkData(remaining: size)
         return .progress
     }
@@ -231,27 +210,34 @@ struct HTTPRequestReader: Sendable {
         return line.isEmpty ? .complete : .progress
     }
 
-    private mutating func readHead() -> Step {
+    private mutating func readHead(check: (HTTPHead) -> HookStatus?) -> Step {
         let from = buffer.index(buffer.startIndex, offsetBy: searched)
         guard let end = buffer[from...].firstRange(of: Self.headEnd) else {
-            guard buffer.count <= Self.maxHeaderBytes else { return .failed(.payloadTooLarge) }
+            guard buffer.count <= limits.headBytes else { return .failed(.headersTooLarge) }
             searched = max(0, buffer.count - (Self.headEnd.count - 1))
             return .needMore
         }
         let length = buffer.distance(from: buffer.startIndex, to: end.lowerBound)
-        guard length <= Self.maxHeaderBytes else { return .failed(.payloadTooLarge) }
+        guard length <= limits.headBytes else { return .failed(.headersTooLarge) }
         let text = String(bytes: consume(length), encoding: .utf8)
         _ = consume(Self.headEnd.count)
-        guard let text, let head = Self.parseHead(text) else { return .failed(.badRequest) }
+        guard let text else { return .failed(.badRequest) }
+        let lines = text.components(separatedBy: "\r\n")
+        guard lines.count - 1 <= limits.headerFields else { return .failed(.headersTooLarge) }
+        guard let head = Self.parseHead(lines) else { return .failed(.badRequest) }
         if let refusal = check(head) {
             return .failed(refusal)
         }
         self.head = head
+        return startBody(of: head)
+    }
+
+    private mutating func startBody(of head: HTTPHead) -> Step {
         if head.header("transfer-encoding")?.lowercased() == "chunked" {
             phase = .chunkSize
         } else if let length = head.header("content-length") {
             guard let length = Int(length), length >= 0 else { return .failed(.badRequest) }
-            guard length <= Self.maxBodyBytes else { return .failed(.payloadTooLarge) }
+            guard length <= limits.bodyBytes else { return .failed(.payloadTooLarge) }
             phase = .sizedBody(remaining: length)
         } else {
             phase = .sizedBody(remaining: 0)
@@ -259,8 +245,9 @@ struct HTTPRequestReader: Sendable {
         return .progress
     }
 
-    private static func parseHead(_ text: String) -> HTTPHead? {
-        var lines = text.components(separatedBy: "\r\n")
+    /// The head of a request line and header lines, `nil` for one that is no HTTP/1's.
+    private static func parseHead(_ lines: [String]) -> HTTPHead? {
+        var lines = lines
         let requestLine = lines.removeFirst().split(separator: " ")
         guard requestLine.count == 3, requestLine[2].hasPrefix("HTTP/1.") else { return nil }
         var headers: [String: String] = [:]

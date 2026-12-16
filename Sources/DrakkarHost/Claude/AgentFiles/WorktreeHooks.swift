@@ -269,7 +269,7 @@ package enum WorktreeHooks {
           printf '{"copy":%s,"reused":%s}' "$(json "$path")" "$reused" \
             | curl -s -f --connect-timeout 1 -m \#(copyTimeout) -X POST \
               -H 'Content-Type: application/json' -K /dev/fd/3 --data-binary @- \
-              "${\#(DrakkarEnvironment.hookURL)%/*}\#(HookRequest.Route.copy.rawValue)" >/dev/null 2>&1 3<<DRAKKAR_HEADERS
+              "${\#(DrakkarEnvironment.hookURL)%/*}\#(HookRoute.copy.rawValue)" >/dev/null 2>&1 3<<DRAKKAR_HEADERS
         header = "\#(HookHeader.token): ${\#(DrakkarEnvironment.token)-}"
         header = "\#(HookHeader.agent): $pane"
         DRAKKAR_HEADERS

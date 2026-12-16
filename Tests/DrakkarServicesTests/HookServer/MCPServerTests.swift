@@ -157,13 +157,61 @@ struct MCPServerTests {
         await server.stop()
     }
 
+    /// Tools whose calls wait until the test lets them go.
+    private final class GatedCalls: MCPToolHandler {
+        let started = Mutex(0)
+        private let (gate, open) = AsyncStream.makeStream(of: Void.self)
+
+        func tools(forAgent agentID: String) async -> [MCPTool] { [] }
+
+        func instructions(forAgent agentID: String) async -> String? { nil }
+
+        func call(tool: String, arguments: [String: JSONValue], agentID: String) async -> MCPToolResult {
+            started.withLock { $0 += 1 }
+            for await _ in gate {}
+            return MCPToolResult(text: "done")
+        }
+
+        func release() {
+            open.finish()
+        }
+    }
+
+    @Test("Tool calls hold slots of their own: one too many gets 503, and status hooks keep theirs")
+    func toolCallsHaveAPoolOfTheirOwn() async throws {
+        let server = LocalHookServer(
+            receiver: RecordingHookReceiver(),
+            token: "t0k",
+            limits: HookLimits(generalConnections: 2, toolCalls: 1)
+        )
+        let gated = GatedCalls()
+        await server.provideMCPTools(gated)
+        let endpoint = try await server.start()
+        let call = #"{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"list_workspaces","arguments":{}}}"#
+        let held = Task { try await post(call, to: endpoint.mcpURL) }
+        #expect(await eventually { gated.started.withLock { $0 } == 1 })
+        #expect(server.openToolCalls == 1)
+        #expect(await eventually { server.openConnections == 0 })
+
+        #expect(try await post(call, to: endpoint.mcpURL).status == 503)
+        let hook = #"{"hook_event_name":"Stop","session_id":"\#(testSession)","cwd":"/tmp/x"}"#
+        for _ in 0..<3 {
+            #expect(try await post(hook, to: endpoint.url).status == 200)
+        }
+
+        gated.release()
+        #expect(try await held.value.status == 200)
+        #expect(await eventually { server.openToolCalls == 0 })
+        await server.stop()
+    }
+
     @Test("Without the token /mcp is refused; GET gets 405, other paths 404, /hook still takes events")
     func routing() async throws {
         let receiver = RecordingHookReceiver()
         let (server, endpoint) = try await started(receiver: receiver)
         let ping = #"{"jsonrpc":"2.0","id":1,"method":"ping"}"#
-        #expect(try await post(ping, to: endpoint.mcpURL, token: nil).status == 401)
-        #expect(try await post(ping, to: endpoint.mcpURL, token: "wrong").status == 401)
+        #expect(try await post(ping, to: endpoint.mcpURL, token: nil).status == 403)
+        #expect(try await post(ping, to: endpoint.mcpURL, token: "wrong").status == 403)
         #expect(try await post(ping, to: endpoint.mcpURL).json?["result"] == [:])
         #expect(try await post("", to: endpoint.mcpURL, method: "GET").status == 405)
         let other = endpoint.url.deletingLastPathComponent().appending(path: "other")
@@ -182,7 +230,7 @@ struct MCPServerTests {
         let client = try RawClient(port: try #require(endpoint.url.port))
         try await client.open()
         try await client.send("POST /mcp HTTP/1.1\r\nContent-Length: 1000000\r\n\r\n{")
-        #expect(await client.readToEnd().hasPrefix("HTTP/1.1 401 Unauthorized\r\n"))
+        #expect(await client.readToEnd().hasPrefix("HTTP/1.1 403 Forbidden\r\n"))
         await server.stop()
     }
 }

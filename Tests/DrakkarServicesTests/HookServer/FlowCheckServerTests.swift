@@ -1,3 +1,4 @@
+import DrakkarModel
 import DrakkarTestSupport
 import Foundation
 import Synchronization
@@ -60,7 +61,8 @@ struct FlowCheckServerTests {
         let server = LocalHookServer(
             receiver: receiver,
             token: "t0k",
-            timing: HookServerTiming(requestTimeout: .seconds(5), flowCheckMargin: .seconds(40)),
+            limits: HookLimits(requestTimeout: .seconds(5)),
+            timing: HookServerTiming(flowCheckMargin: .seconds(40)),
             flowChecks: { request in
                 seen.withLock { $0.append(request) }
                 // An idle connection opened now times out after the check's: once the server cuts it, the
@@ -98,8 +100,7 @@ struct FlowCheckServerTests {
         let server = LocalHookServer(
             receiver: receiver,
             token: "t0k",
-            maxConnections: 4,
-            maxLongRequests: 2,
+            limits: HookLimits(generalConnections: 4, longRequests: 2),
             flowChecks: { _ in
                 await gate.wait()
                 return nil
@@ -128,7 +129,11 @@ struct FlowCheckServerTests {
     @Test("A copy takes a slot of the checks' pool for as long as it copies; a check finds it full")
     func copyTakesLongSlot() async throws {
         let receiver = RecordingHookReceiver()
-        let server = LocalHookServer(receiver: receiver, token: "t0k", maxConnections: 4, maxLongRequests: 1)
+        let server = LocalHookServer(
+            receiver: receiver,
+            token: "t0k",
+            limits: HookLimits(generalConnections: 4, longRequests: 1)
+        )
         let endpoint = try await server.start()
         let gate = Gate()
         receiver.fill.withLock {
@@ -181,7 +186,7 @@ struct FlowCheckServerTests {
         await server.stop()
     }
 
-    @Test("A check without a line is 400, without the token 401; neither reaches the provider")
+    @Test("A check without a line is 400, without the token 403; neither reaches the provider")
     func refused() async throws {
         let receiver = RecordingHookReceiver()
         let asked = Mutex(0)
@@ -199,7 +204,7 @@ struct FlowCheckServerTests {
             try await post(base.appending(queryItems: [URLQueryItem(name: "flow", value: "w")]), token: "t0k").0 == 400
         )
         #expect(
-            try await post(endpoint.flowURL(line: "l", check: "c0ffee", limit: .seconds(1)), token: "wrong").0 == 401
+            try await post(endpoint.flowURL(line: "l", check: "c0ffee", limit: .seconds(1)), token: "wrong").0 == 403
         )
         #expect(try await post(endpoint.flowURL(line: "l", check: "c0ffee", limit: .seconds(1)), token: "t0k").0 == 200)
         #expect(asked.withLock { $0 } == 1)

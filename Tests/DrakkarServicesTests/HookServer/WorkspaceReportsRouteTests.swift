@@ -45,7 +45,7 @@ struct WorkspaceReportsRouteTests {
 
     private func post(
         to endpoint: HookEndpoint,
-        route: Route = .reports,
+        route: HookRoute = .reports,
         agent: String? = "pane-1",
         session: URLSession = .shared
     ) async throws -> (Int, String) {
@@ -86,9 +86,7 @@ struct WorkspaceReportsRouteTests {
         let server = LocalHookServer(
             receiver: RecordingHookReceiver(),
             token: "t0k",
-            maxConnections: 2,
-            maxLongRequests: 1,
-            maxReportWaits: 2,
+            limits: HookLimits(generalConnections: 2, longRequests: 1, reportWaits: 2),
             workspaceReports: { await held.wait($0) }
         )
         let endpoint = try await server.start()

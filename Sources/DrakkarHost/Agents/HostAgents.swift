@@ -9,36 +9,18 @@ import DrakkarProtocol
 
 /// A request to the host's hook listener from an agent on its machine, the token checked.
 package struct HookRequest: Sendable {
-    /// What the request posts.
-    package enum Route: String, Sendable {
-        /// A hook's input.
-        case hook = "/hook"
-        /// A status line's input.
-        case statusLine = "/statusline"
-        /// An agent's copy its `worktree-create` hook made, for the files of its workspace (``AgentCopyPost``): no
-        /// hook of the agent, nothing ``HostAgents`` reads.
-        case copy = "/copy"
-        /// The wait of an agent's end of turn for reports of the workspaces it created: no hook of the agent either.
-        case reports = "/reports"
-        /// A hook of a flow line, which asks the line's check (``FlowCheckCall``): the hook of a flow plugin, not one
-        /// ``HostAgents`` reads.
-        case flow = "/flow"
-        /// A message of an agent to Drakkar's MCP server, its tools (``HostEngine/mcpAnswer(_:)``): no hook either.
-        case mcp = "/mcp"
-    }
-
-    package var route: Route
+    package var route: HookRoute
     /// The agent that sends it, from `X-Drakkar-Agent-Kind`: the default agent when the header is missing.
     package var agent: AgentKind
     /// The agent's pane, from `X-Drakkar-Agent`.
     package var agentID: String?
     package var body: [UInt8]
-    /// The line a ``Route/flow`` request asks the check of, from its URL; `nil` for another route, or a request that
-    /// names no line.
+    /// The line a ``HookRoute/flow`` request asks the check of, from its URL; `nil` for another route, or a request
+    /// that names no line.
     package var flow: FlowCheckCall?
 
     package init(
-        route: Route,
+        route: HookRoute,
         agent: AgentKind = .defaultAgent,
         agentID: String?,
         body: [UInt8],
@@ -252,7 +234,7 @@ struct HostAgents {
             return (try? reader.parse(hook: request.body, agentID: request.agentID)).map { .hook($0, agent: kind) }
         case .statusLine:
             return (try? adapter.agent.usage(statusLine: Data(request.body))).map { .statusLine($0, agent: kind) }
-        case .copy, .reports, .flow, .mcp:
+        case .copy, .reports, .flow, .mcp, .env:
             return nil
         }
     }

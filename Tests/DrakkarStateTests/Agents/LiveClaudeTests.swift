@@ -469,7 +469,7 @@ struct LiveClaudeTests {
         LiveClaude.report(
             "7: no token → \(noToken.status); no agent → \(noAgent.text); unknown agent → \(stranger.text)"
         )
-        #expect(noToken.status == 401)
+        #expect(noToken.status == 403)
         #expect(noAgent.isError && stranger.isError)
 
         // 2: the switch off in Settings gives the agent an error and makes nothing.

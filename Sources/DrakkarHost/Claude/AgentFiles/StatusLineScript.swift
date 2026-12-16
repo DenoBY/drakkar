@@ -60,7 +60,7 @@ package enum StatusLineScript {
         post() {
           [ -n "${\#(DrakkarEnvironment.hookURL)-}" ] || return 1
           printf '%s' "$input" | curl -s -f --connect-timeout 1 -m \#(seconds) -X POST -H 'Content-Type: application/json' \
-            -K /dev/fd/3 --data-binary @- "${\#(DrakkarEnvironment.hookURL)%/*}\#(HookRequest.Route.statusLine.rawValue)" 2>/dev/null 3<<DRAKKAR_HEADERS
+            -K /dev/fd/3 --data-binary @- "${\#(DrakkarEnvironment.hookURL)%/*}\#(HookRoute.statusLine.rawValue)" 2>/dev/null 3<<DRAKKAR_HEADERS
         header = "\#(HookHeader.token): ${\#(DrakkarEnvironment.token)-}"
         header = "\#(HookHeader.agent): ${\#(DrakkarEnvironment.agentID)-}"
         DRAKKAR_HEADERS

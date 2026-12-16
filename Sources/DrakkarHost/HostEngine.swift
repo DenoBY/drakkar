@@ -893,7 +893,8 @@ package actor HostEngine {
     ///   - copyDeadline: How long a copy into an agent's copy may take before the answer is 202 and the copy stops.
     /// - Returns: The answer to the agent: 400 for a body that is not the route's; for a copy 200 once it is
     ///   filled, 404 when the engine did nothing for it, so its hook links the agent's files itself; for a flow check
-    ///   the agent's JSON output, empty once the line's budget passed.
+    ///   the agent's JSON output, empty once the line's budget passed; for `/env` 404, as only the Mac's hook server
+    ///   gives the shim's secrets.
     package nonisolated func queueHook(_ request: HookRequest, copyDeadline: Duration = AgentCopyPost.deadline)
         -> HookOrder.Pending<HookAnswer>
     {
@@ -906,6 +907,8 @@ package actor HostEngine {
             return .now { await self.flowCheckAnswer(request) }
         case .mcp:
             return .now { await self.mcpAnswer(request) }
+        case .env:
+            return .now { .notFound }
         case .hook, .statusLine:
             let read = queueRead(request)
             return .now { await read.value(or: HookReceipt(answer: .empty)).answer }
