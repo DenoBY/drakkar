@@ -260,9 +260,37 @@ custom_rules:
   space_step_literal:
     included: "Sources/.*\\.swift"
     excluded: "Sources/(Drakkar/Debug|DrakkarUI/Theme)/.*"
-    regex: "\\bScale\\.length\\(\\s*(2|3|4|6|8|10|12|16|20|24|28)(\\.0+)?\\s*\\)"
+    regex: "\\bScale\\.length\\(\\s*(2|3|4|6|8|10|12|14|16|18|20|24|28)(\\.0+)?\\s*\\)"
     excluded_match_kinds: [comment, doccomment]
-    message: "A space-* step is DesignTokens.Space.sN; Scale.length is only for lengths off the spacing scale"
+    message: "A space-* step is DesignTokens.Space.sN, a height or width DesignTokens.Size.sN; Scale.length is only for lengths off both scales"
+    severity: error
+  size_step_literal:
+    included: "Sources/.*\\.swift"
+    excluded: "Sources/(Drakkar/Debug|DrakkarUI/Theme)/.*"
+    regex: "([A-Za-z]*(Height|Width|Row|Line|Column|Header|Side)\\s*(:\\s*CGFloat)?\\s*=|\\b(height|width|minHeight|minWidth|maxHeight|maxWidth|side)\\s*:)\\s*Scale\\.length\\(\\s*(26|30|32|36|40|44)(\\.0+)?\\s*\\)"
+    excluded_match_kinds: [comment, doccomment]
+    message: "A height or width on the size scale is DesignTokens.Size.sN, or a named size-* token when several parts share it"
+    severity: error
+  size_from_space:
+    included: "Sources/.*\\.swift"
+    excluded: "Sources/(Drakkar/Debug|DrakkarUI/Theme)/.*"
+    regex: "([A-Za-z]*(Height|Width)\\s*(:\\s*CGFloat)?\\s*=|\\.frame\\([^)]*\\b(width|height|minWidth|minHeight|maxWidth|maxHeight)\\s*:)\\s*(DesignTokens\\.|Theme\\.)?Space\\.s[0-9]+\\b"
+    excluded_match_kinds: [comment, doccomment]
+    message: "A height or width is a size (DesignTokens.Size), a space-* step is for paddings and gaps"
+    severity: error
+  radius_literal:
+    included: "Sources/DrakkarUI/.*\\.swift"
+    excluded: "Sources/DrakkarUI/Theme/.*"
+    regex: "(\\b(cornerRadius|xRadius|yRadius)\\s*:\\s*[0-9.]+\\b|\\bcornerRadius\\s*=\\s*[1-9]|static let \\w*[Rr]adius\\s*(:\\s*CGFloat)?\\s*=\\s*[0-9.]+\\b)"
+    excluded_match_kinds: [comment, doccomment]
+    message: "A corner radius is a radius-* token (DesignTokens.Radius); a new one goes into Design/tokens.json first"
+    severity: error
+  stroke_literal:
+    included: "Sources/DrakkarUI/.*\\.swift"
+    excluded: "Sources/DrakkarUI/Theme/.*"
+    regex: "(\\blineWidth\\s*[:=]\\s*[0-9.]+\\b|\\bIconView\\([^)]*\\bsize\\s*:\\s*[0-9.]+\\b)"
+    excluded_match_kinds: [comment, doccomment]
+    message: "A line width or an icon size is a named constant (Metrics.borderWidth, the component's metrics), not a number in place"
     severity: error
   font_size_literal:
     included: "Sources/.*\\.swift"
