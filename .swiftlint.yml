@@ -167,6 +167,44 @@ custom_rules:
       - doccomment
     message: "SEC-8: a path inside a folder is PathKey.isWithin, isStrictlyInside or relative(_:to:): whole components, `/` and a trailing slash, no way out by `..`"
     severity: error
+  # resolvingSymlinksInPath is not in it: reading a file through its link is not a key; as a key it is PathKey too.
+  path_realpath:
+    included: "Sources/.*\\.swift"
+    excluded: "Sources/DrakkarModel/Worktrees/PathKey\\.swift"
+    regex: "\\brealpath\\s*\\("
+    excluded_match_kinds:
+      - comment
+      - doccomment
+      - string
+    message: "A real path is PathKey.real or realIfPresent, a key to compare PathKey.normalized: one spelling of /private/var and of a tail not there yet"
+    severity: error
+  path_tilde:
+    included: "Sources/.*\\.swift"
+    regex: "\\babbreviatingWithTildeInPath\\b"
+    excluded_match_kinds:
+      - comment
+      - doccomment
+    message: "A path under ~ is PathKey.tilde with the home of the machine it is on (AppStore.shownPath, ProjectStore.shownPath): this Mac's home shortens no server's path"
+    severity: error
+  # `while x.count > 1, x.hasSuffix("/")` takes every trailing slash off typed text: not the same as plain.
+  path_trailing_slash:
+    included: "Sources/.*\\.swift"
+    excluded: "Sources/DrakkarModel/Worktrees/PathKey\\.swift"
+    regex: "(?<!while )\\b[A-Za-z_][A-Za-z0-9_.]*\\.count > 1(,| &&) [A-Za-z_][A-Za-z0-9_.]*\\.hasSuffix\\(\"/\"\\)|\\.hasSuffix\\(\"/\"\\)( && [A-Za-z_][A-Za-z0-9_.]*\\.count > 1)? \\? String\\([A-Za-z_$][A-Za-z0-9_.$]*\\.dropLast\\(\\)\\)"
+    excluded_match_kinds:
+      - comment
+      - doccomment
+    message: "A path without its trailing slash is PathKey.plain (or standard): a hand trim turns `/` into an empty path"
+    severity: error
+  path_private:
+    included: "Sources/.*\\.swift"
+    excluded: "Sources/DrakkarModel/Worktrees/PathKey\\.swift"
+    regex: "\"/private\\b"
+    excluded_match_kinds:
+      - comment
+      - doccomment
+    message: "/var and /private/var are one folder: PathKey.withoutPrivate, real or normalized, not a list of its own"
+    severity: error
   ui_imports:
     included: "Sources/DrakkarUI/.*\\.swift"
     regex: "^\\s*import\\s+(DrakkarServices|GhosttyKit|DrakkarHost[A-Za-z]*)\\b"
