@@ -50,7 +50,7 @@ package final class ReviewStore {
     package internal(set) var notice: ReviewNotice? {
         didSet { noticeRelay.changed(to: notice, from: oldValue) }
     }
-    @ObservationIgnored let noticeRelay = NoticeRelay<ReviewNotice>()
+    @ObservationIgnored let noticeRelay: NoticeRelay<ReviewNotice>
     /// True while a merge, push, delete or rollback runs.
     package internal(set) var isRunning = false
     /// "Delete local copies of added files" in the Rollback dialog, kept for the next time it opens.
@@ -160,8 +160,8 @@ package final class ReviewStore {
     init(project: ProjectStore, center: ReviewCenter) {
         self.project = project
         self.center = center
+        noticeRelay = NoticeRelay { [weak project] notice in project?.post(.review(notice), category: .gitReview) }
         project.review = self
-        noticeRelay.send = { [weak project] notice in project?.post(.review(notice), category: .gitReview) }
         restoreNotes()
     }
 
@@ -974,7 +974,7 @@ package final class ReviewStore {
             project.paneFocused(pane)
             project.activate(tab)
         }
-        guard center?.sendToAgent?(project, pane, markdown) == true else {
+        guard center?.delegate?.sendToAgent(markdown, in: pane, of: project) == true else {
             refuseNotReady(in: copy)
             return false
         }

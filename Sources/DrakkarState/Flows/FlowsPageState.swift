@@ -189,7 +189,7 @@ package final class FlowsPageState {
     /// The words no name of a new line or set may start with (``FlowsStore/reservedNames``).
     @ObservationIgnored private let reservedNames: [String]
     /// How the default agent runs flows, whose usual tools and event a new line starts with.
-    @ObservationIgnored private let dialect: any FlowDialect
+    @ObservationIgnored let dialect: any FlowDialect
 
     package init(reservedNames: [String], dialect: any FlowDialect) {
         self.reservedNames = reservedNames

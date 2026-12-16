@@ -162,7 +162,7 @@ package final class AppStore {
     /// Every notification: the windows' stacks, the history behind the bell, the missed count.
     package let noticeCenter = NoticeCenter()
     /// The long work under way in the background, which the corner of every status bar shows.
-    package let activities = ActivityCenter()
+    package let activities: ActivityCenter
     /// The activity of each setup under way, by its store, workspace and kind (``followSetupActivities()``).
     @ObservationIgnored var setupActivities: [String: ActivityHandle] = [:]
     /// The notices of every machine's host: its agents' in the window, what a server did while this Mac was away.
@@ -240,10 +240,8 @@ package final class AppStore {
     /// The panes whose sessions ended with their server lately, by host, gathered into one notice
     /// (``sessionEndedWithMachine(_:of:at:)``).
     @ObservationIgnored var endedSessions: [HostID: EndedSessions] = [:]
-    /// Tells that a server's host started anew under the sessions of the panes, the first one's at the time; the
-    /// connection sets it.
-    @ObservationIgnored package var onSessionsEndedWithMachine:
-        ((HostID, [(store: ProjectStore, tab: TabModel)], Date) -> Void)?
+    /// Tells that a server's host started anew under the sessions of panes.
+    @ObservationIgnored package weak var machineRestarts: (any MachineRestartDelegate)?
     /// The workspaces of several repositories this Mac's host keeps: ``workspaceGroups`` is what it last told.
     let groupRecords: HostWorkspaceGroups
 
@@ -344,6 +342,8 @@ package final class AppStore {
         self.services = services
         let machines = MachineStore(thisMac: thisMac)
         self.machines = machines
+        let activities = ActivityCenter()
+        self.activities = activities
         agentPlacements = AgentPlacements(client: machines.thisMac.client)
         let groupLog = DrakkarLog(.storage)
         groupRecords = HostWorkspaceGroups(client: machines.thisMac.client) { method, error in
@@ -382,7 +382,8 @@ package final class AppStore {
             ConnectionsSyncRunner(
                 machines: machines,
                 source: source,
-                renameQueue: services.automations?.renameQueue
+                renameQueue: services.automations?.renameQueue,
+                activities: activities
             )
         }
         agentProxy = services.agentProxy.map {
@@ -395,25 +396,18 @@ package final class AppStore {
         scratch.app = self
         automations.app = self
         connections.app = self
-        connectionsSync?.placeRoot = { [weak self] root, hostId in self?.placeRoot(ofProjectAt: root, on: hostId) }
-        connectionsSync?.activities = activities
-        replicas.projects = { [weak self] in self?.replicatedProjects() ?? [] }
+        connectionsSync?.delegate = self
+        replicas.delegate = self
         sharedFiles.app = self
-        replicas.flush = { [weak self] data in await self?.flushReplicated(data) }
         inbox.app = self
         inboxPanes.app = self
         hostLogs.app = self
         hostShells.app = self
         hostNotices.app = self
+        agentProxy?.delegate = self
         serverCalls.app = self
-        moveCleanup.stayed = { [weak self] move in self?.noteStayed(move) }
-        moveCleanup.listedEveryMachine = { [weak self] listed in self?.forgetEndedStayed(keeping: listed) }
-        trash.onPurge = { [weak self] result in self?.notePurge(result) }
-        trash.onBatchGone = { [weak self] batch in
-            self?.noteBatchPurgedInBacklogs(batch)
-            self?.inbox.record(.batchPurged(batch))
-            self?.forgetRetiredTabs(of: batch)
-        }
+        moveCleanup.delegate = self
+        trash.delegate = self
         connectNoticeCenter()
     }
 
@@ -1863,3 +1857,13 @@ extension AgentNotice {
         }
     }
 }
+
+extension AppStore: TrashKeeperDelegate {
+    func batchGone(_ batch: UUID) {
+        noteBatchPurgedInBacklogs(batch)
+        inbox.record(.batchPurged(batch))
+        forgetRetiredTabs(of: batch)
+    }
+}
+
+extension AppStore: MoveCleanupDelegate, ReplicaRunnerDelegate, ConnectionsSyncDelegate {}

@@ -8,9 +8,9 @@ import Testing
 
 /// Counts the restarts the app asks of it.
 private final class RestartCounter: AppUpdater {
-    var onEvent: ((AppUpdaterEvent) -> Void)?
+    private(set) var onEvent: ((AppUpdaterEvent) -> Void)?
     private(set) var restarts = 0
-    func start(automatic: Bool) {}
+    func start(automatic: Bool, onEvent: @escaping (AppUpdaterEvent) -> Void) { self.onEvent = onEvent }
     func setAutomatic(_ automatic: Bool) {}
     func check() {}
     func choose(_ choice: UpdateChoice) {}

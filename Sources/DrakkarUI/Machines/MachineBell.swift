@@ -21,14 +21,25 @@ package final class MachineBell {
     /// The yellow rows seen in the history since they began, by key: they no longer count on the bell.
     private var seenRows: Set<String> = []
     /// Tells a row that began in the stack; the notice's id comes back, to take it back once the row goes.
-    @ObservationIgnored package var onRowBegan: ((Row) -> UUID?)?
+    @ObservationIgnored private let onRowBegan: (Row) -> UUID?
     /// Takes back the notice of a row that went.
-    @ObservationIgnored package var onRowGone: ((UUID) -> Void)?
+    @ObservationIgnored private let onRowGone: (UUID) -> Void
     /// The notices told of the rows standing, by key.
     @ObservationIgnored private var told: [String: UUID] = [:]
 
-    package init(machines: MachinesModel) {
+    /// - Parameters:
+    ///   - machines: The machines of the screens.
+    ///   - onRowBegan: Tells a row that began in the stack; the notice's id comes back, to take it back once the row
+    ///     goes.
+    ///   - onRowGone: Takes back the notice of a row that went.
+    package init(
+        machines: MachinesModel,
+        onRowBegan: @escaping (Row) -> UUID? = { _ in nil },
+        onRowGone: @escaping (UUID) -> Void = { _ in }
+    ) {
         self.machines = machines
+        self.onRowBegan = onRowBegan
+        self.onRowGone = onRowGone
     }
 
     /// A row the bell shows for a machine.
@@ -171,11 +182,11 @@ package final class MachineBell {
         for key in began.keys where !keys.contains(key) && !quiet.contains(where: key.hasPrefix) {
             began[key] = nil
             seenRows.remove(key)
-            if let id = told.removeValue(forKey: key) { onRowGone?(id) }
+            if let id = told.removeValue(forKey: key) { onRowGone(id) }
         }
         for row in standing where began[row.key] == nil {
             began[row.key] = now
-            if row.isNews, let id = onRowBegan?(row) { told[row.key] = id }
+            if row.isNews, let id = onRowBegan(row) { told[row.key] = id }
         }
     }
 
@@ -190,7 +201,7 @@ package final class MachineBell {
         seenRows = Set(seenRows.map(renamedKey))
         for (key, id) in told where key.hasPrefix(prefix) {
             told[key] = nil
-            onRowGone?(id)
+            onRowGone(id)
         }
         if let away, away.machines.contains(old) {
             self.away?.machines = away.machines.map { $0 == old ? new : $0 }

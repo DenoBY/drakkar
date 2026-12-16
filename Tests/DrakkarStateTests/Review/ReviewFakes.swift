@@ -687,6 +687,8 @@ struct ReviewHarness {
     let store: AppStore
     let git: ReviewGit
     let center: ReviewCenter
+    /// The agents' terminals, which take the text sent.
+    let terminals = AgentTerminals()
     let root: URL
     let appState: FakeAppState
     /// Text sent to agents, in order.
@@ -772,7 +774,8 @@ struct ReviewHarness {
         // As the app wires it: a project reaches its review before Review was opened.
         store.reviews = center
         let sent = self.sent
-        center.sendToAgent = { _, pane, text in
+        center.delegate = terminals
+        terminals.send = { text, pane in
             sent.items.withLock { $0.append(text) }
             sent.panes.withLock { $0.append(pane.id) }
             return true

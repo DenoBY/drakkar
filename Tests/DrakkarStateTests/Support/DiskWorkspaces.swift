@@ -61,6 +61,8 @@ final class DiskWorkspaces {
     /// Hands what a test plays into the app, and a hook server's hooks, to this Mac's in-process host.
     private(set) var played: EngineHookRelay
     private(set) var center: ReviewCenter
+    /// The agents' terminals as Review reaches them; none until a test says.
+    let terminals = AgentTerminals()
     /// The time of the app and of this Mac's host: the real one until a test sets it.
     let clock: TaskClock
     /// How long this Mac's host waits, and how often it checks, for the agents' turns.
@@ -243,6 +245,7 @@ final class DiskWorkspaces {
         // keeper of the trash too.
         app.machines.start()
         center = Self.reviewCenter(details: client)
+        center.delegate = terminals
         app.reviews = center
         Self.follow(app, played, clock: clock, turns: turns)
         for name in repositories {
@@ -427,6 +430,7 @@ final class DiskWorkspaces {
             thisMac: thisMac
         )
         center = Self.reviewCenter(details: client)
+        center.delegate = terminals
         app.reviews = center
         Self.follow(app, played, clock: clock, turns: turns)
         await app.start(launchDirectory: nil)

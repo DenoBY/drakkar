@@ -25,6 +25,15 @@ package struct ReplicatedProject: Hashable, Sendable {
     }
 }
 
+/// What the app tells and does for the sync of the replicas.
+@MainActor
+package protocol ReplicaRunnerDelegate: AnyObject {
+    /// The open projects with their places, normalized roots first.
+    func replicatedProjects() -> [ReplicatedProject]
+    /// Sends what this Mac's window changed of the data and waits for it to reach this Mac's host.
+    func flushReplicated(_ data: ReplicatedData) async
+}
+
 /// Brings the replicas of the open projects' backlogs and shared settings on this Mac and on the servers together
 /// (``ReplicaSync``, this Mac the hub): when a server with a place of the project answers, and after a change of
 /// either on any of the machines, this Mac's own changes once they reached its host.
@@ -35,10 +44,8 @@ package struct ReplicatedProject: Hashable, Sendable {
 /// send and writes nothing, so it ends there.
 @MainActor
 package final class ReplicaRunner {
-    /// The open projects with their places, normalized roots first; none by default.
-    package var projects: () -> [ReplicatedProject] = { [] }
-    /// Sends what this Mac's window changed of the data and waits for it to reach this Mac's host.
-    package var flush: (ReplicatedData) async -> Void = { _ in }
+    /// Tells the open projects and sends what the window changed; without one, there is nothing to sync.
+    package weak var delegate: (any ReplicaRunnerDelegate)?
 
     private let machines: MachineStore
     private let debounce: Duration
@@ -84,6 +91,11 @@ package final class ReplicaRunner {
         self.wait = wait
     }
 
+    /// The open projects with their places, as the app tells them.
+    private var openProjects: [ReplicatedProject] {
+        delegate?.replicatedProjects() ?? []
+    }
+
     /// True while no sync waits or runs.
     var isIdle: Bool {
         lanes.values.allSatisfy { $0.waiting == nil && $0.running == nil }
@@ -118,7 +130,7 @@ package final class ReplicaRunner {
     /// up, a project closed is forgotten.
     package func refresh() {
         guard isStarted else { return }
-        let projects = projects()
+        let projects = openProjects
         let open = Set(projects.map(\.root))
         for root in lanes.keys where !open.contains(root) {
             lanes[root]?.waiting?.cancel()
@@ -151,7 +163,7 @@ package final class ReplicaRunner {
     /// which, as when its following starts.
     func changed(on hostId: HostID, _ data: ReplicatedData, key: String?) {
         let isThisMac = hostId == machines.thisMac.id
-        for project in projects() {
+        for project in openProjects {
             if let key {
                 let kept = isThisMac ? project.root : project.places[hostId].map(Self.trimmed)
                 guard kept == (isThisMac ? PathKey.normalized(URL(filePath: key)) : Self.trimmed(key)) else { continue }
@@ -167,7 +179,7 @@ package final class ReplicaRunner {
 
     /// Schedules a sync of `data` of the project at `root` while it is open.
     private func schedule(_ root: String, _ data: Set<ReplicatedData>) {
-        guard let project = projects().first(where: { $0.root == root }) else { return }
+        guard let project = openProjects.first(where: { $0.root == root }) else { return }
         schedule(project, data)
     }
 
@@ -221,7 +233,7 @@ package final class ReplicaRunner {
     private func sync(_ root: String, _ data: Set<ReplicatedData>) async {
         for kind in [ReplicatedData.backlog, .sharedPreferences] where data.contains(kind) {
             // This Mac's replica first takes what its window changed.
-            await flush(kind)
+            await delegate?.flushReplicated(kind)
             // Re-check after await: the project may have closed, or its servers gone.
             guard !Task.isCancelled, let (hub, spokes) = peers(of: root), !spokes.isEmpty else { return }
             do throws(HostError) {
@@ -243,7 +255,7 @@ package final class ReplicaRunner {
     /// This Mac's replica of the project at `root` and those of its places on servers that answer, with the
     /// servers' names; `nil` for a project not open.
     private func peers(of root: String) -> (hub: ReplicaPeer, spokes: [(peer: ReplicaPeer, name: String)])? {
-        guard let project = projects().first(where: { $0.root == root }) else { return nil }
+        guard let project = openProjects.first(where: { $0.root == root }) else { return nil }
         let hub = ReplicaPeer(client: machines.thisMac.client, project: root)
         let spokes = project.places.sorted { $0.key.rawValue < $1.key.rawValue }.compactMap { id, path in
             client(of: id).flatMap { client in

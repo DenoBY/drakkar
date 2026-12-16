@@ -607,3 +607,9 @@ extension FlowsPage {
         return (skill ?? lines.first).map { .line($0.id) }
     }
 }
+
+extension FlowsPageState: FlowDeletionsDelegate {
+    package func undone(_ deletion: FlowDeletion, failure: FlowStoreError?) {
+        noteUndo(of: deletion, failure: failure, dialect: dialect)
+    }
+}

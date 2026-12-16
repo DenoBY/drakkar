@@ -339,8 +339,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         let thisMacServers = HostLanguageServers(client: thisMac.client)
         installFiles(locator: locator, files: thisMacFiles, machine: thisMacServers)
-        machines?.onOpenInTab = { [weak coordinator] command in coordinator?.typeInNewTab(command) }
-        machines?.onShowWelcome = { [weak coordinator] in coordinator?.showWelcome() }
+        machines?.windows = self
+        store.machineRestarts = self
         let reviews = ReviewCenter(services: Self.makeReviewServices(thisMac: thisMac.client))
         store.reviews = reviews
         let review = ReviewCoordinator(center: reviews, pool: pool)
@@ -383,7 +383,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         coordinator.welcome?.onOpenOnServer = hooks.machineSheets?.openFolder
         screens.settingsModel.machines = machines?.model
-        machines?.onShowMachines = { [weak screens] in screens?.openSettings(page: SettingsPage.machines.rawValue) }
         let settingsAwake = SettingsAwake(app: store, settings: screens.settingsModel)
         settingsAwake.start()
         self.settingsAwake = settingsAwake
@@ -404,8 +403,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 app: store,
                 machines: machines,
                 settings: screens.settingsModel
-            )
-            automationMachines.openShell = { [weak places = servers?.places] machine, project in
+            ) { [weak places = servers?.places] machine, project in
                 places?.openShell(on: machine, project: project) ?? false
             }
             automationMachines.start()
@@ -1109,5 +1107,26 @@ extension AppDelegate: AppPerformer {
         case .installInTerminal(let project, let command):
             coordinator?.installInTerminal(command, in: project)
         }
+    }
+}
+
+extension AppDelegate: MachineWindows {
+    func openInTab(_ command: String) {
+        coordinator?.typeInNewTab(command)
+    }
+
+    func showWelcome() {
+        coordinator?.showWelcome()
+    }
+
+    func showMachines() {
+        screens?.openSettings(page: SettingsPage.machines.rawValue)
+    }
+}
+
+extension AppDelegate: MachineRestartDelegate {
+    func sessionsEnded(withMachine host: HostID, panes: [(store: ProjectStore, tab: TabModel)], at: Date) {
+        guard let store else { return }
+        MachineNews.tellRestart(of: host, panes: panes, at: at, in: store)
     }
 }

@@ -212,14 +212,16 @@ struct MachineMarksTests {
         var detail = MachineDetail()
         detail.git = GitFacts(refused: ["github.com"])
         machines.details["dev-3"] = detail
-        let bell = MachineBell(machines: machines)
         var told: [String] = []
         var gone: [UUID] = []
-        bell.onRowBegan = { row in
-            told.append(row.key)
-            return UUID()
-        }
-        bell.onRowGone = { gone.append($0) }
+        let bell = MachineBell(
+            machines: machines,
+            onRowBegan: { row in
+                told.append(row.key)
+                return UUID()
+            },
+            onRowGone: { gone.append($0) }
+        )
         let start = Date(timeIntervalSince1970: 1_000)
         bell.noteRows(now: start)
         // A setup closed unfinished is a row, but no news.

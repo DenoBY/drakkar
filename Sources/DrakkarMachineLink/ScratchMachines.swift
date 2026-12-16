@@ -27,11 +27,14 @@ package final class ScratchMachines {
         self.machines = machines
         model = ScratchMachineModel(machines: machines.model) { _ in }
         model.perform = { [weak self] request in self?.perform(request) }
-        machines.onRename.append { [weak self] old, new in
-            self?.model.renamed(old, to: new)
-            if self?.waitsForSignIn == old { self?.waitsForSignIn = new }
-        }
+        machines.scratch = self
         follow()
+    }
+
+    /// The server named `old` is named `new` now.
+    func renamed(_ old: String, to new: String) {
+        model.renamed(old, to: new)
+        if waitsForSignIn == old { waitsForSignIn = new }
     }
 
     /// The words of a start on `server` whose Claude sign-in expired.

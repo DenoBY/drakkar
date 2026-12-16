@@ -26,12 +26,9 @@ package final class NoticeCenter {
     ///
     /// In the background notices go to macOS instead of the stacks.
     @ObservationIgnored package var isAppActive = true
-    /// The app state that knows the unsolved problems and what actions still act on.
+    /// The app state that knows the unsolved problems and what actions still act on, and gets the sounds, the banners
+    /// and the notices the user answered.
     @ObservationIgnored package weak var domain: (any NoticeDomain)?
-    /// Gets the sounds to play and the banners to post.
-    @ObservationIgnored package var onEffect: ((NoticeEffect) -> Void)?
-    /// Gets each notice the user answered: closed, acted on, or saw its tab, in the stack or the history.
-    @ObservationIgnored package var onAnswered: ((UUID) -> Void)?
 
     /// How a notice in a stack waits for its end.
     private enum Countdown {
@@ -170,7 +167,7 @@ package final class NoticeCenter {
         let shown = settings(of: notice.category)
         if isAppActive, shown.inWindow, !seen, let window {
             let placed = place(notice, in: window, at: now)
-            if placed.isNew, shown.sound != .none { onEffect?(.sound(shown.sound)) }
+            if placed.isNew, shown.sound != .none { domain?.perform(.sound(shown.sound)) }
             reschedule()
             return placed.id
         }
@@ -178,7 +175,7 @@ package final class NoticeCenter {
         if let index = recentRow(repeating: notice, at: now) {
             return joinRow(at: index, with: notice, unanswered: !seen, at: now)
         }
-        if !isAppActive, shown.macOS, !seen { onEffect?(.banner(notice, sound: shown.sound)) }
+        if !isAppActive, shown.macOS, !seen { domain?.perform(.banner(notice, sound: shown.sound)) }
         file(notice, unanswered: !seen, at: now)
         return notice.id
     }
@@ -191,7 +188,7 @@ package final class NoticeCenter {
         let now = clock.now()
         if let lastBell, now - lastBell < Self.bellPause { return }
         lastBell = now
-        onEffect?(.sound(sound))
+        domain?.perform(.sound(sound))
     }
 
     /// The settings of `category`; a reply to the user's own action always shows in the window, silent.
@@ -318,12 +315,12 @@ package final class NoticeCenter {
         if [.closed, .acted, .seen].contains(reason) { answered(notice) }
     }
 
-    /// Tells ``onAnswered`` of `notice`, and of each notice a burst holds.
+    /// Tells ``domain`` of `notice`, and of each notice a burst holds.
     private func answered(_ notice: Notice) {
         if case .burst(let burst) = notice.content {
             burst.members.forEach(answered)
         } else {
-            onAnswered?(notice.id)
+            domain?.answered(notice.id)
         }
     }
 
@@ -347,7 +344,7 @@ package final class NoticeCenter {
     }
 
     /// Takes back notice `id`, whose news is over elsewhere, such as a question the agent's user answered on another
-    /// client: it leaves the stack for the history, and is missed there no more; ``onAnswered`` hears nothing of it.
+    /// client: it leaves the stack for the history, and is missed there no more; ``domain`` hears nothing of it.
     package func withdraw(_ id: UUID) {
         if locate(id) != nil {
             dismiss(id, reason: .replaced)

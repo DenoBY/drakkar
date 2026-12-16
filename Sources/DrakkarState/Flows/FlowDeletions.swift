@@ -36,6 +36,14 @@ package struct FlowDeletion: Identifiable, Sendable, Hashable {
     }
 }
 
+/// What Settings › Flows does as an Undo of a deletion ends.
+@MainActor
+package protocol FlowDeletionsDelegate: AnyObject {
+    /// Takes an Undo that ended, with the error of one that failed: the page selects what came back and writes its
+    /// saves again, or says why it did not.
+    func undone(_ deletion: FlowDeletion, failure: FlowStoreError?)
+}
+
 /// The deletions made on Settings › Flows whose Undo still works, each for ``undoWindow`` after it was
 /// made, whether Settings stays open or not.
 ///
@@ -54,9 +62,8 @@ package final class FlowDeletions {
 
     /// The deletions whose Undo works, oldest first.
     package private(set) var pending: [Pending] = []
-    /// Told of every Undo as it ends, with the error of one that failed: the page selects what came
-    /// back and writes its saves again, or says why it did not.
-    @ObservationIgnored package var onUndo: ((FlowDeletion, FlowStoreError?) -> Void)?
+    /// Told of every Undo as it ends.
+    @ObservationIgnored package weak var delegate: (any FlowDeletionsDelegate)?
     /// The time the deadlines go by; tests move it by hand.
     @ObservationIgnored var clock = NoticeClock.continuous
     /// The flows the deletions came from; the store owns this object.
@@ -88,7 +95,7 @@ package final class FlowDeletions {
     /// Brings deletion `id` back: a line at its place (a skill with its folder) allowed as Revert allows,
     /// a set with the lines it left, a file from the Trash, a plugin with its record and copy.
     ///
-    /// The Undo is gone either way; ``onUndo`` hears how it went.
+    /// The Undo is gone either way; ``delegate`` hears how it went.
     ///
     /// - Returns: False when its Undo no longer works.
     /// - Throws: `FlowStoreError`; `changedSince` when its id is taken again or the Trash no longer
@@ -107,10 +114,10 @@ package final class FlowDeletions {
             if let plugin { stopRestoring(plugin) }
             Self.log.error("Flow undo failed", error: error)
             await release(deletion, flows: flows)
-            onUndo?(deletion, error)
+            delegate?.undone(deletion, failure: error)
             throw error
         }
-        onUndo?(deletion, nil)
+        delegate?.undone(deletion, failure: nil)
         return true
     }
 

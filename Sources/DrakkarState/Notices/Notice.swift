@@ -139,6 +139,10 @@ package protocol NoticeDomain: AnyObject {
     /// Returns false once the actions of `content` have nothing left to act on, such as a deleted
     /// workspace purged from the trash.
     func canAct(on content: NoticeContent) -> Bool
+    /// Plays the sound or posts the banner the center asks for.
+    func perform(_ effect: NoticeEffect)
+    /// Takes a notice the user answered: closed, acted on, or saw its tab, in the stack or the history.
+    func answered(_ notice: UUID)
 }
 
 /// The time the center's timers go by; tests move it by hand.

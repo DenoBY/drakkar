@@ -1,6 +1,14 @@
 import DrakkarModel
 import Foundation
 
+/// What the window tells of a server whose host started anew.
+@MainActor
+package protocol MachineRestartDelegate: AnyObject {
+    /// Tells that the host of the server `host` started anew under the sessions of `panes`, which ended with it, the
+    /// first one's at `at`.
+    func sessionsEnded(withMachine host: HostID, panes: [(store: ProjectStore, tab: TabModel)], at: Date)
+}
+
 /// The news of machines in the window: a workspace moved, a host that started anew under open sessions, Claude's
 /// sign-in, a concern of a machine, what the servers did while this Mac was away.
 extension AppStore {
@@ -73,7 +81,7 @@ extension AppStore {
             return (store, tab)
         }
         guard !panes.isEmpty else { return }
-        onSessionsEndedWithMachine?(host, panes, gathered.at)
+        machineRestarts?.sessionsEnded(withMachine: host, panes: panes, at: gathered.at)
     }
 
     /// The tabs of the panes open in a window whose agent runs on the server `host`: their stores and the tabs.

@@ -165,8 +165,14 @@ package final class ProjectStore: Identifiable {
     package internal(set) var agentFilesCarry: AgentFilesCarryNotice? {
         didSet { carryRelay.changed(to: agentFilesCarry, from: oldValue) }
     }
-    @ObservationIgnored let noticeRelay = NoticeRelay<ProjectNotice>()
-    @ObservationIgnored let carryRelay = NoticeRelay<AgentFilesCarryNotice>()
+    @ObservationIgnored lazy var noticeRelay = NoticeRelay<ProjectNotice> { [weak self] notice in
+        self?.post(.project(notice), category: notice.category)
+    }
+    @ObservationIgnored lazy var carryRelay = NoticeRelay<AgentFilesCarryNotice> { [weak self] carry in
+        // An agent's copy carries its files with its merge, unannounced.
+        guard carry.isWorkspace else { return }
+        self?.post(.agentFilesCarry(carry), category: .gitReview)
+    }
     /// True once the user let the project's language servers run; mirrors its saved preferences.
     package internal(set) var languageServersAllowed = false
 
@@ -333,12 +339,6 @@ package final class ProjectStore: Identifiable {
             starred: Set(preferences?.favouriteBranches ?? []),
             unstarred: Set(preferences?.unstarredBranches ?? [])
         )
-        noticeRelay.send = { [weak self] notice in self?.post(.project(notice), category: notice.category) }
-        carryRelay.send = { [weak self] carry in
-            // An agent's copy carries its files with its merge, unannounced.
-            guard carry.isWorkspace else { return }
-            self?.post(.agentFilesCarry(carry), category: .gitReview)
-        }
     }
 
     /// Takes what was saved about the project again, as its start does: a server's place once its server's word is

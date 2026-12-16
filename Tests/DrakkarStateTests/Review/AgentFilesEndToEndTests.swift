@@ -158,7 +158,7 @@ struct AgentFilesEndToEndTests {
         await review.runMerge(.mergeCommit, deleteAfter: false)
         #expect(read(Self.skill, in: path) == "one\nworkspace's\nthree\nfour\n")
         var sent: [(prompt: String, file: String?)] = []
-        disk.center.sendToAgent = { _, pane, prompt in
+        disk.terminals.send = { prompt, pane in
             #expect(pane === agent)
             sent.append((prompt, self.read(Self.skill, in: path)))
             return true

@@ -8,8 +8,8 @@ import Foundation
 
 /// An updater that never finds a newer version.
 final class NoUpdates: AppUpdater {
-    var onEvent: ((AppUpdaterEvent) -> Void)?
-    func start(automatic: Bool) {}
+    private(set) var onEvent: ((AppUpdaterEvent) -> Void)?
+    func start(automatic: Bool, onEvent: @escaping (AppUpdaterEvent) -> Void) { self.onEvent = onEvent }
     func setAutomatic(_ automatic: Bool) {}
     func check() { onEvent?(.upToDate) }
     func choose(_ choice: UpdateChoice) {}

@@ -110,6 +110,8 @@ final class FakeConnectionsSource: ConnectionsSourceReading {
 @Suite(.hangGuard)
 struct ConnectionsSyncRunnerTests {
     private let machines = MachineStore(thisMac: LocalHost.inProcess())
+    private let events = MachineEvents()
+    private let told = ConnectionsSyncEvents()
     private let source = FakeConnectionsSource()
 
     private static let logs = SyncedConnection(
@@ -125,11 +127,26 @@ struct ConnectionsSyncRunnerTests {
     private static let stripe = SecretKey(connection: "primrose.landing", name: "landing")
 
     /// A runner over the test's machines and source that waits `debounce` after a change.
-    private func runner(debounce: Duration = .milliseconds(20)) -> ConnectionsSyncRunner {
-        let runner = ConnectionsSyncRunner(machines: machines, source: source, debounce: debounce)
-        machines.onReachChange = { [weak runner] in runner?.reachChanged() }
-        machines.onSyncConnectionsChange = { [weak runner] name in runner?.consentChanged(name) }
+    private func runner(debounce: Duration = .milliseconds(20), activities: ActivityCenter? = nil)
+        -> ConnectionsSyncRunner
+    {
+        let runner = ConnectionsSyncRunner(
+            machines: machines,
+            source: source,
+            activities: activities,
+            debounce: debounce
+        )
+        follow(runner)
+        events.syncConnections = { [weak runner] name in runner?.consentChanged(name) }
         return runner
+    }
+
+    /// Hands `runner` the machines' changes of reach and the test's places.
+    private func follow(_ runner: ConnectionsSyncRunner) {
+        events.reach = { [weak runner] in runner?.reachChanged() }
+        machines.delegate = events
+        runner.delegate = told
+        runner.outcomeDelegate = told
     }
 
     @Test func aServerThatAnswersGetsTheAllowedConnectionsTheirValuesAndItsPlacesRoots() async throws {
@@ -139,7 +156,7 @@ struct ConnectionsSyncRunnerTests {
         )
         let server = try await SyncServer(adding: machines)
         let runner = runner()
-        runner.placeRoot = { root, host in
+        told.placeRoot = { root, host in
             root == "/Users/me/Projects/primrose" && host == server.hostId ? "/home/dev/primrose" : nil
         }
         runner.start()
@@ -204,7 +221,7 @@ struct ConnectionsSyncRunnerTests {
         )
 
         // The project gets a place there: the connection follows, bound to it.
-        runner.placeRoot = { _, _ in "/srv/primrose" }
+        told.placeRoot = { _, _ in "/srv/primrose" }
         runner.placesChanged(on: server.hostId)
         #expect(await eventually { runner.outcomes[server.name] == .synced(2) })
         #expect(runner.leftOut[server.name] == nil)
@@ -277,10 +294,14 @@ struct ConnectionsSyncRunnerTests {
     @Test func changesCloseTogetherGoAsOne() async throws {
         let server = try await SyncServer(adding: machines)
         let gate = DebounceGate()
-        let runner = ConnectionsSyncRunner(machines: machines, source: source, debounce: .seconds(1)) { _ in
-            await gate.pass()
-        }
-        machines.onReachChange = { [weak runner] in runner?.reachChanged() }
+        let runner = ConnectionsSyncRunner(
+            machines: machines,
+            source: source,
+            activities: nil,
+            debounce: .seconds(1),
+            wait: { _ in await gate.pass() }
+        )
+        follow(runner)
         runner.start()
         server.answer(machines)
         gate.open()
@@ -300,7 +321,7 @@ struct ConnectionsSyncRunnerTests {
         let server = try await SyncServer(adding: machines)
         let runner = runner()
         let seen = SeenOutcomes()
-        runner.onChange = { [weak runner] in seen.outcomes.append(runner?.outcomes[server.name]) }
+        told.changed = { [weak runner] in seen.outcomes.append(runner?.outcomes[server.name]) }
         runner.start()
         source.hold.holdNext()
         server.answer(machines)
@@ -320,8 +341,14 @@ struct ConnectionsSyncRunnerTests {
         source.failure = .keychain(.refusedByUser)
         let server = try await SyncServer(adding: machines)
         let at = Date(timeIntervalSince1970: 1_800_000_000)
-        let runner = ConnectionsSyncRunner(machines: machines, source: source, debounce: .zero, now: { at })
-        machines.onReachChange = { [weak runner] in runner?.reachChanged() }
+        let runner = ConnectionsSyncRunner(
+            machines: machines,
+            source: source,
+            activities: nil,
+            debounce: .zero,
+            now: { at }
+        )
+        follow(runner)
         runner.start()
         server.answer(machines)
         #expect(
@@ -342,8 +369,7 @@ struct ConnectionsSyncRunnerTests {
         source.allowed = AllowedConnections(connections: [Self.logs])
         let server = try await SyncServer(adding: machines)
         let activities = ActivityCenter(threshold: .zero)
-        let runner = runner()
-        runner.activities = activities
+        let runner = runner(activities: activities)
         source.hold.holdNext()
         runner.start()
         server.answer(machines)
@@ -386,8 +412,7 @@ struct ConnectionsSyncRunnerTests {
         source.allowed = AllowedConnections(connections: [Self.logs])
         let server = try await SyncServer(adding: machines)
         let activities = ActivityCenter(threshold: .zero)
-        let runner = runner()
-        runner.activities = activities
+        let runner = runner(activities: activities)
         source.hold.holdNext()
         runner.start()
         server.answer(machines)

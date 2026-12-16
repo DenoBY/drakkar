@@ -30,7 +30,8 @@ struct ServerConnectorTests {
         check: ServerCheck = .ready,
         signIns: [FakeSession.SignIn] = [],
         route: SSHRoute = .direct,
-        publicKey: @escaping () throws -> String = { "ssh-ed25519 AAAAmac me@mac\n" }
+        publicKey: @escaping () throws -> String = { "ssh-ed25519 AAAAmac me@mac\n" },
+        onKeyFile: @escaping (ConnectTarget, String) -> Void = { _, _ in }
     ) -> (ServerConnector, ConnectServerModel) {
         let made = made
         let connector = ServerConnector(
@@ -48,7 +49,8 @@ struct ServerConnectorTests {
             },
             makeChecker: { session in FakeChecker(session: session) },
             publicKey: publicKey,
-            pickKeyFile: { "/Users/me/.ssh/dev4" }
+            pickKeyFile: { "/Users/me/.ssh/dev4" },
+            onKeyFile: onKeyFile
         )
         let model = ConnectServerModel(
             hosts: [SSHHostChoice(name: "dev-4", address: "deploy@dev-4")],
@@ -168,9 +170,11 @@ struct ServerConnectorTests {
     }
 
     @Test func anotherKeyFileIsKeptForTheMachineAndUsed() async throws {
-        let (connector, model) = connector(signIns: [.init(failure: .authenticationFailed)])
         var kept: String?
-        connector.onKeyFile = { _, file in kept = file }
+        let (connector, model) = connector(
+            signIns: [.init(failure: .authenticationFailed)],
+            onKeyFile: { _, file in kept = file }
+        )
         model.pick(model.hosts[0])
         #expect(await eventually { model.stage == .noKey(.offered(showsCommands: false)) })
         model.useAnotherKey()

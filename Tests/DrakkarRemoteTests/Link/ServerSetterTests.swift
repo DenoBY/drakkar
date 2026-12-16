@@ -71,7 +71,7 @@ struct ServerSetterTests {
         try await host.answer("gitAccess.hosting.check", with: GitRemoteAccess.reachable)
     }
 
-    func setter() throws -> ServerSetter {
+    func setter(delegate: (any ServerSetterDelegate)? = nil) throws -> ServerSetter {
         let server = ConnectedServer(
             target: ConnectTarget(name: "dev-4", address: "deploy@dev-4", configHost: "dev-4"),
             session: session,
@@ -98,15 +98,19 @@ struct ServerSetterTests {
             commitName: "Me",
             commitEmail: "me@mac.example.com"
         )
-        return ServerSetter(server: server, remote: remote, installer: installer, build: "100", mac: mac)
+        return ServerSetter(
+            server: server,
+            remote: remote,
+            installer: installer,
+            build: "100",
+            mac: mac,
+            delegate: delegate
+        )
     }
 
     @Test func installsSignsInSyncsAndSetsGitUp() async throws {
-        let setter = try setter()
-        var signedIn: ClaudeSignInMethod?
-        var kept: (Bool, Bool)?
-        setter.onSignedIn = { method, _ in signedIn = method }
-        setter.onSyncKept = { kept = ($0, $1) }
+        let told = SetupTold()
+        let setter = try setter(delegate: told)
         let model = setter.makeModel()
         // Only the hostings the projects are on, a project once on each; gitlab.com with none is not listed.
         #expect(model.hostings.map(\.host) == ["github.com", "git.home.lan:2222", "bitbucket.org"])
@@ -144,8 +148,8 @@ struct ServerSetterTests {
         model.confirm()
         #expect(await eventually { model.step == .git })
         #expect(model.signedIn == ClaudeSignedIn(account: "Token from this Mac", method: .token))
-        #expect(signedIn == .token)
-        #expect(kept.map { [$0.0, $0.1] } == [true, false])
+        #expect(told.signedIn == .token)
+        #expect(told.kept.map { [$0.0, $0.1] } == [true, false])
         let token = try #require(await host.params(of: "agentSetup.auth.setToken").first ?? nil)
         #expect(token.objectValue?["authSetToken"]?.objectValue?["value"] == .string("sk-ant-oat01-x"))
         #expect(await eventually { await !host.params(of: "agentSetup.instructions.sync").isEmpty })
@@ -208,7 +212,8 @@ struct ServerSetterTests {
             remote: remote,
             installer: installer,
             build: "100",
-            mac: MacSide(claudeVersion: nil, instructions: { [] }, settings: { nil })
+            mac: MacSide(claudeVersion: nil, instructions: { [] }, settings: { nil }),
+            delegate: nil
         )
         let model = setter.makeModel()
         // `sudo -n true` passes, as for root: no password is asked, the fix runs with none.
@@ -230,7 +235,8 @@ struct ServerSetterTests {
             remote: remote,
             installer: installer,
             build: "100",
-            mac: MacSide(claudeVersion: nil, instructions: { [] }, settings: { nil })
+            mac: MacSide(claudeVersion: nil, instructions: { [] }, settings: { nil }),
+            delegate: nil
         )
         let model = setter.makeModel()
         #expect(model.requirements.map(\.kind) == [.system, .disk, .memory, .tools, .linger])
@@ -277,4 +283,26 @@ extension ServerConnectorTests {
             )
         }
     }
+}
+
+/// What a setup told the machine list of its sign-in and consents.
+@MainActor
+private final class SetupTold: ServerSetterDelegate {
+    private(set) var signedIn: ClaudeSignInMethod?
+    private(set) var kept: (Bool, Bool)?
+
+    func currentName(of setter: ServerSetter) -> String? { nil }
+
+    func setter(_ setter: ServerSetter, signedIn method: ClaudeSignInMethod, at date: Date) {
+        signedIn = method
+    }
+
+    func setter(_ setter: ServerSetter, keptSync instructions: Bool, connections: Bool) {
+        kept = (instructions, connections)
+    }
+
+    func setter(_ setter: ServerSetter, addsProject project: String) {}
+    func agentInstalled(by setter: ServerSetter) {}
+    func setter(_ setter: ServerSetter, checked access: GitHosting.Access, of hosting: String) {}
+    func setter(_ setter: ServerSetter, setIdentity identity: GitIdentity) {}
 }

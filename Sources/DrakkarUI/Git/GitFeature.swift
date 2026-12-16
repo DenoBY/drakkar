@@ -826,7 +826,7 @@ final class ProjectGit {
     init(project: ProjectStore, services: GitScreenServices) {
         self.project = project
         log = GitLogStore(project: project, services: services)
-        actions.isPresenting = { [weak self] in self?.isPresenting ?? false }
+        actions.dialogs = self
     }
 }
 
@@ -899,3 +899,5 @@ extension GitFeature: GitPerformer {
         return panel
     }
 }
+
+extension ProjectGit: GitDialogs {}

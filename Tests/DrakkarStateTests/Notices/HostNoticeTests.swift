@@ -288,8 +288,8 @@ struct HostNoticeRelayTests {
     func agentWithoutPane() {
         let harness = stoppedHarness()
         let server = HostID(rawValue: "server-1")
-        var troubles: [HostNotice] = []
-        harness.store.hostNotices.onNotices = { _, posted, _ in troubles += posted }
+        let servers = ServerNotices()
+        harness.store.hostNotices.delegate = servers
         var waiting = HostNotice(at: Timestamp(rawValue: 1), kind: .needsYou, subject: "agent:a")
         waiting.agentID = UUID().uuidString
         waiting.agent = .claude
@@ -301,7 +301,7 @@ struct HostNoticeRelayTests {
             return false
         }
         #expect(shown != nil)
-        #expect(troubles == [waiting])
+        #expect(servers.posted == [waiting])
         // This Mac's own agents always have their panes: an unknown one is not shown.
         var own = waiting
         own.id = UUID()
@@ -312,17 +312,17 @@ struct HostNoticeRelayTests {
     @Test("What a server posted while this Mac was away is one summary; this Mac's own old news none")
     func away() {
         let harness = stoppedHarness()
-        var told: [(HostID, NoticeSummary)] = []
-        harness.store.hostNotices.onAway = { told.append(($0, $1)) }
+        let servers = ServerNotices()
+        harness.store.hostNotices.delegate = servers
         let server = HostID(rawValue: "server-1")
         let waiting = HostNotice(at: Timestamp(rawValue: 1), kind: .needsYou, subject: "agent:a")
         let done = HostNotice(at: Timestamp(rawValue: 2), kind: .done, subject: "agent:b")
         harness.store.hostNotices.take(NoticeFeed.Delivery(missed: [waiting, done]), of: server)
         harness.store.hostNotices.take(NoticeFeed.Delivery(missed: [done]), of: harness.store.services.thisMacId)
         harness.store.hostNotices.take(NoticeFeed.Delivery(missed: [done], complete: true), of: server)
-        #expect(told.count == 1)
-        #expect(told.first?.0 == server)
-        #expect(told.first?.1 == NoticeSummary(events: 2, waiting: 1))
+        #expect(servers.away.count == 1)
+        #expect(servers.away.first?.0 == server)
+        #expect(servers.away.first?.1 == NoticeSummary(events: 2, waiting: 1))
     }
 
     @Test("How far this Mac read a machine's notices is kept in its cache for the next run")
@@ -337,5 +337,20 @@ struct HostNoticeRelayTests {
         let head = try await HostNotices(client: other).list(after: nil).position
         #expect(kept == NoticePlace(journal: head.journal, seq: head.seq))
         await other.disconnect()
+    }
+}
+
+/// What the servers' notices told the machine list.
+@MainActor
+private final class ServerNotices: HostNoticeRelayDelegate {
+    private(set) var posted: [HostNotice] = []
+    private(set) var away: [(HostID, NoticeSummary)] = []
+
+    func noticesChanged(of host: HostID, posted: [HostNotice], dismissed: [HostNotice]) {
+        self.posted += posted
+    }
+
+    func cameBack(host: HostID, _ summary: NoticeSummary) {
+        away.append((host, summary))
     }
 }

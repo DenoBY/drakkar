@@ -2,25 +2,39 @@ import DrakkarModel
 import DrakkarProtocol
 import Foundation
 
+/// What the app does with what a cleanup of the moves found.
+@MainActor
+protocol MoveCleanupDelegate: AnyObject {
+    /// Takes a move whose workspace reached the machine it went to while the one it left kept its copy, after each
+    /// cleanup that found it so: what changed there after the move is only there.
+    func noteStayed(_ move: StayedMove)
+    /// Takes every move the journals keep, after a cleanup that listed every machine: a move not among them ended.
+    func forgetEndedStayed(keeping listed: Set<UUID>)
+}
+
+/// The moves a window runs, which a cleanup leaves alone.
+@MainActor
+package protocol MoveCleanupExclusions: AnyObject {
+    /// The ids of the moves the window runs now.
+    var runningMoveIDs: Set<UUID> { get }
+}
+
 /// Ends the moves of workspaces the machines' journals keep from a window that is gone or a link that stayed away
 /// (``MoveCleanup``): at the start and whenever a server answers anew, over every machine that answers.
 ///
 /// One cleanup runs at a time; a change that comes during one starts another after it. The moves this window runs
-/// are left alone (``excluding``), read once the journals are listed: a move that starts after that is in no list.
+/// are left alone (``MoveCleanupExclusions``), read once the journals are listed: a move that starts after that is in no
+/// list.
 @MainActor
 package final class MoveCleanupRunner {
-    /// The moves the window runs now, which a cleanup leaves alone.
-    package var excluding: () -> Set<UUID> = { [] }
-    /// Told what became of each move a cleanup found; the default logs it.
-    package var ended: ([UUID: MoveCleanup.Outcome]) -> Void = MoveCleanupRunner.log(_:)
-    /// Told of each move whose workspace reached the machine it went to while the one it left kept its copy, after
-    /// each cleanup that found it so: what changed there after the move is only there.
-    package var stayed: (StayedMove) -> Void = { _ in }
-    /// Told after a cleanup that listed every machine, with every move their journals keep: a move not among them
-    /// ended.
-    package var listedEveryMachine: (Set<UUID>) -> Void = { _ in }
+    /// Told of the moves that stayed and of those every machine listed.
+    weak var delegate: (any MoveCleanupDelegate)?
+    /// Tells the moves the window runs now, which a cleanup leaves alone.
+    package weak var exclusions: (any MoveCleanupExclusions)?
 
     private let machines: MachineStore
+    /// Told what became of each move a cleanup found.
+    private let ended: ([UUID: MoveCleanup.Outcome]) -> Void
     private var running: Task<Void, Never>?
     private var again = false
     private var hasRun = false
@@ -29,8 +43,15 @@ package final class MoveCleanupRunner {
 
     nonisolated private static let logger = DrakkarLog(.machines)
 
-    package init(machines: MachineStore) {
+    /// - Parameters:
+    ///   - machines: The machines and the clients of their hosts.
+    ///   - ended: Told what became of each move a cleanup found; the default logs it.
+    package init(
+        machines: MachineStore,
+        ended: @escaping ([UUID: MoveCleanup.Outcome]) -> Void = MoveCleanupRunner.log(_:)
+    ) {
         self.machines = machines
+        self.ended = ended
     }
 
     /// The servers that answer changed: a server that answers anew may hold a move a cleanup could not end before.
@@ -85,19 +106,19 @@ package final class MoveCleanupRunner {
         }
         // A machine that did not list may hold the other half of a move.
         let complete = everyMachine && lists.count == clients.count
-        if complete { listedEveryMachine(Set(lists.values.flatMap { $0.map(\.id) })) }
+        if complete { delegate?.forgetEndedStayed(keeping: Set(lists.values.flatMap { $0.map(\.id) })) }
         guard lists.values.contains(where: { !$0.isEmpty }) else { return }
         let outcomes = await MoveCleanup.run(
             lists: lists,
             clients: clients,
             everyMachine: complete,
-            excluding: excluding()
+            excluding: exclusions?.runningMoveIDs ?? []
         )
         if !outcomes.isEmpty { ended(outcomes) }
         for (id, outcome) in outcomes {
             guard case .notReleased(let error) = outcome, let (host, status) = Self.source(of: id, in: lists)
             else { continue }
-            stayed(
+            delegate?.noteStayed(
                 StayedMove(
                     id: id,
                     workspace: status.workspace.lastPathComponent,

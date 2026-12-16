@@ -7,7 +7,7 @@ final class PlayedUpdater: AppUpdater {
     /// The version the app says runs.
     static let installed = "0.1.2"
 
-    var onEvent: ((AppUpdaterEvent) -> Void)?
+    private(set) var onEvent: ((AppUpdaterEvent) -> Void)?
     private(set) var checks = 0
     private(set) var choices: [UpdateChoice] = []
     private(set) var cancels = 0
@@ -15,7 +15,10 @@ final class PlayedUpdater: AppUpdater {
     /// Each switch the app passed, the one at start first.
     private(set) var automatic: [Bool] = []
 
-    func start(automatic: Bool) { self.automatic.append(automatic) }
+    func start(automatic: Bool, onEvent: @escaping (AppUpdaterEvent) -> Void) {
+        self.onEvent = onEvent
+        self.automatic.append(automatic)
+    }
     func setAutomatic(_ automatic: Bool) { self.automatic.append(automatic) }
 
     func check() {

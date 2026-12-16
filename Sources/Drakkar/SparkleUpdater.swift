@@ -11,7 +11,7 @@ import Sparkle
 /// With automatic updates on, Sparkle downloads in the background without telling the driver; the finished download
 /// comes to the delegate, which keeps it for Restart now and lets it install on quit.
 final class SparkleUpdater: NSObject, AppUpdater {
-    var onEvent: ((AppUpdaterEvent) -> Void)?
+    private var onEvent: ((AppUpdaterEvent) -> Void)?
     private var updater: SPUUpdater?
     private var canCheck: NSKeyValueObservation?
     private var automatic = false
@@ -39,8 +39,9 @@ final class SparkleUpdater: NSObject, AppUpdater {
 
     private static let log = DrakkarLog(.system)
 
-    func start(automatic: Bool) {
+    func start(automatic: Bool, onEvent: @escaping (AppUpdaterEvent) -> Void) {
         guard updater == nil else { return }
+        self.onEvent = onEvent
         let updater = SPUUpdater(hostBundle: .main, applicationBundle: .main, userDriver: self, delegate: self)
         self.updater = updater
         // Before the start, which schedules the first check by these.

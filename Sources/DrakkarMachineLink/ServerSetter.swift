@@ -44,6 +44,26 @@ package struct MacSide: Sendable {
     }
 }
 
+/// What the machine list keeps of a setup: the machine's sign-in, consents and git, and what comes after the card.
+@MainActor
+package protocol ServerSetterDelegate: AnyObject {
+    /// The name the server of `setter` goes by now, which a rename during the setup changes; `nil` once it left the
+    /// list.
+    func currentName(of setter: ServerSetter) -> String?
+    /// Takes a sign-in that took: the machine keeps how, and since when for a setup-token.
+    func setter(_ setter: ServerSetter, signedIn method: ClaudeSignInMethod, at date: Date)
+    /// Takes the sign-in step left forward: the machine keeps the user's consents.
+    func setter(_ setter: ServerSetter, keptSync instructions: Bool, connections: Bool)
+    /// Add <project>… of the first project.
+    func setter(_ setter: ServerSetter, addsProject project: String)
+    /// Takes an install that put the agent on the server, or found it there.
+    func agentInstalled(by setter: ServerSetter)
+    /// Takes how the server's git reaches a hosting, as a Check access found: Settings › Machines shows it too.
+    func setter(_ setter: ServerSetter, checked access: GitHosting.Access, of hosting: String)
+    /// Takes the commits' name and email the server's git has after it took them.
+    func setter(_ setter: ServerSetter, setIdentity identity: GitIdentity)
+}
+
 /// The setup of a server after Connect a server, over its ssh and its host: the requirements and their fixes, the
 /// install of `drakkar-host` and Claude Code, the Claude sign-in, the instructions and `settings.json` from this
 /// Mac, the server's git key and access.
@@ -53,20 +73,8 @@ package struct MacSide: Sendable {
 package final class ServerSetter: MachineSetting {
     /// The card it tells what happens.
     package weak var model: MachineSetupModel?
-    /// Runs once the sign-in took: the machine keeps how, and since when for a setup-token.
-    package var onSignedIn: ((ClaudeSignInMethod, Date) -> Void)?
-    /// Runs when the sign-in step is left forward: the machine keeps the user's consents.
-    package var onSyncKept: ((_ instructions: Bool, _ connections: Bool) -> Void)?
-    /// Add <project>… of the first project.
-    package var onAddProject: ((String) -> Void)?
-    /// Runs once the install put the agent on the server, or found it there.
-    package var onAgentInstalled: (() -> Void)?
-    /// The name the server goes by now, which a rename during the setup changes; `nil` once it left the list.
-    var currentName: (() -> String?)?
-    /// Runs once a Check access found how the server's git reaches a hosting: Settings › Machines shows it too.
-    var onAccessChecked: ((_ hosting: String, GitHosting.Access) -> Void)?
-    /// Runs once the server's git took the commits' name and email: what it has after.
-    var onIdentitySet: ((GitIdentity) -> Void)?
+    /// Keeps what the setup did to the machine; `nil` keeps nothing.
+    private weak var delegate: (any ServerSetterDelegate)?
     /// Whether Continue on Git access puts the name and email typed in place of what the server's git has: true for a
     /// setup opened from Settings › Machines, whose fields show the server's own; a first setup only fills what is
     /// missing.
@@ -74,7 +82,7 @@ package final class ServerSetter: MachineSetting {
 
     /// The server, with its look as the setup's card last opened.
     var server: ConnectedServer
-    private let remote: RemoteHostClient
+    let remote: RemoteHostClient
     private let installer: any HostInstalling & ServerChecking
     private let build: String
     private let mac: MacSide
@@ -102,13 +110,16 @@ package final class ServerSetter: MachineSetting {
     ///   - installer: Puts this build's host on the server.
     ///   - build: This build, the host's folder on the server.
     ///   - mac: What the setup takes from this Mac.
+    ///   - delegate: Keeps what the setup did to the machine; `nil` keeps nothing.
     package init(
         server: ConnectedServer,
         remote: RemoteHostClient,
         installer: any HostInstalling & ServerChecking,
         build: String,
-        mac: MacSide
+        mac: MacSide,
+        delegate: (any ServerSetterDelegate)?
     ) {
+        self.delegate = delegate
         self.server = server
         self.remote = remote
         self.installer = installer
@@ -235,9 +246,9 @@ package final class ServerSetter: MachineSetting {
     /// Gives the server its proxy, installs Claude Code through it, and goes on to the sign-in and git once it is in.
     private func installClaudeAndGoOn() async {
         // The download of Claude Code and the sign-in go through the server's proxy.
-        await mac.giveProxy(currentName?() ?? server.target.name, remote.client)
+        await mac.giveProxy(delegate?.currentName(of: self) ?? server.target.name, remote.client)
         guard await installClaude() else { return }
-        onAgentInstalled?()
+        delegate?.agentInstalled(by: self)
         await lookAtSignIn()
         await prepareGit()
     }
@@ -388,7 +399,7 @@ package final class ServerSetter: MachineSetting {
             model?.signInFailed("Claude Code on \(server.target.name) is still not signed in.")
             return
         }
-        onSignedIn?(method, Date())
+        delegate?.setter(self, signedIn: method, at: Date())
         model?.signedIn(Self.signedIn(status))
     }
 
@@ -400,7 +411,7 @@ package final class ServerSetter: MachineSetting {
     // MARK: - Sync
 
     package func keepSync(instructions: Bool, connections: Bool) {
-        onSyncKept?(instructions, connections)
+        delegate?.setter(self, keptSync: instructions, connections: connections)
         guard instructions else { return }
         Task {
             do {
@@ -470,7 +481,7 @@ package final class ServerSetter: MachineSetting {
                 access = .denied(ErrorText.of(error))
             }
             model?.accessChecked(hosting, access)
-            onAccessChecked?(hosting, access)
+            delegate?.setter(self, checked: access, of: hosting)
         }
     }
 
@@ -492,7 +503,7 @@ package final class ServerSetter: MachineSetting {
         Task {
             do {
                 let identity = try await git.setIdentity(name: name, email: email, replacing: replacing)
-                onIdentitySet?(identity)
+                delegate?.setter(self, setIdentity: identity)
             } catch {
                 Self.log.error("commit identity of a server", error: error)
             }
@@ -551,7 +562,7 @@ package final class ServerSetter: MachineSetting {
     // MARK: - Project
 
     package func addProject(_ name: String) {
-        onAddProject?(name)
+        delegate?.setter(self, addsProject: name)
     }
 
     package func close() {

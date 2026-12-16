@@ -149,7 +149,14 @@ struct LiveMachineSetupTests {
             commitName: "Drakkar Live",
             commitEmail: "live@example.com"
         )
-        let setter = ServerSetter(server: connected, remote: remote, installer: installer, build: build, mac: mac)
+        let setter = ServerSetter(
+            server: connected,
+            remote: remote,
+            installer: installer,
+            build: build,
+            mac: mac,
+            delegate: nil
+        )
         let setup = setter.makeModel()
         print("live: subtitle \(setup.subtitle)")
         for line in setup.requirements {

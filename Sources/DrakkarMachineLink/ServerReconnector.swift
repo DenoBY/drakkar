@@ -17,7 +17,7 @@ final class ServerReconnector: ServerConnecting {
     private(set) var model: ConnectServerModel?
     /// Shows a failure of ``signInAndCheck(_:)`` in the caller's own card while no question brought this one up, and
     /// waits for Try again (true) or Close (false); without it, the card comes up with the failure.
-    var onFailure: ((String) async -> Bool)?
+    private let onFailure: ((String) async -> Bool)?
     private let target: ConnectTarget
     private let session: any ServerSession
     /// Shows the card over the window the user works in.
@@ -39,10 +39,22 @@ final class ServerReconnector: ServerConnecting {
     private var asked: AskpassPrompt?
     private var cancelled = false
 
-    init(target: ConnectTarget, session: any ServerSession, show: @escaping (MachineCard) -> Void) {
+    /// - Parameters:
+    ///   - target: The server.
+    ///   - session: Its ssh.
+    ///   - show: Shows the card over the window the user works in.
+    ///   - onFailure: Shows a failure of ``signInAndCheck(_:)`` in the caller's own card while no question brought this
+    ///     one up, and waits for Try again (true) or Close (false); `nil` brings the card up with the failure.
+    init(
+        target: ConnectTarget,
+        session: any ServerSession,
+        show: @escaping (MachineCard) -> Void,
+        onFailure: ((String) async -> Bool)?
+    ) {
         self.target = target
         self.session = session
         self.show = show
+        self.onFailure = onFailure
     }
 
     /// Signs in to the server, asking the user what ssh asks; a failure after the card came up offers Try again.

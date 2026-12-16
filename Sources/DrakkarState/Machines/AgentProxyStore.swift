@@ -40,6 +40,25 @@ package struct AgentProxyServices: Sendable {
     }
 }
 
+/// What the app does for the proxy of This Mac's agents.
+@MainActor
+package protocol AgentProxyStoreDelegate: AnyObject {
+    /// Saves This Mac's setting in Drakkar's settings.
+    func saveMacProxy(_ setting: MacProxySetting)
+    /// Takes a change of what This Mac's agents start with, ``AgentProxyStore/macProxy`` already the new one, or on
+    /// None the exceptions of its Claude Code settings: the app writes the agent files again.
+    func macProxyChanged()
+}
+
+/// What the machine list does once a server took its proxy.
+@MainActor
+package protocol ServerProxyDelegate: AnyObject {
+    /// Takes the name of a server whose host took the proxy after a change of it, the user's or of This Mac's Claude
+    /// Code settings, when it is not the one the host took before: an install of Claude Code that failed for the proxy
+    /// goes again.
+    func proxyChanged(of server: String)
+}
+
 /// A machine whose agents' proxy Settings › Proxy shows.
 package enum ProxyMachine: Hashable, Sendable {
     case thisMac
@@ -64,7 +83,7 @@ package enum AgentProxyCheckState: Hashable, Sendable {
 /// the passwords in Keychain; what each server gets, sent to its host; and the checks.
 ///
 /// This Mac's proxy (``macProxy``) goes to the agents' adapters, which give it to their agents, and
-/// ``onMacProxyChange`` has the app write their files again. A server gets its proxy (``resolved(ofServer:)``) once the
+/// ``delegate`` has the app write their files again. A server gets its proxy (``resolved(ofServer:)``) once the
 /// passwords are read, when it connects and whenever that changes, This Mac's Claude Code settings included, which
 /// the store follows; one send to a server at a time, its checks in the same queue. Its host keeps it, and Drakkar
 /// checks it from there; one that refused it is not applied until it takes one. Agents at work keep the proxy they
@@ -85,15 +104,10 @@ package final class AgentProxyStore {
     /// The passwords of the servers' Custom, by their setting's ``ServerProxySetting/passwordKey``.
     private var serverPasswords: [String: String] = [:]
 
-    /// Saves This Mac's setting in Drakkar's settings.
-    @ObservationIgnored package var save: (MacProxySetting) -> Void = { _ in }
-    /// Told after what This Mac's agents start with changed, ``macProxy`` already the new one, or on None the exceptions
-    /// of its Claude Code settings: the app writes the agent files again.
-    @ObservationIgnored package var onMacProxyChange: (() -> Void)?
-    /// Told with a server's name once its host took the proxy after a change of it, the user's or of This Mac's Claude
-    /// Code settings, when it is not the one the host took before: an install of Claude Code that failed for the
-    /// proxy goes again.
-    @ObservationIgnored package var onServerProxyChange: ((String) -> Void)?
+    /// Saves This Mac's setting and writes the agent files again when This Mac's proxy changed.
+    @ObservationIgnored package weak var delegate: (any AgentProxyStoreDelegate)?
+    /// Told when a server's host took a changed proxy.
+    @ObservationIgnored package weak var serverDelegate: (any ServerProxyDelegate)?
 
     @ObservationIgnored private let machines: MachineStore
     @ObservationIgnored private let services: AgentProxyServices
@@ -225,13 +239,13 @@ package final class AgentProxyStore {
     private func importClaudeSettingsProxy() async {
         guard let found = agentSettingsProxy else {
             mac = MacProxySetting()
-            save(mac)
+            delegate?.saveMacProxy(mac)
             return
         }
         mac = MacProxySetting(mode: .custom, fields: AgentProxyFields(found), imported: true)
         macPassword = found.password
         macPasswordVersion += 1
-        save(mac)
+        delegate?.saveMacProxy(mac)
         if !found.password.isEmpty { keep(found.password, for: MacAgentProxy.macAccount) }
     }
 
@@ -352,7 +366,7 @@ package final class AgentProxyStore {
     package func forgetImport() {
         guard mac.imported else { return }
         mac.imported = false
-        save(mac)
+        delegate?.saveMacProxy(mac)
     }
 
     /// Puts the server named `name` on `mode`.
@@ -411,7 +425,7 @@ package final class AgentProxyStore {
     }
 
     private func macChanged() {
-        save(mac)
+        delegate?.saveMacProxy(mac)
         forgetMacCheck()
         applyMac(notify: true)
         sendToSame()
@@ -436,7 +450,7 @@ package final class AgentProxyStore {
         let applied = AppliedMac(proxy: proxy, noProxy: proxy == nil ? agentSettingsNoProxy : [:])
         guard applied != appliedMac else { return }
         appliedMac = applied
-        if notify { onMacProxyChange?() }
+        if notify { delegate?.macProxyChanged() }
     }
 
     /// Sends every server on Same as This Mac what it gets now.
@@ -581,7 +595,7 @@ package final class AgentProxyStore {
         guard answering(now) === client else { return false }
         let before = delivered[now]
         delivered[now] = .some(proxy)
-        if changed, before != .some(proxy) { onServerProxyChange?(now) }
+        if changed, before != .some(proxy) { serverDelegate?.proxyChanged(of: now) }
         runCheck(.server(now))
         return true
     }
