@@ -162,21 +162,16 @@ enum DrakkarHostCommand {
         return status
     }
 
-    /// The engine of the daemon: this process's composition root builds it.
+    /// The engine of the daemon, with what stops before it: this process's composition root builds it.
     private static func engine(
         hostId: HostID,
         platform: LinuxPlatform,
         storage: HostStorage,
         daemon: any HostDaemonControl
-    ) -> HostEngine {
+    ) -> DaemonEngine {
         let agent = serverAgent(platform: platform)
         let setup = agent.setup
         let home = (try? HostFolder.ofCurrentUser())?.home ?? ProcessInfo.processInfo.environment["HOME"] ?? "/"
-        // The agent's own updater is off: the host keeps its versions current itself.
-        // `DRAKKAR_HOST_NO_CLAUDE_UPDATES` keeps the tests' fake agent, with no download.
-        if ProcessInfo.processInfo.environment["DRAKKAR_HOST_NO_CLAUDE_UPDATES"] == nil {
-            Task { await setup.keepCurrent(every: agentUpdateInterval) }
-        }
         let connections = ConnectionStore(
             folder: storage.folder?.appending(path: ConnectionStore.folderName, directoryHint: .isDirectory),
             log: platform.log
@@ -204,17 +199,32 @@ enum DrakkarHostCommand {
             configuration: connectionConfiguration(),
             retireWait: retireWait()
         )
+        // The agent's own updater is off: the host keeps its versions current itself.
+        // `DRAKKAR_HOST_NO_CLAUDE_UPDATES` keeps the tests' fake agent, with no download.
+        if ProcessInfo.processInfo.environment["DRAKKAR_HOST_NO_CLAUDE_UPDATES"] == nil {
+            engine.background.follow { await setup.keepCurrent(every: agentUpdateInterval) }
+        }
         // The host's folder and, as a rule, the projects and their workspaces live in the home: its disk is watched.
         let lowDisk = lowDiskMark()
-        Task { await engine.watchDiskSpace(of: URL(filePath: home, directoryHint: .isDirectory), lowBelow: lowDisk) }
+        let homeFolder = URL(filePath: home, directoryHint: .isDirectory)
+        engine.background.follow { await engine.watchDiskSpace(of: homeFolder, lowBelow: lowDisk) }
         if let automations {
             // The daemon is the server's scheduler: its automations run with no Mac connected.
             let runner = AutomationRunner(parts: automations, news: engine.automationNews)
             scheduler.runner = runner
             let interval = automationTick()
-            Task { _ = await runner.serve(interval: interval, untilIdle: false) }
+            // It ends once the scheduler retires, before the engine stops.
+            engine.background.run { _ = await runner.serve(interval: interval, untilIdle: false) }
         }
-        return engine
+        let stop = ServiceGroup.Wait.within(HostDaemon.workStopLimit)
+        return DaemonEngine(
+            engine,
+            stops: [
+                // Only the next daemon starts runs; those under way go on in their own processes.
+                ServiceGroup.Entry("the scheduler of automations", waits: stop) { await scheduler.runner?.retire() },
+                ServiceGroup.Entry("the agent's downloads", waits: stop) { await setup.installer.stop() },
+            ]
+        )
     }
 
     /// The folder of this machine's automations, Inbox and runs, `machines/<key>/state/`: two machines of one home

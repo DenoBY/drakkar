@@ -23,6 +23,8 @@ import DrakkarProtocol
 /// - A daemon that starts while another answers on the socket takes over from it when that one is of another
 ///   build, or with `--replace`; one of its own build is left alone.
 /// - Starting takes `daemon.lock`, so two daemons starting at once take turns.
+/// - Every end goes one way (``end(status:)``): the process ends only once the engine stopped, so the servers of its
+///   gateway, its children, end before it.
 package actor HostDaemon: HostDaemonControl {
     private let folder: HostFolder
     private let socketPath: String
@@ -33,12 +35,24 @@ package actor HostDaemon: HostDaemonControl {
     private var socketIdentity: FileIdentity?
     private var hooks: HookListener?
     private var stopping = false
+    /// Whether a newer daemon took over: the socket is its own.
+    private var handedOver = false
+    /// The engine the daemon serves, and what its composition root stops before it.
+    private var served: DaemonEngine?
+    /// Marks the versions in use while the daemon lives.
+    private var versionMarks: Task<Void, Never>?
+    /// The end under way, once one came.
+    private var ending: Task<Void, Never>?
+    private let endProcess: @Sendable (Int32) async -> Void
 
-    private init(folder: HostFolder, run: String, log: DrakkarLog) {
+    /// Makes the daemon of `folder`, its sockets in `run`; `endProcess` ends the process with its status: libc's
+    /// `exit`, or a test's record of it.
+    init(folder: HostFolder, run: String, log: DrakkarLog, endProcess: @escaping @Sendable (Int32) async -> Void) {
         self.folder = folder
         socketPath = run + "/daemon.sock"
         lockPath = run + "/daemon.lock"
         self.log = log
+        self.endProcess = endProcess
         let files: String?
         do {
             files = try folder.sessionFilesFolder()
@@ -53,6 +67,10 @@ package actor HostDaemon: HostDaemonControl {
     static let previousEndWait: Duration = .seconds(10)
     /// How long a daemon that stops with its sessions waits for them after each signal it sends.
     static let sessionEndWait: Duration = .seconds(5)
+    /// How long a step of the daemon's end that lets go of what it holds may take.
+    static let stopLimit: Duration = .seconds(2)
+    /// How long a step of the daemon's end that waits for work, such as a tick of the scheduler, may take.
+    package static let workStopLimit: Duration = .seconds(10)
 
     /// Runs the daemon.
     ///
@@ -60,7 +78,7 @@ package actor HostDaemon: HostDaemonControl {
     ///   - build: The build of this binary.
     ///   - replace: Whether to take over from a daemon of this same build too.
     ///   - makeEngine: Builds the engine the daemon serves, for the host of `hostId` on `platform`, which keeps
-    ///     its data in `storage`.
+    ///     its data in `storage`, with what stops before it when the daemon ends.
     /// - Returns: 0 when a daemon of this build already runs; 1 when the daemon could not start. A daemon that
     ///   started ends its process itself.
     package static func run(
@@ -69,7 +87,7 @@ package actor HostDaemon: HostDaemonControl {
         makeEngine:
             @Sendable (
                 _ hostId: HostID, _ platform: LinuxPlatform, _ storage: HostStorage, _ daemon: any HostDaemonControl
-            ) -> HostEngine
+            ) -> DaemonEngine
     ) async -> Int32 {
         umask(0o077)
         signal(SIGPIPE, SIG_IGN)
@@ -97,7 +115,7 @@ package actor HostDaemon: HostDaemonControl {
             log.error("The daemon failed", error: error)
             return 1
         }
-        let daemon = HostDaemon(folder: folder, run: run, log: log)
+        let daemon = HostDaemon(folder: folder, run: run, log: log) { exitProcess($0) }
         let previous: LiveDaemon?
         switch await LiveDaemon.probe(daemon.socketPath, build: build) {
         case .none:
@@ -129,7 +147,9 @@ package actor HostDaemon: HostDaemonControl {
         let terminals = SessionTerminals(folder: folder, sessions: daemon.sessions, log: log)
         // The projects' preferences, backlogs and Review's notes, in the host's state shared by the home's machines.
         let storage = HostStorage.inFolder(URL(filePath: state, directoryHint: .isDirectory), log: platform.log)
-        let engine = makeEngine(hostId, platform.with(terminals: terminals), storage, daemon)
+        let served = makeEngine(hostId, platform.with(terminals: terminals), storage, daemon)
+        let engine = served.engine
+        await daemon.serve(served)
         await daemon.settle(after: previous, engine: engine)
         POSIX.closeDescriptor(lock)
         Signals.handle([SIGTERM, SIGINT]) { _ in Task { await daemon.terminate() } }
@@ -138,8 +158,6 @@ package actor HostDaemon: HostDaemonControl {
             await engine.accept(transport)
         }
         // The socket closed: the daemon gives way or stops, and ends its process once the caller has its answer.
-        // The servers its gateway keeps for agents go first: a server need not end with its input.
-        await engine.stopConnections()
         await daemon.serverClosed()
         while true {
             try? await Task.sleep(for: .seconds(3600))
@@ -222,13 +240,17 @@ package actor HostDaemon: HostDaemonControl {
         VersionCleanup.mark(in: folder, log: log)
         VersionCleanup.run(in: folder, log: log)
         // Marks the versions in use again while the daemon lives, and removes those other machines let go.
-        Task {
-            while true {
-                try? await Task.sleep(for: VersionCleanup.markInterval)
+        versionMarks = Task {
+            while (try? await Task.sleep(for: VersionCleanup.markInterval)) != nil {
                 VersionCleanup.mark(in: folder, log: log)
                 VersionCleanup.run(in: folder, log: log)
             }
         }
+    }
+
+    /// Takes the engine the daemon serves, before it serves.
+    func serve(_ served: DaemonEngine) {
+        self.served = served
     }
 
     // MARK: - HostDaemonControl
@@ -236,6 +258,7 @@ package actor HostDaemon: HostDaemonControl {
     package func handOver(to build: String) async throws(HostError) {
         guard !stopping else { throw .refused(.stopping) }
         stopping = true
+        handedOver = true
         log.notice("Handing over to the daemon of build \(build).")
         await letGo()
     }
@@ -265,7 +288,7 @@ package actor HostDaemon: HostDaemonControl {
     }
 
     package func exit() async {
-        endProcess(0)
+        await end(status: 0)
     }
 
     /// Makes the writer of the files the sessions of `agent` start with, for the hook endpoint now.
@@ -310,25 +333,71 @@ package actor HostDaemon: HostDaemonControl {
         if !stopping {
             stopping = true
             log.notice("Stopping on a signal.")
-            await letGo()
-            await removeSocket()
         }
-        endProcess(0)
+        await end(status: 0)
     }
 
     /// Ends the process when the socket closed though the daemon neither gives way nor stops: a daemon nobody
     /// can reach must not keep the hook port. systemd starts it again; in the background, the next proxy does.
-    func serverClosed() {
+    func serverClosed() async {
         guard !stopping else { return }
+        stopping = true
         log.error("The daemon's socket closed; ending.")
-        endProcess(1)
+        await end(status: 1)
+    }
+
+    /// Ends the daemon, once, in the order of ``endServices()``, and then its process with `status`; a second caller
+    /// waits for the same end.
+    private func end(status: Int32) async {
+        if let ending { return await ending.value }
+        let services = endServices()
+        let endProcess = endProcess
+        let ending = Task {
+            await services.stop()
+            await endProcess(status)
+        }
+        self.ending = ending
+        await ending.value
+    }
+
+    /// What the daemon's end stops, in order: what clients and agents reach it by, what its composition root gave,
+    /// the engine, and last its socket.
+    private func endServices() -> ServiceGroup {
+        let stop = ServiceGroup.Wait.within(Self.stopLimit)
+        let engine = served?.engine
+        return ServiceGroup(
+            [
+                ServiceGroup.Entry("the socket and the hook port", waits: stop) { await self.letGo() },
+                ServiceGroup.Entry("the versions' marks", waits: stop) { await self.stopMarkingVersions() },
+            ]
+                + (served?.stops ?? [])
+                + [
+                    // Each step of its own has its limit; a write of the user's data waits to its end.
+                    ServiceGroup.Entry("the engine", waits: .toEnd) { await engine?.stop() },
+                    ServiceGroup.Entry("the daemon's socket", waits: stop) { await self.removeOwnSocket() },
+                ],
+            log: log
+        )
     }
 
     /// Stops taking connections and lets the hook port go.
     private func letGo() async {
         await server?.close()
+        server = nil
         await hooks?.close()
         hooks = nil
+    }
+
+    private func stopMarkingVersions() async {
+        versionMarks?.cancel()
+        await versionMarks?.value
+    }
+
+    /// Removes the daemon's socket unless a newer daemon took over: that one holds the socket and, while it starts,
+    /// the lock.
+    private func removeOwnSocket() async {
+        guard !handedOver else { return }
+        await removeSocket()
     }
 
     /// Removes the daemon's socket if it is still this daemon's, under the lock a starting daemon takes.
@@ -343,7 +412,19 @@ package actor HostDaemon: HostDaemonControl {
     }
 }
 
+/// The engine a daemon serves, with what its composition root stops when the daemon ends, before the engine: the
+/// scheduler of automations, say.
+package struct DaemonEngine: Sendable {
+    package let engine: HostEngine
+    package let stops: [ServiceGroup.Entry]
+
+    package init(_ engine: HostEngine, stops: [ServiceGroup.Entry] = []) {
+        self.engine = engine
+        self.stops = stops
+    }
+}
+
 /// Ends the process: libc's `exit`, which `HostDaemonControl.exit()` hides inside the daemon.
-private func endProcess(_ status: Int32) -> Never {
+private func exitProcess(_ status: Int32) -> Never {
     exit(status)
 }
