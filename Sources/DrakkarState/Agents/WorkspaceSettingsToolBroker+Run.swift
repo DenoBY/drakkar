@@ -68,6 +68,17 @@ extension WorkspaceSettingsToolBroker {
             case .stillRunning: return .stillRuns
             }
         }
+        return await applyGroup(run, projects: names, in: workspace, of: place)
+    }
+
+    /// Starts the setups of the projects `names` of the workspace of several repositories `workspace`, and waits for
+    /// them at most as long as `run` says.
+    private func applyGroup(
+        _ run: WorkspaceToolApply.RunSetup,
+        projects names: [String],
+        in workspace: WorkspaceModel,
+        of place: ProjectStore
+    ) async -> WorkspaceToolApplied.Outcome {
         guard let group = place.workspaceGroup(of: workspace) else { return .setupRan(nil) }
         let targets = names.compactMap { name -> GroupSetupTarget? in
             guard let root = place.repository.projects.first(where: { $0.name == name }),
