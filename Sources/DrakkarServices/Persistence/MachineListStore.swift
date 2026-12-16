@@ -108,16 +108,19 @@ package actor FileMachineList: MachineListStore {
             guard let client else { return setAside(url) }
             return .leftAsItIs(client: client)
         case .missing:
-            // Set aside as older than this Drakkar reads: the id it named stays this Mac's.
-            guard let client else { return nil }
-            let list = MachineList(client: client)
-            do throws(PersistenceError) {
-                return .list(list, file: try write(list, to: url))
-            } catch {
-                log.error("machines.json not written", error: error)
-                return .leftAsItIs(client: client)
-            }
+            return client.map { keepClient($0, setAsideFrom: url) }
         case .unreadable:
+            return .leftAsItIs(client: client)
+        }
+    }
+
+    /// A new list in `url` with the id the list set aside as older named: it stays this Mac's on the servers.
+    private static func keepClient(_ client: String, setAsideFrom url: URL) -> Read {
+        let list = MachineList(client: client)
+        do throws(PersistenceError) {
+            return .list(list, file: try write(list, to: url))
+        } catch {
+            log.error("machines.json not written", error: error)
             return .leftAsItIs(client: client)
         }
     }

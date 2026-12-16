@@ -270,13 +270,14 @@ package struct WorkspaceSettingsDisk: WorkspaceSettingsStore {
         }
     }
 
-    /// `value` as `file` holds it, with a newline at the end; an older version of the file is copied aside first.
+    /// `value` as `file` holds it, with a newline at the end.
+    ///
+    /// No copy of an older file is kept beside it: the file is in the user's repository, where a copy would be one
+    /// more file to commit and would change the hash of the scripts folder the user allowed.
     static func encoded<Content: Codable & Sendable>(_ value: Content, file: URL) throws(VersionedFileError)
         -> Data
     {
-        let layout: VersionedFile<Content> = stored(file)
-        try layout.keepOlderCopy()
-        var data = try layout.encode(value)
+        var data = try stored(file).encode(value)
         data.append(Data("\n".utf8))
         return data
     }

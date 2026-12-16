@@ -153,6 +153,9 @@ struct HostDataFileSamplesTests {
                 WorkspaceSettingsDisk.stored(folder.appending(path: WorkspaceConfig.relativePath))
             },
             write: { config, file in
+                if let current = try? Data(contentsOf: file.url), case .newer(let version) = file.decode(current) {
+                    throw VersionedFileError.newer(version: version)
+                }
                 try WorkspaceSettingsDisk.encoded(config, file: file.url).write(to: file.url)
             }
         ),

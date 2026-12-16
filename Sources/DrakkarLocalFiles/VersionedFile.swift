@@ -27,8 +27,9 @@ package struct VersionedFile<Content: Codable & Sendable>: Sendable {
         /// A top-level `version` key of the file's object, written before `Content`'s own keys and read past by them;
         /// a file without it is broken. `Content` must encode as an object and has no `version` of its own.
         case field
-        /// No key written: the file is version 1, for dictionary and array roots and strict hand-edited files. A
-        /// file whose object has an integer `version` is of that version, so a later layout can say it is newer.
+        /// No key for version 1, for dictionary and array roots and strict hand-edited files; a file whose object
+        /// has an integer `version` is of that version, and a later version writes the key, as ``field`` does. A
+        /// dictionary or array root has no place for it: its kind stays at version 1, and a new layout is a new file.
         case implied
     }
 
@@ -82,8 +83,6 @@ package struct VersionedFile<Content: Codable & Sendable>: Sendable {
     private let upgrade: @Sendable (JSONValue, Int) throws -> JSONValue
 
     /// A file of the versions `versions` lists: written as the last, read back to the first.
-    ///
-    /// An ``Stamp/implied`` file has the one version 1.
     package init<Versions: DataFileVersions>(
         url: URL,
         versions: Versions.Type,
@@ -94,7 +93,6 @@ package struct VersionedFile<Content: Codable & Sendable>: Sendable {
         replacesNewer: Bool = false
     ) {
         precondition(Versions.countsUpByOne, "\(Versions.self) skips a version")
-        precondition(stamp == .field || Versions.current.rawValue == 1, "An implied version is 1")
         precondition(!replacesNewer || Versions.kind == .cache, "Only a cache replaces a newer file")
         self.url = url
         version = Versions.current.rawValue
@@ -207,7 +205,7 @@ package struct VersionedFile<Content: Codable & Sendable>: Sendable {
         } catch {
             throw .writeFailed(reason: ErrorText.of(error))
         }
-        for earlier in 1..<found {
+        for earlier in stride(from: 1, to: found, by: 1) {
             _ = unlink(OlderFiles.sibling(of: url, marked: "v\(earlier)").path(percentEncoded: false))
         }
     }
@@ -222,7 +220,7 @@ package struct VersionedFile<Content: Codable & Sendable>: Sendable {
         encoder.outputFormatting = formatting
         if coding.dates == .iso8601 { encoder.dateEncodingStrategy = .iso8601 }
         do {
-            return try encoder.encode(Stamped(content: content, version: stamp == .field ? version : nil))
+            return try encoder.encode(Stamped(content: content, version: statesVersion ? version : nil))
         } catch {
             throw .encodeFailed(reason: String(describing: error))
         }
@@ -240,6 +238,11 @@ package struct VersionedFile<Content: Codable & Sendable>: Sendable {
         guard unlink(url.path(percentEncoded: false)) == 0 || errno == ENOENT else {
             throw .writeFailed(reason: ErrorText.of(errno: errno))
         }
+    }
+
+    /// Whether a write states the version: an implied file states every version after 1.
+    private var statesVersion: Bool {
+        stamp == .field || version > 1
     }
 
     /// The version `data` states, `nil` when there is none to tell.

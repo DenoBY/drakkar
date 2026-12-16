@@ -126,6 +126,21 @@ struct VersionedFileTests {
         }
     }
 
+    /// Version 1 stated no version; version 2 is today's.
+    private enum ImpliedTwo: Int, DataFileVersions {
+        case v1 = 1
+        case v2
+
+        static let kind = DataFileKind.userData
+
+        func upgraded(_ file: JSONValue) -> JSONValue? {
+            switch self {
+            case .v1: file
+            case .v2: nil
+            }
+        }
+    }
+
     private static let journal = Journal(head: 7, path: "/Users/dev/a.json", at: Date(timeIntervalSince1970: 1_000))
 
     private static func file<Versions: DataFileVersions>(
@@ -193,6 +208,36 @@ struct VersionedFileTests {
         )
         try list.write(["x"])
         #expect(list.read().content == ["x"])
+    }
+
+    @Test("An implied file goes to version 2 with the key, keeping the file of version 1 beside it")
+    func impliedUpgraded() throws {
+        let temp = try TempFolder()
+        let original = #"{"head": 7, "path": "/a", "at": 0}"#
+        _ = try temp.write(original, to: "journal.json")
+        let file = VersionedFile<Journal>(
+            url: temp.url.appending(path: "journal.json"),
+            versions: ImpliedTwo.self,
+            stamp: .implied
+        )
+        guard case .content(let read, 1) = file.read() else { Issue.record("not read"); return }
+
+        try file.write(read)
+        #expect(try String(contentsOf: temp.url.appending(path: "journal.v1.json"), encoding: .utf8) == original)
+        #expect(try String(contentsOf: file.url, encoding: .utf8).contains(#""version" : 2"#))
+        guard case .content(read, 2) = file.read() else { Issue.record("not version 2"); return }
+    }
+
+    @Test("A write over a user file stating version 0 keeps a copy of it and does not trap")
+    func writeOverVersionZero() throws {
+        let temp = try TempFolder()
+        _ = try temp.write(#"{"version": 0}"#, to: "journal.json")
+        let file = Self.file(in: temp)
+        try file.write(Self.journal)
+        #expect(
+            try String(contentsOf: temp.url.appending(path: "journal.v0.json"), encoding: .utf8) == #"{"version": 0}"#
+        )
+        guard case .content(_, 2) = file.read() else { Issue.record("not written"); return }
     }
 
     @Test("An implied version still sees a newer file's version field, and a key of another type is content")

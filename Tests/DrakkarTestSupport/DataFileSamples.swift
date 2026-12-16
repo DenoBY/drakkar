@@ -226,7 +226,7 @@ private struct Check<Content: Codable & Sendable> {
     }
 
     private static func text(_ data: Data) -> String {
-        String(decoding: data, as: UTF8.self)
+        String(bytes: data, encoding: .utf8) ?? "\(data.count) bytes that are not UTF-8"
     }
 
     /// True when `whole` has every key of the objects of `part` with the same value, arrays element by element.
