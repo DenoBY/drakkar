@@ -249,7 +249,7 @@ extension InboxStore {
                 try await bringBack(deletion, showingIn: nil)
                 back.append(deletion.item)
             } catch {
-                refusals.append((deletion.title, error.description))
+                refusals.append((deletion.title, ErrorText.of(error)))
             }
         }
         // Read after await: the user may have moved on meanwhile; what came back is what they asked for.

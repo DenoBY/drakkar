@@ -199,7 +199,7 @@ extension ServerMachines {
     /// Why a shutdown call failed, as the Remove sheet says it.
     static func stopFailure(_ error: any Error) -> HostStopFailure {
         guard let error = error as? HostError else { return .refused(ErrorText.of(error)) }
-        return error == .offline ? .dropped : .refused(error.sentence)
+        return error == .offline ? .dropped : .refused(ErrorText.of(error))
     }
 
     /// Waits for `remote` to be online, asking it to connect now when it is not.

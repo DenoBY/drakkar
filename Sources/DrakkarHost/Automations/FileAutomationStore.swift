@@ -111,7 +111,7 @@ actor FileAutomationStore: AutomationStore {
             try FileManager.default.moveItem(at: staging, to: target)
         } catch {
             try? FileManager.default.removeItem(at: staging)
-            throw .writeFailed(path: target.path(percentEncoded: false), reason: Self.text(of: error))
+            throw .writeFailed(path: target.path(percentEncoded: false), reason: ErrorText.of(error))
         }
         var written = AutomationFolderContents()
         written.put(settings, path: Automation.fileName, executable: false)
@@ -198,7 +198,7 @@ actor FileAutomationStore: AutomationStore {
             do {
                 _ = try trash(target)
             } catch {
-                throw .writeFailed(path: target.path(percentEncoded: false), reason: Self.text(of: error))
+                throw .writeFailed(path: target.path(percentEncoded: false), reason: ErrorText.of(error))
             }
             written.remove(path)
         }
@@ -310,7 +310,7 @@ actor FileAutomationStore: AutomationStore {
             do {
                 _ = try trash(file)
             } catch {
-                throw .writeFailed(path: file.path(percentEncoded: false), reason: Self.text(of: error))
+                throw .writeFailed(path: file.path(percentEncoded: false), reason: ErrorText.of(error))
             }
             return
         }
@@ -342,7 +342,7 @@ actor FileAutomationStore: AutomationStore {
             let trashed = try trash(folder)
             return AutomationDeletion(slug: slug, name: row.entry.automation?.name ?? slug, trashed: trashed)
         } catch {
-            throw .writeFailed(path: folder.path(percentEncoded: false), reason: Self.text(of: error))
+            throw .writeFailed(path: folder.path(percentEncoded: false), reason: ErrorText.of(error))
         }
     }
 
@@ -356,10 +356,5 @@ actor FileAutomationStore: AutomationStore {
         } catch {
             throw .refused(reason: "The Trash no longer holds \(deletion.name).")
         }
-    }
-
-    private static func text(of error: any Error) -> String {
-        if let failure = error as? StoredFile.Failure { return failure.reason }
-        return ErrorText.of(error)
     }
 }

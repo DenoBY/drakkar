@@ -100,7 +100,7 @@ final class ConnectionsDialogs {
                 try store.trust(key, of: server)
                 return nil
             } catch {
-                return error.description
+                return ErrorText.of(error)
             }
         }
         presentForm(
@@ -202,7 +202,7 @@ final class ConnectionsDialogs {
                     self.finish(dialog)
                 } catch {
                     isRunning = false
-                    problem?.stringValue = error.description
+                    problem?.stringValue = ErrorText.of(error)
                     view?.needsLayout = true
                 }
             }
@@ -264,7 +264,7 @@ final class ConnectionsDialogs {
                     self?.finish(dialog)
                 } catch {
                     isRunning = false
-                    body?.show(saveProblem: error.description)
+                    body?.show(saveProblem: ErrorText.of(error))
                 }
             }
         }
@@ -394,7 +394,7 @@ final class ConnectionsDialogs {
         do throws(ConnectionConfigError) {
             return try make()
         } catch {
-            throw .refused(reason: error.description)
+            throw .refused(reason: ErrorText.of(error))
         }
     }
 
@@ -461,7 +461,7 @@ final class ConnectionsDialogs {
                 state.noteValue(secret, of: connection)
                 state.changeProblems[connection] = nil
             } catch {
-                state.changeProblems[connection] = error.description
+                state.changeProblems[connection] = ErrorText.of(error)
             }
         }
     }
@@ -500,7 +500,7 @@ final class ConnectionsDialogs {
                     do throws(AutomationActionError) {
                         try self.store.trustHost(of: connection)
                     } catch {
-                        self.state.changeProblems[connection] = error.description
+                        self.state.changeProblems[connection] = ErrorText.of(error)
                     }
                 },
                 onCancel: { [store] in store.declineHost(of: connection) }
@@ -669,7 +669,7 @@ final class ConnectionsDialogs {
                     added.append(connection.connection.name)
                 } catch {
                     Self.log.error("Import failed", detail: error.description)
-                    state.changeProblems[connection.connection.name] = error.description
+                    state.changeProblems[connection.connection.name] = ErrorText.of(error)
                 }
             }
             if let first = added.first { state.select(first) }

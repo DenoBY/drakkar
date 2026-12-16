@@ -199,7 +199,7 @@ struct SettingsConnectionsPage: View {
                     .padding(.top, DesignTokens.Space.s2)
                 }
                 if let problem = store.snapshot.fileProblem {
-                    Text(problem.description)
+                    Text(ErrorText.of(problem))
                         .font(fonts.small)
                         .foregroundStyle(Theme.Color.statusError.color)
                         .fixedSize(horizontal: false, vertical: true)
@@ -865,7 +865,7 @@ extension SettingsModel {
                 if state.selected == name { state.select(nil) }
             } catch {
                 Self.connectionsLog.error("Delete failed", detail: error.description)
-                state.changeProblems[name] = error.description
+                state.changeProblems[name] = ErrorText.of(error)
             }
         }
     }

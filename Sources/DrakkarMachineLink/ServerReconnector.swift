@@ -62,7 +62,7 @@ final class ServerReconnector: ServerConnecting {
                 return true
             } catch {
                 guard error != .cancelled, !cancelled, let model else { return false }
-                model.unreachable(error.sentence)
+                model.unreachable(ErrorText.of(error))
                 let again = await withCheckedContinuation { retry = $0 }
                 guard again else { return false }
                 model.reached(.ssh)
@@ -105,7 +105,7 @@ final class ServerReconnector: ServerConnecting {
                 continue
             } catch {
                 guard !cancelled else { return nil }
-                reason = error.sentence
+                reason = ErrorText.of(error)
             }
             guard !cancelled, await tryAgain(after: reason) else { return nil }
         }

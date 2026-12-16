@@ -185,7 +185,7 @@ extension ReviewStore {
             let title = stop.rightBeforeGit ? "Nothing merged" : "\(call.name) not merged"
             notice = .failure(title: title, detail: stop.sentence)
         case .failed(let failure):
-            notice = .failure(title: "Merge failed", detail: failure.sentence)
+            notice = .failure(title: "Merge failed", detail: ErrorText.of(failure))
             await project?.refreshGit()
         case .syncedChanged:
             // An agent's merge writes no choices.

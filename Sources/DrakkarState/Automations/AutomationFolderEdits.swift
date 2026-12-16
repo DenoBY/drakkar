@@ -232,7 +232,7 @@ package struct AutomationFolderEdits {
         do throws(AutomationActionError) {
             data = try await automations.read(file.path, in: file.slug)
         } catch {
-            return (.unreadable(error.description), .missing)
+            return (.unreadable(ErrorText.of(error)), .missing)
         }
         if let why = FlowsPage.unreadable(data) {
             return (.unreadable(why.sentence(name: file.name, use: "edit")), .bytes(data))

@@ -301,9 +301,9 @@ package enum AutomationToolAnswers {
         do {
             return try Automation.parse(try JSONEncoder().encode(JSONValue.object(object)))
         } catch let error as AutomationFileError {
-            throw AutomationToolRefusal(error.description)
+            throw AutomationToolRefusal(ErrorText.of(error))
         } catch {
-            throw AutomationToolRefusal("The settings can't be read: \(error)")
+            throw AutomationToolRefusal("The settings can't be read: \(ErrorText.of(error))")
         }
     }
 

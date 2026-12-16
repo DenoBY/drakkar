@@ -144,7 +144,7 @@ package enum MergeFactsAnswer: Codable, Hashable, Sendable {
 
 /// Why git or the disk failed a merge's read or its run: git's own error, which the client words, or the host's
 /// sentence.
-package struct MergeFailure: Codable, Hashable, Sendable {
+package struct MergeFailure: Error, Codable, Hashable, Sendable, UserFacingError {
     package var reason: String
     package var git: GitError?
 

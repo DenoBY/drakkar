@@ -797,16 +797,10 @@ final class WorkspaceSettingsToolBroker {
     }
 
     private static func text(of error: any Error) -> String {
-        let file = WorkspaceConfig.relativePath
         switch error {
-        case WorkspaceFilesError.changedMeanwhile:
-            return "\(file) changed meanwhile, so nothing was saved; call save_workspace_settings again."
-        case WorkspaceFilesError.readFailed(_, let reason):
-            return "\(file) cannot be read, so nothing was saved: \(reason)"
-        case WorkspaceFilesError.writeFailed(_, let reason):
-            return "Could not write \(file): \(reason)"
-        default:
-            return "Could not save the workspace settings: \(error.localizedDescription)"
+        case WorkspaceFilesError.changedMeanwhile: "\(ErrorText.of(error)) Call save_workspace_settings again."
+        case is WorkspaceFilesError: ErrorText.of(error)
+        default: "Could not save the workspace settings: \(ErrorText.of(error))"
         }
     }
 }

@@ -191,7 +191,7 @@ extension SettingsModel {
                     folder: naming.folder,
                     moving: naming.moving,
                     name: name,
-                    problem: error.description
+                    problem: ErrorText.of(error)
                 )
             }
         }

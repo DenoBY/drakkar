@@ -157,7 +157,7 @@ struct ConnectionPane: View {
                 try await store.allow(name, shown: shown)
                 state.changeProblems[name] = nil
             } catch {
-                state.changeProblems[name] = error.description
+                state.changeProblems[name] = ErrorText.of(error)
             }
         }
     }
@@ -199,7 +199,7 @@ struct ConnectionPane: View {
                     state.select(newName)
                 }
             } catch {
-                let reason = error.description
+                let reason = ErrorText.of(error)
                 // Nothing was renamed: the field shows the name the list does, the reason under it.
                 state.renameProblem = ConnectionRenameProblem(
                     connection: name,
@@ -322,7 +322,7 @@ private struct ConnectionServerBody: View {
                 state.changeProblems[name] = nil
                 await state.refreshValues(of: name, secrets: parsed.secretNames, store: store)
             } catch {
-                state.changeProblems[name] = error.description
+                state.changeProblems[name] = ErrorText.of(error)
             }
         }
     }
@@ -501,11 +501,11 @@ private struct ConnectionSSHBody: View {
                     try await store.save(connection, replacing: replacing)
                     state.changeProblems[name] = nil
                 } catch {
-                    state.changeProblems[name] = error.description
+                    state.changeProblems[name] = ErrorText.of(error)
                 }
             }
         } catch {
-            state.changeProblems[name] = error.description
+            state.changeProblems[name] = ErrorText.of(error)
         }
     }
 }
