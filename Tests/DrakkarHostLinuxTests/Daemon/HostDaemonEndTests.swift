@@ -14,10 +14,10 @@ import Testing
 
 @Suite("The daemon's end", .hangGuard)
 struct HostDaemonEndTests {
-    @Test("The end on SIGTERM ends the process only once the servers of the engine's gateway are gone")
+    @Test("The end on SIGTERM ends the process once the gateway's servers are gone, their children too")
     func signalEndLeavesNoServerOfTheGateway() async throws {
         let temp = try TempFolder()
-        let server = try RecordedServer(in: temp.url)
+        let server = try RecordedServer(in: temp.url, keepsAChild: true)
         let store = ConnectionStore(folder: nil, log: DrakkarLog.silent)
         try await store.put(server.connection)
         let engine = HostEngine(
@@ -42,12 +42,16 @@ struct HostDaemonEndTests {
         let answer = await gateway.call(RecordedServer.name, tool: "echo", arguments: [:], for: .agent(.scratch))
         #expect(answer.text == "done")
         let pid = try #require(server.pid)
+        let child = try #require(server.childPid)
         #expect(kill(pid, 0) == 0)
+        #expect(kill(child, 0) == 0)
 
         await daemon.terminate()
         var ended = ends.makeAsyncIterator()
         let first = await ended.next()
         #expect(first?.status == 0)
         #expect(first?.serverGone == true)
+        // Not the daemon's child: once the stop of the server's group ended it, the system's init reaps it.
+        #expect(await eventually { kill(child, 0) == -1 && errno == ESRCH })
     }
 }

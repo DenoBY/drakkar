@@ -67,10 +67,6 @@ package actor HostDaemon: HostDaemonControl {
     static let previousEndWait: Duration = .seconds(10)
     /// How long a daemon that stops with its sessions waits for them after each signal it sends.
     static let sessionEndWait: Duration = .seconds(5)
-    /// How long a step of the daemon's end that lets go of what it holds may take.
-    static let stopLimit: Duration = .seconds(2)
-    /// How long a step of the daemon's end that waits for work, such as a tick of the scheduler, may take.
-    package static let workStopLimit: Duration = .seconds(10)
 
     /// Runs the daemon.
     ///
@@ -363,7 +359,7 @@ package actor HostDaemon: HostDaemonControl {
     /// What the daemon's end stops, in order: what clients and agents reach it by, what its composition root gave,
     /// the engine, and last its socket.
     private func endServices() -> ServiceGroup {
-        let stop = ServiceGroup.Wait.within(Self.stopLimit)
+        let stop = ServiceGroup.Wait.ownWork
         let engine = served?.engine
         return ServiceGroup(
             [

@@ -2,20 +2,30 @@ import DrakkarModel
 import Foundation
 
 /// A connection's stdio MCP server for tests: a shell script with one tool, `echo`, which keeps its process id beside
-/// it, for a test that checks the process is gone.
+/// it, for a test that checks the process is gone; with a child, as `npx` runs a server, the child's id too.
 package struct RecordedServer: Sendable {
     /// The connection's name.
     package static let name = "srv"
     /// The connection, for a store of the server's connections.
     package let connection: SyncedConnection
     private let pidFile: URL
+    private let childFile: URL
 
     /// Writes the server into `folder`.
-    package init(in folder: URL) throws {
+    ///
+    /// - Parameters:
+    ///   - folder: Where the script and the files of its ids go.
+    ///   - keepsAChild: Whether it starts a child that outlives it unless its whole group is stopped.
+    /// - Throws: Why the script could not be written.
+    package init(in folder: URL, keepsAChild: Bool = false) throws {
         let script = folder.appending(path: "srv.sh")
         pidFile = folder.appending(path: "srv.pid")
+        childFile = folder.appending(path: "srv.child.pid")
+        let child =
+            #"sleep 600 </dev/null >/dev/null 2>&1 & echo $! > "$0.c" && mv "$0.c" "$(dirname "$0")/srv.child.pid""#
         let text = #"""
             #!/bin/sh
+            \#(keepsAChild ? child : "")
             echo $$ > "$0.part" && mv "$0.part" "$(dirname "$0")/srv.pid"
             reply() { printf '{"jsonrpc":"2.0","id":%s,"result":%s}\n' "$id" "$1"; }
             while IFS= read -r line; do
@@ -42,7 +52,16 @@ package struct RecordedServer: Sendable {
 
     /// The server's process, once it started.
     package var pid: pid_t? {
-        guard let text = try? String(contentsOf: pidFile, encoding: .utf8) else { return nil }
+        Self.pid(in: pidFile)
+    }
+
+    /// The process of its child, once it started.
+    package var childPid: pid_t? {
+        Self.pid(in: childFile)
+    }
+
+    private static func pid(in file: URL) -> pid_t? {
+        guard let text = try? String(contentsOf: file, encoding: .utf8) else { return nil }
         return pid_t(text.trimmingCharacters(in: .whitespacesAndNewlines))
     }
 }

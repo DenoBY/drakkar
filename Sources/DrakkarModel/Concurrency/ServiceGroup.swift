@@ -16,6 +16,11 @@ package struct ServiceGroup: Sendable {
         case toEnd
         /// At most this long; then the stop is cancelled and the next one starts.
         case within(Duration)
+
+        /// The wait for a stop of the owner's own work, such as its tasks.
+        package static let ownWork = Wait.within(.seconds(2))
+        /// The wait for a stop of processes, connections or a machine, or for work under way to end.
+        package static let processes = Wait.within(.seconds(10))
     }
 
     /// One service of the group.

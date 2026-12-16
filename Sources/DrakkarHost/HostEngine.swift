@@ -36,6 +36,8 @@ package actor HostEngine {
     package nonisolated let background: TaskBag
     /// The stop under way, once ``stop()`` came: the engine takes no new connection or call.
     private var stopping: Task<Void, Never>?
+    /// Whether ``stop()`` came.
+    var isStopping: Bool { stopping != nil }
     /// The index of the agents' sessions, which the stop writes.
     private let sessionIndex: any SessionStore
     /// The run of this engine: it keeps no `requestKey` results from an earlier one.
@@ -1280,16 +1282,11 @@ package actor HostEngine {
 
     // MARK: - Stop
 
-    /// How long a step of the stop that ends the engine's own work may take.
-    static let stopLimit = Duration.seconds(2)
-    /// How long a step of the stop that ends processes or connections, or waits for the engine's work, may take.
-    static let processStopLimit = Duration.seconds(10)
-
-    /// Stops the engine, as its daemon ends or the app quits: it takes no new connection or call, ends its own
-    /// background work, the servers its gateway keeps with their processes and its clients' connections, and keeps the
-    /// session index. The machine's sessions, terminals and automation runs go on.
+    /// Stops the engine, as its daemon ends or the app quits, and returns once it stopped.
     ///
-    /// Returns once it stopped; a second call waits for the same stop.
+    /// It takes no new connection or call, ends its own background work, the servers its gateway keeps with their
+    /// processes and its clients' connections, and keeps the session index; the machine's sessions, terminals and
+    /// automation runs go on. A second call waits for the same stop.
     package func stop() async {
         if let stopping { return await stopping.value }
         let services = stopServices()
@@ -1301,8 +1298,8 @@ package actor HostEngine {
     /// What the engine's stop ends, in order.
     private func stopServices() -> ServiceGroup {
         let (background, hookOrder, sessionIndex) = (background, hookOrder, sessionIndex)
-        let stop = ServiceGroup.Wait.within(Self.stopLimit)
-        let processStop = ServiceGroup.Wait.within(Self.processStopLimit)
+        let stop = ServiceGroup.Wait.ownWork
+        let processStop = ServiceGroup.Wait.processes
         return ServiceGroup(
             [
                 ServiceGroup.Entry("the engine's follow-ups", waits: stop) { await self.cancelFollowUps() },

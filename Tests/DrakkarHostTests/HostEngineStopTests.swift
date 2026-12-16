@@ -16,7 +16,7 @@ import Testing
 
 @Suite("The engine's stop", .hangGuard)
 struct HostEngineStopTests {
-    @Test("The servers its gateway keeps are gone once it stopped, and its work ended; a second stop waits for the same")
+    @Test("The servers its gateway keeps are gone once it stopped, its work ended; a second stop waits for it")
     func stopEndsTheServersAndTheWork() async throws {
         let temp = try TempFolder()
         let server = try RecordedServer(in: temp.url)
@@ -35,6 +35,11 @@ struct HostEngineStopTests {
         #expect(kill(pid, 0) == -1 && errno == ESRCH)
         #expect(await gateway.running.isEmpty)
         #expect(host.engine.background.isEmpty)
+
+        try FileManager.default.removeItem(at: temp.url.appending(path: "srv.pid"))
+        let late = await gateway.call(RecordedServer.name, tool: "echo", arguments: [:], for: .agent(.scratch))
+        #expect(late.isError)
+        #expect(server.pid == nil)
     }
 
     @Test("A stopped engine closes a new connection at once")

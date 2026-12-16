@@ -216,7 +216,7 @@ enum DrakkarHostCommand {
             // It ends once the scheduler retires, before the engine stops.
             engine.background.run { _ = await runner.serve(interval: interval, untilIdle: false) }
         }
-        let stop = ServiceGroup.Wait.within(HostDaemon.workStopLimit)
+        let stop = ServiceGroup.Wait.processes
         return DaemonEngine(
             engine,
             stops: [

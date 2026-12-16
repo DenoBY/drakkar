@@ -535,8 +535,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func quitServices() -> ServiceGroup {
         let (store, updates, channel, servers, serverTerminals) = (store, updates, channel, servers, serverTerminals)
         let engine = thisMacEngine
-        let stop = ServiceGroup.Wait.within(AppStore.quitStopLimit)
-        let machineStop = ServiceGroup.Wait.within(AppStore.quitMachineStopLimit)
+        let stop = ServiceGroup.Wait.ownWork
+        let machineStop = ServiceGroup.Wait.processes
         return ServiceGroup(
             [
                 // A launch from now on must not hand its folders to a Drakkar that is going away; it waits for the
