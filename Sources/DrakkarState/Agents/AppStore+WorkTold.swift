@@ -49,7 +49,11 @@ extension ProjectStore {
         if agentStage(of: workspace) == .setupFailed {
             var output = ""
             if case .failed(let failure) = setupStatus(at: workspace.path) {
-                output = WorkspaceToolFacts.lastLines(of: failure.output)
+                let runs = groupSetup(at: workspace.path)?.failures ?? []
+                output =
+                    runs.isEmpty
+                    ? WorkspaceToolFacts.lastLines(of: failure.output)
+                    : WorkspaceToolFacts.setupFailures(runs.map { ($0.project, $0.run) })
             }
             return .failed(output: output)
         }

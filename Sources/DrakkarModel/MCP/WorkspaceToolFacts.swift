@@ -40,6 +40,23 @@ package enum WorkspaceToolFacts {
         output.split(separator: "\n", omittingEmptySubsequences: false).suffix(20).joined(separator: "\n")
     }
 
+    /// The failed setups of a workspace's projects, each under its name when there are several, in the order given.
+    ///
+    /// Each project is cut on its own, so every failure stays in the text, however long the first one's output.
+    ///
+    /// - Parameters:
+    ///   - failures: The projects and their runs; `nil` for one that did not run, as when its worktree went.
+    ///   - text: What a run shows; by default the end of what it printed, or why it did not run.
+    /// - Returns: The text.
+    package static func setupFailures(
+        _ failures: [(project: String, run: WorkspaceCommandRun?)],
+        each text: (WorkspaceCommandRun) -> String = { lastLines(of: $0.failureText) }
+    ) -> String {
+        let texts = failures.map { ($0.project, $0.run.map(text) ?? "") }
+        guard texts.count > 1 else { return texts.first?.1 ?? "" }
+        return texts.map { "\($0.0):\n\($0.1)" }.joined(separator: "\n\n")
+    }
+
     /// `3 files, +10 -2`: a workspace's changes as `workspace_status` gives them.
     package static func diff(files: Int, additions: Int, deletions: Int) -> String {
         "\(files == 1 ? "1 file" : "\(files) files"), +\(additions) -\(deletions)"

@@ -34,6 +34,33 @@ struct WorkspaceCommandRunTests {
         #expect(kept.isOutputCut)
     }
 
+    @Test("A failure's text is what it printed, or why it did not run when it printed nothing")
+    func failureText() {
+        #expect(run(output: "boom", result: .failed(status: 1)).failureText == "boom")
+        #expect(run(output: "", result: .couldNotStart(reason: "no shell")).failureText == "no shell")
+        #expect(
+            run(output: "", result: .keptChanges(path: ".drakkar/workspace/setup.sh")).failureText
+                == ".drakkar/workspace/setup.sh was changed in this workspace and is not committed; setup does not run over it."
+        )
+        #expect(run(output: "", result: .failed(status: 1)).failureText.isEmpty)
+    }
+
+    @Test("A group's failed setups keep the end of each project's, under its name when there are several")
+    func groupFailuresKeepEveryProject() {
+        let long = (1...40).map { "api \($0)" }.joined(separator: "\n")
+        let failures: [(project: String, run: WorkspaceCommandRun?)] = [
+            ("api", run(output: long, result: .failed(status: 1))),
+            ("web", run(output: "", result: .couldNotStart(reason: "no shell"))),
+            ("docs", nil),
+        ]
+        let text = WorkspaceToolFacts.setupFailures(failures)
+        let api = (21...40).map { "api \($0)" }.joined(separator: "\n")
+        #expect(text == "api:\n\(api)\n\nweb:\nno shell\n\ndocs:\n")
+        #expect(WorkspaceToolFacts.setupFailures(failures, each: \.failureText).contains("api 1\n"))
+        #expect(WorkspaceToolFacts.setupFailures([failures[1]]) == "no shell")
+        #expect(WorkspaceToolFacts.setupFailures([]).isEmpty)
+    }
+
     @Test("The summary says how it ended in a few words")
     func summary() {
         #expect(run(output: "").summary == "succeeded")
