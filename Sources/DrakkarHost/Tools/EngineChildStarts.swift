@@ -117,8 +117,8 @@ final class CreationCall: Sendable {
     /// When it was answered, `nil` while it runs.
     var answeredAt: ContinuousClock.Instant? { answeredTime.withLock { $0 } }
 
-    func answered() {
-        answeredTime.withLock { $0 = .now }
+    func answered(at instant: ContinuousClock.Instant = .now) {
+        answeredTime.withLock { $0 = instant }
     }
 }
 
@@ -168,7 +168,7 @@ struct EngineChildStarts {
     static let retryWindow = Duration.seconds(600)
 
     /// Drops the engine's own calls answered longer than ``retryWindow`` ago; a window's call is kept while its
-    /// children are made, which only the window's rows tell.
+    /// children are made, which only the window's rows tell (``HostEngine/forgetOldWindowCalls(rows:)``).
     mutating func forgetOldCalls() {
         let now = ContinuousClock.now
         calls = calls.filter { _, call in

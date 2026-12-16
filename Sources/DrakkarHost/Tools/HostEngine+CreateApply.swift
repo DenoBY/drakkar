@@ -71,6 +71,7 @@ extension HostEngine {
         case .failure(let error): return refuse(error.message)
         }
         childStarts.forgetOldCalls()
+        await forgetOldWindowCalls(rows: window.call.rows)
         let key = CreationCallKey(agentID: window.call.agentID, parent: caller.key, tasks: tasks)
         if let earlier = childStarts.calls[key], earlier.origin == window.call.origin,
             let answer = await repeated(earlier, key: key, in: project, rows: window.call.rows)
@@ -317,15 +318,12 @@ extension HostEngine {
     ) async -> AgentToolAnswer? {
         guard let answeredAt = call.answeredAt else { return await call.made.value.answer }
         let made = await call.made.value
-        guard let entries = made.entries else { return made.answer }
-        let now = entries.map { entry in
+        guard made.entries != nil else { return made.answer }
+        let now = Self.shown(made, in: rows).map { entry in
             guard case .object(var object) = entry, let path = object["path"]?.stringValue,
                 let name = object["workspace"]?.stringValue
             else { return entry }
             let folder = PathKey.normalized(URL(filePath: path, directoryHint: .isDirectory))
-            object["status"] = .string(
-                Self.windowStatus(of: folder, name: name, waits: made.waits.contains(folder), in: rows)
-            )
             // Made and renamed since, it goes by its new name; one still made goes by the name asked for.
             let isMade = !rows.creating.contains { $0.name.lowercased() == name.lowercased() }
             if isMade, let listed = project.workspaces.first(where: { $0.key == folder }) {
@@ -340,8 +338,35 @@ extension HostEngine {
         return await creationAnswer(now, leftBehind: made.leftBehind, tasks: key.tasks, in: project, byWindow: true)
     }
 
-    /// True while a child of the call is still made, or its call was answered, or its last setup ended, within
-    /// ``EngineChildStarts/retryWindow``.
+    /// Forgets the window's calls that are over: answered longer than ``EngineChildStarts/retryWindow`` ago, with no
+    /// child the window's `rows` show still made or waiting, and no setup of theirs running or ended within it.
+    func forgetOldWindowCalls(rows: WorkspaceRowsFacts) async {
+        for (key, call) in childStarts.calls where call.origin != nil {
+            guard let answeredAt = call.answeredAt, ContinuousClock.now - answeredAt >= EngineChildStarts.retryWindow
+            else { continue }
+            let made = await call.made.value
+            guard await !isGoing(Self.shown(made, in: rows), answeredAt: answeredAt) else { continue }
+            // Re-check after await: the same call may have started again meanwhile.
+            if childStarts.calls[key] === call { childStarts.calls[key] = nil }
+        }
+    }
+
+    /// The objects of the tasks `made` made, each child with its status as the window shows it in `rows`.
+    private static func shown(_ made: CreationMade, in rows: WorkspaceRowsFacts) -> [JSONValue] {
+        (made.entries ?? []).map { entry in
+            guard case .object(var object) = entry, let path = object["path"]?.stringValue,
+                let name = object["workspace"]?.stringValue
+            else { return entry }
+            let folder = PathKey.normalized(URL(filePath: path, directoryHint: .isDirectory))
+            object["status"] = .string(
+                windowStatus(of: folder, name: name, waits: made.waits.contains(folder), in: rows)
+            )
+            return .object(object)
+        }
+    }
+
+    /// True while a child of the call is still made, or its setup runs, or its call was answered, or its last setup
+    /// ended, within ``EngineChildStarts/retryWindow``.
     private func isGoing(_ entries: [JSONValue], answeredAt: ContinuousClock.Instant) async -> Bool {
         let going: Set<JSONValue> = ["setting_up", "waiting_for_setup_approval"]
         if entries.contains(where: { $0["status"].map(going.contains) == true }) { return true }
@@ -349,11 +374,13 @@ extension HostEngine {
         if ContinuousClock.now - answeredAt < window { return true }
         let runs = await runLog.load()
         let groups = await groups.load()
+        let running = runningSetups()
         let now = Date()
         for path in entries.compactMap({ $0["path"]?.stringValue }) {
             let folder = PathKey.normalized(URL(filePath: path, directoryHint: .isDirectory))
             let members = groups.first { PathKey.normalized($0.folder) == folder }?.members ?? []
             for worktree in [folder] + members.map({ PathKey.normalized($0.worktree) }) {
+                if running[worktree] != nil { return true }
                 guard let run = runs.workspaces[worktree]?.setup else { continue }
                 let ended = run.started.addingTimeInterval(run.duration ?? 0)
                 if now.timeIntervalSince(ended) < Double(window.components.seconds) { return true }

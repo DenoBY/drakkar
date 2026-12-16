@@ -547,6 +547,30 @@ struct WorkspaceToolApplyTests {
         await fixture.server.finish()
     }
 
+    @Test("A window's call over for longer than the retry window is forgotten by the next call, not while it goes")
+    func oldWindowCallForgotten() async throws {
+        let fixture = try await fixture()
+        let engine = fixture.server.engine
+        let tasks = [Self.task("form")]
+        let apply = try #require(await Self.create(fixture, tasks).apply)
+        let folder = fixture.folder.deletingLastPathComponent().appending(path: "form", directoryHint: .isDirectory)
+        let added = WorkspaceToolApplied.AddedChild(name: "form", branch: "feature/form", path: folder, waits: false)
+        _ = await Self.create(
+            fixture,
+            tasks,
+            rows: [Self.childRow(folder, setup: .ok)],
+            applied: WorkspaceToolApplied(id: apply.id, outcome: .children([.added(added)]))
+        )
+        let call = try #require(await engine.childStarts.calls.values.first { $0.origin == "mac" })
+        call.answered(at: .now - EngineChildStarts.retryWindow - .seconds(1))
+
+        _ = await Self.create(fixture, [Self.task("other")], rows: [Self.childRow(folder, setup: .running)])
+        #expect(await engine.childStarts.calls.values.contains { $0 === call })
+        _ = await Self.create(fixture, [Self.task("third")], rows: [Self.childRow(folder, setup: .ok)])
+        #expect(await !engine.childStarts.calls.values.contains { $0 === call })
+        await fixture.server.finish()
+    }
+
     @Test("A call whose window went before it reported made nothing: a joined call says so, the next one starts again")
     func creationClientGone() async throws {
         let fixture = try await fixture()
