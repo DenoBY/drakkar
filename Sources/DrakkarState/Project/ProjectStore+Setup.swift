@@ -219,15 +219,6 @@ extension ProjectStore {
         }
     }
 
-    /// True when a new workspace goes on without `commands` and without asking.
-    ///
-    /// So it is once the user answered "Run this setup?" with Skip for exactly `commands`, the scripts
-    /// of `.drakkar/workspace/` included, until they change; while a question about them is open again (Run
-    /// setup now), a new workspace joins it instead.
-    func skipsWithoutAsking(_ commands: WorkspaceCommands) -> Bool {
-        setupGate(for: commands) == .skips
-    }
-
     /// What a new workspace's setup with `commands` does under the user's answers, with the questions open here.
     func setupGate(for commands: WorkspaceCommands?) -> SetupGate {
         let preferences = app?.preferences(for: project.root) ?? ProjectPreferences(root: project.root)

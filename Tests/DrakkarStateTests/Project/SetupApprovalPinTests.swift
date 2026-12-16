@@ -27,7 +27,7 @@ struct SetupApprovalPinTests {
         /// tells of a creation still under way.
         func create(
             _ name: String,
-            meanwhile: () -> Void = {}
+            meanwhile: () async -> Void = {}
         ) async throws -> (status: JSONValue?, workspace: WorkspaceModel) {
             let before = project.workspaces
             let hold = FakeHold()
@@ -35,7 +35,7 @@ struct SetupApprovalPinTests {
             harness.worktrees.duringCreate.withLock { $0 = { await hold.pass() } }
             let tasks: [String: JSONValue] = ["tasks": [["task": "Do it.", "name": .string(name)]]]
             let result = await tools.call(tool: DrakkarMCPTools.createWorkspaces, arguments: tasks, agentID: agent)
-            meanwhile()
+            await meanwhile()
             hold.release()
             #expect(!result.isError, "\(result.text)")
             #expect(await eventually { project.creatingWorkspaces.isEmpty })
@@ -81,15 +81,18 @@ struct SetupApprovalPinTests {
         #expect(try await fixture.create("form").status == "setting_up")
     }
 
-    @Test("Approved while the workspace is created: it does not wait, and its setup runs")
+    @Test("Run answered while another workspace is created: that one does not ask again, and its setup runs")
     func approvedMeanwhile() async throws {
         let fixture = try await fixture()
-        let form = try await fixture.create("form") {
-            fixture.project.updatePreferences { $0.approvedCommands = [fixture.commands] }
+        let first = try await fixture.create("first")
+        #expect(first.status == "waiting_for_setup_approval")
+        let hash = try #require(fixture.project.setupApproval).hash
+        let second = try await fixture.create("second") {
+            await fixture.project.approveSetup(hash: hash)
         }
-        #expect(await eventually { fixture.harness.worktrees.setupRuns.withLock { $0.count } == 1 })
+        #expect(await eventually { fixture.harness.worktrees.setupRuns.withLock { $0.count } == 2 })
         #expect(fixture.project.setupApprovals.isEmpty)
-        #expect(!fixture.project.waitsForApproval(form.workspace.path))
+        #expect(!fixture.project.waitsForApproval(second.workspace.path))
     }
 
     @Test("Skipped, with no question open: the new workspace neither waits nor asks")
