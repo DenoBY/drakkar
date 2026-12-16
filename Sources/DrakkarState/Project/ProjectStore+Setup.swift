@@ -129,7 +129,7 @@ extension ProjectStore {
     /// A failed setup opens a shell tab in place of the agent with the Setup failed strip, a stopped one
     /// with the Setup stopped strip; a setup the user did not type that needs approval waits in
     /// ``setupApprovals``, unless the user skipped exactly these commands before: then the agent starts
-    /// with the Setup skipped strip.
+    /// with the Setup skipped strip. One the user approved while it was prepared runs now, as on Run.
     ///
     /// The run is kept as the workspace's last setup run, for `workspace_settings`.
     ///
@@ -165,19 +165,39 @@ extension ProjectStore {
         }
         let shellPaneID = currentFailure(at: path)?.shellPaneID
         switch outcome {
-        case .needsApproval(let command, let commands, _) where skipsWithoutAsking(commands):
-            setSetupStatus(.skipped(SkippedSetup(command: command)), at: path)
-            guard !agentRuns else { return }
-            startAgent(at: path, agent: agent, replacing: shellPaneID)
         case .needsApproval(let command, let commands, let origin):
             let waiter = SetupWaiter(workspace: path, agent: agent, startsAgent: !agentRuns)
-            askApproval(command, commands: commands, origin: origin, for: waiter)
-            if agentRuns { setSetupStatus(.skipped(SkippedSetup(command: command)), at: path) }
+            settleApproval(command, commands: commands, origin: origin, for: waiter, replacing: shellPaneID)
         // A setup has no time limit, so it never times out.
         case .finished, .cancelled, .couldNotStart, .keptChanges, .timedOut, nil:
             setSetupStatus(nil, at: path)
             guard !agentRuns else { return }
             startAgent(at: path, agent: agent, replacing: shellPaneID)
+        }
+    }
+
+    /// Runs, skips or asks about a setup that came back asking approval of `commands`, as the user's answers are now.
+    private func settleApproval(
+        _ command: String,
+        commands: WorkspaceCommands,
+        origin: SetupOrigin,
+        for waiter: SetupWaiter,
+        replacing shellPaneID: UUID?
+    ) {
+        let path = waiter.workspace
+        let agentRuns = !waiter.startsAgent
+        switch setupGate(for: commands) {
+        // The setup began with the preferences of its start: the user approved these commands since.
+        case .runs:
+            guard markSetupRunning(at: path) else { return }
+            Task { await runSetup(in: path, agent: waiter.agent, agentRuns: agentRuns) }
+        case .skips:
+            setSetupStatus(.skipped(SkippedSetup(command: command)), at: path)
+            guard !agentRuns else { return }
+            startAgent(at: path, agent: waiter.agent, replacing: shellPaneID)
+        case .waits:
+            askApproval(command, commands: commands, origin: origin, for: waiter)
+            if agentRuns { setSetupStatus(.skipped(SkippedSetup(command: command)), at: path) }
         }
     }
 
@@ -197,15 +217,6 @@ extension ProjectStore {
         case .finished, .needsApproval, .timedOut, nil:
             nil
         }
-    }
-
-    /// True when a new workspace goes on without `commands` and without asking.
-    ///
-    /// So it is once the user answered "Run this setup?" with Skip for exactly `commands`, the scripts
-    /// of `.drakkar/workspace/` included, until they change; while a question about them is open again (Run
-    /// setup now), a new workspace joins it instead.
-    func skipsWithoutAsking(_ commands: WorkspaceCommands) -> Bool {
-        setupGate(for: commands) == .skips
     }
 
     /// What a new workspace's setup with `commands` does under the user's answers, with the questions open here.
