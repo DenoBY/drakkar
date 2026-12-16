@@ -355,19 +355,18 @@ extension ReviewStore {
     ///   - deleteAfter: True when a Delete after the merge was asked for.
     ///   - caller: The asking agent's pane; `nil` for the dialog.
     ///   - generation: The Merge dialog that asked, which closes once git ran; `nil` for an agent.
-    /// - Returns: The result with the Delete's outcome.
-    @discardableResult
     func finishGroupMerge(
         _ facts: GroupMergeFacts,
         asked: GroupMergeAsk,
         deleteAfter: Bool,
         caller: String?,
         dialog generation: Int? = nil
-    ) async -> GroupMergeResult {
-        guard let project else { return GroupMergeResult(workspace: facts.workspace.name) }
+    ) async {
+        guard let project else { return }
         let workspace = facts.workspace
         guard let done = asked.done else {
-            return await lostGroupMerge(facts, asked.lost ?? .outcomeUnknown, delete: deleteAfter ? asked.delete : nil)
+            _ = await lostGroupMerge(facts, asked.lost ?? .outcomeUnknown, delete: deleteAfter ? asked.delete : nil)
+            return
         }
         if deleteAfter, !done.isMerged { forget(asked.delete) }
         var facts = facts
@@ -378,19 +377,19 @@ extension ReviewStore {
             facts.title = title
             facts.way = way
         }
-        var result = GroupMergeResult(
+        let result = GroupMergeResult(
             workspace: workspace.name,
             projects: done.projects,
             leftOut: done.leftOut,
             refusal: done.refusal
         )
         // An agent's merge its own read refused tells only the agent, as before it ran.
-        if caller != nil, done.projects.isEmpty, done.refusal != nil { return result }
+        if caller != nil, done.projects.isEmpty, done.refusal != nil { return }
         // Past the first phase the dialog's merge closes it, while still shown: git ran.
         if let generation, done.refusal == nil { closeDialog(ifStill: generation) }
         if result.isMerged {
             let delete = deleteAfter ? asked.delete : nil
-            await showMerged(facts, done: done, delete: delete, caller: caller, result: &result)
+            await showMerged(facts, done: done, delete: delete, caller: caller, result: result)
         } else if let conflicted = result.conflicted,
             case .conflicted(let files, let withUncommitted) = conflicted.state,
             let member = facts.projects.first(where: { $0.name == conflicted.project })
@@ -417,7 +416,6 @@ extension ReviewStore {
         }
         for store in Self.stores(of: facts, root: project) { await store.refreshGit() }
         if target === workspace { reload() }
-        return result
     }
 
     /// Marks what went in, shows the carry of the root's synced files and the Delete after the merge, and tells it.
@@ -426,7 +424,7 @@ extension ReviewStore {
         done: GroupMergeDone,
         delete: UUID?,
         caller: String?,
-        result: inout GroupMergeResult
+        result: GroupMergeResult
     ) async {
         guard let project else { return }
         let workspace = facts.workspace
@@ -465,7 +463,6 @@ extension ReviewStore {
                 of: workspace,
                 group: group,
                 caller: caller,
-                result: &result,
                 report: &report
             )
         }
@@ -559,7 +556,6 @@ extension ReviewStore {
         of workspace: WorkspaceModel,
         group: WorkspaceGroup,
         caller: String?,
-        result: inout GroupMergeResult,
         report: inout GroupFinishReport
     ) async {
         guard let deleted else { return forget(id) }
@@ -578,12 +574,10 @@ extension ReviewStore {
                     merged: true
                 )
             }
-            result.deletesAfterTurn = true
         case .kept(let refusal):
             if let retired, let app = project?.app {
                 await app.restoreRetiredTabs(batch: retired.batch, in: retired.folders)
             }
-            result.kept = refusal.reason
             report.kept = refusal.reason
         case .removed(let removal):
             notice = nil
@@ -596,9 +590,7 @@ extension ReviewStore {
             default: kept = isCurrent(workspace) ? "It stayed." : nil
             }
             notice = nil
-            result.deleted = undo != nil || !isCurrent(workspace)
-            result.kept = kept
-            report.deleted = result.deleted
+            report.deleted = undo != nil || !isCurrent(workspace)
             report.kept = kept
             report.undo = undo
         }

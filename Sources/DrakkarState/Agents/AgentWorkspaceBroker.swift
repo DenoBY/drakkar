@@ -6,17 +6,13 @@ import Foundation
 /// Answers Drakkar's MCP tools for the agents in Drakkar's panes.
 ///
 /// The caller is only ever the pane named by `X-Drakkar-Agent`, found with `AppStore.place(ofAgent:)`;
-/// an unknown pane gets an error result. `merge_workspace` runs Review's Merge
-/// (``ReviewStore/mergeForAgent(_:deleteAfter:title:caller:)``); `workspace_info`, `list_workspaces`,
-/// `workspace_status`, `add_workspace_project`, `create_workspaces` and `delete_workspace` this Mac's host answers
-/// (`agent.tool`), told what only the window knows (`WorkspaceInfoFacts`, `WorkspaceRowsFacts`, `CreationToolFacts`,
-/// `WorkspaceChangeFacts`), and the window adds the project, makes the children through
-/// ``ProjectStore/newChildWorkspaces(parent:requests:)`` or shows the Delete
-/// (``ReviewStore/deleteForAgent(_:caller:ask:)``) the host decides on. No tool
-/// pushes, and none merges or deletes but those two, which the user asks for (SEC-5). In a folder of several
-/// repositories the workspaces are of several (``WorkspaceGroup``): `create_workspaces` takes each task's
-/// projects, `add_workspace_project` adds one, and `merge_workspace` merges them together, each into its own
-/// target.
+/// an unknown pane gets an error result. Every workspace tool this Mac's host decides and words (`agent.tool`), told
+/// what only the window knows (`WorkspaceInfoFacts`, `WorkspaceRowsFacts`, `CreationToolFacts`,
+/// `WorkspaceChangeFacts`); the window only does what the host's answer asks of it: adds the project, makes the
+/// children through ``ProjectStore/newChildWorkspaces(parent:requests:)``, or holds the workspace for a Merge or Delete
+/// and shows it as Review's own (``ReviewStore/mergeForAgent(_:deleteAfter:caller:ask:)``,
+/// ``ReviewStore/deleteForAgent(_:caller:ask:)``). No tool pushes, and none merges or deletes but those two, which the
+/// user asks for (SEC-5).
 @MainActor  // Spelled out: a nonisolated Sendable protocol would make the class nonisolated.
 final class AgentWorkspaceBroker: MCPToolHandler {
     weak var app: AppStore?
@@ -176,8 +172,6 @@ final class AgentWorkspaceBroker: MCPToolHandler {
         let pane: PaneModel
         /// The caller's agent.
         let agent: AgentKind
-        /// The name the tools give the caller's workspace, such as `login-form`; `main` for the main checkout.
-        let workspaceName: String
     }
 
     func info(forAgent agentID: String) -> AgentInfo? {
@@ -189,44 +183,13 @@ final class AgentWorkspaceBroker: MCPToolHandler {
         {
             return nil
         }
-        let name = place.project.toolName(of: workspace)
         return AgentInfo(
             project: place.project,
             workspace: workspace,
             tab: place.tab,
             pane: place.pane,
-            agent: place.pane.kind,
-            workspaceName: name
+            agent: place.pane.kind
         )
-    }
-
-    /// The workspace of `project` that `name` names in the tools, or why none does.
-    enum Lookup {
-        case found(WorkspaceModel)
-        case missing
-        /// The user gave several the same name.
-        case ambiguous([WorkspaceModel])
-    }
-
-    /// Finds the workspace of `project`, the main checkout included, that goes by `name` in the tools.
-    func lookUp(_ name: String, in project: ProjectStore) -> Lookup {
-        let named = project.workspaces(toolNamed: name)
-        switch named.count {
-        case 0: return .missing
-        case 1: return .found(named[0])
-        default: return .ambiguous(named)
-        }
-    }
-
-    /// The refusal of a name that several workspaces of `project` share, with each one's branch and folder.
-    static func ambiguity(of name: String, among workspaces: [WorkspaceModel], in project: ProjectStore) -> String {
-        let named = workspaces.map(places(of: project).named)
-        return WorkspaceToolAction.ambiguity(of: name, among: named, in: project.project.name)
-    }
-
-    /// The refusal of a name no workspace of `project` goes by.
-    static func notFound(_ name: String, in project: ProjectStore) -> String {
-        WorkspaceToolAction.notFound(name, in: project.project.name)
     }
 
     /// Has this Mac's host answer `tool` for the agent of `agentID`, with what only the window knows.

@@ -4,8 +4,8 @@
     import Foundation
 #endif
 
-// What `merge_workspace` and `delete_workspace` did, and the answers and refusals the agent reads: the Mac's window and
-// the engine of a server word them alike.
+// What `merge_workspace` and `delete_workspace` did, and the answers and refusals the agent reads: the engine words them
+// for this Mac's agents and a server's alike.
 
 /// What a workspace tool does to a workspace other than the caller's, as its refusals name it.
 package enum WorkspaceToolAction: Sendable, Hashable {
@@ -137,8 +137,6 @@ package struct AgentMerge: Sendable, Hashable {
     package var deletesByItself = false
     /// Why the workspace stayed although Delete was asked for.
     package var kept: String?
-    /// True when this Mac's host did not say how the Delete asked for went: it may have run.
-    package var deleteUnknown = false
     /// The stash commit the target's uncommitted changes stay in.
     package var stash: String?
 
@@ -294,10 +292,6 @@ extension AgentMerge {
         lines += Self.notCarriedAdvice(merge)
         if merge.deleted {
             lines.append("Deleted \(name) with its branch.")
-        } else if merge.deleteUnknown {
-            lines.append(
-                "Whether \(name) was deleted is unknown: Drakkar's host did not say. Check it with list_workspaces."
-            )
         } else if let kept = merge.kept, !merge.deletesAfterTurn {
             lines.append("\(name) was kept, not deleted: \(kept)")
         }

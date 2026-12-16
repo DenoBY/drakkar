@@ -404,11 +404,7 @@ extension ReviewStore {
             if deleteAfter {
                 // From here on a notice is the Delete's: one shown before must not pass for it.
                 notice = nil
-                switch await takeDelete(went.deleted, delete: delete, of: facts) {
-                case .deleted: merged.deleted = true
-                case .kept(let reason): merged.kept = reason
-                case .unknown: merged.deleteUnknown = true
-                }
+                if case .deleted = await takeDelete(went.deleted, delete: delete, of: facts) { merged.deleted = true }
             }
             if !deleteAfter || merged.deleted || notice == nil {
                 // A workspace gone meanwhile leaves no notice of a Delete: the merge itself is told.

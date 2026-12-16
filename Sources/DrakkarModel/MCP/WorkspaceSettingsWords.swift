@@ -6,8 +6,8 @@
 
 /// What Drakkar's workspace settings tools tell an agent of a project's commands and of a workspace's runs.
 ///
-/// The Mac's window answers its agents from its models, the engine of a server from what it keeps; both say it in these
-/// words.
+/// The engine says it in these words for this Mac's agents and a server's; the window only for what it does itself, such
+/// as a trial it could not make.
 package enum WorkspaceSettingsWords {
     /// Whether a project's setup, full setup and teardown run, as the tools tell it.
     package enum Commands: Sendable, Hashable {

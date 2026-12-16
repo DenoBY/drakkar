@@ -35,15 +35,10 @@ enum MergeEnd {
 /// What followed a merge that went in.
 struct MergedWorkspace {
     var deleted = false
-    /// Why a Delete asked for after the merge kept the workspace; `nil` when it went, was not asked for,
-    /// or the workspace went meanwhile.
-    var kept: String?
     /// Agent files carried into the target.
     var agentFiles = 0
     /// The stash commit the target's uncommitted changes stay in when they could not come back.
     var stash: String?
-    /// True when this Mac's host did not say how the Delete asked for after the merge went.
-    var deleteUnknown = false
 }
 
 /// Whether a Delete after a merge removed the workspace.
@@ -51,8 +46,6 @@ enum DeleteAfterMerge {
     case deleted
     /// Kept, for the reason given; `nil` when the workspace went meanwhile.
     case kept(String?)
-    /// This Mac's host did not say how the Delete went: it may have run, and the end it tells later shows how.
-    case unknown
 }
 
 /// An agent's Merge the window asks this Mac's host for.

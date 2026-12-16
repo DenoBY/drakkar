@@ -61,16 +61,6 @@ extension AgentWorkspaceBroker {
         }
     }
 
-    /// Each project of a folder of several repositories with the store that reads its git: the folder's own
-    /// for the root, a member's for the others; `nil` for a member not made yet.
-    static func projectStores(of project: ProjectStore) -> [(project: RootProject, store: ProjectStore?)] {
-        project.repository.projects.map { root in
-            if root.isRoot { return (root, project) }
-            let key = PathKey.normalized(root.path)
-            return (root, project.members.first { PathKey.normalized($0.project.root) == key })
-        }
-    }
-
     /// The projects of a workspace of several repositories, as the instructions tell them: those it holds at their
     /// worktrees, the others at their main checkouts.
     static func groupProjects(of group: WorkspaceGroup, in project: ProjectStore) -> WorkspaceToolInstructions.Group {
