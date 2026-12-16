@@ -116,7 +116,7 @@ custom_rules:
     severity: error
   host_copy_comment:
     included: "Sources/DrakkarHost[A-Za-z]*/.*\\.swift"
-    regex: "(as on the Mac|as the Mac does)"
+    regex: "(?i)(as on the Mac|as the Mac does)"
     match_kinds:
       - comment
       - doccomment
