@@ -179,8 +179,8 @@ extension AppStore {
     /// or an agent there works; a Delete the user confirmed also stays once its dialog closed, and closes it otherwise.
     private func answerOwn(_ retiring: DeleteRetiring, id: UUID, in project: ProjectStore, review: ReviewStore) async {
         let keys = Set(retiring.folders.map(PathKey.normalized))
-        if review.deletingInHost[id]?.group != nil {
-            return await answerOwnGroup(retiring, id: id, keys: keys, in: project, review: review)
+        if let own = review.deletingInHost[id], own.group != nil {
+            return await answerOwnGroup(retiring, own, id: id, in: project, review: review)
         }
         // What agents left running there is stopped by now: a notice of meanwhile is not this Delete's.
         review.notice = nil
@@ -193,7 +193,7 @@ extension AppStore {
         }
         // Re-check after await: the dialog may have closed, or the workspace gone, meanwhile.
         let own = review.deletingInHost[id]
-        let kept = own.flatMap { keepsOwn(retiring, $0, keys: keys, in: project, review: review) }
+        let kept = own.flatMap { keepsOwn(retiring, $0, in: project, review: review) }
         if kept == nil {
             // The dialog's Delete starts: the dialog closes, as the user agreed to what it showed.
             if own?.dialog != nil { review.closeDialog() }
@@ -216,37 +216,34 @@ extension AppStore {
     /// there or, for an agent's Delete, an agent there works.
     private func answerOwnGroup(
         _ retiring: DeleteRetiring,
+        _ own: DeletingInHost,
         id: UUID,
-        keys: Set<String>,
         in project: ProjectStore,
         review: ReviewStore
     ) async {
+        let keys = Set(retiring.folders.map(PathKey.normalized))
         let stores = machineStores(of: project)
-        var kept: String?
-        let own = review.deletingInHost[id]
-        if let own, own.copy {
+        let kept: String?
+        if own.copy {
             // A subagent's copy: its row is current while it stands for the copy; the record stays, so an Add goes on.
-            if !project.isGroupCopy(own.workspace) {
-                kept = RemovalSnapshot.changedMeanwhile
-            } else if retiring.folders.contains(where: { folder in stores.all.contains { $0.runsCommand(at: folder) } })
-            {
-                kept = ReviewStore.copySetupRuns
-            }
-        } else if let own, !review.isCurrent(own.workspace) {
+            kept =
+                project.isGroupCopy(own.workspace)
+                ? project.removalHold(of: own.workspace, folders: retiring.folders, checking: .running)?.sentence
+                : RemovalSnapshot.changedMeanwhile
+        } else if !review.isCurrent(own.workspace) {
             kept = RemovalSnapshot.changedMeanwhile
-        } else if retiring.group.map(project.isAddingProject(to:)) == true {
-            // The Add would keep the record of a workspace gone.
-            kept = AgentGroupDelete.addingProject
-        } else if retiring.folders.contains(where: { folder in stores.all.contains { $0.runsCommand(at: folder) } }) {
-            kept = "Its setup is running. Try again once it ends."
-        } else if let reason = unsavedRefusal(at: keys, agreed: own?.agreedUnsaved ?? []) {
-            // No dialog of a workspace of several repositories lists edits in the editor: they keep it.
-            kept = reason
-        } else if own?.byUser == false,
-            stores.tabbed.contains(where: { ReviewStore.hasWorkingAgent(in: $0.tabs, at: keys) })
-        {
-            // No dialog agreed to stop one: read right before the tabs retire.
-            kept = "An agent in it is working."
+        } else {
+            // The Add would keep the record of a workspace gone. No dialog of a workspace of several repositories lists
+            // edits in the editor: they keep it. Nor did one agree to stop an agent: read right before the tabs retire.
+            let checks: RemovalChecks = own.byUser ? [.running, .unsaved] : [.running, .unsaved, .workingAgent]
+            kept =
+                project.removalHold(
+                    of: own.workspace,
+                    folders: retiring.folders,
+                    group: retiring.group,
+                    checking: checks,
+                    agreedUnsaved: own.agreedUnsaved
+                )?.sentence
         }
         if kept == nil {
             // Being removed now: a setup there waits for the outcome, in every project's store. Only the paths this
@@ -274,7 +271,7 @@ extension AppStore {
 
     /// The stores of the machine `project` is on, which a Delete there touches: every store that reads its projects,
     /// and those whose tabs show its panes; this Mac's, or the places of one server.
-    private func machineStores(of project: ProjectStore) -> (all: [ProjectStore], tabbed: [ProjectStore]) {
+    func machineStores(of project: ProjectStore) -> (all: [ProjectStore], tabbed: [ProjectStore]) {
         guard let host = project.services.server?.id else { return (allStores, projects) }
         let places = placeStores.filter { $0.services.server?.id == host }
         return (places, places)
@@ -285,7 +282,6 @@ extension AppStore {
     private func keepsOwn(
         _ retiring: DeleteRetiring,
         _ own: DeletingInHost,
-        keys: Set<String>,
         in project: ProjectStore,
         review: ReviewStore
     ) -> String? {
@@ -304,18 +300,18 @@ extension AppStore {
         ) {
             return Self.copyInTab(copy)
         }
-        // Nor may a setup have started there (an agent's run_workspace_setup).
-        if retiring.folders.contains(where: { project.runsCommand(at: $0) }) {
-            return "Its setup is running. Try again once it ends."
-        }
-        // Edits in the editor go with the tabs: only those a dialog listed were agreed to, read right before they close.
-        if let reason = unsavedRefusal(at: keys, agreed: own.agreedUnsaved) { return reason }
-        // No dialog agreed to stop one, nor did the user merge it in the Merge dialog: read right before the tabs
-        // retire, as a prompt typed since the checks would start a turn there.
-        if own.dialog == nil, !own.byUser, ReviewStore.hasWorkingAgent(in: project.tabs, at: keys) {
-            return "An agent in it is working."
-        }
-        return nil
+        // Nor may a setup have started there (an agent's run_workspace_setup). Edits in the editor go with the tabs:
+        // only those a dialog listed were agreed to, read right before they close. No dialog agreed to stop an agent,
+        // nor did the user merge it in the Merge dialog: read right before the tabs retire, as a prompt typed since the
+        // checks would start a turn there.
+        let checks: RemovalChecks =
+            own.dialog == nil && !own.byUser ? [.running, .unsaved, .workingAgent] : [.running, .unsaved]
+        return project.removalHold(
+            of: own.workspace,
+            folders: retiring.folders,
+            checking: checks,
+            agreedUnsaved: own.agreedUnsaved
+        )?.sentence
     }
 
     /// Retires the tabs of the folders at the normalized paths `keys` before they go, under the trash batch `batch`;
@@ -334,9 +330,9 @@ extension AppStore {
         guard let project = projectOrMember(at: retiring.project), let review = project.review,
             let workspace = project.workspace(at: retiring.workspace)
         else { return nil }
-        let key = PathKey.normalized(workspace.path)
-        if review.isRunning || project.finishingByUser.contains(key) {
-            return "It is being merged or removed right now."
+        let checks: RemovalChecks = [.reviewBusy, .finishing, .running, .unsaved]
+        if let hold = project.removalHold(of: workspace, folders: retiring.folders, checking: checks) {
+            return hold.sentence
         }
         // Another client's Delete now is none of the window's deferred ones, whatever pane asked.
         let asked = retiring.delete == nil ? review.deferredInHost[retiring.caller] : nil
@@ -346,14 +342,7 @@ extension AppStore {
             return Self.copyInTab(copy)
         }
         let notes = review.notes(of: workspace).count
-        if notes > 0 {
-            return "It has " + plural(notes, "unsent review note", "unsent review notes") + "."
-        }
-        if let reason = unsavedRefusal(at: Set(retiring.folders.map(PathKey.normalized))) { return reason }
-        if retiring.folders.contains(where: { project.runsCommand(at: $0) }) {
-            return "Its setup is running. Try again once it ends."
-        }
-        return nil
+        return notes > 0 ? WorkspaceHold.unsentNotes(notes).sentence : nil
     }
 
     /// Why the window keeps the workspace of several repositories of `retiring` from a Delete it did not ask for: what
@@ -363,33 +352,17 @@ extension AppStore {
         guard let project = projectOrMember(at: retiring.project), let review = project.review,
             let workspace = project.workspace(at: retiring.workspace)
         else { return nil }
-        let key = PathKey.normalized(workspace.path)
-        if review.isRunning || project.finishingByUser.contains(key) {
-            return "It is being merged or removed right now."
-        }
+        // The Add would keep the record of a workspace gone.
+        let hold = project.removalHold(
+            of: workspace,
+            folders: retiring.folders,
+            group: retiring.group,
+            checking: [.reviewBusy, .finishing, .running, .unsaved]
+        )
+        if let hold { return hold.sentence }
         let asked = retiring.delete == nil ? review.deferredInHost[retiring.caller] : nil
         let tabs = asked?.tabs ?? Set(project.tabs(for: workspace).map(\.id))
-        if let reason = review.keepsAfterTurn(workspace, tabs: tabs, paneID: retiring.caller) { return reason }
-        if project.isBeingCreated(workspace) { return "\(workspace.name) is still being created." }
-        // The Add would keep the record of a workspace gone.
-        if retiring.group.map(project.isAddingProject(to:)) == true {
-            return AgentGroupDelete.addingProject
-        }
-        if let reason = unsavedRefusal(at: Set(retiring.folders.map(PathKey.normalized))) { return reason }
-        return commandRefusal(in: retiring.folders, name: workspace.name)
-    }
-
-    /// Why a removal, setup or teardown that runs in one of `folders` keeps the workspace `name`; `nil` when none does.
-    private func commandRefusal(in folders: [URL], name: String) -> String? {
-        for folder in folders {
-            if allStores.contains(where: { $0.removingWorktrees.contains(PathKey.normalized(folder)) }) {
-                return "\(name) is being deleted already."
-            }
-            if allStores.contains(where: { $0.runsFullSetup(at: folder) || $0.runsCommand(at: folder) }) {
-                return "A setup or teardown is running in \(name). Try again once it ends."
-            }
-        }
-        return nil
+        return review.keepsAfterTurn(workspace, tabs: tabs, paneID: retiring.caller)
     }
 
     /// The folder name of a copy inside the workspace at `workspace` that a tab of `project` is open in: one of the

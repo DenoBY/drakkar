@@ -30,7 +30,7 @@ extension ReviewStore {
         let name = project.toolName(of: workspace)
         let key = PathKey.normalized(workspace.path)
         let own = isOwn(workspace, caller: caller)
-        var facts = WorkspaceChangeFacts(workspace: key, hold: hold(workspace, group: group, own: own))
+        var facts = WorkspaceChangeFacts(workspace: key, hold: hold(workspace, in: project, group: group, own: own))
         let holds = facts.hold == nil && !own
         if holds {
             project.finishingByUser.insert(key)
@@ -78,15 +78,18 @@ extension ReviewStore {
     }
 
     /// Why the window does not hold the workspace of several repositories `workspace` for an agent's Delete: Review
-    /// busy; for one other than the caller's own, a project being added or the workspace being merged or removed;
+    /// busy; for one other than the caller's own, the workspace being merged or removed or a project being added;
     /// `nil` when it may.
-    private func hold(_ workspace: WorkspaceModel, group: WorkspaceGroup, own: Bool) -> WorkspaceChangeFacts.Hold? {
-        if isRunning { return .reviewBusy }
-        guard !own, let project else { return nil }
+    private func hold(_ workspace: WorkspaceModel, in project: ProjectStore, group: WorkspaceGroup, own: Bool)
+        -> WorkspaceChangeFacts.Hold?
+    {
         // The Add would keep the record of a workspace gone; while Delete holds it, no Add starts.
-        if project.isAddingProject(to: group.id) { return .addingProject }
-        if project.finishingByUser.contains(PathKey.normalized(workspace.path)) { return .beingFinished }
-        return nil
+        project.removalHold(
+            of: workspace,
+            folders: [],
+            group: own ? nil : group.id,
+            checking: own ? .reviewBusy : [.reviewBusy, .finishing]
+        ).map(WorkspaceChangeFacts.Hold.init)
     }
 
     /// The agent's answer to a Delete of the workspace of several repositories `name` whose answer was lost.

@@ -148,7 +148,7 @@ struct DeleteWorkspacePinTests {
             return
         }
         let result = await fixture.deleteByName()
-        refused(result, "\(fixture.workspace.name) is open in Review's Delete dialog.", fixture)
+        refused(result, "It is open in Review's Delete dialog.", fixture)
     }
 
     @Test("Another agent at work in its own workspace keeps it from its agent; the caller's own turn does not")
@@ -190,20 +190,19 @@ struct DeleteWorkspacePinTests {
     func running() async throws {
         let fixture = try await fixture()
         let project = fixture.project
-        let name = fixture.workspace.name
         let key = PathKey.normalized(fixture.workspace.path)
         project.runningFullSetups[key] = "make full"
-        refused(await fixture.deleteByName(), "\(name)'s full setup is running. Try again once it ends.", fixture)
+        refused(await fixture.deleteByName(), "A setup or teardown is running in it. Try again once it ends.", fixture)
         project.runningFullSetups[key] = nil
         #expect(project.markSetupRunning(at: fixture.workspace.path))
         refused(
             await fixture.deleteByName(),
-            "\(name)'s setup or teardown is running. Try again once it ends.",
+            "A setup or teardown is running in it. Try again once it ends.",
             fixture
         )
         project.runningSetups[key] = nil
         project.creatingWorkspaces.append(PendingWorkspace(name: fixture.workspace.folderName, agent: .claude))
-        refused(await fixture.deleteByName(), "\(name) is still being created.", fixture)
+        refused(await fixture.deleteByName(), "It is still being created.", fixture)
         project.creatingWorkspaces.removeAll()
     }
 

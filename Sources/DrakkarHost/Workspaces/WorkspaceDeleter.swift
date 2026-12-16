@@ -307,7 +307,7 @@ struct WorkspaceDeleter: Sendable {
         // Unless a dialog agreed to stop an agent: read right before the tabs retire, as a prompt typed since the
         // checks would start a turn there.
         if !agreedToStopAgents, !(await agents.busy(keys, nil)).isEmpty {
-            return .kept(DeleteRefusal(reason: "An agent in it is working."))
+            return .kept(DeleteRefusal(reason: WorkspaceHold.agentWorking.sentence))
         }
         let batch = UUID()
         if let kept = await retire(folders, batch) { return .kept(DeleteRefusal(reason: kept)) }
@@ -386,11 +386,10 @@ struct WorkspaceDeleter: Sendable {
             return "synced file conflict: \(conflicts.map(\.path).joined(separator: ", ")). Settle it in Review."
         }
         if told.unsentNotes > 0 {
-            return "It has " + plural(told.unsentNotes, "unsent review note", "unsent review notes")
-                + "."
+            return WorkspaceHold.unsentNotes(told.unsentNotes).sentence
         }
         if !(await agents.busy([PathKey.normalized(request.workspace)], besides)).isEmpty {
-            return "An agent in it is working."
+            return WorkspaceHold.agentWorking.sentence
         }
         do {
             let nested = try await nestedCopies(of: request)

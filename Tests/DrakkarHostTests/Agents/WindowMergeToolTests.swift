@@ -122,14 +122,14 @@ struct WindowMergeToolTests {
     func windowRefusals() async throws {
         let fixture = try await fixture()
         let busy = await fixture.merge(fixture.facts(caller: "pane-main", hold: .reviewBusy))
-        #expect(busy.isError && busy.text == "Not merged: \(AgentDelete.reviewBusy)")
-        #expect(busy.change == Self.stopped(AgentDelete.reviewBusy))
+        #expect(busy.isError && busy.text == "Not merged: \(WorkspaceHold.reviewBusy.sentence)")
+        #expect(busy.change == Self.stopped(WorkspaceHold.reviewBusy.sentence))
         let kept = await fixture.merge(fixture.facts(caller: "pane-main", hold: .kept("It went.")))
         #expect(kept.text == "Not merged: It went." && kept.change == Self.stopped("It went."))
 
         try await HostWorkspaceDeletes(client: fixture.server.client).tell(dialogs: [fixture.key: "Conflicts"])
         let open = await fixture.merge(fixture.facts(caller: "pane-main"))
-        let reason = AgentDelete.openDialog(fixture.name, "Conflicts")
+        let reason = WorkspaceHold.openDialog("Conflicts").sentence
         #expect(open.isError && open.text == "Not merged: \(reason)" && open.change == Self.stopped(reason))
         await fixture.server.finish()
     }

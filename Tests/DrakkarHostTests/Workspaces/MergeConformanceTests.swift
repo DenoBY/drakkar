@@ -262,7 +262,7 @@ extension HostSuites.HostConformanceTests {
             try await others.tell(dialogs: [PathKey.normalized(made.request.workspace): "Delete"])
             let params = MergeParams(request: made.request, way: .mergeCommit, deleteAfter: false, delete: UUID())
             let refused = try await deletes.merge(params, undo: .seconds(60))
-            let reason = "\(made.request.told.name) is open in Review's Delete dialog."
+            let reason = WorkspaceHold.openDialog("Delete").sentence
             #expect(refused.outcome == .stopped(MergeStop(reason: reason)))
             try await others.tell(dialogs: [:])
             guard case .merged = try await deletes.merge(params, undo: .seconds(60)).outcome else {

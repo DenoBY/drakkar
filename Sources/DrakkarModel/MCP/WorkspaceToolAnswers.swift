@@ -370,43 +370,12 @@ extension AgentDelete {
         "\(name) is not a workspace: only workspaces are deleted here."
     }
 
-    /// Why an agent's merge or Delete waits while Review runs another one.
-    package static let reviewBusy = "Review is running another merge, push or delete. Try again when it is done."
-
-    /// Why a workspace is not merged or deleted while a merge or removal of it runs.
-    package static let beingFinished = "It is being merged or removed right now. Try again when that is done."
-
     /// Why an agent's merge or Delete does not run before the Mac's Review is ready.
     package static let reviewNotReady = "Drakkar's Review is not ready yet. Try again in a few seconds."
-
-    /// Why an agent's merge or Delete leaves `name` alone while a Review dialog about it, `Merge`, `Conflicts` or
-    /// `Delete`, is open.
-    package static func openDialog(_ name: String, _ dialog: String) -> String {
-        "\(name) is open in Review's \(dialog) dialog."
-    }
 
     /// Why `name`, gone from the window's list meanwhile, is not deleted.
     package static func gone(_ name: String) -> String {
         "\(name) is gone."
-    }
-
-    /// What runs in a workspace that keeps `delete_workspace` from it.
-    package enum Running: Sendable, Hashable {
-        case creation
-        case removal
-        case fullSetup
-        /// A setup or a teardown.
-        case command
-    }
-
-    /// Why workspace `name` is not deleted while `running` runs there.
-    package static func refusal(of name: String, while running: Running) -> String {
-        switch running {
-        case .creation: "\(name) is still being created."
-        case .removal: "\(name) is being deleted already."
-        case .fullSetup: "\(name)'s full setup is running. Try again once it ends."
-        case .command: "\(name)'s setup or teardown is running. Try again once it ends."
-        }
     }
 
     /// A program a Delete stopped first, as answers and dialogs name it: `ugrep (pid 812)`.
@@ -456,17 +425,6 @@ extension AgentDelete {
 }
 
 extension AgentGroupDelete {
-    /// Why a workspace of several repositories is not deleted while a project is being added to it.
-    package static let addingProject = "A project is being added to it. Try again once that is done."
-
-    /// Why workspace `name` of several repositories is not deleted while `running` runs in it or its projects.
-    package static func refusal(of name: String, while running: AgentDelete.Running) -> String {
-        switch running {
-        case .creation, .removal: AgentDelete.refusal(of: name, while: running)
-        case .fullSetup, .command: "A setup or teardown is running in \(name). Try again once it ends."
-        }
-    }
-
     /// True when nothing went, or only some projects did, and nothing waits for the turn's end: the answer is an error.
     package var isError: Bool {
         switch outcome {

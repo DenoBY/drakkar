@@ -233,9 +233,9 @@ extension HostSuites.HostConformanceTests {
             #expect(retiring.folders.map(PathKey.normalized) == [PathKey.normalized(request.workspace)])
             // The folder is still there while the client answers.
             #expect(try await host.disk.size(of: request.workspace.appending(path: "README.md")) != nil)
-            await deletes.retired(DeleteRetiredParams(id: retiring.id, kept: "An agent in it is working."))
+            await deletes.retired(DeleteRetiredParams(id: retiring.id, kept: WorkspaceHold.agentWorking.sentence))
             let done = try await asked
-            #expect(done.outcome == .kept(DeleteRefusal(reason: "An agent in it is working.")))
+            #expect(done.outcome == .kept(DeleteRefusal(reason: WorkspaceHold.agentWorking.sentence)))
             #expect(try await host.disk.size(of: request.workspace.appending(path: "README.md")) != nil)
             await client.disconnect()
             withExtendedLifetime(fixture) {}

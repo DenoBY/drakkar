@@ -94,7 +94,7 @@ extension HostEngine {
         let kept = { (reason: String) in GroupDeleteDone(outcome: .kept(DeleteRefusal(reason: reason))) }
         let folder = PathKey.normalized(delete.group.folder)
         let name = request.told.name
-        if let open = dialog(at: folder) { return kept(AgentDelete.openDialog(name, open)) }
+        if let open = dialog(at: folder) { return kept(WorkspaceHold.openDialog(open).sentence) }
         let busy = busyStatuses(in: Self.folders(of: delete.group), besides: request.caller)
         if !busy.isEmpty { return kept(AgentStatus.busyRefusal(of: name, statuses: busy)) }
         // Deleting its own folder now would end the call: that Delete waits for the end of its turn.
@@ -162,7 +162,7 @@ extension HostEngine {
         let working = { @Sendable () async -> String? in
             guard byAgent else { return nil }
             let busy = await self.busyStatuses(in: Self.folders(of: group), besides: besides)
-            return busy.isEmpty ? nil : "An agent in it is working."
+            return busy.isEmpty ? nil : WorkspaceHold.agentWorking.sentence
         }
         let retire: @Sendable ([URL], UUID) async -> String? = { folders, batch in
             // Read right before the tabs retire, as a prompt typed since the checks would start a turn there.
@@ -182,14 +182,14 @@ extension HostEngine {
             if mergedInto != nil, await self.subscribers(of: .workspaces).isEmpty,
                 await !self.onlyIdleAgentsPlaced(in: Set(folders.map(PathKey.normalized) + [folder]))
             {
-                return Self.notIdle
+                return WorkspaceHold.notOnlyIdleAgents.sentence
             }
             if let kept = await self.askToRetire(retiring) { return kept }
             // Re-check after await: an agent may have started there, or a dialog opened about it, while the clients
             // answered; the dialog of the user's own Delete closed as it started.
             if let busy = await working() { return busy }
             let open = await self.dialog(at: folder, besides: byAgent ? nil : origin)
-            return open.map { "It is open in Review's \($0) dialog." }
+            return open.map { WorkspaceHold.openDialog($0).sentence }
         }
         let ran = await runRemovals(delete, read: read, plans: plans, choice: choice, undo: undo, retire: retire)
         let done: GroupDeleteDone
@@ -273,9 +273,9 @@ extension HostEngine {
     ///   leave its worktree registered in git.
     func claimGroupRemoval(of folder: String) -> String? {
         if childStarts.adding.contains(where: { $0.hasPrefix(folder + "\n") }) {
-            return "A project is being added to it right now. Try again when that is done."
+            return WorkspaceHold.addingProject.sentence
         }
-        return claimRemoval(of: folder) ? nil : AgentDelete.beingFinished
+        return claimRemoval(of: folder) ? nil : WorkspaceHold.beingFinished.sentence
     }
 
     /// The kind of the event that tells the clients the records of workspaces of several repositories changed.
@@ -327,7 +327,7 @@ extension HostEngine {
             )
         }
         // Re-check after the wait: a dialog may be open about it now.
-        if let open = dialog(at: folder) { return keep("It is open in Review's \(open) dialog.") }
+        if let open = dialog(at: folder) { return keep(WorkspaceHold.openDialog(open).sentence) }
         if let busy = claimGroupRemoval(of: folder) { return keep(busy) }
         defer { deletes.removing.remove(folder) }
         let choice = RemovalChoice(deleteBranch: request.told.branchChoice)
@@ -338,7 +338,7 @@ extension HostEngine {
         }
         // The agent's turn is over: it counts like any other agent there, should it work again.
         if !busyStatuses(in: Self.folders(of: group), besides: nil).isEmpty {
-            return keep("An agent in it is working.")
+            return keep(WorkspaceHold.agentWorking.sentence)
         }
         if let reason = await deleter.groupAgentRefusal(read, of: group, choice: choice) { return keep(reason) }
         _ = await runGroupDelete(
