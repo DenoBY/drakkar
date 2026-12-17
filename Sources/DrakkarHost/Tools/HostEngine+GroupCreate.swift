@@ -343,7 +343,7 @@ extension HostEngine {
             self?.queueWork(ToldWork(change: .setup(workspace: folder.path(percentEncoded: false), .preparing)) {})
             let entry = ChildEntry.added(name: plan.name, branch: plan.branch, path: folder, waits: waits)
             // The record is the workspace in the engine's list: kept before the answer, while its copies go on.
-            let group = groupRecord(folder.resolvingSymlinksInPath())
+            let group = groupRecord(WorktreePaths.canonical(folder))
             let engine = self
             listed.tell(after: { await engine?.keepGroup(group) }, then: { added(entry) })
         }
@@ -773,7 +773,7 @@ extension HostEngine {
         } catch {
             return refuse(Self.creationFailure(DiskWorkspaceMaker.worktreeError(error)))
         }
-        let worktree = prepared.workspace.path.resolvingSymlinksInPath()
+        let worktree = WorktreePaths.canonical(prepared.workspace.path)
         // Re-check after await: the workspace may have gone meanwhile; a record kept now would bring it back.
         guard var fresh = await groups.load().first(where: { $0.id == group.id }),
             FileManager.default.fileExists(atPath: group.folder.path(percentEncoded: false))

@@ -110,9 +110,9 @@ extension DiskWorkspaceMaker {
         return PreparedGroup(
             name: name,
             branch: branch,
-            // Spelled as this machine's disk resolves it, as git prints worktrees: the record and the projects' lists
-            // match it, and a client on another machine cannot resolve it on its own disk.
-            folder: folder.resolvingSymlinksInPath(),
+            // Spelled by the key of the projects' lists, resolved on this machine's disk: a client on another
+            // machine cannot resolve it on its own.
+            folder: WorktreePaths.canonical(folder),
             ports: added.ports,
             root: root,
             members: members
