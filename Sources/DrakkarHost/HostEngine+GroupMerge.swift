@@ -52,13 +52,13 @@ extension HostEngine {
         if !request.byUser {
             // The asking client checks its own dialogs as they are now: what it told may be a moment old.
             if let open = dialog(at: folder, besides: origin) {
-                return refused(WorkspaceHold.openDialog(open).sentence)
+                return refused(WorkspaceHold.openDialog(open).sentence(of: name))
             }
             let busy = busyStatuses(in: Self.folders(of: group), besides: request.caller)
             if !busy.isEmpty { return refused(AgentStatus.busyRefusal(of: name, statuses: busy)) }
         }
         guard claimRemoval(of: folder) else {
-            return refused(WorkspaceHold.beingFinished.sentence)
+            return refused(WorkspaceHold.beingFinished.sentence(of: name))
         }
         var done = await mergeGroupClaimed(params, group: group, parts: parts)
         deletes.removing.remove(folder)
@@ -149,7 +149,7 @@ extension HostEngine {
         let byAgent = !params.request.byUser
         if byAgent, delete.copy != nil { return ended(kept("Only the user deletes an agent's copy.")) }
         if byAgent, let stop = await agentStop(request, delete) { return ended(stop) }
-        if let busy = claimGroupRemoval(of: folder) { return ended(kept(busy)) }
+        if let hold = claimGroupRemoval(of: folder) { return ended(kept(hold.sentence(of: request.told.name))) }
         defer { deletes.removing.remove(folder) }
         let read: GroupRemovalRead
         switch await deleter.groupRead(delete, agents: deleteAgents) {
@@ -161,7 +161,7 @@ extension HostEngine {
         if byAgent {
             refusal = await deleter.groupAgentRefusal(read, of: delete.group, choice: choice)
         } else {
-            refusal = Self.userRefusal(read, choice: choice)
+            refusal = Self.userRefusal(read, choice: choice, name: request.told.name)
         }
         if let refusal { return ended(kept(refusal)) }
         return await runGroupDelete(
@@ -193,11 +193,11 @@ extension HostEngine {
 
     /// Why the user's Delete after a merge keeps the workspace by what was read: what the Delete dialog would ask
     /// about; `nil` when it goes.
-    private static func userRefusal(_ read: GroupRemovalRead, choice: RemovalChoice) -> String? {
+    private static func userRefusal(_ read: GroupRemovalRead, choice: RemovalChoice, name: String) -> String? {
         switch read.outcome(choice) {
         case .ready: nil
         case .blocked(let reason): reason
-        case .needsConfirmation: "It holds work Delete would ask about. Delete it from Review."
+        case .needsConfirmation: WorkspaceHold.needsConfirmation.sentence(of: name)
         }
     }
 }

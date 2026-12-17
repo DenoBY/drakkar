@@ -245,7 +245,7 @@ package actor FlowPluginImporter: FlowPluginImports {
         do {
             try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         } catch {
-            throw .writeFailed(error.localizedDescription)
+            throw .writeFailed(ErrorText.of(error))
         }
         return root.appending(path: Self.stagePrefix + UUID().uuidString, directoryHint: .isDirectory)
     }
@@ -277,7 +277,7 @@ package actor FlowPluginImporter: FlowPluginImports {
             )
         } catch {
             try? FileManager.default.removeItem(at: staging)
-            throw error as? FlowPluginError ?? .writeFailed(error.localizedDescription)
+            throw error as? FlowPluginError ?? .writeFailed(ErrorText.of(error))
         }
     }
 
@@ -302,7 +302,7 @@ package actor FlowPluginImporter: FlowPluginImports {
                 try replace(folder(name), with: staging)
             }
         } catch {
-            throw .writeFailed(error.localizedDescription)
+            throw .writeFailed(ErrorText.of(error))
         }
         if allowing, let key {
             try approve(key)
@@ -412,7 +412,7 @@ package actor FlowPluginImporter: FlowPluginImports {
         do throws(VersionedFileError) {
             try sourcesFile.replace(with: StoredRecords(plugins: updated))
         } catch {
-            throw .writeFailed(error.sentence)
+            throw .writeFailed(ErrorText.of(error))
         }
         records = updated
     }
@@ -705,7 +705,7 @@ package actor FlowPluginImporter: FlowPluginImports {
             } catch let error as FlowPluginError {
                 throw error
             } catch {
-                throw .writeFailed(error.localizedDescription)
+                throw .writeFailed(ErrorText.of(error))
             }
         }
 
@@ -749,7 +749,7 @@ package actor FlowPluginImporter: FlowPluginImports {
             } catch let error as FlowPluginError {
                 throw error
             } catch {
-                throw .writeFailed(error.localizedDescription)
+                throw .writeFailed(ErrorText.of(error))
             }
         }
     }
@@ -928,7 +928,7 @@ package actor FlowPluginImporter: FlowPluginImports {
         case GitError.timedOut: "it took too long"
         case GitError.gitNotFound: "git is not installed"
         case PersistenceError.writeFailed(_, let reason), PersistenceError.readFailed(_, let reason): reason
-        default: error.localizedDescription
+        default: ErrorText.of(error)
         }
     }
 
@@ -992,7 +992,7 @@ package actor FlowPluginImporter: FlowPluginImports {
             }
         } catch {
             try? FileManager.default.removeItem(at: staging)
-            throw .writeFailed(error.localizedDescription)
+            throw .writeFailed(ErrorText.of(error))
         }
     }
 }

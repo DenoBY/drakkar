@@ -232,7 +232,7 @@ package actor LanguageServer: LanguageServerSession {
             )
         } catch {
             let failure = LSPError.launchFailed("\((executable as NSString).lastPathComponent): \(ErrorText.of(error))")
-            setState(.failed(reason: failure.description))
+            setState(.failed(reason: ErrorText.of(failure)))
             throw failure
         }
         // Re-check after await: stop() may have run while the server started, and nobody would stop it then.

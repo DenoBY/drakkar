@@ -920,8 +920,8 @@ extension HostEngine {
                 events: { _ in }
             )
         } catch {
-            let failure = DiskWorkspaceMaker.worktreeError(error)
-            return AgentToolAnswer(text: WorkspaceSettingsWords.trialNotMade(name, failure.sentence), isError: true)
+            let failure = ErrorText.of(DiskWorkspaceMaker.worktreeError(error))
+            return AgentToolAnswer(text: WorkspaceSettingsWords.trialNotMade(name, failure), isError: true)
         }
         let trial = ToolWorkspace(name: name, path: prepared.workspace.path, isMain: false, branch: branch)
         let command = await maker.settings(of: project.root, preferences: preferences).setup ?? ""

@@ -110,7 +110,7 @@ struct ConflictsSyncedOnDiskTests {
             review.notice
                 == .failure(
                     title: "Nothing merged",
-                    detail: "Its agent is working — a rebase rewrites the branch under it. Try again when it stops."
+                    detail: WorkspaceHold.agentWorkingBeforeRebase.sentence(of: workspace.name)
                 )
         )
         #expect(read(Self.skill, in: workspace.path) == Self.workspaces)

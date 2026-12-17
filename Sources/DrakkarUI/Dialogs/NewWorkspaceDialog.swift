@@ -535,7 +535,7 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
                 let opener = "\(AgentKind.defaultAgent.mark) \(AgentKind.defaultAgent.name.capitalized)"
                 text.append(
                     NSAttributedString(
-                        string: "Your \(count) uncommitted change\(count == 1 ? " is" : "s are") not copied",
+                        string: "Your \(plural(count, "uncommitted change")) \(count == 1 ? "is" : "are") not copied",
                         attributes: strong
                     )
                 )

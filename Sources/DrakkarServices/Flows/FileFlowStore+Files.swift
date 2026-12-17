@@ -56,7 +56,7 @@ extension FileFlowStore {
         do {
             try FileManager.default.removeItem(at: file)
         } catch {
-            throw .writeFailed(path: file.path(percentEncoded: false), reason: error.localizedDescription)
+            throw .writeFailed(path: file.path(percentEncoded: false), reason: ErrorText.of(error))
         }
         ownWrites[key] = .some(nil)
     }

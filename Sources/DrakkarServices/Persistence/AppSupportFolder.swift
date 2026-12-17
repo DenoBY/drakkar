@@ -78,7 +78,7 @@ enum WholeFile {
         } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
             return nil
         } catch {
-            throw .readFailed(path: url.path(percentEncoded: false), reason: error.localizedDescription)
+            throw .readFailed(path: url.path(percentEncoded: false), reason: ErrorText.of(error))
         }
     }
 

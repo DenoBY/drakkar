@@ -327,7 +327,7 @@ extension DiskWorkspaceMaker {
         } catch .entryNotFound {
             // `git worktree prune` got there first.
         } catch {
-            problems.append(error.sentence)
+            problems.append(ErrorText.of(error))
         }
         if let problem = await deleteBranch(of: record) {
             problems.append(problem)

@@ -95,7 +95,7 @@ extension SSHFailure: UserFacingError {
         case .commandNotFound: "drakkar-host of this build is not on the server."
         case .timedOut: "The server stopped answering."
         case .signInNeeded: "ssh needs a password, a code or a host key: connect again to answer."
-        case .local(let error): error.sentence
+        case .local(let error): ErrorText.of(error)
         }
     }
 }

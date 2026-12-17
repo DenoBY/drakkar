@@ -37,7 +37,8 @@ extension DiskWorkspaceMaker {
         } catch .readFailed(let path, let reason), .writeFailed(let path, let reason) {
             throw WorktreeError.fileOperationFailed(path: path, reason: reason)
         } catch {
-            throw WorktreeError.fileOperationFailed(path: exclude.path(percentEncoded: false), reason: error.sentence)
+            let path = exclude.path(percentEncoded: false)
+            throw WorktreeError.fileOperationFailed(path: path, reason: ErrorText.of(error))
         }
     }
 }

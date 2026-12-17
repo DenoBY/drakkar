@@ -334,13 +334,13 @@ struct WorkspaceToolApplyTests {
         let folder = fixture.folder.deletingLastPathComponent().appending(path: trial.name, directoryHint: .isDirectory)
         let kept = WorkspaceToolApplied.TrialMade(
             workspace: folder,
-            delete: .kept("It is open in Review's Delete dialog.")
+            delete: .kept("setup-trial-2 is open in Review's Delete dialog.")
         )
         let made = await Self.trial(fixture, applied: WorkspaceToolApplied(id: trial.id, outcome: .trialMade(kept)))
         #expect(!made.isError && made.change == nil)
         #expect(
             made.text
-                == #"{"deleted":"Not deleted: It is open in Review's Delete dialog.","setup":"no run recorded","#
+                == #"{"deleted":"Not deleted: setup-trial-2 is open in Review's Delete dialog.","setup":"no run recorded","#
                 + #""workspace":"setup-trial-2"}"#
         )
         #expect(await engine.settingsRuns.trials.count == 1)

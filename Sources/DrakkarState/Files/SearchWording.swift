@@ -1,3 +1,4 @@
+import DrakkarModel
 import Foundation
 
 /// The counter of a search, worded the same in ⌘F of the editor and of a conversation and in ⇧⌘F.
@@ -15,8 +16,8 @@ package nonisolated enum SearchCounter {
     /// A search that stopped at its line limit has more than it counts: `2000 matches+`. Files git
     /// ignores are written only when there are some.
     package static func summary(matches: Int, files: Int, isTruncated: Bool, ignoredFiles: Int) -> String {
-        let matchWords = matches == 1 ? "1 match" : "\(matches) matches"
-        let fileWords = files == 1 ? "1 file" : "\(files) files"
+        let matchWords = plural(matches, "match", "matches")
+        let fileWords = plural(files, "file")
         let ignored = ignoredFiles > 0 ? " · \(ignoredFiles) ignored" : ""
         return "\(matchWords)\(isTruncated ? "+" : "") in \(fileWords)\(ignored)"
     }

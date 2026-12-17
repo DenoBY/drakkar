@@ -111,7 +111,7 @@ struct WorkspaceGroupToolTests {
             Issue.record("expected the Delete to keep the workspace, got \(String(describing: done.deleted))")
             return
         }
-        #expect(refusal.reason == WorkspaceHold.addingProject.sentence)
+        #expect(refusal.reason == WorkspaceHold.addingProject.sentence(of: group.name))
         #expect(FileManager.default.createFile(atPath: go, contents: nil))
         let added = await adding.value
         #expect(!added.isError, "\(added.text)")

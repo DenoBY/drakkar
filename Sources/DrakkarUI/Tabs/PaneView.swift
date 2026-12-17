@@ -585,7 +585,7 @@ extension PaneView {
 
     /// `3 notes wait for dev-1`, `1 note waits for dev-1`.
     static func waitingWords(_ count: Int, for machine: String) -> String {
-        (count == 1 ? "1 note waits" : "\(count) notes wait") + " for \(machine)"
+        plural(count, "note") + (count == 1 ? " waits" : " wait") + " for \(machine)"
     }
 
     /// When a server restarted, as the Lost strip says it: `03:12` today, `3 Sep 03:12` before.

@@ -204,7 +204,7 @@ extension HostEngine {
                 saved = entry
             }
         } catch {
-            throw AutomationToolRefusal(error.description)
+            throw AutomationToolRefusal(error.agentSentence)
         }
         await noteAuthor(of: saved, before: shown?.hash, all: all, by: author(of: params.agentID, as: caller))
         return AutomationToolAnswers.saved(saved, created: shown == nil, on: (facts?.savedOn ?? .server).name)
@@ -307,7 +307,7 @@ extension HostEngine {
                 now: parts.now()
             )
         } catch {
-            throw AutomationToolRefusal("Couldn't ask for the run: \(error.description)")
+            throw AutomationToolRefusal("Couldn't ask for the run: \(error.agentSentence)")
         }
         return AutomationToolAnswers.started(entry)
     }

@@ -1006,7 +1006,8 @@ package final class AppStore {
                 }
             }
         case .snapshot(let records): adoptAgentRecords(records)
-        case .trouble(let trouble): Self.hookLog.error("An agent's hooks are in trouble", detail: "\(trouble)")
+        case .trouble(let trouble, let detail):
+            Self.hookLog.error("An agent's hooks are in trouble", detail: detail.map { "\(trouble): \($0)" } ?? trouble)
         }
     }
 
@@ -1294,7 +1295,7 @@ package final class AppStore {
 
     /// `claude created 3 workspaces · login-form, token-refresh, api-auth`.
     static func createdBody(_ names: [String], by agent: AgentKind) -> String {
-        let count = names.count == 1 ? "1 workspace" : "\(names.count) workspaces"
+        let count = plural(names.count, "workspace")
         return "\(agent.name) created \(count) · " + names.joined(separator: ", ")
     }
 

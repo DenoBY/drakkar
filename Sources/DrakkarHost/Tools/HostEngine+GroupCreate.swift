@@ -161,8 +161,8 @@ extension HostEngine {
             let isRoot = PathKey.normalized(root.path) == project.key
             // The root's own repository is in every workspace, from the task's base unless the task names it.
             guard let asked = named[root.name] ?? (isRoot ? task.base : nil) else { continue }
-            if asked == .parent, let failure = failures[root.name] {
-                plan.refusal = "\(root.name) not added to the parent workspace: \(failure)"
+            if asked == .parent, let reason = failures[root.name] {
+                plan.refusal = "\(root.name) not added to the parent workspace: \(reason)"
                 return plan
             }
             let member = parent?.member(of: root.path)
@@ -353,9 +353,8 @@ extension HostEngine {
         } catch {
             made.end()
             await listed.wait()
-            let message =
-                if case .git(let failure) = error.error { failure.sentence } else { String(describing: error.error) }
-            added(ChildEntry.failed(CreationFailureWords(error, root: project.root, message: message).sentence))
+            let words = CreationFailureWords(error, root: project.root, message: ErrorText.of(error.error))
+            added(ChildEntry.failed(words.sentence))
             return
         }
         // The maker resolved the folder as git prints worktrees, so the projects' lists find them.

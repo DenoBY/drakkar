@@ -179,7 +179,7 @@ package nonisolated struct SessionAsk: Sendable, Hashable {
         let name = first.split(separator: "/").last.map(String.init) ?? first
         let others = places.count - 1
         guard others > 0 else { return name }
-        return "\(name) · +\(others) " + (others == 1 ? "file" : "files")
+        return "\(name) · +" + plural(others, "file")
     }
 }
 

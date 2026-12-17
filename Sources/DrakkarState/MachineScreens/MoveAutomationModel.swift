@@ -1,3 +1,4 @@
+import DrakkarModel
 import Foundation
 import Observation
 
@@ -161,7 +162,7 @@ package final class MoveAutomationModel: MoveSheetModel {
                 sheet.link = "Other ways to add \(project)…"
             }
             sheet.lines.append(
-                .init(facts.automation, icon: .automation, detail: "\(facts.runs) run\(facts.runs == 1 ? "" : "s")")
+                .init(facts.automation, icon: .automation, detail: plural(facts.runs, "run"))
             )
             if case .failed(let reason) = stage {
                 sheet.problem = .init(

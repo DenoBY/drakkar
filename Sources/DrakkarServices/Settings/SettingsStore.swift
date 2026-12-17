@@ -83,7 +83,7 @@ package actor FileSettingsStore: SettingsStore {
         do {
             content = try fileAsRead.content(for: settings)
         } catch {
-            throw .writeFailed(path: path, reason: error.localizedDescription)
+            throw .writeFailed(path: path, reason: ErrorText.of(error))
         }
         do throws(VersionedFileError) {
             try file.write(content)

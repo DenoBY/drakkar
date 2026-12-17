@@ -357,7 +357,7 @@ extension ProjectStore {
             notice = .failure(title: "No agent worktrees deleted", detail: detail ?? "")
             return
         }
-        let name = removed == 1 ? "1 clean agent worktree" : "\(removed) clean agent worktrees"
+        let name = plural(removed, "clean agent worktree")
         notice = .removedCopies(
             title: "Deleted \(name)",
             detail: detail,

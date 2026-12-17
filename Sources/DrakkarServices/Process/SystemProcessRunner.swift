@@ -383,7 +383,7 @@ private final class RunningProcess: Sendable {
         if let script { ScriptFile.remove(script) }
         input?.end()
         continuation.finish(
-            throwing: ProcessError.launchFailed(executable: name, reason: error.localizedDescription)
+            throwing: ProcessError.launchFailed(executable: name, reason: ErrorText.of(error))
         )
     }
 

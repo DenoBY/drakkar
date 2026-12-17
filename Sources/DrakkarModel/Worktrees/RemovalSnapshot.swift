@@ -132,6 +132,11 @@ package struct RemovalSnapshot: Sendable, Hashable, Codable {
         return confirmed
     }
 
+    /// Why a Delete the user confirmed stops: `files` turned up uncommitted since the dialog read the workspace.
+    package static func newUncommitted(_ files: [String]) -> String {
+        "New uncommitted files: " + files.joined(separator: ", ")
+    }
+
     /// What changed in a workspace since a dialog or an agent's Delete read it, `nil` when nothing did.
     ///
     /// - Parameters:
@@ -154,7 +159,7 @@ package struct RemovalSnapshot: Sendable, Hashable, Codable {
     ) -> String? {
         let added = Set(nowUncommitted).subtracting(uncommitted)
         if !added.isEmpty {
-            return "New uncommitted files: " + added.sorted().joined(separator: ", ")
+            return newUncommitted(added.sorted())
         }
         if let tip, nowHead != tip {
             return "The branch got new commits."

@@ -101,7 +101,7 @@ package struct MovedWorkspace: Sendable, Hashable {
         var parts: [String] = []
         if agentTabs > 0 {
             parts.append(
-                "\(agentTabs) agent tab\(agentTabs == 1 ? "" : "s") reopened there; each continues its "
+                "\(plural(agentTabs, "agent tab")) reopened there; each continues its "
                     + "conversation with your next message."
             )
         }

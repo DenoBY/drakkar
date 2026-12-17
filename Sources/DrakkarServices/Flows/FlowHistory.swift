@@ -126,7 +126,7 @@ struct FlowHistory: Sendable {
             try FileManager.default.createDirectory(at: history, withIntermediateDirectories: true)
             try FileManager.default.moveItem(atPath: PathKey.plain(folder), toPath: PathKey.plain(kept))
         } catch {
-            throw .writeFailed(path: folder.path(percentEncoded: false), reason: error.localizedDescription)
+            throw .writeFailed(path: folder.path(percentEncoded: false), reason: ErrorText.of(error))
         }
         let folders =
             ((try? FileManager.default.contentsOfDirectory(atPath: history.path(percentEncoded: false))) ?? [])
@@ -154,7 +154,7 @@ struct FlowHistory: Sendable {
             try FileManager.default.createDirectory(at: history, withIntermediateDirectories: true)
             try FileManager.default.moveItem(atPath: PathKey.plain(folder), toPath: PathKey.plain(kept))
         } catch {
-            throw .writeFailed(path: folder.path(percentEncoded: false), reason: error.localizedDescription)
+            throw .writeFailed(path: folder.path(percentEncoded: false), reason: ErrorText.of(error))
         }
     }
 

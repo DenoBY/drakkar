@@ -27,8 +27,7 @@ extension AgentStatus {
             guard case .waiting(_, _, let count) = status else { return sum }
             return sum + count
         }
-        let count = workspaces == 1 ? "1 workspace" : "\(workspaces) workspaces"
-        return "\(name)'s agent is waiting for \(count)."
+        return "\(name)'s agent is waiting for \(plural(workspaces, "workspace"))."
     }
 
     /// `a background shell`, `2 background shells`, or `3 background tasks` for tasks of several kinds.

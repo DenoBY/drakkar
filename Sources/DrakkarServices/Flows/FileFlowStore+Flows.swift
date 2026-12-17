@@ -126,7 +126,7 @@ extension FileFlowStore {
         do throws(VersionedFileError) {
             try versionedManifest(flow).keepOlderCopy()
         } catch {
-            throw .writeFailed(path: file.path(percentEncoded: false), reason: error.sentence)
+            throw .writeFailed(path: file.path(percentEncoded: false), reason: ErrorText.of(error))
         }
         try write(FlowFile.serialize(manifest), to: file, key: key(flow, FlowFile.manifestName))
     }

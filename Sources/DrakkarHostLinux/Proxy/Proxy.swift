@@ -1,3 +1,5 @@
+import DrakkarModel
+
 #if canImport(Musl)
     import Musl
 #elseif canImport(Glibc)
@@ -31,7 +33,7 @@ package enum Proxy {
         do {
             folder = try HostFolder.ofCurrentUser()
         } catch {
-            POSIX.writeAll(STDERR_FILENO, Array("drakkar-host: \(error)\n".utf8))
+            POSIX.writeAll(STDERR_FILENO, Array("drakkar-host: \(ErrorText.of(error))\n".utf8))
             return 1
         }
         let log = LinuxPlatform(logFile: try? folder.logFile(), process: "proxy").log

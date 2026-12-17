@@ -88,9 +88,9 @@ final class AwakeKeeper {
     /// Why the machine is held, as its list of what keeps it awake names it.
     private var reason: String {
         var parts: [String] = []
-        if work.agents > 0 { parts.append(work.agents == 1 ? "1 agent working" : "\(work.agents) agents working") }
+        if work.agents > 0 { parts.append(plural(work.agents, "agent") + " working") }
         if work.runCount > 0 {
-            parts.append(work.runCount == 1 ? "1 automation running" : "\(work.runCount) automations running")
+            parts.append(plural(work.runCount, "automation") + " running")
         }
         return "Drakkar: " + parts.joined(separator: ", ")
     }

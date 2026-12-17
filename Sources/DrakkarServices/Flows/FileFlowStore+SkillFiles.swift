@@ -93,7 +93,7 @@ extension FileFlowStore {
         do {
             trashed = try trash(url)
         } catch {
-            throw .writeFailed(path: PathKey.plain(url), reason: error.localizedDescription)
+            throw .writeFailed(path: PathKey.plain(url), reason: ErrorText.of(error))
         }
         defer { refresh() }
         ownWrites[key(flow, change.path(of: path))] = .some(nil)
@@ -274,7 +274,7 @@ extension FileFlowStore {
             do {
                 try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false)
             } catch {
-                throw .writeFailed(path: PathKey.plain(url), reason: error.localizedDescription)
+                throw .writeFailed(path: PathKey.plain(url), reason: ErrorText.of(error))
             }
         }
     }

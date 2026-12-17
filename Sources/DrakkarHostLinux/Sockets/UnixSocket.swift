@@ -1,3 +1,5 @@
+import DrakkarModel
+
 #if canImport(Musl)
     import Musl
 #elseif canImport(Glibc)
@@ -12,7 +14,7 @@ package struct PeerCredentials: Sendable, Hashable {
 }
 
 /// A unix socket of this user's to connect to cannot be used.
-package enum UnixSocketError: Error, Hashable, Sendable, CustomStringConvertible {
+package enum UnixSocketError: Error, Hashable, Sendable, UserFacingError, CustomStringConvertible {
     /// Nobody listens there: no socket, or one its listener left behind.
     case absent
     /// The listener does not take the connection now: its backlog is full, it hangs.
@@ -29,7 +31,7 @@ package enum UnixSocketError: Error, Hashable, Sendable, CustomStringConvertible
         case .unanswered: "the listener does not answer"
         case .foreign(let uid): "the listener is uid \(uid)"
         case .tooLong: "the path is too long for a socket"
-        case .failed(let error): error.description
+        case .failed(let error): ErrorText.of(error)
         }
     }
 }

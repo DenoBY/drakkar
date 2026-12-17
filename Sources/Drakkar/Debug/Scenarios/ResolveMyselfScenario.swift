@@ -543,7 +543,7 @@ enum ResolveMyselfScenario {
             try s.user.press(try s.ui.button(run, in: window, inside: dialog))
         } expect: {
             let dialog = try s.ui.requireDialog("Can’t merge cleanly", in: window)
-            let count = files == 1 ? "1 file" : "\(files) files"
+            let count = plural(files, "file")
             _ = try s.ui.label(
                 "main and \(workspace.name) changed the same lines in \(count). Nothing was merged: main is untouched.",
                 in: window,

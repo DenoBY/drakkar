@@ -147,7 +147,7 @@ package actor FileMachineList: MachineListStore {
         do {
             written = try JSONDecoder().decode([String: JSONValue].self, from: encoder().encode(list))
         } catch {
-            throw .writeFailed(path: url.path(percentEncoded: false), reason: error.localizedDescription)
+            throw .writeFailed(path: url.path(percentEncoded: false), reason: ErrorText.of(error))
         }
         written["servers"] = .array((written["servers"]?.arrayValue ?? []) + unread)
         do throws(VersionedFileError) {

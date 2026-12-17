@@ -1,3 +1,4 @@
+import DrakkarModel
 import Synchronization
 
 #if canImport(Darwin)
@@ -86,7 +87,7 @@ package final class RotatingLogFile: Sendable {
 }
 
 /// Why a log file cannot be written: the call that failed, the file and `errno`, or what was wrong with the file.
-package struct LogFileError: Error, Hashable, Sendable, CustomStringConvertible {
+package struct LogFileError: Error, Hashable, Sendable, UserFacingError, CustomStringConvertible {
     package var call: String
     package var path: String
     package var reason: String

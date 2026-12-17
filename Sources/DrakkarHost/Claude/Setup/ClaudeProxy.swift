@@ -51,7 +51,7 @@ package struct ClaudeProxy: Sendable {
                 try stored.remove()
             }
         } catch {
-            throw .diskFailed(error.sentence)
+            throw .diskFailed(ErrorText.of(error))
         }
     }
 

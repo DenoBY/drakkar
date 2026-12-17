@@ -208,7 +208,7 @@ extension FileFlowStore {
                 withIntermediateDirectories: true
             )
         } catch {
-            throw .writeFailed(path: target, reason: error.localizedDescription)
+            throw .writeFailed(path: target, reason: ErrorText.of(error))
         }
         guard renamex_np(source, target, UInt32(RENAME_EXCL)) == 0 else {
             throw .writeFailed(path: target, reason: String(cString: strerror(errno)))

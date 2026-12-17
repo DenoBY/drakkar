@@ -212,14 +212,15 @@ extension ProjectStore {
     /// it is still listed on the same target, its tabs hold only idle agents, and no setup, Merge or Delete runs there.
     func keepsMergedChild(_ workspace: WorkspaceModel, _ retiring: DeleteRetiring, into: MergeTarget) -> String? {
         if retiring.group == nil, mergeTarget(of: workspace).branch != into.branch {
-            return "Where it merges changed meanwhile."
+            return WorkspaceHold.targetChanged.sentence(of: workspace.name)
         }
         return removalHold(
             of: workspace,
             folders: retiring.folders,
             group: retiring.group,
             checking: [.reviewBusy, .finishing, .running, .onlyIdleAgents, .unsaved]
-        )?.sentence
+        )?
+        .sentence(of: workspace.name)
     }
 
     /// Undo on the notice of a merged child Drakkar removed, or of Clean up: brings the folders back.
@@ -254,7 +255,7 @@ extension AppStore {
         guard let project = projectOrMember(at: retiring.project) else {
             return await hostDeletes.retired(DeleteRetiredParams(id: retiring.id, kept: nil))
         }
-        var kept: String? = "It is no longer listed."
+        var kept: String? = AgentDelete.gone(retiring.name)
         if let workspace = project.workspace(at: retiring.workspace) {
             kept = project.keepsMergedChild(workspace, retiring, into: into)
             if kept == nil {

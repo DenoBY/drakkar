@@ -127,6 +127,7 @@ struct AgentRunTests {
         var mark: String { base.mark }
         var installGuide: URL? { base.installGuide }
         var signInCommand: String { base.signInCommand }
+        var instructionFiles: String { base.instructionFiles }
         var sessionVariables: SessionVariables { base.sessionVariables }
         var flowDialect: (any FlowDialect)? { base.flowDialect }
         var timings: AgentTimings { base.timings }

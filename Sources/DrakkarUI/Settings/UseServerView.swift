@@ -97,7 +97,7 @@ struct UseServerView: View {
         HStack(spacing: DesignTokens.Space.s8) {
             Text(project.name).font(fonts.field).fontWeight(.medium).foregroundStyle(Theme.Color.textBody.color)
             if let count = project.workspaces, count > 0 {
-                Text("· \(count) workspace\(count == 1 ? "" : "s")").font(fonts.small)
+                Text("· " + plural(count, "workspace")).font(fonts.small)
                     .foregroundStyle(Theme.Color.textMuted.color)
             }
             Spacer(minLength: DesignTokens.Space.s8)

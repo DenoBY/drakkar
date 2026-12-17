@@ -187,7 +187,7 @@ extension FileFlowStore {
         do {
             try FlowSkillFolder.write(files, into: item.url)
         } catch {
-            throw .writeFailed(path: item.url.path(percentEncoded: false), reason: error.localizedDescription)
+            throw .writeFailed(path: item.url.path(percentEncoded: false), reason: ErrorText.of(error))
         }
         for file in files where FlowSkillFolder.isSafe(file.path) {
             ownWrites[key(flow, "\(item.path)/\(file.path)")] = file.digest

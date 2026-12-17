@@ -148,7 +148,7 @@ extension FileFlowStore {
         } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
             return nil
         } catch {
-            throw FlowFileError(file: FlowFile.manifestName, problem: .unreadable(error.localizedDescription))
+            throw FlowFileError(file: FlowFile.manifestName, problem: .unreadable(ErrorText.of(error)))
         }
         let manifest = versionedManifest(flow)
         switch manifest.settlingOlder(manifest.decode(data)) {
@@ -196,7 +196,7 @@ extension FileFlowStore {
         do {
             return try Data(contentsOf: file)
         } catch {
-            throw FlowFileError(file: file.lastPathComponent, problem: .unreadable(error.localizedDescription))
+            throw FlowFileError(file: file.lastPathComponent, problem: .unreadable(ErrorText.of(error)))
         }
     }
 

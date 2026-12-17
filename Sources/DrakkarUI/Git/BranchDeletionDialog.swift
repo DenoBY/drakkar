@@ -102,7 +102,7 @@ struct BranchDeletionQuestion: Equatable {
 
     /// `1 branch`, `6 branches`.
     static func branches(_ count: Int) -> String {
-        count == 1 ? "1 branch" : "\(count) branches"
+        plural(count, "branch", "branches")
     }
 
     /// The branch's name, led by its project's in a folder of several: `api · feature/x`.

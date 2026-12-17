@@ -526,7 +526,7 @@ package final class AutomationsStore {
             .message(
                 NoticeMessage(
                     .error,
-                    title: count == 1 ? "Stopped 1 run" : "Stopped \(count) runs",
+                    title: "Stopped " + plural(count, "run"),
                     detail: "To stop runs on schedule, set Run automations to Off in Settings."
                 )
             ),
