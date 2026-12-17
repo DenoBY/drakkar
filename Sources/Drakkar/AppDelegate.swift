@@ -54,6 +54,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var servers: ServerWiring?
     /// The terminals of the sessions on servers in panes.
     private var serverTerminals: AttachedTerminals?
+    /// This Mac's host, which the quit stops once the machines let go of it.
+    private var thisMacEngine: HostEngine?
     /// Why this Mac is kept awake now, for Settings › General.
     private var settingsAwake: SettingsAwake?
     private var connectionsSync: SettingsConnectionsSync?
@@ -259,6 +261,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 headlessClaude: environment.headlessClaude
             )
         )
+        thisMacEngine = thisMacHooks.engine
         let thisMacGit = HostGitClient(client: thisMac.client)
         let thisMacFiles = HostProjectFiles(client: thisMac.client, failed: ThisMacHost.failed)
         var services = Self.makeServices(
@@ -336,8 +339,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         let thisMacServers = HostLanguageServers(client: thisMac.client)
         installFiles(locator: locator, files: thisMacFiles, machine: thisMacServers)
-        machines?.onOpenInTab = { [weak coordinator] command in coordinator?.typeInNewTab(command) }
-        machines?.onShowWelcome = { [weak coordinator] in coordinator?.showWelcome() }
+        machines?.windows = self
+        store.machineRestarts = self
         let reviews = ReviewCenter(services: Self.makeReviewServices(thisMac: thisMac.client))
         store.reviews = reviews
         let review = ReviewCoordinator(center: reviews, pool: pool)
@@ -380,7 +383,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         coordinator.welcome?.onOpenOnServer = hooks.machineSheets?.openFolder
         screens.settingsModel.machines = machines?.model
-        machines?.onShowMachines = { [weak screens] in screens?.openSettings(page: SettingsPage.machines.rawValue) }
         let settingsAwake = SettingsAwake(app: store, settings: screens.settingsModel)
         settingsAwake.start()
         self.settingsAwake = settingsAwake
@@ -401,8 +403,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 app: store,
                 machines: machines,
                 settings: screens.settingsModel
-            )
-            automationMachines.openShell = { [weak places = servers?.places] machine, project in
+            ) { [weak places = servers?.places] machine, project in
                 places?.openShell(on: machine, project: project) ?? false
             }
             automationMachines.start()
@@ -531,8 +532,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// What quitting stops, in order: the app's own services around the store's part.
     private func quitServices() -> ServiceGroup {
         let (store, updates, channel, servers, serverTerminals) = (store, updates, channel, servers, serverTerminals)
-        let stop = ServiceGroup.Wait.within(AppStore.quitStopLimit)
-        let machineStop = ServiceGroup.Wait.within(AppStore.quitMachineStopLimit)
+        let engine = thisMacEngine
+        let stop = ServiceGroup.Wait.ownWork
+        let machineStop = ServiceGroup.Wait.processes
         return ServiceGroup(
             [
                 // A launch from now on must not hand its folders to a Drakkar that is going away; it waits for the
@@ -543,6 +545,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             ]
                 + (store?.quitServices ?? [])
                 + [
+                    // Each step of its own has its limit; a write of the user's data waits to its end.
+                    ServiceGroup.Entry("this Mac's engine", waits: .toEnd) { await engine?.stop() },
                     ServiceGroup.Entry("the connections' servers", waits: machineStop) {
                         await store?.connections.gateway?.stopAll()
                     },
@@ -801,7 +805,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             version: version
         )
         var services = StoreServices(
-            git: git,
+            git: MachineGit(git: git, workspaceSettings: HostWorkspaceSettings(client: client)),
             worktrees: environment.worktrees(
                 git: git,
                 workspaceSettings: HostWorkspaceSettings(client: client),
@@ -824,7 +828,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             fileWatcher: watcher,
             folderWatcher: HostFolderWatcher(client: client),
             files: ThisMacHost.fileProbe(of: client),
-            workspaceSettings: HostWorkspaceSettings(client: client),
             agentFiles: HostAgentFiles(client: client),
             playSound: playSound,
             // Without its .zshenv, a zsh pointed at the folder would skip the user's rc files.
@@ -842,6 +845,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             workspaceRuns: HostWorkspaceRunLog(client: client, failed: ThisMacHost.failed),
             supportFolder: folder.url,
             agents: adapters.agents.registry,
+            createFolder: { try FolderMaker().make(at: $0) },
             automations: automations
         )
         services.connectionsSource = KeychainConnectionsSource(config: automations.connections)
@@ -957,7 +961,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             flowFold: FlowSlug.folded,
             keepAwake: keepAwake
         )
-        Task { await engine.followLid() }
+        engine.background.follow { await engine.followLid() }
         let host = LocalHost(
             hostId: identity.hostId,
             build: build,
@@ -988,30 +992,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let folder = environment.folder
         let isFromApp = BackgroundCommands.isFromApp
         let usesStandardFolder = folder.isStandard
-        let connections = ConnectionsConfig(folder: folder, keychain: environment.connectionsKeychain)
+        let connections = ConnectionServices(
+            folder: folder,
+            keychain: environment.connectionsKeychain,
+            client: MCPClient(clientVersion: version),
+            processes: runner
+        )
         let agent = AutomationLaunchAgent(
             bundleID: Bundle.main.bundleIdentifier ?? "dev.drakkar",
             launchAgents: environment.home.appending(path: "Library/LaunchAgents", directoryHint: .isDirectory),
             program: BackgroundCommands.program,
             control: SystemLaunchControl(processes: runner)
         )
-        return AutomationServices(
+        return AutomationAssembly.services(
             folder: folder,
-            host: HostAutomations(client: client),
-            inbox: HostInbox(client: client),
-            connections: connections,
-            background: AutomationBackgroundControl(
-                agent: agent,
-                ownsJob: isFromApp && usesStandardFolder,
-                processes: runner,
-                program: BackgroundCommands.program
-            ),
-            launchAgent: agent,
-            isFromApp: isFromApp,
-            usesStandardFolder: usesStandardFolder,
-            client: MCPClient(clientVersion: version).signingIn(with: connections.signIns),
-            processes: runner,
+            thisMac: client,
             home: environment.home,
+            connections: connections,
+            job: AutomationAssembly.Job(
+                agent: agent,
+                program: BackgroundCommands.program,
+                processes: runner,
+                ownsJob: isFromApp && usesStandardFolder,
+                isFromApp: isFromApp,
+                usesStandardFolder: usesStandardFolder
+            ),
             openInBrowser: environment.openInBrowser { url in await MainActor.run { NSWorkspace.shared.open(url) } }
         )
     }
@@ -1096,5 +1101,26 @@ extension AppDelegate: AppPerformer {
         case .installInTerminal(let project, let command):
             coordinator?.installInTerminal(command, in: project)
         }
+    }
+}
+
+extension AppDelegate: MachineWindows {
+    func openInTab(_ command: String) {
+        coordinator?.typeInNewTab(command)
+    }
+
+    func showWelcome() {
+        coordinator?.showWelcome()
+    }
+
+    func showMachines() {
+        screens?.openSettings(page: SettingsPage.machines.rawValue)
+    }
+}
+
+extension AppDelegate: MachineRestartDelegate {
+    func sessionsEnded(withMachine host: HostID, panes: [(store: ProjectStore, tab: TabModel)], at: Date) {
+        guard let store else { return }
+        MachineNews.tellRestart(of: host, panes: panes, at: at, in: store)
     }
 }

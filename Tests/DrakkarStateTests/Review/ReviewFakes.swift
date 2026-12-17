@@ -687,6 +687,8 @@ struct ReviewHarness {
     let store: AppStore
     let git: ReviewGit
     let center: ReviewCenter
+    /// The agents' terminals, which take the text sent.
+    let terminals = AgentTerminals()
     let root: URL
     let appState: FakeAppState
     /// Text sent to agents, in order.
@@ -711,7 +713,7 @@ struct ReviewHarness {
         let worktrees = ReviewWorktrees(git: git)
         store = AppStore(
             services: StoreServices(
-                git: git,
+                git: MachineGit(git: git, workspaceSettings: WorkspaceSettingsDisk(log: DrakkarLog.silent)),
                 worktrees: worktrees,
                 adapters: AgentAdapterSet([
                     ClaudeAdapter(
@@ -727,13 +729,13 @@ struct ReviewHarness {
                 fileWatcher: FakeWatcher(),
                 folderWatcher: FakeWatcher(),
                 files: files,
-                workspaceSettings: WorkspaceSettingsDisk(log: DrakkarLog.silent),
                 agentFiles: agentFiles ?? AgentFilesSync.onThisMac,
                 environment: [:],
                 inventory: worktrees,
                 occupancy: worktrees,
                 commandLines: DarwinProcessTable(),
-                leftBehind: MachineProcesses.onThisMac()
+                leftBehind: MachineProcesses.onThisMac(),
+                createFolder: { try FolderMaker().make(at: $0) }
             ),
             thisMac: .inProcess()
         )
@@ -766,7 +768,8 @@ struct ReviewHarness {
         // As the app wires it: a project reaches its review before Review was opened.
         store.reviews = center
         let sent = self.sent
-        center.sendToAgent = { _, pane, text in
+        center.delegate = terminals
+        terminals.send = { text, pane in
             sent.items.withLock { $0.append(text) }
             sent.panes.withLock { $0.append(pane.id) }
             return true

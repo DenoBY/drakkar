@@ -13,7 +13,7 @@ package final class SettingsAutomationMachines {
     private weak var settings: SettingsModel?
     /// Open terminal on <machine> of a move: a shell there, in the project's place when it has one; false when nothing
     /// opened.
-    package var openShell: (_ machine: String, _ project: URL?) -> Bool = { _, _ in false }
+    private let openShell: (_ machine: String, _ project: URL?) -> Bool
     private var model: AutomationMachines?
     private var loop: ObservationLoop?
     /// The moves under way, by the automation's row: a move goes on after its sheet closed.
@@ -23,10 +23,18 @@ package final class SettingsAutomationMachines {
     ///   - app: The app's state.
     ///   - machines: The servers as the screens show them.
     ///   - settings: The Settings window's model.
-    package init(app: AppStore, machines: ServerMachines, settings: SettingsModel) {
+    ///   - openShell: Open terminal on <machine> of a move: a shell there, in the project's place when it has one; false
+    ///     when nothing opened.
+    package init(
+        app: AppStore,
+        machines: ServerMachines,
+        settings: SettingsModel,
+        openShell: @escaping (_ machine: String, _ project: URL?) -> Bool
+    ) {
         self.app = app
         self.machines = machines
         self.settings = settings
+        self.openShell = openShell
     }
 
     /// Gives Settings the machines of the automations, and tells it again whenever they change.
@@ -127,16 +135,20 @@ package final class SettingsAutomationMachines {
                 ?? self.connectionsBlocker(of: automation, to: target, app)
         }
         facts.blocker = blockerNow()
-        let runner = AutomationMoveRunner(route: route, app: app, machines: model, perform: machines.model.perform)
-        runner.openShell = openShell
-        let sheet = MoveAutomationModel(facts: facts, mover: runner)
-        runner.model = sheet
-        runners[row] = runner
-        runner.onEnded = { [weak self, weak runner] arrived in
-            if let runner, self?.runners[row] === runner { self?.runners[row] = nil }
+        let runner = AutomationMoveRunner(
+            route: route,
+            app: app,
+            machines: model,
+            perform: machines.model.perform,
+            openShell: openShell
+        ) { [weak self] runner, arrived in
+            if self?.runners[row] === runner { self?.runners[row] = nil }
             guard let arrived, let page = self?.settings?.automationsPage else { return }
             if page.selection?.slug == row { page.select(slug: arrived) }
         }
+        let sheet = MoveAutomationModel(facts: facts, mover: runner)
+        runner.model = sheet
+        runners[row] = runner
         runner.followBlockers(blockerNow)
         runner.startRoomCheck()
         // The runs move too: the sheet counts them once its machine told.

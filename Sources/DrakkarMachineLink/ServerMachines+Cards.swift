@@ -15,7 +15,8 @@ extension ServerMachines {
             makeSession: kit.makeSession,
             makeChecker: { [kit] session in kit.makeInstaller(session) },
             publicKey: kit.publicKey,
-            pickKeyFile: kit.pickKeyFile
+            pickKeyFile: kit.pickKeyFile,
+            onKeyFile: { [weak self] target, file in self?.keepKeyFile(file, of: target) }
         )
         // Held for the work, while the card's actions hold them weakly.
         Task { [self, connector] in
@@ -38,7 +39,6 @@ extension ServerMachines {
                 machineNames: store.servers.map(\.name) + [model.thisMac.name]
             )
             connector.model = card
-            connector.onKeyFile = { [weak self] target, file in self?.keepKeyFile(file, of: target) }
             card.onConnected = { [weak self, weak connector] _ in
                 guard let server = connector?.connected else { return }
                 self?.closeConnect()
@@ -176,8 +176,9 @@ extension ServerMachines {
             port: saved.port,
             configHost: saved.configHost
         )
-        let signing = ServerReconnector(target: target, session: session, show: kit.show)
-        signing.onFailure = { [weak opener] reason in await opener?.failed(reason) ?? false }
+        let signing = ServerReconnector(target: target, session: session, show: kit.show) { [weak opener] reason in
+            await opener?.failed(reason) ?? false
+        }
         signingIn[name] = signing
         opener.signing = signing
         // By the sign-in, not the name: the server may have been renamed meanwhile.
@@ -206,21 +207,21 @@ extension ServerMachines {
                 remote: remote,
                 installer: kit.makeInstaller(server.session),
                 build: kit.build,
-                mac: await kit.mac()
+                mac: await kit.mac(),
+                delegate: self
             )
         }
         // Re-check after await: the card may have been closed, or the server gone or renamed.
         guard isOpen(opener, of: name, remote: remote), let current = currentName(of: remote) else { return }
         name = current
-        wire(setter, to: remote)
         let model = setter.makeModel()
         for (hosting, access) in hostingAccess[name] ?? [:] { model.accessChecked(hosting, access) }
         model.projectsThere = Set((projects[name] ?? []).map(\.name))
         model.onClose = { [weak self] in self?.closeSetup() }
         model.offersCancel = store.server(named: name)?.setupFinished == false
         model.onCancelSetup = { [weak self] in self?.cancelSetup() }
-        model.onOpenInTab = { [weak self] command in self?.onOpenInTab?(command) }
-        model.onPickAnother = { [weak self] in self?.onShowWelcome?() }
+        model.onOpenInTab = { [weak self] command in self?.windows?.openInTab(command) }
+        model.onPickAnother = { [weak self] in self?.windows?.showWelcome() }
         model.proxy = agentProxy.map { SetupProxy(source: $0, server: name, isNew: resumed == nil) }
         if let resumed {
             switch resumed {
@@ -237,48 +238,6 @@ extension ServerMachines {
         opener.card.loaded(model)
         // Set up… of a pane whose server lacks Claude Code: Install, as its button on Requirements would.
         if resumed == .step(.requirements, installs: true) { model.confirm() }
-    }
-
-    /// Takes what the setup tells of the server by its client, not its name: it may be renamed while the card is up.
-    private func wire(_ setter: ServerSetter, to remote: RemoteHostClient) {
-        setter.currentName = { [weak self] in self?.currentName(of: remote) }
-        setter.onSignedIn = { [weak self] method, date in
-            guard let self, let name = currentName(of: remote) else { return }
-            store.update(name) { saved in
-                saved.signInMethod = method.rawValue
-                saved.tokenSince = method == .token ? date : nil
-            }
-            lookAtClaude(name)
-        }
-        setter.onSyncKept = { [weak self] instructions, connections in
-            guard let self, let name = currentName(of: remote) else { return }
-            store.update(name) { saved in
-                saved.syncInstructions = instructions
-                saved.syncConnections = connections
-                saved.setupFinished = true
-                saved.setupStep = nil
-            }
-            lookAtClaude(name)
-        }
-        setter.onAddProject = { [weak self] project in
-            guard let self, let name = currentName(of: remote) else { return }
-            // Add to takes over from the card: the setup is done by then, Add a project to has done its part.
-            closeSetup(atItsEnd: true)
-            onAddProject?(name, project)
-        }
-        setter.onAgentInstalled = { [weak self] in
-            guard let self, let name = currentName(of: remote) else { return }
-            lookAtClaudeVersion(name)
-            onAgentInstalled?(name)
-        }
-        setter.onAccessChecked = { [weak self] hosting, access in
-            guard let self, let name = currentName(of: remote) else { return }
-            noteAccess(name, hosting, access)
-        }
-        setter.onIdentitySet = { [weak self] identity in
-            guard let self, let name = currentName(of: remote) else { return }
-            noteIdentity(name, identity)
-        }
     }
 
     /// Whether the card of `opener` still waits for its setup, its server still there; it goes when not.
@@ -350,7 +309,7 @@ extension ServerMachines {
         guard open.setter.stop() else {
             closeSetup()
             model.selected = name
-            onShowMachines?()
+            windows?.showMachines()
             model.askToRemove(name, ticking: RemoveMachineChoice(stopHost: true, deleteHostFolder: true))
             return
         }
@@ -381,5 +340,55 @@ extension ServerMachines {
             guard let name = currentName(of: remote) else { return }
             updateClaude(name, claude)
         }
+    }
+}
+
+/// Takes what the setup tells of the server by its client, not its name: it may be renamed while the card is up.
+extension ServerMachines: ServerSetterDelegate {
+    package func currentName(of setter: ServerSetter) -> String? {
+        currentName(of: setter.remote)
+    }
+
+    package func setter(_ setter: ServerSetter, signedIn method: ClaudeSignInMethod, at date: Date) {
+        guard let name = currentName(of: setter.remote) else { return }
+        store.update(name) { saved in
+            saved.signInMethod = method.rawValue
+            saved.tokenSince = method == .token ? date : nil
+        }
+        lookAtClaude(name)
+    }
+
+    package func setter(_ setter: ServerSetter, keptSync instructions: Bool, connections: Bool) {
+        guard let name = currentName(of: setter.remote) else { return }
+        store.update(name) { saved in
+            saved.syncInstructions = instructions
+            saved.syncConnections = connections
+            saved.setupFinished = true
+            saved.setupStep = nil
+        }
+        lookAtClaude(name)
+    }
+
+    package func setter(_ setter: ServerSetter, addsProject project: String) {
+        guard let name = currentName(of: setter.remote) else { return }
+        // Add to takes over from the card: the setup is done by then, Add a project to has done its part.
+        closeSetup(atItsEnd: true)
+        places?.addTo(offered: project, on: name)
+    }
+
+    package func agentInstalled(by setter: ServerSetter) {
+        guard let name = currentName(of: setter.remote) else { return }
+        lookAtClaudeVersion(name)
+        places?.agentInstalled(on: name)
+    }
+
+    package func setter(_ setter: ServerSetter, checked access: GitHosting.Access, of hosting: String) {
+        guard let name = currentName(of: setter.remote) else { return }
+        noteAccess(name, hosting, access)
+    }
+
+    package func setter(_ setter: ServerSetter, setIdentity identity: GitIdentity) {
+        guard let name = currentName(of: setter.remote) else { return }
+        noteIdentity(name, identity)
     }
 }

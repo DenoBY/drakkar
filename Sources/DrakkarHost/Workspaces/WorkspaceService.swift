@@ -30,6 +30,8 @@ struct WorkspaceService: CallService {
     let work: WorkspaceWorkSource
     /// The engine, which keeps the Deletes agents defer to the end of their turns.
     let deletes: WorkspaceDeleteSource
+    /// The engine's background work: a job runs there to its end apart from its call.
+    let background: TaskBag
     /// The setup and teardown going on, for a stop.
     let runs = ScriptRuns()
 
@@ -336,7 +338,7 @@ struct WorkspaceService: CallService {
     ) -> CallReply {
         let job = CreationJob<CreationLine<Never, Outcome, Never>>()
         let runs = runs
-        Task {
+        background.run {
             let outcome = await body(.parts(of: id, in: runs))
             runs.end(id)
             job.end(with: .done(outcome))
@@ -525,7 +527,7 @@ struct WorkspaceService: CallService {
         let made = MadeFolders(scopes: scopes)
         let engine = try? deletes.engine()
         let runs = runs
-        Task {
+        background.run {
             let prepared: PreparedWorkspace
             do {
                 let tell: @Sendable (WorkspaceCreationEvent) -> Void = { event in
@@ -624,7 +626,7 @@ struct WorkspaceService: CallService {
         let job = CreationJob<GroupCreationLine>()
         let maker = maker
         let made = MadeFolders(scopes: scopes)
-        Task {
+        background.run {
             do throws(GroupCreationError) {
                 let prepared = try await maker.createGroup(options) { event in
                     switch event {

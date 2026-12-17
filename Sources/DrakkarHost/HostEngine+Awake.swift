@@ -80,8 +80,8 @@ extension HostEngine {
     /// Holds or lets go of the machine after a change, and tells the `machine` topic what changed.
     private func settleAwake() {
         if let due = awake.settle() {
-            Task { [weak self] in
-                try? await Task.sleep(for: due.delay)
+            background.follow { [weak self] in
+                guard (try? await Task.sleep(for: due.delay)) != nil else { return }
                 await self?.releaseAwake(due.ticket)
             }
         }

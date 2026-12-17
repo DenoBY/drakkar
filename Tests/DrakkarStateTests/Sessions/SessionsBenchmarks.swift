@@ -27,7 +27,7 @@ struct SessionsBenchmarks {
         let worktrees = FakeWorktrees(git: fake)
         let app = AppStore(
             services: StoreServices(
-                git: fake,
+                git: MachineGit(git: fake, workspaceSettings: WorkspaceSettingsDisk(log: DrakkarLog.silent)),
                 worktrees: worktrees,
                 adapters: AgentAdapterSet([
                     ClaudeAdapter(
@@ -43,13 +43,13 @@ struct SessionsBenchmarks {
                 fileWatcher: FakeWatcher(),
                 folderWatcher: FakeWatcher(),
                 files: files,
-                workspaceSettings: WorkspaceSettingsDisk(log: DrakkarLog.silent),
                 agentFiles: AgentFilesSync.onThisMac,
                 environment: [:],
                 inventory: FakeInventory(worktrees: worktrees),
                 occupancy: FakeOccupancy(),
                 commandLines: DarwinProcessTable(),
-                leftBehind: MachineProcesses.onThisMac()
+                leftBehind: MachineProcesses.onThisMac(),
+                createFolder: { try FolderMaker().make(at: $0) }
             ),
             thisMac: .inProcess()
         )

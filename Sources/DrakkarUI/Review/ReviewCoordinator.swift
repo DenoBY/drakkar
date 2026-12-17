@@ -25,21 +25,7 @@ package final class ReviewCoordinator {
     /// Performs the window's Review actions and registers the Review mode.
     package func install(in hooks: WindowHooks) {
         self.hooks = hooks
-        center.sendToAgent = { [weak self] project, pane, text in
-            guard let terminal = self?.pool.terminal(for: pane, in: project) else { return false }
-            terminal.sendText(text, submit: true)
-            return true
-        }
-        center.present = { [weak self] project in
-            _ = self?.store(for: project)
-        }
-        center.endAgent = { [weak self] _, pane in
-            self?.pool.existingTerminal(for: pane.id)?.hangUp()
-        }
-        center.foregrounds = { [weak self] tabs in
-            // A server's session not asked about yet keeps its workspace: what runs there is not known.
-            self?.pool.foregrounds(in: tabs, unasked: .serverProgram(nil)) ?? [:]
-        }
+        center.delegate = self
         hooks.review = self
         hooks.reviewMode = mode
     }
@@ -379,5 +365,26 @@ extension ReviewCoordinator: ReviewPerformer {
             }
             Task { await store.beginDelete(workspace) }
         }
+    }
+}
+
+extension ReviewCoordinator: ReviewCenterDelegate {
+    package func sendToAgent(_ text: String, in pane: PaneModel, of project: ProjectStore) -> Bool {
+        guard let terminal = pool.terminal(for: pane, in: project) else { return false }
+        terminal.sendText(text, submit: true)
+        return true
+    }
+
+    package func present(_ project: ProjectStore) {
+        _ = store(for: project)
+    }
+
+    package func endAgent(in pane: PaneModel, of project: ProjectStore) {
+        pool.existingTerminal(for: pane.id)?.hangUp()
+    }
+
+    package func foregrounds(in tabs: [TabModel]) -> [UUID: PaneForeground] {
+        // A server's session not asked about yet keeps its workspace: what runs there is not known.
+        pool.foregrounds(in: tabs, unasked: .serverProgram(nil))
     }
 }

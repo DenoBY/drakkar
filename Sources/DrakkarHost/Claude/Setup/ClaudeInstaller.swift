@@ -30,6 +30,10 @@ package actor ClaudeInstaller {
     private let proxy: @Sendable () -> [String: String]
     /// The installs under way, by version, with whoever follows each.
     private var installs: [ClaudeVersion: Install] = [:]
+    /// Their reads of the manifest and downloads, which ``stop()`` cancels.
+    private let downloads = TaskBag()
+    /// Why an install fails once the installer stopped.
+    private static let stopped = ClaudeSetupFailure.downloadFailed("drakkar-host is stopping.")
 
     private struct Install {
         var listeners: [UUID: AsyncStream<ClaudeInstallLine>.Continuation] = [:]
@@ -93,8 +97,20 @@ package actor ClaudeInstaller {
         let id = UUID()
         let (lines, continuation) = AsyncStream.makeStream(of: ClaudeInstallLine.self)
         continuation.onTermination = { _ in Task { await self.drop(id) } }
-        Task { await self.start(version, listener: id, continuation) }
+        // The read of the release manifest runs `curl` too.
+        let started = downloads.follow { await self.start(version, listener: id, continuation) }
+        if !started {
+            continuation.yield(.failed(Self.stopped))
+            continuation.finish()
+        }
         return lines
+    }
+
+    /// Cancels the installs under way, which end as failed, starts no more, and returns once they ended: their `curl`
+    /// is a child of the host's process.
+    package func stop() async {
+        downloads.cancelFollowing()
+        await downloads.ended()
     }
 
     /// Installs the newest release now and every `interval`, and removes the versions nothing runs.
@@ -183,16 +199,17 @@ package actor ClaudeInstaller {
             return
         }
         installs[version] = Install(listeners: [listener: continuation])
-        Task {
+        let started = downloads.follow {
             let end: ClaudeInstallLine
             do throws(ClaudeSetupFailure) {
-                try await download(version)
+                try await self.download(version)
                 end = .installed(version)
             } catch {
                 end = .failed(error)
             }
-            self.finish(version, with: end)
+            await self.finish(version, with: end)
         }
+        if !started { finish(version, with: .failed(Self.stopped)) }
     }
 
     private func report(_ line: ClaudeInstallLine, of version: ClaudeVersion) {

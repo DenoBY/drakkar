@@ -56,7 +56,7 @@ extension ServerMachines {
         case .restartHost(let name):
             restartHost(name)
         case .logs(let name):
-            if onOpenLogs?(name) != true {
+            if places?.openLogs(on: name) != true {
                 Self.log.notice("Logs: the server does not answer", detail: name)
             }
         case .showKey(let name), .changeCommitIdentity(let name), .addProject(let name), .fixSandbox(let name):

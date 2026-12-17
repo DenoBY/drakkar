@@ -21,6 +21,10 @@ extension AppStore: NoticeDomain {
         return problems
     }
 
+    package func answered(_ notice: UUID) {
+        hostNotices.answered(notice)
+    }
+
     private func canAct(onAutomation notice: AutomationNotice) -> Bool {
         switch notice {
         case .archived(let item, _, _): inbox.canUndoArchive(item)
@@ -89,7 +93,6 @@ extension AppStore {
         noticeCenter.domain = self
         noticeCenter.settings = settings.notifications
         noticeCenter.isAppActive = isActive
-        noticeCenter.onEffect = { [weak self] effect in self?.perform(effect) }
     }
 
     // MARK: - Windows
@@ -118,7 +121,7 @@ extension AppStore {
 
     // MARK: - Sounds and banners
 
-    private func perform(_ effect: NoticeEffect) {
+    package func perform(_ effect: NoticeEffect) {
         switch effect {
         case .sound(let sound): services.playSound(sound)
         case .banner(let notice, let sound): postBanner(of: notice, sound: sound)

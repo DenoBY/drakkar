@@ -32,6 +32,20 @@ package struct LeftOutConnection: Hashable, Sendable {
     }
 }
 
+/// What the app tells a sync of the connections.
+@MainActor
+package protocol ConnectionsSyncDelegate: AnyObject {
+    /// The root on the machine `hostId` of the place of the project at `root` on this Mac; `nil` without one.
+    func placeRoot(ofProjectAt root: String, on hostId: HostID) -> String?
+}
+
+/// What the machine list does as the syncs of the connections end.
+@MainActor
+package protocol ConnectionsSyncOutcomeDelegate: AnyObject {
+    /// Takes a change of ``ConnectionsSyncRunner/outcomes`` or ``ConnectionsSyncRunner/leftOut``.
+    func connectionsSyncChanged()
+}
+
 /// Brings each server's copy of this Mac's connections to what this Mac allowed: after every change of them, when the
 /// server connects, and when the user turns its Sync connections off, which erases the copy there.
 ///
@@ -44,15 +58,15 @@ package final class ConnectionsSyncRunner {
     package private(set) var outcomes: [String: ConnectionsSyncOutcome] = [:]
     /// The connections each server did not get at its last sync as their project has no place there, by its name.
     package private(set) var leftOut: [String: [LeftOutConnection]] = [:]
+    /// Finds the places of the projects on the servers.
+    @ObservationIgnored package weak var delegate: (any ConnectionsSyncDelegate)?
     /// Told after ``outcomes`` or ``leftOut`` changes.
-    @ObservationIgnored package var onChange: (() -> Void)?
+    @ObservationIgnored package weak var outcomeDelegate: (any ConnectionsSyncOutcomeDelegate)?
 
     @ObservationIgnored private let machines: MachineStore
     @ObservationIgnored private let source: any ConnectionsSourceReading
-    /// The root on a machine of the place of the project at a root on this Mac; `nil` without one, the default.
-    @ObservationIgnored package var placeRoot: (_ macRoot: String, _ machine: HostID) -> String? = { _, _ in nil }
     /// Shows each sync while it runs.
-    @ObservationIgnored package weak var activities: ActivityCenter?
+    @ObservationIgnored private weak var activities: ActivityCenter?
     @ObservationIgnored private let debounce: Duration
     @ObservationIgnored private let wait: @Sendable (Duration) async -> Void
     @ObservationIgnored private let now: () -> Date
@@ -88,6 +102,7 @@ package final class ConnectionsSyncRunner {
     ///   - machines: The servers, their consent and their clients.
     ///   - source: Reads this Mac's allowed connections and their values.
     ///   - renameQueue: Keeps the renames the servers' sign-ins wait for; `nil` keeps them only in memory.
+    ///   - activities: Shows each sync while it runs; `nil` shows none.
     ///   - debounce: How long a change waits for the next before its sync starts.
     ///   - wait: Waits out a debounce; returns early when its task is cancelled.
     ///   - now: The current moment, for when a sync failed.
@@ -95,6 +110,7 @@ package final class ConnectionsSyncRunner {
         machines: MachineStore,
         source: any ConnectionsSourceReading,
         renameQueue: SignInRenameQueue? = nil,
+        activities: ActivityCenter?,
         debounce: Duration = .seconds(1),
         wait: @escaping @Sendable (Duration) async -> Void = { try? await Task.sleep(for: $0) },
         now: @escaping () -> Date = Date.init
@@ -102,6 +118,7 @@ package final class ConnectionsSyncRunner {
         self.machines = machines
         self.source = source
         self.renameQueue = renameQueue
+        self.activities = activities
         renames = renameQueue?.load() ?? [:]
         self.debounce = debounce
         self.wait = wait
@@ -186,7 +203,7 @@ package final class ConnectionsSyncRunner {
         {
             outcomes = outcomes.filter { kept.contains($0.key) }
             leftOut = leftOut.filter { kept.contains($0.key) }
-            onChange?()
+            outcomeDelegate?.connectionsSyncChanged()
         }
         guard isStarted else { return }
         let now = Set(machines.reached.keys).intersection(kept)
@@ -300,7 +317,7 @@ package final class ConnectionsSyncRunner {
         if syncs, renamesUnderWay > 0 { return }
         if leftOut[name, default: []] != left {
             leftOut[name] = left.isEmpty ? nil : left
-            onChange?()
+            outcomeDelegate?.connectionsSyncChanged()
         }
         if !syncs, renames[name] != nil { renames[name] = nil }
         await bring(target, to: name, hostId: hostId, client: client)
@@ -385,13 +402,15 @@ package final class ConnectionsSyncRunner {
     private func binding(of connection: SyncedConnection, on hostId: HostID) -> ConnectionBinding? {
         let bound = connection.binding
         guard !bound.isEmpty else { return bound }
-        let places = ConnectionBinding(projects: bound.projects.sorted().compactMap { placeRoot($0, hostId) })
+        let places = ConnectionBinding(
+            projects: bound.projects.sorted().compactMap { delegate?.placeRoot(ofProjectAt: $0, on: hostId) }
+        )
         return places.isEmpty ? nil : places
     }
 
     private func note(_ outcome: ConnectionsSyncOutcome, of name: String) {
         guard outcomes[name] != outcome else { return }
         outcomes[name] = outcome
-        onChange?()
+        outcomeDelegate?.connectionsSyncChanged()
     }
 }

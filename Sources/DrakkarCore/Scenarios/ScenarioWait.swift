@@ -1,3 +1,4 @@
+#if DEBUG
 import Foundation
 
 /// Waiting for a condition with a deadline, as a scenario step waits for what its action leads to.
@@ -81,3 +82,4 @@ package struct ScenarioCheckFailure: Error, Sendable, Equatable, CustomStringCon
         throw ScenarioCheckFailure(expected: "\(what) to be \(expected)", actual: "\(actual)")
     }
 }
+#endif

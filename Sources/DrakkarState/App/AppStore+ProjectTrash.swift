@@ -66,6 +66,11 @@ package struct ProjectPurgeProgress: Sendable, Hashable {
     package var step: Step
 }
 
+/// Hears each step of a project's purge as it goes, and its end, before the corner's activity shows it.
+package protocol ProjectPurgeDelegate: AnyObject {
+    func projectPurge(_ progress: ProjectPurgeProgress)
+}
+
 /// What a purge left of a project moved to the Trash, for its notice: what stayed and where.
 package struct ProjectPurgeLeftover: Sendable, Hashable {
     /// The title, such as `Primrose not moved to the Trash`.
@@ -303,10 +308,10 @@ extension AppStore {
         }
     }
 
-    /// Tells a step of a purge: ``onProjectPurge`` gets it first, then the corner's activity shows it; the end takes
+    /// Tells a step of a purge: ``purgeDelegate`` gets it first, then the corner's activity shows it; the end takes
     /// the activity out of the corner.
     private func tellPurge(_ progress: ProjectPurgeProgress) {
-        onProjectPurge?(progress)
+        purgeDelegate?.projectPurge(progress)
         let activity = purgeActivities[progress.id]
         switch progress.step {
         case .teardown(let index, let count):

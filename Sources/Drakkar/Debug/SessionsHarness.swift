@@ -89,7 +89,7 @@ final class SessionsHarness {
             )
             : HostSessionStore(client: thisMac.client)
         let services = StoreServices(
-            git: git,
+            git: MachineGit(git: git, workspaceSettings: HostWorkspaceSettings(client: thisMac.client)),
             worktrees: homes.worktrees(
                 git: git,
                 workspaceSettings: HostWorkspaceSettings(client: thisMac.client),
@@ -115,13 +115,13 @@ final class SessionsHarness {
             fileWatcher: watcher,
             folderWatcher: HostFolderWatcher(client: thisMac.client),
             files: ThisMacHost.fileProbe(of: thisMac.client),
-            workspaceSettings: HostWorkspaceSettings(client: thisMac.client),
             agentFiles: HostAgentFiles(client: thisMac.client),
             inventory: HostWorktrees(client: thisMac.client),
             occupancy: HostWorktrees(client: thisMac.client),
             preferences: HostProjectPreferences(client: thisMac.client),
             commandLines: DarwinProcessTable(),
             leftBehind: HostWorktrees(client: thisMac.client),
+            createFolder: { try FolderMaker().make(at: $0) }
         )
         store = AppStore(services: services, thisMac: thisMac)
         hooks.sessions = mode

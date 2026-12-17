@@ -107,15 +107,18 @@ struct ReplicaRunnerTests {
     }
 
     private let counts = ReplicaCounts()
+    private let app = ReplicaApp()
 
     /// A runner over `machines` and the project with its place on `server`, counting its flushes and waits.
     private func runner(_ machines: MachineStore, server: (hostId: HostID, name: String)?) -> ReplicaRunner {
         let counts = counts
         let runner = ReplicaRunner(machines: machines, debounce: .milliseconds(20)) { _ in await counts.wait() }
         let places = server.map { [$0.hostId: Self.onServer + "/"] } ?? [:]
-        runner.projects = { [ReplicatedProject(root: Self.onMac, places: places)] }
-        runner.flush = { counts.flushed($0) }
-        machines.onReachChange = { [weak runner] in runner?.refresh() }
+        app.projects = [ReplicatedProject(root: Self.onMac, places: places)]
+        app.counts = counts
+        app.runner = runner
+        runner.delegate = app
+        machines.delegate = app
         return runner
     }
 
@@ -268,7 +271,7 @@ struct ReplicaRunnerTests {
         let id = try await add(server, to: machines)
         let runner = runner(machines, server: (id, "dev-1"))
         let member = ReplicatedProject(root: Self.onMac, places: [id: Self.onServer], data: [.sharedPreferences])
-        runner.projects = { [member] }
+        app.projects = [member]
         counts.gate.open()
         runner.start()
         answer(id, machines)
@@ -341,4 +344,21 @@ struct ReplicaRunnerTests {
         #expect(mac.backlogText(of: Self.onMac)?.contains("Edited alone") == true)
         runner.stop()
     }
+}
+
+/// The open projects and the flushes of a runner, and the machines' changes of reach it follows, as the app has them.
+@MainActor
+private final class ReplicaApp: ReplicaRunnerDelegate, MachineStoreDelegate {
+    var projects: [ReplicatedProject] = []
+    var counts: ReplicaCounts?
+    weak var runner: ReplicaRunner?
+
+    func replicatedProjects() -> [ReplicatedProject] { projects }
+    func flushReplicated(_ data: ReplicatedData) async { counts?.flushed(data) }
+
+    func reachChanged() { runner?.refresh() }
+    func syncConnectionsChanged(of name: String) {}
+    func serverRenamed(_ old: String, to new: String) {}
+    func serverRemoved(_ server: SavedServer) {}
+    func hostReplaced(_ old: HostID) {}
 }

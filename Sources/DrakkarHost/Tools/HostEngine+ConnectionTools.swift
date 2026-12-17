@@ -14,10 +14,11 @@ extension HostEngine {
     /// The tools the agent of Scratch gets from the engine.
     static let scratchToolNames: Set<String> = [AutomationMCPTools.connectionList, AutomationMCPTools.connectionCall]
 
-    /// The server's gateway, made at the first call; `nil` on a host without the Mac's connections.
+    /// The server's gateway, made at the first call; `nil` on a host without the Mac's connections, and once the
+    /// engine stops without one.
     func connectionGateway() -> ServerConnectionGateway? {
         if let held = heldConnectionGateway { return held }
-        guard let connectionStore else { return nil }
+        guard let connectionStore, !isStopping else { return nil }
         let gateway = ServerConnectionGateway(
             connections: ServerAutomationConnections(store: connectionStore, program: "", log: platform.log),
             processes: platform.processes,
@@ -29,11 +30,6 @@ extension HostEngine {
         )
         heldConnectionGateway = gateway
         return gateway
-    }
-
-    /// Stops the servers the gateway keeps, as the daemon ends.
-    package func stopConnections() async {
-        await heldConnectionGateway?.stopAll()
     }
 
     /// The plain secrets the agents of `target` start with, by variable.

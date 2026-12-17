@@ -8,8 +8,8 @@ import Foundation
 /// ``release()`` the slot is sent only when it holds something else than when the hold began: the slot
 /// keeps the outcome already sent, and putting it back must not send it again.
 final class NoticeRelay<Value: Hashable> {
-    /// Sends an outcome to the notice center; the store sets it once it is made.
-    var send: ((Value) -> Void)?
+    /// Sends an outcome to the notice center.
+    private let send: (Value) -> Void
     /// What the slot holds now.
     private var current: Value?
     /// The send waiting for the next turn, by number; `nil` when none waits.
@@ -21,6 +21,11 @@ final class NoticeRelay<Value: Hashable> {
     /// What the slot held as the outermost hold began.
     private var heldFrom: Value?
 
+    /// - Parameter send: Sends an outcome to the notice center.
+    init(send: @escaping (Value) -> Void) {
+        self.send = send
+    }
+
     /// Answers the slot changing from `old` to `value`: sends it at the next turn.
     ///
     /// An outcome still waiting for its turn goes now when the slot is cleared: clearing makes room for the
@@ -30,7 +35,7 @@ final class NoticeRelay<Value: Hashable> {
         guard value != nil else {
             if scheduled != nil, holds == 0, let old {
                 scheduled = nil
-                send?(old)
+                send(old)
             }
             return
         }
@@ -74,13 +79,13 @@ final class NoticeRelay<Value: Hashable> {
     private func flush() {
         guard scheduled != nil else { return }
         scheduled = nil
-        if let current { send?(current) }
+        if let current { send(current) }
     }
 
     private func fire(_ number: Int) {
         guard scheduled == number else { return }
         scheduled = nil
         guard holds == 0, let current else { return }
-        send?(current)
+        send(current)
     }
 }

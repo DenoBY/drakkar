@@ -125,7 +125,7 @@ final class AppScreensHarness {
         self.automations = automations
         store = AppStore(
             services: StoreServices(
-                git: git,
+                git: MachineGit(git: git, workspaceSettings: HostWorkspaceSettings(client: thisMac.client)),
                 worktrees: homes.worktrees(
                     git: git,
                     workspaceSettings: HostWorkspaceSettings(client: thisMac.client),
@@ -148,7 +148,6 @@ final class AppScreensHarness {
                 fileWatcher: watcher,
                 folderWatcher: HostFolderWatcher(client: thisMac.client),
                 files: ThisMacHost.fileProbe(of: thisMac.client),
-                workspaceSettings: HostWorkspaceSettings(client: thisMac.client),
                 agentFiles: HostAgentFiles(client: thisMac.client),
                 // Import reads only the harness's home: a variable pointing elsewhere would reach the user's settings.
                 environment: connections == nil ? ProcessInfo.processInfo.environment : [:],
@@ -163,6 +162,7 @@ final class AppScreensHarness {
                 preferences: HostProjectPreferences(client: thisMac.client),
                 commandLines: DarwinProcessTable(),
                 leftBehind: HostWorktrees(client: thisMac.client),
+                createFolder: { try FolderMaker().make(at: $0) },
                 automations: connections?.services ?? automations
             ),
             thisMac: thisMac

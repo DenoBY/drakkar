@@ -8,11 +8,11 @@ import Foundation
 extension PlaceSheets {
     /// The actions of the Add to sheet of the project at `root` on `server`.
     func actions(ofProjectAt root: URL, on server: String) -> PlaceAdder.Actions {
-        var actions = PlaceAdder.Actions()
-        actions.setUpGitAccess = { [weak self] in self?.showGitAccess(of: server) }
-        actions.initializeGit = { [weak self] in self?.initializeGit(ofProjectAt: root) }
-        actions.chooseFolder = { [weak self] in self?.chooseFolder(on: server) }
-        return actions
+        PlaceAdder.Actions(
+            setUpGitAccess: { [weak self] in self?.showGitAccess(of: server) },
+            initializeGit: { [weak self] in self?.initializeGit(ofProjectAt: root) },
+            chooseFolder: { [weak self] in self?.chooseFolder(on: server) }
+        )
     }
 
     /// Choose… of Use a folder: the picker of the server's folders over the sheet, its Choose filling the Folder

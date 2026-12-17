@@ -67,6 +67,9 @@ swift sdk list $sdks | grep -qx "$STATIC_SDK" || install_static_sdk
 CI=1
 export CI
 
+# Imports only of direct dependencies, the Linux host's targets too, which the manifest on macOS leaves out.
+swift Scripts/check_imports.swift
+
 # The versions Package.resolved pins, and imports only of declared dependencies, as on macOS.
 set -- --force-resolved-versions --explicit-target-dependency-import-check error
 # The host's sessions link libghostty-vt: its glibc build for the tests (Scripts/build_ghostty_vt.sh <arch> gnu).

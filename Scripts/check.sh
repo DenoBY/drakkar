@@ -1,6 +1,6 @@
 #!/bin/sh
 # Runs every mechanical check in the order the review skill expects:
-# build, tokens, lint, format, tests. Stops at the first failure.
+# build, tokens, imports, lint, format, tests. Stops at the first failure.
 #
 # Prints one line per step, the errors of a failed step and the test summary;
 # the whole output goes to .build/check.log.
@@ -88,6 +88,7 @@ if runs build || runs tests; then step ghosttykit Scripts/build_ghosttykit.sh; f
 if runs build; then step build swift build --explicit-target-dependency-import-check error; fi
 if runs lint; then
     step tokens tokens_fresh
+    step imports swift Scripts/check_imports.swift
     step kit kit_tokens
     step lint swiftlint lint --strict --quiet
     step format swift format lint --strict --recursive Package.swift Sources Tests Scripts

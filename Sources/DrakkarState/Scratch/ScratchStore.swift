@@ -70,6 +70,14 @@ package struct ScratchHistoryRow: Identifiable, Sendable, Hashable {
     package var machine: HostID?
 }
 
+/// What the Scratch window answers about itself: the UI's controller of it, or a scenario's stand-in.
+package protocol ScratchWindowDelegate: AnyObject {
+    /// Whether something over the window must be dealt with before it hides.
+    var holdsWindow: Bool { get }
+    /// Whether the window is on the desktop on screen.
+    var isOnActiveDesktop: Bool { get }
+}
+
 /// The agent of the Scratch window: one session beside every project window, which hiding the window leaves running
 /// and a relaunch resumes.
 ///
@@ -99,10 +107,8 @@ package final class ScratchStore {
     package private(set) var isKey = false
     /// True when the Scratch window is to come forward with the keyboard; the UI takes it from there.
     package private(set) var wantsKeyboard = false
-    /// Answers whether something over the Scratch window must be dealt with before it hides; the UI sets it.
-    @ObservationIgnored package var holdsWindow: (() -> Bool)?
-    /// Answers whether the Scratch window is on the desktop on screen; the UI sets it.
-    @ObservationIgnored package var isOnActiveDesktop: (() -> Bool)?
+    /// The Scratch window, once the UI made it.
+    @ObservationIgnored package weak var windowDelegate: (any ScratchWindowDelegate)?
     /// The event the user did not see: done, needs you or error; `nil` when there is none.
     package private(set) var unseenEvent: AgentStatus?
     /// The session the window continues.
@@ -143,7 +149,7 @@ package final class ScratchStore {
     /// It need not have the keyboard: the window stands beside the one the user types in.
     package var isVisible: Bool {
         guard let app, app.isActive, isShown else { return false }
-        return isOnActiveDesktop?() ?? true
+        return windowDelegate?.isOnActiveDesktop ?? true
     }
 
     /// What the window shows under its header.
@@ -325,7 +331,7 @@ package final class ScratchStore {
 
     /// Hides the window, unless something over it holds it there; the agent goes on.
     package func hide() {
-        guard holdsWindow?() != true else { return }
+        guard windowDelegate?.holdsWindow != true else { return }
         showsOnceRestored = false
         if isShown { isShown = false }
         if isKey { isKey = false }

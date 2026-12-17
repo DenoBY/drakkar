@@ -2,27 +2,26 @@ import DrakkarModel
 import Foundation
 import Observation
 
+/// What Review asks of the windows: only the terminal views hold the agents' processes and type into them, and only
+/// the window shows a review's dialogs.
+@MainActor
+package protocol ReviewCenterDelegate: AnyObject {
+    /// Types `text` into the prompt of the terminal of `pane` and submits it; false when the pane has no terminal.
+    func sendToAgent(_ text: String, in pane: PaneModel, of project: ProjectStore) -> Bool
+    /// Makes the window of `project` show the dialogs and notices of its review before Review was opened.
+    func present(_ project: ProjectStore)
+    /// Ends the program in the terminal of `pane` and keeps its last screen, as when it exits by itself.
+    func endAgent(in pane: PaneModel, of project: ProjectStore)
+    /// What runs in front of the shells of `tabs`, so a Delete no dialog asked about leaves running programs alone.
+    func foregrounds(in tabs: [TabModel]) -> [UUID: PaneForeground]
+}
+
 /// Review of every open project: one ``ReviewStore`` per project, and the way notes reach an agent.
 @Observable
 package final class ReviewCenter {
     @ObservationIgnored let services: ReviewServices
-    /// Types text into the prompt of an agent's terminal and submits it; false when the pane has no terminal.
-    ///
-    /// The UI fills it: only the terminal views can type into the agent.
-    @ObservationIgnored package var sendToAgent: ((ProjectStore, PaneModel, String) -> Bool)?
-    /// Makes the project's window show the dialogs and notices of its review before Review was opened.
-    ///
-    /// The UI fills it: only the window can show them.
-    @ObservationIgnored package var present: ((ProjectStore) -> Void)?
-    /// Ends the program in an agent's terminal and keeps its last screen, as when it exits by itself.
-    ///
-    /// The UI fills it: only the terminal views hold the process.
-    @ObservationIgnored package var endAgent: ((ProjectStore, PaneModel) -> Void)?
-    /// What runs in front of the shells of the given tabs, so a Delete no dialog asked about leaves
-    /// running programs alone.
-    ///
-    /// The UI fills it: only the terminal views know.
-    @ObservationIgnored package var foregrounds: (([TabModel]) -> [UUID: PaneForeground])?
+    /// Types into the agents' terminals and shows the reviews' dialogs.
+    @ObservationIgnored package weak var delegate: (any ReviewCenterDelegate)?
     @ObservationIgnored private var stores: [ObjectIdentifier: ReviewStore] = [:]
 
     /// Creates the center with the services Review needs beyond the project's own.
@@ -67,7 +66,7 @@ package final class ReviewCenter {
     /// The review of `project` with its notices shown in the project's window, for a merge an agent
     /// asked for: the user sees what it did as after a Merge in Review.
     func presentedStore(for project: ProjectStore) -> ReviewStore {
-        present?(project)
+        delegate?.present(project)
         return store(for: project)
     }
 }

@@ -81,16 +81,18 @@ struct OfflinePlaceTests {
                 details: FakeDetails()
             )
         )
-        center.sendToAgent = { _, _, text in
+        let terminals = AgentTerminals()
+        terminals.send = { text, _ in
             typed?.texts.append(text)
             return typed != nil
         }
+        center.delegate = terminals
         // The center lives with the review in these tests: the window keeps it in the app.
-        held.append(center)
+        held.append((center, terminals))
         return center
     }
 
-    private static var held: [ReviewCenter] = []
+    private static var held: [(ReviewCenter, AgentTerminals)] = []
 
     /// The place's workspace with an agent whose pane takes what Send types, reviewed by the review of `typed`.
     private struct Agent {

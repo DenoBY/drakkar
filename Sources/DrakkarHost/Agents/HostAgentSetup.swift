@@ -29,6 +29,9 @@ package protocol HostAgentSetup: Sendable {
     /// Installs the newest release now and every `interval`, and removes the versions nothing runs.
     func keepCurrent(every interval: Duration) async
 
+    /// Ends the installs under way, which fail, starts no more, and returns once their programs are gone.
+    func stopInstalls() async
+
     /// Returns the runner of the agent's runs without a terminal, automations' and questions' about code, as the host
     /// keeps the agent.
     func headlessRunner(processes: any ProcessRunner) -> any AgentHeadlessRunning & AgentAskRunning

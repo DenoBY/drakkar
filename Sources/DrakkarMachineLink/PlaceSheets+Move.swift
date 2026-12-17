@@ -76,10 +76,9 @@ extension PlaceSheets {
                 sourceIsServer: source.isServerPlace
             ),
             places: self
-        )
+        ) { [weak self] in self?.moves[workspace.path] = nil }
         let model = MoveWorkspaceModel(facts: facts, mover: runner)
         runner.model = model
-        runner.ended = { [weak self] in self?.moves[workspace.path] = nil }
         let started = model.onClose
         model.onClose = { [weak self, weak runner] in
             started()
@@ -102,7 +101,7 @@ extension PlaceSheets {
     }
 
     /// The ids of the moves the window runs, which the cleanup of the machines' journals leaves alone.
-    var runningMoveIDs: Set<UUID> {
+    package var runningMoveIDs: Set<UUID> {
         Set(moves.values.compactMap { $0.runner.holdsMove ? $0.runner.id : nil })
     }
 

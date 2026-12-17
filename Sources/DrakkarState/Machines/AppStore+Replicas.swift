@@ -7,7 +7,7 @@ import Foundation
 extension AppStore {
     /// The open projects with their places on the servers, each once, then the repositories of their folders of
     /// several with only the shared settings: a member's backlog is its folder's.
-    func replicatedProjects() -> [ReplicatedProject] {
+    package func replicatedProjects() -> [ReplicatedProject] {
         var seen = Set<String>()
         var replicated: [ReplicatedProject] = []
         var folders: [(project: ProjectStore, places: [HostID: String])] = []
@@ -48,7 +48,7 @@ extension AppStore {
     }
 
     /// Sends what the window changed of `data` to this Mac's host and returns once it is there.
-    func flushReplicated(_ data: ReplicatedData) async {
+    package func flushReplicated(_ data: ReplicatedData) async {
         switch data {
         case .backlog: await services.backlog?.flush()
         case .sharedPreferences: await services.preferences?.flush()

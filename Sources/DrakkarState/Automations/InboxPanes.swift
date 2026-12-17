@@ -41,7 +41,7 @@ package final class InboxPanes: InboxSessions {
     }
 
     private var folder: AutomationSessionFolder? {
-        services.map { AutomationSessionFolder(folder: $0.folder) }
+        services?.sessionFolder
     }
 
     /// Removes what the sessions of a Drakkar that crashed left: their servers' config can hold secrets.

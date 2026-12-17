@@ -65,7 +65,7 @@ private final class DiskRepository {
         let claudeHome = ClaudeHome(root: base.appending(path: "claude", directoryHint: .isDirectory))
         app = AppStore(
             services: StoreServices(
-                git: client,
+                git: MachineGit(git: client, workspaceSettings: WorkspaceSettingsDisk(log: DrakkarLog.silent)),
                 worktrees: GitWorktreeManager(
                     git: client,
                     workspaceSettings: WorkspaceSettingsDisk(log: DrakkarLog.silent),
@@ -87,13 +87,13 @@ private final class DiskRepository {
                 fileWatcher: FakeWatcher(),
                 folderWatcher: FakeWatcher(),
                 files: DiskProbe(),
-                workspaceSettings: WorkspaceSettingsDisk(log: DrakkarLog.silent),
                 agentFiles: AgentFilesSync.onThisMac,
                 environment: [:],
                 inventory: DiskWorktreeInventory.onThisMac(git: client, claude: claudeHome, home: base),
                 occupancy: FakeOccupancy(),
                 commandLines: DarwinProcessTable(),
-                leftBehind: MachineProcesses.onThisMac(claude: claudeHome)
+                leftBehind: MachineProcesses.onThisMac(claude: claudeHome),
+                createFolder: { try FolderMaker().make(at: $0) }
             ),
             thisMac: .inProcess()
         )

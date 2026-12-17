@@ -58,7 +58,7 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
     /// The look at the target's sign-in under way.
     private var signInCheck: Task<Void, Never>?
     /// Told once the move ended, however it did.
-    var ended: () -> Void = {}
+    private let ended: () -> Void
     /// The move under way as the corner of the status bar shows it.
     private var activity: ActivityHandle?
 
@@ -68,9 +68,14 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
     /// How long the project's new place takes to show in the window after the clone.
     private static let placeWait: Duration = .seconds(30)
 
-    init(route: Route, places: PlaceSheets?) {
+    /// - Parameters:
+    ///   - route: What moves where.
+    ///   - places: The sheets of the places, which keep the move while it runs.
+    ///   - ended: Told once the move ended, however it did.
+    init(route: Route, places: PlaceSheets?, ended: @escaping () -> Void) {
         self.route = route
         self.places = places
+        self.ended = ended
     }
 
     /// True from Move until the move ended or was taken back, and while it waits for a machine for Retry.

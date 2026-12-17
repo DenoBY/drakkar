@@ -6,19 +6,13 @@ import Testing
 
 @testable import DrakkarState
 
-/// The sounds the center asks the app for.
-@MainActor
-private final class Sounds {
-    var played: [NotificationSound] = []
-}
-
 /// The end of a long command in a shell tab out of sight, and the terminal bell with the terminal category's sound.
 @MainActor
 @Suite("Terminal commands and the bell")
 struct TerminalCommandNoticeTests {
     private let hand = HandClock()
     private let harness = Harness()
-    private let sounds = Sounds()
+    private let effects = NoticeEffects()
 
     /// A project with two shell tabs, `hidden` behind `shown`, in the key window; the terminal category plays Glass.
     private struct Shells {
@@ -37,9 +31,7 @@ struct TerminalCommandNoticeTests {
         harness.store.keyWindowID = window.id
         harness.store.settings.notifications[.terminal].sound = .system("Glass")
         harness.store.noticeCenter.clock = hand.clock
-        harness.store.noticeCenter.onEffect = { [sounds] effect in
-            if case .sound(let sound) = effect { sounds.played.append(sound) }
-        }
+        effects.follow(harness.store)
         return Shells(
             project: project,
             window: .project(window.id),
@@ -66,7 +58,7 @@ struct TerminalCommandNoticeTests {
         #expect(command.alert == nil)
         #expect(notice.category == .terminal)
         #expect(notice.source.tab == shells.project.tab(of: shells.hidden)?.id)
-        #expect(sounds.played == [.system("Glass")])
+        #expect(effects.sounds == [.system("Glass")])
     }
 
     @Test("A failed long command says so, and its exit code in red")
@@ -108,10 +100,10 @@ struct TerminalCommandNoticeTests {
     func bellFollowsTheSound() async throws {
         let shells = try await shells()
         for _ in 0..<5 { harness.store.terminalRang(in: shells.hidden) }
-        #expect(sounds.played == [.system("Glass")])
+        #expect(effects.sounds == [.system("Glass")])
         hand.advance(by: NoticeCenter.bellPause)
         harness.store.terminalRang(in: shells.shown)
-        #expect(sounds.played == [.system("Glass"), .system("Glass")])
+        #expect(effects.sounds == [.system("Glass"), .system("Glass")])
     }
 
     @Test("The bell is silent with None, with the category shown nowhere, and in an agent's pane")
@@ -125,6 +117,6 @@ struct TerminalCommandNoticeTests {
         harness.store.settings.notifications[.terminal].sound = .none
         hand.advance(by: NoticeCenter.bellPause)
         harness.store.terminalRang(in: shells.hidden)
-        #expect(sounds.played.isEmpty)
+        #expect(effects.sounds.isEmpty)
     }
 }

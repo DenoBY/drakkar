@@ -7,7 +7,7 @@ import Testing
 
 /// An updater that records what the store asks of it; the test plays its events.
 final class FakeUpdater: AppUpdater {
-    var onEvent: ((AppUpdaterEvent) -> Void)?
+    private(set) var onEvent: ((AppUpdaterEvent) -> Void)?
     /// The switch passed at start, `nil` before it.
     private(set) var started: Bool?
     /// Each switch change passed after the start.
@@ -17,7 +17,10 @@ final class FakeUpdater: AppUpdater {
     private(set) var cancels = 0
     private(set) var restarts = 0
 
-    func start(automatic: Bool) { started = automatic }
+    func start(automatic: Bool, onEvent: @escaping (AppUpdaterEvent) -> Void) {
+        self.onEvent = onEvent
+        started = automatic
+    }
     func setAutomatic(_ automatic: Bool) { self.automatic.append(automatic) }
     func check() { checks += 1 }
     func choose(_ choice: UpdateChoice) { choices.append(choice) }

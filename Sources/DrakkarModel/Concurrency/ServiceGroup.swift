@@ -1,15 +1,14 @@
-import DrakkarModel
-
-/// Work that runs until the app quits, where a ``ServiceGroup`` stops it in its place in the group's order.
+/// Work that runs until its owner stops, the app at its quit or a host's daemon, where a ``ServiceGroup`` stops it in
+/// its place in the group's order.
 ///
 /// Modelled on swift-service-lifecycle's `Service` without its `run()`: each service starts where its owner needs it;
-/// only the quit is in one place.
+/// only the stop is in one place.
 package protocol Service: Sendable {
     /// Ends the work; what it still had to write has landed when it returns.
     func stop() async
 }
 
-/// The services of the app in the order they stop at its quit.
+/// The services of an owner in the order they stop: the app's at its quit, a host engine's and its daemon's.
 package struct ServiceGroup: Sendable {
     /// How long the group waits for a service's stop.
     package enum Wait: Sendable, Hashable {
@@ -17,6 +16,11 @@ package struct ServiceGroup: Sendable {
         case toEnd
         /// At most this long; then the stop is cancelled and the next one starts.
         case within(Duration)
+
+        /// The wait for a stop of the owner's own work, such as its tasks.
+        package static let ownWork = Wait.within(.seconds(2))
+        /// The wait for a stop of processes, connections or a machine, or for work under way to end.
+        package static let processes = Wait.within(.seconds(10))
     }
 
     /// One service of the group.
@@ -59,7 +63,7 @@ package struct ServiceGroup: Sendable {
                     await service.stop()
                     return true
                 }
-                if stopped == nil { log.error("Quit cancelled the stop of \(entry.name) after \(limit)") }
+                if stopped == nil { log.error("The stop of \(entry.name) was cancelled after \(limit)") }
             }
         }
     }

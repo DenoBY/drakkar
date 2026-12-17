@@ -458,8 +458,8 @@ private final class RetryGate {
 
 /// An updater that finds nothing and records nothing.
 private final class FakeUpdates: AppUpdater {
-    var onEvent: ((AppUpdaterEvent) -> Void)?
-    func start(automatic: Bool) {}
+    private(set) var onEvent: ((AppUpdaterEvent) -> Void)?
+    func start(automatic: Bool, onEvent: @escaping (AppUpdaterEvent) -> Void) { self.onEvent = onEvent }
     func setAutomatic(_ automatic: Bool) {}
     func check() {}
     func choose(_ choice: UpdateChoice) {}

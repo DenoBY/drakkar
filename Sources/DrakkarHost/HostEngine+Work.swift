@@ -58,7 +58,7 @@ extension HostEngine {
     /// Takes each change of the work of the workspaces the clients `told`, and counts again after each start or end of
     /// a creation (`creations`): a workspace a creation makes may hold its agent before its list has it.
     nonisolated func followWork(told: AsyncStream<ToldWork>, creations: AsyncStream<Void>) {
-        Task { [weak self] in
+        background.follow { [weak self] in
             for await told in told {
                 guard let self else {
                     told.queued()
@@ -67,7 +67,7 @@ extension HostEngine {
                 queueWork(told)
             }
         }
-        Task { [weak self] in
+        background.follow { [weak self] in
             for await _ in creations {
                 await self?.scheduleCount()
             }
@@ -590,8 +590,8 @@ extension HostEngine {
             return
         }
         let grace = workWaits.reportWakeGrace ?? wakeGrace(of: turns[agentID]?.kind ?? .defaultAgent)
-        Task { [weak self] in
-            try? await Task.sleep(for: grace)
+        background.follow { [weak self] in
+            guard (try? await Task.sleep(for: grace)) != nil else { return }
             self?.queueTake(.reportWakeLapsed(id), of: agentID)
         }
     }

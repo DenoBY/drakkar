@@ -8,18 +8,12 @@ import Testing
 
 @testable import DrakkarState
 
-/// The sounds and banners the center asks the app for.
-@MainActor
-private final class Effects {
-    var all: [NoticeEffect] = []
-}
-
 @MainActor
 @Suite("Terminal notices")
 struct TerminalNoticeTests {
     private let hand = HandClock()
     private let harness = Harness()
-    private let effects = Effects()
+    private let effects = NoticeEffects()
 
     /// A project with two shell tabs: `hidden` behind `shown`, which is in front in the key window.
     private struct Shells {
@@ -40,7 +34,7 @@ struct TerminalNoticeTests {
         harness.store.keyWindowID = window.id
         harness.store.settings.notifications[.terminal].sound = .system("Glass")
         harness.store.noticeCenter.clock = hand.clock
-        harness.store.noticeCenter.onEffect = { [effects] effect in effects.all.append(effect) }
+        effects.follow(harness.store)
         return Shells(project: project, window: .project(window.id), hidden: hidden, shown: shown)
     }
 

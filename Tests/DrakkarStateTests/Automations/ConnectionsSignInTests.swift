@@ -494,6 +494,7 @@ struct ConnectionsSignInTests {
         let source = FakeConnectionsSource()
         let runner: ConnectionsSyncRunner
         let server: SyncServer
+        let events = MachineEvents()
 
         init(queue: SignInRenameQueue? = nil) async throws {
             source.allowed = AllowedConnections(connections: [ConnectionsSignInTests.synced("logs")])
@@ -502,9 +503,11 @@ struct ConnectionsSignInTests {
                 machines: machines,
                 source: source,
                 renameQueue: queue,
+                activities: nil,
                 debounce: .milliseconds(20)
             )
-            machines.onReachChange = { [weak runner] in runner?.reachChanged() }
+            events.reach = { [weak runner] in runner?.reachChanged() }
+            machines.delegate = events
             runner.start()
             server.answer(machines)
             #expect(await eventually { runner.outcomes[server.name] == .synced(1) })
@@ -570,9 +573,10 @@ struct ConnectionsSignInTests {
             machines: lane.machines,
             source: lane.source,
             renameQueue: queue,
+            activities: nil,
             debounce: .milliseconds(20)
         )
-        lane.machines.onReachChange = { [weak next] in next?.reachChanged() }
+        lane.events.reach = { [weak next] in next?.reachChanged() }
         #expect(next.renames == [lane.server.name: [Self.rename]])
         next.start()
         lane.server.answer(lane.machines)

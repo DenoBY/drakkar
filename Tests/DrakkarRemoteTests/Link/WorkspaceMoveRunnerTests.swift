@@ -82,9 +82,8 @@ struct WorkspaceMoveRunnerTests {
             targetIsServer: true,
             sourceIsServer: false
         )
-        let runner = WorkspaceMoveRunner(route: route, places: nil)
         var ended = false
-        runner.ended = { ended = true }
+        let runner = WorkspaceMoveRunner(route: route, places: nil) { ended = true }
         runner.retry()
         #expect(await eventually { ended && !runner.holdsMove })
     }

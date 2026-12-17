@@ -6,12 +6,12 @@ import Foundation
 /// What a project's store reads and changes on its machine: its git, workspaces, files and sessions, all through
 /// the machine's host.
 package nonisolated struct MachineParts: Sendable {
-    package var git: any GitClient
+    /// The machine's git with the fetches and the workspaces' file tools over it.
+    package var git: MachineGit
     package var worktrees: any WorktreeManager
     package var sessions: any SessionStore
     package var folderWatcher: any FolderWatcher
     package var files: any FileProbe
-    package var workspaceSettings: any WorkspaceSettingsStore
     package var agentFiles: any AgentFilesSyncing
     package var inventory: any WorktreeInventory
     package var occupancy: any WorktreeOccupancy
@@ -23,12 +23,11 @@ package nonisolated struct MachineParts: Sendable {
     package var screens: PlaceScreens
 
     package init(
-        git: any GitClient,
+        git: MachineGit,
         worktrees: any WorktreeManager,
         sessions: any SessionStore,
         folderWatcher: any FolderWatcher,
         files: any FileProbe,
-        workspaceSettings: any WorkspaceSettingsStore,
         agentFiles: any AgentFilesSyncing,
         inventory: any WorktreeInventory,
         occupancy: any WorktreeOccupancy,
@@ -43,7 +42,6 @@ package nonisolated struct MachineParts: Sendable {
         self.sessions = sessions
         self.folderWatcher = folderWatcher
         self.files = files
-        self.workspaceSettings = workspaceSettings
         self.agentFiles = agentFiles
         self.inventory = inventory
         self.occupancy = occupancy
@@ -116,13 +114,11 @@ extension StoreServices {
         services.server = (id, client)
         services.serverHome = home
         services.screens = parts.screens
-        services.git = parts.git
-        services.fetcher = RepositoryFetcher(git: parts.git)
+        services.machineGit = parts.git
         services.worktrees = parts.worktrees
         services.sessions = parts.sessions
         services.folderWatcher = parts.folderWatcher
         services.files = parts.files
-        services.workspaceSettings = parts.workspaceSettings
         services.agentFiles = parts.agentFiles
         services.inventory = parts.inventory
         services.occupancy = parts.occupancy
@@ -130,7 +126,6 @@ extension StoreServices {
         services.backlog = parts.backlog
         services.preferences = parts.preferences
         services.workspaceRuns = parts.workspaceRuns
-        services.workspaceFiles = LocalWorkspaceFileTools(git: parts.git, settings: parts.workspaceSettings)
         // This Mac's process table and shell files mean nothing there.
         services.commandLines = NoCommandLines()
         services.shellIntegration = nil

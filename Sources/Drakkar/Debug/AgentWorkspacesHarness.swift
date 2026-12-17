@@ -46,7 +46,7 @@ final class AgentWorkspacesHarness {
         var settings = Settings()
         settings.worktreesFolder = root.appending(path: "wt").path(percentEncoded: false)
         let services = StoreServices(
-            git: git,
+            git: MachineGit(git: git, workspaceSettings: HostWorkspaceSettings(client: thisMac.client)),
             worktrees: homes.worktrees(
                 git: git,
                 workspaceSettings: HostWorkspaceSettings(client: thisMac.client),
@@ -68,12 +68,12 @@ final class AgentWorkspacesHarness {
             fileWatcher: SystemFileWatcher(folders: FSEventsWatcher()),
             folderWatcher: HostFolderWatcher(client: thisMac.client),
             files: ThisMacHost.fileProbe(of: thisMac.client),
-            workspaceSettings: HostWorkspaceSettings(client: thisMac.client),
             agentFiles: HostAgentFiles(client: thisMac.client),
             inventory: HostWorktrees(client: thisMac.client),
             occupancy: HostWorktrees(client: thisMac.client),
             commandLines: DarwinProcessTable(),
             leftBehind: HostWorktrees(client: thisMac.client),
+            createFolder: { try FolderMaker().make(at: $0) }
         )
         store = AppStore(services: services, thisMac: thisMac)
         let pool = TerminalPool(app: terminalApp, store: store, files: LocalMacFiles())

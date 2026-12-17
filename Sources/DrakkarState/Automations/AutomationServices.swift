@@ -28,10 +28,22 @@ package struct AutomationServices: Sendable {
     package var gateway: MacConnectionGateway
     /// Signs this Mac and the servers in to connections' MCP servers.
     package var signIns: any MCPSignInService
+    /// The renames of connections the servers' sign-ins still have to follow.
+    package var renameQueue: SignInRenameQueue
     /// Opens a sign-in's page in the browser, `false` when it could not; the composition root passes the system's.
     package var openInBrowser: @Sendable (URL) async -> Bool
-    /// Runs `ssh-keyscan` and `ssh-keygen`.
-    package var processes: any ProcessRunner
+    /// Who saved connections and automations through Drakkar's tools.
+    package var agentChanges: AgentChangeLog
+    /// Which version of each automation the user was already told changed.
+    package var toldChanges: AutomationChangeLog
+    /// How the last call of each connection went.
+    package var callJournal: ConnectionCallJournal
+    /// The host keys SSH connections trust.
+    package var knownHosts: SSHKnownHosts
+    /// Signs in to SSH connections' hosts, for their tests.
+    package var sshRunner: SSHConnectionRunner
+    /// The files of the Inbox's terminal sessions.
+    package var sessionFolder: AutomationSessionFolder
     /// The user's home folder, where the agent's own settings are.
     package var home: URL
     /// The current moment; tests set it.
@@ -42,16 +54,15 @@ package struct AutomationServices: Sendable {
         host: HostAutomations,
         inbox: HostInbox,
         store: (any AutomationStore)? = nil,
-        connections: ConnectionsConfig,
+        connections: ConnectionServices,
         background: AutomationBackgroundControl,
         launchAgent: AutomationLaunchAgent,
         isFromApp: Bool,
         usesStandardFolder: Bool,
-        client: MCPClient,
-        processes: any ProcessRunner,
+        agentChanges: AgentChangeLog,
+        toldChanges: AutomationChangeLog,
+        sessionFolder: AutomationSessionFolder,
         home: URL,
-        gateway: MacConnectionGateway? = nil,
-        signIns: (any MCPSignInService)? = nil,
         openInBrowser: @escaping @Sendable (URL) async -> Bool = { _ in false },
         now: @escaping @Sendable () -> Date = { Date() }
     ) {
@@ -59,23 +70,22 @@ package struct AutomationServices: Sendable {
         self.host = host
         self.inbox = inbox
         self.store = store ?? host
-        self.connections = connections
+        self.connections = connections.config
         self.background = background
         self.launchAgent = launchAgent
         self.isFromApp = isFromApp
         self.usesStandardFolder = usesStandardFolder
-        self.client = client
-        self.gateway =
-            gateway
-            ?? MacConnectionGateway(
-                config: connections,
-                client: client,
-                ssh: SSHConnectionRunner(folder: folder, connections: connections, processes: processes),
-                journal: ConnectionCallJournal(folder: folder)
-            )
-        self.signIns = signIns ?? connections.signIns
+        self.client = connections.client
+        self.gateway = connections.gateway
+        signIns = connections.config.signIns
+        renameQueue = connections.renameQueue
         self.openInBrowser = openInBrowser
-        self.processes = processes
+        self.agentChanges = agentChanges
+        self.toldChanges = toldChanges
+        callJournal = connections.callJournal
+        knownHosts = connections.knownHosts
+        sshRunner = connections.sshRunner
+        self.sessionFolder = sessionFolder
         self.home = home
         self.now = now
     }

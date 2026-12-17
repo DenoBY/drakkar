@@ -1285,7 +1285,19 @@ struct Harness {
             } ?? host
         let files = files
         var services = StoreServices(
-            git: client ?? git,
+            git: MachineGit(
+                git: client ?? git,
+                workspaceSettings: workspaceSettings,
+                // Real git: the fake one sees no files, and these tools read what git sees on the disk.
+                workspaceFiles: workspaceFiles
+                    ?? LocalWorkspaceFileTools(
+                        git: CLIGitClient(runner: SystemProcessRunner()),
+                        settings: WorkspaceSettingsDisk(
+                            log: DrakkarLog.silent,
+                            git: CLIGitClient(runner: SystemProcessRunner())
+                        )
+                    )
+            ),
             worktrees: worktrees,
             adapters: AgentAdapterSet([
                 ClaudeAdapter(locator: locator, writeHookFiles: { endpoint, _ in try writeHookSettings(endpoint) })
@@ -1298,7 +1310,6 @@ struct Harness {
             fileWatcher: fileWatcher,
             folderWatcher: fileWatcher,
             files: files,
-            workspaceSettings: workspaceSettings,
             agentFiles: AgentFilesSync.onThisMac,
             environment: [:],
             shellIntegration: ShellIntegration(folder: AppSupportFolder(url: URL(filePath: "/support/"))),
@@ -1311,15 +1322,6 @@ struct Harness {
                 ? HostProjectPreferences(client: thisMac.client, delay: .zero) : preferences,
             commandLines: commandLines,
             leftBehind: MachineProcesses.onThisMac(),
-            // Real git: the fake one sees no files, and these tools read what git sees on the disk.
-            workspaceFiles: workspaceFiles
-                ?? LocalWorkspaceFileTools(
-                    git: CLIGitClient(runner: SystemProcessRunner()),
-                    settings: WorkspaceSettingsDisk(
-                        log: DrakkarLog.silent,
-                        git: CLIGitClient(runner: SystemProcessRunner())
-                    )
-                ),
             asksFirstWorkspaceSetup: asksFirstWorkspaceSetup,
             workspaceRuns: hostRunLog
                 ? HostWorkspaceRunLog(client: thisMac.client, failed: { _, _ in }) : WorkspaceRunCache(send: nil),

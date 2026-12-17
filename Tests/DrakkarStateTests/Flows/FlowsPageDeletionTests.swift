@@ -11,9 +11,7 @@ import Testing
 extension FlowsPageTests {
     /// Undoes the newest deletion as its notice's Undo does, with the page told as the Settings model tells it.
     static func undoLast(_ page: FlowsPageState, flows: FlowsStore) async throws(FlowStoreError) {
-        flows.deletions.onUndo = { [page] deletion, failure in
-            page.noteUndo(of: deletion, failure: failure, dialect: flowDialect)
-        }
+        flows.deletions.delegate = page
         guard let id = flows.deletions.pending.last?.id else { return }
         try await flows.deletions.undo(id)
     }

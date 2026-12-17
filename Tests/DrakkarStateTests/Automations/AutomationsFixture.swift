@@ -387,7 +387,12 @@ struct AutomationsFixture {
             folder: support,
             host: HostAutomations(client: host.client),
             inbox: HostInbox(client: host.client),
-            connections: ConnectionsConfig(folder: support, keychain: keychain),
+            connections: ConnectionServices(
+                folder: support,
+                keychain: keychain,
+                client: MCPClient(timeout: .seconds(5)),
+                processes: processes
+            ),
             background: AutomationBackgroundControl(
                 agent: agent,
                 ownsJob: ownsJob,
@@ -397,8 +402,9 @@ struct AutomationsFixture {
             launchAgent: agent,
             isFromApp: ownsJob,
             usesStandardFolder: ownsJob,
-            client: MCPClient(timeout: .seconds(5)),
-            processes: processes,
+            agentChanges: AgentChangeLog(folder: support),
+            toldChanges: AutomationChangeLog(folder: support),
+            sessionFolder: AutomationSessionFolder(folder: support),
             home: base
         )
     }

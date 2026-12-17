@@ -29,10 +29,10 @@ struct GitActionsTests {
             #expect(actions.isBusy)
             actions[keyPath: flag] = false
         }
-        var presenting = true
-        actions.isPresenting = { presenting }
+        let dialogs = OpenDialogs()
+        actions.dialogs = dialogs
         #expect(actions.isBusy)
-        presenting = false
+        dialogs.isPresenting = false
         #expect(!actions.isBusy)
     }
 
@@ -171,4 +171,9 @@ struct GitActionsTests {
         #expect(queue.isEmpty)
         #expect(PushQueue([projects[1]]).isEmpty)
     }
+}
+
+/// Git dialogs the test opens and closes by hand.
+private final class OpenDialogs: GitDialogs {
+    var isPresenting = true
 }

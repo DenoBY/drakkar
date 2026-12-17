@@ -44,6 +44,13 @@ package actor ServerConnectionGateway: ConnectionGateway {
     private var busy: Set<String> = []
     private var waiting: [String: [CheckedContinuation<Void, Never>]] = [:]
     private var reapers: [String: Task<Void, Never>] = [:]
+    /// The servers' closes under way, which ``stopAll()`` waits for.
+    private let closings = TaskBag()
+    /// Whether ``stopAll()`` came: no server starts after it.
+    private var isStopped = false
+    /// The servers started and not yet answering `initialize`, which ``stopAll()`` closes too.
+    private var starting: [Int: any HostMCPChannel] = [:]
+    private var nextStart = 0
     /// Where how each call went is kept for the Mac; `nil` keeps it nowhere.
     private let journal: ServerConnectionCalls?
     private let log: DrakkarLog
@@ -162,9 +169,22 @@ package actor ServerConnectionGateway: ConnectionGateway {
         }
     }
 
-    /// Stops every server it keeps.
+    /// Stops every server it keeps, side by side, starts none after, and returns once their processes are gone, those
+    /// of servers closing already too.
     package func stopAll() async {
-        for name in Array(sessions.keys) { await stop(name) }
+        isStopped = true
+        for reaper in reapers.values { reaper.cancel() }
+        reapers = [:]
+        for session in sessions.values {
+            let channel = session.channel
+            closings.run { await channel.close() }
+        }
+        sessions = [:]
+        for channel in starting.values {
+            closings.run { await channel.close() }
+        }
+        starting = [:]
+        await closings.ended()
     }
 
     /// The servers it keeps running, by name; for tests.
@@ -422,6 +442,7 @@ package actor ServerConnectionGateway: ConnectionGateway {
             if running.reached == reached.kind { return running }
             await stop(connection)
         }
+        guard !isStopped else { throw Self.stopping(connection) }
         let channel: any HostMCPChannel
         switch reached.kind {
         case .stdio(let server):
@@ -437,6 +458,9 @@ package actor ServerConnectionGateway: ConnectionGateway {
         case .ssh, .secret:
             throw ConnectionCallRefusal("\(connection) is not an MCP server.")
         }
+        let start = nextStart
+        nextStart += 1
+        starting[start] = channel
         do throws(ConnectionCallRefusal) {
             _ = try await withLimit(fix: Self.fix(of: reached.kind)) { () throws(ConnectionCallRefusal) in
                 try await channel.request(
@@ -451,9 +475,12 @@ package actor ServerConnectionGateway: ConnectionGateway {
             }
             try await channel.notify(method: "notifications/initialized")
         } catch {
-            await channel.close()
+            guard starting.removeValue(forKey: start) != nil else { throw Self.stopping(connection) }
+            await close(channel)
             throw Self.hiding(error, reached.values, sendsKey: reached.sendsKey)
         }
+        // ``stopAll()`` took it while it started, and closes it.
+        guard starting.removeValue(forKey: start) != nil else { throw Self.stopping(connection) }
         let session = Session(
             reached: reached.kind,
             values: reached.values,
@@ -464,6 +491,10 @@ package actor ServerConnectionGateway: ConnectionGateway {
         sessions[connection] = session
         note(connection)
         return session
+    }
+
+    private static func stopping(_ connection: String) -> ConnectionCallRefusal {
+        ConnectionCallRefusal("drakkar-host is stopping: \(connection) does not start.")
     }
 
     private func note(_ connection: String) {
@@ -488,7 +519,17 @@ package actor ServerConnectionGateway: ConnectionGateway {
     private func stop(_ connection: String) async {
         reapers.removeValue(forKey: connection)?.cancel()
         guard let session = sessions.removeValue(forKey: connection) else { return }
-        await session.channel.close()
+        await close(session.channel)
+    }
+
+    /// Closes `channel` and returns once its server is gone; ``stopAll()`` waits for it too.
+    private func close(_ channel: any HostMCPChannel) async {
+        let (closed, done) = AsyncStream.makeStream(of: Void.self)
+        closings.run {
+            await channel.close()
+            done.finish()
+        }
+        for await _ in closed {}
     }
 
     /// Runs `work`, failing it after ``callLimit``.

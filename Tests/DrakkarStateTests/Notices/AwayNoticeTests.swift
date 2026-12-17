@@ -7,12 +7,6 @@ import Testing
 
 @testable import DrakkarState
 
-/// The sounds and banners the center asks the app for.
-@MainActor
-private final class Effects {
-    var all: [NoticeEffect] = []
-}
-
 /// What the servers did while this Mac was away, told as one notice that goes by the user's switches of needs-you
 /// or finished.
 @MainActor
@@ -20,7 +14,7 @@ private final class Effects {
 struct AwayNoticeTests {
     private let hand = HandClock()
     private let harness = Harness()
-    private let effects = Effects()
+    private let effects = NoticeEffects(performs: true)
 
     private static let waiting = AwaySummary(since: "12:03", events: 3, waiting: 1, machines: ["HardBox"])
     private static let quiet = AwaySummary(since: "12:03", events: 1, waiting: 0, machines: ["HardBox"])
@@ -33,11 +27,7 @@ struct AwayNoticeTests {
         harness.store.keyWindowID = window.id
         let center = harness.store.noticeCenter
         center.clock = hand.clock
-        let perform = center.onEffect
-        center.onEffect = { [effects] effect in
-            effects.all.append(effect)
-            perform?(effect)
-        }
+        effects.follow(harness.store)
         var notifications = NotificationSettings()
         notifications[.needsYou] = NoticeCategorySettings(inWindow: true, macOS: true, sound: .system("Glass"))
         notifications[.finished] = NoticeCategorySettings(inWindow: true, macOS: true, sound: .system("Pop"))

@@ -126,7 +126,7 @@ extension ReviewStore {
             in: facts.workspace.path
         )
         project.activate(tab)
-        if center?.sendToAgent?(project, pane, prompt) != true {
+        if center?.delegate?.sendToAgent(prompt, in: pane, of: project) != true {
             notice = .failure(title: "Not sent", detail: "The terminal of \(holder.name) is not ready yet.")
         }
     }

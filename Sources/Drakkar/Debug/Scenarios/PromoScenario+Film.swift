@@ -582,7 +582,7 @@ extension PromoScenario {
         try await s.prepare("Scratch counts as on the user's desktop") {
             // Kept behind the user's windows, the app's windows read as off the active desktop: Scratch's answer
             // would ring the rail's dot as unseen.
-            scratch.isOnActiveDesktop = { true }
+            ScratchOnDesktop.standIn(for: scratch)
         }
         try await pause(0.5)
         let pane = try s.found(scratch.pane, "the Scratch agent")

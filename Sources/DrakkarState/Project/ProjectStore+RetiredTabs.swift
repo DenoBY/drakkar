@@ -83,7 +83,7 @@ extension ProjectStore {
             // While the tab is open: the host finds the agent by its tab, and its terminal is still in the pool.
             for pane in agents {
                 app?.tellTurn(.retired, of: pane)
-                app?.reviews?.endAgent?(self, pane)
+                app?.reviews?.delegate?.endAgent(in: pane, of: self)
             }
             removeTab(tab)
         }

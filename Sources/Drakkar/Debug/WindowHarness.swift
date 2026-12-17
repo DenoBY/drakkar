@@ -1709,7 +1709,11 @@ private final class DemoServices: Sendable {
         worktrees = DemoWorktrees(root: root, git: git, withCopies: withCopies, manyCopies: manyCopies)
         hookServer = DemoHookServer(losesPort: losesHookServer)
         services = StoreServices(
-            git: git,
+            git: MachineGit(
+                git: git,
+                workspaceSettings: HostWorkspaceSettings(client: client),
+                workspaceFiles: DemoWorkspaceFiles(visibleToGit: visibleToGit)
+            ),
             worktrees: worktrees,
             adapters: AgentAdapterSet([
                 ClaudeAdapter(
@@ -1729,15 +1733,14 @@ private final class DemoServices: Sendable {
             } nestedRepositories: {
                 NestedRepositories.firstLevel(in: $0)
             },
-            workspaceSettings: HostWorkspaceSettings(client: client),
             agentFiles: HostAgentFiles(client: client),
             inventory: worktrees,
             occupancy: DemoOccupancy(),
             backlog: backlog,
             commandLines: realCommandLines ? DarwinProcessTable() : DemoCommandLines(),
             leftBehind: HostWorktrees(client: client),
-            workspaceFiles: DemoWorkspaceFiles(visibleToGit: visibleToGit),
-            asksFirstWorkspaceSetup: asksFirstWorkspaceSetup
+            asksFirstWorkspaceSetup: asksFirstWorkspaceSetup,
+            createFolder: { try FolderMaker().make(at: $0) }
         )
     }
 

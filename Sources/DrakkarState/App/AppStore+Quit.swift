@@ -1,15 +1,10 @@
-import DrakkarCore
+import DrakkarModel
 
 extension AppStore {
-    /// How long a step of quitting that stops work in the app may take.
-    package static let quitStopLimit = Duration.seconds(2)
-    /// How long a step of quitting that stops work on a machine or in a process may take.
-    package static let quitMachineStopLimit = Duration.seconds(10)
-
     /// The store's part of the app's quit, in the order it stops; the app's ``ServiceGroup`` takes it whole.
     package var quitServices: [ServiceGroup.Entry] {
-        let stop = ServiceGroup.Wait.within(Self.quitStopLimit)
-        let machineStop = ServiceGroup.Wait.within(Self.quitMachineStopLimit)
+        let stop = ServiceGroup.Wait.ownWork
+        let machineStop = ServiceGroup.Wait.processes
         return [
             ServiceGroup.Entry("background work", waits: stop) { await self.stopBackgroundWork() },
             ServiceGroup.Entry("the saved state", waits: .toEnd) { await self.save() },

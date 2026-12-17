@@ -1,6 +1,13 @@
 import DrakkarModel
 import Observation
 
+/// The Git dialogs of a project's window.
+@MainActor
+package protocol GitDialogs: AnyObject {
+    /// True while one of the project's Git dialogs is open.
+    var isPresenting: Bool { get }
+}
+
 /// The git work of the Git actions of one project window: which runs now, and the last Update project choice.
 ///
 /// Another action waits while one runs. A repository of a folder of several shares its folder's.
@@ -38,8 +45,8 @@ package final class GitActions {
     package internal(set) var isIntegrating = false
     /// The model of the Commit window last opened: its running commit keeps it after the window goes.
     package weak var commit: CommitStore?
-    /// True while one of the project's Git dialogs is open; the window answers it.
-    @ObservationIgnored package var isPresenting: () -> Bool = { false }
+    /// Tells whether one of the project's Git dialogs is open.
+    @ObservationIgnored package weak var dialogs: (any GitDialogs)?
     /// The running push and its activity, which shows in the corner of the status bar once its window closes.
     @ObservationIgnored private var pushing: (store: PushStore, activity: ActivityHandle?)?
 
@@ -51,7 +58,8 @@ package final class GitActions {
     /// True while a Git dialog is open, an update, a push, a commit, a checkout, a merge or a rebase runs: another
     /// Git action would race it for the branch and git's index lock.
     package var isBusy: Bool {
-        isPresenting() || isUpdating || isUpdatingAll || isPushing || isCommitting || isCheckingOut || isIntegrating
+        dialogs?.isPresenting == true || isUpdating || isUpdatingAll || isPushing || isCommitting || isCheckingOut
+            || isIntegrating
     }
 
     // MARK: - Push

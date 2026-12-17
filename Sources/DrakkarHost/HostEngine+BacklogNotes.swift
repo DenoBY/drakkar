@@ -30,9 +30,9 @@ extension HostEngine {
         let project = PathKey.normalized(ended.project)
         let workspace = PathKey.normalized(ended.workspace)
         let trash = deleter.trash
-        Task {
+        background.run {
             let undo = await trash.keeps(batch) ? batch : nil
-            await record(.deleted(workspace: workspace, batch: undo), inBacklogOf: project)
+            await self.record(.deleted(workspace: workspace, batch: undo), inBacklogOf: project)
         }
     }
 

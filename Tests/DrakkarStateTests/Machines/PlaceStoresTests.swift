@@ -66,12 +66,11 @@ struct PlaceStoresTests {
             return ServerParts(
                 parts: { _ in
                     MachineParts(
-                        git: git,
+                        git: MachineGit(git: git, workspaceSettings: WorkspaceSettingsDisk(log: DrakkarLog.silent)),
                         worktrees: worktrees,
                         sessions: sessions,
                         folderWatcher: FakeWatcher(),
                         files: files,
-                        workspaceSettings: WorkspaceSettingsDisk(log: DrakkarLog.silent),
                         agentFiles: AgentFilesSync.onThisMac,
                         inventory: FakeInventory(worktrees: worktrees),
                         occupancy: FakeOccupancy(),

@@ -1,3 +1,4 @@
+#if DEBUG
 import DrakkarCore
 import Testing
 
@@ -118,3 +119,4 @@ func coverageDuplicates() {
     #expect(result.picks.map(\.name) == ["branch-switch"])
     #expect(result.picks.first?.files == ["Sources/DrakkarUI/Git/GitViews.swift"])
 }
+#endif

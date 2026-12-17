@@ -362,7 +362,7 @@ extension ReviewStore {
         let tabs = project.tabs(for: workspace)
         if tabs.contains(where: { !asked.contains($0.id) }) { return "A tab was opened in it after the merge." }
         let others = tabs.filter { tab in !tab.orderedPanes.contains { $0.agentID == paneID } }
-        let foregrounds = center?.foregrounds?(others) ?? [:]
+        let foregrounds = center?.delegate?.foregrounds(in: others) ?? [:]
         let programs = others.compactMap { project.runningPrograms(in: $0, foregrounds: foregrounds) }
         guard !programs.isEmpty else { return nil }
         let names = programs.flatMap(\.names)

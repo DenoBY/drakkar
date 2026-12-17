@@ -12,11 +12,18 @@ import Testing
 private final class FakeDomain: NoticeDomain {
     var noticeProblems: [NoticeProblem] = []
     var gone: Set<String> = []
+    private(set) var effects: [NoticeEffect] = []
 
     func canAct(on content: NoticeContent) -> Bool {
         guard case .message(let message) = content else { return true }
         return !gone.contains(message.title)
     }
+
+    func perform(_ effect: NoticeEffect) {
+        effects.append(effect)
+    }
+
+    func answered(_ notice: UUID) {}
 }
 
 @MainActor
@@ -473,24 +480,24 @@ struct NoticeCenterTests {
 
     @Test("A new notice plays its category's sound once; a joined repeat plays nothing")
     func soundOnce() {
-        var effects: [NoticeEffect] = []
-        center.onEffect = { effects.append($0) }
+        let domain = FakeDomain()
+        center.domain = domain
         center.settings[.projectChanged].sound = .system("Glass")
         post(backlog(.added, "a"))
         post(backlog(.added, "b"))
-        #expect(effects == [.sound(.system("Glass"))])
+        #expect(domain.effects == [.sound(.system("Glass"))])
     }
 
     @Test("In the background a notice goes to macOS and the history, not the stack")
     func backgroundPostsBanner() {
-        var effects: [NoticeEffect] = []
-        center.onEffect = { effects.append($0) }
+        let domain = FakeDomain()
+        center.domain = domain
         center.isAppActive = false
         let asks = AgentStateNotice(kind: .needsYou, place: "drakkar", body: "Asks you")
         let id = post(.agent(asks), category: .needsYou)
         #expect(stack.isEmpty)
         #expect(center.missedCount == 1)
-        guard case .banner(let notice, let sound) = effects.first else {
+        guard case .banner(let notice, let sound) = domain.effects.first else {
             Issue.record("No banner")
             return
         }

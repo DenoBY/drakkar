@@ -44,6 +44,7 @@ enum AutomationsSettingsScenario {
         block: .settings,
         covers: ScenarioPaths(
             "Sources/DrakkarState/Automations/AutomationToolBroker.swift",
+            "Sources/Drakkar/AutomationAssembly.swift",
             "Sources/DrakkarModel/Automations/",
             "Sources/DrakkarModel/MCP/AutomationMCPTools.swift",
             "Sources/DrakkarUI/Settings/AutomationsPage.swift",

@@ -61,6 +61,8 @@ final class DiskWorkspaces {
     /// Hands what a test plays into the app, and a hook server's hooks, to this Mac's in-process host.
     private(set) var played: EngineHookRelay
     private(set) var center: ReviewCenter
+    /// The agents' terminals as Review reaches them; none until a test says.
+    let terminals = AgentTerminals()
     /// The time of the app and of this Mac's host: the real one until a test sets it.
     let clock: TaskClock
     /// How long this Mac's host waits, and how often it checks, for the agents' turns.
@@ -243,6 +245,7 @@ final class DiskWorkspaces {
         // keeper of the trash too.
         app.machines.start()
         center = Self.reviewCenter(details: client)
+        center.delegate = terminals
         app.reviews = center
         Self.follow(app, played, clock: clock, turns: turns)
         for name in repositories {
@@ -274,7 +277,7 @@ final class DiskWorkspaces {
         let client: any GitClient = thisMac.map { HostGitClient(client: $0.client) } ?? CLIGitClient(runner: runner)
         let claudeHome = ClaudeHome(root: base.appending(path: "claude", directoryHint: .isDirectory))
         return StoreServices(
-            git: client,
+            git: MachineGit(git: client, workspaceSettings: WorkspaceSettingsDisk(log: DrakkarLog.silent, git: client)),
             worktrees: GitWorktreeManager(
                 git: client,
                 workspaceSettings: WorkspaceSettingsDisk(log: DrakkarLog.silent),
@@ -296,7 +299,6 @@ final class DiskWorkspaces {
             fileWatcher: FakeWatcher(),
             folderWatcher: FakeWatcher(),
             files: DiskFileProbe(),
-            workspaceSettings: WorkspaceSettingsDisk(log: DrakkarLog.silent, git: client),
             agentFiles: AgentFilesSync.onThisMac,
             environment: [:],
             // Through the host, the list is the host's, which tells when a workspace comes or goes past the app.
@@ -308,7 +310,8 @@ final class DiskWorkspaces {
             commandLines: DarwinProcessTable(),
             leftBehind: MachineProcesses.onThisMac(claude: claudeHome),
             workspaceRuns: workspaceRuns,
-            supportFolder: base.appending(path: "support", directoryHint: .isDirectory)
+            supportFolder: base.appending(path: "support", directoryHint: .isDirectory),
+            createFolder: { try FolderMaker().make(at: $0) }
         )
     }
 
@@ -421,6 +424,7 @@ final class DiskWorkspaces {
             thisMac: thisMac
         )
         center = Self.reviewCenter(details: client)
+        center.delegate = terminals
         app.reviews = center
         Self.follow(app, played, clock: clock, turns: turns)
         await app.start(launchDirectory: nil)

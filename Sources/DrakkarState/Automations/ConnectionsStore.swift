@@ -385,7 +385,7 @@ package final class ConnectionsStore {
         reads += 1
         let current = reads
         let read = await services.connections.snapshot()
-        let log = AgentChangeLog(folder: services.folder)
+        let log = services.agentChanges
         let waiting = read.entries.filter { $0.change != nil }.compactMap(\.current)
         let found = waiting.isEmpty ? [:] : await readingFiles { log.authors(ofConnections: waiting) }
         // Only an older read gives way: whoever awaits this one acts on the snapshot right after, so it must hold
@@ -524,7 +524,7 @@ package final class ConnectionsStore {
 
     private func testHost(_ name: String, server: SSHServer, services: AutomationServices) async {
         let place = SSHConnectionRunner.place(of: server)
-        let hosts = SSHKnownHosts(folder: services.folder, processes: services.processes)
+        let hosts = services.knownHosts
         let state = await hosts.state(of: server)
         // Re-check after await: a newer test of this connection, or the card's going, took over.
         guard !Task.isCancelled else { return }
@@ -537,11 +537,7 @@ package final class ConnectionsStore {
             // The test goes on as the user answers: Trust tests again, Cancel ends it (``declineHost(of:)``).
             hostQuestions[name] = SSHHostQuestion(server: server, key: key)
         case .confirmed:
-            let runner = SSHConnectionRunner(
-                folder: services.folder,
-                connections: services.connections,
-                processes: services.processes
-            )
+            let runner = services.sshRunner
             let outcome = await Self.signIn(place: place) { () throws(SSHExecError) in
                 try await runner.exec(connection: name, command: "true", timeout: Self.signInLimit)
             }
@@ -588,7 +584,7 @@ package final class ConnectionsStore {
             await signIns.readThisMac([name], tellsExpiry: false)
         }
         guard case .passed = outcome, let services else { return }
-        let journal = ConnectionCallJournal(folder: services.folder)
+        let journal = services.callJournal
         let caller = Self.testCaller
         await journal.note(name, failure: nil, caller: caller)
         await refreshCalls()
@@ -733,7 +729,7 @@ package final class ConnectionsStore {
         services: AutomationServices
     ) async -> DraftResult {
         let place = SSHConnectionRunner.place(of: server)
-        let hosts = SSHKnownHosts(folder: services.folder, processes: services.processes)
+        let hosts = services.knownHosts
         let state = await hosts.state(of: server)
         switch state {
         case .unreachable:
@@ -749,11 +745,7 @@ package final class ConnectionsStore {
             )
             return DraftResult(state: .failed(failure), hostKey: key)
         case .confirmed:
-            let runner = SSHConnectionRunner(
-                folder: services.folder,
-                connections: services.connections,
-                processes: services.processes
-            )
+            let runner = services.sshRunner
             let outcome = await Self.signIn(place: place) { () throws(SSHExecError) in
                 try await runner.exec(
                     draft: server,
@@ -793,7 +785,7 @@ package final class ConnectionsStore {
         guard let services else { return }
         callReads += 1
         let current = callReads
-        let journal = ConnectionCallJournal(folder: services.folder)
+        let journal = services.callJournal
         let records = await readingFiles { journal.records() }
         // Re-check after await: a newer read holds what was written since.
         guard current == callReads else { return }
@@ -832,7 +824,7 @@ package final class ConnectionsStore {
         guard let services else { return }
         let known = calls.filter { entry(named: $0.key) != nil }
         guard !known.isEmpty else { return }
-        let journal = ConnectionCallJournal(folder: services.folder)
+        let journal = services.callJournal
         var kept: [String: ConnectionCallRecord] = [:]
         for (name, call) in known {
             let caller = "\(call.caller ?? "a call") on \(server)"
@@ -937,7 +929,7 @@ package final class ConnectionsStore {
         // The same settings again: whatever waits was not this agent's doing.
         if before != connection {
             let known = Set(snapshot.entries.map(\.name)).union([connection.name])
-            let log = AgentChangeLog(folder: services.folder)
+            let log = services.agentChanges
             do throws(AutomationStoreError) {
                 try await log.noteSave(of: connection, by: author, known: known)
             } catch {
@@ -998,10 +990,7 @@ package final class ConnectionsStore {
         tools[name] = nil
         hostQuestions[name] = nil
         listed.remove(name)
-        if let folder = services?.folder {
-            let journal = ConnectionCallJournal(folder: folder)
-            await journal.forget(name)
-        }
+        await services?.callJournal.forget(name)
         failedCalls[name] = nil
         toldCalls[name] = nil
         signIns.forget(name)
@@ -1140,7 +1129,7 @@ package final class ConnectionsStore {
             let name = rename.from
             let newName = rename.to
             if let waiting = before.entry(named: name).flatMap({ $0.change == nil ? nil : $0.current }) {
-                await noteRename(of: waiting, to: newName, in: services.folder)
+                await noteRename(of: waiting, to: newName, in: services.agentChanges)
             }
             checks[name]?.cancel()
             checks[name] = nil
@@ -1158,7 +1147,7 @@ package final class ConnectionsStore {
             toldCalls[newName] = toldCalls.removeValue(forKey: name)
         }
         signIns.renamed(renames)
-        let journal = ConnectionCallJournal(folder: services.folder)
+        let journal = services.callJournal
         let moves = renames.map { (from: $0.from, to: $0.to) }
         await journal.rename(moves)
         await refresh()
@@ -1167,8 +1156,7 @@ package final class ConnectionsStore {
     }
 
     /// Keeps the agent named on a renamed connection's waiting change: the note goes by the connection's name.
-    private func noteRename(of connection: Connection, to newName: String, in folder: AppSupportFolder) async {
-        let log = AgentChangeLog(folder: folder)
+    private func noteRename(of connection: Connection, to newName: String, in log: AgentChangeLog) async {
         do throws(AutomationStoreError) {
             try await log.noteRename(of: connection, to: newName)
         } catch {
@@ -1684,7 +1672,7 @@ package final class ConnectionsStore {
     // MARK: - SSH
 
     private var knownHosts: SSHKnownHosts? {
-        services.map { SSHKnownHosts(folder: $0.folder, processes: $0.processes) }
+        services?.knownHosts
     }
 
     /// True when the user already trusted the server's key.

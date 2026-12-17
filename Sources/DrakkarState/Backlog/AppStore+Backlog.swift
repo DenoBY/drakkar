@@ -16,9 +16,12 @@ extension AppStore {
     func backlog(atRoot root: URL) -> BacklogStore {
         let key = PathKey.normalized(root)
         if let backlog = backlogs[key] { return backlog }
-        let backlog = BacklogStore(root: key, storage: services.backlog)
-        backlog.isListed = { [weak self] path in self?.listedWorkspaces(atRoot: root).contains(path) ?? false }
-        backlog.isUndoable = { [weak self] batch in self?.trash.keeps(batch) ?? false }
+        let backlog = BacklogStore(
+            root: key,
+            storage: services.backlog,
+            isListed: { [weak self] path in self?.listedWorkspaces(atRoot: root).contains(path) ?? false },
+            isUndoable: { [weak self] batch in self?.trash.keeps(batch) ?? false }
+        )
         backlogs[key] = backlog
         backlog.startLoading()
         return backlog

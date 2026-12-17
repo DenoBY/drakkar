@@ -1,3 +1,4 @@
+#if DEBUG
 import DrakkarCore
 import Foundation
 import Testing
@@ -82,3 +83,4 @@ func roundTrip() throws {
     #expect(text.contains("\"status\" : \"fail\""))
     #expect(text.contains("\"startedAt\" : \"2027-01-15T08:00:00Z\""))
 }
+#endif

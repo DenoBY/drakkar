@@ -1,3 +1,4 @@
+#if DEBUG
 import Foundation
 
 /// What one run of an end-to-end scenario did, step by step: the `report.json` that
@@ -193,3 +194,4 @@ package struct ScenarioStepRecord: Codable, Sendable, Equatable {
         file = nil
     }
 }
+#endif
