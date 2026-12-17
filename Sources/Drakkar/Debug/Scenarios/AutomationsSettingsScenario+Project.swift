@@ -25,8 +25,7 @@ extension AutomationsSettingsScenario {
             settings.orderFront(nil)
             store.isSettingsInFront = true
             // As the automation keeps it: without a `/` at its end.
-            let path = root.path(percentEncoded: false)
-            return path.hasSuffix("/") ? String(path.dropLast()) : path
+            return PathKey.plain(root)
         }
         func chosen() -> String? { automations.entry(slug: slug)?.automation?.projectPath }
 

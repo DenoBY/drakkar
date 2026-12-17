@@ -270,7 +270,7 @@ final class TrashedFiles: Sendable {
 
     /// Remembers where the trash holds what `key` named.
     func keep(_ trashed: URL, as key: String) {
-        let path = Self.path(of: trashed)
+        let path = PathKey.standard(trashed)
         lock.withLock { _ in
             // A failed write only ends that Undo: the item is in the trash all the same.
             try? file.update(log: log) { kept in
@@ -283,16 +283,9 @@ final class TrashedFiles: Sendable {
         }
     }
 
-    /// The path of `url` without a trailing `/`: a folder's URL loses it on the way to the client and back.
-    private static func path(of url: URL) -> String {
-        var path = url.standardizedFileURL.path(percentEncoded: false)
-        while path.count > 1, path.hasSuffix("/") { path.removeLast() }
-        return path
-    }
-
     /// Forgets `trashed` of `key` and says whether it was the one kept.
     func take(_ trashed: URL, as key: String) -> Bool {
-        let path = Self.path(of: trashed)
+        let path = PathKey.standard(trashed)
         return lock.withLock { _ in
             guard file.read(log: log).files[key] == path else { return false }
             do throws(AutomationStoreError) {

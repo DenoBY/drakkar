@@ -38,6 +38,13 @@ extension AppStore {
         return RunningAgent(pane: pane, place: nil)
     }
 
+    /// The home folder of the machine the agent runs on; `nil` when not known.
+    func home(of agent: RunningAgent) -> URL? {
+        if let project = agent.place?.project { return project.machineHome }
+        if agent.pane === scratch.pane { return home(of: scratch.machine) }
+        return inboxPanes.machineHome(of: agent.pane)
+    }
+
     /// The panes of agents in no tab and no project: Scratch's and the Inbox's.
     var panesOutsideTabs: [PaneModel] {
         (scratch.pane.map { [$0] } ?? []) + inboxPanes.allPanes

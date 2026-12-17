@@ -223,7 +223,7 @@ extension FilesStore {
     package func quickOpenIgnored(in copy: URL) -> [String] {
         guard let listing = listings[copy] else { return [] }
         let hidden = hiddenPaths(of: copy)
-        return listing.ignored.filter { !hidden.contains($0.hasSuffix("/") ? String($0.dropLast()) : $0) }
+        return listing.ignored.filter { !hidden.contains(PathKey.plain($0)) }
     }
 
     /// Whether a path of `copy` is ignored by git, or lies in a tool folder of a plain folder.
@@ -249,7 +249,7 @@ extension FilesStore {
         let excluded = includingExcluded ? nil : excludedFolders
         // The walk counts excluded folders from the copy's root only: a project's own (`web/vendor/`) is left out here.
         let entries = listing.ignored.filter { entry in
-            !tree.hidden.contains(entry.hasSuffix("/") ? String(entry.dropLast()) : entry)
+            !tree.hidden.contains(PathKey.plain(entry))
                 && (includingExcluded || !tree.isExcluded(entry))
         }
         let files = filesServices.files

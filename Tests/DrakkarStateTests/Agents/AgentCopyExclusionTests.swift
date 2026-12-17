@@ -60,7 +60,7 @@ struct AgentCopyExclusionTests {
         )
         #expect(result.succeeded, "\(result.stderrText)")
         let path = result.stdoutText.trimmingCharacters(in: .whitespacesAndNewlines)
-        return URL(filePath: DiskWorkspaces.realPath(URL(filePath: path)), directoryHint: .isDirectory)
+        return URL(filePath: PathKey.real(URL(filePath: path)), directoryHint: .isDirectory)
     }
 
     private func isInside(_ url: URL, _ folder: URL) -> Bool {

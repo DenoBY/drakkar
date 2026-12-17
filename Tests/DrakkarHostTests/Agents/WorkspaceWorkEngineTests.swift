@@ -230,11 +230,11 @@ extension HostSuites.HostConformanceTests {
         let family = try await family()
         let lists = HostWorktrees(client: family.client)
         let workspace = try await family.child()
-        let folder = EditScopeFacts.key(workspace)
+        let folder = PathKey.normalized(workspace)
         func status() async throws -> WorkspaceWorkStatus? {
             await family.host.engine.waitForQueued()
             let list = try await lists.list(of: family.fixture.repository, layout: family.layout)
-            return list.work?.first { EditScopeFacts.key($0.workspace) == folder }
+            return list.work?.first { PathKey.normalized($0.workspace) == folder }
         }
         // Its agent's start has not gone out: made ready.
         #expect(await eventually { (try? await status())?.phase == .preparing })

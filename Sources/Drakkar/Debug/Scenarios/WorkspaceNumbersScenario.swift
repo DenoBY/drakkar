@@ -228,8 +228,7 @@ enum WorkspaceNumbersScenario {
     /// Writes an ended Claude Code session of ``prompt`` that ran in `folder`, without a branch: the Sessions list
     /// names it by the folder's workspace.
     private static func writeSession(in folder: URL, home: URL) throws {
-        var path = folder.path(percentEncoded: false)
-        if path.count > 1, path.hasSuffix("/") { path.removeLast() }
+        let path = PathKey.plain(folder)
         let sessions = home.appending(
             path: "claude/projects/\(ProjectFolderName.encode(path))",
             directoryHint: .isDirectory

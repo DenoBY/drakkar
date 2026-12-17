@@ -27,13 +27,7 @@ package final class TempRepository {
         try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
         // git prints real paths; /var is a symlink to /private/var, and Foundation's
         // resolvingSymlinksInPath keeps the /var spelling.
-        cleanupRoot = URL(
-            filePath: realpath(base.path(percentEncoded: false), nil).map { path in
-                defer { free(path) }
-                return String(cString: path)
-            } ?? base.path(percentEncoded: false),
-            directoryHint: .isDirectory
-        )
+        cleanupRoot = URL(filePath: PathKey.real(base), directoryHint: .isDirectory)
         url = cleanupRoot.appending(path: "repo", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
         if initialise {

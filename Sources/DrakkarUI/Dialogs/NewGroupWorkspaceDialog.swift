@@ -336,9 +336,7 @@ final class GroupWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelegate {
         }
         projectsHint.attributedStringValue = hintText()
         folderPath.stringValue =
-            form.folder(named: suggestedName).map {
-                ($0.path(percentEncoded: false) as NSString).abbreviatingWithTildeInPath
-            } ?? ""
+            form.folder(named: suggestedName).map { PathKey.tilde($0, home: project?.machineHome) } ?? ""
         refreshValidity()
         needsLayout = true
     }

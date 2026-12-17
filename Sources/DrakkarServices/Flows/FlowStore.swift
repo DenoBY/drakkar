@@ -862,7 +862,7 @@ package actor FileFlowStore: FlowStore {
 
     /// Every name at the root of the folder of `flow`, hidden ones too.
     private func rootNames(of flow: String) -> [String] {
-        (try? FileManager.default.contentsOfDirectory(atPath: FlowLayout.plainPath(flowFolder(flow)))) ?? []
+        (try? FileManager.default.contentsOfDirectory(atPath: PathKey.plain(flowFolder(flow)))) ?? []
     }
 
     /// Moves `item` of `flow` into `folder` and returns where it is; when it cannot move, it is
@@ -1067,7 +1067,7 @@ package actor FileFlowStore: FlowStore {
         let parent = item.url.deletingLastPathComponent()
         guard item.isSkillFolder, item.folder != nil, FlowLayout.isSymlink(parent) else { return }
         throw .writeFailed(
-            path: FlowLayout.plainPath(item.url),
+            path: PathKey.plain(item.url),
             reason: "\(item.path)/ is inside a symlinked folder; delete it there"
         )
     }
@@ -1095,7 +1095,7 @@ package actor FileFlowStore: FlowStore {
         if isSkill, folder != nil, FlowLayout.isSymlink(item.url.deletingLastPathComponent()) {
             item = FlowLayout.Item(id: id, folder: nil, isSkillFolder: true, in: flowFolder(flow))
         }
-        let target = FlowLayout.plainPath(item.url)
+        let target = PathKey.plain(item.url)
         guard !FileManager.default.fileExists(atPath: target), !FlowLayout.isSymlink(item.url) else {
             throw .changedSince(flow: flow, line: id)
         }
@@ -1133,11 +1133,11 @@ package actor FileFlowStore: FlowStore {
     ///
     /// - Throws: `FlowStoreError.changedSince` when the kept folder is gone.
     private func moveBack(_ kept: URL, to item: FlowLayout.Item, in flow: String) throws(FlowStoreError) {
-        let source = FlowLayout.plainPath(kept)
+        let source = PathKey.plain(kept)
         guard FileManager.default.fileExists(atPath: source) || FlowLayout.isSymlink(kept) else {
             throw .changedSince(flow: flow, line: item.id)
         }
-        let target = FlowLayout.plainPath(item.url)
+        let target = PathKey.plain(item.url)
         do {
             try FileManager.default.createDirectory(
                 at: item.url.deletingLastPathComponent(),
@@ -1247,8 +1247,8 @@ package actor FileFlowStore: FlowStore {
         try checkFree(newPath, in: change, except: path)
         defer { refresh() }
         try makeFolders(to: newPath, in: change.item)
-        let source = FlowLayout.plainPath(change.url(of: path))
-        let target = FlowLayout.plainPath(change.url(of: newPath))
+        let source = PathKey.plain(change.url(of: path))
+        let target = PathKey.plain(change.url(of: newPath))
         // Only a new case of the same name may land on it, as a case-insensitive disk sees it.
         let caseOnly = path.lowercased() == newPath.lowercased()
         guard (caseOnly ? rename(source, target) : renamex_np(source, target, UInt32(RENAME_EXCL))) == 0 else {
@@ -1273,13 +1273,13 @@ package actor FileFlowStore: FlowStore {
         let url = change.url(of: path)
         // Only into the Trash: without it, or when it refuses, nothing is deleted.
         guard let trash else {
-            throw .writeFailed(path: FlowLayout.plainPath(url), reason: "the Trash is not available")
+            throw .writeFailed(path: PathKey.plain(url), reason: "the Trash is not available")
         }
         let trashed: URL
         do {
             trashed = try trash(url)
         } catch {
-            throw .writeFailed(path: FlowLayout.plainPath(url), reason: error.localizedDescription)
+            throw .writeFailed(path: PathKey.plain(url), reason: error.localizedDescription)
         }
         defer { refresh() }
         ownWrites[key(flow, change.path(of: path))] = .some(nil)
@@ -1304,7 +1304,7 @@ package actor FileFlowStore: FlowStore {
         try checkFilePath(trashed.path, in: change.item)
         try checkFree(trashed.path, in: change)
         // A symlink or folder put in its place in the Trash is not the file.
-        let source = FlowLayout.plainPath(trashed.trashed)
+        let source = PathKey.plain(trashed.trashed)
         let attributes = try? FileManager.default.attributesOfItem(atPath: source)
         guard attributes?[.type] as? FileAttributeType == .typeRegular,
             let data = FileManager.default.contents(atPath: source)
@@ -1313,7 +1313,7 @@ package actor FileFlowStore: FlowStore {
         try checkSize(of: change, adding: data.count, files: 1)
         defer { refresh() }
         try makeFolders(to: trashed.path, in: change.item)
-        let target = FlowLayout.plainPath(change.url(of: trashed.path))
+        let target = PathKey.plain(change.url(of: trashed.path))
         guard renamex_np(source, target, UInt32(RENAME_EXCL)) == 0 else {
             throw .writeFailed(path: target, reason: String(cString: strerror(errno)))
         }
@@ -1375,7 +1375,7 @@ package actor FileFlowStore: FlowStore {
         do throws(FlowFileError) {
             before = try readSkillFolder(item.url, id: shown.id).0
         } catch {
-            throw .writeFailed(path: FlowLayout.plainPath(item.url), reason: error.message)
+            throw .writeFailed(path: PathKey.plain(item.url), reason: error.message)
         }
         guard case .skill(let skill) = before.kind else { throw .noSuchLine(flow: flow, line: shown.id) }
         let approval = FlowApprovals.key(for: before, inFlow: flow, loading: loading)
@@ -1429,7 +1429,7 @@ package actor FileFlowStore: FlowStore {
         for (index, part) in parts.enumerated() {
             url = url.appending(path: part, directoryHint: .notDirectory)
             let isLast = index == parts.count - 1
-            let exists = FileManager.default.fileExists(atPath: FlowLayout.plainPath(url)) || FlowLayout.isSymlink(url)
+            let exists = FileManager.default.fileExists(atPath: PathKey.plain(url)) || FlowLayout.isSymlink(url)
             if isLast ? exists && old?.lowercased() != lower : exists && !FilePaths.isFolder(url) {
                 onDisk = true
             }
@@ -1443,7 +1443,7 @@ package actor FileFlowStore: FlowStore {
         let total = change.skill.files.reduce(0) { $0 + $1.data.count } + bytes
         guard change.skill.files.count + files <= FlowSkillFolder.fileLimit, total <= FlowSkillFolder.byteLimit else {
             throw .writeFailed(
-                path: FlowLayout.plainPath(change.item.url),
+                path: PathKey.plain(change.item.url),
                 reason: "a skill folder holds at most \(FlowSkillFolder.fileLimit) files and "
                     + "\(FlowSkillFolder.byteLimit >> 20) MB besides \(FlowFile.skillFileName)"
             )
@@ -1460,7 +1460,7 @@ package actor FileFlowStore: FlowStore {
             do {
                 try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false)
             } catch {
-                throw .writeFailed(path: FlowLayout.plainPath(url), reason: error.localizedDescription)
+                throw .writeFailed(path: PathKey.plain(url), reason: error.localizedDescription)
             }
         }
     }
@@ -1469,10 +1469,10 @@ package actor FileFlowStore: FlowStore {
     private func moveFileHistory(of line: String, in flow: String, from old: String, to new: String) {
         let source = fileHistoryFolder(flow: flow, line: line, path: old)
         let target = fileHistoryFolder(flow: flow, line: line, path: new)
-        guard FilePaths.isFolder(source), !FileManager.default.fileExists(atPath: FlowLayout.plainPath(target)) else {
+        guard FilePaths.isFolder(source), !FileManager.default.fileExists(atPath: PathKey.plain(target)) else {
             return
         }
-        try? FileManager.default.moveItem(atPath: FlowLayout.plainPath(source), toPath: FlowLayout.plainPath(target))
+        try? FileManager.default.moveItem(atPath: PathKey.plain(source), toPath: PathKey.plain(target))
     }
 
     // MARK: - Sets
@@ -1615,7 +1615,7 @@ package actor FileFlowStore: FlowStore {
                 targetFolder(of: $0, in: flow, as: after, manifest: left, names: names)
             }
             if let problem = FlowLayout.moveProblem(item, to: target, in: root) {
-                throw .writeFailed(path: FlowLayout.plainPath(item.url), reason: "\(problem); move it out first")
+                throw .writeFailed(path: PathKey.plain(item.url), reason: "\(problem); move it out first")
             }
             if !isMember {
                 leftovers.append((item, target))
@@ -1713,13 +1713,13 @@ package actor FileFlowStore: FlowStore {
         let history = historyRoot.appending(path: flow, directoryHint: .isDirectory)
         var date = now()
         var kept = history.appending(path: ".folder-\(Self.stamp(date))", directoryHint: .notDirectory)
-        while FileManager.default.fileExists(atPath: FlowLayout.plainPath(kept)) || FlowLayout.isSymlink(kept) {
+        while FileManager.default.fileExists(atPath: PathKey.plain(kept)) || FlowLayout.isSymlink(kept) {
             date += 0.001
             kept = history.appending(path: ".folder-\(Self.stamp(date))", directoryHint: .notDirectory)
         }
         do {
             try FileManager.default.createDirectory(at: history, withIntermediateDirectories: true)
-            try FileManager.default.moveItem(atPath: FlowLayout.plainPath(folder), toPath: FlowLayout.plainPath(kept))
+            try FileManager.default.moveItem(atPath: PathKey.plain(folder), toPath: PathKey.plain(kept))
         } catch {
             throw .writeFailed(path: folder.path(percentEncoded: false), reason: error.localizedDescription)
         }
@@ -1901,14 +1901,10 @@ package actor FileFlowStore: FlowStore {
 
     /// Components of `path` below the flows folder; `nil` when it is not inside it.
     private func relativeParts(of path: String) -> [String]? {
-        let plain = root.path(percentEncoded: false)
         // FSEvents reports real paths, such as /private/var for /var.
-        let roots = [plain, root.resolvingSymlinksInPath().path(percentEncoded: false), "/private" + plain]
-        for base in roots {
-            let prefix = base.hasSuffix("/") ? base : base + "/"
-            if path.hasPrefix(prefix) {
-                return path.dropFirst(prefix.count).split(separator: "/").map(String.init)
-            }
+        for base in [PathKey.plain(root), PathKey.real(root), PathKey.normalized(root)]
+        where PathKey.isStrictlyInside(path, base) {
+            return PathKey.relative(path, to: base)?.split(separator: "/").map(String.init)
         }
         return nil
     }
@@ -2058,7 +2054,7 @@ package actor FileFlowStore: FlowStore {
         }
         do {
             try FileManager.default.createDirectory(at: history, withIntermediateDirectories: true)
-            try FileManager.default.moveItem(atPath: FlowLayout.plainPath(folder), toPath: FlowLayout.plainPath(kept))
+            try FileManager.default.moveItem(atPath: PathKey.plain(folder), toPath: PathKey.plain(kept))
         } catch {
             throw .writeFailed(path: folder.path(percentEncoded: false), reason: error.localizedDescription)
         }
@@ -2068,7 +2064,7 @@ package actor FileFlowStore: FlowStore {
         for old in folders.dropLast(Self.keptFolderLimit) {
             // A kept symlink goes as the link, never its target.
             try? FileManager.default.removeItem(
-                atPath: FlowLayout.plainPath(history.appending(path: old, directoryHint: .notDirectory))
+                atPath: PathKey.plain(history.appending(path: old, directoryHint: .notDirectory))
             )
         }
         return kept.lastPathComponent

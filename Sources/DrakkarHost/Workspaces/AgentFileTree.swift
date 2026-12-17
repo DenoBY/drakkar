@@ -370,10 +370,9 @@ struct AgentFileTree: Sendable {
 
     /// Makes the folders on the way to `components`; false when one is missing and `creating` is off.
     private static func parents(of components: [String], in folder: URL, creating: Bool) throws(Failure) -> Bool {
-        var current = folder.path(percentEncoded: false)
-        if current.hasSuffix("/") { current.removeLast() }
+        var current = PathKey.plain(folder)
         for component in components.dropLast() {
-            current += "/" + component
+            current = PathKey.joined(current, component)
             guard let info = info(current) else {
                 guard creating else { return false }
                 guard mkdir(current, 0o755) == 0 else { throw .io(lastError()) }
@@ -432,8 +431,7 @@ struct AgentFileTree: Sendable {
     }
 
     static func path(_ relative: String, in folder: URL) -> String {
-        let base = folder.path(percentEncoded: false)
-        return base.hasSuffix("/") ? base + relative : base + "/" + relative
+        PathKey.joined(folder.path(percentEncoded: false), relative)
     }
 
     private static func info(_ full: String) -> stat? {

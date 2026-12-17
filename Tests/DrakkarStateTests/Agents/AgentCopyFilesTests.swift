@@ -90,7 +90,7 @@ struct AgentCopyFilesTests {
         )
         #expect(result.succeeded, "\(result.stderrText)")
         let path = result.stdoutText.trimmingCharacters(in: .whitespacesAndNewlines)
-        return URL(filePath: DiskWorkspaces.realPath(URL(filePath: path)), directoryHint: .isDirectory)
+        return URL(filePath: PathKey.real(URL(filePath: path)), directoryHint: .isDirectory)
     }
 
     private func read(_ path: String, in folder: URL) -> String? {
@@ -108,7 +108,7 @@ struct AgentCopyFilesTests {
         let copy = try await runCreateHook(fixture, agentID: agentID, name: "agent-a1234567")
         #expect(read("vendor/lib/a.php", in: copy) == "lib\n")
         #expect(read(".claude/settings.local.json", in: copy) == "{\"local\": true}\n")
-        #expect(ranIn() == [Substring(DiskWorkspaces.realPath(fixture.workspace.path))])
+        #expect(ranIn() == [Substring(PathKey.real(fixture.workspace.path))])
         let marker = try await WorktreeMarkerStore(git: fixture.disk.client).read(in: copy)
         #expect(marker?.createdBy == .subagent)
         #expect(marker?.ports == nil)
@@ -130,7 +130,7 @@ struct AgentCopyFilesTests {
         let link = try FileManager.default.destinationOfSymbolicLink(
             atPath: copy.appending(path: "notes").path(percentEncoded: false)
         )
-        #expect(DiskWorkspaces.realPath(URL(filePath: link)) == DiskWorkspaces.realPath(notes))
+        #expect(PathKey.real(URL(filePath: link)) == PathKey.real(notes))
         #expect(read("vendor/lib/a.php", in: copy) == "lib\n")
         #expect(try await fixture.disk.git("status", "--porcelain", in: copy).isEmpty)
         await fixture.server.stop()

@@ -1,4 +1,5 @@
 #if DEBUG
+import DrakkarModel
 import Foundation
 
 /// Claude Code replayed for the films and pictures: `Scripts/replay-claude.py` with the turns of one of them, from
@@ -27,10 +28,10 @@ enum ReplayClaude {
     /// its path.
     static func program(turns: String, variables: [String: String], s: ScenarioContext) throws -> String {
         let scripts = try scripts(s: s)
-        let home = SiteShotsScenario.realHome.path(percentEncoded: false)
+        let home = PathKey.plain(SiteShotsScenario.realHome)
         var all = variables
         all["REPLAY_CLAUDE_TURNS"] = scripts.appending(path: "replay/\(turns).py").path(percentEncoded: false)
-        all["REPLAY_CLAUDE_HOME"] = home.hasSuffix("/") ? String(home.dropLast()) : home
+        all["REPLAY_CLAUDE_HOME"] = home
         let exports = all.sorted { $0.key < $1.key }.map { "export \($0.key)=\(quoted($0.value))" }
         let engine = scripts.appending(path: "replay-claude.py").path(percentEncoded: false)
         let lines = [

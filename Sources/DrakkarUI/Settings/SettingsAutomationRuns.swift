@@ -212,7 +212,7 @@ struct AutomationLiveOutput: View {
     }
 
     private var path: String {
-        let path = (entry.folder.path(percentEncoded: false) as NSString).abbreviatingWithTildeInPath
+        let path = model.app.shownFolder(ofAutomation: entry)
         return path.hasSuffix("/") ? path : path + "/"
     }
 

@@ -25,7 +25,7 @@ package struct AppSupportFolder: Sendable, Hashable {
 
     /// Whether this is the user's own folder, not one a test or a harness chose.
     package var isStandard: Bool {
-        FilePaths.realPath(of: url) == FilePaths.realPath(of: Self.standard().url)
+        PathKey.real(url) == PathKey.real(Self.standard().url)
     }
 
     /// The URL of a file in the folder.

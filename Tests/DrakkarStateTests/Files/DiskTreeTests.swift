@@ -143,6 +143,25 @@ struct DiskTreeTests {
         #expect(onThisMac.copies[root] == nil)
     }
 
+    @Test("A file removed under /var is matched by FSEvents' /private/var path, and the root stays /")
+    func removedFileByRealPath() async throws {
+        let base = FileManager.default.temporaryDirectory.appending(path: "drakkar-real-" + UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: base) }
+        let root = base.appending(path: "copy", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let real = PathKey.real(root)
+        try #require(real.hasPrefix("/private/") && !PathKey.plain(root).hasPrefix("/private/"))
+        let gone = (id: UUID(), path: root.appending(path: "gone.py").path(percentEncoded: false))
+        let event = FileEvent(path: real + "/gone.py", flags: .removed)
+
+        let affected = await FilesStore.affected(by: [event], documents: [gone], copies: [root])
+
+        #expect(affected.documents == [gone.id])
+        #expect(affected.copies[root] == .folders([""]))
+        #expect(FilesStore.normalized("/", onThisMac: true) == "/")
+        #expect(FilesStore.normalized("/", onThisMac: false) == "/")
+    }
+
     @Test("A folder renamed or removed touches the open files inside it, not those beside it")
     func movedFolderTouchesTabs() async {
         let root = URL(filePath: "/tmp/drakkar-tree-moves", directoryHint: .isDirectory)

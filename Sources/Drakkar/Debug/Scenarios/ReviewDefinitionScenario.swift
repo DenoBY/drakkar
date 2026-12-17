@@ -1,6 +1,7 @@
 #if DEBUG
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 import DrakkarUI
 import Foundation
@@ -213,8 +214,8 @@ enum ReviewDefinitionScenario {
             let active = try s.found(files.active, "a file open")
             try ScenarioCheckFailure.requireEqual(active.path, util, "the open file")
             try ScenarioCheckFailure.requireEqual(
-                active.copy.resolvingSymlinksInPath(),
-                workspace.path.resolvingSymlinksInPath(),
+                PathKey.normalized(active.copy),
+                PathKey.normalized(workspace.path),
                 "the copy of the open file"
             )
             try ScenarioCheckFailure.requireEqual(active.caret, helperDefinition, "the caret")

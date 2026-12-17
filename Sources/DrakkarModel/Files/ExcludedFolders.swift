@@ -81,7 +81,7 @@ package struct ExcludedFolders: Codable, Sendable, Hashable {
     /// - Parameter folder: The folder's path from the copy's root, with or without the trailing `/`.
     /// - Returns: The line.
     package static func mark(for folder: String) -> String {
-        let path = folder.hasSuffix("/") ? String(folder.dropLast()) : folder
+        let path = PathKey.plain(folder)
         return path.contains("/") ? path : "/" + path
     }
 

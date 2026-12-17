@@ -47,7 +47,7 @@ package struct SSHLocalCopy {
 
     /// Resolves the links of an existing path, `nil` for one that is not there.
     package static func canonical(_ path: String) -> String? {
-        PathKey.canonical(URL(filePath: path))
+        PathKey.realIfPresent(URL(filePath: path))
     }
 
     /// Writes a download to a part file beside the file and renames it over the file once `run` succeeded, with the

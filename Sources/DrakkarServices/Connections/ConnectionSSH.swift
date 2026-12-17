@@ -342,7 +342,7 @@ struct SSHAskpass {
         script = folder.appending(path: "\(name).askpass", directoryHint: .notDirectory)
         do {
             try WholeFile.write(Data(passphrase.utf8), to: phrase, permissions: 0o600)
-            let text = "#!/bin/sh\nexec /bin/cat \(ShellQuote.word(FilePaths.plainPath(of: phrase)))\n"
+            let text = "#!/bin/sh\nexec /bin/cat \(ShellQuote.word(PathKey.plain(phrase)))\n"
             try WholeFile.write(Data(text.utf8), to: script, permissions: 0o700)
         } catch {
             remove()
@@ -631,7 +631,7 @@ package struct SSHConnectionRunner: Sendable {
             ]
         var environment = ["PATH": "/usr/bin:/bin", "HOME": NSHomeDirectory()]
         if let askpass {
-            environment[SSHAskpass.programVariable] = FilePaths.plainPath(of: askpass)
+            environment[SSHAskpass.programVariable] = PathKey.plain(askpass)
             environment[SSHAskpass.requireVariable] = "force"
         }
         environment[DrakkarEnvironment.automationRun] = runLabel
@@ -716,7 +716,7 @@ enum SSHScriptWrapper {
             esac
             name=$1
             shift
-            \(DrakkarEnvironment.supportFolder)=\(ShellQuote.word(FilePaths.plainPath(of: supportFolder.url))) \
+            \(DrakkarEnvironment.supportFolder)=\(ShellQuote.word(PathKey.plain(supportFolder.url))) \
             exec \(ShellQuote.word(program)) \(ConnectionCommand.ssh) "$name" --exec "$*"
 
             """

@@ -101,7 +101,6 @@ package struct ProjectPreferencesChange: Codable, Sendable, Hashable {
 
     /// The root's path without a trailing slash: one project however the slash was written.
     package static func key(of root: URL) -> String {
-        let path = root.path(percentEncoded: false)
-        return path.count > 1 && path.hasSuffix("/") ? String(path.dropLast()) : path
+        PathKey.plain(root)
     }
 }

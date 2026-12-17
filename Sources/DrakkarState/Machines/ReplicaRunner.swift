@@ -301,7 +301,7 @@ package final class ReplicaRunner {
 
     /// A server's path without a trailing slash, as its host keys a project: its links are its own to resolve.
     static func trimmed(_ path: String) -> String {
-        path.count > 1 && path.hasSuffix("/") ? String(path.dropLast()) : path
+        PathKey.plain(path)
     }
 
     private static func name(_ data: ReplicatedData) -> String {

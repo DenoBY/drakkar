@@ -161,8 +161,8 @@ enum PortMarkers {
                 let record = TrashedWorktree.decode(data),
                 record.version == TrashedWorktree.currentVersion,
                 isOneName(record.entry), isOneName(record.name),
-                DiskFiles.realPath(record.recordFile.path(percentEncoded: false))
-                    == DiskFiles.realPath(file.path(percentEncoded: false))
+                PathKey.real(record.recordFile)
+                    == PathKey.real(file)
             else { return nil }
             return record
         }

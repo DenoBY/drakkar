@@ -1,3 +1,5 @@
+import DrakkarModel
+
 #if canImport(FoundationEssentials)
     import FoundationEssentials
 #else
@@ -33,14 +35,12 @@ struct FreedesktopTrash: Sendable {
     func trash(_ path: String) throws(TrashError) -> String {
         // The folder it is in, with every link resolved: the top of its volume is found from there. The item itself,
         // a link too, is what goes.
-        let given = Self.plain(path)
-        guard let resolved = realpath(Self.parent(of: given), nil) else {
+        let given = PathKey.plain(path)
+        guard let folder = PathKey.realIfPresent(Self.parent(of: given)) else {
             throw TrashError(item: given, reason: Self.reason(errno))
         }
-        let folder = String(cString: resolved)
-        free(resolved)
         let name = given.split(separator: "/").last.map(String.init) ?? given
-        let item = (folder == "/" ? "" : folder) + "/" + name
+        let item = PathKey.joined(folder, name)
         var status = stat()
         guard lstat(item, &status) == 0 else { throw TrashError(item: item, reason: Self.reason(errno)) }
         // The home trash is made first, so a home without one gets it; one that cannot be made leaves the item to
@@ -138,13 +138,6 @@ struct FreedesktopTrash: Sendable {
     private static func parent(of path: String) -> String {
         guard let slash = path.lastIndex(of: "/"), slash != path.startIndex else { return "/" }
         return String(path[..<slash])
-    }
-
-    /// The path without a trailing `/`.
-    private static func plain(_ path: String) -> String {
-        var path = path
-        while path.count > 1, path.hasSuffix("/") { path.removeLast() }
-        return path
     }
 
     /// `item` from `top`, as the trash of a volume keeps it.

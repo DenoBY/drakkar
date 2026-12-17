@@ -204,7 +204,7 @@ package nonisolated enum QuickOpen {
         guard path.hasPrefix("/") else { return rank(path, in: candidates, copy: nil, limit: limit) }
         let roots = Set(candidates.map(\.copy)).map { root in
             let text = root.path(percentEncoded: false)
-            return (url: root, path: text.hasSuffix("/") ? String(text.dropLast()) : text)
+            return (url: root, path: PathKey.plain(text))
         }
         let inside = roots.filter { PathKey.isStrictlyInside(path, $0.path) }.max { $0.path.count < $1.path.count }
         guard let inside, let relative = PathKey.relative(path, to: inside.path) else {

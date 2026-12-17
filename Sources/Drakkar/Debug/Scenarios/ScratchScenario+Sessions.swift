@@ -238,8 +238,7 @@ extension ScratchScenario {
         s: ScenarioContext
     ) throws {
         // As given: resolving symlinks would drop the /private of a path as git prints it.
-        var path = folder.path(percentEncoded: false)
-        if path.count > 1, path.hasSuffix("/") { path.removeLast() }
+        let path = PathKey.plain(folder)
         let transcripts = s.root.home.appending(
             path: "claude/projects/\(ProjectFolderName.encode(path))",
             directoryHint: .isDirectory

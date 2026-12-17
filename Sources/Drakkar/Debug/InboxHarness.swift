@@ -59,9 +59,9 @@ enum InboxHarnessServices {
         let chats = UUID()
         let check = UUID()
         let root = project.project.root
-        let path = FilePaths.plainPath(of: root)
-        let other = FilePaths.plainPath(
-            of: root.deletingLastPathComponent().appending(path: "Primrose", directoryHint: .isDirectory)
+        let path = PathKey.plain(root)
+        let other = PathKey.plain(
+            root.deletingLastPathComponent().appending(path: "Primrose", directoryHint: .isDirectory)
         )
         Task {
             let automations = store.automations

@@ -59,6 +59,15 @@ struct PathKeyInsideTests {
         #expect(PathKey.isWithin("/a/b/..c", "/a/b"))
     }
 
+    @Test("Names compare as text: an accent written as one character or two is the same name")
+    func unicode() {
+        let composed = "/Users/dev/caf\u{E9}"
+        let decomposed = "/Users/dev/cafe\u{301}"
+        #expect(PathKey.isWithin(decomposed + "/a.txt", composed))
+        #expect(PathKey.relative(composed + "/\u{1F600}/b", to: decomposed) == "\u{1F600}/b")
+        #expect(!PathKey.isWithin("/Users/dev/cafe/a", composed))
+    }
+
     @Test("A relative path never lies in an absolute folder, nor the other way round")
     func relativeAndAbsolute() {
         #expect(PathKey.isWithin("a/b", "a"))
@@ -87,11 +96,11 @@ struct PathKeyInsideTests {
         #expect(PathKey.relative(".claude/a/b.md", to: ".claude/a") == "b.md")
     }
 
-    @Test("A path inside home reads from ~; home itself, a path elsewhere or a home at the root stay whole")
+    @Test("A path inside home or home itself reads from ~; a path elsewhere or a home at the root stays whole")
     func tilde() {
         #expect(PathKey.tilde("/Users/dev/Projects/x", home: "/Users/dev") == "~/Projects/x")
         #expect(PathKey.tilde("/Users/dev/Projects/x", home: "/Users/dev/") == "~/Projects/x")
-        #expect(PathKey.tilde("/Users/dev", home: "/Users/dev") == "/Users/dev")
+        #expect(PathKey.tilde("/Users/dev", home: "/Users/dev") == "~")
         #expect(PathKey.tilde("/Users/devops/x", home: "/Users/dev") == "/Users/devops/x")
         #expect(PathKey.tilde("/etc/hosts", home: "/") == "/etc/hosts")
         #expect(PathKey.tilde("/etc/hosts", home: "") == "/etc/hosts")

@@ -49,7 +49,7 @@ final class InboxTerminalPane: Surface {
         item = id
         mark.showMark(of: pane.kind)
         name.stringValue = pane.kind.name
-        path.stringValue = (pane.directory.path(percentEncoded: false) as NSString).abbreviatingWithTildeInPath
+        path.stringValue = store.inboxPanes.shownFolder(of: pane)
         let session = pane.displayStatus
         status.show(
             session,

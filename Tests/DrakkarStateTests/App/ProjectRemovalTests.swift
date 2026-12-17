@@ -58,7 +58,8 @@ struct ProjectRemovalTests {
         await harness.store.start(launchDirectory: nil)
         let store = harness.store
         store.knownProjects = [Project(root: folder("/p/a")), Project(root: folder("/p/b"), group: "Work")]
-        let facts = ProjectTrashFacts(root: folder("/p/b"), name: "b", workspaces: [folder("/w/1"), folder("/w/2")])
+        var facts = ProjectTrashFacts(root: folder("/p/b"), name: "b", home: .homeDirectory)
+        facts.workspaces = [folder("/w/1"), folder("/w/2")]
         let removed = try #require(store.moveProjectToTrash(facts))
         #expect(store.knownProjects.map(\.name) == ["a"])
         #expect(store.snapshot().trashedProjects.map(\.id) == [removed.id])
@@ -83,7 +84,7 @@ struct ProjectRemovalTests {
             places: [ProjectPlace(hostId: server, path: folder("/home/me/a"))]
         )
         store.knownProjects = [original]
-        var facts = ProjectTrashFacts(root: folder("/p/a"), name: "Alpha")
+        var facts = ProjectTrashFacts(root: folder("/p/a"), name: "Alpha", home: .homeDirectory)
         facts.keptOn = "dev-1"
         let removed = try #require(store.moveProjectToTrash(facts))
         let stays = try #require(store.knownProjects.first)
@@ -138,7 +139,8 @@ struct ProjectRemovalTests {
         await harness.store.start(launchDirectory: nil)
         let store = harness.store
         store.knownProjects = [Project(root: harness.root)]
-        let removed = try #require(store.moveProjectToTrash(ProjectTrashFacts(root: harness.root, name: "project")))
+        let facts = ProjectTrashFacts(root: harness.root, name: "project", home: .homeDirectory)
+        let removed = try #require(store.moveProjectToTrash(facts))
         #expect(store.projectPurges[removed.id] != nil)
         #expect(await store.open(harness.root) != nil)
         #expect(store.trashedProjects.isEmpty)
@@ -172,7 +174,7 @@ struct ProjectRemovalTests {
         await harness.store.start(launchDirectory: nil)
         let store = harness.store
         store.knownProjects = [Project(root: harness.root)]
-        let facts = ProjectTrashFacts(root: harness.root, name: "project")
+        let facts = ProjectTrashFacts(root: harness.root, name: "project", home: .homeDirectory)
         let first = try #require(store.moveProjectToTrash(facts))
         #expect(await store.open(harness.root) != nil)
         let second = try #require(store.moveProjectToTrash(facts))

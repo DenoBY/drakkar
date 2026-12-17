@@ -744,7 +744,7 @@ final class MadeFolders: Sendable {
         }
         for folder in made {
             scopes.created(folder)
-            if forgetting { scopes.forgetCreation(EditScopeFacts.key(folder)) }
+            if forgetting { scopes.forgetCreation(PathKey.normalized(folder)) }
         }
     }
 }

@@ -103,9 +103,6 @@ extension AgentAsk {
         }
     }
 
-    /// The folders macOS links into `/private`.
-    private static let privateLinks = ["/private/var/", "/private/tmp/", "/private/etc/"]
-
     /// The first line of `command` that runs something, without `cd <root> &&` and variables set
     /// before it; the first line with text when every line only sets variables, `nil` when there is none.
     package static func shownCommand(_ command: String, root: String) -> String? {
@@ -191,10 +188,8 @@ extension AgentAsk {
     /// links into it, as `root` and `home` come without it.
     package static func shownPath(_ path: String, root: String, home: String) -> String {
         guard path.hasPrefix("/") else { return path }
-        var standard = URL(filePath: path).standardized.path(percentEncoded: false)
-        if privateLinks.contains(where: { standard.hasPrefix($0) }) { standard.removeFirst("/private".count) }
+        let standard = PathKey.withoutPrivate(URL(filePath: path).standardized.path(percentEncoded: false))
         if let inner = PathKey.relative(standard, to: root), !inner.isEmpty { return inner }
-        if let inner = PathKey.relative(standard, to: home) { return inner.isEmpty ? "~" : "~/" + inner }
-        return standard
+        return PathKey.tilde(standard, home: home)
     }
 }

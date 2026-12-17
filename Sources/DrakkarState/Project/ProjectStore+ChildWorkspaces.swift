@@ -386,15 +386,33 @@ extension ProjectStore {
         )
     }
 
-    /// The "creating…" row of a workspace made from `request`: under its parent, named as an agent asked.
-    static func pending(for request: NewWorkspaceRequest) -> PendingWorkspace {
+    /// The "creating…" row of a workspace made from `request`: under its parent as the list spells it, named as an
+    /// agent asked.
+    func pending(for request: NewWorkspaceRequest) -> PendingWorkspace {
         PendingWorkspace(
             agent: request.agent,
-            parent: request.parent,
+            parent: request.parent.map(listedSpelling),
             title: request.createdBy == .agent ? request.branchName : nil,
             createdBy: request.createdBy,
             requester: request.requester
         )
+    }
+
+    /// The workspaces being made with a name, under `workspace`; `nil` takes those whose parent is not listed.
+    package func namedPending(under workspace: WorkspaceModel?) -> [PendingWorkspace] {
+        let listed = Set(workspaces.map { PathKey.standard($0.path) })
+        let key = workspace.map { PathKey.standard($0.path) }
+        return creatingWorkspaces.filter { pending in
+            guard !pending.name.isEmpty else { return false }
+            let parent = pending.parent.map(PathKey.standard)
+            return key.map { parent == $0 } ?? parent.map { !listed.contains($0) } ?? true
+        }
+    }
+
+    /// `folder` as the list of workspaces spells it when one of them is there, as given otherwise.
+    private func listedSpelling(of folder: URL) -> URL {
+        let key = PathKey.normalized(folder)
+        return workspaces.first { PathKey.normalized($0.path) == key }?.path ?? folder
     }
 
     /// Keeps the task of a workspace whose agent starts with it, for when the agent starts.

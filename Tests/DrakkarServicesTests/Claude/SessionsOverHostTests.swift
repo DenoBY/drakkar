@@ -64,7 +64,7 @@ struct SessionsOverHostTests {
 
         var scope: SessionScope { SessionScope(directories: [root], workspacesFolders: [workspaces]) }
 
-        func path(_ url: URL) -> String { FilePaths.plainPath(of: url) }
+        func path(_ url: URL) -> String { PathKey.plain(url) }
 
         @discardableResult
         func transcript(_ id: String, in folder: URL, lines: [String]) throws -> URL {

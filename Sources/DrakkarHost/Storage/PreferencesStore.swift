@@ -171,8 +171,7 @@ actor PreferencesStore {
     ///
     /// The app reaches a project under whichever path it was opened by; one entry holds it.
     private func key(of root: URL) -> String {
-        let path = folderName(DiskFiles.realPath(root.standardizedFileURL.path(percentEncoded: false)))
-        return path.count > 1 && path.hasSuffix("/") ? String(path.dropLast()) : path
+        folderName(PathKey.real(root.standardizedFileURL))
     }
 
     /// Returns every entry.

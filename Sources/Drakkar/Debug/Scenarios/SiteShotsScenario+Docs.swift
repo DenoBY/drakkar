@@ -144,8 +144,7 @@ extension SiteShotsScenario {
 
     /// The project's folder as an automation and a report name it: no `/` at its end.
     static var projectPath: String {
-        let path = projectFolder.path(percentEncoded: false)
-        return path.hasSuffix("/") ? String(path.dropLast()) : path
+        PathKey.plain(projectFolder)
     }
 
     /// The window around the history in its cut picture, in points.

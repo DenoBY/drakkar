@@ -171,7 +171,12 @@ package final class StatusBarView: Surface {
         let workspace = reviewed ?? tab.map(project.workspace(of:)) ?? project.main
         locationPath =
             Self.showsLocation(isMain: workspace.isMain, onServer: project.isServerPlace)
-            ? Self.locationPath(of: workspace.path, root: project.project.root, name: project.project.name) : ""
+            ? Self.locationPath(
+                of: workspace.path,
+                root: project.project.root,
+                name: project.project.name,
+                home: project.machineHome
+            ) : ""
         // The branch is in the title bar and a workspace's projects are on its row: the bar names only a folder
         // without git.
         branch.attributedStringValue = project.repository.hasRepositories ? NSAttributedString() : Self.noGit
@@ -234,14 +239,13 @@ package final class StatusBarView: Surface {
     }
 
     /// Returns where a copy at `path` is: `<name>/<path inside the project>` inside the project's
-    /// folder, as the pane header says it, else the path from the home folder.
-    static func locationPath(of path: URL, root: URL, name: String) -> String {
-        let rootParts = root.standardizedFileURL.pathComponents
-        let parts = path.standardizedFileURL.pathComponents
-        guard parts.starts(with: rootParts) else {
-            return (path.standardizedFileURL.path(percentEncoded: false) as NSString).abbreviatingWithTildeInPath
+    /// folder, as the pane header says it, else the path from `home`, the home folder of its machine.
+    static func locationPath(of path: URL, root: URL, name: String, home: URL?) -> String {
+        let standard = PathKey.standard(path)
+        guard let inner = PathKey.relative(standard, to: PathKey.standard(root)) else {
+            return PathKey.tilde(standard, home: home)
         }
-        return ([name] + parts.dropFirst(rootParts.count)).joined(separator: "/")
+        return inner.isEmpty ? name : name + "/" + inner
     }
 
     override package func layout() {

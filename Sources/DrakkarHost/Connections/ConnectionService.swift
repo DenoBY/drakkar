@@ -96,7 +96,6 @@ package enum SSHKeyPath {
     package static func expanded(_ path: String, home: String) -> String {
         guard path == "~" || path.hasPrefix("~/") else { return path }
         let rest = path.dropFirst(path == "~" ? 1 : 2)
-        let base = home.hasSuffix("/") ? String(home.dropLast()) : home
-        return rest.isEmpty ? base : "\(base)/\(rest)"
+        return PathKey.joined(PathKey.plain(home), String(rest))
     }
 }

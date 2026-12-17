@@ -49,12 +49,12 @@ enum RootLinks {
     static func linkedNames(root: URL, leaving: [URL], agents: AgentRegistry) throws -> [String] {
         let own = PlainRootCopies.ownNames(agents: agents)
         let names = try FileManager.default.contentsOfDirectory(atPath: root.path(percentEncoded: false))
-        let left = leaving.map(WorktreeGroupPath.key)
+        let left = leaving.map(PathKey.standard)
         return names.sorted().filter { name in
             guard !own.contains(name) else { return false }
-            let sourceKey = WorktreeGroupPath.key(root.appending(path: name))
+            let source = PathKey.standard(root.appending(path: name))
             // A project, the location or a folder holding it: never reached through a link.
-            return !left.contains { $0 == sourceKey || $0.hasPrefix(sourceKey) }
+            return !left.contains { PathKey.isWithin($0, source) }
         }
     }
 
@@ -100,7 +100,8 @@ enum RootLinks {
         guard !name.isEmpty, !name.contains("/"),
             let destination = DiskFiles.linkDestination(folder.appending(path: name).path(percentEncoded: false))
         else { return false }
-        return WorktreeGroupPath.key(URL(filePath: destination)) == WorktreeGroupPath.key(root.appending(path: name))
+        return PathKey.standard(URL(filePath: destination))
+            == PathKey.standard(root.appending(path: name))
     }
 
     /// What a workspace takes of a root without git on the host's disk (``PlainRootCopies``).

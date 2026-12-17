@@ -1,3 +1,9 @@
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
+
 /// Whether a path lies in a folder, compared as given, component by component, without the disk: `/a/bc` is not
 /// inside `/a/b`, `/` holds every absolute path, repeated and trailing slashes and `.` steps do not count.
 ///
@@ -23,50 +29,117 @@ extension PathKey {
         return rest.isFolder ? "" : String(path[rest.start...])
     }
 
-    /// Returns `path` with `home` written as `~` when it lies inside it (`~/x`), as it is otherwise; a home at the
-    /// root, which stands for none known, shortens nothing.
+    /// Returns `path` with `home` written as `~` when it is that home or lies inside it (`~/x`), as it is
+    /// otherwise; a home at the root, which stands for none known, shortens nothing.
+    ///
+    /// `home` is the home of the machine the path is on: this Mac's home shortens no server's path.
     package static func tilde(_ path: String, home: String) -> String {
-        guard !isWithin("/", home), let inner = relative(path, to: home), !inner.isEmpty else { return path }
-        return "~/" + inner
+        guard !isWithin("/", home), let inner = relative(path, to: home) else { return path }
+        return inner.isEmpty ? "~" : "~/" + inner
+    }
+
+    /// Returns ``tilde(_:home:)`` with the home as a URL, `nil` when the machine's home is not known.
+    package static func tilde(_ path: String, home: URL?) -> String {
+        guard let home else { return path }
+        return tilde(path, home: home.path(percentEncoded: false))
+    }
+
+    /// Returns ``tilde(_:home:)`` of the path of `url`, without a trailing slash.
+    package static func tilde(_ url: URL, home: URL?) -> String {
+        tilde(plain(url), home: home)
     }
 
     private static func remainder(of path: String, in folder: String) -> (start: String.Index, isFolder: Bool)? {
         guard !path.isEmpty, !folder.isEmpty, isAbsolute(path) == isAbsolute(folder) else { return nil }
+        switch withUTF8(path, { inner in withUTF8(folder) { outer in place(of: inner, in: outer) } }) {
+        case .outside: return nil
+        case .folder: return (path.endIndex, true)
+        case .inside(let offset): return (path.utf8.index(path.utf8.startIndex, offsetBy: offset), false)
+        }
+    }
+
+    /// Where a path lies against a folder; inside, the byte offset of its first component past the folder.
+    private enum Place {
+        case outside
+        case folder
+        case inside(offset: Int)
+    }
+
+    private static func place(of path: UnsafeBufferPointer<UInt8>, in folder: UnsafeBufferPointer<UInt8>) -> Place {
         var outer = Components(folder)
         var inner = Components(path)
         while let part = outer.next() {
-            guard part != "..", let other = inner.next(), other == part else { return nil }
+            guard !outer.isParent(part), let other = inner.next(), same(part, of: folder, other, of: path) else {
+                return .outside
+            }
         }
-        guard let first = inner.next() else { return (path.endIndex, true) }
-        guard first != ".." else { return nil }
+        guard let first = inner.next() else { return .folder }
+        guard !inner.isParent(first) else { return .outside }
         while let part = inner.next() {
-            guard part != ".." else { return nil }
+            guard !inner.isParent(part) else { return .outside }
         }
-        return (first.startIndex, false)
+        return .inside(offset: first.lowerBound)
+    }
+
+    /// Compares two components by their bytes, and as text when either is not ASCII, as `String` does.
+    private static func same(
+        _ one: Range<Int>,
+        of oneBytes: UnsafeBufferPointer<UInt8>,
+        _ other: Range<Int>,
+        of otherBytes: UnsafeBufferPointer<UInt8>
+    ) -> Bool {
+        if one.count == other.count {
+            var offset = 0
+            while offset < one.count, oneBytes[one.lowerBound + offset] == otherBytes[other.lowerBound + offset] {
+                offset += 1
+            }
+            if offset == one.count { return true }
+        }
+        guard !isASCII(one, of: oneBytes) || !isASCII(other, of: otherBytes) else { return false }
+        return String(bytes: oneBytes[one], encoding: .utf8) == String(bytes: otherBytes[other], encoding: .utf8)
+    }
+
+    private static func isASCII(_ part: Range<Int>, of bytes: UnsafeBufferPointer<UInt8>) -> Bool {
+        var index = part.lowerBound
+        while index < part.upperBound, bytes[index] < 0x80 { index += 1 }
+        return index == part.upperBound
+    }
+
+    private static func withUTF8<Result>(_ text: String, _ body: (UnsafeBufferPointer<UInt8>) -> Result) -> Result {
+        var text = text
+        return text.withUTF8(body)
     }
 
     private static func isAbsolute(_ path: String) -> Bool {
         path.unicodeScalars.first == "/"
     }
 
-    /// The non-empty components of a path other than `.`, in order.
+    /// The byte ranges of the non-empty components of a path other than `.`, in order.
     private struct Components: IteratorProtocol {
-        let text: Substring
-        var index: String.Index
+        private static let slash = UInt8(ascii: "/")
+        private static let dot = UInt8(ascii: ".")
 
-        init(_ path: String) {
-            text = path[...]
-            index = text.startIndex
+        let bytes: UnsafeBufferPointer<UInt8>
+        var index = 0
+
+        init(_ bytes: UnsafeBufferPointer<UInt8>) {
+            self.bytes = bytes
         }
 
-        mutating func next() -> Substring? {
-            while index < text.endIndex {
-                let end = text.unicodeScalars[index...].firstIndex(of: "/") ?? text.endIndex
-                let part = text[index..<end]
-                index = end < text.endIndex ? text.unicodeScalars.index(after: end) : end
-                if !part.isEmpty, part != "." { return part }
+        mutating func next() -> Range<Int>? {
+            while index < bytes.count {
+                let start = index
+                while index < bytes.count, bytes[index] != Self.slash { index += 1 }
+                let part = start..<index
+                if index < bytes.count { index += 1 }
+                if !part.isEmpty, part.count != 1 || bytes[start] != Self.dot { return part }
             }
             return nil
+        }
+
+        /// Returns true when `part` is `..`.
+        func isParent(_ part: Range<Int>) -> Bool {
+            part.count == 2 && bytes[part.lowerBound] == Self.dot && bytes[part.lowerBound + 1] == Self.dot
         }
     }
 }

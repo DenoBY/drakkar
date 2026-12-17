@@ -366,7 +366,7 @@ enum PromoScenario {
         let automation = Automation(
             id: UUID(),
             name: automationName,
-            projectPath: FilePaths.plainPath(of: apiFolder)
+            projectPath: PathKey.plain(apiFolder)
         )
         try await s.prepare("api has the automation \(automationName)") {
             _ = try await s.app.store.automations.create(automation, prompt: "Check the dependencies for updates.")

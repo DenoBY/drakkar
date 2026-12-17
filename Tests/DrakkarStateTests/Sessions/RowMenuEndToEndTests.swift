@@ -18,7 +18,7 @@ extension DiskWorkspaces {
         hoursAgo: Double,
         entrypoint: String = "cli"
     ) throws {
-        let cwd = Self.realPath(folder)
+        let cwd = PathKey.real(folder)
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         let time = formatter.string(from: now.addingTimeInterval(-hoursAgo * 3600))

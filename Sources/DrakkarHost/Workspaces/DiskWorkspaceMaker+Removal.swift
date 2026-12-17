@@ -240,11 +240,11 @@ extension DiskWorkspaceMaker: WorkspaceRemover {
         let commonDir = try await git.commonDir(in: project)
         let entries = commonDir.appending(path: "worktrees", directoryHint: .isDirectory)
         let ids = (try? FileManager.default.contentsOfDirectory(atPath: entries.path(percentEncoded: false))) ?? []
-        let target = WorktreePaths.key(worktree)
+        let target = PathKey.normalized(worktree)
         let id = ids.first { id in
             let gitdir = entries.appending(path: id, directoryHint: .isDirectory)
             return WorktreeEntries.worktreeDotGit(gitdir: gitdir).map {
-                WorktreePaths.key($0.deletingLastPathComponent())
+                PathKey.normalized($0.deletingLastPathComponent())
             }
                 == target
         }

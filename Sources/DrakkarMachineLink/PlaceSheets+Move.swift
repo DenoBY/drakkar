@@ -21,12 +21,9 @@ extension PlaceSheets {
         for place in store.tabStore.placeGroup {
             if place.isServerPlace {
                 guard let name = app.machines.serverName(of: place.place.hostId) else { continue }
-                places[name] = Self.shown(place.project.root, home: app.machines.reached[name]?.home)
+                places[name] = place.shownPath(place.project.root)
             } else {
-                places[machines.model.thisMac.name] = Self.shown(
-                    place.project.root,
-                    home: FileManager.default.homeDirectoryForCurrentUser
-                )
+                places[machines.model.thisMac.name] = place.shownPath(place.project.root)
             }
         }
         return MoveTarget.targets(

@@ -67,6 +67,7 @@ enum RootLink {
                 atPath: folder.appending(path: name).path(percentEncoded: false)
             )
         else { return false }
-        return WorktreeGroupPath.key(URL(filePath: destination)) == WorktreeGroupPath.key(root.appending(path: name))
+        return PathKey.standard(URL(filePath: destination))
+            == PathKey.standard(root.appending(path: name))
     }
 }

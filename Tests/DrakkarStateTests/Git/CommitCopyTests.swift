@@ -51,12 +51,7 @@ private final class DiskRepository {
             .appending(path: "drakkar-commit-\(UUID().uuidString)", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         // git prints real paths; /var is a symlink to /private/var, which Foundation keeps.
-        let real =
-            realpath(folder.path(percentEncoded: false), nil).map { path in
-                defer { free(path) }
-                return String(cString: path)
-            } ?? folder.path(percentEncoded: false)
-        base = URL(filePath: real, directoryHint: .isDirectory)
+        base = URL(filePath: PathKey.real(folder), directoryHint: .isDirectory)
         root = base.appending(path: "repo", directoryHint: .isDirectory)
         workspaceRoot = root.appending(path: ".worktrees/ws-1", directoryHint: .isDirectory)
         client = CLIGitClient(runner: runner)

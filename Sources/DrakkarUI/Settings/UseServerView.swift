@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarModel
 import SwiftUI
 
 /// Sizes of Use this server: its list of projects `height: 30px` a row, `padding: 0 10px`.
@@ -108,7 +109,7 @@ struct UseServerView: View {
 
     /// A folder without the slash at its end: `~/projects/drakkar`.
     static func shown(_ path: String) -> String {
-        path.count > 1 && path.hasSuffix("/") ? String(path.dropLast()) : path
+        PathKey.plain(path)
     }
 }
 

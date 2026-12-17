@@ -61,11 +61,11 @@ extension DiskWorkspaceMaker {
     @concurrent
     private static func removeOwnCopies(in workspace: URL, roots: [String], sha256: SHA256Source) async throws {
         guard let notes = WorkspaceNotes.folder(of: workspace) else { return }
-        let home = DiskFiles.realPath(workspace.path(percentEncoded: false))
+        let home = PathKey.real(workspace)
         let paths = (roots + RootCopyNotes.unchanged(in: workspace, sha256: sha256)).filter(CLIGitClient.isInside).map {
             workspace.appending(path: $0)
         }.filter {
-            PathKey.isWithin(DiskFiles.realPath($0.deletingLastPathComponent().path(percentEncoded: false)), home)
+            PathKey.isWithin(PathKey.real($0.deletingLastPathComponent()), home)
         }
         var failure: (any Error)?
         for path in paths + [notes] {

@@ -166,7 +166,7 @@ package struct TrashedWorktree: Sendable, Hashable, Codable {
     ///   - commonDir: The repository's common git directory.
     /// - Returns: `<root>/.trash` for a worktree under the root, else `<common dir>/drakkar-trash`.
     package static func trashFolder(for worktree: URL, root: URL?, commonDir: URL) -> URL {
-        if let root, WorktreeClassifier.directoryPath(worktree).hasPrefix(WorktreeClassifier.directoryPath(root)) {
+        if let root, PathKey.isWithin(PathKey.standard(worktree), PathKey.standard(root)) {
             return root.appending(path: rootTrashFolder, directoryHint: .isDirectory)
         }
         return commonDir.appending(path: commonDirTrashFolder, directoryHint: .isDirectory)

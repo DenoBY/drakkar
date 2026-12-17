@@ -71,7 +71,9 @@ package struct ClaudeProjects: Sendable {
         for stamp in transcripts.prefix(attempts) {
             guard let cwd = workingDirectory(of: stamp) else { continue }
             let path = cwd.path(percentEncoded: false)
-            if worktreeMarkers.contains(where: path.contains) || worktreesRoot.contains(where: path.hasPrefix) {
+            if worktreeMarkers.contains(where: path.contains)
+                || worktreesRoot.contains(where: { PathKey.isStrictlyInside(path, $0) })
+            {
                 return nil
             }
             var info = stat()
@@ -81,10 +83,9 @@ package struct ClaudeProjects: Sendable {
         return nil
     }
 
-    /// The path of `root` as given and resolved, each with a trailing slash: what a path inside it starts with.
+    /// The path of `root` as given and resolved.
     private static func spellings(of root: URL) -> [String] {
-        let spellings = [FolderPaths.plainPath(of: root), FolderPaths.realPath(of: root)]
-        return Array(Set(spellings.map { $0.hasSuffix("/") ? $0 : $0 + "/" }))
+        Array(Set([PathKey.plain(root), PathKey.real(root)]))
     }
 
     private static func workingDirectory(of stamp: ClaudeSessions.FileStamp) -> URL? {

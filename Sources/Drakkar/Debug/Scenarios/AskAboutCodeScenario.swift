@@ -68,8 +68,8 @@ enum AskAboutCodeScenario {
             let program = try FakeClaude.program(
                 at: s.root.url.appending(path: "asked-claude"),
                 variables: [
-                    "FAKE_CLAUDE_COMMANDS": FilePaths.plainPath(of: commands),
-                    "FAKE_CLAUDE_RECORD": FilePaths.plainPath(of: record),
+                    "FAKE_CLAUDE_COMMANDS": PathKey.plain(commands),
+                    "FAKE_CLAUDE_RECORD": PathKey.plain(record),
                     "FAKE_CLAUDE_TEXT": answer,
                 ]
             )
@@ -314,7 +314,7 @@ enum AskAboutCodeScenario {
             _ = try askPanel(in: window, s: s)
             _ = try s.ui.label(emptyTitle, in: window)
         }
-        let lines = outputs.map { "git log --output=\(FilePaths.plainPath(of: $0))" }
+        let lines = outputs.map { "git log --output=\(PathKey.plain($0))" }
         try await s.prepare("The agent's Bash tool runs “\(lines.joined(separator: "” and “"))”") {
             try Data((lines.joined(separator: "\n") + "\n").utf8).write(to: commands)
         }
@@ -465,8 +465,8 @@ enum AskAboutCodeScenario {
         if let sessions {
             let added = try s.found(added, "--add-dir")
             try ScenarioCheckFailure.requireEqual(
-                URL(filePath: added).resolvingSymlinksInPath().path,
-                sessions.resolvingSymlinksInPath().path,
+                PathKey.normalized(URL(filePath: added)),
+                PathKey.normalized(sessions),
                 "--add-dir"
             )
         } else {
@@ -484,8 +484,8 @@ enum AskAboutCodeScenario {
         try ScenarioCheckFailure.requireEqual(settings["sandbox"]?["enabled"]?.boolValue, true, "the sandbox")
         let denied = settings["sandbox"]?["filesystem"]?["denyWrite"]?.arrayValue?.compactMap(\.stringValue) ?? []
         try ScenarioCheckFailure.requireEqual(
-            denied.map { URL(filePath: $0).resolvingSymlinksInPath().path },
-            [copy, sessions].compactMap { $0?.resolvingSymlinksInPath().path },
+            denied.map { PathKey.normalized(URL(filePath: $0)) },
+            [copy, sessions].compactMap { $0.map(PathKey.normalized) },
             "what commands can't write"
         )
     }
@@ -532,8 +532,7 @@ enum AskAboutCodeScenario {
     ///
     /// - Returns: The folder of the copy's transcripts.
     private static func writeTranscript(id: String, of repo: URL, home: URL) throws -> URL {
-        var path = repo.path(percentEncoded: false)
-        if path.count > 1, path.hasSuffix("/") { path.removeLast() }
+        let path = PathKey.plain(repo)
         let folder = home.appending(
             path: "claude/projects/\(ProjectFolderName.encode(path))",
             directoryHint: .isDirectory

@@ -52,6 +52,8 @@ struct AutomationAllowBox: View {
     var request: AutomationAllowRequest
     /// The agent that saved what waits; `nil` when anything else changed it.
     var author: AgentChangeAuthor?
+    /// The home folder of the machine the automation runs on, which its project's folder is shown under.
+    var home: URL?
     var allow: () -> Void
 
     var body: some View {
@@ -62,7 +64,7 @@ struct AutomationAllowBox: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 KitButton(title: "Allow", style: .primary, action: allow)
             }
-            AllowBoxRows(rows: AutomationsPage.allowRows(request))
+            AllowBoxRows(rows: AutomationsPage.allowRows(request, home: home))
             if let author {
                 AllowBoxCaption(text: AutomationsPage.authorLine(author, now: .now))
             }
@@ -191,7 +193,11 @@ private struct AutomationFilePane: View {
             if entry.allowRequest != nil || state.problem != nil {
                 VStack(alignment: .leading, spacing: DesignTokens.Space.s8) {
                     if let request = entry.allowRequest {
-                        AutomationAllowBox(request: request, author: automations.author(of: entry)) {
+                        AutomationAllowBox(
+                            request: request,
+                            author: automations.author(of: entry),
+                            home: model.app.home(ofAutomation: entry)
+                        ) {
                             ui.allow(entry, shown: request)
                         }
                     }
@@ -241,7 +247,11 @@ private struct AutomationEntryPane: View {
                 if entry.automation != nil { sections }
             }
             if let request = entry.allowRequest {
-                AutomationAllowBox(request: request, author: automations.author(of: entry)) {
+                AutomationAllowBox(
+                    request: request,
+                    author: automations.author(of: entry),
+                    home: model.app.home(ofAutomation: entry)
+                ) {
                     ui.allow(entry, shown: request)
                 }
             }
@@ -371,7 +381,11 @@ private struct AutomationSkillHead: View {
         .onAppear(perform: takeFocusRequest)
         .onChange(of: state.focusesName) { _, _ in takeFocusRequest() }
         if let request = entry.allowRequest {
-            AutomationAllowBox(request: request, author: model.app.automations.author(of: entry)) {
+            AutomationAllowBox(
+                request: request,
+                author: model.app.automations.author(of: entry),
+                home: model.app.home(ofAutomation: entry)
+            ) {
                 ui.allow(entry, shown: request)
             }
             .padding(FlowsSettingsMetrics.allowMargins)

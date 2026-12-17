@@ -162,15 +162,9 @@ package enum ClaudeHeadlessCommand {
         var arguments = ["--setting-sources", "", "--strict-mcp-config"]
         arguments += ["--tools", Self.tools(from: tools).joined(separator: ",")]
         if let model { arguments += ["--model", model] }
-        if let plugin = files.plugin { arguments += [ClaudeCommandLine.pluginDirOption, plainPath(of: plugin)] }
-        arguments += [ClaudeCommandLine.mcpConfigOption, plainPath(of: files.mcpConfig)]
+        if let plugin = files.plugin { arguments += [ClaudeCommandLine.pluginDirOption, PathKey.plain(plugin)] }
+        arguments += [ClaudeCommandLine.mcpConfigOption, PathKey.plain(files.mcpConfig)]
         return arguments
-    }
-
-    /// The path without a trailing slash, as the agents record a folder.
-    private static func plainPath(of url: URL) -> String {
-        let path = url.path(percentEncoded: false)
-        return path.count > 1 && path.hasSuffix("/") ? String(path.dropLast()) : path
     }
 
     /// The tools allowed without asking.

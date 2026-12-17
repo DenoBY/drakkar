@@ -417,7 +417,7 @@ enum MultiRepoWorkspaceScenario {
             )
             for member in group.members {
                 _ = try s.ui.label(
-                    (member.worktree.path(percentEncoded: false) as NSString).abbreviatingWithTildeInPath,
+                    PathKey.tilde(member.worktree, home: .homeDirectory),
                     in: window,
                     inside: dialog
                 )

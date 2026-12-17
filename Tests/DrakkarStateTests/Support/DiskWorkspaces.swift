@@ -158,7 +158,7 @@ final class DiskWorkspaces {
         let folder = FileManager.default.temporaryDirectory
             .appending(path: "drakkar-e2e-\(UUID().uuidString)", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        base = URL(filePath: Self.realPath(folder), directoryHint: .isDirectory)
+        base = URL(filePath: PathKey.real(folder), directoryHint: .isDirectory)
         let support = AppSupportFolder(url: base.appending(path: "support", directoryHint: .isDirectory))
         automations = hasInbox ? try AutomationsFixture.services(base: base, support: support) : nil
         if flowsOnDisk {
@@ -434,13 +434,6 @@ final class DiskWorkspaces {
     private static func follow(_ app: AppStore, _ played: EngineHookRelay, clock: TaskClock, turns: AgentTurnTimings) {
         app.playHooks(into: played)
         app.now = { clock.date }
-    }
-
-    static func realPath(_ url: URL) -> String {
-        realpath(url.path(percentEncoded: false), nil).map { path in
-            defer { free(path) }
-            return String(cString: path)
-        } ?? url.path(percentEncoded: false)
     }
 
     // MARK: - Folders

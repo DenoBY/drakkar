@@ -120,7 +120,7 @@ struct FlowPluginPane: View {
                 }
                 if let copy = status?.plugin?.loadedFolder ?? status?.plugin?.currentFolder {
                     FlowPropertyRow(label: "Copy", caption: nil) {
-                        Text((copy.path(percentEncoded: false) as NSString).abbreviatingWithTildeInPath)
+                        Text(PathKey.tilde(copy, home: .homeDirectory))
                             .font(fonts.monoSmall)
                             .foregroundStyle(Theme.Color.textMuted.color)
                             .lineLimit(1)
@@ -186,8 +186,7 @@ struct FlowPluginPane: View {
 /// The home folder as plugin sources show it, `~`.
 private enum FlowPluginsHome {
     static var path: String {
-        let home = FileManager.default.homeDirectoryForCurrentUser.path(percentEncoded: false)
-        return String(home.dropLast(home.hasSuffix("/") ? 1 : 0))
+        PathKey.plain(URL.homeDirectory)
     }
 }
 

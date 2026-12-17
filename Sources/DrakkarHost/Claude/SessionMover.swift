@@ -155,7 +155,7 @@ struct SessionMover: AgentSessionMoving {
         var files: [String: URL] = [:]
         var seen: Set<String> = []
         for folder in folders {
-            let real = DiskFiles.realPath(folder.path(percentEncoded: false))
+            let real = PathKey.real(folder)
             guard seen.insert(real).inserted else { continue }
             let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path(percentEncoded: false))) ?? []
             for name in names.sorted() where name.hasSuffix(".jsonl") && files[name] == nil {

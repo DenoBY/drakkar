@@ -311,12 +311,7 @@ package final class WelcomeStore {
     /// project that lives only there.
     func shownPath(of project: Project) -> String {
         guard let host = project.rootHost else { return displayPath(PathKey.normalized(project.root)) }
-        let path = project.root.path(percentEncoded: false)
-        let trimmed = path.count > 1 && path.hasSuffix("/") ? String(path.dropLast()) : path
-        guard var home = app.serverHome(of: host) else { return trimmed }
-        if home.count > 1, home.hasSuffix("/") { home.removeLast() }
-        if trimmed == home { return "~" }
-        return PathKey.tilde(trimmed, home: home)
+        return app.shownPath(project.root, on: host)
     }
 
     /// `~/Projects/drakkar` for a folder in the home folder.
@@ -326,8 +321,7 @@ package final class WelcomeStore {
 
     /// `~/Projects/drakkar` for a path in the home folder.
     package func displayPath(_ path: String) -> String {
-        if path == home { return "~" }
-        return PathKey.tilde(path, home: home)
+        PathKey.tilde(path, home: home)
     }
 
     private static func liveTabs(_ project: ProjectStore) -> [WelcomeTab] {

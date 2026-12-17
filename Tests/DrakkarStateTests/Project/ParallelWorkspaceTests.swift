@@ -268,7 +268,7 @@ struct GitRefreshRouterTests {
             "/w/repo/ws-1/src/a.swift", "/r/.git/worktrees/ws-1/HEAD", "/r/.git/refs/heads/feature/x.lock",
         ])
         #expect(!targets.needsFullPass && !targets.main)
-        #expect(targets.copies == ["/w/repo/ws-1/", "/w/repo/ws-2/"])
+        #expect(targets.copies == ["/w/repo/ws-1", "/w/repo/ws-2"])
     }
 
     @Test("A parent's ref moving touches the parent and the children counted against it")
@@ -287,8 +287,8 @@ struct GitRefreshRouterTests {
         )
         let targets = router.targets(of: ["/r/.git/refs/heads/feature/p"])
         #expect(!targets.needsFullPass && !targets.main)
-        #expect(targets.copies == ["/w/repo/ws-1/", "/w/repo/ws-2/"])
-        #expect(router.targets(of: ["/r/.git/logs/refs/heads/feature/c"]).copies == ["/w/repo/ws-2/"])
+        #expect(targets.copies == ["/w/repo/ws-1", "/w/repo/ws-2"])
+        #expect(router.targets(of: ["/r/.git/logs/refs/heads/feature/c"]).copies == ["/w/repo/ws-2"])
     }
 
     @Test("A remote-tracking branch, a tag or their log moving is a ref move: main reads again, no whole pass")
@@ -302,7 +302,7 @@ struct GitRefreshRouterTests {
         }
         // A copy's branch still touches only its copy, and tells the ref moved.
         let branch = router.targets(of: ["/r/.git/refs/heads/feature/x"])
-        #expect(branch.refs && !branch.main && branch.copies == ["/w/repo/ws-2/"])
+        #expect(branch.refs && !branch.main && branch.copies == ["/w/repo/ws-2"])
         for path in ["/r/.git/index", "/r/src/a.swift", "/r/.git/worktrees/ws-1/HEAD"] {
             #expect(!router.targets(of: [path]).refs, "\(path)")
         }
@@ -310,9 +310,32 @@ struct GitRefreshRouterTests {
 
     @Test("A copy's folder, packed-refs and main's ref need the whole pass")
     func fullPass() {
-        for path in ["/w/repo/ws-1", "/r/.git/packed-refs", "/r/.git/refs/heads/main", "/elsewhere/file"] {
+        for path in [
+            "/w/repo/ws-1", "/w/repo/ws-1/", "/r", "/r/", "/r/.git/packed-refs", "/r/.git/refs/heads/main",
+            "/elsewhere/file", "/rx/a.swift",
+        ] {
             #expect(router.targets(of: [path]).needsFullPass, "\(path)")
         }
+    }
+
+    @Test("A folder holds whole names: a sibling that starts like it is not inside, nor is the folder itself")
+    func folderBoundary() {
+        let router = GitRefreshRouter(
+            mainRoot: "/r",
+            mainGitdir: nil,
+            commonDir: "/r/.git",
+            workspacesFolders: ["/w/repo"],
+            mainBranch: "main",
+            copies: [
+                .init(folder: "/w/repo/ws-1/", gitdir: "/r/.git/worktrees/ws-1", branch: "a"),
+                .init(folder: "/w/repo/ws-10", gitdir: "/r/.git/worktrees/ws-10", branch: "b"),
+            ]
+        )
+        #expect(router.targets(of: ["/w/repo/ws-10/a.swift"]).copies == ["/w/repo/ws-10"])
+        #expect(router.targets(of: ["/w/repo/ws-1/a.swift"]).copies == ["/w/repo/ws-1"])
+        #expect(router.targets(of: ["/r/.git/worktrees/ws-10/index"]).copies == ["/w/repo/ws-10"])
+        #expect(router.targets(of: ["/r/.gitx/a"]).main)
+        #expect(router.targets(of: ["/r/.git"]).main)
     }
 
     @Test("Worktree records and what comes or goes in a workspaces folder are the host's to tell")

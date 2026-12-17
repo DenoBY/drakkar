@@ -47,7 +47,7 @@ extension PlaceSheets {
 
     /// `~/projects/` of `~/projects/drakkar`: where the picker starts; the home for a path without a folder above.
     static func folder(holding path: String) -> String {
-        let trimmed = path.hasSuffix("/") ? String(path.dropLast()) : path
+        let trimmed = PathKey.plain(path)
         guard let slash = trimmed.lastIndex(of: "/"), trimmed.hasPrefix("~/") || trimmed.hasPrefix("/") else {
             return "~/"
         }

@@ -63,12 +63,12 @@ package enum WorktreeClassifier {
         gitdirFacts: [URL: GitdirFacts],
         context: ClassifierContext
     ) -> [ClassifiedWorktree] {
-        let paths = entries.map { directoryPath($0.path) }
+        let paths = entries.map { PathKey.standard($0.path) }
         var facts: [String: GitdirFacts] = [:]
         for (url, fact) in gitdirFacts {
-            facts[directoryPath(url)] = fact
+            facts[PathKey.standard(url)] = fact
         }
-        let mainPath = directoryPath(context.mainRoot)
+        let mainPath = PathKey.standard(context.mainRoot)
         let locks = entries.map { $0.lockReason.map { WorktreeLock(reason: $0, agents: context.agents) } }
         let kinds = entries.indices.map { index -> WorktreeKind in
             let path = paths[index]
@@ -116,7 +116,7 @@ package enum WorktreeClassifier {
         if fact?.marker != nil || isWorkspaceFolder(path, root: context.drakkarRoot) {
             return .workspace
         }
-        let inRepositoryFolder = directoryPath(context.mainRoot.appending(path: context.inRepositoryFolder))
+        let inRepositoryFolder = PathKey.standard(context.mainRoot.appending(path: context.inRepositoryFolder))
         // A direct child only: an agent's copy inside an in-repository workspace is the agent's.
         if relativeComponents(path, under: inRepositoryFolder)?.count == 1 {
             return .inRepositoryWorkspace
@@ -151,7 +151,7 @@ package enum WorktreeClassifier {
         )
     }
 
-    /// Returns the folders a path rule points at, each ending with `/`.
+    /// Returns the folders a path rule points at.
     private static func folders(
         for rule: AgentWorktreeConvention.PathRule,
         toplevels: [String],
@@ -159,11 +159,11 @@ package enum WorktreeClassifier {
     ) -> [String] {
         switch rule {
         case .insideWorktree(let folder):
-            return toplevels.map { $0 + folder + "/" }
+            return toplevels.map { PathKey.joined($0, folder) }
         case .underHome(let folder):
-            return [directoryPath(context.home) + folder + "/"]
+            return [PathKey.joined(PathKey.standard(context.home), folder)]
         case .besideRepository(let suffix):
-            return [String(directoryPath(context.mainRoot).dropLast()) + suffix + "/"]
+            return [PathKey.standard(context.mainRoot) + suffix]
         }
     }
 
@@ -171,7 +171,7 @@ package enum WorktreeClassifier {
     /// subagents' copies, such as `["ws-1", "agent-a1"]`; `nil` for a path outside it.
     private static func agentsFolderComponents(_ path: String, root: URL?) -> [Substring]? {
         // No workspace may take the name `agents`, so nothing but the hook's copies lives there.
-        guard let root, let components = relativeComponents(path, under: directoryPath(root)), components.count > 2,
+        guard let root, let components = relativeComponents(path, under: PathKey.standard(root)), components.count > 2,
             components[1] == WorktreeLocation.agentsFolder
         else {
             return nil
@@ -196,7 +196,7 @@ package enum WorktreeClassifier {
         let workspace = entries.indices.first { index in
             switch listing.kinds[index] {
             case .workspace:
-                return workspaceName(directoryPath(entries[index].path), root: context.drakkarRoot) == name
+                return workspaceName(PathKey.standard(entries[index].path), root: context.drakkarRoot) == name
             case .inRepositoryWorkspace:
                 return entries[index].path.lastPathComponent == name
             case .main, .agent, .external:
@@ -208,7 +208,7 @@ package enum WorktreeClassifier {
 
     /// Returns the name of the workspace at `<root>/<repo key>/<name>/` or `<root>/<root key>/<name>/<project>/`.
     private static func workspaceName(_ path: String, root: URL?) -> String? {
-        guard let root, let components = relativeComponents(path, under: directoryPath(root)),
+        guard let root, let components = relativeComponents(path, under: PathKey.standard(root)),
             components.count >= 2
         else {
             return nil
@@ -220,7 +220,7 @@ package enum WorktreeClassifier {
     /// at `<root>/<root key>/<name>/<project>/`.
     private static func isWorkspaceFolder(_ path: String, root: URL?) -> Bool {
         // Exact depths, so an agent's copy nested inside a workspace is not taken for one.
-        guard let root, let components = relativeComponents(path, under: directoryPath(root)) else {
+        guard let root, let components = relativeComponents(path, under: PathKey.standard(root)) else {
             return false
         }
         return components.count == 2 || components.count == 3
@@ -250,7 +250,7 @@ package enum WorktreeClassifier {
             return workspace
         }
         let containing = paths.indices
-            .filter { $0 != index && path.count > paths[$0].count && path.hasPrefix(paths[$0]) }
+            .filter { $0 != index && PathKey.isStrictlyInside(path, paths[$0]) }
             .max { paths[$0].count < paths[$1].count }
         if let containing {
             return entries[containing].path
@@ -266,15 +266,6 @@ package enum WorktreeClassifier {
 
     /// Returns the path components of `path` below `folder`, or `nil` when it is not inside it.
     private static func relativeComponents(_ path: String, under folder: String) -> [Substring]? {
-        guard path.hasPrefix(folder) else {
-            return nil
-        }
-        return path.dropFirst(folder.count).split(separator: "/")
-    }
-
-    /// Returns the standardized path of a folder, ending with `/` so prefixes match whole components.
-    static func directoryPath(_ url: URL) -> String {
-        let path = url.standardizedFileURL.path(percentEncoded: false)
-        return path.hasSuffix("/") ? path : path + "/"
+        PathKey.relative(path, to: folder).map { $0.split(separator: "/") }
     }
 }

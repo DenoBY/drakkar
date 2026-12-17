@@ -20,7 +20,7 @@ struct ClaudeProjectsTests {
     }
 
     private func path(_ url: URL) -> String {
-        FilePaths.plainPath(of: url)
+        PathKey.plain(url)
     }
 
     @Test("Folders come from the transcripts' cwd, newest first, with their session counts")

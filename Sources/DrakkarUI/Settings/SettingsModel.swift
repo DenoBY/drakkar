@@ -354,12 +354,10 @@ package final class SettingsModel {
     var footerPath: String {
         let path =
             switch page {
-            case .languages: (languages.userConfigPath as NSString).abbreviatingWithTildeInPath
+            case .languages: PathKey.tilde(PathKey.plain(languages.userConfigPath), home: .homeDirectory)
             case .flows:
-                flowsFolder.map {
-                    ($0.standardizedFileURL.path(percentEncoded: false) as NSString).abbreviatingWithTildeInPath
-                }
-                .map { $0.hasSuffix("/") ? $0 : $0 + "/" } ?? ""
+                flowsFolder.map { PathKey.tilde(PathKey.standard($0), home: .homeDirectory) }
+                    .map { $0.hasSuffix("/") ? $0 : $0 + "/" } ?? ""
             case .connections: (settingsPath as NSString).deletingLastPathComponent + "/connections.json"
             case .machines: (settingsPath as NSString).deletingLastPathComponent + "/machines.json"
             case .automations: automationsFooterPath

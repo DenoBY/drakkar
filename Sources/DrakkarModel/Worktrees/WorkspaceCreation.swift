@@ -62,13 +62,10 @@ package struct WorktreeLayout: Sendable, Hashable, Codable {
     /// - Returns: The root relative to `project`, such as `wt`.
     package func rootFolder(inside project: URL) -> String? {
         guard let root else { return nil }
-        let projectPath = PathKey.canonicalOfExistingPart(project.standardizedFileURL)
-        let rootPath = PathKey.canonicalOfExistingPart(root.standardizedFileURL)
-        guard PathKey.isStrictlyInside(rootPath, projectPath),
-            var folder = PathKey.relative(rootPath, to: projectPath)
-        else { return nil }
-        while folder.hasSuffix("/") { folder.removeLast() }
-        return folder
+        let projectPath = PathKey.real(project.standardizedFileURL)
+        let rootPath = PathKey.real(root.standardizedFileURL)
+        guard PathKey.isStrictlyInside(rootPath, projectPath) else { return nil }
+        return PathKey.relative(rootPath, to: projectPath)
     }
 }
 
@@ -368,9 +365,9 @@ package struct GroupWorkspaceOptions: Sendable, Hashable, Codable {
     /// The chosen projects in the order their worktrees are added: the root's own first, as the others go
     /// inside its folder.
     package var orderedProjects: [GroupProjectOptions] {
-        let rootKey = WorktreeGroupPath.key(root)
-        return projects.filter { WorktreeGroupPath.key($0.project) == rootKey }
-            + projects.filter { WorktreeGroupPath.key($0.project) != rootKey }
+        let rootKey = PathKey.standard(root)
+        return projects.filter { PathKey.standard($0.project) == rootKey }
+            + projects.filter { PathKey.standard($0.project) != rootKey }
     }
 }
 
@@ -444,15 +441,6 @@ package struct GroupCreationError: Error, Sendable, Hashable, Codable {
         self.project = project
         self.error = error
         self.leftBehind = leftBehind
-    }
-}
-
-/// Paths of a workspace's folder compared as folders.
-package enum WorktreeGroupPath {
-    /// The standardized path with a trailing `/`.
-    package static func key(_ url: URL) -> String {
-        let path = url.standardizedFileURL.path(percentEncoded: false)
-        return path.hasSuffix("/") ? path : path + "/"
     }
 }
 

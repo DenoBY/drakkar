@@ -85,9 +85,7 @@ struct AgentFilesOverHostTests {
         )
         let store = gitdir.appending(path: AgentFilesRecord.folderName, directoryHint: .isDirectory)
         let main = try await repo.git("rev-parse", "main").trimmingCharacters(in: .whitespacesAndNewlines)
-        let realBase = try #require(realpath(repo.url.path(percentEncoded: false), nil))
-        defer { free(realBase) }
-        let escapedBase = String(cString: realBase).replacingOccurrences(of: "/", with: "\\/")
+        let escapedBase = try #require(PathKey.realIfPresent(repo.url)).replacingOccurrences(of: "/", with: "\\/")
         let state = try String(contentsOf: store.appending(path: AgentFilesRecord.fileName), encoding: .utf8)
             .replacingOccurrences(of: main, with: "$MAIN")
             .replacingOccurrences(of: escapedBase, with: "$BASE")

@@ -312,7 +312,12 @@ package final class PaneView: Surface {
     }
 
     private func displayPath(in project: ProjectStore) -> String {
-        StatusBarView.locationPath(of: pane.directory, root: project.project.root, name: project.project.name)
+        StatusBarView.locationPath(
+            of: pane.directory,
+            root: project.project.root,
+            name: project.project.name,
+            home: project.machineHome
+        )
     }
 
     /// `zsh` for `/bin/zsh`; the login shell when Settings has none.

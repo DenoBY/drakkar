@@ -65,23 +65,23 @@ struct EditScopeFacts: Sendable {
     ///
     /// - Returns: The scope; `nil` for the main checkout's agent, which edits anywhere.
     func scope(ofFolder folder: URL) -> AgentEditScope? {
-        let mainKey = Self.key(project)
+        let mainKey = PathKey.local(project)
         let root = copies()
-        let owner = root.agents.first { Self.key($0.path) == Self.key(folder) }?.owner
+        let owner = root.agents.first { PathKey.local($0.path) == PathKey.local(folder) }?.owner
         let home = owner ?? folder
-        guard owner != nil || Self.key(folder) != mainKey else { return nil }
-        let homeKey = Self.key(home)
+        guard owner != nil || PathKey.local(folder) != mainKey else { return nil }
+        let homeKey = PathKey.local(home)
         let workspace = copy(at: home, in: root)
         var extra = agentsFolder(of: owner ?? folder, in: root).map { [$0] } ?? []
-        extra += root.agents.filter { $0.owner.map(Self.key) == homeKey }.map(\.path)
-            .filter { Self.key($0) != Self.key(folder) }
+        extra += root.agents.filter { $0.owner.map(PathKey.local) == homeKey }.map(\.path)
+            .filter { PathKey.local($0) != PathKey.local(folder) }
         let group = workspace.flatMap(group(of:))
         let groupMembers = group?.members.map(\.worktree) ?? []
         let folders = [folder] + (owner.map { [$0] } ?? []) + groupMembers
-        let own = Set(folders.map(Self.key))
+        let own = Set(folders.map(PathKey.local))
         // The projects' own workspaces too: each project of a folder of several has its own list.
         let listed = root.workspaces + members.flatMap { copies(of: $0.listed, project: $0.path).workspaces }
-        let others = listed.map(\.path).filter { !own.contains(Self.key($0)) }
+        let others = listed.map(\.path).filter { !own.contains(PathKey.local($0)) }
         let main = homeKey == mainKey ? [] : [project]
         let projects = members.map(\.path)
         let leftOut = group.map { group in projects.filter { group.member(of: $0) == nil } } ?? []
@@ -124,11 +124,11 @@ struct EditScopeFacts: Sendable {
     /// being created.
     private func copies(of inventory: Inventory?, project: URL) -> Copies {
         guard let inventory else { return Copies() }
-        let projectKey = Self.key(project)
+        let projectKey = PathKey.local(project)
         let entries = inventory.entries.filter { entry in
             // The checkout the project was opened from may itself be a linked worktree.
             // A single repository leaves out the worktrees a workspace of several repositories made in it.
-            entry.kind != .main && Self.key(entry.worktree.path) != projectKey
+            entry.kind != .main && PathKey.local(entry.worktree.path) != projectKey
                 && (isMultiRepo || entry.marker?.groupID == nil)
         }
         var copies = Copies()
@@ -136,7 +136,9 @@ struct EditScopeFacts: Sendable {
             guard !isBeingCreated(entry.worktree.path) else { continue }
             copies.workspaces.append(Self.copy(of: entry))
         }
-        let mainKeys = Set([projectKey] + (inventory.entries.first.map { [Self.key($0.worktree.path)] } ?? []))
+        let mainKeys = Set(
+            [projectKey] + (inventory.entries.first.map { [PathKey.local($0.worktree.path)] } ?? [])
+        )
         for entry in entries where entry.kind != .workspace && entry.kind != .inRepositoryWorkspace {
             var copy = Self.copy(of: entry)
             if case .agent = entry.kind {
@@ -170,9 +172,10 @@ struct EditScopeFacts: Sendable {
     ) -> URL {
         func shown(_ key: String) -> URL? {
             if mainKeys.contains(key) { return project }
-            return workspaces.first { Self.key($0.path) == key }?.path
+            return workspaces.first { PathKey.local($0.path) == key }?.path
         }
-        if let root = entry.marker?.root, let owner = shown(Self.key(URL(filePath: root, directoryHint: .isDirectory)))
+        if let root = entry.marker?.root,
+            let owner = shown(PathKey.local(URL(filePath: root, directoryHint: .isDirectory)))
         {
             return owner
         }
@@ -180,39 +183,39 @@ struct EditScopeFacts: Sendable {
         // Bounded: the parents come from paths and markers, a loop must not hang.
         for _ in 0..<inventory.entries.count {
             guard let current = parent else { break }
-            let key = Self.key(current)
+            let key = PathKey.local(current)
             if let owner = shown(key) { return owner }
-            parent = inventory.entries.first { Self.key($0.worktree.path) == key }?.parent
+            parent = inventory.entries.first { PathKey.local($0.worktree.path) == key }?.parent
         }
         return project
     }
 
     /// True for a workspace at `path` one of the host's creations is still making.
     private func isBeingCreated(_ path: URL) -> Bool {
-        let key = Self.key(path)
-        return creating.contains { PathKey.isWithin(key, Self.key($0)) }
+        let key = PathKey.local(path)
+        return creating.contains { PathKey.isWithin(key, PathKey.local($0)) }
     }
 
     /// The main checkout, or the copy at `path`; in a folder of several repositories, the workspace one of whose
     /// projects' worktrees is there too. `nil` when the project has none there.
     private func copy(at path: URL, in copies: Copies) -> Copy? {
-        let key = Self.key(path)
-        if key == Self.key(project) {
+        let key = PathKey.local(path)
+        if key == PathKey.local(project) {
             return Copy(path: project, kind: .main, folderName: project.lastPathComponent)
         }
-        if let copy = copies.all.first(where: { Self.key($0.path) == key }) { return copy }
+        if let copy = copies.all.first(where: { PathKey.local($0.path) == key }) { return copy }
         guard
             let group = groups(isMultiRepo).first(where: { group in
-                group.members.contains { Self.key($0.worktree) == key }
+                group.members.contains { PathKey.local($0.worktree) == key }
             })
         else { return nil }
-        return copies.workspaces.first { Self.key($0.path) == Self.key(group.folder) }
+        return copies.workspaces.first { PathKey.local($0.path) == PathKey.local(group.folder) }
     }
 
     /// The workspace of several repositories `copy` is, `nil` for any other copy.
     private func group(of copy: Copy) -> WorkspaceGroup? {
         groups(isMultiRepo).first { group in
-            group.id == copy.groupID || Self.key(group.folder) == Self.key(copy.path)
+            group.id == copy.groupID || PathKey.local(group.folder) == PathKey.local(copy.path)
         }
     }
 
@@ -225,9 +228,11 @@ struct EditScopeFacts: Sendable {
     /// folder, and while workspaces live inside the repository, where the hook leaves them in the agent's own place.
     private func agentsFolder(of path: URL, in copies: Copies) -> URL? {
         let name: String
-        if Self.key(path) == Self.key(project) {
+        if PathKey.local(path) == PathKey.local(project) {
             name = WorktreeLocation.mainAgentsName
-        } else if let workspace = copies.workspaces.first(where: { Self.key($0.path) == Self.key(path) }),
+        } else if let workspace = copies.workspaces.first(where: {
+            PathKey.local($0.path) == PathKey.local(path)
+        }),
             workspace.isWorkspace
         {
             name = workspace.path.lastPathComponent
@@ -242,7 +247,10 @@ struct EditScopeFacts: Sendable {
     /// the user gave it in `names` (by path), or the branch without its type such as `login-form`, or its folder's.
     static func toolName(of copy: Copy, names: [String: String]) -> String {
         if copy.kind == .main { return Self.mainToolName }
-        if copy.isWorkspace, let name = names.first(where: { Self.key(URL(filePath: $0.key)) == Self.key(copy.path) }) {
+        if copy.isWorkspace,
+            let name = names.first(where: { PathKey.local(URL(filePath: $0.key)) == PathKey.local(copy.path) }
+            )
+        {
             return name.value
         }
         if copy.kind == .workspace, let branch = copy.branch, let slash = branch.firstIndex(of: "/") {
@@ -268,13 +276,4 @@ struct EditScopeFacts: Sendable {
     /// The name the main checkout goes by in Drakkar's tools.
     static let mainToolName = "main"
 
-    /// A path to compare by: every link resolved, without the `/private` macOS links `/var` and `/tmp` from and
-    /// without a trailing `/`.
-    static func key(_ url: URL) -> String {
-        var path = WorktreePaths.realPath(url)
-        for linked in ["/private/var/", "/private/tmp/", "/private/etc/"] where path.hasPrefix(linked) {
-            path.removeFirst("/private".count)
-        }
-        return path
-    }
 }

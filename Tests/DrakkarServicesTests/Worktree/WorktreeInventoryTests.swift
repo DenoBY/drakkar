@@ -73,7 +73,7 @@ struct WorktreeFixture {
 }
 
 func samePath(_ lhs: URL?, _ rhs: URL) -> Bool {
-    lhs.map { FilePaths.realPath(of: $0) == FilePaths.realPath(of: rhs) } ?? false
+    lhs.map { PathKey.real($0) == PathKey.real(rhs) } ?? false
 }
 
 extension Inventory {

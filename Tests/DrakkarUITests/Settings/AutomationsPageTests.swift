@@ -62,6 +62,16 @@ struct AutomationsPageTests {
         #expect(AutomationsPage.authorLine(author, now: saved) == "Claude Code in billing · Today 11:02")
     }
 
+    @Test("The project's folder is under the home of the automation's machine, this Mac's shortens no server's")
+    func projectUnderMachineHome() {
+        let item = AutomationRunItem(kind: .project, value: "/home/dev/projects/api/")
+        let server = URL(filePath: "/home/dev", directoryHint: .isDirectory)
+        let mac = URL(filePath: "/Users/dev", directoryHint: .isDirectory)
+        #expect(AutomationsPage.runValue(item, home: server) == "~/projects/api")
+        #expect(AutomationsPage.runValue(item, home: mac) == "/home/dev/projects/api")
+        #expect(AutomationsPage.runValue(item, home: nil) == "/home/dev/projects/api")
+    }
+
     private func request(
         isNew: Bool = false,
         changes: [AutomationFileChange] = [],
@@ -89,7 +99,8 @@ struct AutomationsPageTests {
                     .init(path: "old.txt", kind: .removed),
                 ],
                 runs: [allowed(.tool, "logs.search"), allowed(.runFirst, "scripts/first.py")]
-            )
+            ),
+            home: nil
         )
         #expect(
             rows == [.init("notes.txt", in: .added), .init("old.txt", in: .removed), .init("PROMPT.md", in: .changed)]
@@ -103,7 +114,8 @@ struct AutomationsPageTests {
                 changes: [.init(path: "automation.json", kind: .changed)],
                 runs: [allowed(.tool, "logs.search"), added(.tool, "prod.exec")],
                 removed: [.init(kind: .secretFrom, value: "ZABBIX")]
-            )
+            ),
+            home: nil
         )
         #expect(
             rows == [
@@ -128,7 +140,8 @@ struct AutomationsPageTests {
                     added(.tool, "web-search"),
                     added(.tool, "prod.exec"),
                 ]
-            )
+            ),
+            home: nil
         )
         #expect(
             rows == [
@@ -150,7 +163,8 @@ struct AutomationsPageTests {
                 runs: [
                     allowed(.tool, "bash(git log)"), allowed(.tool, "bash(git show)"), added(.tool, "bash(git diff)"),
                 ]
-            )
+            ),
+            home: nil
         )
         #expect(
             more.first == .init("Commands: only git log, git show, git diff, writing only to data/", in: .added)
@@ -160,7 +174,8 @@ struct AutomationsPageTests {
                 changes: [json],
                 runs: [allowed(.tool, "bash(git log)")],
                 removed: [.init(kind: .tool, value: "bash(git show)")]
-            )
+            ),
+            home: nil
         )
         #expect(
             fewer == [
@@ -173,7 +188,8 @@ struct AutomationsPageTests {
                 changes: [json],
                 runs: [added(.tool, "bash")],
                 removed: [.init(kind: .tool, value: "bash(git log)")]
-            )
+            ),
+            home: nil
         )
         #expect(
             any == [
@@ -186,7 +202,8 @@ struct AutomationsPageTests {
                 changes: [json],
                 runs: [allowed(.tool, "logs.search")],
                 removed: [.init(kind: .tool, value: "bash(git log)"), .init(kind: .tool, value: "web-fetch")]
-            )
+            ),
+            home: nil
         )
         #expect(
             off == [
@@ -207,7 +224,8 @@ struct AutomationsPageTests {
                     added(.tool, "logs.search"), added(.tool, "bash(git log)"), added(.tool, "subagents"),
                     added(.script, "scripts/a.py"),
                 ]
-            )
+            ),
+            home: nil
         )
         #expect(
             rows == [
@@ -222,11 +240,14 @@ struct AutomationsPageTests {
     func allowRowsNeverEmpty() {
         let runs = [allowed(.tool, "logs.search"), allowed(.tool, "bash")]
         #expect(
-            AutomationsPage.allowRows(request(changes: [.init(path: "automation.json", kind: .changed)], runs: runs))
+            AutomationsPage.allowRows(
+                request(changes: [.init(path: "automation.json", kind: .changed)], runs: runs),
+                home: nil
+            )
                 == [.init("automation.json", in: .changed)]
         )
         #expect(
-            AutomationsPage.allowRows(request(runs: runs))
+            AutomationsPage.allowRows(request(runs: runs), home: nil)
                 == [.init("tool logs.search"), .init("Commands: any command, writing only to data/")]
         )
     }
@@ -250,7 +271,8 @@ struct AutomationsPageTests {
                     added(.script, "scripts/new.py"),
                 ],
                 removed: [.init(kind: .script, value: "scripts/gone.py")]
-            )
+            ),
+            home: nil
         )
         #expect(
             rows == [

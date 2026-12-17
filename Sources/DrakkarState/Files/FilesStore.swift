@@ -261,8 +261,7 @@ package final class FilesStore {
 
     /// A folder's path for telling streams apart, without touching the disk.
     private static func watchKey(_ folder: URL) -> String {
-        let path = folder.standardizedFileURL.path(percentEncoded: false)
-        return path.hasSuffix("/") && path.count > 1 ? String(path.dropLast()) : path
+        PathKey.standard(folder)
     }
 
     private func handle(_ events: [FileEvent]) {
@@ -317,11 +316,13 @@ package final class FilesStore {
         let gone = events.filter {
             $0.flags.contains(.isDirectory) && !$0.flags.isDisjoint(with: [.renamed, .removed])
         }
-        .map { normalized($0.path) + "/" }
+        .map { normalized($0.path) }
         var touched = Set<UUID>()
         for document in documents {
             let path = normalized(document.path)
-            guard rescan || paths.contains(path) || gone.contains(where: path.hasPrefix) else { continue }
+            guard rescan || paths.contains(path) || gone.contains(where: { PathKey.isStrictlyInside(path, $0) }) else {
+                continue
+            }
             touched.insert(document.id)
         }
         var refreshed: [URL: FolderChange] = [:]
@@ -359,13 +360,12 @@ package final class FilesStore {
         return parts.last == ".gitignore" || parts.contains(".git")
     }
 
-    /// Paths as the place's machine reports them, no trailing `/`: on this Mac as FSEvents does, symlinks resolved,
-    /// `/private` kept; on a server as written, `.` and `..` taken out: its host tells paths as it was asked of them,
-    /// and this Mac's disk knows nothing of the server's links.
+    /// Paths as the place's machine reports them, no trailing `/`: on this Mac as FSEvents does, links resolved as far
+    /// as the path exists, so a removed file keeps the `/private/var` of its folder; on a server as written, `.` and
+    /// `..` taken out: its host tells paths as it was asked of them, and this Mac's disk knows nothing of the server's
+    /// links.
     nonisolated static func normalized(_ path: String, onThisMac: Bool) -> String {
-        let url = URL(filePath: path)
-        let resolved = (onThisMac ? url.resolvingSymlinksInPath() : url.standardizedFileURL).path(percentEncoded: false)
-        return resolved.hasSuffix("/") ? String(resolved.dropLast()) : resolved
+        onThisMac ? PathKey.real(path) : PathKey.standard(URL(filePath: path))
     }
 
     /// ``normalized(_:onThisMac:)`` on the machine of the store's place.

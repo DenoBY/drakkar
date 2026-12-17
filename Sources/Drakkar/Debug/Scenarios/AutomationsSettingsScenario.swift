@@ -1055,7 +1055,7 @@ enum AutomationsSettingsScenario {
             let shop = try await s.disk.makeGitRepository("shop")
             let entry = try s.found(automations.entry(slug: slug), "the automation’s row")
             var automation = try s.found(entry.automation, "the automation")
-            automation.projectPath = FilePaths.plainPath(of: shop)
+            automation.projectPath = PathKey.plain(shop)
             automation.tools.append("primrose.landing.exec")
             _ = try await automations.edit(slug, shown: entry.hash, edits: [.settings(automation)])
             _ = try await connections.bind(
@@ -1251,7 +1251,7 @@ enum AutomationsSettingsScenario {
                 id: UUID(),
                 automationID: reported.automationID,
                 automationName: name,
-                projectPath: FilePaths.plainPath(of: repo),
+                projectPath: PathKey.plain(repo),
                 runID: reported.id,
                 createdAt: Date(),
                 title: reportTitle,
@@ -1360,7 +1360,7 @@ enum AutomationsSettingsScenario {
                 id: UUID(),
                 automationID: id,
                 automationName: name,
-                projectPath: FilePaths.plainPath(of: repo),
+                projectPath: PathKey.plain(repo),
                 runID: UUID(),
                 createdAt: Date().addingTimeInterval(-60),
                 title: "Run failed",

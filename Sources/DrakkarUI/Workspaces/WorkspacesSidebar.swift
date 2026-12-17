@@ -331,9 +331,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
             row.removeFromSuperview()
             creatingRows[id] = nil
         }
-        let listed = Set(project.workspaces.map { Self.pathKey($0.path) })
-        for pending in named {
-            guard pending.parent.map({ !listed.contains(Self.pathKey($0)) }) ?? true else { continue }
+        for pending in project.namedPending(under: nil) {
             order.append(pendingRow(pending, depth: 0))
         }
         if errorCard?.0 != project.workspaceError {
@@ -435,11 +433,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         }
         // The rows being made are this place's own: another place's sidebar lists only its workspaces.
         guard project === self.project else { return }
-        let key = Self.pathKey(workspace.path)
-        let pending = project.creatingWorkspaces.filter {
-            !$0.name.isEmpty && $0.parent.map(Self.pathKey) == key
-        }
-        for made in pending {
+        for made in project.namedPending(under: workspace) {
             order.append(pendingRow(made, depth: depth))
         }
     }
@@ -610,13 +604,6 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
     /// same path gets a new one.
     private static func workspace(at path: URL, in project: ProjectStore?) -> WorkspaceModel? {
         project?.workspaces.first { $0.path == path }
-    }
-
-    /// A folder's path for comparing: git prints `/private/var/…` where Foundation says `/var/…`, and
-    /// worktree paths end in `/`.
-    private static func pathKey(_ url: URL) -> String {
-        let path = url.resolvingSymlinksInPath().standardizedFileURL.path(percentEncoded: false)
-        return path.count > 1 && path.hasSuffix("/") ? String(path.dropLast()) : path
     }
 
     func makeRow(_ workspace: WorkspaceModel) -> WorkspaceRowView {
@@ -876,7 +863,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
             )
         }
         // A server's folder is not on this Mac: Finder has nothing to show.
-        let reveal = revealItems(for: project.main.path)
+        let reveal = revealItems(for: project.main.path, in: project)
         items += reveal.filter { entry in
             guard project.isServerPlace, case .item(let item) = entry else { return true }
             return item.title != "Reveal in Finder"
@@ -1022,7 +1009,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
                         }
                     )
                 )
-            ] + revealItems(for: workspace.path) + [
+            ] + revealItems(for: workspace.path, in: project) + [
                 .divider,
                 .item(
                     {
@@ -1077,9 +1064,10 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         return item
     }
 
-    /// Reveal in Finder and Copy path; `shown` is the folder Finder opens when `path` is gone.
-    func revealItems(for path: URL, revealing shown: URL? = nil) -> [MenuEntry] {
-        let display = (path.path(percentEncoded: false) as NSString).abbreviatingWithTildeInPath
+    /// Reveal in Finder and Copy path of a folder of the place of `project`, its path under the home of that place's
+    /// machine; `shown` is the folder Finder opens when `path` is gone.
+    func revealItems(for path: URL, in project: ProjectStore, revealing shown: URL? = nil) -> [MenuEntry] {
+        let display = project.shownPath(path)
         return [
             .item(
                 MenuItem("Reveal in Finder", icon: .reveal, hint: display) {

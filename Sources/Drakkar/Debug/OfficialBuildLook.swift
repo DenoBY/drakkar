@@ -1,4 +1,5 @@
 #if DEBUG
+import DrakkarModel
 import DrakkarServices
 import DrakkarState
 import Foundation
@@ -18,8 +19,7 @@ struct OfficialBuildLook {
     private let folders: [String]
 
     init(folder: AppSupportFolder) {
-        let url = folder.url.standardizedFileURL
-        folders = Set([url, url.resolvingSymlinksInPath()].map(Self.folderPath)).sorted()
+        folders = Set([PathKey.standard(folder.url), PathKey.normalized(folder.url)].map(Self.folderPath)).sorted()
     }
 
     /// A new stand-in updater for one launch.
@@ -33,9 +33,8 @@ struct OfficialBuildLook {
         return Self.userFolder + path.dropFirst(folder.count)
     }
 
-    private static func folderPath(_ url: URL) -> String {
-        let path = url.path(percentEncoded: false)
-        return path.hasSuffix("/") ? path : path + "/"
+    private static func folderPath(_ path: String) -> String {
+        path.hasSuffix("/") ? path : path + "/"
     }
 }
 #endif

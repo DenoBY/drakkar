@@ -219,7 +219,7 @@ struct FilesPage: View {
     private func projectHeader(_ project: ExcludedFolderProject) -> some View {
         HStack(spacing: DesignTokens.Space.s8) {
             Text(project.name).font(fonts.body).foregroundStyle(Theme.Color.textPrimary.color)
-            Text((project.root.path(percentEncoded: false) as NSString).abbreviatingWithTildeInPath)
+            Text(project.shownRoot)
                 .font(fonts.mono)
                 .foregroundStyle(Theme.Color.textMuted.color)
                 .lineLimit(1)

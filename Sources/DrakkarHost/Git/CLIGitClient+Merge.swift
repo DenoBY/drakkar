@@ -167,7 +167,7 @@ extension CLIGitClient {
         let folders = Set(incoming.flatMap { Self.parentFolders(of: $0) })
         seen = []
         let met = status.changes.flatMap { [$0.path] + ($0.oldPath.map { [$0] } ?? []) }
-            .map { $0.hasSuffix("/") ? String($0.dropLast()) : $0 }
+            .map { PathKey.plain($0) }
             .filter { path in
                 incoming.contains(path) || folders.contains(path)
                     || Self.parentFolders(of: path).contains(where: incoming.contains)

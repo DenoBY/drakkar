@@ -277,10 +277,8 @@ enum AutomationDisk {
     /// The kind of what is at `url` without following a link, `nil` when nothing is there.
     static func mode(of url: URL) -> mode_t? {
         // Without the trailing `/` of a folder's URL: with it, `lstat` follows a link and reports its target.
-        var path = url.path(percentEncoded: false)
-        while path.count > 1, path.hasSuffix("/") { path.removeLast() }
         var info = stat()
-        guard lstat(path, &info) == 0 else { return nil }
+        guard lstat(PathKey.plain(url), &info) == 0 else { return nil }
         return info.st_mode & S_IFMT
     }
 

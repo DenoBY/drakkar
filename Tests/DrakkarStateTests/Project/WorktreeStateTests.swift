@@ -459,6 +459,9 @@ struct WorktreeEventFilterTests {
         #expect(!filter.isRelevant("/repo/.claude/worktrees/agent-a/src/main.swift"))
         #expect(!filter.isRelevant("/repo/.claude/worktrees/agent-a"))
         #expect(!filter.isRelevant("/repo/tmp/other/file"))
+        #expect(!filter.isRelevant("/repo/tmp/other"))
+        #expect(!filter.isRelevant("/repo/tmp/other/"))
+        #expect(filter.isRelevant("/repo/tmp/otherwise/file"))
         #expect(filter.isRelevant("/repo/.claude/worktrees/agent-ab/file"))
         #expect(filter.isRelevant("/repo/src/main.swift"))
     }

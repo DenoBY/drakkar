@@ -124,7 +124,7 @@ package struct DiskWorktreeInventory: WorktreeInventory {
             let stored = readLearnedParent(gitdir: gitdir)
             if let live = liveParent(of: entries[index], probe: probe, among: candidates, entries: entries) {
                 entries[index].parent = live
-                if stored.map(WorktreePaths.realPath) != WorktreePaths.realPath(live) {
+                if stored.map({ PathKey.real($0.standardizedFileURL) }) != PathKey.real(live.standardizedFileURL) {
                     writeLearnedParent(live, gitdir: gitdir)
                 }
             } else if let stored,
@@ -149,16 +149,16 @@ package struct DiskWorktreeInventory: WorktreeInventory {
         guard case .agentLock(let lock) = copy.lock, let cwd = probe.holderFolder(of: lock) else {
             return nil
         }
-        let directory = WorktreePaths.realPath(cwd)
+        let directory = PathKey.real(cwd.standardizedFileURL)
         let holder =
             candidates
             .filter { candidate in
-                let folder = WorktreePaths.realPath(entries[candidate].worktree.path)
+                let folder = PathKey.real(entries[candidate].worktree.path.standardizedFileURL)
                 return PathKey.isWithin(directory, folder)
             }
             .max {
-                Self.directoryPath(entries[$0].worktree.path).count
-                    < Self.directoryPath(entries[$1].worktree.path).count
+                PathKey.standard(entries[$0].worktree.path).count
+                    < PathKey.standard(entries[$1].worktree.path).count
             }
         return holder.map { entries[$0].worktree.path }
     }
@@ -237,13 +237,12 @@ package struct DiskWorktreeInventory: WorktreeInventory {
     static func nested(_ paths: [URL]) -> [URL: [String]] {
         var nested: [URL: [String]] = [:]
         for outer in paths {
-            let prefix = directoryPath(outer)
+            let folder = PathKey.standard(outer)
             let inside = paths.compactMap { inner -> String? in
-                let path = directoryPath(inner)
-                guard path != prefix, path.hasPrefix(prefix) else {
+                guard let path = PathKey.relative(PathKey.standard(inner), to: folder), !path.isEmpty else {
                     return nil
                 }
-                return String(path.dropFirst(prefix.count).dropLast())
+                return path
             }
             if !inside.isEmpty {
                 nested[outer] = inside.sorted()
@@ -252,18 +251,13 @@ package struct DiskWorktreeInventory: WorktreeInventory {
         return nested
     }
 
-    private static func directoryPath(_ url: URL) -> String {
-        let path = url.standardizedFileURL.path(percentEncoded: false)
-        return path.hasSuffix("/") ? path : path + "/"
-    }
-
     /// Returns whether `inner` is `outer` or lies inside it.
     private static func contains(_ outer: URL, _ inner: URL) -> Bool {
-        directoryPath(inner).hasPrefix(directoryPath(outer))
+        PathKey.isWithin(PathKey.standard(inner), PathKey.standard(outer))
     }
 
     private static func samePath(_ lhs: URL, _ rhs: URL) -> Bool {
-        WorktreePaths.realPath(lhs) == WorktreePaths.realPath(rhs)
+        PathKey.real(lhs.standardizedFileURL) == PathKey.real(rhs.standardizedFileURL)
     }
 
     private static func exists(_ url: URL) -> Bool {

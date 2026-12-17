@@ -1,3 +1,4 @@
+import DrakkarModel
 import DrakkarTestSupport
 import Foundation
 import Testing
@@ -30,7 +31,7 @@ struct LanguageServerLocatorFolderTests {
             AppSupportFolder(url: temp.url.appending(path: "support")),
             home: home
         )
-        #expect(locator.homeDirectory == FilePaths.plainPath(of: home))
+        #expect(locator.homeDirectory == PathKey.plain(home))
         // Only the home's runtime folders, not the test's PATH, can hold it.
         let host = ThisMacLanguageServers(
             home: locator.homeDirectory,
@@ -38,7 +39,7 @@ struct LanguageServerLocatorFolderTests {
             environment: ["PATH": "/usr/bin:/bin"]
         )
         let (machine, _) = try await host.connect()
-        let expected = FilePaths.plainPath(of: home) + "/.local/bin/fake-language-server"
+        let expected = PathKey.plain(home) + "/.local/bin/fake-language-server"
         let found = try await machine.find(["fake-language-server", "~/.local/bin/fake-language-server"])
         #expect(found.programs["fake-language-server"] == expected)
         #expect(found.programs["~/.local/bin/fake-language-server"] == expected)

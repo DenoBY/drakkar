@@ -23,7 +23,7 @@ struct SessionFilesBenchmarks {
             .appending(path: "drakkar-bench-\(UUID().uuidString)", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
-        let base = URL(filePath: DiskWorkspaces.realPath(folder), directoryHint: .isDirectory)
+        let base = URL(filePath: PathKey.real(folder), directoryHint: .isDirectory)
         let root = base.appending(path: "project", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let home = ClaudeHome(root: base.appending(path: "home/claude", directoryHint: .isDirectory))

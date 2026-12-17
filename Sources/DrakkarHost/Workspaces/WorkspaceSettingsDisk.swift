@@ -96,7 +96,7 @@ package struct WorkspaceSettingsDisk: WorkspaceSettingsStore {
             files.config = try StoredFile.read(config)
         } catch {
             files.configReadFailure = .readFailed(
-                path: DiskFiles.realPath(config.path(percentEncoded: false)),
+                path: PathKey.real(config),
                 reason: error.reason
             )
         }
@@ -149,11 +149,11 @@ package struct WorkspaceSettingsDisk: WorkspaceSettingsStore {
     @discardableResult
     package func write(_ write: WorkspaceConfigWrite, in project: URL) async throws(WorkspaceFilesError) -> Data? {
         let file = project.appending(path: WorkspaceConfig.relativePath)
-        let home = DiskFiles.realPath(project.path(percentEncoded: false))
+        let home = PathKey.real(project)
         return try await Self.gate.run { () throws(WorkspaceFilesError) -> Data? in
             switch write {
             case .create(let config):
-                return try Self.create(config, at: try Self.inside(home, PathKey.canonicalOfExistingPart(file), file))
+                return try Self.create(config, at: try Self.inside(home, PathKey.real(file), file))
             case .replace(let edit, let expected):
                 return try Self.replace(file, in: home, expecting: expected) { current throws(WorkspaceFilesError) in
                     try Self.edited(current, by: edit, file: file)
@@ -294,8 +294,8 @@ package struct WorkspaceSettingsDisk: WorkspaceSettingsStore {
         expecting expected: Data?,
         with make: (Data?) throws(WorkspaceFilesError) -> Data?
     ) throws(WorkspaceFilesError) -> Data? {
-        let folder = PathKey.canonicalOfExistingPart(file.deletingLastPathComponent())
-        let entry = try inside(home, (folder.hasSuffix("/") ? folder : folder + "/") + file.lastPathComponent, file)
+        let folder = PathKey.real(file.deletingLastPathComponent())
+        let entry = try inside(home, PathKey.joined(folder, file.lastPathComponent), file)
         let target: URL
         do {
             target = try DiskFiles.target(of: entry)
@@ -316,7 +316,7 @@ package struct WorkspaceSettingsDisk: WorkspaceSettingsStore {
             }
             return nil
         }
-        let destination = try inside(home, PathKey.canonicalOfExistingPart(target), file)
+        let destination = try inside(home, PathKey.real(target), file)
         do {
             try writeInPlace(data, at: destination)
         } catch {
