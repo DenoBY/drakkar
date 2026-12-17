@@ -24,9 +24,34 @@ opt_in_rules:
   - weak_delegate
 
 custom_rules:
-  # What a module imports is checked by Scripts/check_imports.swift against the module table of the architecture
-  # skill; the rules below keep only what it does not see: Foundation outside #else, AppKit outside one file, and
-  # the tests' shared support.
+  # Scripts/check_imports.swift checks each module's imports against the module table of the architecture skill, and
+  # those of this package's modules against the manifest. Under CI there is no table: the *_system rules keep the
+  # system modules each layer must not import.
+  model_system:
+    included: "Sources/DrakkarModel/.*\\.swift"
+    regex: "^\\s*import\\s+(AppKit|Cocoa|SwiftUI|os|Dispatch|FoundationXML|FoundationNetworking|CoreFoundation)\\b"
+    message: "ARCH-11: DrakkarModel imports only FoundationEssentials, Synchronization and libc"
+    severity: error
+  shared_system:
+    included: "Sources/(DrakkarProtocol|DrakkarLocalFiles|DrakkarHost)/.*\\.swift"
+    regex: "^\\s*import\\s+(AppKit|Cocoa|SwiftUI|os|Dispatch|Network|FoundationXML|FoundationNetworking|CoreFoundation)\\b"
+    message: "ARCH-13/14/19: the modules the Linux host shares have no system framework: FoundationEssentials, Synchronization, libc"
+    severity: error
+  host_linux_system:
+    included: "Sources/(DrakkarHostLinux|drakkar-host)/.*\\.swift"
+    regex: "^\\s*import\\s+(AppKit|Cocoa|SwiftUI|os|Dispatch|Network|FoundationXML|FoundationNetworking|CoreFoundation|Darwin)\\b"
+    message: "ARCH-17: the Linux host is one static binary: no Darwin framework, Foundation only in #else"
+    severity: error
+  no_ui_system:
+    included: "Sources/(DrakkarCore|DrakkarServices|DrakkarState|DrakkarHostDarwin)/.*\\.swift"
+    regex: "^\\s*import\\s+(AppKit|Cocoa|SwiftUI)\\b"
+    message: "ARCH-2/3/15: only DrakkarUI, DrakkarTerminal and the app draw"
+    severity: error
+  remote_system:
+    included: "Sources/DrakkarRemote/.*\\.swift"
+    regex: "^\\s*import\\s+(Cocoa|SwiftUI)\\b"
+    message: "REM-1: DrakkarRemote draws nothing"
+    severity: error
   model_foundation:
     included: "Sources/DrakkarModel/.*\\.swift"
     regex: "(?<!#else\\n)^\\s*import\\s+Foundation\\b"
