@@ -348,9 +348,10 @@ private actor Stopper {
         kill(target, SIGKILL)
     }
 
-    /// The program was waited for: no signal goes to its pid any more. A group a stop reached and that still has a
-    /// member gets the rest of its stop first: the run ends only once the group is gone or got SIGKILL, so an owner
-    /// that ends its process after it leaves none of them behind.
+    /// Notes that the program was waited for: no signal goes to its pid any more.
+    ///
+    /// A group a stop reached and that still has a member gets the rest of its stop first: the run ends only once the
+    /// group is gone or got SIGKILL, so an owner that ends its process after it leaves none of them behind.
     func exited() async {
         gone = true
         guard target < 0, let graceRunning, kill(target, 0) == 0 else { return }

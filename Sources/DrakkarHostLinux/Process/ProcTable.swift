@@ -26,8 +26,7 @@ package struct ProcTable: ProcessTable {
 
     package func snapshot() -> ProcessSnapshot {
         var snapshot = ProcessSnapshot()
-        for pid in allPIDs() {
-            guard let stat = Self.statFields(try? POSIX.readAll("\(root)/\(pid)/stat")) else { continue }
+        for (pid, stat) in stats() {
             snapshot.parents[pid] = stat.parent
             // Other users' processes are not the user's work, and their folders are not readable anyway.
             guard owner(of: pid) == user, let directory = POSIX.readLink("\(root)/\(pid)/cwd"), !directory.isEmpty
@@ -42,6 +41,15 @@ package struct ProcTable: ProcessTable {
             )
         }
         return snapshot
+    }
+
+    /// What the `stat` of every process tells, by pid; a process gone meanwhile is left out.
+    func stats() -> [Int32: Stat] {
+        var stats: [Int32: Stat] = [:]
+        for pid in allPIDs() {
+            if let stat = Self.statFields(try? POSIX.readAll("\(root)/\(pid)/stat")) { stats[pid] = stat }
+        }
+        return stats
     }
 
     package func allPIDs() -> [Int32] {

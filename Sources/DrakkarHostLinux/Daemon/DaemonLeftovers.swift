@@ -7,7 +7,9 @@ import DrakkarModel
 #endif
 
 /// The work of a daemon that does not answer and gets SIGKILL: the servers of its gateway, the setups and
-/// teardowns, git. Its stop would have ended them; killed, it leaves them running with nobody to answer.
+/// teardowns, git.
+///
+/// Its stop would have ended them; killed, it leaves them running with nobody to answer.
 ///
 /// They are its descendants in its own session. A session and an automation run lead sessions of their own (`setsid`):
 /// they, and what runs under them, outlive the daemon, as on a handover.
@@ -45,9 +47,8 @@ struct DaemonLeftovers: Equatable {
 
     /// The work `daemon` leaves now, from `/proc`.
     static func of(_ daemon: Int32, table: ProcTable = ProcTable()) -> DaemonLeftovers {
-        let processes = table.allPIDs().compactMap { pid -> Process? in
-            guard let stat = ProcTable.statFields(try? POSIX.readAll("\(table.root)/\(pid)/stat")) else { return nil }
-            return Process(pid: pid, parent: stat.parent, group: stat.group, session: stat.session)
+        let processes = table.stats().map { pid, stat in
+            Process(pid: pid, parent: stat.parent, group: stat.group, session: stat.session)
         }
         return DaemonLeftovers(of: daemon, among: processes)
     }

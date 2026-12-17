@@ -1,9 +1,10 @@
 import DrakkarModel
 import Synchronization
 
-/// The setup and teardown commands running on the machine, which end with the engine: on a server without systemd
-/// nothing else ends them with the daemon. A session's programs and an automation's run are none of them: they outlive
-/// the daemon, a handover too.
+/// The setup and teardown commands running on the machine, which end with the engine.
+///
+/// On a server without systemd nothing else ends them with the daemon. A session's programs and an automation's run
+/// are none of them: they outlive the daemon, a handover too.
 final class ScriptProcesses: Sendable {
     private struct State {
         var next = 0
