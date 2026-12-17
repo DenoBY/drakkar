@@ -371,8 +371,6 @@ custom_rules:
       - "Sources/DrakkarState/Automations/ConnectionToolBroker\\.swift"
       - "Sources/DrakkarState/Git/GitScreenServices\\.swift"
       - "Sources/DrakkarUI/Git/(CheckoutDialog|GitFeature|GitLogPanel)\\.swift"
-      # Another branch changes Workspace Settings; drop after it merges.
-      - "Sources/DrakkarUI/WorkspaceSettings/(FolderWaitingList|WorkspaceCopyRows)\\.swift"
       # Grouped digits, `200,000 rows`: plural writes the count plain.
       - "Sources/DrakkarUI/Files/FilesStatusFit\\.swift"
     regex: "== ?1 \\? \"([^\"]*\" : \"e?s[\" ]|[^\"]*\\b1 [a-z][^\"]*\" : \"[^\"]*\\\\\\(|([a-z ]+)\" : \"\\2e?s\"|([a-z ]*)y\" : \"\\3ies\")"

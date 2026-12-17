@@ -209,7 +209,7 @@ extension WorkspaceSettingsForm {
     /// What the copy list shows after a line: `2 files`, `1 file`, `folder`, `not found`.
     static func matchText(_ match: CopyMatch?) -> String {
         switch match {
-        case .files(let count): count == 1 ? "1 file" : "\(count) files"
+        case .files(let count): plural(count, "file")
         case .folder: "folder"
         case .notFound: "not found"
         case .file, .unknown, nil: ""
@@ -254,7 +254,7 @@ extension WorkspaceSettingsForm {
             return row.mode == .sync
                 ? "Visible to git: new workspaces don’t get it" : "Visible to git: workspaces show it as uncommitted"
         }
-        let files = row.visiblePaths.count == 1 ? "1 file" : "\(row.visiblePaths.count) files"
+        let files = plural(row.visiblePaths.count, "file")
         return row.awaitsAllow
             ? "Waits for you: git sees \(files)" : "\(files) visible to git: uncommitted in workspaces"
     }
