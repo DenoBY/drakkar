@@ -69,6 +69,12 @@ package struct AgentBackground: Sendable, Hashable {
         delivered.remove(id)
     }
 
+    /// Subagent `id` went on after it gave its final result, such as when a task it left running woke it: it holds
+    /// again.
+    package mutating func wentOn(_ id: String) {
+        delivered.remove(id)
+    }
+
     /// Subagent `id` stopped.
     package mutating func stop(_ id: String) {
         running.remove(id)

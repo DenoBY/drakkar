@@ -81,7 +81,7 @@ private enum Hook {
         return #"{"hook_event_name":"Stop",\#(common),"last_assistant_message":"Waiting."\#(list)}"#
     }
 
-    /// Subagent `id`'s `PostToolUse` of the call that gives its caller its final result.
+    /// The `PostToolUse` of subagent `id` for the call that gives its caller its final result.
     static func handback(_ id: String) -> String {
         #"{"hook_event_name":"PostToolUse",\#(common),"agent_id":"\#(id)","agent_type":"general-purpose","#
             + #""tool_name":"SubagentHandback","tool_input":{"message":"Done."},"tool_response":{"success":true}}"#
@@ -175,6 +175,26 @@ struct BackgroundWorkTurnTests {
         try agent.post(Hook.stop([Hook.subagent("a1"), loop]))
         #expect(agent.turn.status == .done)
         #expect(!agent.turn.displayStatus.isBusy)
+    }
+
+    @Test("A background agent that handed back its result holds again from its next event while the agent waits")
+    func handedBackGoesOn() throws {
+        var agent = Session()
+        let shell = Hook.shell("b1", "swift test")
+        try agent.post(Hook.prompt())
+        try agent.post(Hook.subagentStart("a1"))
+        try agent.post(Hook.subagentStart("a2"))
+        try agent.post(Hook.backgroundShell("b1", by: "a1", command: "swift test"))
+        try agent.post(Hook.handback("a1"))
+        try agent.post(Hook.subagentStop("a1", tasks: [Hook.subagent("a2"), shell]))
+        try agent.post(Hook.stop([Hook.subagent("a2"), shell]))
+        #expect(agent.turn.status == .waiting(agents: 1))
+
+        try agent.post(
+            #"{"hook_event_name":"PreToolUse","session_id":"\#(session)","cwd":"/tmp/repo","agent_id":"a1","#
+                + #""tool_name":"Bash","tool_input":{"command":"cat out.txt"}}"#
+        )
+        #expect(agent.turn.status == .waiting(agents: 2))
     }
 
     @Test("A background agent that handed back its result and wakes again holds the agent until it ends")

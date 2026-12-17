@@ -362,7 +362,7 @@ package struct AgentTurn: Sendable, Hashable {
             // An API error ended it; no end of the subagent follows.
             background.stop(id)
         default:
-            break
+            background.wentOn(id)
         }
         if case .needsUser(let activity, _) = event.kind {
             background.ask(id, over: status, asking: self.ask)
