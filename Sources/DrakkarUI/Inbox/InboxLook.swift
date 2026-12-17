@@ -14,7 +14,7 @@ enum InboxMetrics {
     static let rowGap = DesignTokens.Space.s2
     static let rowHeight = Scale.length(50)
     static let rowInset = DesignTokens.Space.s8
-    static let rowTop = Scale.length(7)
+    static let rowTop: CGFloat = DesignTokens.Space.s7
     static let rowTitle: CGFloat = DesignTokens.Size.s18
     static let rowSub: CGFloat = DesignTokens.Space.s16
     static let cardSide: CGFloat = DesignTokens.Space.s20

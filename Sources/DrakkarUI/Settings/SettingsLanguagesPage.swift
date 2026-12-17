@@ -6,10 +6,10 @@ import SwiftUI
 /// Sizes of the Languages list.
 private enum LanguagesMetrics {
     static let rowHeight: CGFloat = DesignTokens.Size.s44
-    static let rowPadding = Scale.length(5)
+    static let rowPadding: CGFloat = DesignTokens.Space.s5
     static let nameWidth = Scale.length(180)
     static let installHeight: CGFloat = DesignTokens.Size.s24
-    static let badgePadding = Scale.length(5)
+    static let badgePadding: CGFloat = DesignTokens.Space.s5
     /// The note under a row starts under the command: row padding, name column, gap.
     static let noteIndent = Scale.length(206)
 }

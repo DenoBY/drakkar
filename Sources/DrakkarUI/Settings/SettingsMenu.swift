@@ -244,8 +244,8 @@ private enum SettingsMenuMetrics {
         bottom: DesignTokens.Space.s2,
         trailing: DesignTokens.Space.s8
     )
-    static let dividerGap = Scale.length(5)
-    static let twoLineInset = Scale.length(5)
+    static let dividerGap: CGFloat = DesignTokens.Space.s5
+    static let twoLineInset: CGFloat = DesignTokens.Space.s5
     static let noteGap = Scale.length(1)
     /// The › of an item with a submenu.
     static let submenuChevron: CGFloat = 10

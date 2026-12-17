@@ -7,8 +7,8 @@ import DrakkarState
 enum TabOverflowMetrics {
     /// The ▾: at least 28 wide, `padding: 0 7px; gap: 5px` around the dot and the 12-point chevron.
     static let buttonMinWidth: CGFloat = DesignTokens.Size.s28
-    static let buttonPadding = Scale.length(7)
-    static let dotGap = Scale.length(5)
+    static let buttonPadding: CGFloat = DesignTokens.Space.s7
+    static let dotGap: CGFloat = DesignTokens.Space.s5
     static let chevron: CGFloat = 12
     /// Room before the ▾, after the divider line in front of it.
     static let leadingPadding: CGFloat = DesignTokens.Space.s4

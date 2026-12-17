@@ -34,7 +34,7 @@ enum SettingsMetrics {
     static let pageWidth = Scale.length(720)
     /// A row: 184-point label column, `column-gap: 16px`; the label sits 5 points down.
     static let labelWidth = Scale.length(184)
-    static let labelTop = Scale.length(5)
+    static let labelTop: CGFloat = DesignTokens.Space.s5
     static let hintWidth = Scale.length(560)
     /// The switch: 28×16 track, 12-point knob; its sentence 10 points after; hints under it 38 in.
     static let switchSize = CGSize(width: 28, height: 16)

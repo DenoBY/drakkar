@@ -5,7 +5,7 @@ import SwiftUI
 /// Sizes shared by the machine screens: the label's `padding: 0 5px` in a 4-point frame, the
 /// command box with room inside it.
 enum MachineMetrics {
-    static let labelInset = Scale.length(5)
+    static let labelInset: CGFloat = DesignTokens.Space.s5
     static let labelRadius = DesignTokens.Radius.xs
     static let labelDash: [CGFloat] = [2, 2]
     static let icon: CGFloat = 14

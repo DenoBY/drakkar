@@ -12,7 +12,7 @@ enum AllowBoxMetrics {
     )
     static let gap: CGFloat = DesignTokens.Space.s3
     /// More above a group's name that follows a row of the group before, 5 over ``gap``.
-    static let groupTop = Scale.length(5)
+    static let groupTop: CGFloat = DesignTokens.Space.s5
 }
 
 /// The yellow box of something an agent changed that waits for Allow: the head saying what changed, all

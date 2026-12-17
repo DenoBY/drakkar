@@ -9,7 +9,7 @@ private enum WhatsNewMetrics {
     static let paddingSide = DesignTokens.Space.s12
     static let paddingBottom = DesignTokens.Space.s10
     static let gap = DesignTokens.Space.s8
-    static let titleHeight = Scale.length(22)
+    static let titleHeight: CGFloat = DesignTokens.Size.s22
     static let anchorGap = DesignTokens.Space.s8
     static let escape: UInt16 = 53
 }

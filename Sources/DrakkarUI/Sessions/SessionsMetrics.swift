@@ -53,7 +53,7 @@ enum SessionListMetrics {
     static let statusColumn = Scale.length(100)
     static let whenColumn = Scale.length(84)
     /// The `sdk` tag: `padding: 0 5px`, 4-point corners, 16 tall, 8 after the title.
-    static let tagPadding = Scale.length(5)
+    static let tagPadding: CGFloat = DesignTokens.Space.s5
     static let tagHeight: CGFloat = DesignTokens.Size.s16
     static let tagGap: CGFloat = DesignTokens.Space.s8
     /// The `ask` tag of a conversation about code: mono-tiny, `padding: 0 4px`, as tall as the `sdk` one; its code
@@ -149,7 +149,7 @@ enum SessionScreenMetrics {
     static let promptMetaGap: CGFloat = DesignTokens.Space.s2
     static let promptMeta: CGFloat = DesignTokens.Space.s16
     /// The match badge: `padding: 0 5px`, 4-point corners.
-    static let badgePadding = Scale.length(5)
+    static let badgePadding: CGFloat = DesignTokens.Space.s5
 }
 
 /// Fonts of the Sessions mode between the token sizes.

@@ -19,7 +19,7 @@ private enum RowMetrics {
     /// The rename row: padding `6px 10px 8px`, the field pulled left onto the text column.
     static let renameTop: CGFloat = DesignTokens.Space.s6
     static let renameBottom: CGFloat = DesignTokens.Space.s8
-    static let renameFieldPull = Scale.length(7)
+    static let renameFieldPull: CGFloat = DesignTokens.Space.s7
     /// A child workspace sits one step in: its ring at 30, in the column of its parent's tab glyphs.
     static let childIndent = dotColumn + dotGap
     /// A row with links on a third line (a missing workspace): `padding: 4px 0`, the name on an 18-point
@@ -33,7 +33,7 @@ private enum RowMetrics {
     /// A project's label after the note of a workspace of several repositories: `height: 16px; padding: 0 5px`,
     /// 4 apart, 8 after the note.
     static let projectLabelHeight: CGFloat = DesignTokens.Size.s16
-    static let projectLabelPadding = Scale.length(5)
+    static let projectLabelPadding: CGFloat = DesignTokens.Space.s5
     static let projectLabelGap: CGFloat = DesignTokens.Space.s4
     static let projectLabelsGap: CGFloat = DesignTokens.Space.s8
 }
@@ -51,7 +51,7 @@ package enum SidebarGridMetrics {
     static let chevronSlot: CGFloat = 10
     /// Between the chevron and the icon column: the chevron's centre then stands under the centre of the icon
     /// one level up (`levelStep − iconColumn / 2 − chevronSlot / 2`).
-    static let chevronGap = Scale.length(5)
+    static let chevronGap: CGFloat = DesignTokens.Space.s5
     static let iconColumn: CGFloat = DesignTokens.Size.s14
     /// Between the icon column and the name.
     static let nameGap: CGFloat = DesignTokens.Space.s3

@@ -8,7 +8,7 @@ enum ContextMeterMetrics {
     static let barWidth: CGFloat = 24
     static let barHeight: CGFloat = 4
     static let barRadius = DesignTokens.Radius.full(side: barHeight)
-    static let textGap = Scale.length(5)
+    static let textGap: CGFloat = DesignTokens.Space.s5
     /// `NSTextField` keeps 2 points on each side of its text; gaps are measured from the text itself.
     static let labelInset: CGFloat = 2
     /// The line it takes: the note's.

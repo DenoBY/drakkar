@@ -21,9 +21,9 @@ package enum WorkspaceSettingsMetrics {
     static let sharingWidth = Scale.length(120)
     static let sharingHeight: CGFloat = DesignTokens.Size.s26
     static let fieldInsets = EdgeInsets(
-        top: Scale.length(7),
+        top: DesignTokens.Space.s7,
         leading: DesignTokens.Space.s10,
-        bottom: Scale.length(7),
+        bottom: DesignTokens.Space.s7,
         trailing: DesignTokens.Space.s10
     )
     static let fieldLine = Scale.length(19)
@@ -38,11 +38,11 @@ package enum WorkspaceSettingsMetrics {
     )
     static let copyClose: CGFloat = 11
     /// The warning under a synced line git sees: `padding: 0 8px 7px 10px`, a 13-point icon.
-    static let visibleBottom = Scale.length(7)
+    static let visibleBottom: CGFloat = DesignTokens.Space.s7
     static let visibleIcon: CGFloat = 13
     /// `copy | sync` of a copy line: segments 18 tall, `padding: 0 7px`.
     static let modeHeight: CGFloat = DesignTokens.Size.s18
-    static let modePadding = Scale.length(7)
+    static let modePadding: CGFloat = DesignTokens.Space.s7
     /// The segments sit this far inside the control's border.
     static let modeInset: CGFloat = 1
     /// The menu of Add file or folder.
@@ -1340,10 +1340,7 @@ struct WorkspaceSettingsView: View {
             Text("Language servers:").foregroundStyle(Theme.Color.textMuted.color)
             Text("allowed").foregroundStyle(Theme.Color.textPrimary.color)
             Text("·").foregroundStyle(Theme.Color.textMuted.color)
-            Button(action: form.revokeLanguageServers) {
-                Text("Revoke").foregroundStyle(Theme.Color.accentText.color)
-            }
-            .settingsButtonStyle()
+            SettingsLink(title: "Revoke", font: fonts.field, action: form.revokeLanguageServers)
             Spacer(minLength: 0)
         }
         .font(fonts.field)
@@ -1377,17 +1374,8 @@ struct WorkspaceSettingsView: View {
     }
 
     private var doneButton: some View {
-        Button(action: done) {
-            Text(form.isFromRepository ? "Close" : "Done")
-                .font(fonts.font(DesignTokens.Text.button))
-                .foregroundStyle(Theme.Color.onAccent.color)
-                .padding(.horizontal, WorkspaceSettingsMetrics.buttonPadding)
-                .frame(height: WorkspaceSettingsMetrics.buttonHeight)
-                .background(RoundedRectangle(cornerRadius: DesignTokens.Radius.sm).fill(Theme.Color.accent.color))
-                .contentShape(Rectangle())
-        }
-        .settingsButtonStyle()
-        .keyboardShortcut(.defaultAction)
+        KitButton(title: form.isFromRepository ? "Close" : "Done", style: .primary, action: done)
+            .keyboardShortcut(.defaultAction)
     }
 
     /// Done while the repository's file sets the fields: grey and disabled, the file comes first.

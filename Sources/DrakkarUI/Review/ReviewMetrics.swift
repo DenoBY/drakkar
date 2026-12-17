@@ -192,7 +192,7 @@ enum ReviewMetrics {
     static let wayHeight: CGFloat = DesignTokens.Size.s28
     static let wayGap: CGFloat = DesignTokens.Space.s6
     /// Hints under a checkbox start after the box: `padding-left: 22px`.
-    static let checkboxHint = Scale.length(22)
+    static let checkboxHint: CGFloat = DesignTokens.Space.s22
     static let iconColumn: CGFloat = 16
     static let dialogIcon: CGFloat = 14
     /// A checkbox row in a dialog: `height: 26px`.
@@ -253,7 +253,7 @@ enum ReviewMetrics {
     static let rollbackTreePadding: CGFloat = DesignTokens.Space.s4
     static let rollbackTreeMaxHeight = Scale.length(320)
     /// "Delete local copies of added files": `height: 22px`.
-    static let rollbackCheckRow = Scale.length(22)
+    static let rollbackCheckRow: CGFloat = DesignTokens.Size.s22
     /// Delete… of CHANGED FILES: a 440-wide card, rows 24 tall in a box with `padding: 4px 10px`.
     static let trashDialogWidth = Scale.length(440)
     static let trashRow: CGFloat = DesignTokens.Size.s24

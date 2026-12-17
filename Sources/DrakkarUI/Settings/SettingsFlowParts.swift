@@ -47,7 +47,12 @@ enum FlowsSettingsMetrics {
     /// with those of the Files tree.
     static let skillFileIndent: CGFloat = levelStep * 2
     static let nameGap = Scale.length(1)
-    static let tagInsets = EdgeInsets(top: 0, leading: Scale.length(5), bottom: 0, trailing: Scale.length(5))
+    static let tagInsets = EdgeInsets(
+        top: 0,
+        leading: DesignTokens.Space.s5,
+        bottom: 0,
+        trailing: DesignTokens.Space.s5
+    )
     static let grip: CGFloat = 7
     static let footerHeight = Scale.length(42)
     static let footerPadding: CGFloat = DesignTokens.Space.s16

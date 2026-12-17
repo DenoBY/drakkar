@@ -68,7 +68,7 @@ private enum MenuMetrics {
     /// The key hint line at the bottom: 24 tall, 5 below the rows, reaching the menu's edges;
     /// `padding: 0 14px`.
     static let hintsHeight: CGFloat = DesignTokens.Size.s24
-    static let hintsGap = Scale.length(5)
+    static let hintsGap: CGFloat = DesignTokens.Space.s5
     static let hintsPadding: CGFloat = DesignTokens.Space.s14
     /// The footnote of the compare base list: `margin: 6px 0 2px; padding: 6px 8px 0` under a divider.
     static let footnoteGap: CGFloat = DesignTokens.Space.s6
@@ -1563,7 +1563,7 @@ enum MenuTick {
 /// The line between groups of a menu: `border-divider`, `height: 1px; margin: 5px 4px`.
 enum MenuDivider {
     static let inset: CGFloat = DesignTokens.Space.s4
-    static let margin = Scale.length(5)
+    static let margin: CGFloat = DesignTokens.Space.s5
     /// The room it takes in the list, its margins included.
     static var height: CGFloat { margin * 2 + 1 }
 

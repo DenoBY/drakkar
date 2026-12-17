@@ -391,8 +391,12 @@ extension DesignTokens {
         package static var s3: Double { InterfaceScale.length(Base.s3) }
         /// Icon to tight label.
         package static var s4: Double { InterfaceScale.length(Base.s4) }
+        /// Side padding of a small chip, badge or tag; a dot's offset from the top of its line.
+        package static var s5: Double { InterfaceScale.length(Base.s5) }
         /// Label to field; dot to text.
         package static var s6: Double { InterfaceScale.length(Base.s6) }
+        /// Top and bottom padding of a form field; side padding of small segments.
+        package static var s7: Double { InterfaceScale.length(Base.s7) }
         /// Default gap inside rows and toolbars.
         package static var s8: Double { InterfaceScale.length(Base.s8) }
         /// Field inner padding; gap between fields.
@@ -407,6 +411,8 @@ extension DesignTokens {
         package static var s18: Double { InterfaceScale.length(Base.s18) }
         /// Side panel padding.
         package static var s20: Double { InterfaceScale.length(Base.s20) }
+        /// Indent of what stands under a checkbox or a group's name: past a 14 box and its 8 gap.
+        package static var s22: Double { InterfaceScale.length(Base.s22) }
         /// Main area padding; gap between sections.
         package static var s24: Double { InterfaceScale.length(Base.s24) }
         /// Main list side padding.
@@ -417,7 +423,9 @@ extension DesignTokens {
             package static let s2: Double = 2
             package static let s3: Double = 3
             package static let s4: Double = 4
+            package static let s5: Double = 5
             package static let s6: Double = 6
+            package static let s7: Double = 7
             package static let s8: Double = 8
             package static let s10: Double = 10
             package static let s12: Double = 12
@@ -425,6 +433,7 @@ extension DesignTokens {
             package static let s16: Double = 16
             package static let s18: Double = 18
             package static let s20: Double = 20
+            package static let s22: Double = 22
             package static let s24: Double = 24
             package static let s28: Double = 28
         }
@@ -498,6 +507,8 @@ extension DesignTokens {
         package static var s18: Double { InterfaceScale.length(Base.s18) }
         /// Step: a title line, a chip.
         package static var s20: Double { InterfaceScale.length(Base.s20) }
+        /// Step: a checkbox row, a chip, a notice's title line.
+        package static var s22: Double { InterfaceScale.length(Base.s22) }
         /// Step: a field or button in a row, a header line.
         package static var s24: Double { InterfaceScale.length(Base.s24) }
         /// Step: a list row, a small bar.
@@ -549,6 +560,7 @@ extension DesignTokens {
             package static let s16: Double = 16
             package static let s18: Double = 18
             package static let s20: Double = 20
+            package static let s22: Double = 22
             package static let s24: Double = 24
             package static let s26: Double = 26
             package static let s28: Double = 28

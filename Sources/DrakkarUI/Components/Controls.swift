@@ -5,7 +5,7 @@ import DrakkarCore
 /// filter chips and the `+a −d` chips; the checkbox's tick for SwiftUI too.
 enum ControlMetrics {
     /// Height of a checkbox row.
-    static let checkboxRow = Scale.length(22)
+    static let checkboxRow: CGFloat = DesignTokens.Size.s22
     /// The tick inside a checked box, as fractions of the box.
     static let tickStart = CGPoint(x: 0.25, y: 0.52)
     static let tickCorner = CGPoint(x: 0.43, y: 0.32)
@@ -17,7 +17,7 @@ enum ControlMetrics {
     /// The small segmented control: 22-point segments in a 1-point inset track, 26 in all.
     static let smallSegmentsInset: CGFloat = 1
     static let smallSegmentsHeight: CGFloat = DesignTokens.Size.s26
-    static let smallSegmentPadding = Scale.length(7)
+    static let smallSegmentPadding: CGFloat = DesignTokens.Space.s7
     /// Segments sit inside the track's border.
     static let border = Metrics.borderWidth
     /// Labels in segments sit a little left of the padding.

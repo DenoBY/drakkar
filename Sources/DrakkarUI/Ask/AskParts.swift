@@ -32,7 +32,7 @@ enum AskMetrics {
     static let fieldHeight = Scale.length(64)
     static let fieldLine = CGFloat(DesignTokens.Text.body.lineHeight)
     static let hintHeight = CGFloat(DesignTokens.Text.monoSmall.lineHeight)
-    static let chipHeight = Scale.length(22)
+    static let chipHeight: CGFloat = DesignTokens.Size.s22
     static let chipPadding: CGFloat = DesignTokens.Space.s4
     static let chipGap: CGFloat = DesignTokens.Space.s6
     static let chipIcon: CGFloat = 13

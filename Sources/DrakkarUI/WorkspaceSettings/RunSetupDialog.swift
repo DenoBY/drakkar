@@ -17,9 +17,9 @@ enum RunSetupMetrics {
     static let labelGap: CGFloat = DesignTokens.Space.s6
     static let labelHeight: CGFloat = DesignTokens.Size.s18
     static let fieldInsets = NSEdgeInsets(
-        top: Scale.length(7),
+        top: DesignTokens.Space.s7,
         left: DesignTokens.Space.s10,
-        bottom: Scale.length(7),
+        bottom: DesignTokens.Space.s7,
         right: DesignTokens.Space.s10
     )
     /// Show output keeps its text this tall at most and scrolls the rest.
@@ -31,7 +31,7 @@ enum RunSetupMetrics {
         bottom: DesignTokens.Space.s8,
         right: DesignTokens.Space.s10
     )
-    static let batchRow = Scale.length(22)
+    static let batchRow: CGFloat = DesignTokens.Size.s22
 }
 
 /// The parts of "Run this setup?" that name the workspaces.

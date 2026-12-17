@@ -76,7 +76,7 @@ enum WelcomeMetrics {
     /// A project row: 56 tall header, 8-point corners, 22 points in when inside a group.
     static let projectHeight = Scale.length(56)
     static let projectRadius = DesignTokens.Radius.md
-    static let groupIndent = Scale.length(22)
+    static let groupIndent: CGFloat = DesignTokens.Space.s22
     static let chevron: CGFloat = 12
     /// The coloured tile with initials.
     static let tile: CGFloat = DesignTokens.Size.s32

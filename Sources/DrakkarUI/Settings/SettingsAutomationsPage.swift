@@ -14,8 +14,8 @@ enum AutomationsMetrics {
     static let hintLineGap: CGFloat = DesignTokens.Space.s2
     static let titleLinePadding = Scale.length(1)
     static let modeSelectWidth = Scale.length(250)
-    static let fileRowLeading = Scale.length(22)
-    static let skillRowLeading = Scale.length(22)
+    static let fileRowLeading: CGFloat = DesignTokens.Space.s22
+    static let skillRowLeading: CGFloat = DesignTokens.Space.s22
     static let skillFileRowLeading = Scale.length(38)
     static let groupHeight: CGFloat = DesignTokens.Size.s26
     static let groupInset: CGFloat = DesignTokens.Space.s6

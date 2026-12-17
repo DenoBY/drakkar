@@ -22,7 +22,7 @@ enum NewWorkspaceMetrics {
     static let slashGap: CGFloat = DesignTokens.Space.s6
     /// Error dot of a branch that cannot be used, and the text after it.
     static let errorDot: CGFloat = 7
-    static let errorDotTop = Scale.length(5)
+    static let errorDotTop: CGFloat = DesignTokens.Space.s5
     static let errorTextOffset = Scale.length(13)
     static let errorLinkGap: CGFloat = DesignTokens.Space.s12
     /// The preview `⎇ feature/x  ▭ ~/.drakkar/worktrees/…`: gap between the two, and between wrapped lines.
