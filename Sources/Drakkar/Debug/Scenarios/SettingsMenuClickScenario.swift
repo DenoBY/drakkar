@@ -21,7 +21,7 @@ enum SettingsMenuClickScenario {
         ),
         summary:
             "Settings › Connections opened with a click in the page list: right after it, a click on Add connection… "
-            + "of a folder's menu opens Add connection, and a click on Remove from Folder of a row's menu moves the "
+            + "of a folder's menu opens Add connection, and a click on Remove from folder of a row's menu moves the "
             + "row out; the click reaches the menu, not the row under it"
     ) { s in
         let connections = s.app.store.connections
@@ -58,10 +58,10 @@ enum SettingsMenuClickScenario {
         try await s.step("Right-click primrose.landing") {
             try rightClick(try rowMenu("primrose.landing", s, in: settings), s)
         } expect: {
-            _ = try shown("Remove from Folder", s, in: settings)
+            _ = try shown("Remove from folder", s, in: settings)
         }
-        try await s.step("Click Remove from Folder") {
-            try click(try shown("Remove from Folder", s, in: settings), s, in: settings)
+        try await s.step("Click Remove from folder") {
+            try click(try shown("Remove from folder", s, in: settings), s, in: settings)
         } expect: {
             try s.check(connections.entry(named: "landing") != nil, "landing outside folders", got: "in primrose")
         }

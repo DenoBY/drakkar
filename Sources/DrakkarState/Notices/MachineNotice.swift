@@ -95,13 +95,13 @@ package struct MovedWorkspace: Sendable, Hashable {
         self.setup = setup
     }
 
-    /// `2 Claude tabs reopened there; each continues its conversation with your next message. Setup ran: uv sync.`;
+    /// `2 agent tabs reopened there; each continues its conversation with your next message. Setup ran: uv sync.`;
     /// `nil` with neither.
     package var detail: String? {
         var parts: [String] = []
         if agentTabs > 0 {
             parts.append(
-                "\(agentTabs) Claude tab\(agentTabs == 1 ? "" : "s") reopened there; each continues its "
+                "\(agentTabs) agent tab\(agentTabs == 1 ? "" : "s") reopened there; each continues its "
                     + "conversation with your next message."
             )
         }

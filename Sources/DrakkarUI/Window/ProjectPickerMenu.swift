@@ -9,19 +9,17 @@ private enum PickerMetrics {
     /// The scrolling list under Open folder…: about nine rows.
     static let listMaxHeight = Scale.length(402)
     /// Search row: 32 tall, 14-point icon, 8 between icon and field.
-    static let searchHeight = Scale.length(32)
+    static let searchHeight: CGFloat = DesignTokens.Size.s32
     static let searchIcon: CGFloat = 14
     /// Section header (OPEN PROJECTS) and Welcome group row (folder, name).
-    static let headerHeight: CGFloat = DesignTokens.Space.s28
-    static let groupHeight: CGFloat = DesignTokens.Space.s24
+    static let headerHeight: CGFloat = DesignTokens.Size.s28
+    static let groupHeight: CGFloat = DesignTokens.Size.s24
     static let groupIcon: CGFloat = 13
     /// A project row: 40 tall, 26-point tile, 10 between columns; 22 in from the left inside a group.
-    static let rowHeight = Scale.length(40)
-    static let tile = Scale.length(26)
+    static let rowHeight: CGFloat = DesignTokens.Size.s40
+    static let tile: CGFloat = DesignTokens.Size.s26
     static let columnGap: CGFloat = DesignTokens.Space.s10
     static let groupedLeft = Scale.length(22)
-    /// The ✓ column at the left of every row, before the tile.
-    static let checkColumn: CGFloat = 14
     /// `min-width` of the age of a recent project.
     static let whenMinWidth = Scale.length(22)
     /// Between a project's name and the label of its server.
@@ -32,17 +30,9 @@ private enum PickerMetrics {
     static let dividerMargin = Scale.length(5)
     static let dividerInset: CGFloat = DesignTokens.Space.s4
     /// Nothing found: `padding: 14px 8px 12px; gap: 4px`.
-    static let emptyTop = Scale.length(14)
+    static let emptyTop: CGFloat = DesignTokens.Space.s14
     static let emptyBottom: CGFloat = DesignTokens.Space.s12
     static let emptyGap: CGFloat = DesignTokens.Space.s4
-    /// Letters on the tile: mono 11, weight 500.
-    static let tileFont = TextStyle(
-        family: DesignTokens.Font.mono,
-        size: DesignTokens.Text.monoSmall.size,
-        lineHeight: DesignTokens.Text.monoSmall.lineHeight,
-        weight: 500,
-        tracking: 0
-    )
 }
 
 private enum PickerKey {
@@ -622,7 +612,7 @@ private final class PickerRowView: Surface, PickerHighlightable {
     private let windowTag: WindowTag?
     private let dot: StatusDotView?
     private let when: TextLabel?
-    private let check: IconView?
+    private let check: TextLabel
     /// The server of a project that lives only on servers, after its name.
     private let label: MachineLabelView?
 
@@ -663,9 +653,13 @@ private final class PickerRowView: Surface, PickerHighlightable {
         when: String?
     ) {
         self.left = left
-        tile = ProjectTile(initials: project.initials, tint: project.tint, font: PickerMetrics.tileFont.nsFont)
+        tile = ProjectTile(
+            initials: project.initials,
+            tint: project.tint,
+            font: DesignTokens.Text.monoSmallStrong.nsFont
+        )
         let nameStyle =
-            isCurrent ? DesignTokens.Text.title.resizedStyle(DesignTokens.Text.body.size) : DesignTokens.Text.body
+            isCurrent ? DesignTokens.Text.bodySemibold : DesignTokens.Text.body
         // A project on a server that is offline is muted, and its path says since when.
         var offlineSince: String?
         if case .offline(let since)? = server?.machine.health { offlineSince = since }
@@ -685,7 +679,7 @@ private final class PickerRowView: Surface, PickerHighlightable {
         self.dot = dot.map { StatusDotView($0, diameter: Metrics.dotLarge) }
         self.when = when.map { TextLabel($0, style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted) }
         self.when?.alignment = .right
-        check = isCurrent ? IconView(.check, size: PickerMetrics.checkColumn, color: Theme.Color.textBody) : nil
+        check = MenuTick.label(isCurrent)
         super.init(cornerRadius: DesignTokens.Radius.sm)
         showsPointingHand = true
         [tile, name, path, windowTag, self.dot, self.when, check, label].compactMap(\.self).forEach(addSubview)
@@ -736,13 +730,8 @@ private final class PickerRowView: Surface, PickerHighlightable {
         let height = bounds.height
         let gap = Dims.columnGap
         var x = left
-        check?.frame = NSRect(
-            x: x,
-            y: (height - Dims.checkColumn) / 2,
-            width: Dims.checkColumn,
-            height: Dims.checkColumn
-        )
-        x += Dims.checkColumn + gap
+        place(check, x: x, height: height, width: MenuTick.column)
+        x += MenuTick.column + gap
         tile.frame = NSRect(x: x, y: (height - Dims.tile) / 2, width: Dims.tile, height: Dims.tile)
         x += Dims.tile + gap
         var right = bounds.width - DesignTokens.Space.s8

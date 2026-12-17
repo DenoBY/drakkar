@@ -348,7 +348,7 @@ final class WayLayout: FlippedView {
                 shape.fill()
             }
             (index == selected ? Theme.Color.accent : Theme.Color.borderControl).nsColor.setStroke()
-            shape.lineWidth = 1
+            shape.lineWidth = Metrics.borderWidth
             shape.stroke()
         }
     }

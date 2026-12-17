@@ -1,28 +1,6 @@
 import AppKit
 import SwiftUI
 
-/// A status dot that fades out and in while something runs, as ``StatusDotView/pulses`` does; still
-/// when the user asked for less motion.
-struct PulsingDot: View {
-    var color: Color
-    var diameter: CGFloat
-    @State private var faded = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        Circle()
-            .fill(color)
-            .frame(width: diameter, height: diameter)
-            .opacity(faded ? Double(Metrics.pulseOpacity) : 1)
-            .onAppear {
-                guard !reduceMotion else { return }
-                withAnimation(.easeInOut(duration: Metrics.pulseHalfPeriod).repeatForever(autoreverses: true)) {
-                    faded = true
-                }
-            }
-    }
-}
-
 /// Lays a right click (or ⌃-click) on a SwiftUI row over it, for a ``PopupMenu`` at the pointer.
 struct MenuClickArea: NSViewRepresentable {
     /// Names the row, such as `ws-3`, for VoiceOver and the scenarios that click it.

@@ -29,7 +29,7 @@ final class AgentFileConflictBar: Surface {
     func show(_ conflict: AgentFileConflict, base: String, copy: String) {
         let sentence = AgentFileWording.notCarried(conflict, base: base)
         let small = DesignTokens.Text.small.nsFont
-        let mono = DesignTokens.Text.monoSmall.resized(to: DesignTokens.Text.small.size)
+        let mono = DesignTokens.Text.monoLabel.nsFont
         let text = NSMutableAttributedString(
             attributedString: GitFormat.text(sentence.lead, small, Theme.Color.textPrimary)
         )

@@ -9,7 +9,7 @@ private enum BusyAgentsMetrics {
     /// Places listed by name; more are counted.
     static let listed = 6
     /// A project's caps header above its places, 4 points below the place before it.
-    static let headerHeight: CGFloat = DesignTokens.Space.s24
+    static let headerHeight: CGFloat = DesignTokens.Size.s24
     static let headerGap: CGFloat = DesignTokens.Space.s4
 }
 

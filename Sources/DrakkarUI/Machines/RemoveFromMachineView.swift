@@ -166,8 +166,8 @@ struct RemoveFromMachineView: View {
             CardFooter(hints: [KeyHint("⌘↵", "remove"), KeyHint("Esc", "cancel")]) {
                 EmptyView()
             } buttons: {
-                MachineButton(title: "Cancel", kind: .plain) { model.onClose() }
-                MachineButton(title: "Remove", kind: .danger, isEnabled: model.reasonOff == nil && !model.isRemoving) {
+                KitButton(title: "Cancel", style: .plain) { model.onClose() }
+                KitButton(title: "Remove", style: .danger, isEnabled: model.reasonOff == nil && !model.isRemoving) {
                     model.confirm()
                 }
                 .keyboardShortcut(.return, modifiers: .command)

@@ -94,6 +94,7 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         diffView.mode = openMode.openingMode
         pictures.mode = diffView.mode
         pictures.keymap = { [weak self] in self?.keymap ?? [:] }
+        diffView.keymap = { [weak self] in self?.keymap ?? [:] }
         emptyLine.alignment = .center
         emptyLine.isHidden = true
         offlineStrip.isHidden = true
@@ -1319,7 +1320,7 @@ private final class ReviewHeader: Surface {
             Segment("Final", key: "f", hint: "The code as it will be: no +/−, markers in the margin"),
         ],
         selectedIndex: 0,
-        size: .review
+        size: .medium
     )
     let compare = ReviewCompareSwitch()
     /// `All projects ▾` of a copy of several repositories.

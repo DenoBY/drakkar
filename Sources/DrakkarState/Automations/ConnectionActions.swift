@@ -9,7 +9,7 @@ package struct ConnectionMove: Sendable, Hashable {
     package var folder: String?
     /// Where a drop puts it; `nil` for the end of the folder, or under its folder.
     package var place: ConnectionListPlace?
-    /// True when New Folder… makes the folder it goes to.
+    /// True when New folder… makes the folder it goes to.
     package var makesFolder = false
     /// The automations of other projects the user already let it stop, going into a folder bound to a project.
     package var stopping: [String] = []

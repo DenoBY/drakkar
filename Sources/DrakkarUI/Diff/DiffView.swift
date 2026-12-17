@@ -247,6 +247,8 @@ package final class DiffView: NSView {
     var toldCode: AskCode?
     /// The shortcut Settings › Keymap gives Ask, shown by Ask about lines.
     package var askKeys: String?
+    /// The user's keymap, for Copy reference and its menu rows.
+    package var keymap: () -> [String: String] = { [:] }
     var drag: DiffDrag?
     /// Where the cursor was in files shown before, by path, so it comes back to its place.
     var cursorByPath: [String: DiffCursorPlace] = [:]

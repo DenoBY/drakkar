@@ -155,18 +155,24 @@ package final class TitleBarView: Surface {
         // The branch of the place the tab shows: this Mac's checkout, or a server's.
         if let selected = selected?.shownStore, selected.repository.hasRepositories {
             branchButton.isHidden = false
+            let keys = Keymap.commandKeys(in: keymap)
+            let stop = selected.mainStop
             branchButton.show(
                 branch: selected.branchSummary,
                 ahead: selected.totalAhead,
                 behind: selected.totalBehind,
-                upstreamHint: selected.branchSummaryHint
+                hint: stop.map { stop in
+                    (stop.project.map { "\($0): " } ?? "") + OperationText.branchHint(stop.operation, keys: keys)
+                }
+                    ?? selected.branchSummaryHint
                     ?? UpstreamText.branchHint(
                         selected.upstream,
                         ahead: selected.ahead,
                         behind: selected.behind,
-                        branch: selected.main.branch
+                        branch: selected.main.branch,
+                        keys: keys
                     ),
-                stop: selected.mainStop
+                stop: stop
             )
             branchButton.showMachine(hooks.machines?.machine(of: .branch(selected.project.root.path)))
         } else {
@@ -986,18 +992,15 @@ private final class BranchButton: ChromeButton {
 
     /// Shows the branch and its counts, or in their place what stopped halfway on it.
     ///
-    /// `upstreamHint` is the tooltip: the counts in words, or why there are none; a stop's tooltip names
-    /// the project of a folder of several it waits in.
-    func show(branch: String, ahead: Int, behind: Int, upstreamHint: String?, stop: MainStop?) {
+    /// `hint` is the tooltip: what stopped and where it is finished, naming the project of a folder of
+    /// several it waits in; otherwise the counts in words, or why there are none.
+    func show(branch: String, ahead: Int, behind: Int, hint: String?, stop: MainStop?) {
         name.stringValue = branch
-        let hint: String?
         if let stop {
             counts.stringValue = OperationText.branchState(stop.operation)
             counts.color = Theme.Color.statusWaiting
-            hint = (stop.project.map { "\($0): " } ?? "") + OperationText.branchHint(stop.operation)
         } else {
             counts.attributedStringValue = Self.counts(ahead: ahead, behind: behind)
-            hint = upstreamHint
         }
         let isCut = otherWidth + name.fittingWidth > TitleBarMetrics.branchMaxWidth
         let lines = [isCut ? branch : nil, hint].compactMap(\.self)

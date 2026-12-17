@@ -628,7 +628,7 @@ enum InboxStartMenu {
     }
 }
 
-/// What the right side says with nothing to show.
+/// What the right side says with nothing to show, an ``EmptyStateView`` on the terminal background.
 final class InboxEmptyState: FlippedView {
     /// Which of them.
     enum Kind: Equatable {
@@ -648,15 +648,11 @@ final class InboxEmptyState: FlippedView {
     var onRestore: (() -> Void)?
     /// `Delete` of the items selected.
     var onDelete: (() -> Void)?
-    private let icon: IconView
-    private let title: TextLabel
-    private let detail: TextLabel?
-    /// The buttons, side by side under the words.
-    private var actions: [ChromeButton] = []
+    private var state: EmptyStateView?
 
     init(kind: Kind) {
+        super.init(frame: .zero)
         let icon = kind == .noMatch ? Icon.search : .inbox
-        self.icon = IconView(icon, size: InboxMetrics.emptyIcon, color: Theme.Color.borderControl)
         var words: String?
         var titleText = ""
         switch kind {
@@ -676,15 +672,9 @@ final class InboxEmptyState: FlippedView {
             titleText = "\(count) items selected"
             words = summary
         }
-        title = TextLabel(titleText, style: DesignTokens.Text.title, color: Theme.Color.textPrimary)
-        detail = words.map { TextLabel($0, style: DesignTokens.Text.body, color: Theme.Color.textMuted).wraps() }
-        super.init(frame: .zero)
-        detail?.alignment = .center
-        title.alignment = .center
-        [self.icon, title].forEach(addSubview)
-        if let detail { addSubview(detail) }
-        actions = buttons(of: kind)
-        actions.forEach(addSubview)
+        let state = EmptyStateView(icon: icon, title: titleText, message: words, actions: buttons(of: kind))
+        addSubview(state)
+        self.state = state
     }
 
     private func buttons(of kind: Kind) -> [ChromeButton] {
@@ -725,35 +715,7 @@ final class InboxEmptyState: FlippedView {
 
     override func layout() {
         super.layout()
-        typealias Dims = InboxMetrics
-        let textWidth = min(Dims.emptyTextWidth, bounds.width - Dims.cardSide * 2)
-        let side = Dims.emptyIcon
-        let titleHeight = title.fittingSize.height
-        let detailHeight = detail?.fittingHeight(width: textWidth) ?? 0
-        let actionHeight = actions.isEmpty ? 0 : Metrics.dialogButtonHeight
-        let gap = DesignTokens.Space.s6
-        let total =
-            side + DesignTokens.Space.s8 + titleHeight + (detail == nil ? 0 : gap + detailHeight)
-            + (actions.isEmpty ? 0 : DesignTokens.Space.s8 + actionHeight)
-        var y = ((bounds.height - total) / 2).rounded()
-        icon.frame = NSRect(x: (bounds.width - side) / 2, y: y, width: side, height: side)
-        y += side + DesignTokens.Space.s8
-        title.frame = NSRect(x: (bounds.width - textWidth) / 2, y: y, width: textWidth, height: titleHeight)
-        y += titleHeight
-        if let detail {
-            y += gap
-            detail.frame = NSRect(x: (bounds.width - textWidth) / 2, y: y, width: textWidth, height: detailHeight)
-            y += detailHeight
-        }
-        guard !actions.isEmpty else { return }
-        y += DesignTokens.Space.s8
-        let buttonGap = DesignTokens.Space.s8
-        let widths = actions.map(\.intrinsicContentSize.width)
-        var x = ((bounds.width - widths.reduce(0, +) - buttonGap * CGFloat(actions.count - 1)) / 2).rounded()
-        for (button, width) in zip(actions, widths) {
-            button.frame = NSRect(x: x, y: y, width: width, height: actionHeight)
-            x += width + buttonGap
-        }
+        state?.frame = bounds
     }
 }
 

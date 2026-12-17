@@ -91,10 +91,10 @@ struct AddToMachineView: View {
                 .font(fonts.mono)
                 .focused($pathFocused)
                 .padding(.horizontal, DesignTokens.Space.s10)
-                .frame(height: MachineMetrics.smallFieldHeight)
+                .frame(height: MachineMetrics.buttonRowField)
                 .modifier(SettingsFieldBackground(focused: pathFocused))
                 .onSubmit { model.pathChanged() }
-            MachineButton(title: "Choose…", small: true) { model.chooseFolder() }
+            KitButton(title: "Choose…") { model.chooseFolder() }
         }
         if let check = model.folderCheck, model.problem == nil {
             Text("✓ \(check)").font(fonts.small).foregroundStyle(Theme.Color.textMuted.color)
@@ -111,7 +111,7 @@ struct AddToMachineView: View {
                     (isOn ? Theme.Color.accent : Theme.Color.borderControl).color,
                     lineWidth: isOn ? AddToMachineMetrics.radioOn : AddToMachineMetrics.radioOff
                 )
-                .frame(width: MachineMetrics.check, height: MachineMetrics.check)
+                .frame(width: Metrics.checkboxSize, height: Metrics.checkboxSize)
                 .padding(.top, DesignTokens.Space.s2)
             VStack(alignment: .leading, spacing: DesignTokens.Space.s2) {
                 HStack(spacing: DesignTokens.Space.s8) {
@@ -260,20 +260,20 @@ struct AddToMachineView: View {
 
     @ViewBuilder private var buttons: some View {
         if model.folderWithoutGit != nil {
-            MachineButton(title: "Cancel", kind: .plain) { model.cancel() }
-            MachineButton(title: "git init…") { model.initializeGit() }
-            MachineButton(title: "Move to \(model.machine)…", kind: .primary, isEnabled: false) {}
+            KitButton(title: "Cancel", style: .plain) { model.cancel() }
+            KitButton(title: "git init…") { model.initializeGit() }
+            KitButton(title: "Move to \(model.machine)…", style: .primary, isEnabled: false) {}
                 .help("Move to… arrives with project moves; until then the button is there but greyed.")
         } else {
             switch model.stage {
             case .choose:
-                MachineButton(title: "Cancel", kind: .plain) { model.cancel() }
-                MachineButton(title: model.actionTitle, kind: .primary, isEnabled: model.canConfirm) { model.confirm() }
+                KitButton(title: "Cancel", style: .plain) { model.cancel() }
+                KitButton(title: model.actionTitle, style: .primary, isEnabled: model.canConfirm) { model.confirm() }
                     .keyboardShortcut(.defaultAction)
             case .cloning, .sending:
-                MachineButton(title: "Cancel") { model.cancel() }
+                KitButton(title: "Cancel") { model.cancel() }
             case .done:
-                MachineButton(title: "Done", kind: .primary) { model.confirm() }
+                KitButton(title: "Done", style: .primary) { model.confirm() }
                     .keyboardShortcut(.defaultAction)
             }
         }

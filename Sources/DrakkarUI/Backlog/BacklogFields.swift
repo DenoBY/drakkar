@@ -503,7 +503,7 @@ package final class BacklogSelect: Surface {
     private let caption: TextLabel
     private let value = TextLabel(
         "",
-        font: DesignTokens.Text.bodyStrong.resized(to: DesignTokens.Text.small.size),
+        font: DesignTokens.Text.smallStrong.nsFont,
         color: Theme.Color.textPrimary
     )
     private let chevron = IconView(.chevronDown, size: BacklogMetrics.chevron, color: Theme.Color.textMuted)
@@ -536,7 +536,7 @@ package final class BacklogSelect: Surface {
             value.font =
                 mono
                 ? DesignTokens.Text.monoLabel.nsFont
-                : DesignTokens.Text.bodyStrong.resized(to: DesignTokens.Text.small.size)
+                : DesignTokens.Text.smallStrong.nsFont
         }
         if value.stringValue != text { value.stringValue = text }
         updateColors()

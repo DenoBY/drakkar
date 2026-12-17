@@ -32,7 +32,7 @@ private struct AutomationHint: View {
 
     var body: some View {
         Text(text)
-            .font(fonts.font(DesignTokens.Text.caption, size: FlowsSettingsMetrics.captionSize))
+            .font(fonts.font(DesignTokens.Text.hint))
             .lineSpacing(AutomationsMetrics.hintLineGap)
             .foregroundStyle(color.color)
             .fixedSize(horizontal: false, vertical: true)
@@ -588,7 +588,7 @@ struct AutomationGeneralFields: View {
             HStack(spacing: FlowsSettingsMetrics.controlGap) {
                 Text.agentMark(
                     automation.agent,
-                    font: fonts.nsFont(DesignTokens.Text.body, size: SettingsMetrics.fieldFont)
+                    font: fonts.nsFont(DesignTokens.Text.row)
                 )
                 .font(fonts.field)
                 Text(automation.agent.name).font(fonts.field).foregroundStyle(Theme.Color.textBody.color)

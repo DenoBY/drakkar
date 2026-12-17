@@ -3,7 +3,7 @@ import SwiftUI
 
 /// Sizes of Use this server: its list of projects `height: 30px` a row, `padding: 0 10px`.
 enum UseServerMetrics {
-    static let rowHeight = Scale.length(30)
+    static let rowHeight: CGFloat = DesignTokens.Size.s30
     static let rowPadding: CGFloat = DesignTokens.Space.s10
 }
 
@@ -44,8 +44,8 @@ struct UseServerView: View {
             CardFooter(hints: [KeyHint("↵", "use"), KeyHint("Esc", "cancel")]) {
                 EmptyView()
             } buttons: {
-                MachineButton(title: "Cancel") { machines.cancelUseServer() }
-                MachineButton(title: "Use this server", kind: .primary) { machines.confirmUseServer() }
+                KitButton(title: "Cancel") { machines.cancelUseServer() }
+                KitButton(title: "Use this server", style: .primary) { machines.confirmUseServer() }
                     .keyboardShortcut(.return, modifiers: [])
             }
         }

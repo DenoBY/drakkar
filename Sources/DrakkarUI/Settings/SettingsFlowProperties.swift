@@ -243,32 +243,21 @@ struct FlowLineProperties: View {
         if let blocking = line.commandBlocking {
             let isOn = blocking == .once
             let toggle = { change { $0.setBlocking(isOn ? .always : .once) } }
-            HStack(spacing: DesignTokens.Space.s8) {
-                FlowCheckbox(check: isOn ? .on : .off, toggle: toggle)
-                    .accessibilityLabel("Block once")
-                Text("Block once")
-                    .font(fonts.field)
-                    .foregroundStyle(Theme.Color.textBody.color)
-                    .fixedSize()
-                    .contentShape(Rectangle())
-                    .onTapGesture(perform: toggle)
-                    .accessibilityHidden(true)
-            }
-            .padding(.leading, DesignTokens.Space.s8)
-            .help("Stops the agent once; the same objections again let it through")
+            KitCheckbox(isOn: isOn, title: "Block once", toggle: toggle)
+                .padding(.leading, DesignTokens.Space.s8)
+                .help("Stops the agent once; the same objections again let it through")
         }
     }
 
     @ViewBuilder private var runsChoice: some View {
         if case .toolCheck(let check) = line.kind {
             let isCommand = if case .command = check.action { true } else { false }
-            SettingsSegmented(
+            KitSegmented(
                 options: [
                     SettingsSegment(id: "command", label: "Command"),
                     SettingsSegment(id: "reminder", label: "Reminder"),
                 ],
-                selected: isCommand ? "command" : "reminder",
-                compact: true
+                selected: isCommand ? "command" : "reminder"
             ) { id in
                 change { line in
                     guard case .toolCheck(var edited) = line.kind else { return }
@@ -337,7 +326,7 @@ struct FlowLineProperties: View {
                 case .handTo: "handTo"
                 case .reminder: "reminder"
                 }
-            SettingsSegmented(
+            KitSegmented(
                 options: [
                     SettingsSegment(id: "command", label: "Command"),
                     SettingsSegment(
@@ -348,8 +337,7 @@ struct FlowLineProperties: View {
                     ),
                     SettingsSegment(id: "reminder", label: "Reminder"),
                 ],
-                selected: selected,
-                compact: true
+                selected: selected
             ) { [roles] id in
                 change { line in
                     guard case .finishCheck(var edited) = line.kind else { return }
@@ -433,13 +421,12 @@ struct FlowLineProperties: View {
 
     @ViewBuilder private var accessRow: some View {
         if case .role(let role) = line.kind {
-            SettingsSegmented(
+            KitSegmented(
                 options: [
                     SettingsSegment(id: FlowRole.Access.readOnly.rawValue, label: "Read only"),
                     SettingsSegment(id: FlowRole.Access.canEdit.rawValue, label: "Can edit"),
                 ],
-                selected: role.access.rawValue,
-                compact: true
+                selected: role.access.rawValue
             ) { id in
                 change { line in
                     guard case .role(var edited) = line.kind else { return }

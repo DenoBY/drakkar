@@ -422,7 +422,7 @@ private final class CheckTreeRow: Surface {
         resolveHint = hint as NSString
         let note = TextLabel(
             "conflicted",
-            font: DesignTokens.Text.small.resized(to: DesignTokens.Text.monoSmall.size),
+            font: DesignTokens.Text.caption.nsFont,
             color: Theme.Color.statusError
         )
         let resolve = TextLabel("Resolve…", style: DesignTokens.Text.small, color: Theme.Color.accentText)

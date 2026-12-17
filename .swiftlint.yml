@@ -260,9 +260,37 @@ custom_rules:
   space_step_literal:
     included: "Sources/.*\\.swift"
     excluded: "Sources/(Drakkar/Debug|DrakkarUI/Theme)/.*"
-    regex: "\\bScale\\.length\\(\\s*(2|3|4|6|8|10|12|16|20|24|28)(\\.0+)?\\s*\\)"
+    regex: "\\bScale\\.length\\(\\s*(2|3|4|6|8|10|12|14|16|18|20|24|28)(\\.0+)?\\s*\\)"
     excluded_match_kinds: [comment, doccomment]
-    message: "A space-* step is DesignTokens.Space.sN; Scale.length is only for lengths off the spacing scale"
+    message: "A space-* step is DesignTokens.Space.sN, a height or width DesignTokens.Size.sN; Scale.length is only for lengths off both scales"
+    severity: error
+  size_step_literal:
+    included: "Sources/.*\\.swift"
+    excluded: "Sources/(Drakkar/Debug|DrakkarUI/Theme)/.*"
+    regex: "([A-Za-z]*(Height|Width|Row|Line|Column|Header|Side)\\s*(:\\s*CGFloat)?\\s*=|\\b(height|width|minHeight|minWidth|maxHeight|maxWidth|side)\\s*:)\\s*Scale\\.length\\(\\s*(26|30|32|36|40|44)(\\.0+)?\\s*\\)"
+    excluded_match_kinds: [comment, doccomment]
+    message: "A height or width on the size scale is DesignTokens.Size.sN, or a named size-* token when several parts share it"
+    severity: error
+  size_from_space:
+    included: "Sources/.*\\.swift"
+    excluded: "Sources/(Drakkar/Debug|DrakkarUI/Theme)/.*"
+    regex: "([A-Za-z]*(Height|Width)\\s*(:\\s*CGFloat)?\\s*=|\\.frame\\([^)]*\\b(width|height|minWidth|minHeight|maxWidth|maxHeight)\\s*:)\\s*(DesignTokens\\.|Theme\\.)?Space\\.s[0-9]+\\b"
+    excluded_match_kinds: [comment, doccomment]
+    message: "A height or width is a size (DesignTokens.Size), a space-* step is for paddings and gaps"
+    severity: error
+  radius_literal:
+    included: "Sources/DrakkarUI/.*\\.swift"
+    excluded: "Sources/DrakkarUI/Theme/.*"
+    regex: "(\\b(cornerRadius|xRadius|yRadius)\\s*:\\s*[0-9.]+\\b|\\bcornerRadius\\s*=\\s*[1-9]|static let \\w*[Rr]adius\\s*(:\\s*CGFloat)?\\s*=\\s*[0-9.]+\\b)"
+    excluded_match_kinds: [comment, doccomment]
+    message: "A corner radius is a radius-* token (DesignTokens.Radius); a new one goes into Design/tokens.json first"
+    severity: error
+  stroke_literal:
+    included: "Sources/DrakkarUI/.*\\.swift"
+    excluded: "Sources/DrakkarUI/Theme/.*"
+    regex: "(\\blineWidth\\s*[:=]\\s*[0-9.]+\\b|\\bIconView\\([^)]*\\bsize\\s*:\\s*[0-9.]+\\b)"
+    excluded_match_kinds: [comment, doccomment]
+    message: "A line width or an icon size is a named constant (Metrics.borderWidth, the component's metrics), not a number in place"
     severity: error
   font_size_literal:
     included: "Sources/.*\\.swift"
@@ -270,6 +298,40 @@ custom_rules:
     regex: "\\bScale\\.font\\(\\s*[0-9.]+\\s*\\)"
     excluded_match_kinds: [comment, doccomment]
     message: "A font size is a text style in Design/tokens.json (DesignTokens.Text.<style>.size or .nsFont)"
+    severity: error
+  font_style_by_hand:
+    included: "Sources/(DrakkarUI|Drakkar|DrakkarTerminal)/.*\\.swift"
+    excluded: "Sources/(Drakkar/Debug|DrakkarUI/Theme)/.*"
+    regex: "(\\bresized\\(to:\\s*[0-9.]|\\bTextStyle\\(|(systemFont|monospacedSystemFont|monospacedDigitSystemFont)\\(ofSize:\\s*[0-9.]|\\bFont\\.system\\(size:\\s*[0-9.])"
+    excluded_match_kinds: [comment, doccomment]
+    message: "A font is a text style in Design/tokens.json (DesignTokens.Text.<style>.nsFont); a new one goes there first"
+    severity: error
+  colour_through_theme:
+    included: "Sources/(DrakkarUI|Drakkar)/.*\\.swift"
+    excluded: "Sources/DrakkarUI/Theme/.*"
+    regex: "\\bDesignTokens\\.Color\\b"
+    excluded_match_kinds: [comment, doccomment]
+    message: "A colour of the interface is read as Theme.Color; other tokens as DesignTokens"
+    severity: error
+  kit_copy:
+    included: "Sources/DrakkarUI/.*\\.swift"
+    excluded: "Sources/DrakkarUI/(Components|Theme)/.*"
+    regex: "(\\bText\\(\"✓\"\\)|\\bCircle\\(\\)\\s*\\.fill\\([^)]*\\bstatus|\\bstatusErrorFill\\.color\\b)"
+    excluded_match_kinds: [comment, doccomment]
+    message: "A tick, a status dot or a red box in SwiftUI is the kit's (SettingsTick, StatusDot, ProblemBox in Components/SwiftUIKit.swift)"
+    severity: error
+  window_title_case:
+    included: "Sources/DrakkarUI/.*\\.swift"
+    regex: "(\\b(MenuItem|menuItem|KitButton|ChromeButton)\\(|\\b(label|title):)\\s*\"[A-Z][a-z]+( [^\"\\s\\\\]+)*? (?!(Review|Finder|Inbox|Git|Mac|This|System|Trash|Welcome|JSON|Meta|Claude|Drakkar|Keymap|Settings|Scratch|Backlog|Sessions|Workspaces|Files|Ask|SSH|MCP|GitHub|Terminal|Markdown|Docker|Linux|Keychain|Agents|Automations|Connections|Flows|Proxy|Machines|General|Appearance|Languages)\\b)[A-Z][a-z]+"
+    excluded_match_kinds: [comment, doccomment]
+    message: "Menus, buttons and titles inside the window are in sentence case (New folder…); Title Case is for the menu bar"
+    severity: error
+  agent_word:
+    included: "Sources/(DrakkarState|DrakkarUI)/.*\\.swift"
+    excluded: "Sources/(DrakkarState|DrakkarUI)/.*/Claude/.*"
+    regex: "\"[^\"\\n]*\\b[Cc]laude (tabs?|panes?|is working|works|waits)\\b"
+    excluded_match_kinds: [comment, doccomment]
+    message: "A line about every agent says agent or agents (2 agent tabs); Claude is named only about itself: its sign-in, program or files"
     severity: error
   no_design_refs:
     regex: "\\.dc\\.html\\b"

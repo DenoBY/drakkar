@@ -59,17 +59,17 @@ package final class FindBar: Surface, NSTextFieldDelegate {
         cornerRadius: DesignTokens.Radius.sm
     )
     private let searchIcon = IconView(.search, size: FilesMetrics.tabIcon, color: Theme.Color.textMuted)
-    private let field = FindQueryField(font: FilesFonts.findField, placeholder: "")
-    private let matchCase = OptionToggle("Aa", hint: "Match case", fontSize: FilesMetrics.findBarOptionFont)
-    private let words = OptionToggle("W", hint: "Whole words", fontSize: FilesMetrics.findBarOptionFont)
+    private let field = FindQueryField(font: Typography.monoRow, placeholder: "")
+    private let matchCase = OptionToggle("Aa", hint: "Match case", style: FilesMetrics.findBarOptionFont)
+    private let words = OptionToggle("W", hint: "Whole words", style: FilesMetrics.findBarOptionFont)
     private let regex = OptionToggle(
         ".*",
         hint: "Regex: the query is a regular expression",
-        fontSize: FilesMetrics.findBarOptionFont
+        style: FilesMetrics.findBarOptionFont
     )
     private let count = TextLabel(
         "",
-        font: DesignTokens.Text.monoSmall.resized(to: FilesMetrics.findBarOptionFont),
+        font: DesignTokens.Text.monoHint.nsFont,
         color: Theme.Color.textBody
     )
     private let previous = PathButton(path: FilesIcon.chevronUp, iconSize: FilesMetrics.tabIcon)
@@ -77,7 +77,7 @@ package final class FindBar: Surface, NSTextFieldDelegate {
     /// What to do about a regex problem, after the arrows.
     private let hint = TextLabel(
         "",
-        font: DesignTokens.Text.caption.resized(to: FilesMetrics.findBarOptionFont),
+        font: DesignTokens.Text.hint.nsFont,
         color: Theme.Color.textMuted
     )
     private let close = ChromeButton(icon: .close, style: .toolbar)
@@ -96,7 +96,7 @@ package final class FindBar: Surface, NSTextFieldDelegate {
             text.isBordered = false
             text.drawsBackground = false
             text.focusRingType = .none
-            text.font = FilesFonts.findField
+            text.font = Typography.monoRow
             text.textColor = Theme.Color.textPrimary.nsColor
             text.delegate = self
             text.cell?.isScrollable = true
@@ -105,7 +105,7 @@ package final class FindBar: Surface, NSTextFieldDelegate {
         replaceBox.input = replaceField
         replaceField.placeholderAttributedString = NSAttributedString(
             string: "Replace with",
-            attributes: [.font: FilesFonts.findField, .foregroundColor: Theme.Color.textMuted.nsColor]
+            attributes: [.font: Typography.monoRow, .foregroundColor: Theme.Color.textMuted.nsColor]
         )
         chevron.color = Theme.Color.textMuted
         chevronRight.color = Theme.Color.textMuted

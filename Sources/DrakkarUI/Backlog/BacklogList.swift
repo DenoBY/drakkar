@@ -893,28 +893,22 @@ final class BacklogRowView: NSView {
 }
 
 /// The list's place when there is nothing to list: an empty backlog with the ways to add a task, no task the
-/// filters let through, or the backlog still being read; its block stands in the middle of the place.
+/// filters let through, or the backlog still being read; its ``EmptyStateView`` stands in the middle of the place.
 private final class BacklogEmptyView: NSView {
     enum State {
         case noTasks, noMatch, loading
     }
 
     private let controller: BacklogController
-    private let icon = IconView(.backlog, size: BacklogMetrics.emptyIcon, color: Theme.Color.textMuted)
-    private let title = TextLabel("", style: DesignTokens.Text.heading, color: Theme.Color.textPrimary)
-    private let message = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textMuted).wraps()
-    private let button = ChromeButton("New task", style: .secondary)
+    private let place = EmptyStatePlace()
     private var state: State?
+    /// The key of New task the shown state names.
+    private var key: String?
 
     init(controller: BacklogController) {
         self.controller = controller
         super.init(frame: .zero)
-        title.alignment = .center
-        message.alignment = .center
-        button.textColor = Theme.Color.textPrimary
-        button.textFont = DesignTokens.Text.small.nsFont
-        button.onPress = { [weak self] in self?.press() }
-        [icon, title, message, button].forEach(addSubview)
+        addSubview(place)
         isHidden = true
     }
 
@@ -926,43 +920,37 @@ private final class BacklogEmptyView: NSView {
     override var isFlipped: Bool { true }
 
     func show(_ state: State?) {
-        self.state = state
         isHidden = state == nil
-        guard let state else { return }
+        let keymap = controller.keymap
+        let key = Keymap.keys(ofCommand: "addToBacklog", in: keymap)
+        guard state != self.state || key != self.key else { return }
+        self.state = state
+        self.key = key
+        place.show(state.map { view(of: $0, key: key, keymap: keymap) })
+    }
+
+    private func view(of state: State, key: String?, keymap: [String: String]) -> EmptyStateView {
         switch state {
         case .noTasks:
-            icon.icon = .backlog
-            title.stringValue = "Backlog is empty"
-            let key = Keymap.keys(ofCommand: "addToBacklog", in: controller.keymap)
-            message.attributedStringValue = Self.message(key: key)
-            message.isHidden = false
-            button.title = "New task"
-            button.toolTip = Keymap.tip("New task", command: "addToBacklog", in: controller.keymap)
+            let button = ChromeButton("New task", style: .secondary)
+            button.toolTip = Keymap.tip("New task", command: "addToBacklog", in: keymap)
+            button.onPress = { [weak self] in self?.press() }
+            let view = EmptyStateView(icon: .backlog, title: "Backlog is empty", message: "", actions: [button])
+            view.showMessage(Self.message(key: key))
+            return view
         case .noMatch:
-            icon.icon = .search
-            title.stringValue = "No tasks match"
-            message.isHidden = true
-            button.title = "Clear filters"
-            button.toolTip = nil
+            let button = ChromeButton("Clear filters", style: .secondary)
+            button.onPress = { [weak self] in self?.press() }
+            return EmptyStateView(icon: .search, title: "No tasks match", actions: [button])
         case .loading:
-            icon.icon = .backlog
-            title.stringValue = "Loading backlog…"
-            message.isHidden = true
+            return EmptyStateView(loading: "Loading backlog…", icon: .backlog)
         }
-        // Loading is no news: its line is quiet, and there is nothing to press.
-        let isLoading = state == .loading
-        title.font = (isLoading ? DesignTokens.Text.body : DesignTokens.Text.heading).nsFont
-        title.color = isLoading ? Theme.Color.textMuted : Theme.Color.textPrimary
-        button.isHidden = isLoading
-        needsLayout = true
     }
 
     /// `Press ⇧⌘B in any mode to add a task, or ask the agent: “add this to the backlog”.`, the key in mono.
     private static func message(key: String?) -> NSAttributedString {
-        let font = DesignTokens.Text.small.nsFont
+        let font = DesignTokens.Text.body.nsFont
         let muted: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: Theme.Color.textMuted.nsColor]
-        let paragraph = NSMutableParagraphStyle()
-        paragraph.alignment = .center
         let text = NSMutableAttributedString()
         if let key {
             text.append(NSAttributedString(string: "Press ", attributes: muted))
@@ -970,7 +958,7 @@ private final class BacklogEmptyView: NSView {
                 NSAttributedString(
                     string: key,
                     attributes: [
-                        .font: DesignTokens.Text.monoSmall.nsFont, .foregroundColor: Theme.Color.textBody.nsColor,
+                        .font: DesignTokens.Text.monoLabel.nsFont, .foregroundColor: Theme.Color.textBody.nsColor,
                     ]
                 )
             )
@@ -979,7 +967,6 @@ private final class BacklogEmptyView: NSView {
             text.append(NSAttributedString(string: "Add a task with New task, or ask the agent: ", attributes: muted))
         }
         text.append(NSAttributedString(string: "“add this to the backlog”.", attributes: muted))
-        text.addAttribute(.paragraphStyle, value: paragraph, range: NSRange(location: 0, length: text.length))
         return text
     }
 
@@ -997,34 +984,6 @@ private final class BacklogEmptyView: NSView {
 
     override func layout() {
         super.layout()
-        typealias Dims = BacklogMetrics
-        let size = Dims.emptyIcon
-        let titleHeight = CGFloat((state == .loading ? DesignTokens.Text.body : DesignTokens.Text.heading).lineHeight)
-        let messageWidth = min(Dims.emptyTextWidth, bounds.width - Dims.listSide * 2)
-        let messageHeight = message.isHidden ? 0 : message.fittingHeight(width: messageWidth)
-        let parts = [size, titleHeight, messageHeight, button.isHidden ? 0 : Dims.emptyButtonHeight].filter { $0 > 0 }
-        let height = parts.reduce(0, +) + Dims.emptyGap * CGFloat(parts.count - 1)
-        // In the middle of the place, any window height; a place too low for it keeps it clear of the top.
-        var y = max(Dims.emptyMinTop, ((bounds.height - height) / 2).rounded())
-        icon.frame = NSRect(x: (bounds.width - size) / 2, y: y, width: size, height: size)
-        y += size + Dims.emptyGap
-        title.frame = NSRect(x: 0, y: y, width: bounds.width, height: titleHeight)
-        y += titleHeight + Dims.emptyGap
-        if !message.isHidden {
-            message.frame = NSRect(
-                x: (bounds.width - messageWidth) / 2,
-                y: y,
-                width: messageWidth,
-                height: messageHeight
-            )
-            y += messageHeight + Dims.emptyGap
-        }
-        let buttonWidth = button.intrinsicContentSize.width
-        button.frame = NSRect(
-            x: (bounds.width - buttonWidth) / 2,
-            y: y,
-            width: buttonWidth,
-            height: Dims.emptyButtonHeight
-        )
+        place.frame = bounds
     }
 }

@@ -190,12 +190,12 @@ final class OptionToggle: NSControl {
     }
     private let label: String
     private let hint: String
-    private let fontSize: CGFloat
+    private let style: TextStyle
 
-    init(_ label: String, hint: String, fontSize: CGFloat) {
+    init(_ label: String, hint: String, style: TextStyle) {
         self.label = label
         self.hint = hint
-        self.fontSize = fontSize
+        self.style = style
         super.init(frame: .zero)
         toolTip = hint
     }
@@ -214,7 +214,7 @@ final class OptionToggle: NSControl {
             NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius).fill()
         }
         let attributes: [NSAttributedString.Key: Any] = [
-            .font: DesignTokens.Text.monoSmall.resized(to: fontSize),
+            .font: style.nsFont,
             .foregroundColor: (isOn ? Theme.Color.textPrimary : Theme.Color.textMuted).nsColor,
         ]
         let size = (label as NSString).size(withAttributes: attributes)

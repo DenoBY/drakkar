@@ -267,6 +267,10 @@ extension DiffView {
             escape()
             return true
         }
+        if let command = Keymap.diffCommand(pressedBy: event, in: keymap()) {
+            perform(command)
+            return true
+        }
         let key = event.shortcutCharacters?.lowercased() ?? ""
         if flags.contains(.command) { return handleCommandShortcut(key, flags: flags) }
         guard flags.isSubset(of: [.shift]) else { return false }
@@ -280,13 +284,11 @@ extension DiffView {
         return true
     }
 
-    /// ⌘C, ⇧⌘C, ⌥⇧⌘C, ⌘A, ⌥⌘Z, and ⌘G and ⇧⌘G while find is open.
+    /// ⌘C, ⌘A, ⌥⌘Z, and ⌘G and ⇧⌘G while find is open.
     private func handleCommandShortcut(_ key: String, flags: NSEvent.ModifierFlags) -> Bool {
         switch (flags, key) {
         case ([.command], "g"), ([.command, .shift], "g"):
             return delegate?.diffView(self, findNextBackwards: flags.contains(.shift)) == true
-        case ([.command, .shift], "c"): copyReference()
-        case ([.command, .option, .shift], "c"): copyReferenceWithCode()
         case ([.command], "c"): copy(nil)
         case ([.command], "a"): selectAllRows()
         case ([.command, .option], "z") where options.lines == .review: rollBackPicked()
@@ -436,7 +438,15 @@ extension DiffView {
         endPick(on: pick.rows.last?.id)
     }
 
-    /// Copies the reference, `@path#L47-49` (⇧⌘C); `@path#L47-49 (a41c9e2)` for the rows of a commit.
+    /// Runs a diff command of Settings › Keymap.
+    private func perform(_ command: DiffCommand) {
+        switch command {
+        case .copyReference: copyReference()
+        case .copyReferenceWithCode: copyReferenceWithCode()
+        }
+    }
+
+    /// Copies the reference, `@path#L47-49`; `@path#L47-49 (a41c9e2)` for the rows of a commit.
     package func copyReference() {
         guard let pick else { return }
         let reference = pick.excerpt.reference(revision: revision)
@@ -444,7 +454,7 @@ extension DiffView {
         endPick(on: pick.rows.last?.id)
     }
 
-    /// Copies the reference and the rows under it (⌥⇧⌘C).
+    /// Copies the reference and the rows under it.
     package func copyReferenceWithCode() {
         guard let pick, let document else { return }
         put(
@@ -505,10 +515,17 @@ extension DiffView {
         let reference = pick.excerpt.reference(revision: revision)
         var entries: [MenuEntry] = [
             menuItem("Copy", .copy, key: "⌘C") { $0.copy(nil) },
-            menuItem("Copy reference", .link, key: "⇧⌘C", hint: reference) { $0.copyReference() },
-            menuItem("Copy reference with code", .code, key: "⌥⇧⌘C") {
-                $0.copyReferenceWithCode()
-            },
+            menuItem(
+                DiffCommand.copyReference.command.name,
+                .link,
+                key: Keymap.keys(ofDiff: .copyReference, in: keymap()),
+                hint: reference
+            ) { $0.copyReference() },
+            menuItem(
+                DiffCommand.copyReferenceWithCode.command.name,
+                .code,
+                key: Keymap.keys(ofDiff: .copyReferenceWithCode, in: keymap())
+            ) { $0.copyReferenceWithCode() },
         ]
         if options.lines == .review, let lines = pick.excerpt.lines {
             let range = lines.count == 1 ? "line \(lines.lowerBound)" : "lines \(lines.lowerBound)–\(lines.upperBound)"
@@ -574,7 +591,7 @@ extension DiffView {
         let index = selectedRange()?.upperBound ?? cursorIndex() ?? 0
         let point = NSPoint(
             x: content.gutterX + content.columns.codeX + DiffMetrics.lineMenuIndent,
-            y: content.layout.top(of: index) + metrics.rowHeight + Theme.Space.s4
+            y: content.layout.top(of: index) + metrics.rowHeight + DesignTokens.Space.s4
         )
         return content.convert(point, to: nil)
     }

@@ -390,7 +390,7 @@ package final class RemoteFolderModel {
 enum RemoteFolderMetrics {
     static let width = Scale.length(620)
     static let machineWidth = Scale.length(170)
-    static let rowHeight = Scale.length(30)
+    static let rowHeight: CGFloat = DesignTokens.Size.s30
     static let listHeight = Scale.length(240)
 }
 
@@ -423,8 +423,8 @@ struct RemoteFolderView: View {
             ) {
                 EmptyView()
             } buttons: {
-                MachineButton(title: "Cancel", kind: .plain) { model.onClose() }
-                MachineButton(title: model.actionTitle, kind: .primary, isEnabled: model.canOpen) { model.open() }
+                KitButton(title: "Cancel", style: .plain) { model.onClose() }
+                KitButton(title: model.actionTitle, style: .primary, isEnabled: model.canOpen) { model.open() }
                     .keyboardShortcut(.defaultAction)
             }
         }
@@ -454,7 +454,7 @@ struct RemoteFolderView: View {
                 .font(fonts.mono)
                 .focused($pathFocused)
                 .padding(.horizontal, DesignTokens.Space.s10)
-                .frame(height: MachineMetrics.smallFieldHeight)
+                .frame(height: MachineMetrics.buttonRowField)
                 .modifier(SettingsFieldBackground(focused: pathFocused))
                 .onSubmit { model.load() }
         }
@@ -471,7 +471,7 @@ struct RemoteFolderView: View {
             },
             selected: model.machine,
             width: RemoteFolderMetrics.machineWidth,
-            height: MachineMetrics.smallFieldHeight,
+            height: MachineMetrics.buttonRowField,
             // The closed field names the machine only; the list says which is offline.
             ticksCurrent: true,
             isOpen: $machineMenu
@@ -590,8 +590,8 @@ struct RemoteFolderView: View {
             .font(fonts.small).foregroundStyle(Theme.Color.textMuted.color)
             .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: DesignTokens.Space.s8) {
-                MachineButton(title: "Add to \(match.project)", kind: .primary, small: true) { model.addToMatch() }
-                MachineButton(title: "Open as a separate project", small: true) { model.openSeparately() }
+                KitButton(title: "Add to \(match.project)", style: .primary) { model.addToMatch() }
+                KitButton(title: "Open as a separate project") { model.openSeparately() }
             }
         }
         .padding(DesignTokens.Space.s12)

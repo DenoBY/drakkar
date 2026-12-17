@@ -1,4 +1,5 @@
 import AppKit
+import DrakkarCore
 
 /// Review's strip over folded unchanged lines: its label between two runs of dashes on a band, a step on each side
 /// of a long fold.
@@ -44,7 +45,7 @@ struct DiffFoldStrip {
         let dashesY = rect.midY - (dashFont.ascender - dashFont.descender) / 2
         let textY = rect.midY - (labelFont.ascender - labelFont.capHeight / 2)
         text.draw(at: NSPoint(x: labelX, y: textY))
-        let gap = Theme.Space.Base.s10
+        let gap = DesignTokens.Space.Base.s10
 
         var leftEdge = labelX - gap
         let abovePart: DiffFoldOpening? = steps.contains(.above) ? .step(.above) : nil
@@ -90,7 +91,7 @@ struct DiffFoldStrip {
 
     /// Returns the label's left edge: centred in the visible part, and clear of the wider side when that is narrow.
     private func labelX(_ label: String, steps: [DiffFoldSide], visible: NSRect) -> CGFloat {
-        let gap = Theme.Space.Base.s10
+        let gap = DesignTokens.Space.Base.s10
         let dashesWidth = NSAttributedString(string: Self.dashes, attributes: [.font: dashFont]).size().width
         let tickWidth = NSAttributedString(string: Self.tick, attributes: [.font: dashFont]).size().width
         let stepWidth =

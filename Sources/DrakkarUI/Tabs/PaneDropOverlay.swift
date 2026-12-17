@@ -60,7 +60,7 @@ final class PaneDropOverlay: FlippedView {
             xRadius: PaneDragMetrics.zoneRadius,
             yRadius: PaneDragMetrics.zoneRadius
         )
-        path.lineWidth = 1
+        path.lineWidth = Metrics.borderWidth
         path.setLineDash(PaneDragMetrics.dash, count: PaneDragMetrics.dash.count, phase: 0)
         Theme.Color.accent.nsColor.setStroke()
         path.stroke()

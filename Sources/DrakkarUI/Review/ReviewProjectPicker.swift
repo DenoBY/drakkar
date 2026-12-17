@@ -16,8 +16,8 @@ package final class ReviewProjectPicker: Surface {
     init() {
         super.init(
             background: Theme.Color.surfaceTerminal,
-            border: Theme.Color.borderDivider,
-            cornerRadius: DesignTokens.Radius.md
+            border: SegmentedControl.Size.medium.border,
+            cornerRadius: SegmentedControl.Size.medium.radius
         )
         toolTip = "Show the changes of one project"
         setAccessibilityElement(true)
@@ -58,11 +58,14 @@ package final class ReviewProjectPicker: Surface {
     }
 
     private static var inset: CGFloat {
-        ReviewMetrics.modePadding + 1
+        SegmentedControl.Size.medium.edge
     }
 
     override package var fittingSize: NSSize {
-        NSSize(width: segment.fittingWidth + Self.inset * 2, height: ReviewMetrics.compareHeight + Self.inset * 2)
+        NSSize(
+            width: segment.fittingWidth + Self.inset * 2,
+            height: SegmentedControl.Size.medium.segmentHeight + Self.inset * 2
+        )
     }
 
     /// The narrowest the picker gets in a narrow header: the name down to `…`.
@@ -83,7 +86,7 @@ package final class ReviewProjectPicker: Surface {
             x: inset,
             y: inset,
             width: max(0, bounds.width - inset * 2),
-            height: ReviewMetrics.compareHeight
+            height: SegmentedControl.Size.medium.segmentHeight
         )
     }
 
@@ -104,11 +107,11 @@ package final class ReviewProjectPicker: Surface {
             set { label.stringValue = newValue }
         }
         private let folder = IconView(.folder, size: ReviewMetrics.projectPickerIcon, color: Theme.Color.textBody)
-        private let label = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textBody)
+        private let label = TextLabel("", font: SegmentedControl.Size.medium.font, color: Theme.Color.textBody)
         private let chevron = IconView(.chevronDown, size: ReviewMetrics.compareChevron, color: Theme.Color.textBody)
 
         init() {
-            super.init(cornerRadius: DesignTokens.Radius.sm)
+            super.init(cornerRadius: SegmentedControl.Size.medium.segmentRadius)
             showsPointingHand = true
             // Both ends of a long name tell projects apart: `radar-reports-2-frontend` keeps `rada` and `tend`.
             label.lineBreakMode = .byTruncatingMiddle
@@ -122,7 +125,7 @@ package final class ReviewProjectPicker: Surface {
 
         /// The paddings, the folder, the chevron and the gaps between them: all but the name.
         private var chrome: CGFloat {
-            ReviewMetrics.modeSegmentPadding + ReviewMetrics.projectPickerIcon + DesignTokens.Space.s6
+            SegmentedControl.Size.medium.segmentPadding + ReviewMetrics.projectPickerIcon + DesignTokens.Space.s6
                 + DesignTokens.Space.s6 + ReviewMetrics.compareChevron + ReviewMetrics.compareBaseRight
         }
 
@@ -142,7 +145,7 @@ package final class ReviewProjectPicker: Surface {
             super.layout()
             let height = bounds.height
             let icon = ReviewMetrics.projectPickerIcon
-            var x = ReviewMetrics.modeSegmentPadding
+            var x = SegmentedControl.Size.medium.segmentPadding
             folder.frame = NSRect(x: x, y: (height - icon) / 2, width: icon, height: icon)
             x += icon + DesignTokens.Space.s6
             let width = min(label.fittingWidth, max(0, bounds.width - chrome))

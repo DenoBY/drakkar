@@ -10,7 +10,7 @@ import SwiftUI
 /// (`padding: 6px 8px`), rows 26 tall and lines 38 (`gap: 1px` between name and when), each level
 /// 16 further in after 6, a 10-point chevron slot and 6 after it, a 14-point checkbox and icon, 8
 /// after each; a role's finish lines 38 in, a plugin's entries 60; 42-point
-/// footers (`padding: 0 16px`) with 28-point bordered buttons (`padding: 0 10px`); the right side's
+/// footers (`padding: 0 16px`) with the kit's buttons; the right side's
 /// head `padding: 14px 20px 10px`, a 74-point label column with `gap: 8px 12px`, `padding: 2px 20px
 /// 14px`; the 32-point tab over a plugin's file (`padding: 0 12px`, `gap: 6px`, a 2-point accent line);
 /// the Allow box `margin: 0 20px 12px`.
@@ -18,7 +18,7 @@ enum FlowsSettingsMetrics {
     static let headInsets = EdgeInsets(
         top: DesignTokens.Space.s16,
         leading: DesignTokens.Space.s28,
-        bottom: Scale.length(14),
+        bottom: DesignTokens.Space.s14,
         trailing: DesignTokens.Space.s28
     )
     static let flowSelectWidth = Scale.length(250)
@@ -28,7 +28,7 @@ enum FlowsSettingsMetrics {
         bottom: DesignTokens.Space.s6,
         trailing: DesignTokens.Space.s8
     )
-    static let rowHeight = Scale.length(26)
+    static let rowHeight: CGFloat = DesignTokens.Size.s26
     static let lineRowHeight = Scale.length(38)
     static let rowLeading: CGFloat = DesignTokens.Space.s6
     static let rowTrailing: CGFloat = DesignTokens.Space.s8
@@ -36,12 +36,8 @@ enum FlowsSettingsMetrics {
     static let chevronGap: CGFloat = DesignTokens.Space.s6
     /// A level further in: a child's chevron under its parent's checkbox.
     static let levelStep: CGFloat = chevron + chevronGap
-    static let checkbox: CGFloat = 14
-    static let checkTick: CGFloat = 10
-    static let checkTickWidth: CGFloat = 3.4
+    static let checkbox = Metrics.checkboxSize
     static let icon: CGFloat = 14
-    /// The + of `+ Add ▾`, the icon of a menu button.
-    static let smallIcon: CGFloat = 12
     static let iconGap: CGFloat = DesignTokens.Space.s8
     /// A role's finish line: its checkbox under the role's icon.
     static let roleChildIndent: CGFloat = levelStep + checkbox + iconGap
@@ -55,10 +51,9 @@ enum FlowsSettingsMetrics {
     static let grip: CGFloat = 7
     static let footerHeight = Scale.length(42)
     static let footerPadding: CGFloat = DesignTokens.Space.s16
-    static let buttonPadding: CGFloat = DesignTokens.Space.s10
     static let deletePadding: CGFloat = DesignTokens.Space.s8
     static let paneHeadInsets = EdgeInsets(
-        top: Scale.length(14),
+        top: DesignTokens.Space.s14,
         leading: DesignTokens.Space.s20,
         bottom: DesignTokens.Space.s10,
         trailing: DesignTokens.Space.s20
@@ -73,17 +68,16 @@ enum FlowsSettingsMetrics {
     static let renameHints = [KeyHint("↵", "rename"), KeyHint("Esc", "cancel")]
     static let createHints = [KeyHint("↵", "create"), KeyHint("Esc", "cancel")]
     /// A row of fields stays over the border above the text, and the text under it.
-    static let fieldsLimits = FlowFieldsLimits(fields: Scale.length(36), part: Scale.length(124))
+    static let fieldsLimits = FlowFieldsLimits(fields: DesignTokens.Size.s36, part: Scale.length(124))
     static let labelWidth = Scale.length(74)
     static let propRowGap: CGFloat = DesignTokens.Space.s8
     static let propColumnGap: CGFloat = DesignTokens.Space.s12
     static let propsInsets = EdgeInsets(
         top: DesignTokens.Space.s2,
         leading: DesignTokens.Space.s20,
-        bottom: Scale.length(14),
+        bottom: DesignTokens.Space.s14,
         trailing: DesignTokens.Space.s20
     )
-    static let captionSize = DesignTokens.Text.hint.size
     static let controlGap: CGFloat = DesignTokens.Space.s8
     static let whenWidth = Scale.length(150)
     static let timingWidth = Scale.length(136)
@@ -100,7 +94,7 @@ enum FlowsSettingsMetrics {
     )
     static let fileIcon: CGFloat = 16
     /// The name typed in a row of the tree: the field, and the lines under it from where the field starts.
-    static let treeNameHeight = Scale.length(18)
+    static let treeNameHeight: CGFloat = DesignTokens.Size.s18
     static let treeNameIndent: CGFloat = levelStep + fileIcon + FileIcon.nameGap
     static let allowMargins = EdgeInsets(
         top: 0,
@@ -188,109 +182,16 @@ enum FlowIcon {
     }
 }
 
-/// A checkbox of the tree and of the right side: on — accent with a dark tick; held — grey with a
-/// muted tick; waiting for Allow — an empty box that can't be clicked.
-struct FlowCheckbox: View {
-    var check: FlowTreeCheck
-    /// Why it can't be clicked while it waits.
-    var waitingHelp = "Allow it first"
-    var toggle: () -> Void
-
-    var body: some View {
-        Button(action: toggle) {
-            ZStack {
-                RoundedRectangle(cornerRadius: DesignTokens.Radius.xs).fill(fill)
-                RoundedRectangle(cornerRadius: DesignTokens.Radius.xs).strokeBorder(border.color)
-                if let tick {
-                    SettingsIcon(data: Icon.check.pathData)
-                        .icon(
-                            size: FlowsSettingsMetrics.checkTick,
-                            color: tick.color,
-                            lineWidth: FlowsSettingsMetrics.checkTickWidth
-                        )
-                }
-            }
-            .frame(width: FlowsSettingsMetrics.checkbox, height: FlowsSettingsMetrics.checkbox)
-            .contentShape(Rectangle())
-        }
-        .settingsButtonStyle(enabled: check != .waiting)
-        .disabled(check == .waiting)
-        .help(check == .waiting ? waitingHelp : "")
-        .accessibilityLabel("On")
-        .accessibilityAddTraits(.isToggle)
-        .accessibilityValue(check == .on || check == .held ? "on" : "off")
-    }
-
-    private var fill: Color {
-        switch check {
-        case .on: Theme.Color.accent.color
-        case .held: Theme.Color.surfacePressed.color
-        case .off, .waiting: .clear
-        }
-    }
-
-    private var border: RGBA {
-        switch check {
-        case .on: Theme.Color.accent
-        case .held: Theme.Color.surfacePressed
-        case .off, .waiting: Theme.Color.borderControl
-        }
-    }
-
-    private var tick: RGBA? {
-        switch check {
-        case .on: Theme.Color.onAccent
-        case .held: Theme.Color.textMuted
-        case .off, .waiting: nil
-        }
-    }
-}
-
-/// A 28-point button with a border: `+ Add ▾`, `History ▾`, Update.
-struct FlowBorderedButton<Label: View>: View {
-    var isOpen = false
-    var isEnabled = true
-    var highlighted = false
-    var action: () -> Void
-    @ViewBuilder var label: Label
-
-    var body: some View {
-        Button(action: action) {
-            label
-                .padding(.horizontal, FlowsSettingsMetrics.buttonPadding)
-                .frame(height: DesignTokens.Size.control)
-                .background(
-                    RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
-                        .fill(
-                            isOpen
-                                ? Theme.Color.surfaceSelected.color
-                                : highlighted ? Theme.Color.searchMatch.color : Color.clear
-                        )
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: DesignTokens.Radius.sm).strokeBorder(Theme.Color.borderControl.color)
-                )
-                .contentShape(Rectangle())
-        }
-        .settingsButtonStyle(enabled: isEnabled)
-        .disabled(!isEnabled)
-    }
-}
-
-/// `History ▾`: a word and a chevron in a bordered button.
-struct FlowMenuButtonLabel: View {
-    var icon: String?
-    var title: String
-    @Environment(\.settingsFonts) private var fonts
-
-    var body: some View {
-        HStack(spacing: DesignTokens.Space.s6) {
-            if let icon {
-                SettingsIcon(data: icon).icon(size: FlowsSettingsMetrics.smallIcon, color: Theme.Color.textBody.color)
-            }
-            Text(title).font(fonts.field).foregroundStyle(Theme.Color.textBody.color)
-            FlowChevronDown()
-        }
+extension KitCheckbox {
+    /// The checkbox of a flow's tree: held keeps its grey tick and still turns off; waiting for Allow can't be clicked.
+    init(check: FlowTreeCheck, waitingHelp: String = "Allow it first", toggle: @escaping () -> Void) {
+        self.init(
+            isOn: check == .on || check == .held,
+            isEnabled: check != .waiting,
+            isHeld: check == .held,
+            offHelp: waitingHelp,
+            toggle: toggle
+        )
     }
 }
 
@@ -548,7 +449,7 @@ struct FlowCaptionText: View {
     }
 
     private var captionFont: Font {
-        fonts.font(DesignTokens.Text.caption, size: FlowsSettingsMetrics.captionSize)
+        fonts.font(DesignTokens.Text.hint)
     }
 }
 

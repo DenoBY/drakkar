@@ -58,6 +58,7 @@ package final class AppScreens {
             settingsPath: settingsPath
         )
         updateWindow.openGeneralSettings = { [weak self] in self?.openSettings(page: SettingsPage.general.rawValue) }
+        store.commandKeys = { [weak store] in Keymap.commandKeys(in: store?.settings.keymap ?? [:])($0) }
     }
 
     /// Applies terminal settings and shortcuts as they change.

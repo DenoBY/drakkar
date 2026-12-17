@@ -12,7 +12,7 @@ enum GitMetrics {
     /// The copy menu of the Commit window, as wide as the Files one.
     static let copyMenuWidth = Scale.length(256)
     /// Rows of file lists: 28 points.
-    static let fileRow: CGFloat = DesignTokens.Space.s28
+    static let fileRow: CGFloat = DesignTokens.Size.s28
     /// The tick box of file lists, drawn like the form checkbox.
     static let tickBox: CGFloat = 14
     /// Tick inside the box, as fractions of the box (the form checkbox's tick).
@@ -366,7 +366,7 @@ final class GitTickBox: NSView {
         let path = NSBezierPath(roundedRect: rect.insetBy(dx: 0.5, dy: 0.5), xRadius: radius, yRadius: radius)
         guard state != .none else {
             Theme.Color.borderControl.nsColor.setStroke()
-            path.lineWidth = 1
+            path.lineWidth = Metrics.borderWidth
             path.stroke()
             return
         }

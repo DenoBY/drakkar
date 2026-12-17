@@ -108,7 +108,7 @@ private struct AutomationRunRow: View {
             mono(AutomationsPage.runDate(run.startedAt, now: Date()))
                 .frame(width: AutomationsMetrics.runWhenWidth, alignment: .leading)
             HStack(spacing: DesignTokens.Space.s6) {
-                AutomationDot(style: status.dot, isLive: run.status == .running)
+                StatusDot(style: status.dot, size: Metrics.dotMedium, showsHalo: run.status == .running)
                 Text(status.word).font(fonts.field).foregroundStyle(Theme.Color.textBody.color).lineLimit(1)
             }
             .frame(width: AutomationsMetrics.runStatusWidth, alignment: .leading)
@@ -279,7 +279,7 @@ private struct AutomationRunDocument: View {
                     .font(fonts.monoSmall)
                     .foregroundStyle(Theme.Color.textMuted.color)
                 HStack(spacing: DesignTokens.Space.s6) {
-                    AutomationDot(style: status.dot)
+                    StatusDot(style: status.dot, size: Metrics.dotMedium)
                     Text(status.word).font(fonts.field).foregroundStyle(Theme.Color.textBody.color)
                 }
                 Spacer(minLength: 0)
@@ -330,7 +330,7 @@ private struct AutomationRunDocument: View {
                     VStack(alignment: .leading, spacing: FlowsSettingsMetrics.nameGap) {
                         Text(task.title).font(fonts.body).foregroundStyle(Theme.Color.textBody.color)
                         HStack(spacing: DesignTokens.Space.s6) {
-                            AutomationDot(style: words.dot, isLive: task.status == .working)
+                            StatusDot(style: words.dot, size: Metrics.dotMedium, showsHalo: task.status == .working)
                             Text(words.word).font(fonts.small).foregroundStyle(Theme.Color.textMuted.color)
                         }
                     }

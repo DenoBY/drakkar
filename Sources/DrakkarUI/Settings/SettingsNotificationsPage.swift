@@ -227,9 +227,9 @@ private enum NoticeTableMetrics {
     static let switchColumn = Scale.length(84)
     static let soundColumn = Scale.length(170)
     static let soundWidth = Scale.length(128)
-    static let soundHeight = Scale.length(26)
+    static let soundHeight: CGFloat = DesignTokens.Size.s26
     static let playGap: CGFloat = DesignTokens.Space.s4
-    static let play = Scale.length(26)
+    static let play: CGFloat = DesignTokens.Size.s26
     static let playIcon = Scale.length(11)
     static let soundLeading: CGFloat = DesignTokens.Space.s2
     static let rowPadding: CGFloat = DesignTokens.Space.s8

@@ -49,6 +49,7 @@ final class CommitDiffTabView: FlippedView, DiffViewDelegate, CustomTabView {
         diffView.isHidden = true
         pictures.mode = diffView.mode
         pictures.keymap = { [weak project] in project?.app?.settings.keymap ?? [:] }
+        diffView.keymap = { [weak project] in project?.app?.settings.keymap ?? [:] }
         pictures.isHidden = true
         header.isHidden = true
         header.modes.onChange = { [weak self] index in
@@ -181,7 +182,7 @@ private final class CommitDiffHeader: Surface {
             Segment("Final", key: "f", hint: "The code as it will be: no +/−, markers in the margin"),
         ],
         selectedIndex: 1,
-        size: .review
+        size: .medium
     )
     /// Open commit in Review.
     let review = DottedLink("Open commit in Review", font: DesignTokens.Text.small.nsFont, color: Theme.Color.textMuted)
@@ -248,7 +249,7 @@ private final class CommitDiffHeader: Surface {
                 let linkHeight = review.fittingSize.height
                 review.frame = NSRect(x: x, y: (height - linkHeight) / 2 + 1, width: width, height: linkHeight)
             } else if view === chip {
-                let chipHeight = ReviewMetrics.compareHeight
+                let chipHeight = SegmentedControl.Size.medium.segmentHeight
                 chip.frame = NSRect(x: x, y: (height - chipHeight) / 2, width: width, height: chipHeight)
             } else {
                 place(view, x: x, height: height, width: width)

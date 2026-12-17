@@ -15,7 +15,7 @@ enum InboxMetrics {
     static let rowHeight = Scale.length(50)
     static let rowInset = DesignTokens.Space.s8
     static let rowTop = Scale.length(7)
-    static let rowTitle = Scale.length(18)
+    static let rowTitle: CGFloat = DesignTokens.Size.s18
     static let rowSub: CGFloat = DesignTokens.Space.s16
     static let cardSide: CGFloat = DesignTokens.Space.s20
     /// An item's column: as wide as this at most, a column width and not a spacing, its left edge where a centred
@@ -30,11 +30,11 @@ enum InboxMetrics {
     static let recordBottom = Scale.length(48)
     /// The head of an item: context line, 8, title, 12, counts; 16 to what follows, 20 after the counts or a
     /// warning.
-    static let contextHeight = Scale.length(18)
+    static let contextHeight: CGFloat = DesignTokens.Size.s18
     static let contextIcon: CGFloat = 14
     static let contextGap = DesignTokens.Space.s8
     /// The line of an `md-h2` title.
-    static let titleLine = Scale.length(26)
+    static let titleLine: CGFloat = DesignTokens.Size.s26
     static let countsGap = DesignTokens.Space.s12
     static let countsTextGap = DesignTokens.Space.s20
     static let headGap = DesignTokens.Space.s16
@@ -53,21 +53,19 @@ enum InboxMetrics {
     static let decisionMinHeight = Scale.length(38)
     static let decisionTop = DesignTokens.Space.s6
     static let decisionSide = DesignTokens.Space.s10
-    static let decisionName = Scale.length(18)
+    static let decisionName: CGFloat = DesignTokens.Size.s18
     static let decisionResult: CGFloat = DesignTokens.Space.s16
     static let decisionGap: CGFloat = 1
-    static let boxHeader = Scale.length(26)
-    static let statusRow = Scale.length(30)
+    static let boxHeader: CGFloat = DesignTokens.Size.s26
+    static let statusRow: CGFloat = DesignTokens.Size.s30
     static let detailsChevron: CGFloat = 12
-    static let emptyIcon = Metrics.emptyStateIcon
-    static let emptyTextWidth = Scale.length(400)
     static let filterMenuWidth = Scale.length(230)
     static let projectMenuWidth = Scale.length(220)
     static let rowMenuWidth = Scale.length(240)
     /// Wide enough for what each place means on one line.
     static let placeMenuWidth = Scale.length(300)
-    static let barSide = Scale.length(14)
-    static let backHeight: CGFloat = DesignTokens.Space.s20
+    static let barSide: CGFloat = DesignTokens.Space.s14
+    static let backHeight: CGFloat = DesignTokens.Size.s20
 }
 
 /// How the Inbox writes moments and amounts.
