@@ -227,8 +227,7 @@ extension DiskWorkspaceMaker: WorkspaceScripts {
 
     /// Starts the command with the login shell in `folder` and waits for it.
     ///
-    /// A cancel, or the engine's stop, ends it with its process group, and it returns once the command is gone: the
-    /// engine's stop returns only after that.
+    /// A cancel ends it with its process group. The engine's stop does too, and waits until it is gone.
     private func launch(
         _ command: String,
         in folder: URL,
@@ -250,26 +249,21 @@ extension DiskWorkspaceMaker: WorkspaceScripts {
         return await scripts.run { [request] stop in
             var request = request
             request.stop = stop
-            let stopped = request
-            // Read in a task of its own: a cancelled reader would leave before the command ends.
-            let reading = Task { await Self.read(stopped, runner: runner, stop: stop) }
-            return await withTaskCancellationHandler {
-                await reading.value
-            } onCancel: {
-                stop.stop()
-            }
+            return await Self.read(request, runner: runner, stop: stop)
         }
     }
 
-    /// Runs `request` to the end of its program: once `stop` came, the outcome is `.cancelled`.
+    /// Runs `request` and reads it to its end: once `stop` came or the reader was cancelled, the outcome is
+    /// `.cancelled`, with what the command printed until then.
     private static func read(
         _ request: ProcessRequest,
         runner: any ProcessRunner,
         stop: ProcessStop
     ) async -> SetupOutcome {
-        guard !stop.isStopped else { return .cancelled(output: "") }
+        guard !stop.isStopped, !Task.isCancelled else { return .cancelled(output: "") }
         var (stdout, stderr) = (CommandOutputTail(), CommandOutputTail())
         var status: Int32 = -1
+        let printed = { stdout.kept.lossyUTF8 + stderr.kept.lossyUTF8 }
         do {
             for try await event in runner.stream(request) {
                 switch event {
@@ -278,17 +272,23 @@ extension DiskWorkspaceMaker: WorkspaceScripts {
                 case .exited(let exit): status = exit
                 }
             }
-            // What it printed before the stop stays for Show output.
-            if stop.isStopped { return .cancelled(output: stdout.kept.lossyUTF8 + stderr.kept.lossyUTF8) }
+            // A cancelled stream ends without an error; what it printed so far stays for Show output.
+            if stop.isStopped || Task.isCancelled { return .cancelled(output: printed()) }
             return .finished(ProcessResult(status: status, stdout: stdout.kept, stderr: stderr.kept))
-        } catch ProcessError.timedOut {
-            return .timedOut
-        } catch let ProcessError.launchFailed(_, reason) {
-            return .couldNotStart(reason: reason)
-        } catch ProcessError.executableNotFound(let executable) {
-            return .couldNotStart(reason: "\(executable) was not found.")
+        } catch is CancellationError {
+            return .cancelled(output: printed())
         } catch {
-            return .couldNotStart(reason: ErrorText.of(error))
+            return outcome(of: error)
+        }
+    }
+
+    /// What a run that failed with `error` came to.
+    private static func outcome(of error: any Error) -> SetupOutcome {
+        switch error {
+        case ProcessError.timedOut: .timedOut
+        case let ProcessError.launchFailed(_, reason): .couldNotStart(reason: reason)
+        case ProcessError.executableNotFound(let executable): .couldNotStart(reason: "\(executable) was not found.")
+        default: .couldNotStart(reason: ErrorText.of(error))
         }
     }
 }
