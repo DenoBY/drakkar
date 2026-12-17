@@ -149,7 +149,7 @@ struct ServerAutomationConnectionsTests {
             knownHosts: []
         )
         let request = target.request(
-            key: SSHKeyPath.expanded("~/.ssh/logs_ed25519", home: "/home/dev"),
+            key: PathKey.expandingTilde("~/.ssh/logs_ed25519", home: "/home/dev"),
             knownHosts: "/tmp/k",
             command: "tail -n 5 app.log",
             timeout: .seconds(5)

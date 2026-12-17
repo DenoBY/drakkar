@@ -87,7 +87,7 @@ package struct LanguageServerSetup: Sendable {
     /// file named `node` there would win over the real node.
     func searchPath(in environment: [String: String]) -> [String] {
         let present = (environment["PATH"] ?? "").split(separator: ":").map(String.init).filter { $0.hasPrefix("/") }
-        let additions = runtimePaths.map(expandingHome).filter { path in
+        let additions = runtimePaths.map { PathKey.expandingTilde($0, home: home) }.filter { path in
             !present.contains(path) && Self.isFolder(path)
         }
         return present + additions
@@ -99,7 +99,7 @@ package struct LanguageServerSetup: Sendable {
     /// - Returns: Its absolute path, `nil` when there is no such program the host's user can run.
     func program(named name: String, in environment: [String: String]) -> String? {
         if name.contains("/") {
-            let path = expandingHome(name)
+            let path = PathKey.expandingTilde(name, home: home)
             return path.hasPrefix("/") && Self.isProgram(path) ? path : nil
         }
         for folder in searchPath(in: environment) {
@@ -114,10 +114,6 @@ package struct LanguageServerSetup: Sendable {
             }
         }
         return nil
-    }
-
-    private func expandingHome(_ path: String) -> String {
-        path.hasPrefix("~/") ? home + path.dropFirst() : path
     }
 
     /// Whether `path` is a folder, its links followed.

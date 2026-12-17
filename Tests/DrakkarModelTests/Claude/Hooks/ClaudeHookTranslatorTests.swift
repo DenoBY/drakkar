@@ -219,6 +219,39 @@ struct ClaudeHookTranslatorTests {
         #expect(!resumed.wakeExpected)
     }
 
+    @Test("A subagent that handed back its result and ended its turn is delivered until its next event")
+    func handedBack() throws {
+        let translator = Translator()
+        let agent = #""tool_name":"Agent","tool_response":{"status":"async_launched","agentId":"a1"}"#
+        _ = try translator.translate(Self.hook("PostToolUse", agent))
+        _ = try translator.translate(Self.backgroundShell("b1", by: "a1"))
+        let handback = #""agent_id":"a1","tool_name":"SubagentHandback","tool_response":{"success":true}"#
+        _ = try translator.translate(Self.hook("PostToolUse", handback))
+        let listed = #""agent_id":"a1","background_tasks":[\#(Self.shell("b1"))]"#
+        let ended = try #require(translator.translate(Self.hook("SubagentStop", listed))?.work)
+        #expect(ended.delivered == ["a1"])
+        #expect(!ended.holds)
+        let stop = try #require(translator.translate(Self.stop([Self.shell("b1")]))?.work)
+        #expect(stop.delivered == ["a1"])
+        #expect(stop.agentsInFlight == ["a1"])
+        #expect(!stop.holds)
+
+        _ = try translator.translate(Self.hook("SubagentStart", #""agent_id":"a1""#))
+        let woke = try #require(translator.translate(Self.stop([Self.shell("b1")]))?.work)
+        #expect(woke.delivered == nil)
+        #expect(woke.holds)
+    }
+
+    @Test("A subagent that handed back its result holds until it ends that turn")
+    func handedBackInTurn() throws {
+        let translator = Translator()
+        _ = try translator.translate(Self.backgroundShell("b1", by: "a1"))
+        let handback = #""agent_id":"a1","tool_name":"SubagentHandback","tool_response":{"success":true}"#
+        _ = try translator.translate(Self.hook("PostToolUse", handback))
+        _ = try translator.translate(Self.hook("PreToolUse", #""agent_id":"a1","tool_name":"Bash""#))
+        #expect(try translator.translate(Self.stop([Self.shell("b1")]))?.work?.delivered == nil)
+    }
+
     @Test("Only the answer of a subagent's call makes the tasks that subagent started the agent's own")
     func otherToolKeepsOwners() throws {
         let translator = Translator()

@@ -14,7 +14,7 @@ package enum ClaudeConfigFolder {
     /// `CLAUDE_CONFIG_DIR` as a path, `~/` in it meaning `home`; `nil` when it is unset or relative.
     package static func configured(environment: [String: String], home: String) -> String? {
         guard let value = environment["CLAUDE_CONFIG_DIR"] else { return nil }
-        let path = value == "~" || value.hasPrefix("~/") ? home + value.dropFirst() : value
+        let path = PathKey.expandingTilde(value, home: home)
         return path.hasPrefix("/") ? path : nil
     }
 }
