@@ -217,7 +217,7 @@ package final class NewBranchStore {
         errorOutput = []
         let from = (checkout ? "Checked out · from " : "From ") + (base?.name ?? "HEAD")
         return GitActionReport(
-            title: "Created branch \(name) in \(made) of \(GitText.count(projects.count, "project"))",
+            title: "Created branch \(name) in \(made) of \(plural(projects.count, "project"))",
             detail: failed.isEmpty ? from : "Not in " + failed.joined(separator: "; ")
         )
     }

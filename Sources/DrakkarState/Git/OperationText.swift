@@ -60,7 +60,7 @@ package enum OperationText {
     /// git had no file to stop on.
     private static func state(_ operation: GitOperation) -> String {
         if operation.hasConflicts {
-            return " · \(GitText.count(operation.conflictedPaths.count, "file")) with conflicts"
+            return " · \(plural(operation.conflictedPaths.count, "file")) with conflicts"
         }
         return operation.unmergedPaths.isEmpty ? "" : " · conflicts resolved"
     }
@@ -156,14 +156,14 @@ package enum OperationText {
     /// The resolutions Abort loses, `nil` when git stopped on no file.
     package static func confirmLoss(_ operation: GitOperation) -> String? {
         let files = operation.unmergedPaths.count
-        return files == 0 ? nil : "Resolutions in \(GitText.count(files, "file")) are lost."
+        return files == 0 ? nil : "Resolutions in \(plural(files, "file")) are lost."
     }
 
     /// The other changes made since the stop that Abort loses too, `nil` when there are none; when they could not
     /// be counted (`files` is `nil`), that they may be lost.
     package static func confirmChanged(_ files: Int?) -> String? {
         guard let files else { return "Files changed since the stop could not be counted; they may be lost too." }
-        return files == 0 ? nil : "Changes to \(GitText.count(files, "file")) since the stop are lost too."
+        return files == 0 ? nil : "Changes to \(plural(files, "file")) since the stop are lost too."
     }
 
     // MARK: - Skip
@@ -201,7 +201,7 @@ package enum OperationText {
     /// everything back.
     package static func skipLoss(_ operation: GitOperation, changes: Int?) -> String {
         let files = operation.unmergedPaths.count
-        let resolutions = files == 0 ? "" : " and the resolutions in \(GitText.count(files, "file"))"
+        let resolutions = files == 0 ? "" : " and the resolutions in \(plural(files, "file"))"
         var parts = ["Its changes\(resolutions) are lost."]
         if let changed = confirmChanged(changes) { parts.append(changed) }
         if case .rebase(let step, let total) = operation.kind, step < total {
@@ -252,7 +252,7 @@ package enum OperationText {
 
     /// `1 conflict in this file`, `2 conflicts in this file`.
     private static func conflictCount(_ count: Int) -> String {
-        "\(GitText.count(count, "conflict")) in this file"
+        "\(plural(count, "conflict")) in this file"
     }
 
     /// `commit 2 of 5`, or `this commit` when git did not say how many there are.

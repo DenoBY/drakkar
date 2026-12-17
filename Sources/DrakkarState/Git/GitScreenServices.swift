@@ -131,11 +131,6 @@ package enum GitText {
         String(hash.prefix(7))
     }
 
-    /// `1 commit`, `3 commits`.
-    package static func count(_ number: Int, _ word: String) -> String {
-        "\(number) \(word)\(number == 1 ? "" : "s")"
-    }
-
     /// The remote and branch of a remote branch such as `origin/feature/x`, split by the known
     /// remotes; a name no remote matches keeps it whole as the branch.
     package static func remoteBranch(_ name: String, remotes: [String]) -> UpstreamRef {

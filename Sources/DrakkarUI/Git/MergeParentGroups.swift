@@ -102,7 +102,7 @@ private final class MergeGroupHeader: FlippedView {
             )
         )
         title.attributedStringValue = text
-        count.stringValue = GitText.count(parent.files.count, "file")
+        count.stringValue = plural(parent.files.count, "file")
         label = "Changes to \(hash) \(parent.subject)"
         toolTip = "\(label) · \(count.stringValue)"
         updateLabel()

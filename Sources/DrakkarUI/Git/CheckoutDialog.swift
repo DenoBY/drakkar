@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 
 /// Sizes of Checkout tag or revision.
@@ -106,7 +107,7 @@ private final class CheckoutBody: FlippedView, DialogBody, NSTextFieldDelegate {
     private func render() {
         if field.field.stringValue != store.query { field.field.stringValue = store.query }
         field.note.stringValue =
-            store.query.isEmpty ? "" : (store.matchCount == 1 ? "1 match" : "\(store.matchCount) matches")
+            store.query.isEmpty ? "" : plural(store.matchCount, "match", "matches")
         let needle = store.query.trimmingCharacters(in: .whitespaces)
         let groups = store.groups
         var redraw = false

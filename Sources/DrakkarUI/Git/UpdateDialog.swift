@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 
 /// Sizes of Update project.
@@ -157,7 +158,7 @@ private final class UpdateBody: FlippedView, DialogBody {
             target: upstream,
             summary: GitFormat.text(counts, DesignTokens.Text.monoSmall.nsFont, Theme.Color.textMuted)
         )
-        let mine = GitText.count(store.ahead, "commit")
+        let mine = plural(store.ahead, "commit")
         for card in cards {
             let note =
                 card.mode == .merge
@@ -176,7 +177,7 @@ private final class UpdateBody: FlippedView, DialogBody {
             note.stringValue = error
             note.color = Theme.Color.statusError
         } else if store.uncommitted > 0 {
-            let files = GitText.count(store.uncommitted, "file")
+            let files = plural(store.uncommitted, "file")
             note.stringValue =
                 "Uncommitted changes in \(branch) (\(files)) are stashed first and put back after if the update touches them."
             note.color = Theme.Color.textMuted

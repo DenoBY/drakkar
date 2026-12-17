@@ -193,7 +193,7 @@ enum CommitDialog {
         body.onResize = { [weak dialog] in dialog?.bodyDidResize() }
         body.onRender = { [weak dialog] in
             let included = store.included.count
-            let files = GitText.count(included, "file")
+            let files = plural(included, "file")
             let summary = NSMutableAttributedString(
                 attributedString: GitFormat.text(
                     "\(files) · ",

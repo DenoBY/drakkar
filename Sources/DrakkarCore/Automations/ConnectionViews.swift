@@ -359,7 +359,7 @@ package enum ConnectionTestPass: Sendable, Hashable {
     package var words: String {
         switch self {
         case .connected(let seconds): "Connected · \(Self.seconds(seconds)) s"
-        case .started(let tools): "Started · \(tools) tool\(tools == 1 ? "" : "s")"
+        case .started(let tools): "Started · \(plural(tools, "tool"))"
         case .needsSignIn: "Needs sign-in — sign in after adding"
         }
     }

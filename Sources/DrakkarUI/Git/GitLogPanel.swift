@@ -931,7 +931,7 @@ final class GitLogPanel: FlippedView {
                     title: author.name,
                     icon: .user,
                     iconColor: Theme.Color.textMuted,
-                    note: GitText.count(author.commits, "commit"),
+                    note: plural(author.commits, "commit"),
                     isOn: current == author.name
                 ) { [weak self] in self?.store.filters.author = author.name }
             )
@@ -2134,7 +2134,7 @@ private final class CommitBranchesLine: FlippedView {
         let cut = !all && names.count > Self.listedWhole
         let listed = cut ? Array(names.prefix(Self.shownBeforeShowAll)) : names
         let text = NSMutableAttributedString()
-        let count = names.count == 1 ? "1 branch" : "\(names.count) branches"
+        let count = plural(names.count, "branch", "branches")
         text.append(GitFormat.text("In \(count): ", font, Theme.Color.textMuted))
         text.append(GitFormat.text(listed.joined(separator: ", "), font, Theme.Color.textBody))
         linkRange = nil

@@ -63,7 +63,7 @@ enum PushDialogs {
         dialog.onDefault = onPush
         body.onRender = { [weak dialog] in
             title.show(branch: store.branch ?? "HEAD", arrow: store.target == nil ? nil : " → ", target: store.target)
-            let count = GitText.count(store.outgoing.count, "commit")
+            let count = plural(store.outgoing.count, "commit")
             run.title =
                 store.phase == .pushing ? "Pushing…" : (store.force ? "Force push \(count)" : "Push \(count)")
             run.isEnabled = store.canPush
@@ -257,7 +257,7 @@ private final class PushBody: FlippedView, DialogBody {
         guard !store.outgoing.isEmpty else { return }
         let all = PushListRow(
             title: "All changes",
-            meta: "\(GitText.count(store.outgoing.count, "commit")) · \(GitText.count(store.totals.count, "file"))"
+            meta: "\(plural(store.outgoing.count, "commit")) · \(plural(store.totals.count, "file"))"
         )
         all.onPick = { [weak self] _ in self?.pick { $0.selectAllChanges() } }
         listRows.append(all)
@@ -301,11 +301,11 @@ private final class PushBody: FlippedView, DialogBody {
             filesWhat.stringValue = hashes.first.map(GitText.short) ?? ""
             filesWhat.color = Theme.Color.statusWaiting
         case .commits(let hashes):
-            filesWhat.stringValue = GitText.count(hashes.count, "commit")
+            filesWhat.stringValue = plural(hashes.count, "commit")
             filesWhat.color = Theme.Color.textBody
         }
         filesWhat.isHidden = !hasCommits
-        filesCount.stringValue = hasCommits ? GitText.count(shown.count, "file") : ""
+        filesCount.stringValue = hasCommits ? plural(shown.count, "file") : ""
         filesTotals.attributedStringValue =
             hasCommits
             ? GitFormat.counts(
@@ -641,9 +641,9 @@ private final class RejectedBody: FlippedView, DialogBody {
         let branch = store.branch ?? "HEAD"
         let target = store.target ?? "The remote"
         intro.stringValue =
-            "\(target) has \(GitText.count(store.incoming.count, "new commit")) that \(branch) doesn’t have. "
+            "\(target) has \(plural(store.incoming.count, "new commit")) that \(branch) doesn’t have. "
             + "Nothing was pushed."
-        let mine = GitText.count(store.outgoing.count, "commit")
+        let mine = plural(store.outgoing.count, "commit")
         let how =
             store.updateMode == .rebase
             ? "Update and push puts your \(mine) on top of \(target), then pushes them."
@@ -652,7 +652,7 @@ private final class RejectedBody: FlippedView, DialogBody {
         hint.stringValue =
             how
             + (uncommitted > 0
-                ? " Uncommitted changes in \(branch) (\(GitText.count(uncommitted, "file"))) are stashed first and put back after."
+                ? " Uncommitted changes in \(branch) (\(plural(uncommitted, "file"))) are stashed first and put back after."
                 : "")
         error.stringValue = store.error ?? ""
         onRender?()

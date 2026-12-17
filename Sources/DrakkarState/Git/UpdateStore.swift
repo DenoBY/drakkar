@@ -215,7 +215,7 @@ package final class UpdateStore {
                 // The branch moved, but the uncommitted changes are not back: that is no plain "Updated".
                 return GitActionReport.keptInStash(stash, updated: branch)
             }
-            let commits = GitText.count(incoming.count, "commit")
+            let commits = plural(incoming.count, "commit")
             if fastForward {
                 return GitActionReport(
                     title: "Updated \(branch): \(commits)",
@@ -224,7 +224,7 @@ package final class UpdateStore {
                 )
             }
             return GitActionReport(
-                title: "Updated \(branch): \(commits), \(GitText.count(paths.count, "file"))",
+                title: "Updated \(branch): \(commits), \(plural(paths.count, "file"))",
                 detail: mode == .merge ? "Merged \(upstream)" : "Rebased onto \(upstream)",
                 showsCommits: true
             )

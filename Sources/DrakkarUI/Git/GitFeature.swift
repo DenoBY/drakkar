@@ -282,12 +282,12 @@ package final class GitFeature {
     private func showCommits(_ commits: [ProjectCommit], for project: ProjectStore) {
         guard !commits.isEmpty else { return }
         let lines = commits.map { commit in
-            ([commit.project, GitText.count(commit.files, "file")] + (commit.hash.map { [GitText.short($0)] } ?? []))
+            ([commit.project, plural(commit.files, "file")] + (commit.hash.map { [GitText.short($0)] } ?? []))
                 .joined(separator: " · ")
         }
         let message = NoticeMessage(
             .done,
-            title: "Committed in \(GitText.count(commits.count, "project"))",
+            title: "Committed in \(plural(commits.count, "project"))",
             detail: lines.joined(separator: "\n")
         )
         post(.message(message), category: .gitReview, for: project)
@@ -773,7 +773,7 @@ package final class GitFeature {
         delete: @escaping (BranchDeletionPlan) -> Void
     ) -> MenuItem {
         let goes = plan.going.isEmpty ? picked : plan.count
-        let title = picked == 1 ? "Delete" : "Delete \(goes) \(goes == 1 ? "branch" : "branches")"
+        let title = picked == 1 ? "Delete" : "Delete \(plural(goes, "branch", "branches"))"
         var item = MenuItem(title + (!plan.going.isEmpty && plan.asks ? "…" : ""), icon: .trash) { delete(plan) }
         item.isDestructive = true
         item.isEnabled = !plan.going.isEmpty

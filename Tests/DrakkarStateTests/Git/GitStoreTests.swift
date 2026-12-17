@@ -273,8 +273,6 @@ struct GitLogQueryTests {
                 == UpstreamRef(remote: "origin", branch: "feature/x")
         )
         #expect(GitText.remoteBranch("fork/main", remotes: ["origin"]) == UpstreamRef(remote: "", branch: "fork/main"))
-        #expect(GitText.count(1, "commit") == "1 commit")
-        #expect(GitText.count(3, "file") == "3 files")
     }
 }
 

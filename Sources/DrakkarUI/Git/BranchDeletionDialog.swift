@@ -64,7 +64,7 @@ struct BranchDeletionQuestion: Equatable {
                 lines: plan.unmerged.map { item in
                     Line(
                         name: Self.name(of: item.key, item.ref),
-                        word: lost[item.key].map { GitText.count($0, "commit") }
+                        word: lost[item.key].map { plural($0, "commit") }
                     )
                 }
             ),
@@ -97,7 +97,7 @@ struct BranchDeletionQuestion: Equatable {
         guard let lost else { return "Undo brings it back for 2 minutes." }
         let verb = lost == 1 ? "is" : "are"
         return
-            "It has \(GitText.count(lost, "commit")) that \(verb) on no other branch. Undo brings it back for 2 minutes."
+            "It has \(plural(lost, "commit")) that \(verb) on no other branch. Undo brings it back for 2 minutes."
     }
 
     /// `1 branch`, `6 branches`.

@@ -616,7 +616,7 @@ package final class PushStore {
         return GitActionReport(
             title: "Pushed \(branch) to \(target ?? remote)",
             detail: force
-                ? "Forced · \(GitText.count(outgoing.count, "commit"))" : GitText.count(outgoing.count, "commit")
+                ? "Forced · \(plural(outgoing.count, "commit"))" : plural(outgoing.count, "commit")
         )
     }
 
@@ -650,7 +650,7 @@ package final class PushStore {
         guard andPush else {
             await project?.refreshGit()
             return GitActionReport(
-                title: "Updated \(branch): \(GitText.count(incoming.count, "commit"))",
+                title: "Updated \(branch): \(plural(incoming.count, "commit"))",
                 detail: done,
                 showsCommits: true
             )
@@ -666,7 +666,7 @@ package final class PushStore {
             await project?.refreshGit()
             return GitActionReport(
                 title: "Updated and pushed \(branch)",
-                detail: "\(how) · pushed \(GitText.count(sent.count, "commit"))",
+                detail: "\(how) · pushed \(plural(sent.count, "commit"))",
                 showsCommits: true
             )
         } catch {

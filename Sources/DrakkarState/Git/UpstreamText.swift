@@ -25,12 +25,12 @@ package enum UpstreamText {
         case .tracking(let name):
             switch (ahead > 0, behind > 0) {
             case (true, true):
-                return "\(GitText.count(ahead, "commit")) to push to \(name), \(behind) to pull from it"
+                return "\(plural(ahead, "commit")) to push to \(name), \(behind) to pull from it"
             case (true, false):
-                return "\(GitText.count(ahead, "commit")) to push to \(name)"
+                return "\(plural(ahead, "commit")) to push to \(name)"
             case (false, true):
                 let update = NamedCommand.update.tip("Update project", keys: keys)
-                return "\(GitText.count(behind, "commit")) to pull from \(name): \(update)"
+                return "\(plural(behind, "commit")) to pull from \(name): \(update)"
             case (false, false):
                 return "Up to date with \(name)"
             }

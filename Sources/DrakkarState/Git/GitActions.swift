@@ -192,7 +192,7 @@ package final class GitActions {
         isUpdatingAll = true
         let repositories = root.rootRepositories
         let activity = Self.begin(
-            "Updating \(GitText.count(repositories.count, "project"))",
+            "Updating \(plural(repositories.count, "project"))",
             of: root,
             detail: repositories.map(\.project.name).joined(separator: ", ")
         )
