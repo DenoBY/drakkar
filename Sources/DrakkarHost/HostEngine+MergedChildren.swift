@@ -296,7 +296,7 @@ extension HostEngine {
     func scheduleMergedChildren(of project: URL) {
         mergeChecks.pending[PathKey.normalized(project)] = project
         guard mergeChecks.running == nil else { return }
-        mergeChecks.running = Task { await self.runPendingMergedChildren() }
+        mergeChecks.running = background.run { await self.runPendingMergedChildren() }
     }
 
     /// Checks the children of `project` once it is laid out, the first time this run and then now and then

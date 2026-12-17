@@ -739,7 +739,7 @@ extension HostEngine {
             preferences: preferences,
             variables: .marker(projects: nil)
         )
-        return Task {
+        return background.run {
             let ran = await self.runStoppable(as: [key]) { await self.runScript(request) }
             await self.endSetup(key, ran, as: script)
             return ran?.run
@@ -866,7 +866,7 @@ extension HostEngine {
         }
         if let window { return await trialApply(TrialPlan(project: project, projects: [], named: named), for: window) }
         guard let layout = project.layout else { return refuse(Self.notReadYet(project)) }
-        let trial = Task { await self.runTrial(in: project, layout: layout, preferences, agentID: agentID) }
+        let trial = background.run { await self.runTrial(in: project, layout: layout, preferences, agentID: agentID) }
         settingsRuns.trials[project.key] = EngineTrial(task: trial)
         return await answer(trial, key: project.key)
     }

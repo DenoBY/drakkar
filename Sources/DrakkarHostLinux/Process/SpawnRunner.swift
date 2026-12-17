@@ -325,7 +325,8 @@ private actor Stopper {
     let target: pid_t
     let grace: Duration
     private(set) var timedOut = false
-    private var stopping = false
+    /// The grace after SIGTERM, once a stop came.
+    private var graceRunning: Task<Void, Never>?
     private var gone = false
 
     init(target: pid_t, grace: Duration) {
@@ -335,19 +336,26 @@ private actor Stopper {
 
     func stop(timedOut: Bool) async {
         if timedOut { self.timedOut = true }
-        guard !stopping, !gone else { return }
-        stopping = true
+        guard graceRunning == nil, !gone else { return }
         kill(target, SIGTERM)
-        try? await Task.sleep(for: grace)
+        let duration = grace
+        let waiting = Task { _ = try? await Task.sleep(for: duration) }
+        graceRunning = waiting
+        await waiting.value
         // A pid that was waited for may be another program by now; a group's children outlive the program that led
         // them, and its number stays theirs while one of them runs: a group that is gone gives ESRCH.
         guard !gone || target < 0 else { return }
         kill(target, SIGKILL)
     }
 
-    /// The program was waited for: no signal goes to its pid any more.
-    func exited() {
+    /// The program was waited for: no signal goes to its pid any more. A group a stop reached and that still has a
+    /// member gets the rest of its stop first: the run ends only once the group is gone or got SIGKILL, so an owner
+    /// that ends its process after it leaves none of them behind.
+    func exited() async {
         gone = true
+        guard target < 0, let graceRunning, kill(target, 0) == 0 else { return }
+        await graceRunning.value
+        kill(target, SIGKILL)
     }
 }
 

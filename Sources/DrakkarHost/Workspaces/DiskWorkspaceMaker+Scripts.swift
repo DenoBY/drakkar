@@ -226,6 +226,9 @@ extension DiskWorkspaceMaker: WorkspaceScripts {
     }
 
     /// Starts the command with the login shell in `folder` and waits for it.
+    ///
+    /// A cancel, or the engine's stop, ends it with its process group, and it returns once the command is gone: the
+    /// engine's stop returns only after that.
     private func launch(
         _ command: String,
         in folder: URL,
@@ -243,21 +246,41 @@ extension DiskWorkspaceMaker: WorkspaceScripts {
         request.script = command
         // Its servers and watchers go with it, not only the shell.
         request.stopsProcessGroup = true
+        let runner = platform.processes
+        return await scripts.run { [request] stop in
+            var request = request
+            request.stop = stop
+            let stopped = request
+            // Read in a task of its own: a cancelled reader would leave before the command ends.
+            let reading = Task { await Self.read(stopped, runner: runner, stop: stop) }
+            return await withTaskCancellationHandler {
+                await reading.value
+            } onCancel: {
+                stop.stop()
+            }
+        }
+    }
+
+    /// Runs `request` to the end of its program: once `stop` came, the outcome is `.cancelled`.
+    private static func read(
+        _ request: ProcessRequest,
+        runner: any ProcessRunner,
+        stop: ProcessStop
+    ) async -> SetupOutcome {
+        guard !stop.isStopped else { return .cancelled(output: "") }
         var (stdout, stderr) = (CommandOutputTail(), CommandOutputTail())
         var status: Int32 = -1
         do {
-            for try await event in platform.processes.stream(request) {
+            for try await event in runner.stream(request) {
                 switch event {
                 case .stdout(let data): stdout.append(data)
                 case .stderr(let data): stderr.append(data)
                 case .exited(let exit): status = exit
                 }
             }
-            // A cancelled stream ends without an error; what it printed so far stays for Show output.
-            try Task.checkCancellation()
+            // What it printed before the stop stays for Show output.
+            if stop.isStopped { return .cancelled(output: stdout.kept.lossyUTF8 + stderr.kept.lossyUTF8) }
             return .finished(ProcessResult(status: status, stdout: stdout.kept, stderr: stderr.kept))
-        } catch is CancellationError {
-            return .cancelled(output: stdout.kept.lossyUTF8 + stderr.kept.lossyUTF8)
         } catch ProcessError.timedOut {
             return .timedOut
         } catch let ProcessError.launchFailed(_, reason) {

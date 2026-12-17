@@ -45,6 +45,8 @@ package struct DiskWorkspaceMaker: WorkspaceMaker {
     let languageServerIndexes: LanguageServerIndexes?
     /// Told of a project whose new worktrees and their markers are on the disk, before their creation tells of them.
     let worktreesAdded: @Sendable (_ project: URL) async -> Void
+    /// The setup and teardown commands running, which the engine's stop ends.
+    let scripts = ScriptProcesses()
 
     /// Makes workspaces on the host's disk.
     ///
