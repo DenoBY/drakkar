@@ -50,8 +50,15 @@ extension PathKey {
     }
 
     private static func remainder(of path: String, in folder: String) -> (start: String.Index, isFolder: Bool)? {
-        guard !path.isEmpty, !folder.isEmpty, isAbsolute(path) == isAbsolute(folder) else { return nil }
-        switch withUTF8(path, { inner in withUTF8(folder) { outer in place(of: inner, in: outer) } }) {
+        let found = withUTF8(path) { inner in
+            withUTF8(folder) { outer in
+                guard !inner.isEmpty, !outer.isEmpty, (inner[0] == slash) == (outer[0] == slash) else {
+                    return Place.outside
+                }
+                return quickPlace(of: inner, in: outer) ?? place(of: inner, in: outer)
+            }
+        }
+        switch found {
         case .outside: return nil
         case .folder: return (path.endIndex, true)
         case .inside(let offset): return (path.utf8.index(path.utf8.startIndex, offsetBy: offset), false)
@@ -63,6 +70,61 @@ extension PathKey {
         case outside
         case folder
         case inside(offset: Int)
+    }
+
+    static let slash = UInt8(ascii: "/")
+    static let dot = UInt8(ascii: ".")
+
+    /// Answers byte by byte for an absolute folder spelled plainly, without `.`, `..`, repeated or trailing
+    /// slashes, as the hot callers keep theirs; `nil` when only ``place(of:in:)`` can tell.
+    private static func quickPlace(
+        of path: UnsafeBufferPointer<UInt8>,
+        in folder: UnsafeBufferPointer<UInt8>
+    ) -> Place? {
+        guard folder[0] == slash else { return nil }
+        var index = 0
+        while index < folder.count {
+            let byte = folder[index]
+            if byte == slash, !isPlainStep(after: index, in: folder) { return nil }
+            guard index < path.count else { return .outside }
+            guard path[index] == byte else {
+                guard byte < 0x80, path[index] < 0x80 else { return nil }
+                return folder[index - 1] == slash && !isPlainStep(after: index - 1, in: path) ? nil : .outside
+            }
+            index += 1
+        }
+        guard index < path.count else { return .folder }
+        guard path[index] == slash else { return path[index] < 0x80 ? .outside : nil }
+        return quickPlace(past: index, in: path)
+    }
+
+    /// Answers for a path that went past its folder at the slash at `index`: inside when what follows has neither
+    /// steps at its start nor a `..`; `nil` when only ``place(of:in:)`` can tell.
+    private static func quickPlace(past index: Int, in path: UnsafeBufferPointer<UInt8>) -> Place? {
+        let first = index + 1
+        guard first < path.count, path[first] != slash, path[first] != dot else { return nil }
+        var index = first
+        while index < path.count {
+            if path[index] == slash, isParentStep(after: index, in: path) { return nil }
+            index += 1
+        }
+        return .inside(offset: first)
+    }
+
+    /// Returns true when the slash at `index` starts a component other than `.` and `..`.
+    static func isPlainStep(after index: Int, in bytes: UnsafeBufferPointer<UInt8>) -> Bool {
+        let next = index + 1
+        guard next < bytes.count, bytes[next] != slash else { return false }
+        guard bytes[next] == dot else { return true }
+        let after = next + 1
+        guard after < bytes.count, bytes[after] != slash else { return false }
+        return bytes[after] != dot || (after + 1 < bytes.count && bytes[after + 1] != slash)
+    }
+
+    /// Returns true when the slash at `index` starts a `..` component.
+    private static func isParentStep(after index: Int, in bytes: UnsafeBufferPointer<UInt8>) -> Bool {
+        index + 2 < bytes.count && bytes[index + 1] == dot && bytes[index + 2] == dot
+            && (index + 3 == bytes.count || bytes[index + 3] == slash)
     }
 
     private static func place(of path: UnsafeBufferPointer<UInt8>, in folder: UnsafeBufferPointer<UInt8>) -> Place {
@@ -105,20 +167,14 @@ extension PathKey {
         return index == part.upperBound
     }
 
-    private static func withUTF8<Result>(_ text: String, _ body: (UnsafeBufferPointer<UInt8>) -> Result) -> Result {
+    static func withUTF8<Result>(_ text: String, _ body: (UnsafeBufferPointer<UInt8>) -> Result) -> Result {
+        if let result = text.utf8.withContiguousStorageIfAvailable(body) { return result }
         var text = text
         return text.withUTF8(body)
     }
 
-    private static func isAbsolute(_ path: String) -> Bool {
-        path.unicodeScalars.first == "/"
-    }
-
     /// The byte ranges of the non-empty components of a path other than `.`, in order.
     private struct Components: IteratorProtocol {
-        private static let slash = UInt8(ascii: "/")
-        private static let dot = UInt8(ascii: ".")
-
         let bytes: UnsafeBufferPointer<UInt8>
         var index = 0
 
@@ -129,17 +185,17 @@ extension PathKey {
         mutating func next() -> Range<Int>? {
             while index < bytes.count {
                 let start = index
-                while index < bytes.count, bytes[index] != Self.slash { index += 1 }
+                while index < bytes.count, bytes[index] != PathKey.slash { index += 1 }
                 let part = start..<index
                 if index < bytes.count { index += 1 }
-                if !part.isEmpty, part.count != 1 || bytes[start] != Self.dot { return part }
+                if !part.isEmpty, part.count != 1 || bytes[start] != PathKey.dot { return part }
             }
             return nil
         }
 
         /// Returns true when `part` is `..`.
         func isParent(_ part: Range<Int>) -> Bool {
-            part.count == 2 && bytes[part.lowerBound] == Self.dot && bytes[part.lowerBound + 1] == Self.dot
+            part.count == 2 && bytes[part.lowerBound] == PathKey.dot && bytes[part.lowerBound + 1] == PathKey.dot
         }
     }
 }

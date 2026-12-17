@@ -9,9 +9,9 @@ import Foundation
 /// they change when a copy is made or removed.
 nonisolated struct WorktreeEventFilter: Sendable, Hashable {
     /// Folders whose events are ignored.
-    private var ignored: [String] = []
+    private var ignored = PathKey.Folders([])
     /// Folders whose events always count.
-    private var kept: [String] = []
+    private var kept = PathKey.Folders([])
 
     /// Creates the filter.
     ///
@@ -20,16 +20,13 @@ nonisolated struct WorktreeEventFilter: Sendable, Hashable {
     ///     may report, such as `/private/var/…` and `/var/…`.
     ///   - keeping: Absolute paths of folders whose events count even inside an ignored one.
     init(ignoring: [String] = [], keeping: [String] = []) {
-        ignored = ignoring.map { PathKey.plain($0) }
-        kept = keeping.map { PathKey.plain($0) }
+        ignored = PathKey.Folders(ignoring.map { PathKey.plain($0) })
+        kept = PathKey.Folders(keeping.map { PathKey.plain($0) })
     }
 
     /// Returns whether a change at `path` can change what the project shows.
     func isRelevant(_ path: String) -> Bool {
-        if kept.contains(where: { PathKey.isWithin(path, $0) }) {
-            return true
-        }
-        return !ignored.contains { PathKey.isWithin(path, $0) }
+        kept.holding(path) != nil || ignored.holding(path) == nil
     }
 
     /// Returns what a batch of events calls for: the whole pass after a rescan or an empty batch (the

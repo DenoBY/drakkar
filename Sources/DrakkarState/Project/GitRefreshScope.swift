@@ -64,8 +64,8 @@ nonisolated struct GitRefreshRouter: Sendable {
     private let commonDir: String?
     private let workspacesFolders: [String]
     private let mainBranch: String?
-    /// Longest folder first, so a copy nested in another wins.
     private let copies: [Copy]
+    private let copyFolders: PathKey.Folders
 
     /// Creates a router.
     ///
@@ -89,7 +89,8 @@ nonisolated struct GitRefreshRouter: Sendable {
         self.commonDir = commonDir.map(Self.key)
         self.workspacesFolders = workspacesFolders.map(Self.key)
         self.mainBranch = mainBranch
-        self.copies = copies.sorted { $0.folder.count > $1.folder.count }
+        self.copies = copies
+        copyFolders = PathKey.Folders(copies.map(\.folder))
     }
 
     /// Returns what the changed `paths` touch.
@@ -107,10 +108,10 @@ nonisolated struct GitRefreshRouter: Sendable {
             routeGitFile(relative, into: &targets)
         } else if let mainGitdir, PathKey.isWithin(path, mainGitdir) {
             targets.main = true
-        } else if let copy = copies.first(where: { PathKey.isWithin(path, $0.folder) }) {
+        } else if let folder = copyFolders.holding(path) {
             // The copy's own folder came or went: its row changes, not just its counts.
-            if PathKey.isStrictlyInside(path, copy.folder) {
-                targets.copies.insert(copy.folder)
+            if PathKey.isStrictlyInside(path, folder) {
+                targets.copies.insert(folder)
             } else {
                 targets.needsFullPass = true
             }
