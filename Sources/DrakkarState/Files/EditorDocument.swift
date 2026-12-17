@@ -259,9 +259,9 @@ package final class EditorDocument: Identifiable {
     /// added or removed a use.
     func moveUnusedMembers(to text: String) {
         outdateUsage()
-        if !usage.isEmpty { editedWords.formUnion(FilesStore.words(changedFrom: buffer, to: text)) }
+        if !usage.isEmpty { editedWords.formUnion(FileLanguageServers.words(changedFrom: buffer, to: text)) }
         guard !unusedMembers.isEmpty else { return }
-        let moved = FilesStore.diagnostics(unusedMembers, from: buffer, to: text)
+        let moved = FileLanguageServers.diagnostics(unusedMembers, from: buffer, to: text)
         if moved != unusedMembers { unusedMembers = moved }
     }
 

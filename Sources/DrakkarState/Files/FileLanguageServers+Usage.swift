@@ -3,7 +3,7 @@ import DrakkarModel
 import DrakkarServices
 import Foundation
 
-extension FilesStore {
+extension FileLanguageServers {
     /// Pause after an edit before the server is asked which members the project uses.
     static let usageDelay = Duration.seconds(1)
     /// Pause after scrolling: the answers for lines seen before are kept.

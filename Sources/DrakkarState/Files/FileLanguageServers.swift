@@ -31,7 +31,42 @@ package struct LanguageFeatures: Sendable, Hashable {
     package var name: String
 }
 
-extension FilesStore {
+// `@MainActor` is spelled out for the isolated deinit, as on `FilesStore`.
+/// The language servers of a project's file tabs and of the file Review shows: their starts, crashes and
+/// restarts, what they say of the text and the questions of a rename.
+@MainActor
+@Observable
+package final class FileLanguageServers {
+    /// The files whose tabs the servers serve.
+    @ObservationIgnored weak var store: FilesStore?
+    @ObservationIgnored let services: FilesServices
+    @ObservationIgnored var languageServers: (any LanguageServerProvider)?
+    @ObservationIgnored var languageEventsTask: Task<Void, Never>?
+    /// Recent crashes of the language servers, for the restart after a crash.
+    @ObservationIgnored var serverCrashes = RestartPolicy.Crashes<LanguageServerKey>()
+    /// Restarts of crashed servers waiting out their pause, by server.
+    @ObservationIgnored var serverRestarts: [LanguageServerKey: Task<Void, Never>] = [:]
+    /// The serial of the server whose crash was counted last, by key: a process that reports its
+    /// exit twice counts once.
+    @ObservationIgnored var countedCrashes: [LanguageServerKey: Int] = [:]
+    /// The file Review shows, held on its language server while Review is on it.
+    @ObservationIgnored var reviewHold: ReviewHold?
+    /// What the language server of the file Review shows does, as a tab's status says.
+    package internal(set) var reviewServerStatus = LanguageStatus.none
+    /// Whether each language's server is installed, for the files Review shows: on a server the
+    /// look is a search of its disk.
+    @ObservationIgnored var serverAvailability: [String: LanguageServerAvailability] = [:]
+    /// Ends the wait of a rename for its language servers early, as Revoke does.
+    @ObservationIgnored var renameWait: AsyncStream<Void>.Continuation?
+    /// The starts of the language servers not ready yet, which the corner of the status bar shows, by server.
+    @ObservationIgnored var serverStarts: [LanguageServerKey: ServerStart] = [:]
+    /// The short name of each language's server, `intelephense` for `php`, as its tabs name it.
+    @ObservationIgnored var serverNames: [String: String] = [:]
+    /// How long a server starts before its start counts as an activity, unless it tells its progress sooner: one
+    /// without progress is ready only once a probe a second after `initialize` answers, past the corner's threshold.
+    @ObservationIgnored var serverStartQuiet = Duration.seconds(2)
+
+    nonisolated static let log = DrakkarLog(.editor)
     /// Pause in typing before the server hears about the new text.
     static let syncDelay = Duration.milliseconds(150)
 
@@ -41,10 +76,24 @@ extension FilesStore {
     /// Crashes within three minutes after which a server is no longer started by itself.
     package static var crashLimit: Int { RestartPolicy.limit }
 
+    init(services: FilesServices) {
+        self.services = services
+    }
+
+    isolated deinit {
+        languageEventsTask?.cancel()
+        endServerStarts { _ in true }
+    }
+
+    /// The open file tabs of the store.
+    var tabs: [EditorDocument] { store?.tabs ?? [] }
+
+    var project: ProjectStore? { store?.project }
+
     var servers: any LanguageServerProvider {
         if let languageServers { return languageServers }
-        let root = project?.project.root ?? copyPath
-        let provider = filesServices.languageServers(root)
+        let root = project?.project.root ?? store?.copyPath ?? URL(filePath: "/")
+        let provider = services.languageServers(root)
         languageServers = provider
         languageEventsTask = Task { [weak self] in
             for await event in provider.events {
@@ -141,7 +190,7 @@ extension FilesStore {
             if let key = document.server?.key, serverRestarts[key] != nil {
                 document.languageStatus = .starting(name)
             } else {
-                document.languageStatus = .failed(name, reason: Self.describe(error))
+                document.languageStatus = .failed(name, reason: FilesStore.describe(error))
             }
         }
     }
@@ -504,7 +553,8 @@ extension FilesStore {
         guard let server = await liveServer(of: document, restartingFailed: !quietly), server.capabilities.hasDefinition
         else {
             if !quietly {
-                fail("No definition found", ProjectFilesError.failed("No language server serves \(document.name)"))
+                let error = ProjectFilesError.failed("No language server serves \(document.name)")
+                store?.fail("No definition found", error)
             }
             return nil
         }
@@ -515,7 +565,7 @@ extension FilesStore {
             try await server.session.synchronize(path: path, text: document.buffer)
             locations = try await server.session.definition(path: path, at: position)
         } catch {
-            if !quietly { fail("Go to definition failed", error) }
+            if !quietly { store?.fail("Go to definition failed", error) }
             return nil
         }
         // Re-check after await: the tab may be gone.
@@ -535,7 +585,7 @@ extension FilesStore {
             }
             return nil
         }
-        guard let place = locate(url) else {
+        guard let place = store?.locate(url) else {
             project?.notice = .done(title: "Defined outside the project", detail: url.path(percentEncoded: false))
             return nil
         }
@@ -544,29 +594,19 @@ extension FilesStore {
 
     /// Opens a definition in a tab, with the caret on it.
     package func openDefinition(_ target: DefinitionTarget) {
+        guard let store else { return }
         // The target's text is needed to convert the server's position; it is opened first.
-        let opened = open(target.path, in: target.copy)
+        let opened = store.open(target.path, in: target.copy)
         Task { [weak self] in
             await self?.reveal(target.start, in: opened, encoding: target.encoding)
         }
-    }
-
-    /// The copy and relative path of an absolute file URL inside the project.
-    func locate(_ url: URL) -> (copy: URL, path: String)? {
-        let path = normalized(url.path(percentEncoded: false))
-        let copies = copies.map(\.path).sorted { $0.path.count > $1.path.count }
-        for copy in copies {
-            let root = normalized(copy.path(percentEncoded: false))
-            if let inner = PathKey.relative(path, to: root), !inner.isEmpty { return (copy, inner) }
-        }
-        return nil
     }
 
     private func reveal(_ position: LSPPosition, in document: EditorDocument, encoding: PositionEncoding) async {
         for _ in 0..<50 where document.content == .loading {
             try? await Task.sleep(for: .milliseconds(20))
         }
-        let lines = Self.lines(document.buffer)
+        let lines = FilesStore.lines(document.buffer)
         guard let place = encoding.bufferPosition(of: position, in: lines) else { return }
         document.show(.line(place.line + 1, column: place.column, length: 0))
     }
@@ -637,7 +677,7 @@ extension FilesStore {
             serial > countedCrashes[key, default: 0]
         else { return }
         countedCrashes[key] = serial
-        guard let pause = serverCrashes.record(key, at: .now, firstPause: filesServices.serverRestartPause) else {
+        guard let pause = serverCrashes.record(key, at: .now, firstPause: services.serverRestartPause) else {
             serverRestarts.removeValue(forKey: key)?.cancel()
             let line = Self.lastLine(of: reason)
             for document in documents { document.languageStatus = .crashedRepeatedly(name, reason: line) }
@@ -648,7 +688,7 @@ extension FilesStore {
         for document in documents { document.languageStatus = .starting(name) }
         if reviewed != nil { reviewServerStatus = .starting(name) }
         serverRestarts[key]?.cancel()
-        let wait = filesServices.waitBeforeRestart
+        let wait = services.waitBeforeRestart
         serverRestarts[key] = Task { [weak self] in
             await wait(pause)
             guard !Task.isCancelled, let self else { return }
@@ -719,7 +759,7 @@ extension FilesStore {
 
     static func diagnostics(_ items: [LSPDiagnostic], in text: String, encoding: PositionEncoding) -> [EditorDiagnostic]
     {
-        let lines = lines(text)
+        let lines = FilesStore.lines(text)
         return items.compactMap { item in
             guard let start = encoding.bufferPosition(of: item.range.start, in: lines),
                 let end = encoding.bufferPosition(of: item.range.end, in: lines)

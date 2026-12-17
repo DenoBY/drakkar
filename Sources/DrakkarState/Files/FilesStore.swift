@@ -78,6 +78,8 @@ package final class FilesStore {
     package let sender = FileSender(origin: "Files")
     /// Find in files: query, scope and results.
     package let search: FileSearch
+    /// The language servers of the file tabs and of the file Review shows.
+    package let languages: FileLanguageServers
     /// Folders per copy whose first read is slow enough for the tree to say Loading….
     package internal(set) var loadingFolders: [URL: Set<String>] = [:]
     /// Editor, Split or Preview of each file with a preview switched from where it starts, while Drakkar runs.
@@ -112,31 +114,6 @@ package final class FilesStore {
     /// Folders per copy asked for while they were being read: read once more when that read ends.
     @ObservationIgnored var pendingFolders: [URL: Set<String>] = [:]
     @ObservationIgnored var ignoredFilesTasks: [URL: Task<Void, Never>] = [:]
-    @ObservationIgnored var languageServers: (any LanguageServerProvider)?
-    @ObservationIgnored var languageEventsTask: Task<Void, Never>?
-    /// Recent crashes of the language servers, for the restart after a crash.
-    @ObservationIgnored var serverCrashes = RestartPolicy.Crashes<LanguageServerKey>()
-    /// Restarts of crashed servers waiting out their pause, by server.
-    @ObservationIgnored var serverRestarts: [LanguageServerKey: Task<Void, Never>] = [:]
-    /// The serial of the server whose crash was counted last, by key: a process that reports its
-    /// exit twice counts once.
-    @ObservationIgnored var countedCrashes: [LanguageServerKey: Int] = [:]
-    /// The file Review shows, held on its language server while Review is on it.
-    @ObservationIgnored var reviewHold: ReviewHold?
-    /// What the language server of the file Review shows does, as a tab's status says.
-    package internal(set) var reviewServerStatus = LanguageStatus.none
-    /// Whether each language's server is installed, for the files Review shows: on a server the
-    /// look is a search of its disk.
-    @ObservationIgnored var serverAvailability: [String: LanguageServerAvailability] = [:]
-    /// Ends the wait of a rename for its language servers early, as Revoke does.
-    @ObservationIgnored var renameWait: AsyncStream<Void>.Continuation?
-    /// The starts of the language servers not ready yet, which the corner of the status bar shows, by server.
-    @ObservationIgnored var serverStarts: [LanguageServerKey: ServerStart] = [:]
-    /// The short name of each language's server, `intelephense` for `php`, as its tabs name it.
-    @ObservationIgnored var serverNames: [String: String] = [:]
-    /// How long a server starts before its start counts as an activity, unless it tells its progress sooner: one
-    /// without progress is ready only once a probe a second after `initialize` answers, past the corner's threshold.
-    @ObservationIgnored var serverStartQuiet = Duration.seconds(2)
 
     nonisolated static let log = DrakkarLog(.editor)
     /// Wait after the last change on disk before listing again: a checkout touches many files.
@@ -149,7 +126,9 @@ package final class FilesStore {
         filesServices = services
         copyPath = project.activeTab.map(project.workspace(of:))?.path ?? project.main.path
         search = FileSearch(files: services.files)
+        languages = FileLanguageServers(services: services)
         search.store = self
+        languages.store = self
         project.files = self
     }
 
@@ -158,10 +137,8 @@ package final class FilesStore {
     // rejects this deinit. Drop it once such a build passes without.
     isolated deinit {
         watchTasks.values.forEach { $0.cancel() }
-        languageEventsTask?.cancel()
         refreshTasks.values.forEach { $0.cancel() }
         ignoredFilesTasks.values.forEach { $0.cancel() }
-        endServerStarts { _ in true }
     }
 
     // MARK: - Copies
@@ -265,7 +242,7 @@ package final class FilesStore {
     }
 
     private func handle(_ events: [FileEvent]) {
-        projectFilesChanged(events)
+        languages.projectFilesChanged(events)
         let documents = tabs.map { (id: $0.id, path: $0.url.path(percentEncoded: false)) }
         let copies = Array(listings.keys)
         let onThisMac = !isServerPlace
@@ -663,6 +640,17 @@ package final class FilesStore {
         return false
     }
 
+    /// The copy and relative path of an absolute file URL inside the project.
+    func locate(_ url: URL) -> (copy: URL, path: String)? {
+        let path = normalized(url.path(percentEncoded: false))
+        let copies = copies.map(\.path).sorted { $0.path.count > $1.path.count }
+        for copy in copies {
+            let root = normalized(copy.path(percentEncoded: false))
+            if let inner = PathKey.relative(path, to: root), !inner.isEmpty { return (copy, inner) }
+        }
+        return nil
+    }
+
     /// Brings a file's tab in front, in the Workspaces mode; the tree follows its copy.
     package func activate(_ document: EditorDocument) {
         guard let project, let tab = project.tab(id: document.id) else {
@@ -680,7 +668,7 @@ package final class FilesStore {
         if copyPath != document.copy { showCopy(document.copy) }
         activeID = document.id
         // Showing the tab is use of its server, and brings back one the pool stopped or that failed.
-        Task { _ = await liveServer(of: document, restartingFailed: true) }
+        Task { _ = await languages.liveServer(of: document, restartingFailed: true) }
     }
 
     /// Follows the project's tab in front: a file tab shows its file, any tab its copy in the tree.
@@ -767,12 +755,12 @@ package final class FilesStore {
         watchTasks.values.forEach { $0.cancel() }
         watchTasks = [:]
         refreshTasks.values.forEach { $0.cancel() }
-        await stopLanguageServers()
+        await languages.stopLanguageServers()
     }
 
     private func close(_ document: EditorDocument) {
         document.saveTask?.cancel()
-        Task { await closeLanguageServer(of: document) }
+        Task { await languages.closeLanguageServer(of: document) }
     }
 }
 

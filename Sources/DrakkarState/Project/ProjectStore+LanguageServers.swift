@@ -30,7 +30,7 @@ extension ProjectStore {
         guard !languageServersAllowed else { return }
         languageServersAllowed = true
         updatePreferences { $0.languageServersAllowed = true }
-        files?.startWaitingServers()
+        files?.languages.startWaitingServers()
     }
 
     /// Answers the question with Not now: no server runs and the question is not asked again until
@@ -47,6 +47,6 @@ extension ProjectStore {
         guard languageServersAllowed else { return }
         languageServersAllowed = false
         updatePreferences { $0.languageServersAllowed = false }
-        await files?.languageServersRevoked()
+        await files?.languages.languageServersRevoked()
     }
 }

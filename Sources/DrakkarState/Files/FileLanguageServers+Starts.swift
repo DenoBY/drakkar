@@ -7,7 +7,7 @@ struct ServerStart {
     /// The serial of the server that starts: a report of an older one under the same key leaves it alone.
     var serial: Int
     var state: LanguageServerState
-    /// `nil` until the start runs past ``FilesStore/serverStartQuiet`` or tells its progress.
+    /// `nil` until the start runs past ``FileLanguageServers/serverStartQuiet`` or tells its progress.
     var activity: ActivityHandle?
     var quietWait: Task<Void, Never>?
 }
@@ -31,7 +31,7 @@ struct ServerStartWords: Equatable {
     }
 }
 
-extension FilesStore {
+extension FileLanguageServers {
     /// Follows a server from its start until it is ready, in the corner of the status bar.
     ///
     /// A start that tells its progress shows at once, past the corner's threshold; a silent one only once it ran

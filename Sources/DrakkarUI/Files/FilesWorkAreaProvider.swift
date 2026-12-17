@@ -138,7 +138,7 @@ package final class FilesWorkAreaProvider: FilesPerformer, FilesActions {
         // A closed project's language servers stop with it.
         for (id, closed) in stores where closed.project == nil {
             stores[id] = nil
-            Task { await closed.stopLanguageServers() }
+            Task { await closed.languages.stopLanguageServers() }
         }
         if let store = stores[project.id], store.project === project { return store }
         // A place on a server reads its files and runs its language servers there.

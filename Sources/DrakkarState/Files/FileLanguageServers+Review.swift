@@ -76,7 +76,7 @@ struct ReviewHold {
     var opened: (any LanguageServerSession)?
 }
 
-extension FilesStore {
+extension FileLanguageServers {
     /// True while Review asks whether the project's language servers may start: the server of the
     /// file it shows waits for them and the user has not answered.
     package var reviewAsksToStartServers: Bool {
@@ -196,7 +196,7 @@ extension FilesStore {
         else {
             if !quietly {
                 let name = (file.path as NSString).lastPathComponent
-                fail("No definition found", ProjectFilesError.failed("No language server serves \(name)"))
+                store?.fail("No definition found", ProjectFilesError.failed("No language server serves \(name)"))
             }
             return nil
         }
@@ -208,7 +208,7 @@ extension FilesStore {
             try await server.session.synchronize(path: file.serverPath, text: file.text)
             locations = try await server.session.definition(path: file.serverPath, at: position)
         } catch {
-            if !quietly { fail("Go to definition failed", error) }
+            if !quietly { store?.fail("Go to definition failed", error) }
             return nil
         }
         guard reviewHold?.file.url == file.url else { return nil }
@@ -295,7 +295,7 @@ extension FilesStore {
         if let key = reviewHold?.server?.key, serverRestarts[key] != nil {
             reviewServerStatus = .starting(name)
         } else {
-            reviewServerStatus = .failed(name, reason: Self.describe(error))
+            reviewServerStatus = .failed(name, reason: FilesStore.describe(error))
         }
     }
 

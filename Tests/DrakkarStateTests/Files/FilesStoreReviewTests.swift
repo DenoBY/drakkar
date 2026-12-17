@@ -49,15 +49,15 @@ struct FilesStoreReviewTests {
     @Test("Review asks the server about a file no tab shows, with the text it shows")
     func asksWithoutTab() async throws {
         let (store, project) = await makeStore()
-        await store.holdInReview(reviewed(project))
-        #expect(store.reviewServerStatus == .ready("pyright"))
+        await store.languages.holdInReview(reviewed(project))
+        #expect(store.languages.reviewServerStatus == .ready("pyright"))
         let session = try #require(servers.current)
         #expect(session.texts.withLock { $0[path(project, "a.py")] } == text)
         answerRun(project)
 
-        #expect(store.canAskDefinitions(in: reviewed(project)))
-        #expect(await store.hasDefinition(in: reviewed(project), at: position))
-        let target = try #require(await store.definition(in: reviewed(project), at: position, quietly: false))
+        #expect(store.languages.canAskDefinitions(in: reviewed(project)))
+        #expect(await store.languages.hasDefinition(in: reviewed(project), at: position))
+        let target = try #require(await store.languages.definition(in: reviewed(project), at: position, quietly: false))
         #expect(target.copy == project.main.path)
         #expect(target.path == "b.py")
         #expect(target.start == LSPPosition(line: 0, character: 4))
@@ -68,17 +68,17 @@ struct FilesStoreReviewTests {
     @Test("Without the project's Start Review starts no server and asks; Start starts it")
     func waitsForPermission() async {
         let (store, project) = await makeStore(allowed: false)
-        await store.holdInReview(reviewed(project))
-        #expect(store.reviewServerStatus == .off("pyright"))
-        #expect(store.reviewAsksToStartServers)
-        #expect(!store.canAskDefinitions(in: reviewed(project)))
-        #expect(!(await store.hasDefinition(in: reviewed(project), at: position)))
-        #expect(await store.definition(in: reviewed(project), at: position, quietly: true) == nil)
+        await store.languages.holdInReview(reviewed(project))
+        #expect(store.languages.reviewServerStatus == .off("pyright"))
+        #expect(store.languages.reviewAsksToStartServers)
+        #expect(!store.languages.canAskDefinitions(in: reviewed(project)))
+        #expect(!(await store.languages.hasDefinition(in: reviewed(project), at: position)))
+        #expect(await store.languages.definition(in: reviewed(project), at: position, quietly: true) == nil)
         #expect(servers.starts.withLock { $0 } == 0)
 
         project.allowLanguageServers()
-        #expect(await eventually { store.reviewServerStatus == .ready("pyright") })
-        #expect(!store.reviewAsksToStartServers)
+        #expect(await eventually { store.languages.reviewServerStatus == .ready("pyright") })
+        #expect(!store.languages.reviewAsksToStartServers)
         #expect(servers.starts.withLock { $0 } == 1)
     }
 
@@ -87,20 +87,20 @@ struct FilesStoreReviewTests {
         let (store, project) = await makeStore()
         let document = store.open("a.py", in: project.main.path)
         #expect(await eventually { document.languageStatus == .ready("pyright") })
-        await store.holdInReview(reviewed(project))
+        await store.languages.holdInReview(reviewed(project))
         answerRun(project)
         let session = try #require(servers.current)
 
-        #expect(await store.hasDefinition(in: reviewed(project), at: position))
-        #expect(store.reviewHold?.opened == nil)
+        #expect(await store.languages.hasDefinition(in: reviewed(project), at: position))
+        #expect(store.languages.reviewHold?.opened == nil)
 
         let edited = "from b import run\n\nrun()\n"
         store.edited(document, text: edited)
-        #expect(!store.canAskDefinitions(in: reviewed(project)))
+        #expect(!store.languages.canAskDefinitions(in: reviewed(project)))
         #expect(await eventually { session.texts.withLock { $0[path(project, "a.py")] } == edited })
         let asked = session.definitionRequests.withLock { $0.count }
-        #expect(!(await store.hasDefinition(in: reviewed(project), at: position)))
-        #expect(await store.definition(in: reviewed(project), at: position, quietly: true) == nil)
+        #expect(!(await store.languages.hasDefinition(in: reviewed(project), at: position)))
+        #expect(await store.languages.definition(in: reviewed(project), at: position, quietly: true) == nil)
         #expect(session.definitionRequests.withLock { $0.count } == asked)
         #expect(session.texts.withLock { $0[path(project, "a.py")] } == edited)
     }
@@ -108,67 +108,68 @@ struct FilesStoreReviewTests {
     @Test("Leaving Review's file closes it on the server unless a tab has it open")
     func releaseCloses() async throws {
         let (store, project) = await makeStore()
-        await store.holdInReview(reviewed(project))
+        await store.languages.holdInReview(reviewed(project))
         let session = try #require(servers.current)
-        await store.releaseReviewedFile()
+        await store.languages.releaseReviewedFile()
         #expect(session.closed.withLock { $0 } == [path(project, "a.py")])
-        #expect(store.reviewServerStatus == .none)
+        #expect(store.languages.reviewServerStatus == .none)
 
-        await store.holdInReview(reviewed(project))
+        await store.languages.holdInReview(reviewed(project))
         let document = store.open("a.py", in: project.main.path)
         #expect(await eventually { document.languageStatus == .ready("pyright") })
-        await store.releaseReviewedFile()
+        await store.languages.releaseReviewedFile()
         #expect(session.closed.withLock { $0 } == [path(project, "a.py")])
 
         // A tab that closes under Review leaves the file to the next question, which opens it again.
-        await store.holdInReview(reviewed(project))
+        await store.languages.holdInReview(reviewed(project))
         store.activate(document)
         store.closeActiveTab()
         #expect(await eventually { session.closed.withLock { $0.count } == 2 })
         answerRun(project)
-        #expect(await store.hasDefinition(in: reviewed(project), at: position))
+        #expect(await store.languages.hasDefinition(in: reviewed(project), at: position))
         #expect(session.texts.withLock { $0[path(project, "a.py")] } == text)
     }
 
     @Test("Another file of Review lets go of the one before")
     func anotherFileReleases() async throws {
         let (store, project) = await makeStore()
-        await store.holdInReview(reviewed(project))
+        await store.languages.holdInReview(reviewed(project))
         let session = try #require(servers.current)
-        await store.holdInReview(ReviewedFile(copy: project.main.path, path: "b.py", text: "def run():\n    pass\n"))
+        let other = ReviewedFile(copy: project.main.path, path: "b.py", text: "def run():\n    pass\n")
+        await store.languages.holdInReview(other)
         #expect(session.closed.withLock { $0 } == [path(project, "a.py")])
-        #expect(store.reviewHold?.file.path == "b.py")
+        #expect(store.languages.reviewHold?.file.path == "b.py")
     }
 
     @Test("⌘-hover in Review does not start a crashed server again; its restart waits out the pause")
     func hoverLeavesCrashedServer() async {
         let pauses = HeldPauses()
         let (store, project) = await makeStore(pauses: pauses)
-        await store.holdInReview(reviewed(project))
+        await store.languages.holdInReview(reviewed(project))
         await servers.crash()
-        #expect(await eventually { store.reviewServerStatus == .starting("pyright") })
+        #expect(await eventually { store.languages.reviewServerStatus == .starting("pyright") })
         #expect(await eventually { pauses.isWaiting })
-        #expect(!(await store.hasDefinition(in: reviewed(project), at: position)))
-        #expect(await store.definition(in: reviewed(project), at: position, quietly: true) == nil)
+        #expect(!(await store.languages.hasDefinition(in: reviewed(project), at: position)))
+        #expect(await store.languages.definition(in: reviewed(project), at: position, quietly: true) == nil)
         #expect(servers.starts.withLock { $0 } == 1)
 
         pauses.release()
-        #expect(await eventually { store.reviewServerStatus == .ready("pyright") })
+        #expect(await eventually { store.languages.reviewServerStatus == .ready("pyright") })
         #expect(servers.starts.withLock { $0 } == 2)
     }
 
     @Test("The crashes of a server only Review holds count: the fifth in a row ends the restarts")
     func reviewCrashesCount() async {
         let (store, project) = await makeStore()
-        await store.holdInReview(reviewed(project))
+        await store.languages.holdInReview(reviewed(project))
         for crash in 1...RestartPolicy.limit {
             #expect(await eventually { servers.sessions.withLock { $0.count } == crash })
-            #expect(await eventually { store.reviewServerStatus == .ready("pyright") })
+            #expect(await eventually { store.languages.reviewServerStatus == .ready("pyright") })
             await servers.crash()
         }
         let crashed = LanguageStatus.crashedRepeatedly("pyright", reason: "exited")
-        #expect(await eventually { store.reviewServerStatus == crashed })
-        #expect(await store.definition(in: reviewed(project), at: position, quietly: false) == nil)
+        #expect(await eventually { store.languages.reviewServerStatus == crashed })
+        #expect(await store.languages.definition(in: reviewed(project), at: position, quietly: false) == nil)
         #expect(servers.sessions.withLock { $0.count } == RestartPolicy.limit)
     }
 }
