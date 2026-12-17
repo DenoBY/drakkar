@@ -127,9 +127,12 @@ package actor HostDaemon: HostDaemonControl {
             log.error("The daemon on the socket, process \(peer.pid), does not answer; stopping it.")
             kill(peer.pid, SIGTERM)
             if await !LiveDaemon.ended(peer.pid, within: previousEndWait) {
-                log.error("The daemon, process \(peer.pid), did not end on SIGTERM; killing it.")
+                log.error("The daemon, process \(peer.pid), did not end on SIGTERM; killing it and its work.")
+                // Read before the kill: its work is its descendants only while it lives.
+                let leftovers = DaemonLeftovers.of(peer.pid)
                 kill(peer.pid, SIGKILL)
                 await LiveDaemon.ended(peer.pid, within: previousEndWait)
+                await leftovers.end()
             }
             previous = nil
         }

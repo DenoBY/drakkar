@@ -93,11 +93,12 @@ package struct ProcTable: ProcessTable {
         return Self.statFields(try? POSIX.readAll("\(root)/\(pid)/stat"))?.parent == session
     }
 
-    /// What a `/proc/<pid>/stat` tells: the name, the 2nd field, and the parent and group, the 4th and 5th.
+    /// What a `/proc/<pid>/stat` tells: the name, the 2nd field, and the parent, group and session, the 4th to 6th.
     struct Stat: Equatable {
         var name: String
         var parent: Int32
         var group: Int32
+        var session: Int32
     }
 
     /// Reads `bytes` of a `/proc/<pid>/stat`.
@@ -113,13 +114,12 @@ package struct ProcTable: ProcessTable {
             return nil
         }
         let fields = bytes[(close + 1)...].split(separator: UInt8(ascii: " "))
-        guard fields.count > 2, let parent = String(validating: fields[1], as: UTF8.self).flatMap({ Int32($0) }),
-            let group = String(validating: fields[2], as: UTF8.self).flatMap({ Int32($0) })
-        else {
+        let number = { (index: Int) in String(validating: fields[index], as: UTF8.self).flatMap { Int32($0) } }
+        guard fields.count > 3, let parent = number(1), let group = number(2), let session = number(3) else {
             return nil
         }
         let name = String(validating: bytes[(open + 1)..<close], as: UTF8.self) ?? ""
-        return Stat(name: name, parent: parent, group: group)
+        return Stat(name: name, parent: parent, group: group, session: session)
     }
 
     /// The NUL-ended fields of `cmdline` or `environ`; a field that is not UTF-8 reads as empty.
