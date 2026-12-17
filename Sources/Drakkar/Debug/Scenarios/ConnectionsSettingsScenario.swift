@@ -51,6 +51,7 @@ enum ConnectionsSettingsScenario {
     static let scenario = Scenario(
         block: .settings,
         covers: ScenarioPaths(
+            "Sources/Drakkar/Debug/Scenarios/ConnectionsSettingsScenario+List.swift",
             "Sources/DrakkarUI/Settings/ConnectionsPage.swift",
             "Sources/DrakkarUI/Settings/ConnectionsPageState.swift",
             "Sources/DrakkarUI/Settings/ConnectionsDialogs.swift",
