@@ -228,7 +228,8 @@ extension AppStore {
             // A subagent's copy: its row is current while it stands for the copy; the record stays, so an Add goes on.
             kept =
                 project.isGroupCopy(own.workspace)
-                ? project.removalHold(of: own.workspace, folders: retiring.folders, checking: .running)?.sentence
+                ? project.removalHold(of: own.workspace, folders: retiring.folders, checking: .running)?
+                    .sentence(of: own.workspace.name)
                 : RemovalSnapshot.changedMeanwhile
         } else if !review.isCurrent(own.workspace) {
             kept = RemovalSnapshot.changedMeanwhile
@@ -243,7 +244,8 @@ extension AppStore {
                     group: retiring.group,
                     checking: checks,
                     agreedUnsaved: own.agreedUnsaved
-                )?.sentence
+                )?
+                .sentence(of: own.workspace.name)
         }
         if kept == nil {
             // Being removed now: a setup there waits for the outcome, in every project's store. Only the paths this
@@ -311,7 +313,8 @@ extension AppStore {
             folders: retiring.folders,
             checking: checks,
             agreedUnsaved: own.agreedUnsaved
-        )?.sentence
+        )?
+        .sentence(of: own.workspace.name)
     }
 
     /// Retires the tabs of the folders at the normalized paths `keys` before they go, under the trash batch `batch`;
@@ -332,7 +335,7 @@ extension AppStore {
         else { return nil }
         let checks: RemovalChecks = [.reviewBusy, .finishing, .running, .unsaved]
         if let hold = project.removalHold(of: workspace, folders: retiring.folders, checking: checks) {
-            return hold.sentence
+            return hold.sentence(of: workspace.name)
         }
         // Another client's Delete now is none of the window's deferred ones, whatever pane asked.
         let asked = retiring.delete == nil ? review.deferredInHost[retiring.caller] : nil
@@ -342,7 +345,7 @@ extension AppStore {
             return Self.copyInTab(copy)
         }
         let notes = review.notes(of: workspace).count
-        return notes > 0 ? WorkspaceHold.unsentNotes(notes).sentence : nil
+        return notes > 0 ? WorkspaceHold.unsentNotes(notes).sentence(of: workspace.name) : nil
     }
 
     /// Why the window keeps the workspace of several repositories of `retiring` from a Delete it did not ask for: what
@@ -359,7 +362,7 @@ extension AppStore {
             group: retiring.group,
             checking: [.reviewBusy, .finishing, .running, .unsaved]
         )
-        if let hold { return hold.sentence }
+        if let hold { return hold.sentence(of: workspace.name) }
         let asked = retiring.delete == nil ? review.deferredInHost[retiring.caller] : nil
         let tabs = asked?.tabs ?? Set(project.tabs(for: workspace).map(\.id))
         return review.keepsAfterTurn(workspace, tabs: tabs, paneID: retiring.caller)

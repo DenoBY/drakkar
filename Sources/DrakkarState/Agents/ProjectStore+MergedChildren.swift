@@ -219,7 +219,8 @@ extension ProjectStore {
             folders: retiring.folders,
             group: retiring.group,
             checking: [.reviewBusy, .finishing, .running, .onlyIdleAgents, .unsaved]
-        )?.sentence
+        )?
+        .sentence(of: workspace.name)
     }
 
     /// Undo on the notice of a merged child Drakkar removed, or of Clean up: brings the folders back.

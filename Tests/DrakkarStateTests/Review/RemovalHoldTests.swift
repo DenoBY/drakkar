@@ -89,11 +89,15 @@ struct RemovalHoldTests {
         #expect(project.removalHold(of: workspace, folders: folders, checking: .workingAgent) == nil)
     }
 
-    @Test("Each hold reads as one sentence, the same for the user and the agent")
+    @Test("Each hold reads as one sentence that names the workspace, the same for the user and the agent")
     func sentences() {
-        #expect(WorkspaceHold.setupRunning.sentence == "A setup or teardown is running in it. Try again once it ends.")
-        #expect(WorkspaceHold.unsavedFiles(1).sentence == "It has 1 unsaved file.")
-        #expect(WorkspaceHold.unsentNotes(2).sentence == "It has 2 unsent review notes.")
-        #expect(WorkspaceHold.openDialog("Merge").sentence == "It is open in Review's Merge dialog.")
+        #expect(WorkspaceHold.beingCreated.sentence(of: "ws-3") == "ws-3 is still being created.")
+        #expect(
+            WorkspaceHold.setupRunning.sentence(of: "ws-3")
+                == "ws-3's setup or teardown is running. Try again once it ends."
+        )
+        #expect(WorkspaceHold.unsavedFiles(1).sentence(of: "ws-3") == "ws-3 has 1 unsaved file.")
+        #expect(WorkspaceHold.unsentNotes(2).sentence(of: "ws-3") == "ws-3 has 2 unsent review notes.")
+        #expect(WorkspaceHold.openDialog("Merge").sentence(of: "ws-3") == "ws-3 is open in Review's Merge dialog.")
     }
 }

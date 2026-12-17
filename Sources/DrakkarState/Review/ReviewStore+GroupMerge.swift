@@ -766,7 +766,7 @@ extension ReviewStore {
             if deleteAfter { forget(delete) }
             return answer.result
         }
-        if change.hold == .beingFinished, done.projects.isEmpty, done.refusal == WorkspaceHold.beingFinished.sentence {
+        if change.hold == .beingFinished, done.projects.isEmpty, done.refusal == change.hold?.reason(of: name) {
             notice = Self.busyNotice(workspace, "not merged")
         }
         let asked = GroupMergeAsk(done: done, delete: delete)

@@ -118,13 +118,13 @@ extension HostEngine {
     private func stop(_ target: AgentDeleteTarget, folders: Set<String>, _ ask: AgentDeleteAsk) async -> String? {
         let name = target.name
         let hold = ask.facts.hold
-        if let open = dialog(at: target.key) { return WorkspaceHold.openDialog(open).sentence }
+        if let open = dialog(at: target.key) { return WorkspaceHold.openDialog(open).sentence(of: name) }
         let busy = busyStatuses(in: folders, besides: ask.agentID)
         if !busy.isEmpty { return AgentStatus.busyRefusal(of: name, statuses: busy) }
         // Review busy keeps a workspace of several repositories before what runs in it, as the window always did.
-        if target.group != nil, hold == .reviewBusy { return WorkspaceHold.reviewBusy.sentence }
-        if let running = await running(in: target, rows: ask.rows) { return running.sentence }
-        return hold?.reason
+        if target.group != nil, hold == .reviewBusy { return WorkspaceHold.reviewBusy.sentence(of: name) }
+        if let running = await running(in: target, rows: ask.rows) { return running.sentence(of: name) }
+        return hold?.reason(of: name)
     }
 
     /// What runs in `target` that keeps a Delete from it: as the window's rows show it being made or deleted, else as

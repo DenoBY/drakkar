@@ -236,7 +236,11 @@ struct MergeWorkspaceToolTests {
         let result = await merge(fixture, ["workspace": .string(fixture.name), "delete": true])
         #expect(!result.isError, "\(result.text)")
         #expect(result.text.hasPrefix("Merged"))
-        #expect(result.text.contains("\(fixture.workspace.name) was kept, not deleted: It has 1 unsent review note."))
+        #expect(
+            result.text.contains(
+                "\(fixture.workspace.name) was kept, not deleted: \(fixture.workspace.name) has 1 unsent review note."
+            )
+        )
         #expect(fixture.disk.exists(fixture.workspace.path))
         #expect(read("work.txt", in: fixture.repo) == "work\n")
         guard case .failure(let title, let detail)? = review.notice else {
@@ -244,7 +248,7 @@ struct MergeWorkspaceToolTests {
             return
         }
         #expect(title == "Merged; \(fixture.workspace.name) kept")
-        #expect(detail == "It has 1 unsent review note.")
+        #expect(detail == "\(fixture.workspace.name) has 1 unsent review note.")
     }
 
     /// Opens `shared.txt` of the workspace in the editor and types in it, autosave off: its edits are not on disk.
@@ -269,7 +273,11 @@ struct MergeWorkspaceToolTests {
         let (files, document) = try await unsavedFile(in: fixture)
         let result = await merge(fixture, ["workspace": .string(fixture.name), "delete": true])
         #expect(!result.isError, "\(result.text)")
-        #expect(result.text.contains("\(fixture.workspace.name) was kept, not deleted: It has 1 unsaved file."))
+        #expect(
+            result.text.contains(
+                "\(fixture.workspace.name) was kept, not deleted: \(fixture.workspace.name) has 1 unsaved file."
+            )
+        )
         #expect(fixture.disk.exists(fixture.workspace.path))
         #expect(files.tabs.contains { $0 === document })
         #expect(document.isDirty)
@@ -757,7 +765,7 @@ struct MergeWorkspaceToolTests {
         fixture.disk.app.handle(ClaudeHookEvent(name: .stop, sessionID: workspaceSession, agentID: agent))
         #expect(await eventually { review.deferredInHost.isEmpty && !review.isRunning })
         guard case .failure(_, let reason)? = review.notice else { return }
-        #expect(reason == "It is open in Review's Delete dialog.")
+        #expect(reason == "\(fixture.workspace.name) is open in Review's Delete dialog.")
         #expect(fixture.disk.exists(fixture.workspace.path))
     }
 
@@ -780,7 +788,7 @@ struct MergeWorkspaceToolTests {
         let fixture = try await fixture()
         await fixture.review.beginMerge(fixture.workspace)
         let result = await merge(fixture, ["workspace": .string(fixture.name)])
-        #expect(result.text == "Not merged: It is open in Review's Merge dialog.")
+        #expect(result.text == "Not merged: \(fixture.workspace.name) is open in Review's Merge dialog.")
         #expect(read("work.txt", in: fixture.repo) == nil)
     }
 
@@ -937,7 +945,7 @@ struct MergeWorkspaceToolTests {
         fixture.project.finishingByUser.insert(PathKey.normalized(fixture.workspace.path))
         let result = await merge(fixture, ["workspace": .string(fixture.name)])
         #expect(result.isError)
-        #expect(result.text.contains("It is being merged or removed right now."))
+        #expect(result.text.contains("\(fixture.workspace.name) is being merged or removed right now."))
         #expect(read("work.txt", in: fixture.repo) == nil)
     }
 

@@ -81,7 +81,7 @@ struct RunningNowTests {
             // Its own agent, still at work, asks: another agent at work there would refuse first.
             let delete = await server.call(DrakkarMCPTools.deleteWorkspace, as: started.agentID)
             #expect(delete.isError)
-            let refusal = WorkspaceHold.setupRunning.sentence
+            let refusal = WorkspaceHold.setupRunning.sentence(of: "fix-it")
             #expect(delete.text == "Not deleted: \(refusal)", "\(delete.text)")
             await server.engine.clientScript(request, running: false)
         }

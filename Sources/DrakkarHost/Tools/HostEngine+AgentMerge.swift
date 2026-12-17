@@ -172,10 +172,10 @@ extension HostEngine {
     ///   - ask: How the agent asks; its own turn keeps nothing.
     /// - Returns: The refusal in the agent's words.
     private func stop(_ target: AgentMergeTarget, folders: Set<String>, _ ask: AgentMergeAsk) -> String? {
-        if let open = dialog(at: target.key) { return WorkspaceHold.openDialog(open).sentence }
+        if let open = dialog(at: target.key) { return WorkspaceHold.openDialog(open).sentence(of: target.name) }
         let busy = busyStatuses(in: folders, besides: ask.agentID)
         if !busy.isEmpty { return AgentStatus.busyRefusal(of: target.name, statuses: busy) }
-        return ask.facts.hold?.reason
+        return ask.facts.hold?.reason(of: target.name)
     }
 
     /// Words what the engine's Merge did for the agent's answer.

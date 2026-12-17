@@ -89,7 +89,7 @@ extension ReviewStore {
             folders: [],
             group: own ? nil : group.id,
             checking: own ? .reviewBusy : [.reviewBusy, .finishing]
-        ).map(WorkspaceChangeFacts.Hold.init)
+        ).map { WorkspaceChangeFacts.Hold($0, name: workspace.name) }
     }
 
     /// The agent's answer to a Delete of the workspace of several repositories `name` whose answer was lost.

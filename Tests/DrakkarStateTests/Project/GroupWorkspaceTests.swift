@@ -685,7 +685,7 @@ struct GroupWorkspaceTests {
             return
         }
 
-        #expect(refusal.withLock { $0 } == "A project is being added to it. Try again once that is done.")
+        #expect(refusal.withLock { $0 } == WorkspaceHold.addingProject.sentence(of: model.name))
         let group = try #require(disk.app.workspaceGroups.first)
         #expect(group.members.map(\.project.lastPathComponent) == ["api", "docs"])
         #expect(disk.exists(group.folder))

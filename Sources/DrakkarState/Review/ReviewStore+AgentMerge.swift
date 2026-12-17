@@ -357,8 +357,12 @@ extension ReviewStore {
     /// - Returns: One sentence; `nil` when the workspace may go.
     func keepsAfterTurn(_ workspace: WorkspaceModel, tabs asked: Set<UUID>, paneID: String) -> String? {
         guard let project else { return nil }
-        if let open = openDialogName(of: workspace) { return WorkspaceHold.openDialog(open).sentence }
-        if hasWorkingAgent(in: workspace, besides: nil) { return WorkspaceHold.agentWorking.sentence }
+        if let open = openDialogName(of: workspace) {
+            return WorkspaceHold.openDialog(open).sentence(of: workspace.name)
+        }
+        if hasWorkingAgent(in: workspace, besides: nil) {
+            return WorkspaceHold.agentWorking.sentence(of: workspace.name)
+        }
         let tabs = project.tabs(for: workspace)
         if tabs.contains(where: { !asked.contains($0.id) }) { return "A tab was opened in it after the merge." }
         let others = tabs.filter { tab in !tab.orderedPanes.contains { $0.agentID == paneID } }

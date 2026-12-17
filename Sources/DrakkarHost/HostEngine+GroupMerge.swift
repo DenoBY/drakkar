@@ -52,13 +52,13 @@ extension HostEngine {
         if !request.byUser {
             // The asking client checks its own dialogs as they are now: what it told may be a moment old.
             if let open = dialog(at: folder, besides: origin) {
-                return refused(WorkspaceHold.openDialog(open).sentence)
+                return refused(WorkspaceHold.openDialog(open).sentence(of: name))
             }
             let busy = busyStatuses(in: Self.folders(of: group), besides: request.caller)
             if !busy.isEmpty { return refused(AgentStatus.busyRefusal(of: name, statuses: busy)) }
         }
         guard claimRemoval(of: folder) else {
-            return refused(WorkspaceHold.beingFinished.sentence)
+            return refused(WorkspaceHold.beingFinished.sentence(of: name))
         }
         var done = await mergeGroupClaimed(params, group: group, parts: parts)
         deletes.removing.remove(folder)
@@ -149,7 +149,7 @@ extension HostEngine {
         let byAgent = !params.request.byUser
         if byAgent, delete.copy != nil { return ended(kept("Only the user deletes an agent's copy.")) }
         if byAgent, let stop = await agentStop(request, delete) { return ended(stop) }
-        if let busy = claimGroupRemoval(of: folder) { return ended(kept(busy)) }
+        if let hold = claimGroupRemoval(of: folder) { return ended(kept(hold.sentence(of: request.told.name))) }
         defer { deletes.removing.remove(folder) }
         let read: GroupRemovalRead
         switch await deleter.groupRead(delete, agents: deleteAgents) {

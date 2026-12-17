@@ -109,8 +109,8 @@ struct WindowDeleteToolTests {
     func windowFactsRefuse() async throws {
         let fixture = try await fixture()
         let busy = await fixture.delete(fixture.facts(caller: "pane-main", hold: .beingFinished))
-        #expect(busy.isError && busy.text == "Not deleted: \(WorkspaceHold.beingFinished.sentence)")
-        #expect(busy.change == Self.kept(WorkspaceHold.beingFinished.sentence))
+        #expect(busy.isError && busy.text == "Not deleted: \(WorkspaceHold.beingFinished.sentence(of: fixture.name))")
+        #expect(busy.change == Self.kept(WorkspaceHold.beingFinished.sentence(of: fixture.name)))
         let row = WorkspaceRowsFacts.Row(
             path: fixture.key,
             note: "No tab open",
@@ -126,15 +126,18 @@ struct WindowDeleteToolTests {
             fixture.facts(caller: "pane-main"),
             rows: WorkspaceRowsFacts(rows: [row], creating: [])
         )
-        let stillCreated = WorkspaceHold.beingCreated.sentence
+        let stillCreated = WorkspaceHold.beingCreated.sentence(of: fixture.name)
         #expect(creating.text == "Not deleted: \(stillCreated)" && creating.change == Self.kept(stillCreated))
         let notes = await fixture.delete(fixture.facts(caller: "pane-main", unsentNotes: 1))
-        #expect(notes.isError && notes.text == "Not deleted: It has 1 unsent review note.", "\(notes.text)")
+        #expect(
+            notes.isError && notes.text == "Not deleted: \(fixture.name) has 1 unsent review note.",
+            "\(notes.text)"
+        )
         guard case .deleted(let done)? = notes.change, case .kept(let refusal) = done.outcome else {
             Issue.record("expected the Delete kept, got \(String(describing: notes.change))")
             return
         }
-        #expect(refusal.reason == "It has 1 unsent review note.")
+        #expect(refusal.reason == "\(fixture.name) has 1 unsent review note.")
         #expect(FileManager.default.fileExists(atPath: fixture.folder.path(percentEncoded: false)))
         await fixture.server.finish()
     }

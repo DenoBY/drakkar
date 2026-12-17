@@ -24,20 +24,20 @@ package enum WorkspaceHold: Sendable, Hashable {
     /// A Review dialog about it is open: `Merge`, `Conflicts` or `Delete`.
     case openDialog(String)
 
-    /// The refusal as the user and the agent read it.
-    package var sentence: String {
+    /// Returns the refusal about the workspace `name` as the user and the agent read it.
+    package func sentence(of name: String) -> String {  // swiftlint:disable:this cyclomatic_complexity
         switch self {
         case .reviewBusy: "Review is running another merge, push or delete. Try again when it is done."
-        case .beingFinished: "It is being merged or removed right now. Try again when that is done."
-        case .addingProject: "A project is being added to it. Try again once that is done."
-        case .beingCreated: "It is still being created."
-        case .beingDeleted: "It is being deleted already."
-        case .setupRunning: "A setup or teardown is running in it. Try again once it ends."
-        case .agentWorking: "An agent in it is working."
-        case .notOnlyIdleAgents: "Something other than an idle agent is open in it."
-        case .unsavedFiles(let count): "It has " + plural(count, "unsaved file", "unsaved files") + "."
-        case .unsentNotes(let count): "It has " + plural(count, "unsent review note", "unsent review notes") + "."
-        case .openDialog(let dialog): "It is open in Review's \(dialog) dialog."
+        case .beingFinished: "\(name) is being merged or removed right now. Try again when that is done."
+        case .addingProject: "\(name) is getting a project added. Try again once that is done."
+        case .beingCreated: "\(name) is still being created."
+        case .beingDeleted: "\(name) is being deleted already."
+        case .setupRunning: "\(name)'s setup or teardown is running. Try again once it ends."
+        case .agentWorking: "\(name)'s agent is still working."
+        case .notOnlyIdleAgents: "\(name) has something other than an idle agent open."
+        case .unsavedFiles(let count): "\(name) has " + plural(count, "unsaved file") + "."
+        case .unsentNotes(let count): "\(name) has " + plural(count, "unsent review note") + "."
+        case .openDialog(let dialog): "\(name) is open in Review's \(dialog) dialog."
         }
     }
 }
