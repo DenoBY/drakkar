@@ -3,20 +3,11 @@ import DrakkarCore
 import DrakkarState
 
 extension MergeEditorCanvas {
-    /// How a side of a change runs through its gutter.
-    enum Ribbon {
-        /// The side waits: its rows, the result's and the bend between them filled.
-        case open
-        /// The side of a conflict still waiting after the other was taken: a faint fill, no strip where a column
-        /// has no line.
-        case pending
-        /// Resolved: a dotted outline.
-        case outline
-    }
-
     /// How a change paints its rows: each side's ribbon, the fill of waiting rows by the change's type, the
     /// outline's colour and how its changed words are marked.
     struct Look {
+        typealias Ribbon = MergeEditorModel.Ribbon
+
         /// The ribbon of each side; `nil` where the side kept the base, or was taken while the other waits.
         var left: Ribbon?
         var right: Ribbon?
@@ -29,21 +20,22 @@ extension MergeEditorCanvas {
         /// The outline's colour over the code's background: the marker's tone, purple for a join.
         var outline: RGBA
         var word: LineHighlight.Style
+        /// Whether the result's rows are filled in the left gutter and in the right one.
+        var resultInGutters: (left: Bool, right: Bool)
+        /// Whether the result's changed words are marked.
+        var marksResultWords: Bool
 
         init(_ change: MergeEditorModel.Change, isCurrent: Bool) {
-            func ribbon(_ side: MergeEditorModel.Side) -> Ribbon? {
-                guard change.kind.changes(side) else { return nil }
-                if let waiting = change.waitingSide { return waiting == side ? .pending : nil }
-                return !change.isResolved && change.state(of: side) == .open ? .open : .outline
-            }
-            left = ribbon(.left)
-            right = ribbon(.right)
+            left = change.ribbon(of: .left)
+            right = change.ribbon(of: .right)
             isHalf = change.waitingSide != nil
             let palette = MergePalette(change.type, isCurrent: isCurrent)
             fill = palette.fill
             resultFill = isHalf ? Theme.Color.mergeConflictPendingFill : change.isResolved ? nil : fill
             outline = (change.isMerged ? Theme.Color.mergeMarkerMerged : palette.tone).over(Theme.Color.surfaceTerminal)
             word = change.kind.isConflict ? .conflictWord : .changeWord
+            resultInGutters = (change.fillsResult(inGutterOf: .left), change.fillsResult(inGutterOf: .right))
+            marksResultWords = change.marksResultWords
         }
 
         func ribbon(_ side: MergeEditorModel.Side) -> Ribbon? {
@@ -59,13 +51,9 @@ extension MergeEditorCanvas {
             }
         }
 
-        /// Whether the result's rows are filled in the gutter of `side`: its ribbon waits; in the left gutter, where
-        /// the result's numbers are, also while a half-taken conflict waits on either side.
+        /// Whether the result's rows are filled in the gutter of `side`.
         func fillsResult(in side: MergeEditorModel.Side) -> Bool {
-            switch ribbon(side) {
-            case .open, .pending: true
-            case .outline, nil: side == .left && isHalf
-            }
+            side == .left ? resultInGutters.left : resultInGutters.right
         }
 
         /// What a side's rows get in its column.
@@ -86,9 +74,6 @@ extension MergeEditorCanvas {
                 outline: left == .outline || right == .outline ? outline : nil
             )
         }
-
-        /// Whether the result's changed words are marked: the change waits and no side is taken.
-        var marksResultWords: Bool { resultFill != nil && !isHalf }
     }
 
     /// What a change's rows get in one column.

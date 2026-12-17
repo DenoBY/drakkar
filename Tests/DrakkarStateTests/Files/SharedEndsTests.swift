@@ -1,6 +1,6 @@
 import Testing
 
-@testable import DrakkarUI
+@testable import DrakkarState
 
 @Suite("The ends two texts share")
 struct SharedEndsTests {
@@ -26,5 +26,16 @@ struct SharedEndsTests {
         #expect(piece(from: "let a = 1", to: "let ab = 1") == ("", "b"))
         #expect(piece(from: "abc", to: "abc") == ("", ""))
         #expect(piece(from: "a\u{1F600}b", to: "a\u{1F600}cb") == ("", "c"))
+    }
+
+    @Test("The replacement turns the old text into the new one; the same texts need none")
+    func replacement() throws {
+        #expect(SharedEnds.replacement(from: "abc", to: "abc") == nil)
+        let change = try #require(SharedEnds.replacement(from: "let a = 1\nb", to: "let ab = 2\nb"))
+        #expect(change == SharedEnds.Replacement(range: 5..<9, text: "b = 2"))
+        let emoji = try #require(SharedEnds.replacement(from: "a\u{1F600}b", to: "a\u{1F603}b"))
+        #expect(emoji == SharedEnds.Replacement(range: 1..<3, text: "\u{1F603}"))
+        #expect(SharedEnds.replacement(from: "", to: "x") == SharedEnds.Replacement(range: 0..<0, text: "x"))
+        #expect(SharedEnds.replacement(from: "xy", to: "") == SharedEnds.Replacement(range: 0..<2, text: ""))
     }
 }

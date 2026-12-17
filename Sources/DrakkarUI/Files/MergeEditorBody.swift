@@ -34,13 +34,13 @@ final class MergeEditorBody: FlippedView, DialogBody, NSTextViewDelegate {
     var textView: CodeTextView { canvas.textView }
 
     init(_ input: MergeEditorInput) {
+        // Non-conflicting changes are taken before the text loads, so Undo does not step back over them.
         model = MergeEditorModel(
-            base: Self.lines(input.base),
-            left: Self.lines(input.left),
-            right: Self.lines(input.right)
+            base: input.base,
+            left: input.left,
+            right: input.right,
+            takingNonConflicting: input.takesNonConflicting
         )
-        // Taken before the text loads, so Undo does not step back over them.
-        if input.takesNonConflicting { model.applyNonConflicting(.both) }
         language = SyntaxLanguage.forPath(input.path)
         toolbar = MergeEditorToolbar(left: input.leftSide.name, right: input.rightSide.name)
         header = MergeEditorHeader(input)
@@ -111,10 +111,6 @@ final class MergeEditorBody: FlippedView, DialogBody, NSTextViewDelegate {
         )
     }
 
-    private static func lines(_ text: String) -> [String] {
-        text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
-    }
-
     // MARK: DialogBody
 
     func height(forWidth width: CGFloat) -> CGFloat {
@@ -160,9 +156,9 @@ final class MergeEditorBody: FlippedView, DialogBody, NSTextViewDelegate {
     /// down, and the code back to the lines' start; puts the caret at the start of the conflict's first line in the
     /// result.
     private func revealCurrent() {
-        guard let index = model.currentConflict, let top = canvas.resultTop(ofChange: index) else { return }
-        let start = model.result.prefix(model.changes[index].resultRange.lowerBound)
-            .reduce(0) { $0 + $1.utf16.count + 1 }
+        guard let index = model.currentConflict, let top = canvas.resultTop(ofChange: index),
+            let start = model.currentConflictOffset
+        else { return }
         isRevealing = true
         textView.setSelectedRange(NSRange(location: min(start, (textView.string as NSString).length), length: 0))
         isRevealing = false
@@ -190,18 +186,15 @@ final class MergeEditorBody: FlippedView, DialogBody, NSTextViewDelegate {
     ///
     /// Undo starts over: the steps before would land on another text.
     private func followModel() {
-        guard let storage = textView.textStorage else { return }
-        let old = Array(storage.string.utf16)
-        let new = Array(model.resultText.utf16)
-        let (prefix, suffix) = SharedEnds.of(old, new)
-        guard prefix + suffix < max(old.count, new.count) else { return }
-        let replaced = NSRange(location: prefix, length: old.count - prefix - suffix)
-        let piece = String(decoding: new[prefix..<(new.count - suffix)], as: UTF16.self)
+        guard let storage = textView.textStorage,
+            let replacement = SharedEnds.replacement(from: storage.string, to: model.resultText)
+        else { return }
+        let range = replacement.range
         isFollowingModel = true
         storage.beginEditing()
         storage.replaceCharacters(
-            in: replaced,
-            with: NSAttributedString(string: piece, attributes: CodeTextView.baseAttributes)
+            in: NSRange(location: range.lowerBound, length: range.count),
+            with: NSAttributedString(string: replacement.text, attributes: CodeTextView.baseAttributes)
         )
         storage.endEditing()
         isFollowingModel = false
@@ -210,7 +203,7 @@ final class MergeEditorBody: FlippedView, DialogBody, NSTextViewDelegate {
             to: storage,
             language: language,
             semantic: [],
-            edited: NSRange(location: prefix, length: (piece as NSString).length)
+            edited: NSRange(location: range.lowerBound, length: replacement.text.utf16.count)
         )
     }
 
@@ -375,22 +368,5 @@ final class MergeGutterFoot: Surface {
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         fatalError("init(coder:) is not supported")
-    }
-}
-
-/// What two texts share at their start and at their end, so only the middle is replaced.
-enum SharedEnds {
-    /// Counts the UTF-16 units `old` and `new` share at their start and at their end, never splitting a surrogate
-    /// pair: half an emoji would go into the text as U+FFFD.
-    static func of(_ old: [UInt16], _ new: [UInt16]) -> (prefix: Int, suffix: Int) {
-        var prefix = 0
-        while prefix < min(old.count, new.count), old[prefix] == new[prefix] { prefix += 1 }
-        if prefix > 0, UTF16.isLeadSurrogate(new[prefix - 1]) { prefix -= 1 }
-        var suffix = 0
-        while suffix < min(old.count, new.count) - prefix, old[old.count - 1 - suffix] == new[new.count - 1 - suffix] {
-            suffix += 1
-        }
-        if suffix > 0, UTF16.isTrailSurrogate(new[new.count - suffix]) { suffix -= 1 }
-        return (prefix, suffix)
     }
 }
