@@ -108,7 +108,10 @@ struct RefreshBenchmarks {
             copies: copies
         )
         let agents = (0..<50).flatMap { index in
-            ["\(root)/.claude/worktrees/agent-\(index)", "/var/folders/xy/T/drakkar/repo/.claude/worktrees/agent-\(index)"]
+            [
+                "\(root)/.claude/worktrees/agent-\(index)",
+                "/var/folders/xy/T/drakkar/repo/.claude/worktrees/agent-\(index)",
+            ]
         }
         let filter = WorktreeEventFilter(ignoring: agents, keeping: ["\(root)/.git/worktrees"])
         let paths: [String] = (0..<1000).map { index in

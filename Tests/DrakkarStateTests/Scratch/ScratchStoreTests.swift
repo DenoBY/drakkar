@@ -258,7 +258,9 @@ struct ScratchStoreTests {
         fixture.harness.sessions.lostTranscripts.withLock { $0 = ["s1"] }
         fixture.app.keyWindowID = fixture.window.id
         fixture.scratch.show()
-        #expect(await eventually { fixture.scratch.screen == .didNotStart(.folderNotFound(gone, home: .homeDirectory)) })
+        #expect(
+            await eventually { fixture.scratch.screen == .didNotStart(.folderNotFound(gone, home: .homeDirectory)) }
+        )
         #expect(fixture.scratch.currentSession == nil)
         #expect(fixture.app.snapshot().scratch == nil)
     }
@@ -657,7 +659,9 @@ struct ScratchStoreTests {
         let fixture = try await fixture(saved: saved)
         fixture.app.keyWindowID = fixture.window.id
         fixture.scratch.show()
-        #expect(await eventually { fixture.scratch.screen == .didNotStart(.folderNotFound(gone, home: .homeDirectory)) })
+        #expect(
+            await eventually { fixture.scratch.screen == .didNotStart(.folderNotFound(gone, home: .homeDirectory)) }
+        )
         #expect(fixture.scratch.pane == nil)
         #expect(fixture.scratch.status == .error)
         #expect(fixture.scratch.statusWord == "error")
@@ -678,7 +682,9 @@ struct ScratchStoreTests {
         let fixture = try await fixture(settings: ScratchSettings(folder: missing))
         fixture.scratch.show()
         let folder = URL(filePath: missing, directoryHint: .isDirectory)
-        #expect(await eventually { fixture.scratch.screen == .didNotStart(.folderNotFound(folder, home: .homeDirectory)) })
+        #expect(
+            await eventually { fixture.scratch.screen == .didNotStart(.folderNotFound(folder, home: .homeDirectory)) }
+        )
         #expect(await fixture.harness.files.kind(of: folder) == nil)
     }
 
