@@ -277,8 +277,7 @@ final class DiskWorkspaces {
         let client: any GitClient = thisMac.map { HostGitClient(client: $0.client) } ?? CLIGitClient(runner: runner)
         let claudeHome = ClaudeHome(root: base.appending(path: "claude", directoryHint: .isDirectory))
         return StoreServices(
-            git: client,
-            fetcher: RepositoryFetcher(git: client),
+            git: MachineGit(git: client, workspaceSettings: WorkspaceSettingsDisk(log: DrakkarLog.silent, git: client)),
             worktrees: GitWorktreeManager(
                 git: client,
                 workspaceSettings: WorkspaceSettingsDisk(log: DrakkarLog.silent),
@@ -300,7 +299,6 @@ final class DiskWorkspaces {
             fileWatcher: FakeWatcher(),
             folderWatcher: FakeWatcher(),
             files: DiskFileProbe(),
-            workspaceSettings: WorkspaceSettingsDisk(log: DrakkarLog.silent, git: client),
             agentFiles: AgentFilesSync.onThisMac,
             environment: [:],
             // Through the host, the list is the host's, which tells when a workspace comes or goes past the app.
@@ -311,10 +309,6 @@ final class DiskWorkspaces {
             preferences: preferences,
             commandLines: DarwinProcessTable(),
             leftBehind: MachineProcesses.onThisMac(claude: claudeHome),
-            workspaceFiles: LocalWorkspaceFileTools(
-                git: client,
-                settings: WorkspaceSettingsDisk(log: DrakkarLog.silent, git: client)
-            ),
             workspaceRuns: workspaceRuns,
             supportFolder: base.appending(path: "support", directoryHint: .isDirectory),
             createFolder: { try FolderMaker().make(at: $0) }

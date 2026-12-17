@@ -56,7 +56,13 @@ final class ConnectionsHarnessFixture {
     init(state: String, folder: AppSupportFolder, home: URL, runner: any ProcessRunner) {
         self.state = state
         self.home = home
-        config = ConnectionsConfig(folder: folder, keychain: ThrowawayKeychain())
+        let connections = ConnectionServices(
+            folder: folder,
+            keychain: ThrowawayKeychain(),
+            client: MCPClient(),
+            processes: runner
+        )
+        config = connections.config
         let agent = AutomationLaunchAgent(
             bundleID: "dev.drakkar.harness",
             launchAgents: home.appending(path: "LaunchAgents", directoryHint: .isDirectory),
@@ -67,32 +73,19 @@ final class ConnectionsHarnessFixture {
             folder: folder,
             trash: FileFlowStore.trash(into: home.appending(path: "Trash", directoryHint: .isDirectory))
         )
-        let mcp = MCPClient()
-        services = AutomationServices(
+        services = AutomationAssembly.services(
             folder: folder,
-            host: HostAutomations(client: client),
-            inbox: HostInbox(client: client),
-            connections: config,
-            background: AutomationBackgroundControl(
-                agent: agent,
-                ownsJob: false,
-                processes: runner,
-                program: "/usr/bin/false"
-            ),
-            launchAgent: agent,
-            isFromApp: false,
-            usesStandardFolder: false,
-            client: mcp,
-            agentChanges: AgentChangeLog(folder: folder),
-            toldChanges: AutomationChangeLog(folder: folder),
-            callJournal: ConnectionCallJournal(folder: folder),
-            knownHosts: SSHKnownHosts(folder: folder, processes: runner),
-            sshRunner: SSHConnectionRunner(folder: folder, connections: config, processes: runner),
-            sessionFolder: AutomationSessionFolder(folder: folder),
+            thisMac: client,
             home: home,
-            gateway: MacConnectionGateway(folder: folder, config: config, client: mcp, processes: runner),
-            signIns: config.signIns,
-            renameQueue: SignInRenameQueue(folder: folder)
+            connections: connections,
+            job: AutomationAssembly.Job(
+                agent: agent,
+                program: "/usr/bin/false",
+                processes: runner,
+                ownsJob: false,
+                isFromApp: false,
+                usesStandardFolder: false
+            )
         )
     }
 

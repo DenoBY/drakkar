@@ -66,13 +66,11 @@ struct PlaceStoresTests {
             return ServerParts(
                 parts: { _ in
                     MachineParts(
-                        git: git,
-                        fetcher: RepositoryFetcher(git: git),
+                        git: MachineGit(git: git, workspaceSettings: WorkspaceSettingsDisk(log: DrakkarLog.silent)),
                         worktrees: worktrees,
                         sessions: sessions,
                         folderWatcher: FakeWatcher(),
                         files: files,
-                        workspaceSettings: WorkspaceSettingsDisk(log: DrakkarLog.silent),
                         agentFiles: AgentFilesSync.onThisMac,
                         inventory: FakeInventory(worktrees: worktrees),
                         occupancy: FakeOccupancy(),
@@ -80,10 +78,6 @@ struct PlaceStoresTests {
                         backlog: nil,
                         preferences: preferences,
                         workspaceRuns: WorkspaceRunCache(send: nil),
-                        workspaceFiles: LocalWorkspaceFileTools(
-                            git: git,
-                            settings: WorkspaceSettingsDisk(log: DrakkarLog.silent)
-                        ),
                         screens: PlaceScreens(
                             git: GitScreenServices(
                                 details: CLIGitClient(runner: SystemProcessRunner()),

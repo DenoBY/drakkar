@@ -54,22 +54,15 @@ package struct AutomationServices: Sendable {
         host: HostAutomations,
         inbox: HostInbox,
         store: (any AutomationStore)? = nil,
-        connections: ConnectionsConfig,
+        connections: ConnectionServices,
         background: AutomationBackgroundControl,
         launchAgent: AutomationLaunchAgent,
         isFromApp: Bool,
         usesStandardFolder: Bool,
-        client: MCPClient,
         agentChanges: AgentChangeLog,
         toldChanges: AutomationChangeLog,
-        callJournal: ConnectionCallJournal,
-        knownHosts: SSHKnownHosts,
-        sshRunner: SSHConnectionRunner,
         sessionFolder: AutomationSessionFolder,
         home: URL,
-        gateway: MacConnectionGateway,
-        signIns: any MCPSignInService,
-        renameQueue: SignInRenameQueue,
         openInBrowser: @escaping @Sendable (URL) async -> Bool = { _ in false },
         now: @escaping @Sendable () -> Date = { Date() }
     ) {
@@ -77,21 +70,21 @@ package struct AutomationServices: Sendable {
         self.host = host
         self.inbox = inbox
         self.store = store ?? host
-        self.connections = connections
+        self.connections = connections.config
         self.background = background
         self.launchAgent = launchAgent
         self.isFromApp = isFromApp
         self.usesStandardFolder = usesStandardFolder
-        self.client = client
-        self.gateway = gateway
-        self.signIns = signIns
-        self.renameQueue = renameQueue
+        self.client = connections.client
+        self.gateway = connections.gateway
+        signIns = connections.config.signIns
+        renameQueue = connections.renameQueue
         self.openInBrowser = openInBrowser
         self.agentChanges = agentChanges
         self.toldChanges = toldChanges
-        self.callJournal = callJournal
-        self.knownHosts = knownHosts
-        self.sshRunner = sshRunner
+        callJournal = connections.callJournal
+        knownHosts = connections.knownHosts
+        sshRunner = connections.sshRunner
         self.sessionFolder = sessionFolder
         self.home = home
         self.now = now

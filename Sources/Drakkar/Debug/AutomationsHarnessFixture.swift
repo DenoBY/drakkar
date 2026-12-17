@@ -36,35 +36,27 @@ enum AutomationsHarnessFixture {
             control: NoLaunchControl()
         )
         let client = HarnessAutomations.client(folder: folder, trash: FileFlowStore.trash(into: trash))
-        let connections = ConnectionsConfig(folder: folder, keychain: NoKeychain())
-        let mcp = MCPClient(clientVersion: "0.1.0")
         let processes = NoProcesses()
-        return AutomationServices(
+        let connections = ConnectionServices(
             folder: folder,
-            host: HostAutomations(client: client),
-            inbox: HostInbox(client: client),
-            connections: connections,
-            background: AutomationBackgroundControl(
-                agent: agent,
-                ownsJob: false,
-                processes: NoProcesses(),
-                program: "/usr/bin/false"
-            ),
-            launchAgent: agent,
-            // Only so that the job is asked for at all: its launchd here is the one above.
-            isFromApp: turnedOff,
-            usesStandardFolder: turnedOff,
-            client: mcp,
-            agentChanges: AgentChangeLog(folder: folder),
-            toldChanges: AutomationChangeLog(folder: folder),
-            callJournal: ConnectionCallJournal(folder: folder),
-            knownHosts: SSHKnownHosts(folder: folder, processes: processes),
-            sshRunner: SSHConnectionRunner(folder: folder, connections: connections, processes: processes),
-            sessionFolder: AutomationSessionFolder(folder: folder),
+            keychain: NoKeychain(),
+            client: MCPClient(clientVersion: "0.1.0"),
+            processes: processes
+        )
+        return AutomationAssembly.services(
+            folder: folder,
+            thisMac: client,
             home: folder.url,
-            gateway: MacConnectionGateway(folder: folder, config: connections, client: mcp, processes: processes),
-            signIns: connections.signIns,
-            renameQueue: SignInRenameQueue(folder: folder)
+            connections: connections,
+            job: AutomationAssembly.Job(
+                agent: agent,
+                program: "/usr/bin/false",
+                processes: processes,
+                ownsJob: false,
+                // Only so that the job is asked for at all: its launchd here is the one above.
+                isFromApp: turnedOff,
+                usesStandardFolder: turnedOff
+            )
         )
     }
 

@@ -6,14 +6,12 @@ import Foundation
 /// What a project's store reads and changes on its machine: its git, workspaces, files and sessions, all through
 /// the machine's host.
 package nonisolated struct MachineParts: Sendable {
-    package var git: any GitClient
-    /// Runs every `git fetch` of the machine over ``git``.
-    package var fetcher: RepositoryFetcher
+    /// The machine's git with the fetches and the workspaces' file tools over it.
+    package var git: MachineGit
     package var worktrees: any WorktreeManager
     package var sessions: any SessionStore
     package var folderWatcher: any FolderWatcher
     package var files: any FileProbe
-    package var workspaceSettings: any WorkspaceSettingsStore
     package var agentFiles: any AgentFilesSyncing
     package var inventory: any WorktreeInventory
     package var occupancy: any WorktreeOccupancy
@@ -21,19 +19,15 @@ package nonisolated struct MachineParts: Sendable {
     package var backlog: (any BacklogStorage)?
     package var preferences: (any ProjectPreferencesStorage)?
     package var workspaceRuns: any WorkspaceRunRecording
-    /// Tells what new workspaces miss and which agent files git ignores, over ``git`` and ``workspaceSettings``.
-    package var workspaceFiles: any WorkspaceFileTools
     /// What the place's Review, Files and Git windows call there.
     package var screens: PlaceScreens
 
     package init(
-        git: any GitClient,
-        fetcher: RepositoryFetcher,
+        git: MachineGit,
         worktrees: any WorktreeManager,
         sessions: any SessionStore,
         folderWatcher: any FolderWatcher,
         files: any FileProbe,
-        workspaceSettings: any WorkspaceSettingsStore,
         agentFiles: any AgentFilesSyncing,
         inventory: any WorktreeInventory,
         occupancy: any WorktreeOccupancy,
@@ -41,16 +35,13 @@ package nonisolated struct MachineParts: Sendable {
         backlog: (any BacklogStorage)?,
         preferences: (any ProjectPreferencesStorage)?,
         workspaceRuns: any WorkspaceRunRecording,
-        workspaceFiles: any WorkspaceFileTools,
         screens: PlaceScreens
     ) {
         self.git = git
-        self.fetcher = fetcher
         self.worktrees = worktrees
         self.sessions = sessions
         self.folderWatcher = folderWatcher
         self.files = files
-        self.workspaceSettings = workspaceSettings
         self.agentFiles = agentFiles
         self.inventory = inventory
         self.occupancy = occupancy
@@ -58,7 +49,6 @@ package nonisolated struct MachineParts: Sendable {
         self.backlog = backlog
         self.preferences = preferences
         self.workspaceRuns = workspaceRuns
-        self.workspaceFiles = workspaceFiles
         self.screens = screens
     }
 }
@@ -124,13 +114,11 @@ extension StoreServices {
         services.server = (id, client)
         services.serverHome = home
         services.screens = parts.screens
-        services.git = parts.git
-        services.fetcher = parts.fetcher
+        services.machineGit = parts.git
         services.worktrees = parts.worktrees
         services.sessions = parts.sessions
         services.folderWatcher = parts.folderWatcher
         services.files = parts.files
-        services.workspaceSettings = parts.workspaceSettings
         services.agentFiles = parts.agentFiles
         services.inventory = parts.inventory
         services.occupancy = parts.occupancy
@@ -138,7 +126,6 @@ extension StoreServices {
         services.backlog = parts.backlog
         services.preferences = parts.preferences
         services.workspaceRuns = parts.workspaceRuns
-        services.workspaceFiles = parts.workspaceFiles
         // This Mac's process table and shell files mean nothing there.
         services.commandLines = NoCommandLines()
         services.shellIntegration = nil

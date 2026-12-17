@@ -24,8 +24,7 @@ enum ServerPlaces {
         let maker = HostWorkspaceMaker(client: client)
         let worktrees = HostWorktrees(client: client)
         return MachineParts(
-            git: git,
-            fetcher: RepositoryFetcher(git: git),
+            git: MachineGit(git: git, workspaceSettings: settings),
             worktrees: GitWorktreeManager(
                 git: git,
                 workspaceSettings: settings,
@@ -37,7 +36,6 @@ enum ServerPlaces {
             sessions: HostSessionStore(client: client, failed: ThisMacHost.failed),
             folderWatcher: HostFolderWatcher(client: client),
             files: ThisMacHost.fileProbe(of: client),
-            workspaceSettings: settings,
             agentFiles: HostAgentFiles(client: client),
             inventory: worktrees,
             occupancy: worktrees,
@@ -45,7 +43,6 @@ enum ServerPlaces {
             backlog: HostBacklogStorage(client: client, failed: ThisMacHost.failed),
             preferences: HostProjectPreferences(client: client, failed: ThisMacHost.failed),
             workspaceRuns: HostWorkspaceRunLog(client: client, failed: ThisMacHost.failed),
-            workspaceFiles: LocalWorkspaceFileTools(git: git, settings: settings),
             screens: PlaceScreens(
                 git: GitScreenServices(details: git, files: files),
                 review: AppDelegate.makeReviewServices(thisMac: client),

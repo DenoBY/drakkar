@@ -805,8 +805,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             version: version
         )
         var services = StoreServices(
-            git: git,
-            fetcher: RepositoryFetcher(git: git),
+            git: MachineGit(git: git, workspaceSettings: HostWorkspaceSettings(client: client)),
             worktrees: environment.worktrees(
                 git: git,
                 workspaceSettings: HostWorkspaceSettings(client: client),
@@ -829,7 +828,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             fileWatcher: watcher,
             folderWatcher: HostFolderWatcher(client: client),
             files: ThisMacHost.fileProbe(of: client),
-            workspaceSettings: HostWorkspaceSettings(client: client),
             agentFiles: HostAgentFiles(client: client),
             playSound: playSound,
             // Without its .zshenv, a zsh pointed at the folder would skip the user's rc files.
@@ -843,7 +841,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             preferences: HostProjectPreferences(client: client, failed: ThisMacHost.failed),
             commandLines: DarwinProcessTable(),
             leftBehind: HostWorktrees(client: client),
-            workspaceFiles: LocalWorkspaceFileTools(git: git, settings: HostWorkspaceSettings(client: client)),
             asksFirstWorkspaceSetup: true,
             workspaceRuns: HostWorkspaceRunLog(client: client, failed: ThisMacHost.failed),
             supportFolder: folder.url,
@@ -995,39 +992,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let folder = environment.folder
         let isFromApp = BackgroundCommands.isFromApp
         let usesStandardFolder = folder.isStandard
-        let connections = ConnectionsConfig(folder: folder, keychain: environment.connectionsKeychain)
+        let connections = ConnectionServices(
+            folder: folder,
+            keychain: environment.connectionsKeychain,
+            client: MCPClient(clientVersion: version),
+            processes: runner
+        )
         let agent = AutomationLaunchAgent(
             bundleID: Bundle.main.bundleIdentifier ?? "dev.drakkar",
             launchAgents: environment.home.appending(path: "Library/LaunchAgents", directoryHint: .isDirectory),
             program: BackgroundCommands.program,
             control: SystemLaunchControl(processes: runner)
         )
-        let mcp = MCPClient(clientVersion: version).signingIn(with: connections.signIns)
-        return AutomationServices(
+        return AutomationAssembly.services(
             folder: folder,
-            host: HostAutomations(client: client),
-            inbox: HostInbox(client: client),
-            connections: connections,
-            background: AutomationBackgroundControl(
-                agent: agent,
-                ownsJob: isFromApp && usesStandardFolder,
-                processes: runner,
-                program: BackgroundCommands.program
-            ),
-            launchAgent: agent,
-            isFromApp: isFromApp,
-            usesStandardFolder: usesStandardFolder,
-            client: mcp,
-            agentChanges: AgentChangeLog(folder: folder),
-            toldChanges: AutomationChangeLog(folder: folder),
-            callJournal: ConnectionCallJournal(folder: folder),
-            knownHosts: SSHKnownHosts(folder: folder, processes: runner),
-            sshRunner: SSHConnectionRunner(folder: folder, connections: connections, processes: runner),
-            sessionFolder: AutomationSessionFolder(folder: folder),
+            thisMac: client,
             home: environment.home,
-            gateway: MacConnectionGateway(folder: folder, config: connections, client: mcp, processes: runner),
-            signIns: connections.signIns,
-            renameQueue: SignInRenameQueue(folder: folder),
+            connections: connections,
+            job: AutomationAssembly.Job(
+                agent: agent,
+                program: BackgroundCommands.program,
+                processes: runner,
+                ownsJob: isFromApp && usesStandardFolder,
+                isFromApp: isFromApp,
+                usesStandardFolder: usesStandardFolder
+            ),
             openInBrowser: environment.openInBrowser { url in await MainActor.run { NSWorkspace.shared.open(url) } }
         )
     }

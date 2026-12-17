@@ -95,8 +95,7 @@ struct SessionsHarness {
         let worktrees = FakeWorktrees(git: git)
         store = AppStore(
             services: StoreServices(
-                git: git,
-                fetcher: RepositoryFetcher(git: git),
+                git: MachineGit(git: git, workspaceSettings: WorkspaceSettingsDisk(log: DrakkarLog.silent)),
                 worktrees: worktrees,
                 adapters: AgentAdapterSet([
                     ClaudeAdapter(
@@ -112,7 +111,6 @@ struct SessionsHarness {
                 fileWatcher: FakeWatcher(),
                 folderWatcher: FakeWatcher(),
                 files: files,
-                workspaceSettings: WorkspaceSettingsDisk(log: DrakkarLog.silent),
                 agentFiles: AgentFilesSync.onThisMac,
                 environment: [:],
                 inventory: FakeInventory(worktrees: worktrees),
@@ -120,10 +118,6 @@ struct SessionsHarness {
                 preferences: preferences,
                 commandLines: DarwinProcessTable(),
                 leftBehind: MachineProcesses.onThisMac(),
-                workspaceFiles: LocalWorkspaceFileTools(
-                    git: git,
-                    settings: WorkspaceSettingsDisk(log: DrakkarLog.silent)
-                ),
                 createFolder: { try FolderMaker().make(at: $0) }
             ),
             thisMac: .inProcess()

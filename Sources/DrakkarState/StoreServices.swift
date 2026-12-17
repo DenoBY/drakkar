@@ -14,9 +14,11 @@ package struct StoreServices: Sendable {
     package internal(set) var server: (id: HostID, client: HostClient)?
     /// The home folder of the user of ``server``.
     package internal(set) var serverHome: URL?
-    package var git: any GitClient
+    /// The machine's git with the fetches and the workspaces' file tools over it.
+    package internal(set) var machineGit: MachineGit
+    package var git: any GitClient { machineGit.git }
     /// Runs every `git fetch`: coalesces overlapping ones and remembers when each repository was fetched.
-    package internal(set) var fetcher: RepositoryFetcher
+    package var fetcher: RepositoryFetcher { machineGit.fetcher }
     package var worktrees: any WorktreeManager
     /// Runs each agent: finds its program, starts its sessions and reads its own status line.
     package var adapters: AgentAdapterSet
@@ -32,7 +34,7 @@ package struct StoreServices: Sendable {
     /// Tells whether files and folders exist.
     package var files: any FileProbe
     /// Reads and writes the files of the projects' workspace settings on their machine.
-    package var workspaceSettings: any WorkspaceSettingsStore
+    package var workspaceSettings: any WorkspaceSettingsStore { machineGit.workspaceSettings }
     /// Environment the panes inherit, for the proxy exceptions of the launchers.
     package var environment: [String: String]
     /// Plays the sound of a notice shown inside the app: a macOS sound by name or a file of the user's.
@@ -62,7 +64,7 @@ package struct StoreServices: Sendable {
     /// Carries the edits of the copies' own agent files to and from their bases.
     package var agentFiles: any AgentFilesSyncing
     /// Tells what new workspaces miss and which agent files git ignores, and fills agents' copies.
-    package var workspaceFiles: any WorkspaceFileTools
+    package var workspaceFiles: any WorkspaceFileTools { machineGit.workspaceFiles }
     /// True when the first New workspace of a project never set up asks "Set up workspaces for …?";
     /// off in tests, so their New workspace makes the workspace at once.
     package var asksFirstWorkspaceSetup: Bool
@@ -97,8 +99,7 @@ package struct StoreServices: Sendable {
         (@Sendable (_ kind: AgentKind, _ configuredPath: String?, _ proxy: AgentProxy?) -> (any MoveAgent)?)?
 
     package init(
-        git: any GitClient,
-        fetcher: RepositoryFetcher,
+        git: MachineGit,
         worktrees: any WorktreeManager,
         adapters: AgentAdapterSet,
         hookServer: any HookServer,
@@ -109,7 +110,6 @@ package struct StoreServices: Sendable {
         fileWatcher: any FileWatcher,
         folderWatcher: any FolderWatcher,
         files: any FileProbe,
-        workspaceSettings: any WorkspaceSettingsStore,
         agentFiles: any AgentFilesSyncing,
         environment: [String: String] = ProcessInfo.processInfo.environment,
         playSound: @escaping @Sendable (NotificationSound) -> Void = { _ in },
@@ -123,7 +123,6 @@ package struct StoreServices: Sendable {
         preferences: (any ProjectPreferencesStorage)? = nil,
         commandLines: any ProcessCommandLines,
         leftBehind: any LeftBehindProcesses,
-        workspaceFiles: any WorkspaceFileTools,
         asksFirstWorkspaceSetup: Bool = false,
         workspaceRuns: any WorkspaceRunRecording = WorkspaceRunCache(send: nil),
         supportFolder: URL? = nil,
@@ -134,8 +133,7 @@ package struct StoreServices: Sendable {
         self.automations = automations
         self.agents = agents
         self.createFolder = createFolder
-        self.git = git
-        self.fetcher = fetcher
+        machineGit = git
         self.worktrees = worktrees
         self.adapters = adapters
         self.hookServer = hookServer
@@ -146,7 +144,6 @@ package struct StoreServices: Sendable {
         self.fileWatcher = fileWatcher
         self.folderWatcher = folderWatcher
         self.files = files
-        self.workspaceSettings = workspaceSettings
         self.environment = environment
         self.playSound = playSound
         self.shellIntegration = shellIntegration
@@ -160,7 +157,6 @@ package struct StoreServices: Sendable {
         self.commandLines = commandLines
         self.leftBehind = leftBehind
         self.agentFiles = agentFiles
-        self.workspaceFiles = workspaceFiles
         self.asksFirstWorkspaceSetup = asksFirstWorkspaceSetup
         self.workspaceRuns = workspaceRuns
         self.supportFolder = supportFolder

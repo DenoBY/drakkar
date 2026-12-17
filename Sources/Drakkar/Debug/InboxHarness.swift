@@ -26,33 +26,25 @@ enum InboxHarnessServices {
             control: SystemLaunchControl(processes: runner)
         )
         let client = HarnessAutomations.client(folder: folder, trash: trash)
-        let connections = ConnectionsConfig(folder: folder, keychain: ThrowawayKeychain())
-        let mcp = MCPClient(clientVersion: "0.0.0")
-        return AutomationServices(
+        let connections = ConnectionServices(
             folder: folder,
-            host: HostAutomations(client: client),
-            inbox: HostInbox(client: client),
-            connections: connections,
-            background: AutomationBackgroundControl(
-                agent: agent,
-                ownsJob: false,
-                processes: runner,
-                program: "/usr/bin/true"
-            ),
-            launchAgent: agent,
-            isFromApp: false,
-            usesStandardFolder: false,
-            client: mcp,
-            agentChanges: AgentChangeLog(folder: folder),
-            toldChanges: AutomationChangeLog(folder: folder),
-            callJournal: ConnectionCallJournal(folder: folder),
-            knownHosts: SSHKnownHosts(folder: folder, processes: runner),
-            sshRunner: SSHConnectionRunner(folder: folder, connections: connections, processes: runner),
-            sessionFolder: AutomationSessionFolder(folder: folder),
+            keychain: ThrowawayKeychain(),
+            client: MCPClient(clientVersion: "0.0.0"),
+            processes: runner
+        )
+        return AutomationAssembly.services(
+            folder: folder,
+            thisMac: client,
             home: root,
-            gateway: MacConnectionGateway(folder: folder, config: connections, client: mcp, processes: runner),
-            signIns: connections.signIns,
-            renameQueue: SignInRenameQueue(folder: folder)
+            connections: connections,
+            job: AutomationAssembly.Job(
+                agent: agent,
+                program: "/usr/bin/true",
+                processes: runner,
+                ownsJob: false,
+                isFromApp: false,
+                usesStandardFolder: false
+            )
         )
     }
 

@@ -68,22 +68,6 @@ package actor MacConnectionGateway: ConnectionGateway {
         self.idleLimit = idleLimit
     }
 
-    /// Creates the gateway of the data folder `folder`: its ssh and its journal of calls are the folder's.
-    ///
-    /// - Parameters:
-    ///   - folder: Drakkar's data folder.
-    ///   - config: The connections.
-    ///   - client: Talks to the servers.
-    ///   - processes: Runs `ssh`.
-    package init(folder: AppSupportFolder, config: ConnectionsConfig, client: MCPClient, processes: any ProcessRunner) {
-        self.init(
-            config: config,
-            client: client,
-            ssh: SSHConnectionRunner(folder: folder, connections: config, processes: processes),
-            journal: ConnectionCallJournal(folder: folder)
-        )
-    }
-
     // MARK: - ConnectionGateway
 
     package func tools(

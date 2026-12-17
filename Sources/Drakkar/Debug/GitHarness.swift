@@ -57,8 +57,7 @@ final class GitHarness {
         let watcher = SystemFileWatcher(folders: FSEventsWatcher())
         store = AppStore(
             services: StoreServices(
-                git: git,
-                fetcher: RepositoryFetcher(git: git),
+                git: MachineGit(git: git, workspaceSettings: HostWorkspaceSettings(client: thisMac.client)),
                 worktrees: homes.worktrees(
                     git: git,
                     workspaceSettings: HostWorkspaceSettings(client: thisMac.client),
@@ -84,17 +83,12 @@ final class GitHarness {
                 fileWatcher: watcher,
                 folderWatcher: HostFolderWatcher(client: thisMac.client),
                 files: ThisMacHost.fileProbe(of: thisMac.client),
-                workspaceSettings: HostWorkspaceSettings(client: thisMac.client),
                 agentFiles: HostAgentFiles(client: thisMac.client),
                 inventory: HostWorktrees(client: thisMac.client),
                 occupancy: HostWorktrees(client: thisMac.client),
                 preferences: HostProjectPreferences(client: thisMac.client),
                 commandLines: DarwinProcessTable(),
                 leftBehind: HostWorktrees(client: thisMac.client),
-                workspaceFiles: LocalWorkspaceFileTools(
-                    git: git,
-                    settings: HostWorkspaceSettings(client: thisMac.client)
-                ),
                 createFolder: { try FolderMaker().make(at: $0) }
             ),
             thisMac: thisMac
