@@ -32,8 +32,18 @@ package struct AutomationServices: Sendable {
     package var renameQueue: SignInRenameQueue
     /// Opens a sign-in's page in the browser, `false` when it could not; the composition root passes the system's.
     package var openInBrowser: @Sendable (URL) async -> Bool
-    /// Runs `ssh-keyscan` and `ssh-keygen`.
-    package var processes: any ProcessRunner
+    /// Who saved connections and automations through Drakkar's tools.
+    package var agentChanges: AgentChangeLog
+    /// Which version of each automation the user was already told changed.
+    package var toldChanges: AutomationChangeLog
+    /// How the last call of each connection went.
+    package var callJournal: ConnectionCallJournal
+    /// The host keys SSH connections trust.
+    package var knownHosts: SSHKnownHosts
+    /// Signs in to SSH connections' hosts, for their tests.
+    package var sshRunner: SSHConnectionRunner
+    /// The files of the Inbox's terminal sessions.
+    package var sessionFolder: AutomationSessionFolder
     /// The user's home folder, where the agent's own settings are.
     package var home: URL
     /// The current moment; tests set it.
@@ -50,7 +60,12 @@ package struct AutomationServices: Sendable {
         isFromApp: Bool,
         usesStandardFolder: Bool,
         client: MCPClient,
-        processes: any ProcessRunner,
+        agentChanges: AgentChangeLog,
+        toldChanges: AutomationChangeLog,
+        callJournal: ConnectionCallJournal,
+        knownHosts: SSHKnownHosts,
+        sshRunner: SSHConnectionRunner,
+        sessionFolder: AutomationSessionFolder,
         home: URL,
         gateway: MacConnectionGateway,
         signIns: any MCPSignInService,
@@ -72,7 +87,12 @@ package struct AutomationServices: Sendable {
         self.signIns = signIns
         self.renameQueue = renameQueue
         self.openInBrowser = openInBrowser
-        self.processes = processes
+        self.agentChanges = agentChanges
+        self.toldChanges = toldChanges
+        self.callJournal = callJournal
+        self.knownHosts = knownHosts
+        self.sshRunner = sshRunner
+        self.sessionFolder = sessionFolder
         self.home = home
         self.now = now
     }

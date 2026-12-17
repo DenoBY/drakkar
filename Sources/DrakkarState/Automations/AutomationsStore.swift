@@ -343,7 +343,7 @@ package final class AutomationsStore {
     private func authors(of read: [AutomationEntry], services: AutomationServices) async -> [UUID: AgentChangeAuthor] {
         let waiting = Self.waitingVersions(read)
         guard !waiting.isEmpty else { return [:] }
-        let log = AgentChangeLog(folder: services.folder)
+        let log = services.agentChanges
         let versions = waiting
         return await readingFiles { log.authors(ofAutomations: versions) }
     }
@@ -815,7 +815,7 @@ package final class AutomationsStore {
         isFirstRead: Bool,
         services: AutomationServices
     ) async {
-        let log = AutomationChangeLog(folder: services.folder)
+        let log = services.toldChanges
         for entry in read {
             guard let id = entry.automation?.id, let request = entry.allowRequest, toldChanges[id] != request.hash
             else { continue }
@@ -836,7 +836,7 @@ package final class AutomationsStore {
 
     private func noteTold(_ id: UUID, hash: String, services: AutomationServices) async {
         toldChanges[id] = hash
-        let log = AutomationChangeLog(folder: services.folder)
+        let log = services.toldChanges
         let failure: AutomationStoreError? = await readingFiles {
             do throws(AutomationStoreError) {
                 try log.noteToldByApp(id, hash: hash)
