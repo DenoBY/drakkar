@@ -49,12 +49,12 @@ enum RootLinks {
     static func linkedNames(root: URL, leaving: [URL], agents: AgentRegistry) throws -> [String] {
         let own = PlainRootCopies.ownNames(agents: agents)
         let names = try FileManager.default.contentsOfDirectory(atPath: root.path(percentEncoded: false))
-        let left = leaving.map(WorktreeGroupPath.key)
+        let left = leaving.map(PathKey.standard)
         return names.sorted().filter { name in
             guard !own.contains(name) else { return false }
-            let sourceKey = WorktreeGroupPath.key(root.appending(path: name))
+            let source = PathKey.standard(root.appending(path: name))
             // A project, the location or a folder holding it: never reached through a link.
-            return !left.contains { $0 == sourceKey || $0.hasPrefix(sourceKey) }
+            return !left.contains { PathKey.isWithin($0, source) }
         }
     }
 
@@ -100,7 +100,8 @@ enum RootLinks {
         guard !name.isEmpty, !name.contains("/"),
             let destination = DiskFiles.linkDestination(folder.appending(path: name).path(percentEncoded: false))
         else { return false }
-        return WorktreeGroupPath.key(URL(filePath: destination)) == WorktreeGroupPath.key(root.appending(path: name))
+        return PathKey.standard(URL(filePath: destination))
+            == PathKey.standard(root.appending(path: name))
     }
 
     /// What a workspace takes of a root without git on the host's disk (``PlainRootCopies``).
@@ -137,15 +138,16 @@ enum RootCopyNotes {
     /// Notes the fingerprints of the entries `names` of the folder of a workspace without git, beside what is
     /// noted already; an entry too big to read is left out, so it never counts as unchanged.
     ///
-    /// - Throws: The error of writing the note.
+    /// A broken note is set aside first (``VersionedFile/update(from:_:)``).
+    ///
+    /// - Throws: The error of writing the note, or `VersionedFileError` for a note left as it is.
     static func note(_ names: [String], in workspace: URL, sha256: SHA256Source) throws {
         guard !names.isEmpty, let file = try WorkspaceNotes.file(recordFile, of: workspace) else { return }
-        let stored = Self.record(at: file)
-        var record = stored.read().content ?? [:]
-        for name in names {
-            record[name] = fingerprint(of: workspace.appending(path: name), sha256: sha256)
+        try Self.record(at: file).update(from: [:]) { record throws(VersionedFileError) in
+            for name in names {
+                record[name] = fingerprint(of: workspace.appending(path: name), sha256: sha256)
+            }
         }
-        try stored.write(record)
     }
 
     /// Returns the names of the entries noted as copied into the folder of a workspace without git that are still as
@@ -161,8 +163,20 @@ enum RootCopyNotes {
     }
 
     /// The note at `file`, version 1 which it does not state, one line as `JSONEncoder` writes it.
-    private static func record(at file: URL) -> VersionedFile<[String: String]> {
-        VersionedFile(url: file, version: 1, stamp: .implied, coding: .compact)
+    static func record(at file: URL) -> VersionedFile<[String: String]> {
+        VersionedFile(url: file, versions: RecordVersions.self, stamp: .implied, coding: .compact)
+    }
+
+    private enum RecordVersions: Int, DataFileVersions {
+        case v1 = 1
+
+        static let kind = DataFileKind.userData
+
+        func upgraded(_ file: JSONValue) -> JSONValue? {
+            switch self {
+            case .v1: nil
+            }
+        }
     }
 
     /// SHA-256 of what is at `url`: each file's bytes, each link's target and each folder's entries, links not

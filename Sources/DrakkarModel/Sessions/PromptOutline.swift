@@ -91,8 +91,8 @@ package struct PromptOutline: Sendable, Hashable {
 
         func outline(text: String, date: Date?) -> PromptOutline {
             var parts: [String] = []
-            if !files.isEmpty { parts.append(TranscriptPhrase.plural(files.count, "file")) }
-            if commits > 0 { parts.append(TranscriptPhrase.plural(commits, "commit")) }
+            if !files.isEmpty { parts.append(plural(files.count, "file")) }
+            if commits > 0 { parts.append(plural(commits, "commit")) }
             if isInterrupted {
                 // What was done before Esc still counts; what was on the way to it does not.
                 return PromptOutline(
@@ -109,7 +109,7 @@ package struct PromptOutline: Sendable, Hashable {
                 } else if answers > 0 {
                     parts.append("answer")
                 } else if tools > 0 {
-                    parts.append(TranscriptPhrase.plural(tools, "tool call"))
+                    parts.append(plural(tools, "tool call"))
                 } else if !hasError {
                     parts.append("no answer")
                 }

@@ -117,7 +117,19 @@ private final class AddTaskBody: NSView, DialogBody {
         lineHeight: CGFloat(DesignTokens.Text.body.lineHeight),
         placeholder: "Optional"
     )
-    private let labels = LabelChoice()
+    /// The four labels in their colours, none picked at first; a click on the picked one takes it off.
+    private let labels: SegmentedControl = {
+        let control = SegmentedControl(
+            BacklogLabel.allCases.map { Segment($0.rawValue, titleFont: BacklogType.segment, titleColor: $0.color) },
+            selectedIndex: nil,
+            size: .medium
+        )
+        control.clearsOnRepeat = true
+        control.setAccessibilityElement(true)
+        control.setAccessibilityRole(.radioGroup)
+        control.setAccessibilityLabel("Label")
+        return control
+    }()
     private let titleName = TextLabel("Title", style: DesignTokens.Text.small, color: Theme.Color.textBody)
     private let descriptionName = TextLabel("Description", style: DesignTokens.Text.small, color: Theme.Color.textBody)
     private let labelName = TextLabel("Label", style: DesignTokens.Text.small, color: Theme.Color.textBody)
@@ -125,12 +137,12 @@ private final class AddTaskBody: NSView, DialogBody {
     var onEscape: (() -> Void)?
     var onSubmit: (() -> Void)?
 
-    var label: BacklogLabel? { labels.selected }
+    var label: BacklogLabel? { labels.choice.map { BacklogLabel.allCases[$0] } }
 
     func fill(_ draft: BacklogDraft) {
         title.text = draft.title
         details.text = draft.body
-        if let label = draft.label { labels.pick(label) }
+        if let label = draft.label { labels.choice = BacklogLabel.allCases.firstIndex(of: label) }
     }
 
     override init(frame: NSRect) {
@@ -185,103 +197,5 @@ private final class AddTaskBody: NSView, DialogBody {
             width: size.width,
             height: size.height
         )
-    }
-}
-
-/// The label of a new task: the four labels in their colours, none picked at first; a click on the picked one
-/// takes it off.
-private final class LabelChoice: Surface {
-    private(set) var selected: BacklogLabel?
-    private var buttons: [Segment] = []
-
-    init() {
-        super.init(
-            background: Theme.Color.surfaceTerminal,
-            border: Theme.Color.borderDivider,
-            cornerRadius: DesignTokens.Radius.sm
-        )
-        setAccessibilityElement(true)
-        setAccessibilityRole(.radioGroup)
-        setAccessibilityLabel("Label")
-        buttons = BacklogLabel.allCases.map { label in
-            let segment = Segment(label)
-            segment.onPress = { [weak self] in self?.pick(label) }
-            addSubview(segment)
-            return segment
-        }
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) is not supported")
-    }
-
-    func pick(_ label: BacklogLabel) {
-        selected = selected == label ? nil : label
-        for button in buttons { button.isOn = button.label == selected }
-    }
-
-    override var fittingSize: NSSize {
-        let widths = buttons.map(\.fittingWidth).reduce(0, +)
-        let gaps = DesignTokens.Space.s2 * CGFloat(max(0, buttons.count - 1))
-        let inset = BacklogMetrics.segmentInset
-        return NSSize(width: widths + gaps + inset * 2, height: BacklogMetrics.segmentHeight + inset * 2)
-    }
-
-    override func layout() {
-        super.layout()
-        let inset = BacklogMetrics.segmentInset
-        var x = inset
-        for button in buttons {
-            let width = button.fittingWidth
-            button.frame = NSRect(x: x, y: inset, width: width, height: BacklogMetrics.segmentHeight)
-            x += width + DesignTokens.Space.s2
-        }
-    }
-
-    private final class Segment: Surface {
-        let label: BacklogLabel
-        var onPress: (() -> Void)?
-        var isOn = false {
-            didSet { background = isOn ? Theme.Color.surfacePressed : nil }
-        }
-        private let text: TextLabel
-
-        init(_ label: BacklogLabel) {
-            self.label = label
-            text = TextLabel(label.rawValue, font: BacklogType.segment, color: label.color)
-            super.init(cornerRadius: BacklogMetrics.segmentRadius)
-            showsPointingHand = true
-            addSubview(text)
-        }
-
-        @available(*, unavailable)
-        required init?(coder: NSCoder) {
-            fatalError("init(coder:) is not supported")
-        }
-
-        /// The segment's own padding: ``BacklogMetrics/segmentPadding`` counts from the track's edge, past its inset.
-        private static var padding: CGFloat { BacklogMetrics.segmentPadding - BacklogMetrics.segmentInset }
-
-        var fittingWidth: CGFloat { text.fittingWidth + Self.padding * 2 }
-
-        override func layout() {
-            super.layout()
-            place(text, x: Self.padding, height: bounds.height, width: text.fittingWidth)
-        }
-
-        override func mouseDown(with event: NSEvent) {
-            onPress?()
-        }
-
-        override func isAccessibilityElement() -> Bool { true }
-        override func accessibilityRole() -> NSAccessibility.Role? { .radioButton }
-        override func accessibilityLabel() -> String? { label.rawValue }
-        override func accessibilityValue() -> Any? { isOn }
-
-        override func accessibilityPerformPress() -> Bool {
-            onPress?()
-            return true
-        }
     }
 }

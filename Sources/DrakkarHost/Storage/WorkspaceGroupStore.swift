@@ -8,8 +8,7 @@ import DrakkarProtocol
     import Foundation
 #endif
 
-/// Where a host keeps its workspaces of several repositories: this Mac's in the app's `state.json` beside the app's
-/// own state, through the app's one writer of that file; a server's in a file of its own.
+/// Where a host keeps its workspaces of several repositories: ``WorkspaceGroupsFile``.
 package protocol WorkspaceGroupsBacking: Sendable {
     /// The workspaces kept, in creation order; none when nothing could be read.
     func loadGroups() async -> [WorkspaceGroup]
@@ -18,13 +17,14 @@ package protocol WorkspaceGroupsBacking: Sendable {
     func saveGroups(_ groups: [WorkspaceGroup]) async
 }
 
-/// A server's workspaces of several repositories in `workspace-groups.json` of its data folder, as `state.json` keeps
-/// this Mac's: the same records under `workspaceGroups`.
+/// A host's workspaces of several repositories in `workspace-groups.json` of its data folder, 0600, or in memory
+/// without a folder.
+///
+/// This Mac's file was split off the app's `state.json` of v0.4.0, which it reads while it has none of its own.
 package actor WorkspaceGroupsFile: WorkspaceGroupsBacking {
-    static let currentVersion = 1
     static let fileName = "workspace-groups.json"
 
-    private struct Content: Codable, Sendable {
+    struct Content: Codable, Sendable {
         var workspaceGroups: [WorkspaceGroup]
 
         private enum CodingKeys: String, CodingKey {
@@ -42,20 +42,56 @@ package actor WorkspaceGroupsFile: WorkspaceGroupsBacking {
         }
     }
 
-    private let url: URL?
+    private let folder: URL?
+    private let appState: URL?
     private let log: DrakkarLog
     private var groups: [WorkspaceGroup] = []
     /// True once the file could not be read and must not be written over.
     private var keepsFile = false
 
     /// Keeps them in `folder`; `nil` keeps them only while the host runs.
-    package init(folder: URL?, log: DrakkarLog) {
-        url = folder?.appending(path: Self.fileName, directoryHint: .notDirectory)
+    ///
+    /// - Parameters:
+    ///   - folder: The data folder.
+    ///   - appState: This Mac's `state.json`, read while there is no file of its own; `nil` on a server.
+    ///   - log: Where failures go.
+    package init(folder: URL?, splitFrom appState: URL? = nil, log: DrakkarLog) {
+        self.folder = folder
+        self.appState = appState
         self.log = log
     }
 
-    private var file: VersionedFile<Content>? {
-        url.map { VersionedFile(url: $0, version: Self.currentVersion, oldestVersion: 1, mode: 0o600) }
+    var file: VersionedFile<Content>? {
+        folder.map { Self.file(in: $0, splitFrom: appState) }
+    }
+
+    static func file(in folder: URL, splitFrom appState: URL?) -> VersionedFile<Content> {
+        VersionedFile(
+            url: folder.appending(path: fileName, directoryHint: .notDirectory),
+            versions: Versions.self,
+            mode: 0o600,
+            splitFrom: appState.map(Versions.split(from:))
+        )
+    }
+
+    private enum Versions: Int, DataFileVersions {
+        case v1 = 1
+
+        static let kind = DataFileKind.userData
+
+        func upgraded(_ file: JSONValue) -> JSONValue? {
+            switch self {
+            case .v1: nil
+            }
+        }
+
+        /// This Mac's `state.json` of version 4 held the records under the same key, beside the window's state; one
+        /// without them, or with a value that is no list, has none.
+        static func split(from appState: URL) -> DataFileSplit {
+            DataFileSplit(appState, version: 4, readsAs: Self.v1.rawValue) { state in
+                .object(["workspaceGroups": .array(state["workspaceGroups"]?.arrayValue ?? [])])
+            }
+        }
     }
 
     package func loadGroups() -> [WorkspaceGroup] {
@@ -70,7 +106,7 @@ package actor WorkspaceGroupsFile: WorkspaceGroupsBacking {
             log.error("Workspace groups not read", detail: reason)
         case .newer(let version), .older(let version):
             // Reading a newer layout could drop what this version does not know, and the next write would erase it.
-            log.error("Workspace groups are of version \(version), not \(Self.currentVersion); left as they are")
+            log.error("Workspace groups are of version \(version), not \(file.version); left as they are")
         case .broken:
             log.error("Workspace groups file is broken; set aside")
             if file.setAside() == nil { keepsFile = true }
@@ -84,7 +120,8 @@ package actor WorkspaceGroupsFile: WorkspaceGroupsBacking {
         self.groups = groups
         guard let file, !keepsFile else { return }
         do throws(VersionedFileError) {
-            guard !groups.isEmpty else { return try file.remove() }
+            let missingReadsAppState = file.splitFrom != nil
+            guard !groups.isEmpty || missingReadsAppState else { return try file.remove() }
             try file.write(Content(workspaceGroups: groups))
         } catch {
             log.error("Workspace groups not written", detail: error.sentence)

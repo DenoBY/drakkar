@@ -400,7 +400,7 @@ package final class ConnectionSignInsStore {
             do throws(KeychainError) {
                 try await services.signIns.signOut(connection)
             } catch {
-                failures[key] = ConnectionSignInFailure(why: "Keychain kept the sign-in.", fix: error.description)
+                failures[key] = ConnectionSignInFailure(why: "Keychain kept the sign-in.", fix: ErrorText.of(error))
                 return
             }
             if thisMac[connection] != nil { thisMac[connection] = .signedOut }
@@ -508,7 +508,7 @@ package final class ConnectionSignInsStore {
         do throws(ConnectionRefusal) {
             resolved = try await services.connections.resolved(named: name)
         } catch {
-            throw ConnectionSignInFailure(why: error.description, fix: "Sign in again once it is fixed.")
+            throw ConnectionSignInFailure(why: ErrorText.of(error), fix: "Sign in again once it is fixed.")
         }
         guard case .mcpHTTP(let server) = resolved.connection.kind else {
             throw ConnectionSignInFailure(

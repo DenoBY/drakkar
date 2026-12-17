@@ -183,6 +183,10 @@ extension ClaudeSetup: HostAgentSetup {
         await installer.keepCurrent(every: interval)
     }
 
+    package func stopInstalls() async {
+        await installer.stop()
+    }
+
     package func headlessRunner(processes: any ProcessRunner) -> any AgentHeadlessRunning & AgentAskRunning {
         let installer = installer
         let keeper = proxyKeeper

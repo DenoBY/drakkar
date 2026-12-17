@@ -9,7 +9,7 @@ extension GitWorktreeManager {
         try await maker.layout(
             for: root,
             root: settings.worktreesRoot(home: home),
-            legacyFolder: settings.inRepositoryWorktreesFolder,
+            inRepositoryFolder: settings.inRepositoryWorktreesFolder,
             isRepository: isRepository
         )
     }
@@ -23,9 +23,9 @@ extension GitWorktreeManager {
         progress: (@Sendable (CopyProgress) -> Void)?,
         added report: (@Sendable (URL) -> Void)?
     ) async throws(GroupCreationError) -> CreatedGroup {
-        let rootKey = WorktreeGroupPath.key(options.root)
+        let rootKey = PathKey.standard(options.root)
         if options.layout.root != nil,
-            options.projects.contains(where: { WorktreeGroupPath.key($0.project) == rootKey })
+            options.projects.contains(where: { PathKey.standard($0.project) == rootKey })
         {
             // The other projects' worktrees sit in the root's worktree and would show there as untracked folders.
             await excludeProjects(options.allProjects, of: options.root)
@@ -45,15 +45,15 @@ extension GitWorktreeManager {
         place: Int,
         projects: [String]
     ) async throws -> CreatedWorkspace {
-        let prepared = try await maker.addGroupProject(project, to: group, place: place)
+        let made = try await maker.addGroupProjectAndSetUp(project, to: group, place: place, projects: projects)
         return await setUp(
-            CreatedWorkspace(prepared),
+            made,
             in: project.project,
             preferences: project.preferences,
             variables: .given(
                 name: group.name,
-                ports: prepared.ports,
-                groupPorts: prepared.groupPorts,
+                ports: made.prepared.ports,
+                groupPorts: made.prepared.groupPorts,
                 projects: projects
             )
         )
@@ -66,10 +66,10 @@ extension GitWorktreeManager {
     /// Adds `/<project>/` to the root repository's `info/exclude` for each project on its first level: their
     /// worktrees sit in the root's worktree and would show there as untracked folders.
     private func excludeProjects(_ projects: [URL], of root: URL) async {
-        let rootKey = WorktreeGroupPath.key(root)
+        let rootKey = PathKey.standard(root)
         do {
             let exclude = try await gitCall { try await git.gitPath("info/exclude", in: root) }
-            for project in projects where WorktreeGroupPath.key(project) != rootKey {
+            for project in projects where PathKey.standard(project) != rootKey {
                 try await workspaceSettings.edit(
                     .folder(project.standardizedFileURL.lastPathComponent),
                     excludeFile: exclude

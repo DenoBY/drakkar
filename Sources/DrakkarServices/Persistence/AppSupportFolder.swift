@@ -25,7 +25,7 @@ package struct AppSupportFolder: Sendable, Hashable {
 
     /// Whether this is the user's own folder, not one a test or a harness chose.
     package var isStandard: Bool {
-        FilePaths.realPath(of: url) == FilePaths.realPath(of: Self.standard().url)
+        PathKey.real(url) == PathKey.real(Self.standard().url)
     }
 
     /// The URL of a file in the folder.
@@ -49,7 +49,8 @@ extension PersistenceError {
     init(writing file: URL, _ error: VersionedFileError) {
         let path = file.path(percentEncoded: false)
         switch error {
-        case .newer(let version): self = .unsupportedVersion(path: path, version: version)
+        case .newer(let version), .older(let version): self = .unsupportedVersion(path: path, version: version)
+        case .readFailed(let reason): self = .readFailed(path: path, reason: reason)
         case .encodeFailed(let reason), .writeFailed(let reason): self = .writeFailed(path: path, reason: reason)
         }
     }
@@ -77,7 +78,7 @@ enum WholeFile {
         } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
             return nil
         } catch {
-            throw .readFailed(path: url.path(percentEncoded: false), reason: error.localizedDescription)
+            throw .readFailed(path: url.path(percentEncoded: false), reason: ErrorText.of(error))
         }
     }
 

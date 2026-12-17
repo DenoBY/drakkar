@@ -214,7 +214,7 @@ extension AutomationsStore {
         do throws(AutomationStoreError) {
             try await automations.noteTold(id, hash: hash)
         } catch {
-            let words = error.description
+            let words = ErrorText.of(error)
             automationMachinesLog.error("A change's note was not kept on the server", detail: words)
         }
     }

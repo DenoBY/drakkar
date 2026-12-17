@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 
 /// Sizes of Clean up's confirmation, which removes the clean agent copies.
@@ -7,8 +8,6 @@ private enum CleanCopiesMetrics {
     static let width = Scale.length(440)
     /// Copies that stay listed by name; more are counted.
     static let listed = 8
-    /// The copies' names and counts: mono 12, as the rows of `⑂ N agent worktrees`.
-    static let listFont = DesignTokens.Text.small.size
     /// `gap: 2px` between the lines of the list.
     static let lineGap: CGFloat = DesignTokens.Space.s2
 }
@@ -29,7 +28,7 @@ struct CleanCopiesDialog {
     /// Builds the dialog for `count` clean copies going, their commits all in `parentBranch`, and the copies
     /// with work that stay.
     init(count: Int, parentBranch: String, staying: [StayingCopy]) {
-        let what = count == 1 ? "1 clean agent worktree" : "\(count) clean agent worktrees"
+        let what = plural(count, "clean agent worktree")
         let none =
             count == 1
             ? "it has no uncommitted changes, all its commits are"
@@ -64,7 +63,7 @@ struct CleanCopiesDialog {
     /// `locked by claude (pid 412)`.
     private static func stayingList(_ staying: [StayingCopy]) -> NSAttributedString {
         let sans = DesignTokens.Text.small.nsFont
-        let mono = DesignTokens.Text.code.resized(to: CleanCopiesMetrics.listFont)
+        let mono = DesignTokens.Text.monoLabel.nsFont
         let text = RichText(lineGap: CleanCopiesMetrics.lineGap)
         text.add("\(staying.count) WITH WORK STAY", sans, Theme.Color.textMuted)
         for copy in staying.prefix(CleanCopiesMetrics.listed) {
@@ -112,9 +111,9 @@ struct CleanCopiesDialog {
         if deletions > 0 { words.append(("−\(deletions)", Theme.Color.statusError)) }
         guard words.isEmpty else { return words }
         if uncommitted > 0 {
-            return [(uncommitted == 1 ? "1 file" : "\(uncommitted) files", Theme.Color.textMuted)]
+            return [(plural(uncommitted, "file"), Theme.Color.textMuted)]
         }
-        if commits > 0 { return [(commits == 1 ? "1 commit" : "\(commits) commits", Theme.Color.textMuted)] }
+        if commits > 0 { return [(plural(commits, "commit"), Theme.Color.textMuted)] }
         return []
     }
 }

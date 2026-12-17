@@ -87,7 +87,7 @@ package struct LostAgentFiles: Sendable, Hashable, Codable {
     package var summary: String {
         let place = isTarget ? "" : " in \(name)"
         guard let count = edits.count else { return "Synced files\(place) could not be read" }
-        return TranscriptPhrase.plural(count, "synced file", "synced files") + "\(place) not carried to \(base)"
+        return plural(count, "synced file", "synced files") + "\(place) not carried to \(base)"
     }
 
     /// The edited files' paths; empty when they could not be read.

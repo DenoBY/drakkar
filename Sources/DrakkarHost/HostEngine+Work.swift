@@ -58,7 +58,7 @@ extension HostEngine {
     /// Takes each change of the work of the workspaces the clients `told`, and counts again after each start or end of
     /// a creation (`creations`): a workspace a creation makes may hold its agent before its list has it.
     nonisolated func followWork(told: AsyncStream<ToldWork>, creations: AsyncStream<Void>) {
-        Task { [weak self] in
+        background.follow { [weak self] in
             for await told in told {
                 guard let self else {
                     told.queued()
@@ -67,7 +67,7 @@ extension HostEngine {
                 queueWork(told)
             }
         }
-        Task { [weak self] in
+        background.follow { [weak self] in
             for await _ in creations {
                 await self?.scheduleCount()
             }
@@ -83,7 +83,7 @@ extension HostEngine {
     private func takeWork(_ change: ToldWork.Change) {
         switch change {
         case .setup(let workspace, let setup):
-            let folder = EditScopeFacts.key(URL(filePath: workspace, directoryHint: .isDirectory))
+            let folder = PathKey.normalized(URL(filePath: workspace, directoryHint: .isDirectory))
             workWaits.setups[folder] = setup
             // Ready, told of a workspace gone already: another made in its folder later has not started its agent.
             let known =
@@ -99,7 +99,7 @@ extension HostEngine {
     /// Forgets what the clients told of the setup of the workspace at `folder`, which its project's list no longer has:
     /// another made in its folder later starts afresh.
     func forgetSetup(of folder: URL) {
-        forgetSetup(ofKey: EditScopeFacts.key(folder))
+        forgetSetup(ofKey: PathKey.normalized(folder))
     }
 
     /// Forgets what the clients told of the setup of the workspace whose folder has the key `folder`.
@@ -187,26 +187,26 @@ extension HostEngine {
         var projects: [String: URL] = [:]
         for workspace in placed.values {
             let project = URL(filePath: workspace.project, directoryHint: .isDirectory)
-            projects[EditScopeFacts.key(project)] = project
+            projects[PathKey.normalized(project)] = project
         }
         await follow(projects)
         var byFolder: [String: [String]] = [:]
         for (agentID, workspace) in placed where turns[agentID]?.isAgentPane == true {
-            byFolder[EditScopeFacts.key(URL(filePath: workspace.folder, directoryHint: .isDirectory)), default: []]
+            byFolder[PathKey.normalized(URL(filePath: workspace.folder, directoryHint: .isDirectory)), default: []]
                 .append(agentID)
         }
         let made = editScopes.creationsMade()
         let groups = await editScopes.groups()
         var children: [WorkspaceWork.Child] = []
         for (root, project) in projects.sorted(by: { $0.key < $1.key }) {
-            let creations = made.filter { EditScopeFacts.key($0.value.project) == root }
+            let creations = made.filter { PathKey.normalized($0.value.project) == root }
             children += await gatherChildren(
                 of: project,
                 root: root,
                 creations: creations.filter { !$0.value.isGroup },
                 agents: byFolder
             )
-            let own = groups.filter { $0.createdBy == .agent && EditScopeFacts.key($0.root) == root }
+            let own = groups.filter { $0.createdBy == .agent && PathKey.normalized($0.root) == root }
             children += await gatherChildren(
                 of: own,
                 root: root,
@@ -215,7 +215,7 @@ extension HostEngine {
             )
         }
         // No agent counts on the ended creations of other projects.
-        for (folder, creation) in made where projects[EditScopeFacts.key(creation.project)] == nil {
+        for (folder, creation) in made where projects[PathKey.normalized(creation.project)] == nil {
             editScopes.forgetCreation(folder)
         }
         return children
@@ -232,7 +232,7 @@ extension HostEngine {
         var entries = await lists.current(of: project)?.entries ?? []
         // A creation that just ended made a workspace its list may not have yet, or not with its marker: read again.
         if creations.contains(where: { folder, creation in
-            creation.isOver && !entries.contains { EditScopeFacts.key($0.worktree.path) == folder && $0.marker != nil }
+            creation.isOver && !entries.contains { PathKey.normalized($0.worktree.path) == folder && $0.marker != nil }
         }) {
             entries = (try? await lists.list(project, origin: Self.workOrigin))?.entries ?? entries
         }
@@ -240,9 +240,9 @@ extension HostEngine {
         let awaiting = awaitingStart(creations, in: entries, agents: agents)
         var children: [WorkspaceWork.Child] = []
         var listed: Set<String> = []
-        for entry in entries where entry.kind == .workspace || entry.kind == .legacyWorkspace {
+        for entry in entries where entry.kind == .workspace || entry.kind == .inRepositoryWorkspace {
             let path = entry.worktree.path
-            let folder = EditScopeFacts.key(path)
+            let folder = PathKey.normalized(path)
             // Listed before its marker is written, it is still the creation's.
             guard let marker = entry.marker else { continue }
             listed.insert(folder)
@@ -306,7 +306,7 @@ extension HostEngine {
     ) -> Set<String> {
         var awaiting: Set<String> = []
         for (folder, creation) in creations where creation.isOver {
-            let listed = entries.contains { EditScopeFacts.key($0.worktree.path) == folder && $0.marker != nil }
+            let listed = entries.contains { PathKey.normalized($0.worktree.path) == folder && $0.marker != nil }
             let asker = WorkspaceWork.holder(pane: creation.pane, session: creation.session, among: openTurns)
             if creation.createdBy == .agent, listed, asker != nil, !toldSetup(of: folder, since: creation).told,
                 (agents[folder] ?? []).isEmpty
@@ -335,11 +335,11 @@ extension HostEngine {
         for group in groups {
             var marker: DrakkarWorktreeMarker?
             for member in group.members where marker == nil {
-                let worktree = EditScopeFacts.key(member.worktree)
+                let worktree = PathKey.normalized(member.worktree)
                 let entries = await lists.current(of: member.project)?.entries ?? []
-                marker = entries.first { EditScopeFacts.key($0.worktree.path) == worktree }?.marker
+                marker = entries.first { PathKey.normalized($0.worktree.path) == worktree }?.marker
             }
-            let folder = EditScopeFacts.key(group.folder)
+            let folder = PathKey.normalized(group.folder)
             kept.insert(folder)
             let setup = toldSetup(of: folder, since: creations[folder]).setup
             var failure: String?
@@ -397,7 +397,7 @@ extension HostEngine {
     /// True while the workspace whose folder has the key `folder` waits for the user's "Run this setup?" before the
     /// engine starts its agent: kept with the waits, so it holds its creator after the daemon restarted too.
     private func waitsForSetupAnswer(_ folder: String) -> Bool {
-        childStarts.waiting.values.contains { EditScopeFacts.key($0.start.workspace.path) == folder }
+        childStarts.waiting.values.contains { PathKey.normalized($0.start.workspace.path) == folder }
     }
 
     /// Whether the workspace of several repositories at the folder `folder` that `creation` made awaits its agent.
@@ -590,8 +590,8 @@ extension HostEngine {
             return
         }
         let grace = workWaits.reportWakeGrace ?? wakeGrace(of: turns[agentID]?.kind ?? .defaultAgent)
-        Task { [weak self] in
-            try? await Task.sleep(for: grace)
+        background.follow { [weak self] in
+            guard (try? await Task.sleep(for: grace)) != nil else { return }
             self?.queueTake(.reportWakeLapsed(id), of: agentID)
         }
     }
@@ -605,7 +605,7 @@ extension HostEngine {
     /// The last report of the workspace at `path`, `nil` before its work first ended or paused; shown to the agent
     /// `caller`, it counts as given when that agent created the workspace.
     package func readReport(ofWorkspace path: String, by caller: String) -> WorkspaceReport? {
-        let folder = EditScopeFacts.key(URL(filePath: path, directoryHint: .isDirectory))
+        let folder = PathKey.normalized(URL(filePath: path, directoryHint: .isDirectory))
         guard let key = workWaits.count.children.first(where: { $0.child.folder == folder })?.child.key,
             let entry = work.reports[key]
         else { return nil }
@@ -636,7 +636,7 @@ extension HostEngine {
     /// How far the work of each workspace an agent created in `project` is, as the last count found it: what a
     /// `workspace.list` of the project tells.
     func workStatus(ofProject project: URL) -> [WorkspaceWorkStatus] {
-        let root = EditScopeFacts.key(project)
+        let root = PathKey.normalized(project)
         let count = workWaits.count
         let holders = count.agents.sorted { $0.key < $1.key }
         return count.children.filter { PathKey.isStrictlyInside($0.child.key, root) }.map { state in
@@ -687,9 +687,9 @@ extension HostEngine {
 
     /// The projects of the workspace of a folder of several repositories `place` is, `nil` for any other place.
     private func groupContext(of place: AgentWorkspace) async -> String? {
-        let folder = EditScopeFacts.key(URL(filePath: place.folder, directoryHint: .isDirectory))
+        let folder = PathKey.normalized(URL(filePath: place.folder, directoryHint: .isDirectory))
         let groups = await editScopes.groups()
-        guard let group = groups.first(where: { EditScopeFacts.key($0.folder) == folder }) else { return nil }
+        guard let group = groups.first(where: { PathKey.normalized($0.folder) == folder }) else { return nil }
         let title = EditScopeFacts.toolName(of: group, names: await editScopes.names(of: group.root))
         let leftOut = NestedRepositories.firstLevel(in: group.root)
             .filter { group.member(of: $0) == nil }

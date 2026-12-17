@@ -1,4 +1,5 @@
 import AppKit
+import DrakkarCore
 import DrakkarModel
 
 /// Text picked inside one row of a diff.
@@ -365,7 +366,7 @@ final class DiffContentView: NSView {
     private func drawPlaceholder() {
         let label = NSAttributedString(
             string: placeholder,
-            attributes: [.font: Theme.Text.body.nsFont, .foregroundColor: Theme.Color.textMuted.nsColor]
+            attributes: [.font: DesignTokens.Text.body.nsFont, .foregroundColor: Theme.Color.textMuted.nsColor]
         )
         let size = label.size()
         let visible = visibleRect

@@ -43,13 +43,13 @@ struct WorktreeFixture {
     func inventory(isAlive: @escaping @Sendable (Int32) -> Bool = { _ in false }) async throws -> Inventory {
         let inventory = DiskWorktreeInventory(
             git: TempRepository.client,
-            agents: AgentAdapters.registry,
+            agents: AgentDefinitions.known.registry,
             probes: [.claude: ClaudeCopyProbe.onThisMac(home: ClaudeFolders(root: claudeHome.root), isAlive: isAlive)],
             home: repo.sibling("home"),
             creationDate: FileCreationDate.of,
             log: DrakkarLog.silent
         )
-        return try await inventory.inventory(of: repo.url, legacyFolder: ".worktrees", drakkarRoot: root)
+        return try await inventory.inventory(of: repo.url, inRepositoryFolder: ".worktrees", drakkarRoot: root)
     }
 
     func lockCopy(pid: Int32, start: String = lockStart) async throws {
@@ -73,7 +73,7 @@ struct WorktreeFixture {
 }
 
 func samePath(_ lhs: URL?, _ rhs: URL) -> Bool {
-    lhs.map { FilePaths.realPath(of: $0) == FilePaths.realPath(of: rhs) } ?? false
+    lhs.map { PathKey.real($0) == PathKey.real(rhs) } ?? false
 }
 
 extension Inventory {

@@ -63,9 +63,9 @@ enum GitLogBranchRenameScenario {
             let repo = try await s.disk.makeGitRepository("shop")
             let origin = try await s.disk.addOrigin("shop.git", to: repo)
             // Pushing and deleting on the remote go only to this bare repository, in the scenario's root.
-            let root = s.disk.repos.resolvingSymlinksInPath().path(percentEncoded: false)
+            let root = PathKey.normalized(s.disk.repos)
             try s.check(
-                origin.resolvingSymlinksInPath().path(percentEncoded: false).hasPrefix(root),
+                PathKey.isStrictlyInside(PathKey.normalized(origin), root),
                 "origin in the scenario's root \(root)",
                 got: origin.path(percentEncoded: false)
             )

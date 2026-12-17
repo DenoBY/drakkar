@@ -5,13 +5,15 @@ import Observation
 
 /// The app's updater as the update store drives it: Sparkle in the app, a stand-in in tests and harnesses.
 ///
-/// It shows no window of its own: what it does comes back as ``AppUpdaterEvent``s to ``onEvent``, and Drakkar's update
-/// window shows them.
+/// It shows no window of its own: what it does comes back as ``AppUpdaterEvent``s to the receiver ``start(automatic:onEvent:)``
+/// takes, and Drakkar's update window shows them.
 package protocol AppUpdater: AnyObject {
-    /// Receives what the updater does; set before ``start(automatic:)``.
-    var onEvent: ((AppUpdaterEvent) -> Void)? { get set }
     /// Starts the updater: with `automatic` it checks once a day and downloads a newer version in the background.
-    func start(automatic: Bool)
+    ///
+    /// - Parameters:
+    ///   - automatic: Whether it checks once a day and downloads a newer version in the background.
+    ///   - onEvent: Receives what the updater does from now on.
+    func start(automatic: Bool, onEvent: @escaping (AppUpdaterEvent) -> Void)
     /// Turns the daily check and the background download on or off.
     func setAutomatic(_ automatic: Bool)
     /// Checks now, as the user asked: what it finds, or why it could not, comes back as events.
@@ -273,10 +275,9 @@ package final class AppUpdates {
     /// Starts the updater with the switch of Settings › General, and passes it each change of the switch.
     package func start() {
         guard let updater, !isLocalBuild, told == nil, !stopped else { return }
-        updater.onEvent = { [weak self] event in self?.take(event) }
         let automatic = app.settings.checkForUpdates
         told = automatic
-        updater.start(automatic: automatic)
+        updater.start(automatic: automatic) { [weak self] event in self?.take(event) }
         followSwitch()
     }
 

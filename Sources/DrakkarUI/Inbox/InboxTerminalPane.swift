@@ -49,7 +49,7 @@ final class InboxTerminalPane: Surface {
         item = id
         mark.showMark(of: pane.kind)
         name.stringValue = pane.kind.name
-        path.stringValue = (pane.directory.path(percentEncoded: false) as NSString).abbreviatingWithTildeInPath
+        path.stringValue = store.inboxPanes.shownFolder(of: pane)
         let session = pane.displayStatus
         status.show(
             session,
@@ -97,7 +97,7 @@ final class InboxTerminalPane: Surface {
                 guard let self, let window else { return }
                 AgentProgramPanel.ask(for: kind, over: window, app: store)
             },
-            openSettings: { [weak hooks] in hooks?.openSettings?("agents") }
+            openSettings: { [weak hooks] in hooks?.perform(.openSettings(page: "agents")) }
         )
     }
 

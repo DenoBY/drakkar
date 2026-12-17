@@ -48,7 +48,8 @@ enum WorkspaceSettingsScenario {
             "Sources/DrakkarState/Project/WorkspaceSettingsDraft.swift",
             "Sources/DrakkarState/Project/ProjectStore+SharedDatabase.swift",
             "Sources/DrakkarState/Agents/WorkspaceSettingsToolBroker.swift",
-            "Sources/DrakkarState/Agents/WorkspaceSettingsToolBroker+Read.swift",
+            "Sources/DrakkarState/Agents/WorkspaceSettingsToolBroker+Facts.swift",
+            "Sources/DrakkarHost/Tools/HostEngine+SettingsTools.swift",
             "Sources/DrakkarState/Agents/WorkspaceSettingsToolBroker+Run.swift",
             "Sources/DrakkarState/Agents/AppStore+WorkspaceNotices.swift",
             "Sources/DrakkarState/Agents/DrakkarTools.swift",
@@ -77,7 +78,8 @@ enum WorkspaceSettingsScenario {
             + "claude reads workspace_settings and reruns it with run_workspace_setup; "
             + ".drakkar/workspace/serve.sh is a grey scripts row kept out of git, Project asks Move settings to the project?, "
             + "Only me keeps it out again; CLAUDE.md and .claude/ git ignores show sync with claude, docs/ "
-            + "switched to sync stays so in state.json, × on CLAUDE.md and Done remember it removed, SUGGESTED "
+            + "switched to sync stays so in project-preferences.json, × on CLAUDE.md and Done remember it removed, "
+            + "SUGGESTED "
             + "in Add file or folder brings it back as sync, its Choose file or folder… opens in shop; "
             + "a workspace's docs/ edit is carried to main on Merge "
             + "with synced files updated: 1 in the merged notice; a script changed since the Allow shows the box "
@@ -570,8 +572,8 @@ enum WorkspaceSettingsScenario {
             let settings = project.workspaceSettings()
             try s.check(settings.pending == nil, "nothing waiting", got: "still waiting")
             let stored = try await storedPreferences(s)
-            try s.check(stored.pendingCommands == nil, "no pendingCommands in state.json", got: "some")
-            try ScenarioCheckFailure.requireEqual(stored.setupCommand, edited, "the setup in state.json")
+            try s.check(stored.pendingCommands == nil, "no pendingCommands in project-preferences.json", got: "some")
+            try ScenarioCheckFailure.requireEqual(stored.setupCommand, edited, "the setup in project-preferences.json")
             try ScenarioCheckFailure.requireEqual(settings.setup, edited, "the setup, the user's edit")
         }
 

@@ -1,6 +1,6 @@
 import DrakkarModel
 import DrakkarRemote
-import DrakkarUI
+import DrakkarState
 import Foundation
 
 /// The sign-in of a server of the list whose ssh asks a question, as Reconnect, Continue setup… and Sign in again…
@@ -17,12 +17,12 @@ final class ServerReconnector: ServerConnecting {
     private(set) var model: ConnectServerModel?
     /// Shows a failure of ``signInAndCheck(_:)`` in the caller's own card while no question brought this one up, and
     /// waits for Try again (true) or Close (false); without it, the card comes up with the failure.
-    var onFailure: ((String) async -> Bool)?
+    private let onFailure: ((String) async -> Bool)?
     private let target: ConnectTarget
     private let session: any ServerSession
     /// Shows the card over the window the user works in.
-    private let show: (MachineCard) -> Void
-    private var card: MachineCard?
+    private let show: (MachineCardForm) -> any MachineCardShown
+    private var card: (any MachineCardShown)?
     private var route = SSHRoute.direct
     /// The jump host the card names.
     private var jump: String? {
@@ -39,10 +39,22 @@ final class ServerReconnector: ServerConnecting {
     private var asked: AskpassPrompt?
     private var cancelled = false
 
-    init(target: ConnectTarget, session: any ServerSession, show: @escaping (MachineCard) -> Void) {
+    /// - Parameters:
+    ///   - target: The server.
+    ///   - session: Its ssh.
+    ///   - show: Shows the card over the window the user works in.
+    ///   - onFailure: Shows a failure of ``signInAndCheck(_:)`` in the caller's own card while no question brought this
+    ///     one up, and waits for Try again (true) or Close (false); `nil` brings the card up with the failure.
+    init(
+        target: ConnectTarget,
+        session: any ServerSession,
+        show: @escaping (MachineCardForm) -> any MachineCardShown,
+        onFailure: ((String) async -> Bool)?
+    ) {
         self.target = target
         self.session = session
         self.show = show
+        self.onFailure = onFailure
     }
 
     /// Signs in to the server, asking the user what ssh asks; a failure after the card came up offers Try again.
@@ -62,7 +74,7 @@ final class ServerReconnector: ServerConnecting {
                 return true
             } catch {
                 guard error != .cancelled, !cancelled, let model else { return false }
-                model.unreachable(error.sentence)
+                model.unreachable(ErrorText.of(error))
                 let again = await withCheckedContinuation { retry = $0 }
                 guard again else { return false }
                 model.reached(.ssh)
@@ -105,7 +117,7 @@ final class ServerReconnector: ServerConnecting {
                 continue
             } catch {
                 guard !cancelled else { return nil }
-                reason = error.sentence
+                reason = ErrorText.of(error)
             }
             guard !cancelled, await tryAgain(after: reason) else { return nil }
         }
@@ -173,9 +185,7 @@ final class ServerReconnector: ServerConnecting {
         let model = ConnectServerModel(reconnecting: target, jump: jump, connector: self)
         model.onClose = { [weak self] in self?.close() }
         self.model = model
-        let card = MachineCard.connectServer(model)
-        self.card = card
-        show(card)
+        card = show(.connectServer(model))
         return model
     }
 

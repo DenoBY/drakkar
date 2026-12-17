@@ -94,6 +94,7 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         diffView.mode = openMode.openingMode
         pictures.mode = diffView.mode
         pictures.keymap = { [weak self] in self?.keymap ?? [:] }
+        diffView.keymap = { [weak self] in self?.keymap ?? [:] }
         emptyLine.alignment = .center
         emptyLine.isHidden = true
         offlineStrip.isHidden = true
@@ -1209,25 +1210,27 @@ extension ReviewView: NSMenuItemValidation {
 extension ReviewView: DiffDefinitionProvider {
     func diffViewCanAskDefinitions(_ diffView: DiffView) -> Bool {
         guard let heldFile, let files else { return false }
-        return files.canAskDefinitions(in: heldFile)
+        return files.languages.canAskDefinitions(in: heldFile)
     }
 
     func diffViewDefinitionsWait(_ diffView: DiffView) -> String? {
         guard let heldFile, let files else { return nil }
-        return files.definitionsWait(in: heldFile)?.message
+        return files.languages.definitionsWait(in: heldFile)?.message
     }
 
     func diffView(_ diffView: DiffView, hasDefinitionAt position: BufferPosition) async -> Bool {
         guard let heldFile, let files else { return false }
-        return await files.hasDefinition(in: heldFile, at: position)
+        return await files.languages.hasDefinition(in: heldFile, at: position)
     }
 
     func diffView(_ diffView: DiffView, goToDefinitionAt position: BufferPosition, quietly: Bool) {
         guard let heldFile, let files else { return }
         Task { [weak self] in
-            guard let target = await files.definition(in: heldFile, at: position, quietly: quietly) else { return }
+            guard let target = await files.languages.definition(in: heldFile, at: position, quietly: quietly) else {
+                return
+            }
             // Re-check after await: Review may be gone, or show another copy or a commit.
-            guard let self else { return files.openDefinition(target) }
+            guard let self else { return files.languages.openDefinition(target) }
             self.goToDefinition(target, files: files)
         }
     }
@@ -1236,7 +1239,7 @@ extension ReviewView: DiffDefinitionProvider {
     /// other file, the file in Files.
     private func goToDefinition(_ target: DefinitionTarget, files: FilesStore) {
         guard showLine(target.start.line + 1, of: target.path, in: target.copy) else {
-            return files.openDefinition(target)
+            return files.languages.openDefinition(target)
         }
     }
 
@@ -1283,7 +1286,7 @@ extension ReviewView: DiffDefinitionProvider {
         )
         guard file != heldFile else { return }
         heldFile = file
-        Task { await files.holdInReview(file) }
+        Task { await files.languages.holdInReview(file) }
     }
 
     /// Lets go of the file shown: Review left it, or the view went.
@@ -1291,14 +1294,14 @@ extension ReviewView: DiffDefinitionProvider {
         guard heldFile != nil else { return }
         heldFile = nil
         guard let files else { return }
-        Task { await files.releaseReviewedFile() }
+        Task { await files.languages.releaseReviewedFile() }
     }
 
     /// The question over the diff while the shown file's server waits for the project's Start, as in Files.
     private func showPermissionQuestion(_ project: ProjectStore) {
         // Read whether a file is held or not: the file is held outside the render too (the view shown again),
         // and the render has to follow the server's state and the project's answer then.
-        let waits = files?.reviewAsksToStartServers == true
+        let waits = files?.languages.reviewAsksToStartServers == true
         let asks = waits && heldFile != nil
         if asks, permissionBar.isHidden { permissionBar.show(project: project.project.name) }
         guard permissionBar.isHidden == asks else { return }
@@ -1319,7 +1322,7 @@ private final class ReviewHeader: Surface {
             Segment("Final", key: "f", hint: "The code as it will be: no +/−, markers in the margin"),
         ],
         selectedIndex: 0,
-        size: .review
+        size: .medium
     )
     let compare = ReviewCompareSwitch()
     /// `All projects ▾` of a copy of several repositories.
@@ -1381,13 +1384,13 @@ private final class ReviewHeader: Surface {
             ? RichText.counts(0, 0, font: ReviewType.mono12)
             : RichText.counts(groups.additions, groups.deletions, font: ReviewType.mono12)
         counts.add(
-            " · " + ReviewNaming.plural(groups.tracked.count, "file", "files"),
+            " · " + plural(groups.tracked.count, "file", "files"),
             ReviewType.mono12,
             Theme.Color.textMuted
         )
         stats.attributedStringValue = counts.value
         stats.isHidden = store.files.isEmpty && !store.isTargetMerged
-        let ahead = ReviewNaming.plural(store.commitsAhead, "commit", "commits")
+        let ahead = plural(store.commitsAhead, "commit", "commits")
         commits.isHidden = store.comparison != .sinceBase || store.commitsAhead == 0
         // Against the parent's branch the parent goes by its name, as in Merge into login-redirect.
         let into = store.mergeTarget(of: target)
@@ -1541,21 +1544,21 @@ enum ReviewNotesLabel {
         }
         let files = Set(notes.map(\.note.path)).count
         label.add(
-            ReviewNaming.plural(notes.count, "note", "notes") + " in " + ReviewNaming.plural(files, "file", "files"),
+            plural(notes.count, "note", "notes") + " in " + plural(files, "file", "files"),
             font,
             Theme.Color.textBody
         )
         // Seen before Send: these go out with the code they were written on.
         let changed = notes.count(where: \.isOutdated)
         if changed > 0 {
-            label.add(" · \(changed) on changed " + (changed == 1 ? "line" : "lines"), font, Theme.Color.textMuted)
+            label.add(" · " + plural(changed, "on changed line"), font, Theme.Color.textMuted)
         }
         return label.add(draftCount(drafts), font, Theme.Color.textBody).value
     }
 
     /// ` · 2 drafts`, empty without drafts: drafts are not sent, their count reminds of them before Send.
     private static func draftCount(_ drafts: Int) -> String {
-        drafts > 0 ? " · " + ReviewNaming.plural(drafts, "draft", "drafts") : ""
+        drafts > 0 ? " · " + plural(drafts, "draft", "drafts") : ""
     }
 }
 
@@ -1650,7 +1653,7 @@ private final class ReviewFooter: Surface {
             delete.title = "Delete agent worktree…"
         case .external:
             delete.title = "Delete…"
-        case .main, .workspace, .legacyWorkspace:
+        case .main, .workspace, .inRepositoryWorkspace:
             delete.title = "Delete workspace…"
         }
         // Note actions show only with notes; Send only when a running agent can take them.

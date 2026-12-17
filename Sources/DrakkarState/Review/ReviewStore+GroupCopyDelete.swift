@@ -91,8 +91,8 @@ extension ReviewStore {
             isRunning = false
             app.removingGroupCopies.remove(key)
         }
-        if Self.runsSetup(in: facts, app: app) {
-            notice = .failure(title: "\(name) not deleted", detail: Self.copySetupRuns)
+        if let hold = project.removalHold(of: row, folders: facts.removedFolders, checking: .running) {
+            notice = .failure(title: "\(name) not deleted", detail: hold.sentence(of: name))
             return
         }
         var request: GroupDeleteRequest
@@ -135,9 +135,6 @@ extension ReviewStore {
             break
         }
     }
-
-    /// Why the Delete of a subagent's copy waits for a setup in it.
-    static let copySetupRuns = "A setup is running in it. Try again once it ends."
 
     /// Shows what this Mac's host removed of a subagent's copy, project by project: each project's copy as its own
     /// removal, stopping at the first that did not go, then the notice with Undo of the whole copy and the agents of

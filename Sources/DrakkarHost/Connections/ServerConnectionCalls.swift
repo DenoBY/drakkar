@@ -37,14 +37,26 @@ package struct ServerConnectionCalls: Sendable {
         self.log = log
     }
 
-    private var file: VersionedFile<[String: ConnectionCallRecord]> {
+    var file: VersionedFile<[String: ConnectionCallRecord]> {
         VersionedFile(
             url: folder.appending(path: Self.fileName, directoryHint: .notDirectory),
-            version: 1,
+            versions: Versions.self,
             stamp: .implied,
             mode: 0o600,
             coding: VersionedFileCoding(pretty: false, sortedKeys: true, escapesSlashes: true)
         )
+    }
+
+    private enum Versions: Int, DataFileVersions {
+        case v1 = 1
+
+        static let kind = DataFileKind.cache
+
+        func upgraded(_ file: JSONValue) -> JSONValue? {
+            switch self {
+            case .v1: nil
+            }
+        }
     }
 
     /// The last call of each connection, by name; empty when the file is missing or unreadable.
@@ -64,7 +76,8 @@ package struct ServerConnectionCalls: Sendable {
         return [:]
     }
 
-    /// Notes how a call of `connection` went.
+    /// Notes how a call of `connection` went; a broken journal is set aside first, and one that does not read is left
+    /// as it is.
     ///
     /// - Parameters:
     ///   - connection: The connection's full name.
@@ -74,11 +87,17 @@ package struct ServerConnectionCalls: Sendable {
     package func note(_ connection: String, failure: ConnectionFailure?, caller: String?, at: Date = Date()) async {
         let lock = await takeLock()
         defer { release(lock) }
-        var records = records()
-        let before = records
-        records[connection] = ConnectionCallRecord.after(records[connection], at: at, failure: failure, caller: caller)
-        guard records != before else { return }
+        let file = file
         do throws(VersionedFileError) {
+            var records = try file.contentToChange() ?? [:]
+            let before = records
+            records[connection] = ConnectionCallRecord.after(
+                records[connection],
+                at: at,
+                failure: failure,
+                caller: caller
+            )
+            guard records != before else { return }
             try file.write(records)
         } catch {
             log.error("The journal of connection calls can't be written", detail: error.sentence)

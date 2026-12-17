@@ -121,13 +121,6 @@ struct EditScopeCheckTests {
         #expect(refusal("/tmp/drakkar-edit-guard/a.txt", writable: EditScopeCheck.temporaryFolders) == nil)
     }
 
-    @Test("Lexical normalization drops `.`, `..` and empty components")
-    func lexical() {
-        #expect(EditScopeCheck.lexical("/a/./b//c/../d") == "/a/b/d")
-        #expect(EditScopeCheck.lexical("/../a") == "/a")
-        #expect(EditScopeCheck.lexical("/") == "/")
-    }
-
     @Test(
         "In a workspace of several repositories its projects are open; a project left out, the root's files and another workspace are not"
     )

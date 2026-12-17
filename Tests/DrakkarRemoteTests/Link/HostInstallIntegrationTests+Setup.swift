@@ -1,8 +1,8 @@
 import DrakkarMachineLink
 import DrakkarModel
 import DrakkarProtocol
+import DrakkarState
 import DrakkarTestSupport
-import DrakkarUI
 import Foundation
 import Testing
 
@@ -31,7 +31,9 @@ extension HostInstallIntegrationTests {
                 )
             },
             makeChecker: { session in HostInstaller(shell: session, binaries: fixture.current) },
-            publicKey: { "" }
+            publicKey: { "" },
+            pickKeyFile: { nil },
+            onKeyFile: { _, _ in }
         )
         let card = ConnectServerModel(
             hosts: [SSHHostChoice(name: InstallServer.host, address: "drakkar@127.0.0.1")],
@@ -69,7 +71,8 @@ extension HostInstallIntegrationTests {
                 instructions: { [] },
                 settings: { nil },
                 origins: [ProjectOrigin(project: "drakkar", origin: "https://github.com/DenoBY/drakkar.git")]
-            )
+            ),
+            delegate: nil
         )
         let setup = setter.makeModel()
         #expect(setup.subtitle.hasPrefix("drakkar@127.0.0.1 · Alpine Linux"))

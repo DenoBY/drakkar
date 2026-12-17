@@ -94,7 +94,10 @@ struct LiveDaemon: Sendable {
     }
 
     /// Waits until the daemon's process is gone, up to `limit`.
-    func ended(within limit: Duration) async {
+    ///
+    /// - Returns: Whether it is gone.
+    @discardableResult
+    func ended(within limit: Duration) async -> Bool {
         await Self.ended(peer.pid, within: limit)
     }
 

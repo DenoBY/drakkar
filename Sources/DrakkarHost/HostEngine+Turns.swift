@@ -219,7 +219,7 @@ extension HostEngine {
     }
 
     func wakeGrace(of kind: AgentKind) -> Duration {
-        turnTimings.wakeGrace ?? adapters.timings(of: kind).wakeGrace
+        turnTimings.wakeGrace ?? adapters.agents.timings(of: kind).wakeGrace
     }
 
     // MARK: - Waits
@@ -235,9 +235,9 @@ extension HostEngine {
     /// Ends the start of an agent launched with its prompt when the prompt does not come within its grace of the
     /// session's start, unless its program started again meanwhile (`launch`).
     private func awaitPrompt(of agentID: String, launch: Int, kind: AgentKind) {
-        let grace = turnTimings.promptGrace ?? adapters.timings(of: kind).promptGrace
-        Task { [weak self] in
-            try? await Task.sleep(for: grace)
+        let grace = turnTimings.promptGrace ?? adapters.agents.timings(of: kind).promptGrace
+        background.follow { [weak self] in
+            guard (try? await Task.sleep(for: grace)) != nil else { return }
             self?.queuePromptLapse(of: agentID, launch: launch)
         }
     }
@@ -252,9 +252,9 @@ extension HostEngine {
     private func watchLimit(of agentID: String) {
         let watch = UUID()
         turnWaits.limits[agentID] = watch
-        Task { [weak self] in
+        background.follow { [weak self] in
             while let wait = await self?.endLimit(of: agentID, watch: watch) {
-                try? await Task.sleep(for: wait)
+                guard (try? await Task.sleep(for: wait)) != nil else { break }
             }
             await self?.dropLimitWatch(of: agentID, watch: watch)
         }
@@ -281,9 +281,9 @@ extension HostEngine {
     /// with a time limit is over.
     private func watchDeadlines(of agentID: String) {
         guard nextDeadline(of: agentID) != nil, turnWaits.deadlines.insert(agentID).inserted else { return }
-        Task { [weak self] in
+        background.follow { [weak self] in
             while let wait = await self?.expireTasks(of: agentID) {
-                try? await Task.sleep(for: wait)
+                guard (try? await Task.sleep(for: wait)) != nil else { break }
             }
             await self?.dropDeadlineWatch(of: agentID)
         }
@@ -321,9 +321,9 @@ extension HostEngine {
         guard serverProbe != nil, !shellsToProbe(of: agentID).isEmpty, turnWaits.probing.insert(agentID).inserted
         else { return }
         let interval = turnTimings.serverProbeInterval
-        Task { [weak self] in
+        background.follow { [weak self] in
             while await self?.probeShellsOnce(of: agentID) == true {
-                try? await Task.sleep(for: interval)
+                guard (try? await Task.sleep(for: interval)) != nil else { break }
             }
         }
     }
@@ -411,8 +411,8 @@ extension HostEngine {
     /// of a turn before the agent does.
     private func awaitSettle(of agentID: String, settle: UUID, kind: AgentKind) {
         let grace = wakeGrace(of: kind)
-        Task { [weak self] in
-            try? await Task.sleep(for: grace)
+        background.follow { [weak self] in
+            guard (try? await Task.sleep(for: grace)) != nil else { return }
             self?.queueTake(.idleSettled(settle), of: agentID)
         }
     }

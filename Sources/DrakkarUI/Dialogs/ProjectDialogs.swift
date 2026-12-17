@@ -14,23 +14,22 @@ private enum ProjectDialogMetrics {
     static let setUpWidth = Scale.length(480)
     static let setUpSpacing: CGFloat = DesignTokens.Space.s6
     /// One line of the close dialog: 18 points, 400 wide before the dialog sizes it.
-    static let lineHeight = Scale.length(18)
+    static let lineHeight: CGFloat = DesignTokens.Size.s18
     static let lineWidth = Scale.length(400)
     /// The status line: dot 8 points at 5 down, text after a 16-point column, detail 6 points after.
-    static let dotTop = Scale.length(5)
-    static let dotColumn: CGFloat = DesignTokens.Space.s16
+    static let dotTop: CGFloat = DesignTokens.Space.s5
+    static let dotColumn: CGFloat = DesignTokens.Size.s16
     static let detailGap: CGFloat = DesignTokens.Space.s6
     /// The note under "Don't ask again" lines up with its text: checkbox 14 + gap 8.
     static let noteIndent = Metrics.checkboxSize + DesignTokens.Space.s8
     /// `✻ fix-reattach?` after the title: name in mono 13, 4 points after the glyph, 20 tall.
     static let nameFont = DesignTokens.Text.body.size
     static let nameGap: CGFloat = DesignTokens.Space.s4
-    static let nameHeight: CGFloat = DesignTokens.Space.s20
+    static let nameHeight: CGFloat = DesignTokens.Size.s20
     /// A tab of Close other tabs: glyph centred in 16 points, name and programs 8 apart, rows 4
     /// apart; the programs in mono 12.
-    static let tabGlyphColumn: CGFloat = DesignTokens.Space.s16
+    static let tabGlyphColumn: CGFloat = DesignTokens.Size.s16
     static let tabRowGap: CGFloat = DesignTokens.Space.s4
-    static let programFont = DesignTokens.Text.small.size
     /// Tabs listed by name in Close other tabs; more are counted.
     static let listedTabs = 6
 }
@@ -76,7 +75,7 @@ enum ProjectDialogs {
             + (isWorkspace
                 ? "\(name) stays in the sidebar with its status; click it to open the tab again."
                 : "stays under \(entry.store.mainName) in the sidebar.")
-            + (others > 0 ? " The same goes for \(others) more busy tab\(others == 1 ? "" : "s")." : "")
+            + (others > 0 ? " The same goes for \(plural(others, "more busy tab"))." : "")
             + (waitsForWorkspaces ? WorkspaceWaitWording.keepNote : "")
         let hint = TextLabel(keepHint, style: DesignTokens.Text.small, color: Theme.Color.textMuted).wraps()
         let dontAsk = Checkbox("Don’t ask again", isOn: false)
@@ -178,7 +177,7 @@ enum ProjectDialogs {
             title =
                 tabs == 1 && count == 1
                 ? "Close 1 tab with a running program?"
-                : "Close \(tabs) tab\(tabs == 1 ? "" : "s") with running programs?"
+                : "Close \(plural(tabs, "tab")) with running programs?"
             let lead = TextLabel(
                 count == 1 ? "Closing stops it:" : "Closing stops them:",
                 style: DesignTokens.Text.body,
@@ -273,16 +272,18 @@ enum ProjectDialogs {
             buttons: [cancel, commit]
         )
         // The Commit window comes from another part of the app; without it nothing is committed.
-        commit.isEnabled = hooks.commit != nil
+        commit.isEnabled = hooks.git != nil
         let runCommit = { [weak project] in
-            guard let project, let commitHook = hooks.commit else { return }
-            commitHook(
-                project,
-                CommitRequest(copy: project.main, allFiles: true, message: "Initial commit") { committed in
-                    Task { @MainActor in
-                        if committed { await project.firstCommitDone() } else { project.cancelFirstCommit() }
+            guard let project else { return }
+            hooks.perform(
+                .commit(
+                    project,
+                    CommitRequest(copy: project.main, allFiles: true, message: "Initial commit") { committed in
+                        Task { @MainActor in
+                            if committed { await project.firstCommitDone() } else { project.cancelFirstCommit() }
+                        }
                     }
-                }
+                )
             )
         }
         cancel.onPress = { [weak project] in project?.cancelFirstCommit() }
@@ -371,7 +372,7 @@ enum ProjectDialogs {
 private enum WorkspaceWaitWording {
     /// `claude is waiting for 2 workspaces`.
     static func line(_ agent: AgentKind, count: Int) -> String {
-        "\(agent.name) is waiting for \(count) workspace\(count == 1 ? "" : "s")"
+        "\(agent.name) is waiting for \(plural(count, "workspace"))"
     }
 
     /// `(cart, login-form)`: the workspaces that hold it.
@@ -429,7 +430,7 @@ private final class TabProgramsLine: FlippedView {
         glyph.alignment = .center
         self.name = TextLabel(name, font: Typography.row, color: Theme.Color.textPrimary)
         super.init(frame: .zero)
-        let mono = DesignTokens.Text.code.resized(to: ProjectDialogMetrics.programFont)
+        let mono = DesignTokens.Text.monoLabel.nsFont
         let text = NSMutableAttributedString()
         for part in RunningPrograms.parts(tabPrograms) {
             let font = part.isCommand ? mono : Typography.row
@@ -509,7 +510,7 @@ private final class SettingsNote: FlippedView, DialogBody {
         self.tail = tail.map { TextLabel($0, style: DesignTokens.Text.small, color: Theme.Color.textMuted) }
         super.init(frame: .zero)
         self.link.textFont = DesignTokens.Text.small.nsFont
-        self.link.onPress = { hooks.openSettings?("general") }
+        self.link.onPress = { hooks.perform(.openSettings(page: "general")) }
         addSubview(self.lead)
         addSubview(self.link)
         if let tail = self.tail { addSubview(tail) }

@@ -126,21 +126,12 @@ package struct Connection: Sendable, Hashable {
                 fix: "Set it in its row under the config."
             )
         }
-        func filled(_ text: String) -> String {
-            SecretReference.substituting(in: text, values: secrets)
-        }
         var resolved = self
         switch kind {
         case .mcpStdio(let server):
-            resolved.kind = .mcpStdio(
-                MCPStdioServer(
-                    command: filled(server.command),
-                    args: server.args.map(filled),
-                    env: server.env.mapValues(filled)
-                )
-            )
+            resolved.kind = .mcpStdio(server.filled(with: secrets))
         case .mcpHTTP(let server):
-            resolved.kind = .mcpHTTP(MCPHTTPServer(url: filled(server.url), headers: server.headers.mapValues(filled)))
+            resolved.kind = .mcpHTTP(server.filled(with: secrets))
         case .ssh, .secret:
             break
         }

@@ -21,6 +21,8 @@ package struct ExcludedFolderMarks: Sendable, Hashable {
 /// The marks of one project, as Settings › Files lists them under IN ONE PROJECT.
 package struct ExcludedFolderProject: Sendable, Hashable, Identifiable {
     package var root: URL
+    /// ``root`` as people read it, `~` for the home folder of its machine.
+    package var shownRoot: String
     package var name: String
     package var marks: ExcludedFolderMarks
 
@@ -58,12 +60,19 @@ extension AppStore {
     /// The projects with marks of their own, this Mac's first, in the order kept.
     package var excludedFolderProjects: [ExcludedFolderProject] {
         _ = preferencesRevision
-        let entries = preferences + placePreferences.values.flatMap(\.self)
+        let entries =
+            preferences.map { (entry: $0, host: nil as HostID?) }
+            + placePreferences.flatMap { host, entries in entries.map { (entry: $0, host: host) } }
         var seen = Set<String>()
-        return entries.compactMap { entry in
+        return entries.compactMap { entry, host in
             let marks = ExcludedFolderMarks(excluded: entry.excludedFolders, included: entry.includedFolders)
             guard !marks.isEmpty, seen.insert(PathKey.normalized(entry.root)).inserted else { return nil }
-            return ExcludedFolderProject(root: entry.root, name: projectName(at: entry.root), marks: marks)
+            return ExcludedFolderProject(
+                root: entry.root,
+                shownRoot: shownPath(entry.root, on: host),
+                name: projectName(at: entry.root),
+                marks: marks
+            )
         }
         .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }

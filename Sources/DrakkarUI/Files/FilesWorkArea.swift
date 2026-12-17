@@ -189,7 +189,7 @@ final class FilesWorkArea: FlippedView {
             failedBanner.isHidden = true
         }
         renderConflictBars(active)
-        permissionBar.isHidden = active == nil || !store.asksToStartServers
+        permissionBar.isHidden = active == nil || !store.languages.asksToStartServers
         if !permissionBar.isHidden, let project = store.project { permissionBar.show(project: project.project.name) }
         findBar.isHidden =
             !findBar.isOpen || active == nil || active?.content != .text || showsPreviewOnly(active)

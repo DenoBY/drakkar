@@ -8,17 +8,19 @@ enum SettingsMetrics {
     static let minimumSize = NSSize(width: 860, height: 520)
     /// The page list: 232 wide, `padding: 12px`, items 32 tall with `gap: 2px`.
     static let navWidth = Scale.length(232)
-    static let navItemHeight = Scale.length(32)
+    static let navItemHeight: CGFloat = DesignTokens.Size.s32
     static let navItemPadding: CGFloat = DesignTokens.Space.s10
+    static let navItemGap: CGFloat = DesignTokens.Space.s2
+    /// Between groups of pages: 12 with the list's own gap on each side; no line, no title.
+    static let navGroupGap = DesignTokens.Space.s12 - 2 * navItemGap
     static let navIcon: CGFloat = 15
     /// Search fields: 28 tall, 13-point magnifier, 12.5-point text.
-    static let searchHeight: CGFloat = DesignTokens.Space.s28
+    static let searchHeight: CGFloat = DesignTokens.Size.s28
     static let searchIcon: CGFloat = 13
     /// The keyboard button by the Keymap search, as tall and wide as the field, and × in the field.
     static let keySearchIcon: CGFloat = 15
     static let clearKeysIcon: CGFloat = 11
-    static let clearKeysButton: CGFloat = DesignTokens.Space.s16
-    static let fieldFont = DesignTokens.Text.row.size
+    static let clearKeysButton: CGFloat = DesignTokens.Size.s16
     /// The page: `padding: 20px 28px 28px`, `gap: 24px` between groups, rows `gap: 12px`.
     static let pageInsets = EdgeInsets(
         top: DesignTokens.Space.s20,
@@ -32,22 +34,15 @@ enum SettingsMetrics {
     static let pageWidth = Scale.length(720)
     /// A row: 184-point label column, `column-gap: 16px`; the label sits 5 points down.
     static let labelWidth = Scale.length(184)
-    static let labelTop = Scale.length(5)
+    static let labelTop: CGFloat = DesignTokens.Space.s5
     static let hintWidth = Scale.length(560)
     /// The switch: 28×16 track, 12-point knob; its sentence 10 points after; hints under it 38 in.
     static let switchSize = CGSize(width: 28, height: 16)
     static let knob: CGFloat = 12
     static let switchHintIndent = switchSize.width + DesignTokens.Space.s10
-    /// Segments 24 tall in a 1-point inset track; dropdowns 260 wide; paths up to 480.
-    static let segmentHeight: CGFloat = DesignTokens.Space.s24
-    static let segmentRadius: CGFloat = 5
-    /// The compact segments of a flow line: 22 tall in a 7-point-radius track.
-    static let compactSegmentHeight = Scale.length(22)
-    static let compactTrackRadius: CGFloat = 7
-    static let segmentDot: CGFloat = 6
+    /// Dropdowns 260 wide; paths up to 480.
     static let selectWidth = Scale.length(260)
     static let selectChevron: CGFloat = 10
-    static let selectTick: CGFloat = 12
     /// The icon before a choice's label, such as a machine's.
     static let selectIcon: CGFloat = 13
     static let menuMaxHeight = Scale.length(320)
@@ -56,7 +51,6 @@ enum SettingsMetrics {
     /// A dropdown choice with what it means under its label: `padding: 6px 10px`, `gap: 1px`, the
     /// meaning 11.5 points.
     static let menuDetailRowHeight = Scale.length(46)
-    static let menuDetailSize = DesignTokens.Text.hint.size
     static let menuDetailGap = Scale.length(1)
     /// The note under a dropdown's options lines up with their labels.
     static let menuNoteIndent = Scale.length(30)
@@ -68,14 +62,14 @@ enum SettingsMetrics {
     static let interfaceSizes: ClosedRange<Double> = 12...15
     static let terminalSizes: ClosedRange<Double> = 10...18
     /// The size stepper: 28-point buttons around a 52-point value.
-    static let stepperButton: CGFloat = DesignTokens.Space.s28
+    static let stepperButton: CGFloat = DesignTokens.Size.s28
     static let stepperValue = Scale.length(52)
     /// The terminal preview: up to 520 wide, `padding: 10px 12px`, `line-height: 1.55`; at Terminal font
     /// size, so not scaled.
     static let previewWidth: CGFloat = 520
     static let previewLineHeight: CGFloat = 1.55
     /// Keymap rows 28 tall, group rows 26.
-    static let keyGroupHeight = Scale.length(26)
+    static let keyGroupHeight: CGFloat = DesignTokens.Size.s26
 }
 
 extension RGBA {
@@ -137,19 +131,19 @@ struct SettingsFonts {
         self.scale = scale
     }
 
-    func font(_ style: TextStyle, size: Double? = nil) -> Font {
-        Font(nsFont(style, size: size))
+    func font(_ style: TextStyle) -> Font {
+        Font(nsFont(style))
     }
 
-    /// The AppKit font behind ``font(_:size:)``, for what is measured or drawn by AppKit.
-    func nsFont(_ style: TextStyle, size: Double? = nil) -> NSFont {
-        style.resized(to: (size ?? style.size) * scale)
+    /// The AppKit font behind ``font(_:)``, for what is measured or drawn by AppKit.
+    func nsFont(_ style: TextStyle) -> NSFont {
+        style.scaled(by: scale).nsFont
     }
 
     var body: Font { font(DesignTokens.Text.body) }
     var small: Font { font(DesignTokens.Text.small) }
-    var field: Font { font(DesignTokens.Text.body, size: SettingsMetrics.fieldFont) }
-    var mono: Font { font(DesignTokens.Text.monoSmall, size: DesignTokens.Text.small.size) }
+    var field: Font { font(DesignTokens.Text.row) }
+    var mono: Font { font(DesignTokens.Text.monoLabel) }
     var monoSmall: Font { font(DesignTokens.Text.monoSmall) }
     var caps: Font { font(DesignTokens.Text.labelCaps) }
     var title: Font { font(DesignTokens.Text.title) }
@@ -242,7 +236,10 @@ struct SettingsFieldBackground: ViewModifier {
                     .fill((highlighted ? Theme.Color.surfaceSelected : Theme.Color.surfaceTerminal).color)
             )
             .overlay(
-                RoundedRectangle(cornerRadius: DesignTokens.Radius.sm).strokeBorder(border.color, lineWidth: 1)
+                RoundedRectangle(cornerRadius: DesignTokens.Radius.sm).strokeBorder(
+                    border.color,
+                    lineWidth: Metrics.borderWidth
+                )
             )
     }
 
@@ -406,91 +403,6 @@ struct SettingsSwitchTrack: View {
                 .padding(DesignTokens.Space.s2)
         }
         .frame(width: SettingsMetrics.switchSize.width, height: SettingsMetrics.switchSize.height)
-    }
-}
-
-/// One choice of a ``SettingsSegmented`` control.
-struct SettingsSegment: Identifiable {
-    var id: String
-    var label: String
-    var mark: String?
-    var markColor: RGBA = Theme.Color.textMuted
-    /// False greys the label out and ignores clicks, such as Hand to a role in a flow without roles.
-    var isEnabled = true
-    /// What the choice means, shown on hover.
-    var hint: String?
-    /// A number in mono after the label, such as the tools turned on.
-    var count: String?
-    /// A small dot after the label and its number, such as for a warning inside.
-    var dot: RGBA?
-}
-
-/// A segmented control: the chosen segment pressed-grey in a dark track.
-struct SettingsSegmented: View {
-    var options: [SettingsSegment]
-    var selected: String
-    /// The smaller control of a flow line: 22-point segments, 12-point text, a 2-point inset track.
-    var compact = false
-    var pick: (String) -> Void
-    @Environment(\.settingsFonts) private var fonts
-
-    var body: some View {
-        HStack(spacing: DesignTokens.Space.s2) {
-            ForEach(options) { option in
-                let isOn = option.id == selected
-                Button {
-                    pick(option.id)
-                } label: {
-                    HStack(spacing: DesignTokens.Space.s6) {
-                        if let mark = option.mark {
-                            Text(mark).foregroundStyle(option.markColor.color)
-                        }
-                        // A segment is as wide as its label: cut off, the choices cannot be told apart.
-                        Text(option.label)
-                            .foregroundStyle(
-                                (option.isEnabled
-                                    ? (isOn ? Theme.Color.textPrimary : Theme.Color.textBody)
-                                    : Theme.Color.textDisabled)
-                                    .color
-                            )
-                            .fixedSize()
-                        if let count = option.count {
-                            Text(count).font(fonts.monoSmall).foregroundStyle(
-                                (isOn ? Theme.Color.textPrimary : Theme.Color.textBody).color
-                            )
-                        }
-                        if let dot = option.dot {
-                            Circle().fill(dot.color).frame(
-                                width: SettingsMetrics.segmentDot,
-                                height: SettingsMetrics.segmentDot
-                            )
-                        }
-                    }
-                    .font(compact ? fonts.small : fonts.field)
-                    .padding(.horizontal, DesignTokens.Space.s10)
-                    .frame(height: compact ? SettingsMetrics.compactSegmentHeight : SettingsMetrics.segmentHeight)
-                    .background(
-                        RoundedRectangle(cornerRadius: SettingsMetrics.segmentRadius)
-                            .fill(isOn ? Theme.Color.surfacePressed.color : Color.clear)
-                    )
-                    .contentShape(Rectangle())
-                }
-                .settingsButtonStyle(enabled: option.isEnabled)
-                .disabled(!option.isEnabled)
-                .help(option.hint ?? "")
-                .accessibilityAddTraits(isOn ? .isSelected : [])
-            }
-        }
-        .padding(compact ? DesignTokens.Space.s2 : 1)
-        .background(RoundedRectangle(cornerRadius: trackRadius).fill(Theme.Color.surfaceTerminal.color))
-        .overlay(
-            RoundedRectangle(cornerRadius: trackRadius)
-                .strokeBorder((compact ? Theme.Color.borderControl : Theme.Color.borderDivider).color)
-        )
-    }
-
-    private var trackRadius: CGFloat {
-        compact ? SettingsMetrics.compactTrackRadius : DesignTokens.Radius.sm
     }
 }
 
@@ -667,7 +579,7 @@ struct SettingsSelect: View {
                             pick(option.id)
                         } label: {
                             HStack(spacing: DesignTokens.Space.s8) {
-                                SettingsTick(isOn: isOn).frame(width: SettingsMetrics.selectTick)
+                                SettingsTick(isOn: isOn).frame(width: MenuTick.column)
                                 if let icon = option.icon { optionIcon(icon, isEnabled: option.isEnabled) }
                                 VStack(alignment: .leading, spacing: SettingsMetrics.menuDetailGap) {
                                     Text(option.label).font(labelFont)
@@ -680,10 +592,7 @@ struct SettingsSelect: View {
                                     if let detail = option.detail {
                                         Text(detail)
                                             .font(
-                                                fonts.font(
-                                                    DesignTokens.Text.caption,
-                                                    size: SettingsMetrics.menuDetailSize
-                                                )
+                                                fonts.font(DesignTokens.Text.hint)
                                             )
                                             .foregroundStyle(Theme.Color.textMuted.color)
                                             .lineLimit(ticksCurrent ? nil : 1)
@@ -841,28 +750,6 @@ private struct HugWidth: Layout {
     }
 }
 
-/// A bordered button, as Choose….
-struct SettingsButton: View {
-    var title: String
-    var action: () -> Void
-    @Environment(\.settingsFonts) private var fonts
-
-    var body: some View {
-        Button(action: action) {
-            Text(title)
-                .font(fonts.field)
-                .foregroundStyle(Theme.Color.textBody.color)
-                .padding(.horizontal, DesignTokens.Space.s12)
-                .frame(height: DesignTokens.Size.control)
-                .overlay(
-                    RoundedRectangle(cornerRadius: DesignTokens.Radius.sm).strokeBorder(Theme.Color.borderControl.color)
-                )
-                .contentShape(Rectangle())
-        }
-        .settingsButtonStyle()
-    }
-}
-
 /// A text action in the accent colour.
 struct SettingsLink: View {
     var title: String
@@ -999,14 +886,7 @@ struct SettingsStatusLine: View {
 
     var body: some View {
         HStack(spacing: DesignTokens.Space.s6) {
-            Group {
-                if let fill = dot.fill {
-                    Circle().fill(fill.color)
-                } else {
-                    Circle().strokeBorder(Theme.Color.statusIdle.color, lineWidth: Metrics.idleRingWidth)
-                }
-            }
-            .frame(width: Metrics.dotMedium, height: Metrics.dotMedium)
+            StatusDot(style: dot, size: Metrics.dotMedium)
             Text(text).font(fonts.small).foregroundStyle(color.color)
             if let meta {
                 Text(meta).font(fonts.monoSmall).foregroundStyle(Theme.Color.textMuted.color).lineLimit(1)

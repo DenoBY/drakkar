@@ -302,20 +302,7 @@ extension ProjectStore {
     /// What Show output of the Setup failed strip of a workspace of several repositories shows: the end of
     /// each failed project's output, under its name when there are several.
     static func output(of failures: [GroupSetupRun]) -> String {
-        let outputs = failures.map { entry in (entry.project, entry.run.map(failureText(of:)) ?? "") }
-        guard outputs.count > 1 else { return outputs.first?.1 ?? "" }
-        return outputs.map { "\($0.0):\n\($0.1)" }.joined(separator: "\n\n")
-    }
-
-    /// The end of what a failed setup printed, or why it did not run when it printed nothing.
-    static func failureText(of run: WorkspaceCommandRun) -> String {
-        guard run.output.isEmpty else { return run.output }
-        switch run.result {
-        case .couldNotStart(let reason): return reason
-        case .keptChanges(let file):
-            return "\(file) was changed in this workspace and is not committed; setup does not run over it."
-        case .succeeded, .failed, .cancelled, .notApproved: return ""
-        }
+        WorkspaceToolFacts.setupFailures(failures.map { ($0.project, $0.run) }, each: \.failureText)
     }
 
     /// The projects of `group` whose setup may run now, with their stores and worktrees, in the folder's

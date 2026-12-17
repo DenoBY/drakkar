@@ -27,6 +27,8 @@ package struct ChildWorkspaceRequest: Sendable, Hashable {
     package var projects: [ChildWorkspaceProject]
     /// The number of the backlog task the child is made for; it goes in progress there.
     package var backlogTask: Int?
+    /// The agent the child starts: its creator's.
+    package var agent: AgentKind
 
     package init(
         task: String,
@@ -34,7 +36,8 @@ package struct ChildWorkspaceRequest: Sendable, Hashable {
         type: String? = nil,
         base: ChildWorkspaceBase = .parent,
         projects: [ChildWorkspaceProject] = [],
-        backlogTask: Int? = nil
+        backlogTask: Int? = nil,
+        agent: AgentKind = .defaultAgent
     ) {
         self.task = task
         self.name = name
@@ -42,6 +45,7 @@ package struct ChildWorkspaceRequest: Sendable, Hashable {
         self.base = base
         self.projects = projects
         self.backlogTask = backlogTask
+        self.agent = agent
     }
 }
 
@@ -211,7 +215,7 @@ extension ProjectStore {
                 branchType: ChildWorkspaceNaming.branchType(request.type, offered: app?.settings.branchTypes ?? []),
                 branchName: ChildWorkspaceNaming.name(request.name, task: request.task),
                 base: base,
-                agent: .defaultAgent,
+                agent: request.agent,
                 task: request.task,
                 parent: parent.isMain ? nil : parent.path,
                 parentBranch: parentBranch,
@@ -267,28 +271,18 @@ extension ProjectStore {
         chosen: Set<String>,
         takenBranches: [URL: Set<String>]
     ) -> ChildNameConflict? {
-        let key = name.lowercased()
-        if key == Self.mainToolName { return .mainCheckout }
-        if ChildWorkspaceNaming.isNumbered(name) { return .numbered }
-        if chosen.contains(key) { return .sameCall }
-        for root in roots {
+        let projects = roots.map { root in
             let store = projectStore(at: root)
-            let projectName = store?.project.name ?? root.lastPathComponent
-            if let store {
-                let names =
-                    store.workspaces.map { store.toolName(of: $0) } + store.creatingWorkspaces.map(Self.toolName(of:))
-                if store.reservedChildNames.contains(key) || names.contains(where: { $0.lowercased() == key }) {
-                    return .workspace(project: projectName)
-                }
+            let names = store.map { store in
+                store.workspaces.map { store.toolName(of: $0) } + store.creatingWorkspaces.map(Self.toolName(of:))
             }
-            if reservedBranches.contains(branch) || takenBranches[root]?.contains(branch) == true {
-                if let holder = trashedHolder(of: branch, in: root) {
-                    return .trashedBranch(branch, project: projectName, holder: holder)
-                }
-                return .branch(branch, project: projectName)
-            }
+            return ChildNameHolders(
+                project: store?.project.name ?? root.lastPathComponent,
+                names: Set((names ?? []).map { $0.lowercased() }).union(store?.reservedChildNames ?? []),
+                branches: reservedBranches.union(takenBranches[root] ?? [])
+            ) { self.trashedHolder(of: $0, in: root) }
         }
-        return nil
+        return ChildWorkspaceNaming.conflict(name, branch: branch, chosen: chosen, in: projects)
     }
 
     /// The deleted workspace whose worktree of the project at `root`, waiting in the trash, holds `branch`.
@@ -360,8 +354,7 @@ extension ProjectStore {
     /// nor skipped without a question about it open, so it waits for "Run this setup?".
     func setupNeedsApproval() -> Bool {
         let settings = workspaceSettings()
-        guard settings.setup != nil, !settings.isApproved, let commands = settings.approvable else { return false }
-        return !skipsWithoutAsking(commands)
+        return settings.setup != nil && setupGate(for: settings.approvable) == .waits
     }
 
     private func child(_ model: WorkspaceModel, request: NewWorkspaceRequest) -> ChildWorkspace {
@@ -397,15 +390,33 @@ extension ProjectStore {
         )
     }
 
-    /// The "creating…" row of a workspace made from `request`: under its parent, named as an agent asked.
-    static func pending(for request: NewWorkspaceRequest) -> PendingWorkspace {
+    /// The "creating…" row of a workspace made from `request`: under its parent as the list spells it, named as an
+    /// agent asked.
+    func pending(for request: NewWorkspaceRequest) -> PendingWorkspace {
         PendingWorkspace(
             agent: request.agent,
-            parent: request.parent,
+            parent: request.parent.map(listedSpelling),
             title: request.createdBy == .agent ? request.branchName : nil,
             createdBy: request.createdBy,
             requester: request.requester
         )
+    }
+
+    /// The workspaces being made with a name, under `workspace`; `nil` takes those whose parent is not listed.
+    package func namedPending(under workspace: WorkspaceModel?) -> [PendingWorkspace] {
+        let listed = Set(workspaces.map { PathKey.standard($0.path) })
+        let key = workspace.map { PathKey.standard($0.path) }
+        return creatingWorkspaces.filter { pending in
+            guard !pending.name.isEmpty else { return false }
+            let parent = pending.parent.map(PathKey.standard)
+            return key.map { parent == $0 } ?? parent.map { !listed.contains($0) } ?? true
+        }
+    }
+
+    /// `folder` as the list of workspaces spells it when one of them is there, as given otherwise.
+    private func listedSpelling(of folder: URL) -> URL {
+        let key = PathKey.normalized(folder)
+        return workspaces.first { PathKey.normalized($0.path) == key }?.path ?? folder
     }
 
     /// Keeps the task of a workspace whose agent starts with it, for when the agent starts.

@@ -26,6 +26,18 @@ package struct AutomationRunStore: Sendable {
     static let resultName = "result.md"
     static let reportMarkerName = "reported"
 
+    enum RunVersions: Int, DataFileVersions {
+        case v1 = 1
+
+        static let kind = DataFileKind.userData
+
+        func upgraded(_ file: JSONValue) -> JSONValue? {
+            switch self {
+            case .v1: nil
+            }
+        }
+    }
+
     /// `automation-runs/`, for watching.
     let root: URL
     let log: DrakkarLog
@@ -74,7 +86,7 @@ package struct AutomationRunStore: Sendable {
     /// - Throws: `AutomationStoreError.writeFailed`.
     package func write(_ run: AutomationRun) throws(AutomationStoreError) {
         let file = folder(of: run).appending(path: AutomationRun.fileName, directoryHint: .notDirectory)
-        try AutomationDisk.write(run, to: AutomationRecordFile.at(file))
+        try AutomationDisk.write(run, to: AutomationRecordFile.at(file, versions: RunVersions.self))
     }
 
     /// Creates a run's empty output file, which a reader can follow before the run prints anything.
@@ -189,7 +201,7 @@ package struct AutomationRunStore: Sendable {
 
     private func read(_ folder: URL) -> AutomationRun? {
         let file = folder.appending(path: AutomationRun.fileName, directoryHint: .notDirectory)
-        return AutomationRecordFile.at(file).read().content
+        return AutomationRecordFile.at(file, versions: RunVersions.self).read().content
     }
 
     private func automationFolders() -> [URL] {
@@ -217,6 +229,18 @@ package struct InboxFolder: Sendable {
     private static let lockAttempts = 100
     private static let itemByteLimit = 8 << 20
 
+    enum ItemVersions: Int, DataFileVersions {
+        case v1 = 1
+
+        static let kind = DataFileKind.userData
+
+        func upgraded(_ file: JSONValue) -> JSONValue? {
+            switch self {
+            case .v1: nil
+            }
+        }
+    }
+
     /// The folder, for watching.
     let url: URL
 
@@ -237,7 +261,7 @@ package struct InboxFolder: Sendable {
     ///
     /// - Throws: `AutomationStoreError.writeFailed`.
     package func write(_ item: InboxItem) throws(AutomationStoreError) {
-        try AutomationDisk.write(item, to: AutomationRecordFile.at(file(of: item.id)))
+        try AutomationDisk.write(item, to: stored(file(of: item.id)))
     }
 
     /// Returns one item, `nil` when it is missing or unreadable.
@@ -264,7 +288,7 @@ package struct InboxFolder: Sendable {
     {
         let lock = await takeLock()
         defer { release(lock) }
-        guard var item = item(id) else { return nil }
+        guard var item = read(file(of: id), settlingOlder: true) else { return nil }
         change(&item)
         try write(item)
         return item
@@ -313,11 +337,19 @@ package struct InboxFolder: Sendable {
         }
     }
 
-    private func read(_ file: URL) -> InboxItem? {
+    /// The item in `file`; an older one is set aside only by a change, under the folder's lock: a reader of
+    /// another build would carry off an item just written.
+    private func read(_ file: URL, settlingOlder: Bool = false) -> InboxItem? {
         let data = AutomationDisk.readRegularFile(atPath: file.path(percentEncoded: false), limit: Self.itemByteLimit)
         guard let data else { return nil }
-        let stored: VersionedFile<InboxItem> = AutomationRecordFile.at(file)
-        return stored.decode(data).content
+        let versioned = stored(file)
+        let found = versioned.decode(data)
+        return (settlingOlder ? versioned.settlingOlder(found) : found).content
+    }
+
+    /// An item's file: what is kept beside it is hidden from ``all()``.
+    func stored(_ file: URL) -> VersionedFile<InboxItem> {
+        AutomationRecordFile.at(file, versions: ItemVersions.self, inElementFolder: true)
     }
 
     /// Takes the lock of the folder without blocking a thread; after a second without it the change goes on, as a

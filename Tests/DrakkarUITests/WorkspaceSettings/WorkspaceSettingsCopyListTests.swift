@@ -9,7 +9,7 @@ import Testing
 @MainActor
 @Suite("Workspace settings: the copy list's copied and synced lines")
 struct WorkspaceSettingsCopyListTests {
-    private static let agents = AgentAdapters.registry
+    private static let agents = AgentDefinitions.known.registry
     /// `CLAUDE.md` and `.claude/` on disk and ignored, `CLAUDE.local.md` absent.
     private static let presets = CopyListFacts(
         syncable: ["Vendor/", "docs"],
@@ -423,11 +423,17 @@ struct WorkspaceSettingsCopyListTests {
     @Test("The caption under the list's name says where the list comes from")
     func caption() {
         #expect(
-            WorkspaceSettingsForm.copySource(fromRepository: false, copyListFiles: AgentAdapters.registry.copyListFiles)
+            WorkspaceSettingsForm.copySource(
+                fromRepository: false,
+                copyListFiles: AgentDefinitions.known.registry.copyListFiles
+            )
                 == "Also reads .worktreeinclude if there is one."
         )
         #expect(
-            WorkspaceSettingsForm.copySource(fromRepository: true, copyListFiles: AgentAdapters.registry.copyListFiles)
+            WorkspaceSettingsForm.copySource(
+                fromRepository: true,
+                copyListFiles: AgentDefinitions.known.registry.copyListFiles
+            )
                 == "The list comes from the repository: .drakkar/workspace/workspace.json or .worktreeinclude."
         )
         #expect(WorkspaceSettingsForm.copySource(fromRepository: false, copyListFiles: []).isEmpty)
@@ -435,7 +441,7 @@ struct WorkspaceSettingsCopyListTests {
 
     @Test("On several machines the own files say who gets them, then where the list comes from")
     func machinesCaption() {
-        let files = AgentAdapters.registry.copyListFiles
+        let files = AgentDefinitions.known.registry.copyListFiles
         #expect(
             WorkspaceSettingsForm.ownGroupCaption("HardBox", fromRepository: false, copyListFiles: files)
                 == "Only HardBox's workspaces get these. Also reads .worktreeinclude if there is one."

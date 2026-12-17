@@ -73,8 +73,7 @@ package final class ActivityBar: Surface {
 
 /// Sizes of the bar of a background activity.
 enum ActivityBarMetrics {
-    /// `border-radius: 2px`.
-    static let radius: CGFloat = 2
+    static let radius = DesignTokens.Radius.full(side: Metrics.activityBarHeight)
     /// The running segment: `width: 35%`.
     static let segment: CGFloat = 0.35
     /// `animation: slide 1.3s ease-in-out infinite`.

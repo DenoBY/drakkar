@@ -259,9 +259,9 @@ package final class EditorDocument: Identifiable {
     /// added or removed a use.
     func moveUnusedMembers(to text: String) {
         outdateUsage()
-        if !usage.isEmpty { editedWords.formUnion(FilesStore.words(changedFrom: buffer, to: text)) }
+        if !usage.isEmpty { editedWords.formUnion(FileLanguageServers.words(changedFrom: buffer, to: text)) }
         guard !unusedMembers.isEmpty else { return }
-        let moved = FilesStore.diagnostics(unusedMembers, from: buffer, to: text)
+        let moved = FileLanguageServers.diagnostics(unusedMembers, from: buffer, to: text)
         if moved != unusedMembers { unusedMembers = moved }
     }
 
@@ -551,7 +551,7 @@ package enum LanguageStatus: Sendable, Hashable {
     /// The pool stopped the server to keep the number of running servers down; typing, Go to
     /// definition or ``FilesStore/startServer(of:)`` start it again.
     case stoppedByPool(String)
-    /// The server crashed ``ServerCrashes/limit`` times within ``ServerCrashes/window`` and is not
+    /// The server crashed ``RestartPolicy/limit`` times within ``RestartPolicy/window`` and is not
     /// started again on its own; `reason` is the last line of its last error.
     /// ``FilesStore/startServer(of:)`` starts it and forgets the crashes.
     case crashedRepeatedly(String, reason: String)

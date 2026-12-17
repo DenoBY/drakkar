@@ -98,6 +98,7 @@ package struct ClaudeFlowDialect: FlowDialect {
         }
     }
 
+    package var fileEditTools: String { "Edit, Write" }
     package var shellTool: String { "Bash" }
     package var planApprovalTool: String { "ExitPlanMode" }
 

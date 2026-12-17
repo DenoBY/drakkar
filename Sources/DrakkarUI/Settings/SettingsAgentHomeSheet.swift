@@ -46,10 +46,10 @@ struct AgentHomeSheet: View {
             .padding(.horizontal, -DesignTokens.Space.s20)
             HStack(spacing: DesignTokens.Space.s10) {
                 Spacer()
-                MachineButton(title: "Cancel", kind: .plain, action: cancel).keyboardShortcut(.cancelAction)
-                MachineButton(
+                KitButton(title: "Cancel", style: .plain, action: cancel).keyboardShortcut(.cancelAction)
+                KitButton(
                     title: picked.isEmpty ? "Add" : "Add \(picked.count)",
-                    kind: .primary,
+                    style: .primary,
                     isEnabled: !picked.isEmpty,
                     action: add
                 )
@@ -67,7 +67,7 @@ struct AgentHomeSheet: View {
             if isOn { picked.remove(item.id) } else { picked.insert(item.id) }
         }
         return HStack(alignment: .top, spacing: DesignTokens.Space.s8) {
-            MachineCheckbox(isOn: isOn, toggle: toggle)
+            KitCheckbox(isOn: isOn, toggle: toggle)
                 .accessibilityLabel(item.line.title)
                 .padding(.top, DesignTokens.Space.s2)
             VStack(alignment: .leading, spacing: DesignTokens.Space.s2) {

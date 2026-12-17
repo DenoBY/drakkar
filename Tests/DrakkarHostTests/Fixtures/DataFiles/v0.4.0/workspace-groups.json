@@ -1,0 +1,21 @@
+{
+  "version" : 1,
+  "workspaceGroups" : [
+    {
+      "branch" : "feature/cart",
+      "createdBy" : "agent",
+      "folder" : "file:///Users/me/code/cart/",
+      "id" : "6F1C2A9E-3B7D-4E0A-9C55-1D2E3F4A5B6C",
+      "members" : [
+        {
+          "base" : "main",
+          "project" : "file:///Users/me/code/shop/",
+          "worktree" : "file:///Users/me/code/cart/shop/"
+        }
+      ],
+      "name" : "cart",
+      "root" : "file:///Users/me/code/",
+      "task" : "Fix the cart"
+    }
+  ]
+}

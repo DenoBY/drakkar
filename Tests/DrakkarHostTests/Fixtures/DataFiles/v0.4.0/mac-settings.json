@@ -1,0 +1,52 @@
+{
+  "settings" : {
+    "branchTypes" : [
+      "feature",
+      "fix"
+    ],
+    "canCreateWorkspaces" : true,
+    "projects" : [
+      {
+        "approvedCommands" : [
+
+        ],
+        "commandsCheckScripts" : false,
+        "drakkarFolderKeptLocal" : false,
+        "excludedFolders" : [
+
+        ],
+        "favouriteBranches" : [
+
+        ],
+        "favouriteSessions" : [
+
+        ],
+        "favouritesOnly" : false,
+        "hideSharedDatabaseWarning" : false,
+        "includedFolders" : [
+
+        ],
+        "languageServersAllowed" : false,
+        "pendingSyncPaths" : [
+
+        ],
+        "removedPresets" : [
+
+        ],
+        "root" : "file:///Users/me/code/shop/",
+        "setupCommand" : "make setup",
+        "skippedCommands" : [
+
+        ],
+        "unstarredBranches" : [
+
+        ],
+        "workspaceNames" : {
+
+        },
+        "workspaceSetupAnswered" : false
+      }
+    ]
+  },
+  "version" : 1
+}

@@ -110,7 +110,7 @@ struct WorkspaceDeleter: Sendable {
         // A squash leaves the branch's commits outside the target: its tip is what went in.
         let squashed = told.mergedTip != nil && told.mergedTip == head && commits > 0
         if commits > 0, !squashed {
-            let counted = TranscriptPhrase.plural(commits, "commit", "commits")
+            let counted = plural(commits, "commit", "commits")
             return .failure(
                 DeleteRefusal(
                     reason: "\(told.name) has \(counted) not merged into \(target.branch). Ask the user to delete it "
@@ -307,7 +307,7 @@ struct WorkspaceDeleter: Sendable {
         // Unless a dialog agreed to stop an agent: read right before the tabs retire, as a prompt typed since the
         // checks would start a turn there.
         if !agreedToStopAgents, !(await agents.busy(keys, nil)).isEmpty {
-            return .kept(DeleteRefusal(reason: "An agent in it is working."))
+            return .kept(DeleteRefusal(reason: WorkspaceHold.agentWorking.sentence(of: told.name)))
         }
         let batch = UUID()
         if let kept = await retire(folders, batch) { return .kept(DeleteRefusal(reason: kept)) }
@@ -320,7 +320,7 @@ struct WorkspaceDeleter: Sendable {
             return .kept(DeleteRefusal(reason: ErrorText.of(error)))
         }
         if destination != checked.destination {
-            return .kept(DeleteRefusal(reason: "Where it merges changed meanwhile."))
+            return .kept(DeleteRefusal(reason: WorkspaceHold.targetChanged.sentence(of: told.name)))
         }
         // What a client keeps the workspace for was asked first: nothing is carried or stopped for a workspace that
         // stays. A merged workspace's agent files go to its base before the folder does.
@@ -383,20 +383,19 @@ struct WorkspaceDeleter: Sendable {
         let conflicts = await syncAgentFiles(of: request.workspace, to: destination, told: told, carried: &carried)
         if !conflicts.isEmpty {
             // SYNCED FILES in its Review shows the conflict and settles it.
-            return "synced file conflict: \(conflicts.map(\.path).joined(separator: ", ")). Settle it in Review."
+            return WorkspaceHold.syncedFileConflict(conflicts.map(\.path)).sentence(of: told.name)
         }
         if told.unsentNotes > 0 {
-            return "It has " + TranscriptPhrase.plural(told.unsentNotes, "unsent review note", "unsent review notes")
-                + "."
+            return WorkspaceHold.unsentNotes(told.unsentNotes).sentence(of: told.name)
         }
         if !(await agents.busy([PathKey.normalized(request.workspace)], besides)).isEmpty {
-            return "An agent in it is working."
+            return WorkspaceHold.agentWorking.sentence(of: told.name)
         }
         do {
             let nested = try await nestedCopies(of: request)
             let status = try await git.status(in: request.workspace).excluding(nested: nested)
             let files = status.changes.map(\.path)
-            guard files.isEmpty else { return "Uncommitted files: " + files.sorted().joined(separator: ", ") + "." }
+            guard files.isEmpty else { return WorkspaceHold.uncommittedFiles(files.sorted()).sentence(of: told.name) }
         } catch {
             return ErrorText.of(error)
         }
@@ -434,8 +433,11 @@ struct WorkspaceDeleter: Sendable {
         }
         let unseen = Set(removed.uncommitted).subtracting(agreed)
         if !unseen.isEmpty {
-            let files = unseen.sorted().joined(separator: ", ")
-            let reason = confirmingOwnWork ? "New uncommitted files: \(files)" : "Uncommitted files: \(files)."
+            let files = unseen.sorted()
+            let reason =
+                confirmingOwnWork
+                ? RemovalSnapshot.newUncommitted(files)
+                : WorkspaceHold.uncommittedFiles(files).sentence(of: told.name)
             return .failure(DeleteRefusal(reason: reason))
         }
         do {
@@ -581,7 +583,7 @@ struct WorkspaceDeleter: Sendable {
     func nestedCopies(of request: WorkspaceDeleteRequest) async throws -> [String] {
         let listed = try await inventory.inventory(
             of: request.project,
-            legacyFolder: request.layout.legacyFolder,
+            inRepositoryFolder: request.layout.inRepositoryFolder,
             drakkarRoot: request.layout.root
         )
         let key = PathKey.normalized(request.workspace)

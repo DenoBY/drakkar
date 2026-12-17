@@ -159,7 +159,7 @@ package struct DiskFiles: ProjectFiles, FileReader {
     /// - Throws: ``ProjectFilesError/failed(_:)`` for a loop of links.
     static func target(of file: URL) throws -> URL {
         let folder = file.deletingLastPathComponent()
-        var url = URL(filePath: realPath(folder.path(percentEncoded: false)), directoryHint: .isDirectory)
+        var url = URL(filePath: PathKey.real(folder), directoryHint: .isDirectory)
             .appending(path: file.lastPathComponent, directoryHint: .notDirectory)
         for _ in 0..<maximumLinks {
             guard let destination = linkDestination(url.path(percentEncoded: false)) else { return url }
@@ -170,28 +170,6 @@ package struct DiskFiles: ProjectFiles, FileReader {
             url = next.standardizedFileURL
         }
         throw ProjectFilesError.failed("\(file.lastPathComponent) is a loop of symbolic links")
-    }
-
-    /// The path with every link resolved by `realpath(3)`; the path itself when it does not resolve.
-    static func realPath(_ path: String) -> String {
-        existingRealPath(path) ?? path
-    }
-
-    /// The path `url` leads to with every link followed, for the part of it that exists; the rest, a broken link
-    /// included, as it is.
-    static func realPathOfExistingPart(_ url: URL) -> String {
-        let path = url.path(percentEncoded: false)
-        if let real = existingRealPath(path) { return real }
-        guard url.pathComponents.count > 1 else { return path }
-        let parent = realPathOfExistingPart(url.deletingLastPathComponent())
-        return (parent.hasSuffix("/") ? parent : parent + "/") + url.lastPathComponent
-    }
-
-    /// `nil` when `path` does not exist.
-    static func existingRealPath(_ path: String) -> String? {
-        guard let resolved = realpath(path, nil) else { return nil }
-        defer { free(resolved) }
-        return String(cString: resolved)
     }
 
     /// Where the link at `path` points, as it was written; `nil` for anything that is not a link.

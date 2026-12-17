@@ -638,16 +638,16 @@ extension ReviewWorktrees: WorktreeOccupancy {
 extension ReviewWorktrees: WorktreeInventory {
     func forgetEntry(gitdir: URL) async throws {}
 
-    func inventory(of repository: URL, legacyFolder: String, drakkarRoot: URL?) async throws -> Inventory {
+    func inventory(of repository: URL, inRepositoryFolder: String, drakkarRoot: URL?) async throws -> Inventory {
         let listed = try await workspaces(in: repository).map {
             Worktree(path: $0.path, head: "abc", branch: $0.branch)
         }
         let context = ClassifierContext(
             mainRoot: repository,
-            legacyFolder: legacyFolder,
+            inRepositoryFolder: inRepositoryFolder,
             drakkarRoot: drakkarRoot,
             home: repository,
-            agents: AgentAdapters.registry
+            agents: AgentDefinitions.known.registry
         )
         var entries = WorktreeClassifier.classify(entries: listed, gitdirFacts: [:], context: context)
         let state = git.state.withLock {
@@ -688,6 +688,8 @@ struct ReviewHarness {
     let store: AppStore
     let git: ReviewGit
     let center: ReviewCenter
+    /// The agents' terminals, which take the text sent.
+    let terminals = AgentTerminals()
     let root: URL
     let appState: FakeAppState
     /// Text sent to agents, in order.
@@ -712,7 +714,7 @@ struct ReviewHarness {
         let worktrees = ReviewWorktrees(git: git)
         store = AppStore(
             services: StoreServices(
-                git: git,
+                git: MachineGit(git: git, workspaceSettings: WorkspaceSettingsDisk(log: DrakkarLog.silent)),
                 worktrees: worktrees,
                 adapters: AgentAdapterSet([
                     ClaudeAdapter(
@@ -728,15 +730,16 @@ struct ReviewHarness {
                 fileWatcher: FakeWatcher(),
                 folderWatcher: FakeWatcher(),
                 files: files,
-                workspaceSettings: WorkspaceSettingsDisk(log: DrakkarLog.silent),
                 agentFiles: agentFiles ?? AgentFilesSync.onThisMac,
                 environment: [:],
                 inventory: worktrees,
                 occupancy: worktrees,
                 commandLines: DarwinProcessTable(),
-                leftBehind: MachineProcesses.onThisMac()
+                leftBehind: MachineProcesses.onThisMac(),
+                createFolder: { try FolderMaker().make(at: $0) }
             ),
-            thisMac: .inProcess()
+            thisMac: .inProcess(),
+            commandShortcut: { _, _ in nil }
         )
         let git = self.git
         let held = heldReads
@@ -767,7 +770,8 @@ struct ReviewHarness {
         // As the app wires it: a project reaches its review before Review was opened.
         store.reviews = center
         let sent = self.sent
-        center.sendToAgent = { _, pane, text in
+        center.delegate = terminals
+        terminals.send = { text, pane in
             sent.items.withLock { $0.append(text) }
             sent.panes.withLock { $0.append(pane.id) }
             return true

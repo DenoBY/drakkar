@@ -24,8 +24,6 @@ import DrakkarProtocol
 package actor ConnectionSignIns {
     /// The folder of the sign-ins in the store's folder.
     package static let folderName = "sign-ins"
-    /// Version of a record's file; a file of a newer Drakkar is not read nor written over.
-    static let currentVersion = 1
     /// How long a change waits for a record's lock before it goes on without it: longer than a renewal may take.
     static let lockWait = Duration.seconds(30)
     /// How long the server's answer to a renewal or a revocation may take.
@@ -243,7 +241,7 @@ package actor ConnectionSignIns {
 
     // MARK: - Files
 
-    private struct SignInFile: Codable, Sendable {
+    struct SignInFile: Codable, Sendable {
         var signIn: MCPSignIn
 
         init(signIn: MCPSignIn) {
@@ -258,19 +256,36 @@ package actor ConnectionSignIns {
         case unreadable
     }
 
-    private func file(of connection: String) -> VersionedFile<SignInFile>? {
+    /// The record of `connection`.
+    ///
+    /// What is kept beside it is hidden from ``records()``: a connection's name may hold a dot, so `api.v1.json` is
+    /// the connection `api.v1`, not a copy of `api`'s.
+    func file(of connection: String) -> VersionedFile<SignInFile>? {
         folder.map {
             VersionedFile(
                 url: $0.appending(path: "\(connection).json", directoryHint: .notDirectory),
-                version: Self.currentVersion,
-                oldestVersion: 1,
-                mode: 0o600
+                versions: Versions.self,
+                mode: 0o600,
+                inElementFolder: true
             )
         }
     }
 
+    private enum Versions: Int, DataFileVersions {
+        case v1 = 1
+
+        static let kind = DataFileKind.userData
+
+        func upgraded(_ file: JSONValue) -> JSONValue? {
+            switch self {
+            case .v1: nil
+            }
+        }
+    }
+
+    /// Reads a record, leaving an older one for a change, under the record's lock, to set aside.
     private func read(_ file: VersionedFile<SignInFile>) -> Read {
-        switch file.read() {
+        switch file.readLeavingOlder() {
         case .missing:
             return .none
         case .content(let stored, _):
@@ -283,7 +298,8 @@ package actor ConnectionSignIns {
         }
     }
 
-    /// Writes the record of `connection`, or removes it for `nil`; a file of a newer Drakkar is not written over.
+    /// Writes the record of `connection`, or removes it for `nil`; a broken file is set aside first, and one of a
+    /// newer or older Drakkar, or one that does not read, is left as it is.
     private func write(_ record: MCPSignIn?, of connection: String) throws(HostError) {
         guard let folder, let file = file(of: connection) else {
             memory[connection] = record
@@ -291,6 +307,7 @@ package actor ConnectionSignIns {
             return
         }
         do {
+            _ = try file.contentToChange()
             if let record {
                 try Self.makePrivateFolder(folder)
                 try file.write(SignInFile(signIn: record))

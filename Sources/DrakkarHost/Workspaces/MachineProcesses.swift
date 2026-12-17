@@ -67,7 +67,7 @@ package struct MachineProcesses: WorktreeOccupancy, LeftBehindProcesses {
         var names: [Int32: String] = [:]
         var reasons: [URL: [BusyReason]] = [:]
         for entry in worktrees {
-            let folder = WorktreePaths.realPath(entry.worktree.path)
+            let folder = PathKey.real(standardizing: entry.worktree.path)
             var found =
                 processes
                 .filter { PathKey.isWithin($0.directory, folder) }

@@ -141,7 +141,7 @@ extension ReviewStore {
     static func busyNotice(_ workspace: WorkspaceModel, _ outcome: String) -> ReviewNotice {
         .failure(
             title: "\(workspace.name) \(outcome)",
-            detail: "It is being merged or removed right now. Try again when that is done."
+            detail: WorkspaceHold.beingFinished.sentence(of: workspace.name)
         )
     }
 
@@ -161,7 +161,7 @@ extension ReviewStore {
         if !running.isEmpty {
             Self.log.error("\(running.count) processes left behind did not stop before Delete")
         }
-        let label = { (process: (pid: Int32, name: String)) in "\(process.name) (pid \(process.pid))" }
+        let label = { (process: (pid: Int32, name: String)) in AgentDelete.label(of: process.name, pid: process.pid) }
         return (
             found.filter { !running.contains($0.pid) }.map(label),
             found.filter { running.contains($0.pid) }.map(label)
@@ -240,7 +240,7 @@ extension ReviewStore {
             case (.keepBranch(let branch, _), .keptBranch(let commits)):
                 title = title ?? "Deleted \(name); a branch stays"
                 let only =
-                    commits > 0 ? ", " + ReviewNaming.plural(commits, "commit is", "commits are") + " only there" : ""
+                    commits > 0 ? ", " + plural(commits, "commit is", "commits are") + " only there" : ""
                 details.append("\(branch) is not merged into \(target)\(only).")
             case (let step, .failed(let reason)) where !step.continuesOnFailure:
                 stopped = reason

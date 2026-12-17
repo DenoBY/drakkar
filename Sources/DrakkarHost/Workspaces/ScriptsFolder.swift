@@ -82,7 +82,7 @@ enum ScriptsFolder {
     /// would loop or take in the whole repository with its `.git`.
     private static func visit(_ folder: String, as relative: String, ancestors: [[Substring]], into result: inout Walk)
     {
-        let real = DiskFiles.realPath(folder)
+        let real = PathKey.real(folder)
         let components = real.split(separator: "/")
         guard !ancestors.contains(where: { $0.starts(with: components) }),
             let entries = try? FileManager.default.contentsOfDirectory(atPath: real)
@@ -90,7 +90,7 @@ enum ScriptsFolder {
         let ancestors = ancestors + [components]
         for entry in entries.sorted() {
             guard result.complete else { return }
-            let item = real.hasSuffix("/") ? real + entry : real + "/" + entry
+            let item = PathKey.joined(real, entry)
             let path = "\(relative)/\(entry)"
             var info = stat()
             // A dangling link is no file: nothing could run it.
@@ -100,7 +100,7 @@ enum ScriptsFolder {
             } else if result.files.count >= fileLimit {
                 result.complete = false
             } else {
-                result.files[path] = DiskFiles.realPath(item)
+                result.files[path] = PathKey.real(item)
             }
         }
     }

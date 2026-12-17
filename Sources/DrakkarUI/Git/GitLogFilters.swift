@@ -5,7 +5,7 @@ import DrakkarState
 /// Sizes of the filters: chips 26 tall with `padding: 0 8px`, × 20,
 /// popovers 270 wide (Paths 280), at most 262 tall, `padding: 6px`, 30 below the chip.
 private enum FilterMetrics {
-    static let chipHeight = Scale.length(26)
+    static let chipHeight: CGFloat = DesignTokens.Size.s26
     static let chipPadding: CGFloat = DesignTokens.Space.s8
     static let chipClearPadding: CGFloat = DesignTokens.Space.s4
     static let clear: CGFloat = 20
@@ -18,17 +18,16 @@ private enum FilterMetrics {
     static let popoverMaxHeight = Scale.length(262)
     static let popoverPadding: CGFloat = DesignTokens.Space.s6
     static let popoverOffset = Scale.length(30)
-    static let searchRow = Scale.length(30)
+    static let searchRow: CGFloat = DesignTokens.Size.s30
     static let labelRow = Scale.length(22)
-    static let optionRow: CGFloat = DesignTokens.Space.s28
-    static let checkRow = Scale.length(26)
+    static let optionRow: CGFloat = DesignTokens.Size.s28
+    static let checkRow: CGFloat = DesignTokens.Size.s26
     static let dividerMargin: CGFloat = DesignTokens.Space.s4
     static let icon: CGFloat = 13
     static let checkMark: CGFloat = 14
     /// The date range: two fields 26 tall sharing the row, From/To labels above, Apply beside, `padding: 4px 8px 6px`,
     /// the fields under the rows' icons.
-    static let rangeFieldHeight = Scale.length(26)
-    static let rangeFont = DesignTokens.Text.hint.size
+    static let rangeFieldHeight: CGFloat = DesignTokens.Size.s26
     static let rangeLabel: CGFloat = DesignTokens.Space.s16
     static let rangeInsets = NSEdgeInsets(
         top: DesignTokens.Space.s4,
@@ -104,7 +103,7 @@ package final class FilterChip: ClickableSurface {
         switch style {
         case .strong:
             value.use(DesignTokens.Text.small)
-            value.font = DesignTokens.Text.bodyStrong.resized(to: DesignTokens.Text.small.size)
+            value.font = DesignTokens.Text.smallStrong.nsFont
             value.color = Theme.Color.textPrimary
         case .mono(let color):
             value.use(DesignTokens.Text.monoSmall)
@@ -760,11 +759,11 @@ private final class RangeRow: FlippedView, NSTextFieldDelegate {
     private let apply = ChromeButton("Apply", style: .primary)
 
     init(from: String, to: String) {
-        let font = DesignTokens.Text.monoSmall.resized(to: FilterMetrics.rangeFont)
+        let font = DesignTokens.Text.monoHint.nsFont
         self.from = FieldBox(text: from, placeholder: "dd.mm.yy", font: font, padding: DesignTokens.Space.s6)
         self.to = FieldBox(text: to, placeholder: "dd.mm.yy", font: font, padding: DesignTokens.Space.s6)
         super.init(frame: .zero)
-        apply.textFont = DesignTokens.Text.title.resized(to: DesignTokens.Text.small.size)
+        apply.textFont = DesignTokens.Text.smallSemibold.nsFont
         apply.onPress = { [weak self] in self?.submit() }
         self.from.field.delegate = self
         self.to.field.delegate = self

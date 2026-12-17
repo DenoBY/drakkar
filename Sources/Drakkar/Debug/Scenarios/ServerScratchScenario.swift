@@ -17,7 +17,7 @@ enum ServerScratchScenario {
             "Sources/DrakkarMachineLink/ScratchMachines.swift",
             "Sources/DrakkarState/Agents/AppStore+ScratchServerAgent.swift",
             "Sources/DrakkarState/Scratch/ScratchStore.swift",
-            "Sources/DrakkarUI/Machines/ScratchMachineModel.swift",
+            "Sources/DrakkarState/MachineScreens/ScratchMachineModel.swift",
             "Sources/DrakkarUI/Scratch/ScratchWindowController.swift",
             "Sources/DrakkarUI/Scratch/ScratchWindowBody.swift",
             "Sources/DrakkarUI/Scratch/ScratchWindowHeader.swift",
@@ -279,8 +279,7 @@ enum ServerScratchScenario {
     /// A script that writes a transcript of `session` in Claude Code's folder of the server's host, under the project
     /// folder `folder` is.
     private static func transcript(_ session: String, in folder: URL) -> String {
-        var path = folder.path(percentEncoded: false)
-        if path.count > 1, path.hasSuffix("/") { path.removeLast() }
+        let path = PathKey.plain(folder)
         let user =
             #"{"type":"user","uuid":"u-1","parentUuid":null,"sessionId":"\#(session)","cwd":"\#(path)","#
             + #""message":{"role":"user","content":"\#(prompt)"}}"#

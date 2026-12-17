@@ -8,9 +8,9 @@ import Testing
 
 /// Counts the restarts the app asks of it.
 private final class RestartCounter: AppUpdater {
-    var onEvent: ((AppUpdaterEvent) -> Void)?
+    private(set) var onEvent: ((AppUpdaterEvent) -> Void)?
     private(set) var restarts = 0
-    func start(automatic: Bool) {}
+    func start(automatic: Bool, onEvent: @escaping (AppUpdaterEvent) -> Void) { self.onEvent = onEvent }
     func setAutomatic(_ automatic: Bool) {}
     func check() {}
     func choose(_ choice: UpdateChoice) {}
@@ -31,7 +31,11 @@ struct UpdateRestartTests {
 
         init() throws {
             bench = try BenchProject(name: "drakkar")
-            app = AppStore(services: bench.store.services, thisMac: .inProcess())
+            app = AppStore(
+                services: bench.store.services,
+                thisMac: .inProcess(),
+                commandShortcut: Keymap.keys(ofNamed:in:)
+            )
             updates = AppUpdates(updater: updater, currentVersion: "0.1.0", app: app)
             app.updates = updates
             updates.start()

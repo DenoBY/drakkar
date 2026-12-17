@@ -314,7 +314,7 @@ enum AgentStatusScenario {
         await s.shot("seen", of: window)
 
         try await s.prepare("The claude of tab 2 asks to run cd <repo> && swift test (PermissionRequest Bash)") {
-            let folder = repo.resolvingSymlinksInPath().standardizedFileURL.path(percentEncoded: false)
+            let folder = PathKey.normalized(repo)
             send(.userPromptSubmit, from: claudes[1], s: s)
             send(
                 .permissionRequest,

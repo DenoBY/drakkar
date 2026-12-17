@@ -8,11 +8,13 @@ import Foundation
 ///
 /// This Mac's host writes the file too: each change is made under its ``FileLock``.
 package struct AgentChangeLog: Sendable {
+    private static let log = DrakkarLog(.automations)
+
     private let file: AutomationStateFile<AgentChanges>
 
     /// Takes the file in `folder`.
     package init(folder: AppSupportFolder) {
-        file = AutomationStateFile(url: folder.file("agent-changes.json"), empty: AgentChanges())
+        file = SharedAutomationFiles(folder: folder.url).agentChanges
     }
 
     /// Notes that an agent saved `connection` as it is.
@@ -21,14 +23,14 @@ package struct AgentChangeLog: Sendable {
     ///   - connection: The settings it saved.
     ///   - author: The agent.
     ///   - known: The connections there are, so a gone one's note goes.
-    /// - Throws: `PersistenceError.writeFailed`.
+    /// - Throws: `AutomationStoreError.writeFailed`.
     @concurrent
     package func noteSave(
         of connection: Connection,
         by author: AgentChangeAuthor,
         known: Set<String>
-    ) async throws(PersistenceError) {
-        try await change { changes in
+    ) async throws(AutomationStoreError) {
+        try await file.updateHoldingLock(log: Self.log) { changes in
             changes.connections = changes.connections.filter { known.contains($0.key) }
             changes.connections[connection.name] = .init(version: Self.digest(of: connection), author: author)
         }
@@ -39,10 +41,10 @@ package struct AgentChangeLog: Sendable {
     /// - Parameters:
     ///   - connection: The settings under the old name, as they were renamed.
     ///   - newName: The new name.
-    /// - Throws: `PersistenceError.writeFailed`.
+    /// - Throws: `AutomationStoreError.writeFailed`.
     @concurrent
-    package func noteRename(of connection: Connection, to newName: String) async throws(PersistenceError) {
-        try await change { changes in
+    package func noteRename(of connection: Connection, to newName: String) async throws(AutomationStoreError) {
+        try await file.updateHoldingLock(log: Self.log) { changes in
             // A note left under the new name was for another connection.
             changes.connections[newName] = nil
             guard let note = changes.connections.removeValue(forKey: connection.name),
@@ -54,19 +56,12 @@ package struct AgentChangeLog: Sendable {
         }
     }
 
-    private func change(_ edit: (inout AgentChanges) -> Void) async throws(PersistenceError) {
-        let cancelled = PersistenceError.writeFailed(path: file.url.path(percentEncoded: false), reason: "cancelled")
-        try await FileLock.holding(file.url, cancelled: cancelled) { () throws(PersistenceError) in
-            try file.update(edit)
-        }
-    }
-
     /// Returns who saved each of the versions, for those an agent saved as they are.
     ///
     /// - Parameter versions: The hash of each automation.
     /// - Returns: The authors, by automation.
     package func authors(ofAutomations versions: [UUID: String]) -> [UUID: AgentChangeAuthor] {
-        file.read().authors(ofAutomations: versions)
+        file.read(log: Self.log).authors(ofAutomations: versions)
     }
 
     /// Returns who saved each of the connections, for those an agent saved as they are.
@@ -74,7 +69,7 @@ package struct AgentChangeLog: Sendable {
     /// - Parameter connections: The settings the file holds.
     /// - Returns: The authors, by connection.
     package func authors(ofConnections connections: [Connection]) -> [String: AgentChangeAuthor] {
-        let saved = file.read().connections
+        let saved = file.read(log: Self.log).connections
         return connections.reduce(into: [:]) { authors, connection in
             guard let note = saved[connection.name], note.version == Self.digest(of: connection) else { return }
             authors[connection.name] = note.author

@@ -9,11 +9,11 @@ private enum FilesPageMetrics {
     static let rowHeight = DesignTokens.Size.control
     static let rowPadding = DesignTokens.Space.s8
     static let nested: CGFloat = DesignTokens.Space.s16
-    static let removeSide = Scale.length(18)
+    static let removeSide: CGFloat = DesignTokens.Size.s18
     static let removeIcon: CGFloat = 11
     static let chevron: CGFloat = 10
-    static let toolbarHeight = Scale.length(30)
-    static let addSide: CGFloat = DesignTokens.Space.s24
+    static let toolbarHeight: CGFloat = DesignTokens.Size.s30
+    static let addSide: CGFloat = DesignTokens.Size.s24
     static let addIcon: CGFloat = 14
     /// Rows the list shows before it scrolls.
     static let visibleRows = 11
@@ -219,7 +219,7 @@ struct FilesPage: View {
     private func projectHeader(_ project: ExcludedFolderProject) -> some View {
         HStack(spacing: DesignTokens.Space.s8) {
             Text(project.name).font(fonts.body).foregroundStyle(Theme.Color.textPrimary.color)
-            Text((project.root.path(percentEncoded: false) as NSString).abbreviatingWithTildeInPath)
+            Text(project.shownRoot)
                 .font(fonts.mono)
                 .foregroundStyle(Theme.Color.textMuted.color)
                 .lineLimit(1)

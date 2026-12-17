@@ -21,21 +21,28 @@ struct TrySetupToolTests {
         func trial(_ arguments: [String: JSONValue] = [:]) async -> MCPToolResult {
             await tools.call(tool: WorkspaceSettingsMCPTools.tryWorkspaceSetup, arguments: arguments, agentID: agent)
         }
+
+        /// Has a trial that outlasts this long answer that it still runs.
+        func answerWithin(_ limit: Duration) async throws {
+            try await #require(disk.played.engine.withLock { $0 }).setSetupAnswerLimit(limit)
+        }
     }
 
     /// The repository `repo`, or the folder `ivroshe` of `api`, `web` and `docs`, opened with a shell pane in
     /// its main checkout standing for its agent.
     private func fixture(folder: Bool = false) async throws -> Fixture {
-        let disk =
-            folder
-            ? try await DiskWorkspaces(repositories: ["ivroshe/api", "ivroshe/web", "ivroshe/docs"])
-            : try await DiskWorkspaces()
+        // This Mac's host keeps the preferences and the last runs, as the app's does: it decides the trial by them.
+        let disk = try await DiskWorkspaces(
+            repositories: folder ? ["ivroshe/api", "ivroshe/web", "ivroshe/docs"] : ["repo"],
+            hostPreferences: true,
+            hostRunLog: true
+        )
         await disk.app.start(launchDirectory: nil)
         let project = await disk.open(folder ? disk.repo("ivroshe") : disk.repo())
         let pane = try #require(project.addTab(in: project.main.path, kind: .shell, start: nil).orderedPanes.first)
-        let tools = DrakkarTools(app: disk.app)
-        tools.workspaceSettings.setupAnswerLimit = Self.outcomeLimit
-        return Fixture(disk: disk, project: project, tools: tools, agent: pane.agentID)
+        let fixture = Fixture(disk: disk, project: project, tools: DrakkarTools(app: disk.app), agent: pane.agentID)
+        try await fixture.answerWithin(Self.outcomeLimit)
+        return fixture
     }
 
     private func setUp(_ store: ProjectStore, setup: String) {
@@ -160,7 +167,7 @@ struct TrySetupToolTests {
     @Test("A trial longer than the answer may wait goes on; the next call finds it, starts none and gets its outcome")
     func stillRunning() async throws {
         let fixture = try await fixture()
-        fixture.tools.workspaceSettings.setupAnswerLimit = .milliseconds(300)
+        try await fixture.answerWithin(.milliseconds(300))
         let release = fixture.disk.base.appending(path: "release-slow")
         setUp(fixture.project, setup: Self.held("slow", until: release))
 
@@ -171,13 +178,14 @@ struct TrySetupToolTests {
         #expect(await eventually { fixture.project.creatingWorkspaces.count == 1 })
 
         try Data().write(to: release)
-        fixture.tools.workspaceSettings.setupAnswerLimit = Self.outcomeLimit
+        try await fixture.answerWithin(Self.outcomeLimit)
         let second = await fixture.trial()
         #expect(!second.isError, "\(second.text)")
         let answer = try json(second)
         #expect(answer["workspace"] == "setup-trial-1")
         #expect(answer["setup"]?["output"] == "slow")
-        #expect(fixture.project.workspaces.isEmpty)
+        // The window that made it shows its Delete as the host answers it, a moment after this call may be told.
+        #expect(await eventually { fixture.project.workspaces.isEmpty })
     }
 
     @Test("In a folder of several the trial takes every project with a setup, or the one named, and deletes it whole")
@@ -210,7 +218,7 @@ struct TrySetupToolTests {
     )
     func otherProjectNotTried() async throws {
         let fixture = try await fixture(folder: true)
-        fixture.tools.workspaceSettings.setupAnswerLimit = .milliseconds(300)
+        try await fixture.answerWithin(.milliseconds(300))
         let release = fixture.disk.base.appending(path: "release-api")
         let api = try #require(fixture.project.members.first { $0.project.name == "api" })
         setUp(api, setup: Self.held("api", until: release))
@@ -219,7 +227,7 @@ struct TrySetupToolTests {
         #expect(first.text.hasPrefix("The trial still runs"), "\(first.text)")
 
         try Data().write(to: release)
-        fixture.tools.workspaceSettings.setupAnswerLimit = Self.outcomeLimit
+        try await fixture.answerWithin(Self.outcomeLimit)
         let other = await fixture.trial(["project": "web"])
         #expect(!other.isError, "\(other.text)")
         let lines = other.text.split(separator: "\n", maxSplits: 1).map(String.init)

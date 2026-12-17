@@ -162,7 +162,7 @@ final class GroupDeleteDialog {
             let commits = lostWithBranches
             let title =
                 commits > 0
-                ? "Delete the branches too and lose " + ReviewNaming.plural(commits, "commit", "commits")
+                ? "Delete the branches too and lose " + plural(commits, "commit", "commits")
                 : "Delete the branches too"
             let tick = Checkbox(title, note: first, isOn: losesBranches, font: Typography.row)
             tick.onChange = { [weak self] on in
@@ -188,12 +188,12 @@ final class GroupDeleteDialog {
     /// The sentence over the lists.
     private func intro() -> String {
         if facts.copyFolder != nil {
-            let projects = ReviewNaming.plural(removals.count, "project", "projects")
+            let projects = plural(removals.count, "project", "projects")
             return "\(facts.workspace.name) holds the copies of \(projects). Delete removes each, then the folder. "
                 + "One Undo brings all of it back."
         }
         let count = facts.members.count
-        let projects = ReviewNaming.plural(count, "project", "projects")
+        let projects = plural(count, "project", "projects")
         let folder = facts.keptFiles.isEmpty ? "then the folder" : "then the links to the root; the folder stays"
         return "\(facts.workspace.name) holds \(projects). Delete removes each project's worktree, \(folder). "
             + "One Undo brings all of it back."
@@ -243,7 +243,7 @@ final class GroupDeleteDialog {
                 )
             )
         }
-        let folder = (removal.removed.path.path(percentEncoded: false) as NSString).abbreviatingWithTildeInPath
+        let folder = PathKey.tilde(removal.removed.path, home: store?.project?.machineHome)
         rows.append(
             row(
                 IconView(.folder, size: ReviewMetrics.dialogIcon, color: Theme.Color.textMuted),
@@ -279,7 +279,7 @@ final class GroupDeleteDialog {
     /// What the folder of a project's worktree holds besides its commits.
     private func detail(of removal: ProjectRemoval) -> String {
         let files = removal.removed.uncommitted.count
-        return files == 0 ? "worktree" : ReviewNaming.plural(files, "uncommitted file", "uncommitted files")
+        return files == 0 ? "worktree" : plural(files, "uncommitted file", "uncommitted files")
     }
 
     /// What happens to a project's branch with the current ticks, against the base it was made from.
@@ -315,7 +315,7 @@ final class GroupDeleteDialog {
             if entry.uncommittedFiles > 0 {
                 rows.append(
                     row(
-                        ReviewNaming.plural(entry.uncommittedFiles, "uncommitted file", "uncommitted files")
+                        plural(entry.uncommittedFiles, "uncommitted file", "uncommitted files")
                             + " in \(name)"
                     )
                 )
@@ -323,7 +323,7 @@ final class GroupDeleteDialog {
             if entry.lostCommits > 0 {
                 let place = entry.branch == nil ? " — detached, on no branch" : " — on no other branch"
                 rows.append(
-                    row(ReviewNaming.plural(entry.lostCommits, "commit", "commits") + " only in \(name)" + place)
+                    row(plural(entry.lostCommits, "commit", "commits") + " only in \(name)" + place)
                 )
             }
         }

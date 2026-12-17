@@ -60,7 +60,7 @@ struct MergeSafetyTests {
             fixture.review.notice
                 == .failure(
                     title: "Nothing merged",
-                    detail: "Its agent is working — a rebase rewrites the branch under it. Try again when it stops."
+                    detail: WorkspaceHold.agentWorkingBeforeRebase.sentence(of: fixture.workspace.name)
                 )
         )
         #expect(dialogStaysOpen(fixture.review))
@@ -146,14 +146,9 @@ struct MergeSafetyTests {
         let (fixture, _) = try await mainAgentWorking()
         try fixture.disk.write("shared.txt", "top\nline\n", in: fixture.repo)
         let before = try await head(of: fixture)
-        let merge = await fixture.review.mergeForAgent(
-            fixture.workspace,
-            deleteAfter: false,
-            title: nil,
-            caller: fixture.agent
-        )
+        let merge = try await fixture.project.mergeByAgent(fixture.workspace, caller: fixture.agent)
         let reason = MergeRefusal.targetAgentWorking(name: "main", stash: .changes(paths: ["shared.txt"])).reason
-        #expect(merge.outcome == .refused(reason))
+        #expect(merge.text == "Not merged: \(reason)")
         #expect(try await head(of: fixture) == before)
         #expect(read("shared.txt", in: fixture.repo) == "top\nline\n")
     }
@@ -175,13 +170,8 @@ struct MergeSafetyTests {
     func mainAgentMergesItself() async throws {
         let (fixture, main) = try await mainAgentWorking()
         try fixture.disk.write("shared.txt", "top\nline\n", in: fixture.repo)
-        let merge = await fixture.review.mergeForAgent(
-            fixture.workspace,
-            deleteAfter: false,
-            title: nil,
-            caller: main.agentID
-        )
-        #expect(merge.outcome.isMerged, "\(merge.outcome)")
+        let merge = try await fixture.project.mergeByAgent(fixture.workspace, caller: main.agentID)
+        #expect(merge.text.hasPrefix("Merged "), "\(merge.text)")
         #expect(read("shared.txt", in: fixture.repo) == "top\nline\nfeature\n")
         #expect(try await fixture.disk.git("stash", "list", in: fixture.repo).isEmpty)
     }

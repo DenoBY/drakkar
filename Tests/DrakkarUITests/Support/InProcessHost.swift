@@ -1,3 +1,4 @@
+import DrakkarCore
 import DrakkarHost
 import DrakkarHostDarwin
 import DrakkarModel
@@ -32,7 +33,8 @@ extension LocalHost {
                     )
                 )
             ]),
-            automations: automations
+            automations: automations,
+            flowFold: FlowSlug.folded
         )
         return LocalHost(
             hostId: identity.hostId,
@@ -53,10 +55,10 @@ extension AutomationRunnerParts {
         AutomationRunnerParts(
             folder: folder.url,
             agents: [:],
-            sessions: AgentAdapters.sessionVariables,
+            sessions: AgentDefinitions.known.sessionVariables,
             connections: NoAutomationConnections(),
             processes: SystemProcessRunner(),
-            loading: AgentAdapters.flowLoadCommands,
+            loading: AgentDefinitions.known.flowLoadCommands,
             hashing: DarwinPlatform.sha256,
             watcher: nil,
             trash: trash,

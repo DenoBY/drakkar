@@ -93,25 +93,16 @@ package struct LanguageServerIndexes: Sendable {
     /// `folder` as given and with its links resolved, without a trailing `/`; none for a path that is not absolute,
     /// or for `/`, inside which every index would be.
     static func spellings(of folder: String) -> Set<String> {
-        let given = trimmed(folder)
+        let given = PathKey.plain(folder)
         guard given.hasPrefix("/"), given != "/" else { return [] }
-        let resolved = resolvedPath(of: given)
+        let resolved = PathKey.normalized(URL(filePath: given))
         return resolved.hasPrefix("/") && resolved != "/" ? [given, resolved] : [given]
     }
 
     /// Whether `path`, as given or with its links resolved, is one of `folders` or inside one.
     static func isPath(_ path: String, inside folders: Set<String>) -> Bool {
-        let paths = [trimmed(path), resolvedPath(of: path)]
+        let paths = [PathKey.plain(path), PathKey.normalized(URL(filePath: path))]
         return paths.contains { path in folders.contains { PathKey.isWithin(path, $0) } }
-    }
-
-    /// `path` with the links of the part that exists resolved, without a trailing `/`.
-    static func resolvedPath(of path: String) -> String {
-        trimmed(WorktreePaths.canonical(URL(filePath: path, directoryHint: .isDirectory)).path(percentEncoded: false))
-    }
-
-    private static func trimmed(_ path: String) -> String {
-        path.count > 1 && path.hasSuffix("/") ? String(path.dropLast()) : path
     }
 
     /// The root noted in a root file, `nil` when there is none or the file is not one.

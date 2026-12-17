@@ -1,3 +1,4 @@
+import DrakkarLocalFiles
 import DrakkarModel
 import DrakkarProtocol
 
@@ -21,8 +22,6 @@ import DrakkarProtocol
 /// keeps them in memory: the Mac sends its flows again each launch, takes its agents' proposals at once, and its window
 /// answers its own agents' tools.
 struct FlowsKeeper {
-    /// Version of the files' layout.
-    static let currentVersion = 1
     static let copyFileName = "flows-copy.json"
     static let proposalsFileName = "flow-proposals.json"
     static let settingsFileName = "mac-settings.json"
@@ -41,7 +40,7 @@ struct FlowsKeeper {
 
     /// Reads what `folder` keeps; `nil` keeps everything in memory.
     init(folder: URL?, log: DrakkarLog) {
-        files = StateFiles(folder: folder, version: Self.currentVersion, log: log)
+        files = StateFiles(folder: folder, log: log)
         copy = files.read(CopyFile.self, from: Self.copyFileName)?.copy
         proposals = files.read(ProposalsFile.self, from: Self.proposalsFileName)?.proposals ?? []
         macSettings = files.read(SettingsFile.self, from: Self.settingsFileName)?.settings
@@ -92,15 +91,51 @@ struct FlowsKeeper {
 
     // MARK: - Files
 
-    private struct CopyFile: Codable, Sendable {
+    struct CopyFile: StateFileContent {
         var copy: FlowsCopy
+
+        enum Versions: Int, DataFileVersions {
+            case v1 = 1
+
+            static let kind = DataFileKind.cache
+
+            func upgraded(_ file: JSONValue) -> JSONValue? {
+                switch self {
+                case .v1: nil
+                }
+            }
+        }
     }
 
-    private struct ProposalsFile: Codable, Sendable {
+    struct ProposalsFile: StateFileContent {
         var proposals: [FlowProposal]
+
+        enum Versions: Int, DataFileVersions {
+            case v1 = 1
+
+            static let kind = DataFileKind.userData
+
+            func upgraded(_ file: JSONValue) -> JSONValue? {
+                switch self {
+                case .v1: nil
+                }
+            }
+        }
     }
 
-    private struct SettingsFile: Codable, Sendable {
+    struct SettingsFile: StateFileContent {
         var settings: MacAgentSettings
+
+        enum Versions: Int, DataFileVersions {
+            case v1 = 1
+
+            static let kind = DataFileKind.cache
+
+            func upgraded(_ file: JSONValue) -> JSONValue? {
+                switch self {
+                case .v1: nil
+                }
+            }
+        }
     }
 }

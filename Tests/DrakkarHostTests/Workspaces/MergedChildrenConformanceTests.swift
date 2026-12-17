@@ -29,7 +29,7 @@ extension HostSuites.HostConformanceTests {
         let layout = try await maker.layout(
             for: fixture.repository,
             root: fixture.root.appending(path: "workspaces", directoryHint: .isDirectory),
-            legacyFolder: ".worktrees",
+            inRepositoryFolder: ".worktrees",
             isRepository: true
         )
         var options = WorkspaceOptions(base: "main")
@@ -263,7 +263,7 @@ extension HostSuites.HostConformanceTests {
             let layout = try await HostWorkspaceMaker(client: client).layout(
                 for: fixture.repository,
                 root: fixture.root.appending(path: "workspaces", directoryHint: .isDirectory),
-                legacyFolder: ".worktrees",
+                inRepositoryFolder: ".worktrees",
                 isRepository: true
             )
             // A subagent's copy as Claude Code makes it, merged into main already: its branch loses nothing.

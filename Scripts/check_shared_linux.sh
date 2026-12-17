@@ -24,6 +24,7 @@ if [ "$(uname -s)" = Darwin ] || [ "${1:-}" = --docker ]; then
         arm64 | aarch64) arch=aarch64 ;;
         *) arch=x86_64 ;;
     esac
+    sweep_checkout_volumes
     sh Scripts/build_ghostty_vt.sh "$arch" gnu >&2
     swift_docker --init -e DRAKKAR_SHARED_WORK=/work -e DRAKKAR_GHOSTTY_VT=/ghostty-vt \
         -v "$PWD":/repo:ro -v "$(checkout_volume drakkar-shared-linux)":/work \
@@ -65,6 +66,9 @@ swift sdk list $sdks | grep -qx "$STATIC_SDK" || install_static_sdk
 # A test that needs drakkar-host fails here instead of skipping without it (LinuxMachines).
 CI=1
 export CI
+
+# Imports only of direct dependencies, the Linux host's targets too, which the manifest on macOS leaves out.
+swift Scripts/check_imports.swift
 
 # The versions Package.resolved pins, and imports only of declared dependencies, as on macOS.
 set -- --force-resolved-versions --explicit-target-dependency-import-check error

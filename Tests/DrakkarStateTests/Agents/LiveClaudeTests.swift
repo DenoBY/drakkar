@@ -348,7 +348,7 @@ struct LiveClaudeTests {
             #expect(!task.isEmpty)
             #expect(tab.customTitle == child.branch?.split(separator: "/").last.map(String.init))
             #expect(await eventually { tab.agentPane?.command?.command?.contains(" -- ") == true })
-            let mark = URL(filePath: DiskWorkspaces.realPath(child.path) + ".setup-ran")
+            let mark = URL(filePath: PathKey.real(child.path) + ".setup-ran")
             #expect(await eventually { fixture.disk.exists(mark) })
             LiveClaude.report("1: tab \(tab.customTitle ?? "?") task \(task.prefix(80))")
         }
@@ -469,7 +469,7 @@ struct LiveClaudeTests {
         LiveClaude.report(
             "7: no token → \(noToken.status); no agent → \(noAgent.text); unknown agent → \(stranger.text)"
         )
-        #expect(noToken.status == 401)
+        #expect(noToken.status == 403)
         #expect(noAgent.isError && stranger.isError)
 
         // 2: the switch off in Settings gives the agent an error and makes nothing.
@@ -523,13 +523,13 @@ struct LiveClaudeTests {
         await project.refreshGit(.paths([changed.path.appending(path: "edit.txt").path(percentEncoded: false)]))
         let targeted = ContinuousClock.now - clock
         let targetedFolders = runner.gitFolders.withLock { $0 }
-        let changedPath = DiskWorkspaces.realPath(changed.path)
+        let changedPath = PathKey.real(changed.path)
         LiveClaude.report(
             "8: full pass \(full), \(fullFolders.count) git runs in \(Set(fullFolders).count) folders; one file → "
                 + "\(targeted), \(targetedFolders.count) git runs, folders \(Set(targetedFolders).map { URL(filePath: $0).lastPathComponent })"
         )
         #expect(!targetedFolders.isEmpty)
-        #expect(Set(targetedFolders.map { DiskWorkspaces.realPath(URL(filePath: $0)) }) == [changedPath])
+        #expect(Set(targetedFolders.map { PathKey.real(URL(filePath: $0)) }) == [changedPath])
     }
 
     // MARK: - 10: a claude that claude runs
@@ -539,7 +539,7 @@ struct LiveClaudeTests {
         let fixture = try await fixture()
         let integration = ShellIntegration(folder: AppSupportFolder(url: fixture.support))
         try integration.installShellFiles()
-        try ClaudeShim(file: integration.shim(of: ClaudeAdapter.shellCommand)).write(
+        try ClaudeShim(file: integration.shim(of: ClaudeAgent.shellCommand)).write(
             address: fixture.endpoint.address,
             settingsFile: fixture.settingsFile,
             mcpConfigFile: fixture.mcpFile,
@@ -623,7 +623,7 @@ struct LiveClaudeTests {
             .appending(path: "drakkar-live-\(UUID().uuidString)", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: temp, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: temp) }
-        let base = URL(filePath: FilePaths.realPath(of: temp), directoryHint: .isDirectory)
+        let base = URL(filePath: PathKey.real(temp), directoryHint: .isDirectory)
         // A space in the path, as the real folder has.
         let folder = base.appending(path: "Application Support/automations/morning", directoryHint: .isDirectory)
         let data = folder.appending(path: "data", directoryHint: .isDirectory)

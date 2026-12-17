@@ -23,8 +23,8 @@ private struct Fixture {
         worktree = try temp.folder("work/sundial/.worktrees/ws-1")
     }
 
-    var rootPath: String { FilePaths.plainPath(of: root) }
-    var worktreePath: String { FilePaths.plainPath(of: worktree) }
+    var rootPath: String { PathKey.plain(root) }
+    var worktreePath: String { PathKey.plain(worktree) }
 
     func folderName(_ path: String) -> String {
         ProjectFolderName.encode(path)
@@ -773,7 +773,7 @@ struct SessionIndexTests {
         #expect(await store.sessions(in: [indexed.fixture.root]).map(\.title) == ["Task a"])
         #expect(await gate.reads == ["a.jsonl"])
         await store.saveIndex()
-        #expect(try indexed.saved().version == SessionIndexFile.version)
+        #expect(try indexed.saved().version == SessionIndexFile.Versions.allCases.last?.rawValue)
         #expect(try indexed.saved().paths == ["a.jsonl"])
     }
 

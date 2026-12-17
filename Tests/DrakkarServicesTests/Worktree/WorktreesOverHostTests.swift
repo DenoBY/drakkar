@@ -56,7 +56,7 @@ struct WorktreesOverHostTests {
 
         let inventory = try await host.inventory(
             of: fixture.repo.url,
-            legacyFolder: ".worktrees",
+            inRepositoryFolder: ".worktrees",
             drakkarRoot: fixture.root
         )
         let local = try await fixture.inventory()
@@ -85,7 +85,7 @@ struct WorktreesOverHostTests {
         }
         let after = try await host.inventory(
             of: fixture.repo.url,
-            legacyFolder: ".worktrees",
+            inRepositoryFolder: ".worktrees",
             drakkarRoot: fixture.root
         )
         #expect(after.entry(fixture.external) == nil)
@@ -110,7 +110,7 @@ struct WorktreesOverHostTests {
         )
 
         await #expect(throws: (any Error).self) {
-            try await host.inventory(of: URL(filePath: "/repo/"), legacyFolder: ".worktrees", drakkarRoot: nil)
+            try await host.inventory(of: URL(filePath: "/repo/"), inRepositoryFolder: ".worktrees", drakkarRoot: nil)
         }
         await #expect(throws: (any Error).self) {
             try await host.forgetEntry(gitdir: URL(filePath: "/repo/.git/worktrees/x/"))

@@ -12,7 +12,7 @@ protocol HostMCPChannel: Sendable {
     func request(id: Int, method: String, params: JSONValue?) async throws(ConnectionCallRefusal) -> JSONValue
     /// Sends a notification, which gets no answer.
     func notify(method: String) async throws(ConnectionCallRefusal)
-    /// Ends the conversation and whatever carried it.
+    /// Ends the conversation and whatever carried it, and returns once a server's process is gone.
     func close() async
 }
 
@@ -24,6 +24,7 @@ actor HostStdioChannel: HostMCPChannel {
 
     private let command: String
     private let input = ProcessInput()
+    private let stop = ProcessStop()
     private var output: AsyncStream<ProcessEvent?>.Iterator
     private let reading: Task<Void, Never>
     private var ended = false
@@ -44,6 +45,9 @@ actor HostStdioChannel: HostMCPChannel {
         )
         request.inheritsEnvironment = false
         request.streamedInput = input
+        request.stop = stop
+        // `npx` and the like run the server as their child, which a stop of `env` alone would leave running.
+        request.stopsProcessGroup = true
         let events = processes.stream(request)
         let (received, deliver) = AsyncStream.makeStream(of: ProcessEvent?.self)
         output = received.makeAsyncIterator()
@@ -84,11 +88,12 @@ actor HostStdioChannel: HostMCPChannel {
         await send(.notification(method: method, params: nil))
     }
 
-    func close() {
+    func close() async {
         ended = true
         input.close()
-        // Leaving the output stops the server: SIGTERM, then SIGKILL after the grace.
-        reading.cancel()
+        // SIGTERM, then SIGKILL after the grace; the output ends with the exit.
+        stop.stop()
+        await reading.value
     }
 
     private func send(_ message: RPCMessage) async {

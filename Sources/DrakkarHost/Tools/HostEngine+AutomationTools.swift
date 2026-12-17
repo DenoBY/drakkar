@@ -204,7 +204,7 @@ extension HostEngine {
                 saved = entry
             }
         } catch {
-            throw AutomationToolRefusal(error.description)
+            throw AutomationToolRefusal(error.agentSentence)
         }
         await noteAuthor(of: saved, before: shown?.hash, all: all, by: author(of: params.agentID, as: caller))
         return AutomationToolAnswers.saved(saved, created: shown == nil, on: (facts?.savedOn ?? .server).name)
@@ -273,13 +273,8 @@ extension HostEngine {
         else { return }
         let known = Set(all.compactMap(\.automation?.id)).union([id])
         do throws(AutomationStoreError) {
-            let changes = parts.places.agentChanges
-            let path = changes.url.path(percentEncoded: false)
-            let cancelled = AutomationStoreError.writeFailed(path: path, reason: "cancelled")
-            try await FileLock.holding(changes.url, cancelled: cancelled) { () throws(AutomationStoreError) in
-                try changes.update(log: parts.log) {
-                    $0.noteSave(ofAutomation: id, hash: hash, by: author, known: known)
-                }
+            try await parts.places.agentChanges.updateHoldingLock(log: parts.log) {
+                $0.noteSave(ofAutomation: id, hash: hash, by: author, known: known)
             }
         } catch {
             parts.log.error("Who saved a change was not noted", detail: error.description)
@@ -312,7 +307,7 @@ extension HostEngine {
                 now: parts.now()
             )
         } catch {
-            throw AutomationToolRefusal("Couldn't ask for the run: \(error.description)")
+            throw AutomationToolRefusal("Couldn't ask for the run: \(error.agentSentence)")
         }
         return AutomationToolAnswers.started(entry)
     }

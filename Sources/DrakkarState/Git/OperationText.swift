@@ -86,8 +86,10 @@ package enum OperationText {
     }
 
     /// The tooltip of the title bar's branch: what goes on and where it is finished.
-    package static func branchHint(_ operation: GitOperation) -> String {
-        sentence(operation) + ". Continue or abort it in Commit (⌘K) or the Git log (⌘9)"
+    package static func branchHint(_ operation: GitOperation, keys: CommandKeys) -> String {
+        let commit = NamedCommand.commit.tip("Commit", keys: keys)
+        let log = NamedCommand.gitLog.tip("the Git log", keys: keys)
+        return sentence(operation) + ". Continue or abort it in \(commit) or \(log)"
     }
 
     /// The bar's Abort button: `Abort merge`, `Abort`.

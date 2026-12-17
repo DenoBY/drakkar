@@ -23,7 +23,7 @@ final class RadioRing: NSView {
     override func draw(_ dirtyRect: NSRect) {
         let ring = NSBezierPath(ovalIn: bounds.insetBy(dx: 0.5, dy: 0.5))
         (isOn ? Theme.Color.accent : Theme.Color.borderControl).nsColor.setStroke()
-        ring.lineWidth = 1
+        ring.lineWidth = Metrics.borderWidth
         ring.stroke()
         guard isOn else { return }
         let inset = (bounds.width - dot) / 2

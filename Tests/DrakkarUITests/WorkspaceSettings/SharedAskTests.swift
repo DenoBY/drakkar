@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarModel
+import DrakkarProtocol
 import DrakkarTestSupport
 import Foundation
 import Testing
@@ -82,7 +83,10 @@ struct SharedAskTests {
         let benches = try (0..<2).map { _ in try BenchProject(name: "sundial") }
         let thisMac = LocalHost.inProcess(trash: { _ in })
         Task { _ = try? await thisMac.client.connect(over: await thisMac.connect()) }
-        let app = AppStore(services: benches[0].store.services, thisMac: thisMac)
+        var services = benches[0].store.services
+        // This Mac's host keeps the preferences, as the app's does: it reads them for workspace_settings.
+        services.preferences = HostProjectPreferences(client: thisMac.client, delay: .zero)
+        let app = AppStore(services: services, thisMac: thisMac, commandShortcut: Keymap.keys(ofNamed:in:))
         for bench in benches { bench.store.app = app }
         let window = WindowModel()
         window.projects = [benches[0].store]

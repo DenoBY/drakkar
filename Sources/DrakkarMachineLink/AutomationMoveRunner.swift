@@ -1,7 +1,6 @@
 import DrakkarModel
 import DrakkarProtocol
 import DrakkarState
-import DrakkarUI
 import Foundation
 
 /// Runs the move of one automation for its sheet with ``AutomationMove``: clones its project first when the machine it
@@ -40,17 +39,35 @@ final class AutomationMoveRunner: AutomationMoving {
     /// The step running now, which a failure names.
     private var current: AutomationMoveStep?
     /// Told once the move ended, however it did, with the automation's row on the machine it went to when it moved.
-    var onEnded: (_ arrived: String?) -> Void = { _ in }
+    private let onEnded: (_ runner: AutomationMoveRunner, _ arrived: String?) -> Void
     /// Opens a shell on the machine named, in the project's place there when it has one; false when nothing opened.
-    var openShell: (_ machine: String, _ project: URL?) -> Bool = { _, _ in false }
+    private let openShell: (_ machine: String, _ project: URL?) -> Bool
 
     private static let log = DrakkarLog(.machines)
 
-    init(route: Route, app: AppStore, machines: AutomationMachines, perform: @escaping (MachineAction) -> Void) {
+    /// - Parameters:
+    ///   - route: What moves where.
+    ///   - app: The app's state.
+    ///   - machines: The machines of Settings › Automations.
+    ///   - perform: Runs an action on a machine, such as Reconnect.
+    ///   - openShell: Opens a shell on the machine named, in the project's place there when it has one; false when
+    ///     nothing opened.
+    ///   - onEnded: Told once the move ended, however it did, with the automation's row on the machine it went to when
+    ///     it moved.
+    init(
+        route: Route,
+        app: AppStore,
+        machines: AutomationMachines,
+        perform: @escaping (MachineAction) -> Void,
+        openShell: @escaping (_ machine: String, _ project: URL?) -> Bool,
+        onEnded: @escaping (_ runner: AutomationMoveRunner, _ arrived: String?) -> Void
+    ) {
         self.route = route
         self.app = app
         self.machines = machines
         self.perform = perform
+        self.openShell = openShell
+        self.onEnded = onEnded
     }
 
     // MARK: - AutomationMoving
@@ -229,7 +246,7 @@ final class AutomationMoveRunner: AutomationMoving {
         if case .success(let imported) = outcome {
             arrived = route.target.map { AutomationsStore.rowKey(imported.slug, on: $0) } ?? imported.slug
         }
-        defer { onEnded(arrived) }
+        defer { onEnded(self, arrived) }
         await app?.reloadAutomations(on: route.source)
         await app?.reloadAutomations(on: route.target)
         switch outcome {

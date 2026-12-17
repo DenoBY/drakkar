@@ -36,24 +36,27 @@ enum AutomationsHarnessFixture {
             control: NoLaunchControl()
         )
         let client = HarnessAutomations.client(folder: folder, trash: FileFlowStore.trash(into: trash))
-        return AutomationServices(
+        let processes = NoProcesses()
+        let connections = ConnectionServices(
             folder: folder,
-            host: HostAutomations(client: client),
-            inbox: HostInbox(client: client),
-            connections: ConnectionsConfig(folder: folder, keychain: NoKeychain()),
-            background: AutomationBackgroundControl(
-                agent: agent,
-                ownsJob: false,
-                processes: NoProcesses(),
-                program: "/usr/bin/false"
-            ),
-            launchAgent: agent,
-            // Only so that the job is asked for at all: its launchd here is the one above.
-            isFromApp: turnedOff,
-            usesStandardFolder: turnedOff,
+            keychain: NoKeychain(),
             client: MCPClient(clientVersion: "0.1.0"),
-            processes: NoProcesses(),
-            home: folder.url
+            processes: processes
+        )
+        return AutomationAssembly.services(
+            folder: folder,
+            thisMac: client,
+            home: folder.url,
+            connections: connections,
+            job: AutomationAssembly.Job(
+                agent: agent,
+                program: "/usr/bin/false",
+                processes: processes,
+                ownsJob: false,
+                // Only so that the job is asked for at all: its launchd here is the one above.
+                isFromApp: turnedOff,
+                usesStandardFolder: turnedOff
+            )
         )
     }
 

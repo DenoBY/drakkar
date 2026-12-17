@@ -42,7 +42,7 @@ struct ServerWiring {
         build: String,
         environment: LaunchEnvironment,
         git: HostGitClient,
-        show: @escaping (MachineCard) -> Void
+        show: @escaping (MachineCardForm) -> any MachineCardShown
     ) -> ServerWiring? {
         let folder = environment.folder
         let directory: PrivateDirectory
@@ -62,7 +62,13 @@ struct ServerWiring {
         let binaries = HostBinaries(folder: Bundle.main.resourceURL?.path(percentEncoded: false) ?? "", build: build)
         let facts = MacSetupFacts(home: environment.home, runner: SystemProcessRunner())
         let claude = environment.claudeHome
-        let places = PlaceSheets(app: store)
+        let places = PlaceSheets(app: store) {
+            switch NSApp.keyWindow?.windowController {
+            case is SettingsWindowController: .settings
+            case is WelcomeWindowController: .welcome
+            default: nil
+            }
+        }
         // Through the store's queue of each server: what the host keeps is the last change sent.
         let giveProxy: @Sendable (String, HostClient) async -> Void = { @MainActor [weak store] name, client in
             await store?.agentProxy?.give(name, through: client)
@@ -100,17 +106,22 @@ struct ServerWiring {
                 )
             },
             show: show,
-            notify: { [weak store] summary in store?.tellAway(summary) }
+            notify: { [weak store] summary in store?.tellAway(summary) },
+            tell: { [weak store] notice in store?.post(notice) },
+            tellBellRow: { [weak store] row in store.flatMap { MachineNews.tell(row, in: $0) } },
+            withdrawBellRow: { [weak store] id in store?.withdrawMachineNotice(id) },
+            activities: store.activities,
+            macClaudeVersion: { await facts.claudeVersion() },
+            placedOrigins: { [weak store] host in await store?.placedOrigins(on: host) ?? [] }
         )
         kit.publicKeyPath = MacSetupFacts.publicKeyPath
-        kit.tell = { [weak store] notice in store?.post(notice) }
-        kit.macClaudeVersion = { await facts.claudeVersion() }
-        kit.placedOrigins = { [weak store] host in await store?.placedOrigins(on: host) ?? [] }
-        kit.activities = store.activities
         let machines = ServerMachines(
             store: store.machines,
             thisMac: MachineSummary(name: "This Mac", address: ThisMacFacts.listLine(model: nil), kind: .thisMac),
-            kit: kit
+            kit: kit,
+            notices: store.hostNotices,
+            agentProxy: store.agentProxy,
+            connectionsSync: store.connectionsSync
         )
         let thisMacHost = store.machines.thisMac.client
         Task { [weak machines] in
@@ -118,27 +129,7 @@ struct ServerWiring {
             machines?.thisMacFacts = detail
             machines?.model.thisMac.address = ThisMacFacts.listLine(model: model)
         }
-        machines.bell.onRowBegan = { [weak store] row in store.flatMap { MachineNews.tell(row, in: $0) } }
-        machines.bell.onRowGone = { [weak store] id in store?.withdrawMachineNotice(id) }
-        store.onSessionsEndedWithMachine = { [weak store] host, panes, at in
-            guard let store else { return }
-            MachineNews.tellRestart(of: host, panes: panes, at: at, in: store)
-        }
         places.attach(to: machines)
-        places.frontNoticeWindow = {
-            switch NSApp.keyWindow?.windowController {
-            case is SettingsWindowController: .settings
-            case is WelcomeWindowController: .welcome
-            default: nil
-            }
-        }
-        machines.connectionsSync = store.connectionsSync
-        store.agentProxy?.onServerProxyChange = { [weak machines] name in machines?.proxyChanged(of: name) }
-        machines.agentProxy = store.agentProxy
-        store.hostNotices.onAway = { [weak machines] host, summary in machines?.cameBack(host: host, summary) }
-        store.hostNotices.onNotices = { [weak machines] host, posted, dismissed in
-            machines?.noticesChanged(of: host, posted: posted, dismissed: dismissed)
-        }
         let placeMarks = PlaceMarks(app: store, machines: machines)
         placeMarks.start()
         store.machines.keepServers(in: FileMachineList(folder: folder)) { [weak machines] saved, client in

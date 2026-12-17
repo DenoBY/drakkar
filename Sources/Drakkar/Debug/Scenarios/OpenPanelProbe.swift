@@ -1,6 +1,7 @@
 #if DEBUG
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import Foundation
 
 /// The open or save panel attached to a window, and the folder it showed.
@@ -20,8 +21,7 @@ struct OpenPanelProbe {
 
     /// `url` as the probe compares folders: symbolic links resolved, no trailing `/`.
     static func folder(_ url: URL) -> String {
-        let path = url.standardizedFileURL.resolvingSymlinksInPath().path(percentEncoded: false)
-        return path.count > 1 && path.hasSuffix("/") ? String(path.dropLast()) : path
+        PathKey.normalized(url)
     }
 
     /// Steps: `opening` makes the open panel come up over `window`; Cancel closes it, which must have shown `folder`,

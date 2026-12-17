@@ -1,7 +1,6 @@
 import DrakkarModel
 import DrakkarProtocol
 import DrakkarState
-import DrakkarUI
 import Foundation
 
 /// The folders of a server for the picker of Open folder on a server.

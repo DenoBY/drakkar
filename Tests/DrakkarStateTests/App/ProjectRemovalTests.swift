@@ -58,7 +58,8 @@ struct ProjectRemovalTests {
         await harness.store.start(launchDirectory: nil)
         let store = harness.store
         store.knownProjects = [Project(root: folder("/p/a")), Project(root: folder("/p/b"), group: "Work")]
-        let facts = ProjectTrashFacts(root: folder("/p/b"), name: "b", workspaces: [folder("/w/1"), folder("/w/2")])
+        var facts = ProjectTrashFacts(root: folder("/p/b"), name: "b", home: .homeDirectory)
+        facts.workspaces = [folder("/w/1"), folder("/w/2")]
         let removed = try #require(store.moveProjectToTrash(facts))
         #expect(store.knownProjects.map(\.name) == ["a"])
         #expect(store.snapshot().trashedProjects.map(\.id) == [removed.id])
@@ -83,7 +84,7 @@ struct ProjectRemovalTests {
             places: [ProjectPlace(hostId: server, path: folder("/home/me/a"))]
         )
         store.knownProjects = [original]
-        var facts = ProjectTrashFacts(root: folder("/p/a"), name: "Alpha")
+        var facts = ProjectTrashFacts(root: folder("/p/a"), name: "Alpha", home: .homeDirectory)
         facts.keptOn = "dev-1"
         let removed = try #require(store.moveProjectToTrash(facts))
         let stays = try #require(store.knownProjects.first)
@@ -104,13 +105,14 @@ struct ProjectRemovalTests {
         let gone = Project(root: folder("/nowhere/gone"))
         var steps: [ProjectPurgeProgress.Step] = []
         var shown: [String] = []
-        store.onProjectPurge = { progress in
+        let purge = PurgeSteps { progress in
             steps.append(progress.step)
             shown += store.activities.activities.map(\.title)
         }
+        store.purgeDelegate = purge
         store.trashedProjects = [TrashedProjectRecord(project: gone, index: 0, purgeAt: Date(timeIntervalSince1970: 0))]
         store.schedulePurges()
-        #expect(await eventually { store.trashedProjects.isEmpty })
+        #expect(await eventually { withExtendedLifetime(purge) { store.trashedProjects.isEmpty } })
         #expect(steps == [.ended])
         #expect(shown == ["Erasing gone"])
         #expect(store.activities.activities.isEmpty)
@@ -137,7 +139,8 @@ struct ProjectRemovalTests {
         await harness.store.start(launchDirectory: nil)
         let store = harness.store
         store.knownProjects = [Project(root: harness.root)]
-        let removed = try #require(store.moveProjectToTrash(ProjectTrashFacts(root: harness.root, name: "project")))
+        let facts = ProjectTrashFacts(root: harness.root, name: "project", home: .homeDirectory)
+        let removed = try #require(store.moveProjectToTrash(facts))
         #expect(store.projectPurges[removed.id] != nil)
         #expect(await store.open(harness.root) != nil)
         #expect(store.trashedProjects.isEmpty)
@@ -171,7 +174,7 @@ struct ProjectRemovalTests {
         await harness.store.start(launchDirectory: nil)
         let store = harness.store
         store.knownProjects = [Project(root: harness.root)]
-        let facts = ProjectTrashFacts(root: harness.root, name: "project")
+        let facts = ProjectTrashFacts(root: harness.root, name: "project", home: .homeDirectory)
         let first = try #require(store.moveProjectToTrash(facts))
         #expect(await store.open(harness.root) != nil)
         let second = try #require(store.moveProjectToTrash(facts))
@@ -188,7 +191,8 @@ struct ProjectRemovalTests {
         let store = harness.store
         harness.worktrees.failList.withLock { $0 = true }
         var steps: [ProjectPurgeProgress.Step] = []
-        store.onProjectPurge = { steps.append($0.step) }
+        let purge = PurgeSteps { steps.append($0.step) }
+        store.purgeDelegate = purge
         store.trashedProjects = [
             TrashedProjectRecord(
                 project: Project(root: repository.url, name: "Primrose"),
@@ -197,7 +201,7 @@ struct ProjectRemovalTests {
             )
         ]
         store.schedulePurges()
-        #expect(await eventually { store.trashedProjects.isEmpty })
+        #expect(await eventually { withExtendedLifetime(purge) { store.trashedProjects.isEmpty } })
         // The folder never went for the Trash.
         #expect(steps == [.ended])
         #expect(FileManager.default.fileExists(atPath: repository.url.path(percentEncoded: false)))
@@ -212,12 +216,13 @@ struct ProjectRemovalTests {
         let store = harness.store
         harness.worktrees.failList.withLock { $0 = true }
         var steps: [ProjectPurgeProgress.Step] = []
-        store.onProjectPurge = { steps.append($0.step) }
+        let purge = PurgeSteps { steps.append($0.step) }
+        store.purgeDelegate = purge
         store.trashedProjects = [
             TrashedProjectRecord(project: Project(root: folder.url), index: 0, purgeAt: Date(timeIntervalSince1970: 0))
         ]
         store.schedulePurges()
-        #expect(await eventually { store.trashedProjects.isEmpty })
+        #expect(await eventually { withExtendedLifetime(purge) { store.trashedProjects.isEmpty } })
         #expect(steps == [.folder, .ended])
     }
 
@@ -232,12 +237,13 @@ struct ProjectRemovalTests {
         let known = try #require(app.knownProject(at: repo))
         app.knownProjects.removeAll { PathKey.normalized($0.root) == PathKey.normalized(repo) }
         app.trashedProjects = [TrashedProjectRecord(project: known, index: 0, purgeAt: Date(timeIntervalSince1970: 0))]
-        app.onProjectPurge = { progress in
+        let purge = PurgeSteps { progress in
             // By a way that does not ask for the record, as the second workspace's turn comes.
             if case .teardown(index: 2, _) = progress.step { app.knownProjects.append(known) }
         }
+        app.purgeDelegate = purge
         app.schedulePurges()
-        #expect(await eventually { app.trashedProjects.isEmpty })
+        #expect(await eventually { withExtendedLifetime(purge) { app.trashedProjects.isEmpty } })
         #expect(workspaces.filter { disk.exists($0.path) }.count == 1)
         #expect(disk.exists(repo))
         #expect(app.knownProject(at: repo) != nil)
@@ -326,5 +332,18 @@ struct ProjectRemovalTests {
         notices(in: store).compactMap { notice -> ProjectPurgeLeftover? in
             if case .purgeLeftover(let leftover) = notice.content { leftover } else { nil }
         }
+    }
+}
+
+/// Hands each step of a purge to a test.
+private final class PurgeSteps: ProjectPurgeDelegate {
+    private let step: (ProjectPurgeProgress) -> Void
+
+    init(_ step: @escaping (ProjectPurgeProgress) -> Void) {
+        self.step = step
+    }
+
+    func projectPurge(_ progress: ProjectPurgeProgress) {
+        step(progress)
     }
 }

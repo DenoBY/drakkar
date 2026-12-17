@@ -521,7 +521,7 @@ struct FilesStoreTests {
         listing.files = ["src/b.py", "src/a.py", "src/sub/c.py", "srcx/d.py", "e.py"]
         listing.marks = ["src/sub/c.py": .modified, "src/b.py": .untracked, "e.py": .modified, "src/z.py": .ignored]
         listing.isLoaded = true
-        store.listings[copy] = listing
+        store.treeListings.listings[copy] = listing
         #expect(store.files(in: "src") == ["src/a.py", "src/b.py", "src/sub/c.py"])
         #expect(store.firstChange(in: "src") == "src/b.py")
         #expect(store.firstChange(in: "srcx") == nil)
@@ -1031,12 +1031,12 @@ struct FilesStoreTests {
         let lists = files.lists.withLock { $0 }
         files.put(url(project, "new.ts"), "")
         files.listsHeld.withLock { $0 = true }
-        store.scheduleRefresh(copy, .all, names: true)
+        store.treeListings.scheduleRefresh(copy, .all, names: true)
         try #require(await eventually { files.lists.withLock { $0 } == lists + 1 })
-        store.scheduleRefresh(copy, .all, names: false)
+        store.treeListings.scheduleRefresh(copy, .all, names: false)
         files.listsHeld.withLock { $0 = false }
         #expect(await eventually { store.listings[copy]?.files.contains("new.ts") == true })
-        #expect(store.renamedIn[copy] == nil)
+        #expect(store.treeListings.renamedIn[copy] == nil)
     }
 
     @Test("The preview of a hit reads its whole file, but not a file too large to open")

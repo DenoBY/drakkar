@@ -28,6 +28,9 @@ package struct GroupDeleteFacts {
     /// Every removal in the order it runs: the projects first, the root's own worktree last.
     var removals: [ProjectRemoval] { members + (root.map { [$0] } ?? []) }
 
+    /// Every worktree the removals take, the copies inside them too.
+    var removedFolders: [URL] { removals.flatMap(\.snapshot.members).map(\.path) }
+
     /// What the removals read, as the host compares and plans them.
     var read: GroupRemovalRead {
         let part = { (removal: ProjectRemoval) in
@@ -173,15 +176,7 @@ extension ReviewStore {
         }
         let workspace = facts.workspace
         let key = PathKey.normalized(workspace.path)
-        guard let project, let app = project.app, !isRunning, let hostKey = facts.hostKey else { return }
-        // The Add would keep the record of a workspace gone; while Delete holds it, no Add starts.
-        if project.isAddingProject(to: facts.group.id) {
-            notice = .failure(
-                title: "\(workspace.name) not deleted",
-                detail: "A project is being added to it. Try again once that is done."
-            )
-            return
-        }
+        guard let project, project.app != nil, !isRunning, let hostKey = facts.hostKey else { return }
         guard project.finishingByUser.insert(key).inserted else {
             notice = Self.busyNotice(workspace, "not deleted")
             return
@@ -191,11 +186,14 @@ extension ReviewStore {
             isRunning = false
             project.finishingByUser.remove(key)
         }
-        if Self.runsSetup(in: facts, app: app) {
-            notice = .failure(
-                title: "\(workspace.name) not deleted",
-                detail: "Its setup is running. Try again once it ends."
-            )
+        // The Add would keep the record of a workspace gone; while Delete holds it, no Add starts.
+        if let hold = project.removalHold(
+            of: workspace,
+            folders: facts.removedFolders,
+            group: facts.group.id,
+            checking: .running
+        ) {
+            notice = .failure(title: "\(workspace.name) not deleted", detail: hold.sentence(of: workspace.name))
             return
         }
         let confirmed = GroupDeleteConfirmation(key: hostKey, read: facts.read, choice: choice)
@@ -213,13 +211,14 @@ extension ReviewStore {
     }
 
     /// Asks this Mac's host to delete the workspace of several repositories `group` and shows how it ended: as the user
-    /// `confirmed` it, or, without, as the agent `caller` asks.
+    /// `confirmed` it, or, without, as the agent `caller` asks, through `run` when given.
     @discardableResult
     func deleteGroupInHost(
         _ workspace: WorkspaceModel,
         group: WorkspaceGroup,
         caller: String,
-        confirmed: GroupDeleteConfirmation?
+        confirmed: GroupDeleteConfirmation?,
+        run: HostGroupDeleteRun? = nil
     ) async -> GroupDeleteAsk {
         guard let project, let app = project.app else { return .notAsked }
         let request: GroupDeleteRequest
@@ -239,14 +238,18 @@ extension ReviewStore {
         deletingInHost[id] = DeletingInHost(workspace: workspace, group: group, byUser: confirmed != nil)
         // Its notice is read as the reason it stopped: an older one must not pass for it.
         notice = nil
+        let ask: HostGroupDeleteRun =
+            run ?? { request, id throws(HostError) in
+                try await app.hostDeletes(of: project).groupDelete(
+                    request,
+                    id: id,
+                    undo: app.trash.undo,
+                    confirmed: confirmed
+                )
+            }
         let done: GroupDeleteDone
         do {
-            done = try await app.hostDeletes(of: project).groupDelete(
-                request,
-                id: id,
-                undo: app.trash.undo,
-                confirmed: confirmed
-            )
+            done = try await ask(request, id)
         } catch {
             let lost = await failedInHost(id, error, name: workspace.name)
             if case .notReached(let reason) = lost {
@@ -370,13 +373,6 @@ extension ReviewStore {
             notice = .failure(title: "\(workspace.name): its folder stays", detail: reason)
         }
         return firstProblem
-    }
-
-    /// True while a setup runs, or a removal is under way, in any worktree the Delete of `facts` removes.
-    static func runsSetup(in facts: GroupDeleteFacts, app: AppStore) -> Bool {
-        facts.removals.contains { removal in
-            removal.snapshot.members.contains { member in app.allStores.contains { $0.runsCommand(at: member.path) } }
-        }
     }
 
     /// Reads the facts for the Delete dialog, and again right before Delete; `nil`, with a notice when git

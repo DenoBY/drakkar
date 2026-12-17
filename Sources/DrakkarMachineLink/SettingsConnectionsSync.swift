@@ -1,7 +1,7 @@
 import DrakkarCore
+import DrakkarModel
 import DrakkarProtocol
 import DrakkarState
-import DrakkarUI
 import Foundation
 
 /// Tells Settings › Connections where the connections go: every server with Sync connections on, the offline ones
@@ -10,7 +10,7 @@ import Foundation
 package final class SettingsConnectionsSync {
     private weak var machines: ServerMachines?
     private weak var runner: ConnectionsSyncRunner?
-    private weak var settings: SettingsModel?
+    private weak var settings: (any MachineSettings)?
     private var loop: ObservationLoop?
     /// The name of the project at a root on this Mac.
     private let projectName: (String) -> String
@@ -23,7 +23,7 @@ package final class SettingsConnectionsSync {
     package init(
         machines: ServerMachines,
         runner: ConnectionsSyncRunner,
-        settings: SettingsModel,
+        settings: any MachineSettings,
         projectName: @escaping (String) -> String = { URL(filePath: $0).lastPathComponent }
     ) {
         self.machines = machines
@@ -146,9 +146,9 @@ package final class SettingsConnectionsSync {
         case .host(.refused(let reason)):
             "the server refused: \(reason.rawValue)"
         case .host(let error):
-            error.sentence
+            ErrorText.of(error)
         case .source(let error):
-            error.sentence
+            ErrorText.of(error)
         }
     }
 }

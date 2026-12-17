@@ -14,52 +14,50 @@ enum AutomationsMetrics {
     static let hintLineGap: CGFloat = DesignTokens.Space.s2
     static let titleLinePadding = Scale.length(1)
     static let modeSelectWidth = Scale.length(250)
-    static let fileRowLeading = Scale.length(22)
-    static let skillRowLeading = Scale.length(22)
+    static let fileRowLeading: CGFloat = DesignTokens.Space.s22
+    static let skillRowLeading: CGFloat = DesignTokens.Space.s22
     static let skillFileRowLeading = Scale.length(38)
-    static let groupHeight = Scale.length(26)
+    static let groupHeight: CGFloat = DesignTokens.Size.s26
     static let groupInset: CGFloat = DesignTokens.Space.s6
     static let projectWidth = Scale.length(190)
     static let whenWidth = Scale.length(170)
     static let timeWidth = Scale.length(60)
     static let cronWidth = Scale.length(112)
-    static let missedWidth = Scale.length(40)
+    static let missedWidth: CGFloat = DesignTokens.Size.s40
     static let scriptWidth = Scale.length(300)
-    static let secretWidth = Scale.length(150)
-    static let secretListWidth = Scale.length(240)
     static let showWidth = Scale.length(240)
     static let modelWidth = Scale.length(110)
     static let tasksAtOnceWidth = Scale.length(72)
     static let tasksAtOnceListWidth = Scale.length(160)
-    static let runRowHeight: CGFloat = DesignTokens.Space.s28
-    static let runHeadHeight = Scale.length(26)
+    static let runRowHeight: CGFloat = DesignTokens.Size.s28
+    static let runHeadHeight: CGFloat = DesignTokens.Size.s26
     static let runWhenWidth = Scale.length(108)
     static let runStatusWidth = Scale.length(124)
     static let runTimeWidth = Scale.length(64)
     static let runTokensWidth = Scale.length(80)
     static let runCellPadding: CGFloat = DesignTokens.Space.s10
     static let liveHeight = Scale.length(196)
-    static let liveHeadHeight = Scale.length(26)
+    static let liveHeadHeight: CGFloat = DesignTokens.Size.s26
     static let runDocWidth = Scale.length(620)
     static let toolIndent = Scale.length(40)
     static let toolHintIndent = Scale.length(62)
     static let toolRowHeight = Scale.length(21)
     static let groupRowHeight = Scale.length(23)
     static let toolNameWidth = Scale.length(170)
-    static let commandChipHeight = Scale.length(18)
+    static let commandChipHeight: CGFloat = DesignTokens.Size.s18
     static let commandChipLeading: CGFloat = DesignTokens.Space.s6
     static let commandChipTrailing = Scale.length(1)
     static let commandChipGap = Scale.length(1)
-    static let commandRemove = Scale.length(14)
+    static let commandRemove: CGFloat = DesignTokens.Size.s14
     static let commandRemoveIcon: CGFloat = 8
-    static let commandRemoveRadius: CGFloat = 3
+    static let commandRemoveRadius = DesignTokens.Radius.s2xs
     /// Centres the first line of chips on the row's first line.
     static let commandChipsTop = (toolRowHeight - commandChipHeight) / 2
     static let commandChipsRowGap: CGFloat = DesignTokens.Space.s3
     /// The gap after `Only:`, beside the chips' own.
     static let commandOnlyGap: CGFloat = DesignTokens.Space.s2
     static let emptyTextWidth = Scale.length(400)
-    static let runHeadPadding = Scale.length(14)
+    static let runHeadPadding: CGFloat = DesignTokens.Space.s14
     /// `padding: 8px 12px` of the live output, `14px 16px` of an open run, `12px 16px` of the Tools tab.
     static let liveInsets = EdgeInsets(
         top: DesignTokens.Space.s8,
@@ -68,9 +66,9 @@ enum AutomationsMetrics {
         trailing: DesignTokens.Space.s12
     )
     static let runDocInsets = EdgeInsets(
-        top: Scale.length(14),
+        top: DesignTokens.Space.s14,
         leading: DesignTokens.Space.s16,
-        bottom: Scale.length(14),
+        bottom: DesignTokens.Space.s14,
         trailing: DesignTokens.Space.s16
     )
     static let toolsInsets = EdgeInsets(
@@ -91,8 +89,6 @@ enum AutomationsMetrics {
         bottom: DesignTokens.Space.s6,
         trailing: DesignTokens.Space.s10
     )
-    static let liveDot: CGFloat = 7
-    static let liveHalo: CGFloat = 3
 }
 
 /// Settings › Automations: the head with `Run automations`, the tree of automations on the left, what is selected
@@ -458,30 +454,6 @@ private struct AutomationsPageHead: View {
                 note: mode == .always ? "default" : nil,
                 isCurrent: mode == automations.mode
             )
-        }
-    }
-}
-
-/// A status dot of the page, with the halo of a live run.
-struct AutomationDot: View {
-    var style: DotStyle
-    var isLive = false
-
-    var body: some View {
-        Group {
-            if let fill = style.fill {
-                Circle().fill(fill.color)
-            } else {
-                Circle().strokeBorder(Theme.Color.statusIdle.color, lineWidth: Metrics.idleRingWidth)
-            }
-        }
-        .frame(width: AutomationsMetrics.liveDot, height: AutomationsMetrics.liveDot)
-        .background {
-            if isLive {
-                Circle()
-                    .fill(DesignTokens.Color.statusWorkingHalo.color)
-                    .padding(-AutomationsMetrics.liveHalo)
-            }
         }
     }
 }

@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarState
 import SwiftUI
 
 /// The card of one thing to change on a server set up before, as a link of its page opens it: what the setup's step
@@ -27,10 +28,10 @@ struct MachineSetupTaskView: View {
                 EmptyView()
             } buttons: {
                 if model.task == .commits {
-                    MachineButton(title: "Done", kind: .primary, isEnabled: model.canFinish) { model.finish() }
+                    KitButton(title: "Done", style: .primary, isEnabled: model.canFinish) { model.finish() }
                         .keyboardShortcut(.defaultAction)
                 } else {
-                    MachineButton(title: "Done", kind: .primary) { model.finish() }
+                    KitButton(title: "Done", style: .primary) { model.finish() }
                 }
             }
         }

@@ -19,13 +19,12 @@ extension CLIGitClient {
         guard var rule = GitParser.ignoreRules(result.stdoutText).values.first else { return nil }
         // git names the `info/exclude` a worktree shares by its absolute path.
         if rule.source.hasPrefix("/") {
-            let source = DiskFiles.realPath(rule.source)
+            let source = PathKey.real(rule.source)
             let exclude = try await commonDir(in: repository).appending(path: "info/exclude")
-            let root = DiskFiles.realPath(repository.path(percentEncoded: false)) + "/"
-            if source == DiskFiles.realPath(exclude.path(percentEncoded: false)) {
+            if source == PathKey.real(exclude) {
                 rule.source = IgnoreFile.exclude.name
-            } else if source.hasPrefix(root) {
-                rule.source = String(source.dropFirst(root.count))
+            } else if let inner = PathKey.relative(source, to: PathKey.real(repository)), !inner.isEmpty {
+                rule.source = inner
             }
         }
         return rule

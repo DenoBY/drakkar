@@ -249,7 +249,7 @@ struct LiveAgentRunTests {
         _ = try await HostWorkspaceMaker(client: client).layout(
             for: root,
             root: nil,
-            legacyFolder: ".worktrees",
+            inRepositoryFolder: ".worktrees",
             isRepository: true
         )
         _ = try await client.call(
@@ -342,10 +342,20 @@ struct LiveAgentRunTests {
         #expect(made.output.contains("made"), "\(made.output)")
         let root = URL(filePath: project, directoryHint: .isDirectory)
         let maker = HostWorkspaceMaker(client: client)
-        let layout = try await maker.layout(for: root, root: location, legacyFolder: ".worktrees", isRepository: false)
+        let layout = try await maker.layout(
+            for: root,
+            root: location,
+            inRepositoryFolder: ".worktrees",
+            isRepository: false
+        )
         let members = ["api", "web"].map { root.appending(path: $0, directoryHint: .isDirectory) }
         for member in members {
-            _ = try await maker.layout(for: member, root: location, legacyFolder: ".worktrees", isRepository: true)
+            _ = try await maker.layout(
+                for: member,
+                root: location,
+                inRepositoryFolder: ".worktrees",
+                isRepository: true
+            )
         }
         // The config trusts the workspace's folder, so its agent needs no answer.
         let folder = WorkspaceEnvironment.path(of: layout.workspacesFolder(project: root).appending(path: "live-group"))
@@ -450,7 +460,7 @@ struct LiveAgentRunTests {
         _ = try await HostWorkspaceMaker(client: client).layout(
             for: root,
             root: nil,
-            legacyFolder: ".worktrees",
+            inRepositoryFolder: ".worktrees",
             isRepository: true
         )
         _ = try await client.call(

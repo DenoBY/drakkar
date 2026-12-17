@@ -66,12 +66,11 @@ struct PlaceStoresTests {
             return ServerParts(
                 parts: { _ in
                     MachineParts(
-                        git: git,
+                        git: MachineGit(git: git, workspaceSettings: WorkspaceSettingsDisk(log: DrakkarLog.silent)),
                         worktrees: worktrees,
                         sessions: sessions,
                         folderWatcher: FakeWatcher(),
                         files: files,
-                        workspaceSettings: WorkspaceSettingsDisk(log: DrakkarLog.silent),
                         agentFiles: AgentFilesSync.onThisMac,
                         inventory: FakeInventory(worktrees: worktrees),
                         occupancy: FakeOccupancy(),
@@ -163,6 +162,56 @@ struct PlaceStoresTests {
         harness.store.removePlace(on: result.hostId, fromProjectAt: project.project.root)
         #expect(project.placeStores.isEmpty)
         #expect(project.shownStore === project)
+        await server.client.disconnect()
+    }
+
+    @Test func aServersPathIsShownUnderTheServersHomeNotThisMacs() async throws {
+        let server = Server(workspaces: [])
+        let harness = Harness(servers: server.parts)
+        let project = await harness.open()
+        let result = try await server.add(to: harness, project: project)
+        let home = URL(filePath: "/home/dev", directoryHint: .isDirectory)
+        harness.store.machines.noteReached(server.name, ServerReach(hostId: result.hostId, home: home))
+        let place = try #require(project.placeStores.first)
+        let inMacHome = URL.homeDirectory.appending(path: "projects/sundial", directoryHint: .isDirectory)
+
+        #expect(harness.store.shownPath(server.root, on: result.hostId) == "~/projects/sundial")
+        #expect(harness.store.shownPath(inMacHome, on: result.hostId) == PathKey.plain(inMacHome))
+        #expect(harness.store.shownPath(inMacHome, on: nil) == "~/projects/sundial")
+        #expect(harness.store.shownPath(server.root, on: HostID(rawValue: "gone")) == "/home/dev/projects/sundial")
+        #expect(place.shownPath(server.root) == "~/projects/sundial")
+        #expect(project.shownPath(inMacHome) == "~/projects/sundial")
+        await server.client.disconnect()
+    }
+
+    @Test func anAgentInAServersPlaceAsksAboutAPathUnderTheServersHomeNotThisMacs() async throws {
+        let server = Server(workspaces: [])
+        let harness = Harness(servers: server.parts)
+        let project = await harness.open()
+        let result = try await server.add(to: harness, project: project)
+        let home = URL(filePath: "/home/dev", directoryHint: .isDirectory)
+        harness.store.machines.noteReached(server.name, ServerReach(hostId: result.hostId, home: home))
+        let place = try #require(project.placeStores.first)
+        let pane = PaneModel(kind: .claude, directory: place.project.root)
+        let tab = TabModel(workspacePath: place.project.root)
+        tab.add(pane, beside: nil, axis: .sideBySide)
+        place.tabs.append(tab)
+        harness.store.handle(ClaudeHookEvent(name: .sessionStart, sessionID: "s1", agentID: pane.agentID))
+        let inMacHome = URL.homeDirectory.appending(path: ".zshrc").path(percentEncoded: false)
+
+        for (path, shown) in [("/home/dev/.zshrc", "~/.zshrc"), (inMacHome, inMacHome)] {
+            harness.store.handle(
+                ClaudeHookEvent(
+                    name: .permissionRequest,
+                    sessionID: "s1",
+                    agentID: pane.agentID,
+                    toolName: "Read",
+                    toolInput: ClaudeHookEvent.ToolInput(filePath: path)
+                )
+            )
+            #expect(pane.ask?.subject == shown)
+            harness.store.handle(ClaudeHookEvent(name: .postToolUse, sessionID: "s1", agentID: pane.agentID))
+        }
         await server.client.disconnect()
     }
 

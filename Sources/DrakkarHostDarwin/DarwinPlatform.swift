@@ -81,12 +81,8 @@ package struct DarwinPlatform: HostPlatform {
     }
 
     package func folderName(ofRealPath realPath: String) -> String {
-        guard Self.privateLinks.contains(where: { realPath.hasPrefix($0) }) else { return realPath }
-        return String(realPath.dropFirst("/private".count))
+        PathKey.withoutPrivate(realPath)
     }
-
-    /// The folders macOS links into `/private`.
-    private static let privateLinks = ["/private/var/", "/private/tmp/", "/private/etc/"]
 
     /// The CPU `uname` reports, named as Linux names it: `aarch64` for Apple silicon.
     static func machine() -> String {

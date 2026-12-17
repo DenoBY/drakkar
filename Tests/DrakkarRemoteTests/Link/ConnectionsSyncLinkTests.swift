@@ -4,7 +4,6 @@ import DrakkarProtocol
 import DrakkarServices
 import DrakkarState
 import DrakkarTestSupport
-import DrakkarUI
 import Foundation
 import Synchronization
 import Testing
@@ -116,10 +115,9 @@ struct ConnectionsSyncLinkTests {
         var saved = server("dev-1", syncs: true)
         saved.signInMethod = "account"
         let list = MemoryList(MachineList(client: "mac-1", servers: [saved]))
-        let (machines, store) = setup.machines(list)
         let source = CountingSource()
-        let runner = ConnectionsSyncRunner(machines: store, source: source, debounce: .zero)
-        machines.connectionsSync = runner
+        let (machines, store) = setup.machines(list, syncing: source)
+        let runner = try #require(machines.connectionsSync)
         runner.start()
         store.start()
         #expect(await eventually { store.reached["dev-1"] != nil })

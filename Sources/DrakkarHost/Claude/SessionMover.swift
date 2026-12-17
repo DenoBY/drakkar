@@ -53,8 +53,25 @@ struct SessionMover: AgentSessionMoving {
     }
 
     /// The record, version 1 which it does not state, one line as `JSONEncoder` writes it.
-    private static func storedRecord(of move: UUID, in folders: MoveFolders) -> VersionedFile<Record> {
-        VersionedFile(url: recordFile(of: move, in: folders), version: 1, stamp: .implied, coding: .compact)
+    static func storedRecord(of move: UUID, in folders: MoveFolders) -> VersionedFile<Record> {
+        VersionedFile(
+            url: recordFile(of: move, in: folders),
+            versions: RecordVersions.self,
+            stamp: .implied,
+            coding: .compact
+        )
+    }
+
+    private enum RecordVersions: Int, DataFileVersions {
+        case v1 = 1
+
+        static let kind = DataFileKind.cache
+
+        func upgraded(_ file: JSONValue) -> JSONValue? {
+            switch self {
+            case .v1: nil
+            }
+        }
     }
 
     private static func record(of move: UUID, in folders: MoveFolders) -> Record? {
@@ -138,7 +155,7 @@ struct SessionMover: AgentSessionMoving {
         var files: [String: URL] = [:]
         var seen: Set<String> = []
         for folder in folders {
-            let real = DiskFiles.realPath(folder.path(percentEncoded: false))
+            let real = PathKey.real(folder)
             guard seen.insert(real).inserted else { continue }
             let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path(percentEncoded: false))) ?? []
             for name in names.sorted() where name.hasSuffix(".jsonl") && files[name] == nil {

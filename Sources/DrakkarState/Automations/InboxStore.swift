@@ -1002,7 +1002,7 @@ package final class InboxStore {
             if case .waitsForAllow(let name) = error {
                 return .blocked(Self.waitsBlock(name: name, id: item.automationID))
             }
-            return .blocked(InboxResumeBlock(reason: error.description))
+            return .blocked(InboxResumeBlock(reason: ErrorText.of(error)))
         }
     }
 

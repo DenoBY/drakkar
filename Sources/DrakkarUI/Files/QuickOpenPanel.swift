@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 
 /// Open file (⇧⌘O): a fuzzy list of files and folders, near the top of the window.
@@ -23,7 +24,7 @@ package final class QuickOpenPanel: Surface, NSTextFieldDelegate, OverlayMenu {
             Segment("All copies", hint: "Also your branch and the other workspaces, where a file differs"),
         ],
         selectedIndex: 1,
-        size: .compact
+        size: .small
     )
     private let list = QuickList()
     private let listScroll = ChromeScrollView()
@@ -158,7 +159,7 @@ package final class QuickOpenPanel: Surface, NSTextFieldDelegate, OverlayMenu {
         let copies = Set(matches.map(\.candidate.copy)).count
         let place =
             scope.selectedIndex == 0
-            ? "in \(store.name(of: active))" : "in \(copies == 1 ? "1 copy" : "\(copies) copies")"
+            ? "in \(store.name(of: active))" : "in " + plural(copies, "copy", "copies")
         footer.show(hints: hints, trailing: QuickOpen.count(of: matches, place: place))
         if let host { frame = frameIn(host) }
         needsLayout = true
@@ -540,7 +541,7 @@ enum IgnoredChip {
         let radius = FilesMetrics.ignoredChipRadius
         let border = NSBezierPath(roundedRect: rect.insetBy(dx: 0.5, dy: 0.5), xRadius: radius, yRadius: radius)
         Theme.Color.borderControl.nsColor.setStroke()
-        border.lineWidth = 1
+        border.lineWidth = Metrics.borderWidth
         border.stroke()
         label.draw(at: NSPoint(x: rect.minX + padding, y: midY - size.height / 2))
         return rect

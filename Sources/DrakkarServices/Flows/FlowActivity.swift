@@ -73,28 +73,41 @@ struct FlowActivity: Sendable, Hashable {
         return found.content.map(FlowActivity.init(stored:))
     }
 
-    /// Writes the activity to `folder`.
+    /// Writes the activity to `folder`; a broken file is set aside first, and one that could not be is not written
+    /// over.
     ///
-    /// - Throws: `PersistenceError.writeFailed`, `.unsupportedVersion` over a newer Drakkar's file.
+    /// - Throws: `PersistenceError.writeFailed`, `.readFailed`, `.unsupportedVersion` over a newer Drakkar's file.
     func write(folder: AppSupportFolder) throws(PersistenceError) {
         let file = Self.file(in: folder)
         do throws(VersionedFileError) {
-            try file.write(Stored(flows: flows))
+            try file.replace(with: Stored(flows: flows))
         } catch {
             throw PersistenceError(writing: file.url, error)
         }
     }
 
     /// The file: `{"version": 1, …}`.
-    private static func file(in folder: AppSupportFolder) -> VersionedFile<Stored> {
-        VersionedFile(url: folder.file(fileName), version: 1)
+    static func file(in folder: AppSupportFolder) -> VersionedFile<Stored> {
+        VersionedFile(url: folder.file(fileName), versions: Versions.self)
+    }
+
+    private enum Versions: Int, DataFileVersions {
+        case v1 = 1
+
+        static let kind = DataFileKind.cache
+
+        func upgraded(_ file: JSONValue) -> JSONValue? {
+            switch self {
+            case .v1: nil
+            }
+        }
     }
 
     private init(stored: Stored) {
         flows = stored.flows
     }
 
-    private struct Stored: Codable, Sendable {
+    struct Stored: Codable, Sendable {
         var flows: [String: Lines]
     }
 }

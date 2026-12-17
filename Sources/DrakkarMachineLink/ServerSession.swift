@@ -1,5 +1,5 @@
 import DrakkarRemote
-import DrakkarUI
+import DrakkarState
 import Foundation
 
 /// The ssh of one server as Connect a server and its setup use it: sign in with the user's answers, run short

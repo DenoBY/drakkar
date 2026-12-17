@@ -83,7 +83,7 @@ final class GroupProjectBoxRow: Surface {
 /// `Merge 2 projects…`.
 enum GroupFinishTitle {
     static func merge(_ count: Int) -> String {
-        "Merge " + ReviewNaming.plural(count, "project", "projects") + "…"
+        "Merge " + plural(count, "project", "projects") + "…"
     }
 }
 
@@ -110,7 +110,7 @@ final class GroupMergeDialog {
         let wayRow = FlippedView()
         let box = GroupRows.box(facts.projects) { project in
             [
-                GroupRows.mono(ReviewNaming.plural(project.commits.count, "commit", "commits")),
+                GroupRows.mono(plural(project.commits.count, "commit", "commits")),
                 GroupRows.route("\(project.branch) → \(project.into.branch)"),
             ]
         }
@@ -125,7 +125,7 @@ final class GroupMergeDialog {
             .init(view: checkbox, gapBefore: DesignTokens.Space.s12, height: ReviewMetrics.checkboxRow),
         ])
         let accessory = TextLabel(
-            ReviewNaming.plural(count, "project", "projects"),
+            plural(count, "project", "projects"),
             style: DesignTokens.Text.monoSmall,
             color: Theme.Color.textMuted
         )

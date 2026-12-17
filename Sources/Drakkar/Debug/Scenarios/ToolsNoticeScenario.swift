@@ -88,7 +88,7 @@ enum ToolsNoticeScenario {
         configuration.connectionProxyDictionary = [:]
         let (_, response) = try await URLSession(configuration: configuration).data(for: request)
         let status = (response as? HTTPURLResponse)?.statusCode
-        try ScenarioCheckFailure.requireEqual(status, 401, "the server's answer to the unfilled token")
+        try ScenarioCheckFailure.requireEqual(status, 403, "the server's answer to the unfilled token")
     }
 }
 #endif

@@ -534,4 +534,17 @@ final class SampleSetting: MachineSetting {
     func addProject(_ name: String) {}
     func close() {}
 }
+
+/// The machines New workspace offers in a harness state (``MachinesHarnessFixture/newWorkspace(project:state:)``).
+final class HarnessProjectPlaces: ProjectPlaces {
+    private let state: String
+
+    init(state: String) {
+        self.state = state
+    }
+
+    func newWorkspaceMachines(for project: ProjectStore) -> NewWorkspaceMachines? {
+        MachinesHarnessFixture.newWorkspace(project: project.project.name, state: state)
+    }
+}
 #endif

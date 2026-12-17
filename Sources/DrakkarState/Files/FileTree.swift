@@ -73,7 +73,7 @@ package nonisolated struct IgnoredPaths: Sendable, Hashable {
 
     /// Creates the set from listed entries; a folder may end with `/`.
     package init(_ entries: [String]) {
-        paths = Set(entries.map { $0.hasSuffix("/") ? String($0.dropLast()) : $0 })
+        paths = Set(entries.map { PathKey.plain($0) })
     }
 
     /// Whether `path` (relative, without a trailing `/`) is ignored or lies in an ignored folder.
@@ -332,7 +332,7 @@ package struct FileTree: Sendable {
         guard isListed else { return nil }
         var folders = folders(filter: .project)
         for entry in ignoredEntries where showsExcluded || !isExcluded(entry) {
-            let path = entry.hasSuffix("/") ? String(entry.dropLast()) : entry
+            let path = PathKey.plain(entry)
             if !isHidden(path) { insertFolders(above: path, into: &folders) }
         }
         return folders

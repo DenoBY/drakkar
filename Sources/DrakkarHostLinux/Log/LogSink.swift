@@ -1,4 +1,5 @@
 import DrakkarHost
+import DrakkarModel
 
 #if canImport(Musl)
     import Musl
@@ -32,7 +33,7 @@ final class LogSink: Sendable {
         // A line is one write to stderr, which other threads' lines do not split: no lock for it.
         POSIX.writeAll(STDERR_FILENO, line)
         if let failure = file?.write(line) {
-            POSIX.writeAll(STDERR_FILENO, Array("drakkar-host: log file: \(failure)\n".utf8))
+            POSIX.writeAll(STDERR_FILENO, Array("drakkar-host: log file: \(ErrorText.of(failure))\n".utf8))
         }
     }
 }

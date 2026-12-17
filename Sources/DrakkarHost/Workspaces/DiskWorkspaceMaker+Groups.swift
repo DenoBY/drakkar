@@ -20,7 +20,7 @@ private struct AddedGroup: Sendable {
     let folder: URL
     /// The workspace's block: ten ports in a row for each project of the folder.
     let ports: PortBlock?
-    /// Each chosen project's ten, by ``WorktreeGroupPath/key(_:)`` of its main checkout.
+    /// Each chosen project's ten, by the plain path of its main checkout.
     let projectPorts: [String: PortBlock]
 }
 
@@ -55,14 +55,15 @@ extension DiskWorkspaceMaker {
         let added = try await addGate.run { () async throws(GroupCreationError) in
             try await addGroupWorktrees(options, location: location)
         }
+        for project in options.projects { await worktreesAdded(project.project) }
         events(.added(folder: added.folder))
         let (name, branch, folder) = (added.name, added.branch, added.folder)
         let workspace = { (path: URL) in Workspace(name: name, path: path, branch: branch, isMain: false) }
         var root = PreparedWorkspace(workspace: workspace(folder), ports: added.ports)
         let leaving = options.allProjects + [location]
-        let rootKey = WorktreeGroupPath.key(options.root)
+        let rootKey = PathKey.standard(options.root)
         // Before the links: what the folder takes as its own must not land in a link to the root.
-        if options.projects.contains(where: { WorktreeGroupPath.key($0.project) == rootKey }) {
+        if options.projects.contains(where: { PathKey.standard($0.project) == rootKey }) {
             // The root repository's copy list, setup and teardown are its window's, never a workspace's: they
             // would run in the folder every project shares. Only its agent files and `.drakkar/workspace/` come along.
             root.failedCopies += await provideOwnRootFiles(
@@ -92,12 +93,12 @@ extension DiskWorkspaceMaker {
         }
         var members: [PreparedWorkspace] = []
         var copied = CopyProgress()
-        for project in options.orderedProjects where WorktreeGroupPath.key(project.project) != rootKey {
+        for project in options.orderedProjects where PathKey.standard(project.project) != rootKey {
             let path = WorkspaceGroup.memberFolder(of: project.project, root: options.root, in: folder)
             let before = copied
             let member = await prepare(
                 workspace(path),
-                ports: added.projectPorts[WorktreeGroupPath.key(project.project)],
+                ports: added.projectPorts[PathKey.standard(project.project)],
                 groupPorts: added.ports,
                 in: project.project,
                 preferences: project.preferences,
@@ -109,9 +110,9 @@ extension DiskWorkspaceMaker {
         return PreparedGroup(
             name: name,
             branch: branch,
-            // Spelled as this machine's disk resolves it, as git prints worktrees: the record and the projects' lists
-            // match it, and a client on another machine cannot resolve it on its own disk.
-            folder: folder.resolvingSymlinksInPath(),
+            // Spelled by the key of the projects' lists, resolved on this machine's disk: a client on another
+            // machine cannot resolve it on its own.
+            folder: WorktreePaths.canonical(folder),
             ports: added.ports,
             root: root,
             members: members
@@ -151,6 +152,7 @@ extension DiskWorkspaceMaker {
             try await addWorktree(at: path, project: project.project, marker: marker)
             return (marker.ports, ports.group)
         }
+        await worktreesAdded(project.project)
         return await prepare(
             Workspace(name: group.name, path: path, branch: group.branch, isMain: false),
             ports: given.ports,
@@ -211,8 +213,8 @@ extension DiskWorkspaceMaker {
         }
         let folder = options.layout.workspacesFolder(project: options.root)
             .appending(path: name, directoryHint: .isDirectory)
-        let rootKey = WorktreeGroupPath.key(options.root)
-        let rootIsProject = projects.first.map { WorktreeGroupPath.key($0.project) == rootKey } ?? false
+        let rootKey = PathKey.standard(options.root)
+        let rootIsProject = projects.first.map { PathKey.standard($0.project) == rootKey } ?? false
         try await groupRefusal(by: options.root) {
             try prepareRoot(location)
             if !rootIsProject {
@@ -226,7 +228,7 @@ extension DiskWorkspaceMaker {
         var projectPorts: [String: PortBlock] = [:]
         var added: [(project: URL, worktree: URL)] = []
         for project in projects {
-            let key = WorktreeGroupPath.key(project.project)
+            let key = PathKey.standard(project.project)
             projectPorts[key] = places[key].flatMap { place in ports.map { $0.part(place, size: self.ports.blockSize) }
             }
             let path = WorkspaceGroup.memberFolder(of: project.project, root: options.root, in: folder)
@@ -266,12 +268,12 @@ extension DiskWorkspaceMaker {
         return AddedGroup(name: name, branch: branch, folder: folder, ports: ports, projectPorts: projectPorts)
     }
 
-    /// The place of each project of the folder in the workspace's block, by ``WorktreeGroupPath/key(_:)``:
+    /// The place of each project of the folder in the workspace's block, by its plain path:
     /// the folder's order, then a chosen project the folder does not list.
     private static func portPlaces(of options: GroupWorkspaceOptions) -> [String: Int] {
         var places: [String: Int] = [:]
         for project in options.allProjects + options.projects.map(\.project) {
-            let key = WorktreeGroupPath.key(project)
+            let key = PathKey.standard(project)
             if places[key] == nil { places[key] = places.count }
         }
         return places
@@ -295,11 +297,11 @@ extension DiskWorkspaceMaker {
     /// the others (a project added later takes the workspace's branch) and the folders beside the new one.
     private func usedGroupNames(_ options: GroupWorkspaceOptions) async throws -> Set<String> {
         var used: Set<String> = [WorktreeLocation.agentsFolder]
-        let chosen = Set(options.projects.map { WorktreeGroupPath.key($0.project) })
+        let chosen = Set(options.projects.map { PathKey.standard($0.project) })
         for project in options.projects {
             used.formUnion(try await usedNames(in: project.project, layout: project.layout))
         }
-        for project in options.allProjects where !chosen.contains(WorktreeGroupPath.key(project)) {
+        for project in options.allProjects where !chosen.contains(PathKey.standard(project)) {
             let refs = try await gitCall { try await git.refs(in: project) }
             used.formUnion(refs.filter { $0.kind == .local }.map(\.name))
         }

@@ -49,7 +49,7 @@ struct SyntaxStyleTests {
         #expect(font.familyName == base.familyName)
         #expect(
             storage.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor
-                == DesignTokens.Color.syntaxVariable.nsColor
+                == Theme.Color.syntaxVariable.nsColor
         )
         #expect(storage.attribute(.font, at: 5, effectiveRange: nil) as? NSFont == base)
 

@@ -22,7 +22,7 @@ extension HostSuites.HostConformanceTests {
                 return
             }
             // Never laid out on this host: the client tells the layout and lists again.
-            let layout = WorktreeLayout(root: nil, repoKey: "repo", legacyFolder: ".worktrees")
+            let layout = WorktreeLayout(root: nil, repoKey: "repo", inRepositoryFolder: ".worktrees")
             let listed = try await worktrees.workspaces(of: fixture.repository, layout: layout)
             #expect(listed.entries.count == 1)
 
@@ -56,7 +56,7 @@ extension HostSuites.HostConformanceTests {
         let layout = try await HostWorkspaceMaker(client: client).layout(
             for: fixture.repository,
             root: fixture.root.appending(path: "location", directoryHint: .isDirectory),
-            legacyFolder: ".worktrees",
+            inRepositoryFolder: ".worktrees",
             isRepository: true
         )
         let workspaces = layout.workspacesFolder(project: fixture.repository)
@@ -74,7 +74,7 @@ extension HostSuites.HostConformanceTests {
         _ = try await worktrees.workspaces(of: fixture.repository, layout: layout)
         // The workspaces folder is one stream, its workspaces' `.git` in it.
         let followed = await host.engine.followedFolders(of: fixture.repository)
-        #expect(followed[WorktreePaths.realPath(workspaces)] == .levels(2), "\(followed)")
+        #expect(followed[PathKey.real(standardizing: workspaces)] == .levels(2), "\(followed)")
         #expect(followed.count == 2, "\(followed)")
 
         // Closed in the client's window: the watches stop.

@@ -103,14 +103,17 @@ package enum ClaudeHeadlessCommand {
         arguments += ["--strict-mcp-config", ClaudeCommandLine.mcpConfigOption, mcpConfig]
         if let plugin { arguments += [ClaudeCommandLine.pluginDirOption, plugin] }
         arguments += ["--tools", tools(of: request).joined(separator: ",")]
-        for rule in allowedTools(of: request, place: place) { arguments += ["--allowedTools", rule] }
+        for rule in allowedTools(of: request, place: place) {
+            arguments += [ClaudeCommandLine.allowedToolsOption, rule]
+        }
         if let project = place.project { arguments += [ClaudeCommandLine.addDirOption, project] }
         arguments += [ClaudeCommandLine.permissionModeOption, "dontAsk", "--permission-prompts", "none"]
         if let settingsFile {
-            arguments += ["--settings", settingsFile]
+            arguments += [ClaudeCommandLine.settingsOption, settingsFile]
         } else {
             arguments += [
-                "--settings", try ClaudeHeadlessSettings.text(for: request, place: place, folderEntries: folderEntries),
+                ClaudeCommandLine.settingsOption,
+                try ClaudeHeadlessSettings.text(for: request, place: place, folderEntries: folderEntries),
             ]
         }
         if let model = request.model { arguments += ["--model", try checkedModel(model)] }
@@ -159,15 +162,9 @@ package enum ClaudeHeadlessCommand {
         var arguments = ["--setting-sources", "", "--strict-mcp-config"]
         arguments += ["--tools", Self.tools(from: tools).joined(separator: ",")]
         if let model { arguments += ["--model", model] }
-        if let plugin = files.plugin { arguments += [ClaudeCommandLine.pluginDirOption, plainPath(of: plugin)] }
-        arguments += [ClaudeCommandLine.mcpConfigOption, plainPath(of: files.mcpConfig)]
+        if let plugin = files.plugin { arguments += [ClaudeCommandLine.pluginDirOption, PathKey.plain(plugin)] }
+        arguments += [ClaudeCommandLine.mcpConfigOption, PathKey.plain(files.mcpConfig)]
         return arguments
-    }
-
-    /// The path without a trailing slash, as the agents record a folder.
-    private static func plainPath(of url: URL) -> String {
-        let path = url.path(percentEncoded: false)
-        return path.count > 1 && path.hasSuffix("/") ? String(path.dropLast()) : path
     }
 
     /// The tools allowed without asking.

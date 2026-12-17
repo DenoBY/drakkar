@@ -1,49 +1,54 @@
 import DrakkarModel
+import DrakkarProtocol
 import DrakkarServices
 import Foundation
 
 extension AgentWorkspaceBroker {
-    /// `merge_workspace`: Review's Merge of one workspace of the caller's project, for an agent the user
-    /// asked to merge.
+    /// `merge_workspace`, which this Mac's host answers: Review's Merge of one workspace of the caller's project, for an
+    /// agent the user asked to merge.
     ///
-    /// An agent in a workspace merges its own and its child workspaces; the main checkout's agent merges any
-    /// workspace of the project. The answer is plain sentences the agent can act on; the user sees Review's
-    /// notices.
-    func mergeWorkspace(_ arguments: [String: JSONValue], for info: AgentInfo, agentID: String) async -> MCPToolResult {
-        let workspace: WorkspaceModel
-        switch target(of: arguments, for: info, to: .merge) {
-        case .workspace(let found): workspace = found
-        case .refused(let error): return error
+    /// The window finds the workspace the call names by the rule the host goes by, holds it for the Merge and tells
+    /// what only it knows; the host decides and words the answer, and the window shows what it did as Review's own
+    /// Merge, with the Delete after it. Without the window's Review, or a workspace it finds, the host refuses.
+    func mergeWorkspace(_ arguments: [String: JSONValue], agentID: String) async -> MCPToolResult {
+        let tool = DrakkarMCPTools.mergeWorkspace
+        guard let app, info(forAgent: agentID) != nil else { return refusal(forAgent: agentID) }
+        await app.services.preferences?.flush()
+        await app.groupRecords.flush()
+        // Re-check after await: the pane may have closed or retired meanwhile, or moved to another workspace's tab.
+        guard let info = info(forAgent: agentID) else { return refusal(forAgent: agentID) }
+        let project = info.project
+        guard case .workspace(let workspace) = target(of: arguments, for: info, to: .merge),
+            let review = app.reviews?.presentedStore(for: project) ?? project.review
+        else { return await hostAnswer(tool, arguments, agentID: agentID) }
+        let ask: ReviewStore.HostChangeAsk = { facts throws(HostError) in
+            try await app.runInHost(tool, arguments: arguments, agentID: agentID, change: facts).get()
         }
-        guard let review = app?.reviews?.presentedStore(for: info.project) ?? info.project.review else {
-            return .error("Drakkar's Review is not ready yet. Try again in a few seconds.")
-        }
+        let deleteAfter = arguments["delete"]?.boolValue ?? false
         // Its projects merge together, each into its own target: one repository's Merge would take the root's alone.
-        if info.project.workspaceGroup(of: workspace) != nil {
-            return await mergeGroup(workspace, in: review, arguments: arguments, agentID: agentID)
+        if project.workspaceGroup(of: workspace) != nil {
+            // The conflict Review keeps for Resolve shows the agent's title; one that does not read is the host's to
+            // refuse.
+            let title = (try? ChildMergeMessage.title(from: arguments["title"]).get()) ?? nil
+            return await review.mergeGroupForAgent(
+                workspace,
+                deleteAfter: deleteAfter,
+                title: title,
+                caller: agentID,
+                ask: ask
+            )
         }
-        return await merge(workspace, in: review, arguments: arguments, agentID: agentID)
+        return await review.mergeForAgent(workspace, deleteAfter: deleteAfter, caller: agentID, ask: ask)
     }
 
-    /// Merges the workspace of several repositories found and allowed for `merge_workspace`, project by project.
-    private func mergeGroup(
-        _ workspace: WorkspaceModel,
-        in review: ReviewStore,
-        arguments: [String: JSONValue],
-        agentID: String
-    ) async -> MCPToolResult {
-        let title: String?
-        switch ChildMergeMessage.title(from: arguments["title"]) {
-        case .success(let read): title = read
-        case .failure(let problem): return .error(problem.message)
+    /// The host's answer to `tool` of the agent of `agentID` with no Merge or Delete the window holds a workspace for:
+    /// a workspace the call names that the window does not find, or a project whose Review is not ready.
+    func hostAnswer(_ tool: String, _ arguments: [String: JSONValue], agentID: String) async -> MCPToolResult {
+        switch await app?.runInHost(tool, arguments: arguments, agentID: agentID) {
+        case .success(let answer)?: answer.result
+        case .failure(let error)?: .error(AppStore.hostToolFailure(tool, error, check: DrakkarMCPTools.listWorkspaces))
+        case nil: refusal(forAgent: agentID)
         }
-        let result = await review.mergeGroupForAgent(
-            workspace,
-            deleteAfter: arguments["delete"]?.boolValue ?? false,
-            title: title,
-            caller: agentID
-        )
-        return MCPToolResult(text: result.answer(undo: TrashKeeper.undoWindow), isError: !result.isMerged)
     }
 
     /// The workspace a call names, or the error when there is none or the caller may not act on it.
@@ -53,64 +58,24 @@ extension AgentWorkspaceBroker {
     }
 
     /// Finds the workspace `arguments` name, the caller's own when they name none, and checks that the
-    /// caller may `action` it: an agent in a workspace its own and its child workspaces, the main checkout's
-    /// agent any workspace of the project.
+    /// caller may `action` it, by the rule the engine goes by too.
     func target(of arguments: [String: JSONValue], for info: AgentInfo, to action: WorkspaceToolAction) -> ToolTarget {
-        let project = info.project
-        let name = arguments["workspace"]?.stringValue?.trimmingCharacters(in: .whitespaces) ?? ""
-        let workspace: WorkspaceModel
-        if name.isEmpty {
-            guard !info.workspace.isMain else {
-                return .refused(.error(WorkspaceToolAction.requiredInMain))
-            }
-            workspace = info.workspace
-        } else {
-            switch lookUp(name, in: project) {
-            case .found(let found): workspace = found
-            case .ambiguous(let named): return .refused(.error(Self.ambiguity(of: name, among: named, in: project)))
-            case .missing: return .refused(.error(Self.notFound(name, in: project)))
-            }
+        switch action.target(of: arguments, from: info.workspace, in: Self.places(of: info.project)) {
+        case .success(let found): .workspace(found)
+        case .failure(let refusal): .refused(.error(refusal.message))
         }
-        guard !workspace.isMain else { return .refused(.error(action.mainRefusal)) }
-        // A workspace's agent acts on itself and the children that merge into it.
-        guard
-            info.workspace.isMain || workspace === info.workspace
-                || project.mergeParent(of: workspace) === info.workspace
-        else {
-            return .refused(.error(action.notYours(from: info.workspaceName)))
-        }
-        return .workspace(workspace)
     }
 
-    /// Merges the workspace found and allowed for `merge_workspace` as its other arguments ask.
-    private func merge(
-        _ workspace: WorkspaceModel,
-        in review: ReviewStore,
-        arguments: [String: JSONValue],
-        agentID: String
-    ) async -> MCPToolResult {
-        let deleteAfter = arguments["delete"]?.boolValue ?? false
-        let title: String?
-        switch ChildMergeMessage.title(from: arguments["title"]) {
-        case .success(let read): title = read
-        case .failure(let problem): return .error(problem.message)
-        }
-        let merge = await review.mergeForAgent(
-            workspace,
-            deleteAfter: deleteAfter,
-            title: title,
-            caller: agentID
+    /// The workspaces of `project` as the rule of who may act on which reads them: a worktree that is no workspace,
+    /// such as an agent's copy, merges into none.
+    static func places(of project: ProjectStore) -> WorkspaceToolAction.Places<WorkspaceModel> {
+        WorkspaceToolAction.Places(
+            project: project.project.name,
+            find: { project.workspaces(toolNamed: $0) },
+            named: { WorkspaceToolAction.Named(name: project.toolName(of: $0), branch: $0.branch, path: $0.path) },
+            isMain: \.isMain,
+            isSame: { $0 === $1 },
+            parent: { project.mergeParent(of: $0) }
         )
-        let isError: Bool =
-            switch merge.outcome {
-            case .merged, .alreadyMerged: false
-            case .conflict, .refused, .unknown: true
-            }
-        return MCPToolResult(text: Self.text(of: merge), isError: isError)
-    }
-
-    /// The answer to `merge_workspace`: what happened, then what the agent can do next.
-    static func text(of merge: AgentMerge) -> String {
-        merge.answer(undo: TrashKeeper.undoWindow)
     }
 }

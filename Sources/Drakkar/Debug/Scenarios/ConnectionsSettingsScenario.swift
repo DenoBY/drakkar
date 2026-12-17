@@ -72,6 +72,7 @@ enum ConnectionsSettingsScenario {
             "Sources/DrakkarState/App/AllowRow.swift",
             "Sources/DrakkarUI/Settings/SettingsFlowEditor.swift",
             "Sources/DrakkarState/Automations/ConnectionsStore.swift",
+            "Sources/DrakkarState/Automations/ConnectionActions.swift",
             "Sources/DrakkarServices/Connections/",
             "Sources/DrakkarCore/Automations/Connection.swift",
             "Sources/DrakkarCore/Automations/Connection+Config.swift",
@@ -908,7 +909,7 @@ enum ConnectionsSettingsScenario {
 
     // MARK: - Folders
 
-    /// New Folder from Add: the name typed in the list, kept kebab-case, a taken one or Drakkar's own refused with the
+    /// New folder from Add: the name typed in the list, kept kebab-case, a taken one or Drakkar's own refused with the
     /// reason; a row's menu moves a connection in, its tools and the automations that use them taking the folder,
     /// and a click on the folder hides it.
     private static func folders(
@@ -972,9 +973,9 @@ enum ConnectionsSettingsScenario {
             try s.user.showMenu(of: try rowMenu("edge-logs", s, in: settings))
         } expect: {
             try s.check(s.ui.showsText("MOVE TO", in: settings), "the Move to heading", got: "not shown")
-            _ = try s.ui.accessibleButton("New Folder…", in: settings)
+            _ = try s.ui.accessibleButton("New folder…", in: settings)
             try s.check(
-                s.ui.accessibleButtons("Remove from Folder", in: settings).isEmpty,
+                s.ui.accessibleButtons("Remove from folder", in: settings).isEmpty,
                 "nothing to remove from",
                 got: "shown"
             )
@@ -1040,7 +1041,7 @@ enum ConnectionsSettingsScenario {
                 _ = try s.ui.accessibleButton(item, in: settings)
             }
             try s.check(!s.ui.showsText("BOUND TO", in: settings), "no list of projects", got: "shown")
-            try s.check(s.ui.accessibleButtons("New Folder", in: settings).isEmpty, "no New Folder", got: "shown")
+            try s.check(s.ui.accessibleButtons("New folder", in: settings).isEmpty, "no New folder", got: "shown")
         }
         await s.shot("folder-menu", of: settings)
         try await s.step("Choose Add connection…") {
@@ -1567,7 +1568,7 @@ enum ConnectionsSettingsScenario {
         view.convert(NSPoint(x: view.bounds.midX, y: view.bounds.midY), to: nil)
     }
 
-    /// New Folder in the menu of Add, the name's field taking the focus in the list.
+    /// New folder in the menu of Add, the name's field taking the focus in the list.
     private static func startFolder(_ s: ScenarioContext, settings: NSWindow, shot: String? = nil) async throws {
         try await s.step("Click Search settings") {
             try s.user.focus(try searchField(s, in: settings))
@@ -1575,7 +1576,7 @@ enum ConnectionsSettingsScenario {
             let search = try searchField(s, in: settings)
             try s.check(search.currentEditor() != nil, "the search focused", got: s.ui.focus(in: settings))
         }
-        try await chooseAdd("New Folder", s, settings: settings)
+        try await chooseAdd("New folder", s, settings: settings)
         try await s.step("Look at the name's field") {
         } expect: {
             try s.check(s.ui.showsText("New folder name", in: settings), "the name's field", got: "not there")
@@ -1605,7 +1606,7 @@ enum ConnectionsSettingsScenario {
             try s.user.press(try s.ui.accessibleButton(item, in: settings))
         } expect: {
             try s.check(
-                s.ui.accessibleButtons("New Folder", in: settings).isEmpty,
+                s.ui.accessibleButtons("New folder", in: settings).isEmpty,
                 "the menu closed",
                 got: "still open"
             )

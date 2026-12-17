@@ -231,7 +231,7 @@ extension WorkspacesSidebar {
         let hooks = self.hooks
         row.onOpen = { [weak self, weak store, weak copy] in
             guard let self, let store, let copy else { return }
-            self.inPlace(of: store) { hooks.review?(store, copy) }()
+            self.inPlace(of: store) { hooks.perform(.review(store, copy)) }()
         }
         row.onMenu = { [weak self, weak store, weak copy] point in
             guard let self, let store, let copy else { return }
@@ -291,7 +291,7 @@ extension WorkspacesSidebar {
         let folder = Self.copiesFolder(copies.map(\.path)).map(FinderPaths.nearestFolder(to:))
         var reveal = MenuItem(
             "Show folder in Finder",
-            hint: folder.map { ($0.path(percentEncoded: false) as NSString).abbreviatingWithTildeInPath }
+            hint: folder.map(project.shownPath)
         ) {
             guard let folder else { return }
             NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: folder.path(percentEncoded: false))
@@ -356,12 +356,12 @@ extension WorkspacesSidebar {
         let parentName = parent.isMain ? project.mainName : parent.name
         let delete: () -> Void = { [weak project, weak copy] in
             guard let project, let copy else { return }
-            hooks.deleteWorkspace?(project, copy)
+            hooks.perform(.deleteWorkspace(project, copy))
         }
         row.show([
             RowAction(title: "Review") { [weak project, weak copy] in
                 guard let project, let copy else { return }
-                hooks.reviewChanges?(project, copy)
+                hooks.perform(.reviewChanges(project, copy))
             },
             RowAction(
                 title: "Send to \(agent)",
@@ -394,26 +394,23 @@ extension WorkspacesSidebar {
         guard let project, let (tab, pane) = agentPane(in: parent, project: project) else { return }
         project.activate(tab)
         tab.focusedPaneID = pane.id
-        hooks.typeInAgent?(project, pane, Self.pickUpRequest(for: copy, parent: parent))
+        let request = Self.pickUpRequest(for: copy, parent: parent, home: project.machineHome)
+        hooks.perform(.typeInAgent(project, pane, text: request))
     }
 
     /// The request Send to claude types: `Pick up the work left in .claude/worktrees/agent-e9b1
     /// (branch …, 2 commits, 3 files not committed). …`.
-    private static func pickUpRequest(for copy: WorkspaceModel, parent: WorkspaceModel) -> String {
-        let copyPath = copy.path.standardizedFileURL.path(percentEncoded: false)
-        let parentPath = parent.path.standardizedFileURL.path(percentEncoded: false)
-        let parentFolder = parentPath.hasSuffix("/") ? parentPath : parentPath + "/"
-        var location =
-            copyPath.hasPrefix(parentFolder)
-            ? String(copyPath.dropFirst(parentFolder.count)) : (copyPath as NSString).abbreviatingWithTildeInPath
-        if location.hasSuffix("/") { location.removeLast() }
+    private static func pickUpRequest(for copy: WorkspaceModel, parent: WorkspaceModel, home: URL?) -> String {
+        let copyPath = PathKey.standard(copy.path)
+        let inner = PathKey.relative(copyPath, to: PathKey.standard(parent.path))
+        let location = inner.flatMap { $0.isEmpty ? nil : $0 } ?? PathKey.tilde(copyPath, home: home)
         var facts: [String] = []
         if let branch = copy.branch { facts.append("branch \(branch)") }
         if let commits = copy.uniqueCommits, commits > 0 {
-            facts.append(commits == 1 ? "1 commit" : "\(commits) commits")
+            facts.append(plural(commits, "commit"))
         }
         if let files = copy.uncommittedCount, files > 0 {
-            facts.append(files == 1 ? "1 file not committed" : "\(files) files not committed")
+            facts.append(plural(files, "file") + " not committed")
         }
         let details = facts.isEmpty ? "" : " (\(facts.joined(separator: ", ")))"
         let destination = parent.isMain ? "your branch" : "this workspace"
@@ -440,7 +437,7 @@ extension WorkspacesSidebar {
     /// Forget · Show where it was, on the third line of a missing workspace's block.
     func missingLinks(for workspace: WorkspaceModel, project: ProjectStore) -> [RowAction] {
         let shown = FinderPaths.nearestFolder(to: workspace.path)
-        let display = (shown.path(percentEncoded: false) as NSString).abbreviatingWithTildeInPath
+        let display = project.shownPath(shown)
         return [
             RowAction(
                 title: "Forget",
@@ -474,13 +471,19 @@ extension WorkspacesSidebar {
         for copy in external {
             let row = worktreeRows.external[copy.path] ?? makeExternalRow(for: copy)
             let against = project.mergeTarget(of: copy).name
-            row.show(externalContent(copy, against: against, isCurrent: activeTab?.workspacePath == copy.path))
+            let isCurrent = activeTab?.workspacePath == copy.path
+            row.show(externalContent(copy, of: project, against: against, isCurrent: isCurrent))
             order.append(Slot(row, Metrics.workspaceRowHeight, 0))
         }
     }
 
-    private func externalContent(_ copy: WorkspaceModel, against: String, isCurrent: Bool) -> WorkspaceRowContent {
-        let path = (copy.path.path(percentEncoded: false) as NSString).abbreviatingWithTildeInPath
+    private func externalContent(
+        _ copy: WorkspaceModel,
+        of project: ProjectStore,
+        against: String,
+        isCurrent: Bool
+    ) -> WorkspaceRowContent {
+        let path = project.shownPath(copy.path)
         let owner = copy.ownerName.map { "\($0.lowercased()) · \(path)" } ?? path
         let isMissing = copy.availability == .missing
         let hasLines = copy.additions != 0 || copy.deletions != 0
@@ -503,7 +506,7 @@ extension WorkspacesSidebar {
         row.truncatesNoteInMiddle()
         let review: () -> Void = { [weak self, weak copy] in
             guard let self, let project = self.project, let copy else { return }
-            self.hooks.review?(project, copy)
+            self.hooks.perform(.review(project, copy))
         }
         row.onOpen = review
         row.onReview = review
@@ -543,12 +546,16 @@ extension WorkspacesSidebar {
                 MenuItem(
                     "Review",
                     icon: .review,
-                    action: act { project, copy in hooks.reviewChanges?(project, copy) }
+                    action: act { project, copy in hooks.perform(.reviewChanges(project, copy)) }
                 )
             ),
             .item(terminal),
         ]
-        entries += revealItems(for: copy.path, revealing: isMissing ? FinderPaths.nearestFolder(to: copy.path) : nil)
+        entries += revealItems(
+            for: copy.path,
+            in: project,
+            revealing: isMissing ? FinderPaths.nearestFolder(to: copy.path) : nil
+        )
         entries.append(.divider)
         if copy.lock != nil, !isMissing {
             let unlock: () -> Void = { [weak self, weak project, weak copy] in
@@ -569,7 +576,7 @@ extension WorkspacesSidebar {
             : MenuItem(
                 "Delete…",
                 icon: .trash,
-                action: act { project, copy in hooks.deleteWorkspace?(project, copy) }
+                action: act { project, copy in hooks.perform(.deleteWorkspace(project, copy)) }
             )
         last.isDestructive = true
         entries.append(.item(last))

@@ -4,7 +4,6 @@ import DrakkarProtocol
 import DrakkarServices
 import DrakkarState
 import DrakkarTestSupport
-import DrakkarUI
 import Foundation
 import Testing
 
@@ -24,7 +23,7 @@ struct LiveServerMachinesTests {
     let environment = ProcessInfo.processInfo.environment
 
     final class Seen {
-        var cards: [MachineCard] = []
+        var cards: [FakeCard] = []
     }
 
     struct Launch {
@@ -82,13 +81,26 @@ struct LiveServerMachinesTests {
             publicKey: { "" },
             pickKeyFile: { nil },
             mac: { MacSide(claudeVersion: nil, instructions: { [] }, settings: { nil }) },
-            show: { seen.cards.append($0) },
-            notify: { _ in }
+            show: { form in
+                let card = FakeCard(form)
+                seen.cards.append(card)
+                return card
+            },
+            notify: { _ in },
+            tell: { _ in },
+            tellBellRow: { _ in nil },
+            withdrawBellRow: { _ in },
+            activities: nil,
+            macClaudeVersion: { nil },
+            placedOrigins: { _ in [] }
         )
         let machines = ServerMachines(
             store: store,
             thisMac: MachineSummary(name: "This Mac", address: "Mac", kind: .thisMac),
-            kit: kit
+            kit: kit,
+            notices: nil,
+            agentProxy: nil,
+            connectionsSync: nil
         )
         store.keepServers(in: list) { [weak machines] saved, client in
             machines?.link(for: saved, client: client) ?? ServerMachines.noLink(named: saved.name)

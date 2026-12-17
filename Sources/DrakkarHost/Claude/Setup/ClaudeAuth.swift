@@ -120,7 +120,7 @@ package actor ClaudeAuth {
         do throws(VersionedFileError) {
             try keptToken.write(token)
         } catch {
-            throw .diskFailed(error.sentence)
+            throw .diskFailed(ErrorText.of(error))
         }
     }
 
@@ -231,14 +231,26 @@ package actor ClaudeAuth {
 
     // MARK: - Kept token
 
-    private struct KeptToken: Codable, Sendable {
+    struct KeptToken: Codable, Sendable {
         var kind: ClaudeTokenKind
         var value: String
         var setAt: Date
     }
 
     private nonisolated var keptToken: VersionedFile<KeptToken> {
-        folders.stored(folders.token)
+        folders.stored(folders.token, versions: KeptTokenVersions.self)
+    }
+
+    enum KeptTokenVersions: Int, DataFileVersions {
+        case v1 = 1
+
+        static let kind = DataFileKind.userData
+
+        func upgraded(_ file: JSONValue) -> JSONValue? {
+            switch self {
+            case .v1: nil
+            }
+        }
     }
 
     private nonisolated func kept() -> KeptToken? {

@@ -28,16 +28,22 @@ package enum WorktreeKind: Sendable, Hashable, Codable {
     case main
     /// A workspace Drakkar made.
     case workspace
-    /// A workspace from before the workspace root moved out of the repository (`<repo>/.worktrees/<name>`).
-    case legacyWorkspace
+    /// A worktree right in the repository's in-repository folder (`<repo>/.worktrees/<name>`) without a marker.
+    case inRepositoryWorkspace
     /// A copy a coding agent made.
     case agent(AgentWorktreeOwner)
     /// A worktree nobody known made.
     case external
 
-    /// True for a workspace Drakkar made, under the workspace root or the legacy folder.
+    // The wire and the data files keep the in-repository workspace under its former name.
+    private enum CodingKeys: String, CodingKey {
+        case main, workspace, agent, external
+        case inRepositoryWorkspace = "legacyWorkspace"
+    }
+
+    /// True for a workspace Drakkar made, under the workspace root or the in-repository folder.
     package var isWorkspace: Bool {
-        self == .workspace || self == .legacyWorkspace
+        self == .workspace || self == .inRepositoryWorkspace
     }
 }
 

@@ -1,6 +1,7 @@
 #if DEBUG
 import AppKit
 import DrakkarCore
+import DrakkarState
 import DrakkarUI
 import Foundation
 
@@ -51,7 +52,7 @@ enum SettingsScenario {
             "Sources/DrakkarState/App/AppUpdates.swift",
             "Sources/DrakkarState/App/ThisMacAwake.swift",
             "Sources/DrakkarMachineLink/SettingsAwake.swift",
-            "Sources/DrakkarUI/Machines/AwakeNow.swift",
+            "Sources/DrakkarState/MachineScreens/AwakeNow.swift",
             "Sources/DrakkarHostDarwin/MacLidState.swift",
             "Sources/DrakkarProtocol/Power/",
             "Sources/DrakkarHost/HostEngine+Awake.swift",

@@ -277,11 +277,8 @@ extension WorkspaceSettingsMachines {
     /// The path of `root` inside `place` with a `/` at its end, `api/`; empty for the place itself or a folder
     /// outside it.
     static func prefix(of root: URL, in place: URL) -> String {
-        let inner = root.standardizedFileURL.path(percentEncoded: false)
-        var outer = place.standardizedFileURL.path(percentEncoded: false)
-        if !outer.hasSuffix("/") { outer += "/" }
-        guard inner.hasPrefix(outer) else { return "" }
-        let path = WorkspaceCopyList.normalizedPath(String(inner.dropFirst(outer.count)))
+        guard let inner = PathKey.relative(PathKey.standard(root), to: PathKey.standard(place)) else { return "" }
+        let path = WorkspaceCopyList.normalizedPath(inner)
         return path.isEmpty ? "" : path + "/"
     }
 }

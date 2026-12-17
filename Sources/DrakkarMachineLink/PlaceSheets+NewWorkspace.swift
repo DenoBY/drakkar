@@ -1,11 +1,10 @@
 import DrakkarModel
 import DrakkarState
-import DrakkarUI
 import Foundation
 
 /// The Machine row of New workspace: the machines of the project's places, the one the dialog opened on chosen, Add
 /// to for the servers without a place.
-extension PlaceSheets {
+extension PlaceSheets: ProjectPlaces {
     /// The machines New workspace offers for `project`; `nil` while the project lives on this Mac alone and no server
     /// could take it.
     package func newWorkspaceMachines(for project: ProjectStore) -> NewWorkspaceMachines? {
@@ -74,11 +73,8 @@ extension PlaceSheets {
             // The Push window of the machine that has the branch: of its workspace on that branch, else of its main.
             guard let store = store(on: from, of: project) else { return }
             store.showPlace(store)
-            if let workspace = ([store.main] + store.workspaces).first(where: { $0.branch == branch }) {
-                hooks?.pushWorkspace?(store, workspace)
-            } else {
-                hooks?.push?(store)
-            }
+            let workspace = ([store.main] + store.workspaces).first { $0.branch == branch }
+            windows?.openPush(of: store, workspace: workspace)
         }
     }
 

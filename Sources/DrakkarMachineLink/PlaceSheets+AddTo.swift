@@ -1,6 +1,5 @@
 import DrakkarModel
 import DrakkarState
-import DrakkarUI
 import Foundation
 
 /// The buttons of Add to <server> that lead elsewhere in the app: the server's git access, the picker of its
@@ -8,11 +7,11 @@ import Foundation
 extension PlaceSheets {
     /// The actions of the Add to sheet of the project at `root` on `server`.
     func actions(ofProjectAt root: URL, on server: String) -> PlaceAdder.Actions {
-        var actions = PlaceAdder.Actions()
-        actions.setUpGitAccess = { [weak self] in self?.showGitAccess(of: server) }
-        actions.initializeGit = { [weak self] in self?.initializeGit(ofProjectAt: root) }
-        actions.chooseFolder = { [weak self] in self?.chooseFolder(on: server) }
-        return actions
+        PlaceAdder.Actions(
+            setUpGitAccess: { [weak self] in self?.showGitAccess(of: server) },
+            initializeGit: { [weak self] in self?.initializeGit(ofProjectAt: root) },
+            chooseFolder: { [weak self] in self?.chooseFolder(on: server) }
+        )
     }
 
     /// Choose… of Use a folder: the picker of the server's folders over the sheet, its Choose filling the Folder
@@ -34,20 +33,19 @@ extension PlaceSheets {
             sheet.pathChanged()
         }
         browser.model = picker
-        let card = MachineSheets.card(of: picker)
+        _ = machines.kit.show(.remoteFolder(picker))
         // The card holds the picker, the picker its browser.
         let close = picker.onClose
         picker.onClose = { [browser] in
             close()
             _ = browser
         }
-        machines.kit.show(card)
         picker.load()
     }
 
     /// `~/projects/` of `~/projects/drakkar`: where the picker starts; the home for a path without a folder above.
     static func folder(holding path: String) -> String {
-        let trimmed = path.hasSuffix("/") ? String(path.dropLast()) : path
+        let trimmed = PathKey.plain(path)
         guard let slash = trimmed.lastIndex(of: "/"), trimmed.hasPrefix("~/") || trimmed.hasPrefix("/") else {
             return "~/"
         }
@@ -57,7 +55,7 @@ extension PlaceSheets {
     /// Settings › Machines on `server`, where its key for the hostings and Check access are.
     private func showGitAccess(of server: String) {
         machines?.model.selected = server
-        hooks?.openSettings?(SettingsPage.machines.rawValue)
+        windows?.openMachinesSettings()
     }
 
     /// git init in the project's folder on this Mac, as YOUR FOLDER's git init does.

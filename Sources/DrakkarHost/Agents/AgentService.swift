@@ -119,7 +119,7 @@ struct AgentService: CallService {
         switch call.method {
         case RPCMethod.agentTool.name:
             let params = try call.params(AgentToolParams.self)
-            return .value(await (try engine.engine()).answerTool(params, origin: call.origin))
+            return .streamed(await (try engine.engine()).answerTool(params, origin: call.origin))
         case RPCMethod.agentSettings.name:
             await (try engine.engine()).keepMacSettings(try call.params(MacAgentSettings.self))
             return .value(Empty())

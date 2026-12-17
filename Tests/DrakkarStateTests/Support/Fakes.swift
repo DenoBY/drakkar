@@ -87,6 +87,8 @@ final class FakeGit: GitClient, Sendable {
     let failsStatus = Mutex(false)
     /// Holds `deleteBranch` while closed, as a slow git would.
     let branchDeletion = Latch(isOpen: true)
+    /// Holds `push` while closed, as a slow remote would.
+    let pushes = Latch(isOpen: true)
 
     init(root: URL, repository: FakeRepository = FakeRepository()) {
         self.root = root
@@ -198,7 +200,7 @@ final class FakeGit: GitClient, Sendable {
     func update(_ mode: PullMode, onto upstream: String, in repository: URL) async throws -> UncommittedRestore {
         .nothingToRestore
     }
-    func push(_ request: PushRequest, in repository: URL) async throws {}
+    func push(_ request: PushRequest, in repository: URL) async throws { await pushes.wait() }
     func deleteRemoteBranch(_ name: String, remote: String, at tip: String, in repository: URL) async throws {}
 
     func checkMerge(_ branch: String, into target: String, in repository: URL) async throws -> MergeTreeResult {
@@ -444,7 +446,7 @@ final class FakeWorktrees: WorktreeManager, Sendable {
         WorktreeLayout(
             root: nil,
             repoKey: project.lastPathComponent,
-            legacyFolder: settings.inRepositoryWorktreesFolder
+            inRepositoryFolder: settings.inRepositoryWorktreesFolder
         )
     }
 
@@ -679,13 +681,18 @@ final class FakeInventory: WorktreeInventory, Sendable {
         try entries.drop(gitdir)
     }
 
-    func inventory(of repository: URL, legacyFolder: String, drakkarRoot: URL?) async throws -> Inventory {
-        try await inventory(of: repository, legacyFolder: legacyFolder, drakkarRoot: drakkarRoot, for: .window)
+    func inventory(of repository: URL, inRepositoryFolder: String, drakkarRoot: URL?) async throws -> Inventory {
+        try await inventory(
+            of: repository,
+            inRepositoryFolder: inRepositoryFolder,
+            drakkarRoot: drakkarRoot,
+            for: .window
+        )
     }
 
     func inventory(
         of repository: URL,
-        legacyFolder: String,
+        inRepositoryFolder: String,
         drakkarRoot: URL?,
         for reader: FakeWorktrees.Reader
     ) async throws -> Inventory {
@@ -701,10 +708,10 @@ final class FakeInventory: WorktreeInventory, Sendable {
         }
         let context = ClassifierContext(
             mainRoot: repository,
-            legacyFolder: legacyFolder,
+            inRepositoryFolder: inRepositoryFolder,
             drakkarRoot: drakkarRoot,
             home: URL(filePath: "/home/", directoryHint: .isDirectory),
-            agents: AgentAdapters.registry
+            agents: AgentDefinitions.known.registry
         )
         let entries = WorktreeClassifier.classify(entries: listed, gitdirFacts: [:], context: context)
         let inventory = Inventory(
@@ -726,10 +733,10 @@ final class MarkedInventory: WorktreeInventory, Sendable {
         self.base = base
     }
 
-    func inventory(of repository: URL, legacyFolder: String, drakkarRoot: URL?) async throws -> Inventory {
+    func inventory(of repository: URL, inRepositoryFolder: String, drakkarRoot: URL?) async throws -> Inventory {
         var listed = try await base.inventory(
             of: repository,
-            legacyFolder: legacyFolder,
+            inRepositoryFolder: inRepositoryFolder,
             drakkarRoot: drakkarRoot,
             for: .host
         )
@@ -737,7 +744,8 @@ final class MarkedInventory: WorktreeInventory, Sendable {
         listed.entries.removeAll { removed.contains($0.worktree.path.standardizedFileURL) }
         let made = base.worktrees.createdOptions.withLock { $0 }
         let requesters = base.worktrees.requesters.withLock { $0 }
-        for index in listed.entries.indices where [.workspace, .legacyWorkspace].contains(listed.entries[index].kind) {
+        for index in listed.entries.indices
+        where [.workspace, .inRepositoryWorkspace].contains(listed.entries[index].kind) {
             let worktree = listed.entries[index].worktree
             let name = worktree.path.lastPathComponent
             guard let options = made.last(where: { ($0.name ?? "ws-1") == name }) else { continue }
@@ -758,7 +766,7 @@ final class MarkedInventory: WorktreeInventory, Sendable {
     }
 
     func workspaces(of project: URL, layout: WorktreeLayout) async throws -> Inventory {
-        try await inventory(of: project, legacyFolder: layout.legacyFolder, drakkarRoot: layout.root)
+        try await inventory(of: project, inRepositoryFolder: layout.inRepositoryFolder, drakkarRoot: layout.root)
     }
 
     func unfollow(_ project: URL) async {}
@@ -1193,6 +1201,8 @@ struct Harness {
     ///   - flowCommands: Runs the commands of flow checks on this Mac's host.
     ///   - hostPreferences: Keeps the projects' preferences on this Mac's host, as the app does, in place of
     ///     ``preferences``: the host then reads them, such as the flow each project follows.
+    ///   - hostRunLog: Keeps the workspaces' last runs on this Mac's host, as the app does, in place of memory: the
+    ///     host then reads them, such as for `workspace_settings`.
     ///   - fileWatcher: Follows the disk; nothing ever changes by default.
     ///   - hookServer: Takes the agents' hooks; one that never loses its port by default.
     ///   - writeHookSettings: Writes the hook files for an endpoint; writes nothing by default.
@@ -1221,6 +1231,7 @@ struct Harness {
         flowPlugins: TestFlowPlugins? = nil,
         flowCommands: any ProcessRunner = SystemProcessRunner(environment: TestEnvironment.inherited),
         hostPreferences: Bool = false,
+        hostRunLog: Bool = false,
         fileWatcher: any FileWatcher = FakeWatcher(),
         hookServer: any HookServer = FakeHookServer(),
         writeHookSettings: @escaping @Sendable (HookEndpoint) throws -> HookFiles = { _ in
@@ -1275,7 +1286,19 @@ struct Harness {
             } ?? host
         let files = files
         var services = StoreServices(
-            git: client ?? git,
+            git: MachineGit(
+                git: client ?? git,
+                workspaceSettings: workspaceSettings,
+                // Real git: the fake one sees no files, and these tools read what git sees on the disk.
+                workspaceFiles: workspaceFiles
+                    ?? LocalWorkspaceFileTools(
+                        git: CLIGitClient(runner: SystemProcessRunner()),
+                        settings: WorkspaceSettingsDisk(
+                            log: DrakkarLog.silent,
+                            git: CLIGitClient(runner: SystemProcessRunner())
+                        )
+                    )
+            ),
             worktrees: worktrees,
             adapters: AgentAdapterSet([
                 ClaudeAdapter(locator: locator, writeHookFiles: { endpoint, _ in try writeHookSettings(endpoint) })
@@ -1288,7 +1311,6 @@ struct Harness {
             fileWatcher: fileWatcher,
             folderWatcher: fileWatcher,
             files: files,
-            workspaceSettings: workspaceSettings,
             agentFiles: AgentFilesSync.onThisMac,
             environment: [:],
             shellIntegration: ShellIntegration(folder: AppSupportFolder(url: URL(filePath: "/support/"))),
@@ -1301,16 +1323,9 @@ struct Harness {
                 ? HostProjectPreferences(client: thisMac.client, delay: .zero) : preferences,
             commandLines: commandLines,
             leftBehind: MachineProcesses.onThisMac(),
-            // Real git: the fake one sees no files, and these tools read what git sees on the disk.
-            workspaceFiles: workspaceFiles
-                ?? LocalWorkspaceFileTools(
-                    git: CLIGitClient(runner: SystemProcessRunner()),
-                    settings: WorkspaceSettingsDisk(
-                        log: DrakkarLog.silent,
-                        git: CLIGitClient(runner: SystemProcessRunner())
-                    )
-                ),
             asksFirstWorkspaceSetup: asksFirstWorkspaceSetup,
+            workspaceRuns: hostRunLog
+                ? HostWorkspaceRunLog(client: thisMac.client, failed: { _, _ in }) : WorkspaceRunCache(send: nil),
             supportFolder: supportFolder,
             createFolder: { files.add($0, .folder) },
             automations: automations
@@ -1320,7 +1335,7 @@ struct Harness {
         services.machineCache = servers?.cache
         services.connectionsSource = connectionsSource
         services.agentProxy = agentProxy
-        store = AppStore(services: services, thisMac: thisMac)
+        store = AppStore(services: services, thisMac: thisMac, commandShortcut: { _, _ in nil })
         store.playHooks(into: hooks)
         store.now = { clock.date }
         // The tests tick the automations by hand and count what a tick does: under load a test outlasts the

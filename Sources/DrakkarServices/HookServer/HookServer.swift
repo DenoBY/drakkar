@@ -127,7 +127,8 @@ package enum HookServerError: Error, Sendable, Hashable {
 /// `HookServer` on HTTP over TCP on 127.0.0.1, at a port the system picks.
 ///
 /// A request is accepted only with the token in `X-Drakkar-Token`, so other local processes cannot
-/// fake agent status or call tools. `POST /hook` takes hook events, which the receiver reads
+/// fake agent status or call tools; ``HookGate`` decides by the head, and ``HookSlots`` bounds the connections by
+/// ``HookLimits``, as on a server. `POST /hook` takes hook events, which the receiver reads
 /// (``HookReceiver``) and answers: every one gets an empty reply, Drakkar watches and never decides, except the start
 /// of a session, whose reply may carry context for the agent, such as the projects of a workspace of a folder of
 /// several or the reports it missed, and a file edit, whose reply refuses a file outside the workspace of the agent;
@@ -139,8 +140,8 @@ package enum HookServerError: Error, Sendable, Hashable {
 /// `POST /flow?line=<id>&check=<fingerprint>&limit=<s>` runs a flow line's check (`FlowCheckProvider`, this Mac's
 /// host) and answers with its decision. It is not a hook event: nothing reaches the receiver. A check may run a test
 /// suite, so such a request waits up to its line's limit plus 5 s instead of the 10 s of the others,
-/// and once its head is read it moves to a pool of its own: busy checks never take the slots status
-/// hooks need.
+/// and once its head is read it moves to a pool of its own (``HookPool``), as MCP calls and waits for reports do:
+/// busy checks never take the slots status hooks need.
 ///
 /// `POST /copy` with `{"copy": "<absolute path>", "reused": false}` comes from the hook that made an agent's
 /// copy: the reply, empty, waits until this Mac's host gave the agent copy the project's synced and copied
@@ -163,16 +164,15 @@ package actor LocalHookServer: HookServer {
     private let unexpandedSink: AsyncStream<AgentKind>.Continuation
     /// Replaced by ``listenAgain()``; a listener checks the token it was bound with.
     private var token: String
-    private let slots: ConnectionSlots
-    private let longSlots: ConnectionSlots
-    private let reportSlots: ConnectionSlots
+    private let limits: HookLimits
+    private let slots: HookSlots
     private let mcpTools = MCPToolSource()
     private let flowChecks = FlowCheckSource()
     private let workspaceReports = WorkspaceReportSource()
     private let agentEnvironments = AgentEnvironmentSource()
     private let timing: HookServerTiming
     private let version: String
-    private let dialects: AgentHookDialects
+    private let agents: AgentDefinitions
     private let queue = DispatchQueue(label: "dev.drakkar.hooks")
     private var listener: NWListener?
     private var endpoint: HookEndpoint?
@@ -183,25 +183,20 @@ package actor LocalHookServer: HookServer {
     /// - Parameters:
     ///   - receiver: Reads the hooks and status lines, this Mac's host.
     ///   - token: Secret the requests must carry; a fresh random one by default.
-    ///   - maxConnections: Connections served at once; more are closed as they arrive.
-    ///   - maxLongRequests: Flow checks and copies answered at once, apart from `maxConnections`; more
-    ///     get 503.
-    ///   - maxReportWaits: Waits for workspace reports held at once, apart from both; more get 503.
+    ///   - limits: The connections of each pool, the sizes of a request and the time it may take to arrive.
     ///   - version: Drakkar's version, which the MCP server reports.
     ///   - timing: How long requests and answers may take.
-    ///   - dialects: How each agent's hooks read and are answered.
+    ///   - agents: The agents whose status lines it reads.
     ///   - workspaceReports: Answers the waits for workspace reports, this Mac's host; `nil` answers each empty,
     ///     waking no agent.
     ///   - flowChecks: Runs the checks of flow lines, this Mac's host; `nil` answers each empty.
     package init(
         receiver: any HookReceiver,
-        token: String = LocalHookServer.makeToken(),
-        maxConnections: Int = 32,
-        maxLongRequests: Int = 16,
-        maxReportWaits: Int = 64,
+        token: String = HookGate.makeToken(),
+        limits: HookLimits = .standard,
         version: String = "0.0.0",
         timing: HookServerTiming = HookServerTiming(),
-        dialects: AgentHookDialects = AgentAdapters.hookDialects,
+        agents: AgentDefinitions = .known,
         workspaceReports: WorkspaceReportsProvider? = nil,
         flowChecks: FlowCheckProvider? = nil
     ) {
@@ -210,11 +205,10 @@ package actor LocalHookServer: HookServer {
         self.receiver = receiver
         self.token = token
         self.version = version
-        self.dialects = dialects
+        self.agents = agents
         self.timing = timing
-        slots = ConnectionSlots(limit: maxConnections)
-        longSlots = ConnectionSlots(limit: maxLongRequests)
-        reportSlots = ConnectionSlots(limit: maxReportWaits)
+        self.limits = limits
+        slots = HookSlots(limits: limits)
         (outages, outageSink) = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
         (unexpandedMCPHeaders, unexpandedSink) = AsyncStream.makeStream(
             of: AgentKind.self,
@@ -228,15 +222,9 @@ package actor LocalHookServer: HookServer {
         unexpandedSink.finish()
     }
 
-    /// Connections being served now.
+    /// Connections being served now in the general pool.
     nonisolated var openConnections: Int {
-        slots.count
-    }
-
-    /// A random 32-byte token in hex.
-    package static func makeToken() -> String {
-        var generator = SystemRandomNumberGenerator()
-        return (0..<32).map { _ in String(format: "%02x", UInt8.random(in: 0...255, using: &generator)) }.joined()
+        slots.count(in: .general)
     }
 
     package func start() async throws(HookServerError) -> HookEndpoint {
@@ -255,7 +243,7 @@ package actor LocalHookServer: HookServer {
             }
             throw .listenFailed(reason: "stopped")
         }
-        guard let url = URL(string: "http://127.0.0.1:\(port)\(Route.hook.rawValue)") else {
+        guard let url = URL(string: "http://127.0.0.1:\(port)\(HookRoute.hook.rawValue)") else {
             listener.cancel()
             throw .listenFailed(reason: "no URL for port \(port)")
         }
@@ -272,7 +260,7 @@ package actor LocalHookServer: HookServer {
         listener?.cancel()
         listener = nil
         endpoint = nil
-        token = Self.makeToken()
+        token = HookGate.makeToken()
         return try await start()
     }
 
@@ -286,29 +274,28 @@ package actor LocalHookServer: HookServer {
         do {
             listener = try NWListener(using: parameters)
         } catch {
-            throw .listenFailed(reason: error.localizedDescription)
+            throw .listenFailed(reason: String(describing: error))
         }
         let handler = RequestHandler(
-            token: token,
+            gate: HookGate(token: token, routes: HookRoute.withShim),
             receiver: receiver,
             unexpandedMCPHeaders: unexpandedSink,
             flowChecks: flowChecks,
             workspaceReports: workspaceReports,
             agentEnvironments: agentEnvironments,
             mcp: MCPResponder(tools: mcpTools, serverVersion: version),
-            dialects: dialects,
+            agents: agents,
             timing: timing
         )
         let queue = self.queue
         let slots = self.slots
-        let pools = LongPools(requests: longSlots, reportWaits: reportSlots)
+        let limits = self.limits
         listener.newConnectionHandler = { connection in
-            guard slots.acquire() else {
+            guard let slot = slots.admit() else {
                 connection.cancel()
                 return
             }
-            HookConnection(connection: connection, handler: handler, slot: HeldSlot(slots), pools: pools)
-                .start(on: queue)
+            HookConnection(connection: connection, handler: handler, slot: slot, limits: limits).start(on: queue)
         }
         return (listener, try await Self.waitUntilReady(listener, on: queue))
     }
@@ -318,7 +305,7 @@ package actor LocalHookServer: HookServer {
         let id = ObjectIdentifier(listener)
         listener.stateUpdateHandler = { [weak self] state in
             if case .failed(let error) = state {
-                Task { await self?.listenerFailed(id, reason: error.localizedDescription) }
+                Task { await self?.listenerFailed(id, error: error) }
             }
         }
     }
@@ -337,12 +324,17 @@ package actor LocalHookServer: HookServer {
 
     /// Flow checks and copies being answered now.
     nonisolated var openLongRequests: Int {
-        longSlots.count
+        slots.count(in: .long)
+    }
+
+    /// MCP calls being answered now.
+    nonisolated var openToolCalls: Int {
+        slots.count(in: .tools)
     }
 
     /// Waits for workspace reports held now.
     nonisolated var openReportWaits: Int {
-        reportSlots.count
+        slots.count(in: .reportWaits)
     }
 
     package func stop() {
@@ -357,9 +349,9 @@ package actor LocalHookServer: HookServer {
     /// Binds the port of a listener that failed after it was ready again, so the agents running with
     /// its URL keep reporting; when the port cannot be had back, forgets the endpoint, so the next
     /// `start()` binds a new port, and says so through `outages`.
-    func listenerFailed(_ id: ObjectIdentifier, reason: String) async {
+    func listenerFailed(_ id: ObjectIdentifier, error: any Error) async {
         guard let listener, ObjectIdentifier(listener) == id, let endpoint else { return }
-        Self.log.fault("Hook server stopped listening: \(reason)")
+        Self.log.fault("Hook server stopped listening", error: error)
         listener.cancel()
         self.listener = nil
         if let number = endpoint.url.port.flatMap(UInt16.init(exactly:)), let port = NWEndpoint.Port(rawValue: number) {
@@ -414,7 +406,7 @@ package actor LocalHookServer: HookServer {
                     }
                 case .failed(let error), .waiting(let error):
                     listener?.cancel()
-                    finish(.failure(.listenFailed(reason: error.localizedDescription)))
+                    finish(.failure(.listenFailed(reason: String(describing: error))))
                 case .cancelled:
                     finish(.failure(.listenFailed(reason: "cancelled")))
                 case .setup:
@@ -429,53 +421,11 @@ package actor LocalHookServer: HookServer {
     }
 }
 
-/// The paths the server answers.
-enum Route: String, Sendable {
-    case hook = "/hook"
-    case mcp = "/mcp"
-    case statusLine = "/statusline"
-    case flow = "/flow"
-    case copy = "/copy"
-    case reports = "/reports"
-    case env = "/env"
-
-    /// The route of a request target, the query left out; `nil` for any other path.
-    init?(target: String) {
-        let path = target.split(separator: "?", maxSplits: 1, omittingEmptySubsequences: false).first ?? ""
-        self.init(rawValue: String(path))
-    }
-}
-
-extension HTTPHead {
-    /// The agent ``HookHeader/agentKind`` names; the default agent when the header is missing or names no
-    /// agent.
-    var agentKind: AgentKind {
-        let named = header(HookHeader.agentKind).flatMap(AgentKind.init(rawValue:))
-        return named.flatMap { $0.isAgent ? $0 : nil } ?? .defaultAgent
-    }
-}
-
-/// The pools a request leaves the general one for once its head is read: flow checks and copies take
-/// minutes, waits for workspace reports hours.
-struct LongPools: Sendable {
-    let requests: ConnectionSlots
-    let reportWaits: ConnectionSlots
-
-    /// The pool of a request to `route`; `nil` for one that stays in the general pool.
-    func pool(of route: Route?) -> ConnectionSlots? {
-        switch route {
-        case .flow, .copy: requests
-        case .reports: reportWaits
-        default: nil
-        }
-    }
-}
-
 /// Checks a request and turns it into a hook event or an MCP message.
 struct RequestHandler: Sendable {
     private static let log = DrakkarLog(.hooks)
 
-    let token: String
+    let gate: HookGate
     /// Reads the hooks and status lines in the order they were queued.
     let receiver: any HookReceiver
     let unexpandedMCPHeaders: AsyncStream<AgentKind>.Continuation
@@ -483,12 +433,12 @@ struct RequestHandler: Sendable {
     let workspaceReports: WorkspaceReportSource
     let agentEnvironments: AgentEnvironmentSource
     let mcp: MCPResponder
-    let dialects: AgentHookDialects
+    let agents: AgentDefinitions
     let timing: HookServerTiming
 
     /// What to answer a request with.
     enum Reply: Sendable, Hashable {
-        case status(HTTPStatus)
+        case status(HookStatus)
         /// A flow line's check; the reply is its decision, given within `deadline`.
         case flow(FlowCheckRequest, deadline: Duration)
         /// An agent's copy to give the copy list; the empty reply comes once it is copied, within `deadline`.
@@ -499,79 +449,55 @@ struct RequestHandler: Sendable {
         /// A hook of `agent` in the pane `agentID`; the reply may carry context for a session that starts, or
         /// refuse a file edit.
         case hook(agent: AgentKind, agentID: String?, body: Data)
-        /// An MCP message; ``MCPResponder`` answers it, which may take as long as creating worktrees.
-        case mcp(HTTPRequest)
+        /// An MCP message of `agent` in the pane `agentID`; ``MCPResponder`` answers it, which may take as long as
+        /// creating worktrees.
+        case mcp(HTTPRequest, agent: AgentKind, agentID: String?)
         /// The status line input `body` of `agent` in the pane `agentID`; the reply is empty.
         case statusLine(agent: AgentKind, agentID: String?, body: Data)
         /// The plain secrets of the agent a shell's `claude` starts in the pane `agentID`.
         case env(agentID: String)
     }
 
-    /// Refuses a request by its head, before its body is read.
-    ///
-    /// - Returns: The status to answer with, `nil` when the body may be read.
-    func check(_ head: HTTPHead) -> HTTPStatus? {
-        guard let route = Route(target: head.path) else { return .notFound }
-        let sent = head.header(HookHeader.token)
-        guard let sent, Self.constantTimeEqual(sent, token) else {
-            refused(token: sent, route: route, head: head)
-            return .unauthorized
+    /// Admits or refuses a request by its head, before its body is read; a refusal is logged, and one that
+    /// carries ``HookGate/unexpandedToken`` on `/mcp` is also said through `unexpandedMCPHeaders` with the agent
+    /// that sent it, as that agent lost Drakkar's tools.
+    func check(_ head: HTTPHead) -> Result<HookAdmission, HookRefusal> {
+        let result = gate.check(method: head.method, target: head.path, header: head.header)
+        guard case .failure(let refusal) = result else { return result }
+        if let message = refusal.logMessage {
+            Self.log.error(message)
         }
-        guard head.method == "POST" else { return .methodNotAllowed }
-        return nil
+        if refusal.reason == .unexpandedToken, refusal.route == .mcp {
+            unexpandedMCPHeaders.yield(refusal.agent)
+        }
+        return result
     }
 
-    /// The token header as Drakkar writes it, for the agent to fill in from the pane's environment.
-    static let unexpandedToken = "${\(DrakkarEnvironment.token)}"
-
-    /// Logs a request refused for its token; one that carries ``unexpandedToken`` on `/mcp` is also
-    /// said through `unexpandedMCPHeaders` with the agent that sent it, as that agent lost Drakkar's tools.
-    private func refused(token sent: String?, route: Route, head: HTTPHead) {
-        guard sent == Self.unexpandedToken else {
-            Self.log.error("Hook request without a valid token refused")
-            return
-        }
-        let product = head.agentKind.productName
-        guard route == .mcp else {
-            // The hooks lost their headers too; that costs statuses, not tools, and has no notice.
-            Self.log.error("Hook request with an unexpanded token: \(product) did not fill in the headers")
-            return
-        }
-        Self.log.error("MCP request with an unexpanded token: \(product) did not fill in the headers")
-        unexpandedMCPHeaders.yield(head.agentKind)
-    }
-
-    /// Returns what to answer a request that passed `check(_:)` with.
-    func handle(_ request: HTTPRequest) -> Reply {
-        let route = Route(target: request.head.path)
-        if route == .mcp {
-            return .mcp(request)
-        }
-        let agent = request.header(HookHeader.agent).flatMap { $0.isEmpty ? nil : $0 }
-        let kind = request.head.agentKind
-        let dialect = dialects[kind]
-        if route == .flow {
+    /// Returns what to answer a request its head's `admission` let through with.
+    func handle(_ request: HTTPRequest, admission: HookAdmission) -> Reply {
+        let agent = admission.agentID
+        let kind = admission.agent
+        switch admission.route {
+        case .mcp:
+            return .mcp(request, agent: kind, agentID: agent)
+        case .flow:
             // Not a hook event of the agent: the line's own hook, so the receiver never sees it.
             return flowCheck(request, of: kind, agentID: agent)
-        }
-        if route == .copy {
+        case .copy:
             guard let post = AgentCopyPost(json: request.body) else { return .status(.badRequest) }
             return .copy(post, deadline: timing.copyDeadline)
-        }
-        if route == .reports {
+        case .reports:
             // Not a hook event either: the agent's Stop came to `/hook` on its own.
-            guard let agent else { return .status(.ok) }
-            return .reports(agentID: agent, deadline: timing.reportWait)
-        }
-        if route == .env {
-            guard let agent else { return .status(.badRequest) }
-            return .env(agentID: agent)
-        }
-        if route == .statusLine {
-            guard (try? dialect.usage(statusLine: request.body)) != nil else { return .status(.badRequest) }
+            return agent.map { .reports(agentID: $0, deadline: timing.reportWait) } ?? .status(.ok)
+        case .env:
+            return agent.map(Reply.env(agentID:)) ?? .status(.badRequest)
+        case .statusLine:
+            let usage = try? agents.speaking(kind).usage(statusLine: request.body)
+            guard usage != nil else { return .status(.badRequest) }
             return .statusLine(agent: kind, agentID: agent, body: request.body)
+        case .hook:
+            return .hook(agent: kind, agentID: agent, body: request.body)
         }
-        return .hook(agent: kind, agentID: agent, body: request.body)
     }
 
     /// The reply to a hook once the receiver read it in its turn (`read`): context for a starting session, the
@@ -583,48 +509,29 @@ struct RequestHandler: Sendable {
     ) async -> Data {
         guard let reading = await read() else {
             Self.log.error("Unreadable hook event")
-            return HTTPStatus.badRequest.response
+            return HookStatus.badRequest.response
         }
-        guard agentID != nil else { return HTTPStatus.ok.response }
+        guard agentID != nil else { return HookStatus.ok.response }
         switch reading.reply {
         // The host gave a starting session its context as it read the hook, in order with the hooks before: the
         // reports it missed count as given there.
         case .context,
             // The host checked the edit against the agent's scope as it read the hook.
             .editCheck:
-            return reading.output.map { HTTPStatus.ok.response(json: $0) } ?? HTTPStatus.ok.response
+            return reading.output.map { HookStatus.ok.response(json: $0) } ?? HookStatus.ok.response
         case .empty:
-            return HTTPStatus.ok.response
+            return HookStatus.ok.response
         }
     }
 
-    /// A `/flow` request with its line, fingerprint and deadline from the query; 400 without a line.
-    ///
-    /// The `flow` older hooks send is ignored: the pane's project decides the flow.
-    ///
-    /// The deadline is the `limit` the line's hook names (its whole budget, `FlowLine.checkBudget`),
-    /// at most the longest budget a line can have, plus `HookServerTiming.flowCheckMargin`; without
-    /// one, the default limit.
+    /// A `/flow` request with its line, fingerprint and deadline from the query (``FlowCheckCall``); 400 without a
+    /// line.
     func flowCheck(_ request: HTTPRequest, of agent: AgentKind, agentID: String?) -> Reply {
-        let items = URLComponents(string: "http://localhost" + request.head.path)?.queryItems ?? []
-        func value(_ name: String) -> String? {
-            items.first { $0.name == name }?.value.flatMap { $0.isEmpty ? nil : $0 }
-        }
-        guard let line = value("line") else { return .status(.badRequest) }
-        let maxSeconds = (FlowLine.maxTimeLimit + FlowLine.snapshotLimit).components.seconds
-        let limit = value("limit").flatMap(Int64.init).map { Duration.seconds(min(max($0, 1), maxSeconds)) }
+        guard let call = FlowCheckCall(uri: request.head.path) else { return .status(.badRequest) }
         return .flow(
-            FlowCheckRequest(agent: agent, agentID: agentID, line: line, check: value("check"), body: request.body),
-            deadline: (limit ?? FlowLine.defaultTimeLimit) + timing.flowCheckMargin
+            FlowCheckRequest(agent: agent, agentID: agentID, line: call.line, check: call.check, body: request.body),
+            deadline: call.deadline
         )
-    }
-
-    /// Compares without stopping at the first difference, so timing does not reveal the token.
-    static func constantTimeEqual(_ lhs: String, _ rhs: String) -> Bool {
-        let left = Array(lhs.utf8)
-        let right = Array(rhs.utf8)
-        guard left.count == right.count else { return false }
-        return zip(left, right).reduce(UInt8(0)) { $0 | ($1.0 ^ $1.1) } == 0
     }
 }
 
@@ -646,7 +553,7 @@ final class AgentEnvironmentSource: Sendable {
     /// The secrets of the agent in the pane `agentID` as lines a shell runs: `export NAME='value'`, each value
     /// quoted and each name an env name; empty until a provider is set.
     func response(agentID: String) async -> Data {
-        guard let provider = provider.withLock({ $0 }) else { return HTTPStatus.ok.response }
+        guard let provider = provider.withLock({ $0 }) else { return HookStatus.ok.response }
         let variables = await provider.call(agentID)
         let lines = variables.keys.sorted().compactMap { name -> String? in
             guard SecretReference.isValidName(name), !name.hasPrefix("DRAKKAR_"), !Self.shimsOwn.contains(name),
@@ -654,7 +561,7 @@ final class AgentEnvironmentSource: Sendable {
             else { return nil }
             return "export \(name)=\(ShellQuote.word(value))"
         }
-        return HTTPStatus.ok.response(text: lines.map { $0 + "\n" }.joined())
+        return HookStatus.ok.response(text: lines.map { $0 + "\n" }.joined())
     }
 }
 
@@ -673,9 +580,9 @@ final class FlowCheckSource: Sendable {
     /// The check's decision as the hook's JSON output; empty without a provider.
     func response(to request: FlowCheckRequest) async -> Data {
         guard let provider = provider.withLock({ $0 }), let output = await provider.call(request) else {
-            return HTTPStatus.ok.response
+            return HookStatus.ok.response
         }
-        return HTTPStatus.ok.response(json: output)
+        return HookStatus.ok.response(json: output)
     }
 }
 
@@ -695,9 +602,9 @@ final class WorkspaceReportSource: Sendable {
     /// call once it is written or not; empty when there are none to wait for, and without a provider.
     func response(agentID: String) async -> LongAnswer {
         guard let provider = provider.withLock({ $0 }), let answer = await provider.call(agentID) else {
-            return LongAnswer(HTTPStatus.ok.response)
+            return LongAnswer(HookStatus.ok.response)
         }
-        return LongAnswer(HTTPStatus.ok.response(text: answer.text), settle: answer.settle)
+        return LongAnswer(HookStatus.ok.response(text: answer.text), settle: answer.settle)
     }
 }
 
@@ -712,79 +619,8 @@ struct LongAnswer: Sendable {
     }
 }
 
-/// Counts open connections against a limit, so a flood of idle ones cannot pile up.
-final class ConnectionSlots: Sendable {
-    private let limit: Int
-    private let open = Mutex(0)
-
-    init(limit: Int) {
-        self.limit = limit
-    }
-
-    var count: Int {
-        open.withLock { $0 }
-    }
-
-    /// Takes a slot, `false` when all are taken.
-    func acquire() -> Bool {
-        open.withLock { open in
-            guard open < limit else { return false }
-            open += 1
-            return true
-        }
-    }
-
-    func release() {
-        open.withLock { $0 -= 1 }
-    }
-}
-
-/// The slot one connection holds: in the general pool until a `/flow` or `/copy` head moves it to the
-/// long requests' pool.
-final class HeldSlot: Sendable {
-    private struct Held {
-        var pool: ConnectionSlots
-        var released = false
-    }
-
-    private let held: Mutex<Held>
-
-    /// Holds a slot already acquired in `pool`.
-    init(_ pool: ConnectionSlots) {
-        held = Mutex(Held(pool: pool))
-    }
-
-    /// Takes a slot in `other` and gives back the one held; `false` when `other` is full, and the
-    /// held slot stays.
-    func move(to other: ConnectionSlots) -> Bool {
-        held.withLock { held in
-            guard !held.released, other.acquire() else { return false }
-            held.pool.release()
-            held.pool = other
-            return true
-        }
-    }
-
-    /// Gives the slot back; a slot given back already stays so.
-    func release() {
-        held.withLock { held in
-            guard !held.released else { return }
-            held.released = true
-            held.pool.release()
-        }
-    }
-}
-
 /// How long the hook server waits for requests and their answers.
 package struct HookServerTiming: Sendable, Hashable {
-    /// How long after the connection opened a request must be read in full and answered.
-    ///
-    /// A hook's reply not sent by then is dropped too; MCP calls, flow checks and copies have deadlines
-    /// of their own.
-    package var requestTimeout: Duration
-    /// How much longer than its line's time limit a flow check may take to answer: the runner stops
-    /// the command at the limit and then needs a moment to reply.
-    package var flowCheckMargin: Duration
     /// How long copying the copy list into an agent's copy may take.
     ///
     /// Then the copy stops, goes without the rest, and the hook that made the copy gets 202 before it
@@ -800,14 +636,10 @@ package struct HookServerTiming: Sendable, Hashable {
     package static let reportWaitSeconds = HookAddress.reportWaitSeconds
 
     package init(
-        requestTimeout: Duration = .seconds(10),
-        flowCheckMargin: Duration = .seconds(5),
         copyDeadline: Duration = AgentCopyPost.deadline,
         reportWait: Duration = .seconds(reportWaitSeconds),
         relistenDelays: [Duration] = [.milliseconds(250), .seconds(1), .seconds(4), .seconds(15)]
     ) {
-        self.requestTimeout = requestTimeout
-        self.flowCheckMargin = flowCheckMargin
         self.copyDeadline = copyDeadline
         self.reportWait = reportWait
         self.relistenDelays = relistenDelays
@@ -825,9 +657,11 @@ private final class HookConnection: Sendable {
 
     private let connection: NWConnection
     private let handler: RequestHandler
-    private let slot: HeldSlot
-    private let pools: LongPools
+    private let slot: HookSlot
+    private let limits: HookLimits
     private let reader: Mutex<HTTPRequestReader>
+    /// What the gate read from the head, set once the head is admitted.
+    private let admission = Mutex<HookAdmission?>(nil)
     /// Set once an MCP request, a flow check, a copy or a wait for workspace reports is read, so the request
     /// timeout leaves its answer to the deadline of its own.
     private let answeringLong = Mutex(false)
@@ -838,19 +672,12 @@ private final class HookConnection: Sendable {
     /// Set once the connection is cancelled.
     private let closed = Mutex(false)
 
-    init(connection: NWConnection, handler: RequestHandler, slot: HeldSlot, pools: LongPools) {
+    init(connection: NWConnection, handler: RequestHandler, slot: HookSlot, limits: HookLimits) {
         self.connection = connection
         self.handler = handler
         self.slot = slot
-        self.pools = pools
-        reader = Mutex(
-            HTTPRequestReader(check: { head in
-                if let refused = handler.check(head) { return refused }
-                // Checked and authorised: a long request gives its general slot back for one of its pool.
-                guard let pool = pools.pool(of: Route(target: head.path)) else { return nil }
-                return slot.move(to: pool) ? nil : .serviceUnavailable
-            })
-        )
+        self.limits = limits
+        reader = Mutex(HTTPRequestReader(limits: limits))
     }
 
     func start(on queue: DispatchQueue) {
@@ -868,7 +695,8 @@ private final class HookConnection: Sendable {
             }
         }
         connection.start(queue: queue)
-        queue.asyncAfter(deadline: .now() + Self.dispatchInterval(handler.timing.requestTimeout)) { [weak self] in
+        // A hook's reply not sent by then is dropped too; MCP calls, flow checks and copies have deadlines of their own.
+        queue.asyncAfter(deadline: .now() + Self.dispatchInterval(limits.requestTimeout)) { [weak self] in
             guard let self, !self.answeringLong.withLock({ $0 }) else { return }
             self.close()
         }
@@ -895,11 +723,15 @@ private final class HookConnection: Sendable {
         // The pending receive keeps this object alive until the request is read or the connection ends.
         connection.receive(minimumIncompleteLength: 1, maximumLength: Self.readSize) { data, _, isComplete, error in
             if let data, !data.isEmpty {
-                switch self.reader.withLock({ $0.append(data) }) {
+                switch self.reader.withLock({ $0.append(data, check: self.admit) }) {
                 case .incomplete:
                     break
                 case .complete(let request):
-                    self.answer(self.handler.handle(request), on: queue)
+                    guard let admission = self.admission.withLock({ $0 }) else {
+                        self.respond(HookStatus.badRequest.response)
+                        return
+                    }
+                    self.answer(self.handler.handle(request, admission: admission), on: queue)
                     return
                 case .failed(let status):
                     self.respond(status.response)
@@ -911,6 +743,19 @@ private final class HookConnection: Sendable {
             } else {
                 self.receive(on: queue)
             }
+        }
+    }
+
+    /// Lets a head the gate admits through, its slot moved to its route's pool; the status of a refusal, or 503
+    /// when that pool is full.
+    private func admit(_ head: HTTPHead) -> HookStatus? {
+        switch handler.check(head) {
+        case .failure(let refusal):
+            return refusal.status
+        case .success(let admitted):
+            guard slot.move(to: admitted.pool) else { return .serviceUnavailable }
+            admission.withLock { $0 = admitted }
+            return nil
         }
     }
 
@@ -932,23 +777,19 @@ private final class HookConnection: Sendable {
             let read = handler.receiver.queueStatusLine(body, of: agent, agentID: agentID)
             Task {
                 await read()
-                self.respond(HTTPStatus.ok.response)
+                self.respond(HookStatus.ok.response)
             }
-        case .mcp(let request):
+        case .mcp(let request, let agent, let agentID):
             answeringLong.withLock { $0 = true }
-            // A call of a connection lasts as long as its command: out of the general pool, so hooks keep theirs.
+            // A call of a connection lasts as long as its command.
             let isConnectionCall = MCPProtocol.isCall(of: AutomationMCPTools.connectionCall, in: request.body)
-            if isConnectionCall, !slot.move(to: pools.requests) {
-                respond(HTTPStatus.serviceUnavailable.response)
-                return
-            }
             let limit = isConnectionCall ? Self.connectionCallTimeout : Self.toolTimeout
             queue.asyncAfter(deadline: .now() + limit) { [weak self] in
                 self?.close()
             }
             let responder = handler.mcp
             let answer = Task {
-                self.respond(await responder.response(to: request))
+                self.respond(await responder.response(to: request, of: agent, agentID: agentID))
             }
             guard isConnectionCall else { return }
             // An agent that dropped the call, or quit, stops its command rather than hold a slot for half an hour.
@@ -959,13 +800,13 @@ private final class HookConnection: Sendable {
             answerLong(within: deadline, on: queue) { LongAnswer(await source.response(to: request)) }
         case .copy(let request, let deadline):
             let receiver = handler.receiver
-            answerLong(within: deadline, on: queue, atDeadline: HTTPStatus.accepted.response) {
+            answerLong(within: deadline, on: queue, atDeadline: HookStatus.accepted.response) {
                 let filled = await receiver.fillAgentCopy(request)
-                return LongAnswer(filled ? HTTPStatus.ok.response : HTTPStatus.notFound.response)
+                return LongAnswer(filled ? HookStatus.ok.response : HookStatus.notFound.response)
             }
         case .reports(let agentID, let deadline):
             let source = handler.workspaceReports
-            answerLong(within: deadline, on: queue, atDeadline: HTTPStatus.ok.response) {
+            answerLong(within: deadline, on: queue, atDeadline: HookStatus.ok.response) {
                 await source.response(agentID: agentID)
             }
             watchHangUp()

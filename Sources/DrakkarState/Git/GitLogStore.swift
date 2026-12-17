@@ -163,6 +163,9 @@ package final class GitLogStore {
     package internal(set) var isChangingBranches = false
     /// True while Fetch and refresh runs: a click meanwhile does nothing.
     package internal(set) var isFetching = false
+    /// True while the stop bar's Abort, Skip or Continue runs, or what Abort or Skip loses is counted: the bar's
+    /// buttons wait.
+    package private(set) var isFinishingOperation = false
 
     @ObservationIgnored let services: GitScreenServices
     @ObservationIgnored var loaded: [Commit] = []
@@ -555,18 +558,71 @@ package final class GitLogStore {
 
     // MARK: - Merge or rebase in progress
 
+    /// How the stop bar ends a merge or rebase stopped in the main checkout.
+    package enum OperationEnd: Sendable, Hashable {
+        case abort
+        case skip
+        case `continue`
+    }
+
+    /// Counts what Abort or Skip of `operation` loses besides the resolutions, with the bar's buttons waiting.
+    ///
+    /// The buttons wait from the call on, before the count starts.
+    /// - Parameters:
+    ///   - operation: The stop the bar shows.
+    ///   - then: Runs with the files changed since the stop, `nil` when git could not count them.
+    /// - Returns: The count; `nil` when it did not start, as while Abort, Skip or Continue runs.
+    @discardableResult
+    package func countChanges(
+        since operation: GitOperation,
+        then: @escaping (Int?) async -> Void
+    ) -> Task<Void, Never>? {
+        guard !isFinishingOperation else { return nil }
+        isFinishingOperation = true
+        return Task {
+            let changes = await changesSinceStop(operation)
+            isFinishingOperation = false
+            await then(changes)
+        }
+    }
+
+    /// Runs the bar's Abort, Skip or Continue of `operation`, with its buttons waiting.
+    ///
+    /// The buttons wait from the call on, before git starts.
+    /// - Returns: The work; `nil` when it did not start, as while another one runs.
+    @discardableResult
+    package func finishOperation(_ end: OperationEnd, of operation: GitOperation) -> Task<Void, Never>? {
+        guard !isFinishingOperation else { return nil }
+        isFinishingOperation = true
+        return Task {
+            switch end {
+            case .abort: await abortOperation(operation)
+            case .skip: await skipOperation(operation)
+            case .continue: await continueOperation(operation)
+            }
+            isFinishingOperation = false
+        }
+    }
+
+    /// The store of the repository `operation` stopped in: a project's of a folder of several, else the
+    /// project's own, whose git then tells the stop changed since it was shown.
+    private func repository(of operation: GitOperation) -> ProjectStore? {
+        guard let stop = project?.mainStop, stop.operation.isSameStop(as: operation) else { return project }
+        return stop.store
+    }
+
     /// Counts the files of the main checkout changed since the stop that Abort loses besides the resolutions;
     /// `nil` when git could not.
     package func changesSinceStop(_ operation: GitOperation) async -> Int? {
-        guard let project else { return 0 }
-        return await project.changesSinceStop(operation, in: project.main)
+        guard let stopped = repository(of: operation) else { return 0 }
+        return await stopped.changesSinceStop(operation, in: stopped.main)
     }
 
     /// Undoes the merge or rebase stopped in the main checkout, after the user confirmed it; a refusal
     /// shows as the project's notice, as the panel has no place of its own for it.
     package func abortOperation(_ operation: GitOperation) async {
-        guard let project else { return }
-        if let failure = await project.abortOperation(operation, in: project.main) {
+        guard let project, let stopped = repository(of: operation) else { return }
+        if let failure = await stopped.abortOperation(operation, in: stopped.main) {
             project.notice = .failure(
                 title: "\(OperationText.capitalized(operation.kind.noun)) not aborted",
                 detail: failure
@@ -578,8 +634,8 @@ package final class GitLogStore {
     /// Finishes the merge stopped in the main checkout, or replays the rest of its rebase; a refusal
     /// shows as the project's notice.
     package func continueOperation(_ operation: GitOperation) async {
-        guard let project else { return }
-        if let failure = await project.continueOperation(operation, in: project.main) {
+        guard let project, let stopped = repository(of: operation) else { return }
+        if let failure = await stopped.continueOperation(operation, in: stopped.main) {
             project.notice = .failure(
                 title: operation.isRebase
                     ? "Rebase not continued" : "\(OperationText.capitalized(operation.kind.noun)) not finished",
@@ -592,8 +648,8 @@ package final class GitLogStore {
     /// Leaves out the commit the rebase stopped in the main checkout is replaying, after the user confirmed
     /// it; a refusal shows as the project's notice.
     package func skipOperation(_ operation: GitOperation) async {
-        guard let project else { return }
-        if let failure = await project.skipOperation(operation, in: project.main) {
+        guard let project, let stopped = repository(of: operation) else { return }
+        if let failure = await stopped.skipOperation(operation, in: stopped.main) {
             project.notice = .failure(title: "Rebase not skipped", detail: failure)
         }
         await reload()

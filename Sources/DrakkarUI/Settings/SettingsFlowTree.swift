@@ -120,29 +120,21 @@ struct FlowTreeView: View {
     // MARK: - + Add
 
     private var addButton: some View {
-        FlowBorderedButton(
+        KitButton(
+            title: "Add",
+            icon: .plus,
+            opensMenu: true,
             isOpen: model.openMenu == FlowMenu.add,
             highlighted: model.isHighlighted(.flowLines)
         ) {
             ui.endEditing()
             model.openMenu = model.openMenu == FlowMenu.add ? nil : FlowMenu.add
-        } label: {
-            HStack(spacing: DesignTokens.Space.s6) {
-                SettingsIcon(data: Icon.plus.pathData)
-                    .icon(
-                        size: FlowsSettingsMetrics.smallIcon,
-                        color: Theme.Color.textBody.color,
-                        lineWidth: Icon.plus.strokeWidth
-                    )
-                Text("Add").font(fonts.field).foregroundStyle(Theme.Color.textBody.color)
-                FlowChevronDown()
-            }
         }
         .accessibilityLabel("Add")
         .settingsMenu(
             isOpen: model.openMenu == FlowMenu.add,
             alignment: .bottomLeading,
-            below: DesignTokens.Size.control,
+            below: Metrics.dialogButtonHeight,
             opensUp: true
         ) {
             SettingsMenu(items: addItems, width: FlowsSettingsMetrics.addMenuWidth, leadingSlot: true, pick: add)
@@ -411,10 +403,10 @@ private struct FlowTreeNameRow: View {
             isNew: naming.path == nil,
             problem: naming.problem,
             leading: row.leading,
-            give: { ui.applyFileName(naming.id, in: flow.slug) },
+            give: { ui.actions.applyFileName(naming.id, in: flow.slug) },
             cancel: { state.cancelFileNaming() }
         )
-        .onDisappear { ui.applyFileName(naming.id, in: flow.slug) }
+        .onDisappear { ui.actions.applyFileName(naming.id, in: flow.slug) }
         // Opened again, the field takes the focus again.
         .id(naming.id)
     }
@@ -449,7 +441,7 @@ private struct FlowTreeRow: View {
                     .padding(.trailing, FlowsSettingsMetrics.chevronGap)
             }
             if let check = node.check {
-                FlowCheckbox(check: check, waitingHelp: waitingHelp) {
+                KitCheckbox(check: check, waitingHelp: waitingHelp) {
                     ui.endEditing()
                     toggle()
                 }
@@ -623,9 +615,9 @@ private struct FlowTreeRow: View {
         switch node.item {
         case .set(let set):
             guard flow.set(set.id) != nil else { return }
-            ui.changeSet(set.id, in: flow.slug) { $0.enabled.toggle() }
+            ui.actions.changeSet(set.id, in: flow.slug) { $0.enabled.toggle() }
         case .line(let line), .plugin(let line, _):
-            ui.change(line.id, in: flow.slug) { $0.enabled.toggle() }
+            ui.actions.change(line.id, in: flow.slug) { $0.enabled.toggle() }
         case .pluginItem, .file, .folder:
             break
         }

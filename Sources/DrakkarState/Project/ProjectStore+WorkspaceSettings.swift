@@ -56,10 +56,10 @@ package struct WorkspaceSettingsSnapshot: Sendable, Hashable {
     /// each waits for the user's Allow while git still sees any (``CopyListFacts/awaitsAllow(copyLine:)``).
     package var pendingCopy: [String] = []
     /// Every agent's presets of the copy list (``AgentRegistry/presets``).
-    package var presets: [SyncPreset] = AgentAdapters.registry.presets
+    package var presets: [SyncPreset] = AgentDefinitions.known.registry.presets
     /// The agents' copy-list files read when the project has no `.drakkar/workspace/workspace.json` list
     /// (``AgentRegistry/copyListFiles``).
-    package var copyListFiles: [String] = AgentAdapters.registry.copyListFiles
+    package var copyListFiles: [String] = AgentDefinitions.known.registry.copyListFiles
     /// The commands with the fingerprints of `.drakkar/workspace/` that run only once approved.
     ///
     /// They are the repository's, those with a new text waiting for Allow and those the user allowed; `nil`

@@ -91,7 +91,7 @@ struct AgentProxyStoreTests {
     /// at `gate` and, when it `asks`, refuse without a dialog, the agents' `environment`, and a check that answers
     /// `checked`.
     @MainActor
-    final class Bench {
+    final class Bench: AgentProxyStoreDelegate, ServerProxyDelegate {
         let folder: TempFolder
         let held: HeldKeychain
         /// What the Keychain holds, read at once.
@@ -102,6 +102,7 @@ struct AgentProxyStoreTests {
         private(set) var saved: [MacProxySetting] = []
         private(set) var macChanges = 0
         private(set) var serverChanges: [String] = []
+        let events = MachineEvents()
         let checked = CheckedProxies()
 
         init(
@@ -135,10 +136,22 @@ struct AgentProxyStoreTests {
                 ),
                 watcher: watcher
             )
-            store.save = { [weak self] in self?.saved.append($0) }
-            store.onMacProxyChange = { [weak self] in self?.macChanges += 1 }
-            store.onServerProxyChange = { [weak self] in self?.serverChanges.append($0) }
-            machines.onRemove = { [weak store] in store?.removed($0) }
+            store.delegate = self
+            store.serverDelegate = self
+            events.removed = { [weak store] in store?.removed($0) }
+            machines.delegate = events
+        }
+
+        func saveMacProxy(_ setting: MacProxySetting) {
+            saved.append(setting)
+        }
+
+        func macProxyChanged() {
+            macChanges += 1
+        }
+
+        func proxyChanged(of server: String) {
+            serverChanges.append(server)
         }
 
         /// The variables This Mac's agents get from Drakkar.
@@ -548,7 +561,7 @@ struct AgentProxyStoreTests {
     @Test("A server renamed during its send and check gets both under its new name; a setup's give finds it too")
     func renamedDuringSend() async throws {
         let bench = try Bench(settings: nil)
-        bench.machines.onRename = { [weak store = bench.store] in store?.renamed($0, to: $1) }
+        bench.events.renamed = { [weak store = bench.store] in store?.renamed($0, to: $1) }
         bench.machines.start()
         let root = try TempFolder()
         let server = try await ProxyServer(adding: bench.machines, named: "dev-1", in: root.url)

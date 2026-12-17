@@ -55,13 +55,13 @@ enum ProjectClosing {
         hooks: WindowHooks,
         then: (() -> Void)?
     ) {
-        guard let beforeClose = hooks.beforeClose else {
+        guard let files = hooks.files else {
             store.closeProject(project)
             then?()
             return
         }
         Task { [weak project, weak store] in
-            guard let project, await beforeClose([project]) else { return }
+            guard let project, await files.beforeClose([project]) else { return }
             // Re-check after await: the project may have closed or moved meanwhile.
             guard let store, store.window(of: project) != nil else { return }
             store.closeProject(project)

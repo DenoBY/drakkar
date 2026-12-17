@@ -372,7 +372,7 @@ private final class BacklogPlaceBlock: NSView {
         border: Theme.Color.borderDivider,
         radius: DesignTokens.Radius.md
     )
-    private let icon = IconView(.workspaces, size: 14, color: Theme.Color.textMuted)
+    private let icon = IconView(.workspaces, size: BacklogMetrics.workspaceIcon, color: Theme.Color.textMuted)
     private let mark = TextLabel("⎇", font: BacklogType.workspace, color: Theme.Color.statusRemote)
     private let name = TextLabel("", font: Typography.monoRow, color: Theme.Color.textPrimary)
     private let session = TextLabel("agent session", style: DesignTokens.Text.small, color: Theme.Color.textMuted)

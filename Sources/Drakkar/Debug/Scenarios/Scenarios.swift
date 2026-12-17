@@ -1,6 +1,7 @@
 #if DEBUG
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 import DrakkarUI
 import Foundation
@@ -112,6 +113,7 @@ enum Scenarios {
         ("multi-repo-mcp", MultiRepoMCPScenario.scenario),
         ("multi-repo-git", MultiRepoGitScenario.scenario),
         ("multi-repo-workspace", MultiRepoWorkspaceScenario.scenario),
+        ("multi-repo-left-behind", MultiRepoLeftBehindScenario.scenario),
         ("workspace-name-reuse", WorkspaceNameReuseScenario.scenario),
         ("workspace-numbers", WorkspaceNumbersScenario.scenario),
         ("workspace-numbers-group-undo", WorkspaceNumbersScenario.groupUndo),
@@ -190,7 +192,7 @@ enum Scenarios {
         "Sources/DrakkarUI/App/AppChrome.swift",
         "Sources/DrakkarUI/App/BundledFonts.swift",
         "Sources/DrakkarUI/App/Keymap.swift",
-        "Sources/DrakkarUI/Components/Observe.swift",
+        "Sources/DrakkarState/App/Observe.swift",
         "Sources/DrakkarUI/Components/Surface.swift",
         "Sources/DrakkarUI/Components/Metrics.swift",
         "Sources/DrakkarUI/Components/Icon.swift",
@@ -208,6 +210,7 @@ enum Scenarios {
         "Sources/DrakkarUI/Components/FieldSurface.swift",
         "Sources/DrakkarUI/Window/WindowCoordinator.swift",
         "Sources/DrakkarUI/Window/WindowHooks.swift",
+        "Sources/DrakkarUI/Window/WindowActions.swift",
         "Sources/DrakkarUI/Window/ProjectWindowController.swift",
         "Sources/DrakkarUI/Window/ProjectView.swift",
         "Sources/DrakkarUI/Window/TitleBarView.swift",
@@ -221,6 +224,15 @@ enum Scenarios {
         "Sources/DrakkarUI/Tabs/TerminalPool.swift",
         "Sources/DrakkarState/AppStore.swift",
         "Sources/DrakkarState/StoreServices.swift",
+        "Sources/DrakkarState/Project/RepositoryState.swift",
+        "Sources/DrakkarState/Project/WorkMode.swift",
+        "Sources/DrakkarState/Project/RenameTarget.swift",
+        "Sources/DrakkarState/Project/NewWorkspaceRequest.swift",
+        "Sources/DrakkarState/Project/PendingWorkspace.swift",
+        "Sources/DrakkarState/Project/WorkspaceCreationFailure.swift",
+        "Sources/DrakkarState/Project/WorkspaceCreationError.swift",
+        "Sources/DrakkarState/Project/ProjectDialog.swift",
+        "Sources/DrakkarState/Project/WorkspaceSetupQuestion.swift",
         "Sources/DrakkarServices/Claude/SandboxHomes.swift",
         "Sources/DrakkarState/App/AppStore+HookServer.swift",
         "Sources/DrakkarState/App/ThisMacAwake.swift",
@@ -249,7 +261,7 @@ enum Scenarios {
         "Sources/DrakkarState/Project/ProjectStore+Workspaces.swift",
         "Sources/DrakkarState/Project/ProjectStore+WorkspaceSetupQuestion.swift",
         "Sources/DrakkarState/Project/ProjectStore+Setup.swift",
-        "Sources/DrakkarState/Project/WorkspaceName.swift",
+        "Sources/DrakkarState/Project/BranchNameProblem.swift",
         "Sources/DrakkarServices/Worktree/GitWorktreeManager.swift",
         "Sources/DrakkarProtocol/Workspaces/HostWorkspaceMaker.swift",
         "Sources/DrakkarProtocol/Workspaces/WorkspaceCall.swift",
@@ -582,10 +594,9 @@ extension ScenarioContext {
     /// Fails unless `url`, symlinks resolved, lies inside the scenario's root: what the run writes must
     /// never land in the user's folders, even through a broken sandbox.
     func requireInsideRoot(_ url: URL, _ what: String) throws {
-        let resolvedRoot = root.url.resolvingSymlinksInPath().path(percentEncoded: false)
-        let prefix = resolvedRoot.hasSuffix("/") ? resolvedRoot : resolvedRoot + "/"
-        let resolved = url.resolvingSymlinksInPath().path(percentEncoded: false)
-        try check(resolved.hasPrefix(prefix), "\(what) inside \(prefix)", got: resolved)
+        let resolvedRoot = PathKey.normalized(root.url)
+        let resolved = PathKey.normalized(url)
+        try check(PathKey.isStrictlyInside(resolved, resolvedRoot), "\(what) inside \(resolvedRoot)", got: resolved)
     }
 
     /// The last lines of a terminal screen, for a failure message.

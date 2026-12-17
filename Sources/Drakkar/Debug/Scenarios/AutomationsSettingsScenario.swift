@@ -44,6 +44,7 @@ enum AutomationsSettingsScenario {
         block: .settings,
         covers: ScenarioPaths(
             "Sources/DrakkarState/Automations/AutomationToolBroker.swift",
+            "Sources/Drakkar/AutomationAssembly.swift",
             "Sources/DrakkarModel/Automations/",
             "Sources/DrakkarModel/MCP/AutomationMCPTools.swift",
             "Sources/DrakkarUI/Settings/AutomationsPage.swift",
@@ -72,12 +73,14 @@ enum AutomationsSettingsScenario {
             "Sources/DrakkarUI/Settings/SettingsPages.swift",
             "Sources/DrakkarUI/App/AppChrome.swift",
             "Sources/DrakkarState/Automations/AutomationsStore.swift",
+            "Sources/DrakkarState/Automations/AutomationFolderEdits.swift",
+            "Sources/DrakkarState/Automations/AutomationWrites.swift",
             "Sources/DrakkarState/Automations/InboxStore.swift",
             "Sources/DrakkarUI/Window/WindowCoordinator.swift",
             "Sources/DrakkarServices/Automations/",
             "Sources/DrakkarHost/Automations/",
             "Sources/Drakkar/MacAutomationParts.swift",
-            "Sources/DrakkarServices/Claude/Headless/",
+            "Sources/DrakkarLocalFiles/Claude/",
         ),
         summary: "Settings › Automations: + Add, rename in place, the tick, Run now (an icon) with the fake agent, "
             + "Runs, Tasks at once last on General and in the file, Project offering a closed project of a Welcome "
@@ -1052,7 +1055,7 @@ enum AutomationsSettingsScenario {
             let shop = try await s.disk.makeGitRepository("shop")
             let entry = try s.found(automations.entry(slug: slug), "the automation’s row")
             var automation = try s.found(entry.automation, "the automation")
-            automation.projectPath = FilePaths.plainPath(of: shop)
+            automation.projectPath = PathKey.plain(shop)
             automation.tools.append("primrose.landing.exec")
             _ = try await automations.edit(slug, shown: entry.hash, edits: [.settings(automation)])
             _ = try await connections.bind(
@@ -1248,7 +1251,7 @@ enum AutomationsSettingsScenario {
                 id: UUID(),
                 automationID: reported.automationID,
                 automationName: name,
-                projectPath: FilePaths.plainPath(of: repo),
+                projectPath: PathKey.plain(repo),
                 runID: reported.id,
                 createdAt: Date(),
                 title: reportTitle,
@@ -1357,7 +1360,7 @@ enum AutomationsSettingsScenario {
                 id: UUID(),
                 automationID: id,
                 automationName: name,
-                projectPath: FilePaths.plainPath(of: repo),
+                projectPath: PathKey.plain(repo),
                 runID: UUID(),
                 createdAt: Date().addingTimeInterval(-60),
                 title: "Run failed",

@@ -17,14 +17,14 @@ struct FlowPane: View {
         Group {
             switch state.selection {
             case .line(let id):
-                if let line = ui.line(id, in: flow) {
+                if let line = ui.actions.line(id, in: flow) {
                     FlowLinePane(model: model, ui: ui, flow: flow, line: line)
                         .id(paneID(id))
                 } else {
                     empty
                 }
             case .file(let id, _):
-                if let line = ui.line(id, in: flow) {
+                if let line = ui.actions.line(id, in: flow) {
                     FlowFilePane(model: model, ui: ui, flow: flow, line: line)
                         .id(paneID(id))
                 } else {
@@ -150,7 +150,7 @@ struct FlowPaneHead: View {
             FlowInlineField(
                 value: about,
                 placeholder: aboutPlaceholder,
-                font: fonts.nsFont(DesignTokens.Text.body, size: SettingsMetrics.fieldFont),
+                font: fonts.nsFont(DesignTokens.Text.row),
                 color: Theme.Color.textMuted,
                 lines: 2
             ) { describe($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
@@ -305,7 +305,7 @@ private struct FlowLinePane: View {
     }
 
     private func change(_ edit: @escaping (inout FlowLine) -> Void) {
-        ui.change(line.id, in: flow.slug, edit)
+        ui.actions.change(line.id, in: flow.slug, edit)
     }
 
     /// Rename from the tree's menu, or a line just added: the name takes the focus once.
@@ -318,16 +318,14 @@ private struct FlowLinePane: View {
 
     private var footer: some View {
         FlowFooter {
-            FlowBorderedButton(isOpen: model.openMenu == FlowMenu.history, isEnabled: isSaved) {
+            KitButton(title: "History", opensMenu: true, isOpen: model.openMenu == FlowMenu.history, isEnabled: isSaved)
+            {
                 toggleHistory()
-            } label: {
-                FlowMenuButtonLabel(title: "History")
             }
-            .accessibilityLabel("History")
             .settingsMenu(
                 isOpen: model.openMenu == FlowMenu.history,
                 alignment: .bottomLeading,
-                below: DesignTokens.Size.control,
+                below: Metrics.dialogButtonHeight,
                 opensUp: true
             ) {
                 SettingsMenu(
@@ -351,7 +349,7 @@ private struct FlowLinePane: View {
         }
         ui.endEditing()
         model.openMenu = FlowMenu.history
-        ui.loadHistory(of: line.id, in: flow.slug)
+        ui.actions.loadHistory(of: line.id, in: flow.slug)
     }
 }
 
@@ -395,7 +393,7 @@ private struct FlowLineAllowBox: View {
             head: FlowsPage.allowHead(flows.waitReason(of: line.id, in: flow.slug), dialect: flows.dialect),
             rows: FlowsPage.allowRows(of: line, loading: flows.loading),
             when: FlowsPage.allowWhen(of: line, in: flow, dialect: flows.dialect)
-        ) { ui.allow(line, in: flow.slug) }
+        ) { ui.actions.allow(line, in: flow.slug) }
     }
 }
 
@@ -445,7 +443,7 @@ private struct FlowLineEditor: View {
                     cycleKeys: cycleKeys,
                     openFile: openLinkedFile
                 )
-            ) { [ui, line] text in ui.saveText(text, at: address, shown: line) }
+            ) { [ui, line] text in ui.actions.saveText(text, at: address, shown: line) }
             .id(address)
         } else {
             unreadable(file)
@@ -466,7 +464,7 @@ private struct FlowLineEditor: View {
             isEditable: true,
             placeholder: FlowsPage.placeholder(of: line),
             preview: preview
-        ) { [ui, line] text in ui.saveText(text, at: address, shown: line) }
+        ) { [ui, line] text in ui.actions.saveText(text, at: address, shown: line) }
         .id(preview == nil ? address : state.editorID(of: address))
     }
 

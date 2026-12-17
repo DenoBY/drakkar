@@ -7,11 +7,7 @@ import DrakkarModel
     import Foundation
 #endif
 
-/// Where a host keeps the entries of its projects' preferences between runs.
-///
-/// On this Mac they stay in the app's `state.json`, beside what only the app keeps there, so the app gives the
-/// engine its own store of that file: one writer for the file. A server's host keeps them in a file of its own
-/// (``PreferencesFile``).
+/// Where a host keeps the entries of its projects' preferences between runs: ``PreferencesFile``.
 package protocol PreferencesBacking: Sendable {
     /// Reads the entries kept.
     ///
@@ -24,12 +20,12 @@ package protocol PreferencesBacking: Sendable {
 
 /// The entries of a host's projects' preferences in `project-preferences.json` of its data folder, 0600, or in
 /// memory without a folder.
+///
+/// This Mac's file was split off the app's `state.json` of v0.4.0, which it reads while it has none of its own.
 package actor PreferencesFile: PreferencesBacking {
-    /// Version of the file layout; a file from a newer Drakkar is not read.
-    static let currentVersion = 1
     static let fileName = "project-preferences.json"
 
-    private struct Content: Codable, Sendable {
+    struct Content: Codable, Sendable {
         var projectPreferences: [ProjectPreferences]
 
         private enum CodingKeys: String, CodingKey {
@@ -47,20 +43,61 @@ package actor PreferencesFile: PreferencesBacking {
         }
     }
 
-    private let url: URL?
+    private let folder: URL?
+    private let appState: URL?
     private let log: DrakkarLog
     private var entries: [ProjectPreferences] = []
     /// The file on disk is one this run must not replace: unreadable, or from a newer Drakkar.
     private var keepsFile = false
 
     /// Creates the entries in the data folder `folder`; `nil` keeps them only while the host runs.
-    package init(folder: URL?, log: DrakkarLog) {
-        url = folder?.appending(path: Self.fileName, directoryHint: .notDirectory)
+    ///
+    /// - Parameters:
+    ///   - folder: The data folder.
+    ///   - appState: This Mac's `state.json`, read while there is no file of its own; `nil` on a server.
+    ///   - log: Where failures go.
+    package init(folder: URL?, splitFrom appState: URL? = nil, log: DrakkarLog) {
+        self.folder = folder
+        self.appState = appState
         self.log = log
     }
 
-    private var file: VersionedFile<Content>? {
-        url.map { VersionedFile(url: $0, version: Self.currentVersion, oldestVersion: 1, mode: 0o600) }
+    var file: VersionedFile<Content>? {
+        folder.map { Self.file(in: $0, splitFrom: appState) }
+    }
+
+    static func file(in folder: URL, splitFrom appState: URL?) -> VersionedFile<Content> {
+        VersionedFile(
+            url: folder.appending(path: fileName, directoryHint: .notDirectory),
+            versions: Versions.self,
+            mode: 0o600,
+            splitFrom: appState.map(Versions.split(from:))
+        )
+    }
+
+    /// Writes `entries` into `folder` before any host runs on it, for a harness that lays out a data folder.
+    package static func write(_ entries: [ProjectPreferences], in folder: URL) throws(VersionedFileError) {
+        try file(in: folder, splitFrom: nil).write(Content(projectPreferences: entries))
+    }
+
+    private enum Versions: Int, DataFileVersions {
+        case v1 = 1
+
+        static let kind = DataFileKind.userData
+
+        func upgraded(_ file: JSONValue) -> JSONValue? {
+            switch self {
+            case .v1: nil
+            }
+        }
+
+        /// This Mac's `state.json` of version 4 held the entries under the same key, beside the window's state; one
+        /// without them has none.
+        static func split(from appState: URL) -> DataFileSplit {
+            DataFileSplit(appState, version: 4, readsAs: Self.v1.rawValue) { state in
+                .object(["projectPreferences": .array(state["projectPreferences"]?.arrayValue ?? [])])
+            }
+        }
     }
 
     package func loadPreferences() -> [ProjectPreferences] {
@@ -76,7 +113,7 @@ package actor PreferencesFile: PreferencesBacking {
         case .newer(let version), .older(let version):
             // Reading a newer layout could drop what this version does not know, and the next write would erase it
             // for the newer Drakkar too.
-            log.error("Project preferences are of version \(version), not \(Self.currentVersion); left as they are")
+            log.error("Project preferences are of version \(version), not \(file.version); left as they are")
         case .broken:
             log.error("Project preferences file is broken; set aside")
             if file.setAside() == nil { keepsFile = true }
@@ -90,7 +127,8 @@ package actor PreferencesFile: PreferencesBacking {
         self.entries = entries
         guard let file, !keepsFile else { return }
         do throws(VersionedFileError) {
-            guard !entries.isEmpty else { return try file.remove() }
+            let missingReadsAppState = file.splitFrom != nil
+            guard !entries.isEmpty || missingReadsAppState else { return try file.remove() }
             try file.write(Content(projectPreferences: entries))
         } catch {
             log.error("Project preferences not written", detail: error.sentence)
@@ -133,8 +171,7 @@ actor PreferencesStore {
     ///
     /// The app reaches a project under whichever path it was opened by; one entry holds it.
     private func key(of root: URL) -> String {
-        let path = folderName(DiskFiles.realPath(root.standardizedFileURL.path(percentEncoded: false)))
-        return path.count > 1 && path.hasSuffix("/") ? String(path.dropLast()) : path
+        folderName(PathKey.real(standardizing: root))
     }
 
     /// Returns every entry.
@@ -301,7 +338,18 @@ actor PreferencesStore {
 /// What a project's file in `shared-preferences/` holds: the machine's replica of the settings the project's
 /// machines share.
 struct PreferencesReplicaFile: ProjectFileContent {
-    static let currentVersion = 1
+    enum Versions: Int, DataFileVersions {
+        case v1 = 1
+
+        static let kind = DataFileKind.userData
+
+        func upgraded(_ file: JSONValue) -> JSONValue? {
+            switch self {
+            case .v1: nil
+            }
+        }
+    }
+
     static let name = "Shared settings"
     /// The folder the files go in, in the host's data folder.
     static let folderName = "shared-preferences"

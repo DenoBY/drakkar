@@ -17,7 +17,7 @@ struct SandboxHomesTests {
         let project = root.appending(path: "drakkar", directoryHint: .isDirectory)
         let disk = DiskWorkspaceMaker(
             platform: DarwinPlatform(processes: SystemProcessRunner(environment: TestEnvironment.inherited)),
-            agents: AgentAdapters.registry
+            agents: AgentDefinitions.known.registry
         )
         let manager = homes.worktrees(
             git: FakeGit(root: project),
@@ -40,10 +40,12 @@ struct SandboxHomesTests {
 private struct LayoutMaker: WorkspaceMaker {
     struct Unsupported: Error {}
 
-    func layout(for project: URL, root: URL?, legacyFolder: String, isRepository: Bool) async throws -> WorktreeLayout {
+    func layout(for project: URL, root: URL?, inRepositoryFolder: String, isRepository: Bool) async throws
+        -> WorktreeLayout
+    {
         WorktreeLayout(
             root: root,
-            legacyFolder: legacyFolder,
+            inRepositoryFolder: inRepositoryFolder,
             repoName: project.lastPathComponent,
             commonDir: project.appending(path: ".git", directoryHint: .isDirectory)
         )

@@ -4,12 +4,22 @@ import DrakkarProtocol
 import DrakkarServices
 import Foundation
 
+/// What the servers' notices tell the machine list.
+@MainActor
+package protocol HostNoticeRelayDelegate: AnyObject {
+    /// Takes each server's notices as they come and go, for its troubles: the notices posted, then those dismissed.
+    func noticesChanged(of host: HostID, posted: [HostNotice], dismissed: [HostNotice])
+    /// Takes what the server posted while this Mac was not connected, as one summary.
+    func cameBack(host: HostID, _ summary: NoticeSummary)
+}
+
 /// The notices of every machine's host in the window: this Mac's and each server's, one feed each.
 ///
 /// An agent's notice its host posts while this Mac looks shows as the window showed its own: in the stack, a banner,
 /// or the history, by the same settings and with the pane's words. What a server posted while this Mac was away is
-/// told as one summary (``onAway``). A notice the user answers here, by closing it, acting on it or opening its tab,
-/// is dismissed on its host, so every other client drops it too; one dismissed there leaves the window here.
+/// told as one summary (``HostNoticeRelayDelegate/cameBack(host:_:)``). A notice the user answers here, by closing it,
+/// acting on it or opening its tab, is dismissed on its host, so every other client drops it too; one dismissed there
+/// leaves the window here.
 package final class HostNoticeRelay {
     /// A notice of a machine: its host and its id there.
     struct Key: Hashable {
@@ -25,10 +35,8 @@ package final class HostNoticeRelay {
     }
 
     weak var app: AppStore?
-    /// Gets what each server posted while this Mac was not connected, as one summary.
-    package var onAway: ((HostID, NoticeSummary) -> Void)?
-    /// Gets each server's notices as they come and go, for its troubles: the notices posted, then those dismissed.
-    package var onNotices: ((HostID, [HostNotice], [HostNotice]) -> Void)?
+    /// Gets what the servers posted: their notices as they come and go, and what they posted while this Mac was away.
+    package weak var delegate: (any HostNoticeRelayDelegate)?
     /// How long an agent's notice waits for its pane to show the status it tells: past it, it shows anyway.
     var holdLimit = Duration.seconds(1)
     private(set) var feeds: [HostID: NoticeFeed] = [:]
@@ -53,7 +61,6 @@ package final class HostNoticeRelay {
     /// Follows the notices of this Mac and of each server whose host is known, from where the last run read up to.
     func start() {
         guard let app, !isStopped else { return }
-        app.noticeCenter.onAnswered = { [weak self] id in self?.answered(id) }
         let thisMac = app.services.thisMacId
         guard let cache = app.services.machineCache, app.machines.caches[thisMac] == nil else {
             sync()
@@ -102,9 +109,13 @@ package final class HostNoticeRelay {
             feeds[id] = nil
         }
         for (id, client) in wanted where feeds[id] == nil {
-            let feed = NoticeFeed(host: id, client: client, position: position(of: id))
-            feed.onDelivery = { [weak self] delivery in self?.take(delivery, of: id) }
-            feed.onPosition = { [weak self] position in self?.keep(position, of: id) }
+            let feed = NoticeFeed(
+                host: id,
+                client: client,
+                position: position(of: id),
+                onDelivery: { [weak self] delivery in self?.take(delivery, of: id) },
+                onPosition: { [weak self] position in self?.keep(position, of: id) }
+            )
             feeds[id] = feed
             feed.start()
         }
@@ -132,10 +143,12 @@ package final class HostNoticeRelay {
         guard let app else { return }
         for notice in delivery.dismissed { withdraw(Key(host: host, id: notice.id)) }
         for notice in delivery.live { present(notice, of: host) }
-        if host != app.services.thisMacId { onNotices?(host, delivery.live + delivery.missed, delivery.dismissed) }
+        if host != app.services.thisMacId {
+            delegate?.noticesChanged(of: host, posted: delivery.live + delivery.missed, dismissed: delivery.dismissed)
+        }
         // What this Mac's own host kept from before the app started is old news: its agents ended with it.
         guard host != app.services.thisMacId, !delivery.complete, !delivery.missed.isEmpty else { return }
-        onAway?(host, NoticeSummary(of: delivery.missed))
+        delegate?.cameBack(host: host, NoticeSummary(of: delivery.missed))
     }
 
     /// Shows an agent's notice as the window shows its own, once the pane shows the status it tells; a server's agent
@@ -277,7 +290,7 @@ package final class HostNoticeRelay {
     }
 
     /// The user answered a notice of the window: the one of a host notice goes on its host too.
-    private func answered(_ local: UUID) {
+    func answered(_ local: UUID) {
         guard let key = shownBack.removeValue(forKey: local) else { return }
         shown[key] = nil
         feeds[key.host]?.dismiss([key.id])

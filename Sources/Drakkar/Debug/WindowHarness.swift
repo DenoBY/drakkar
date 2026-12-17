@@ -79,6 +79,8 @@ final class WindowHarness {
     private let backlog: BacklogMode
     /// The servers of the remote states (``RemoteScreensHarness``).
     private let remote: RemoteScreensHarness?
+    /// The machines New workspace offers in the nw-machines states.
+    private let places: HarnessProjectPlaces?
 
     init(terminalApp: TerminalApp) {
         let environment = ProcessInfo.processInfo.environment
@@ -113,7 +115,7 @@ final class WindowHarness {
         }
         // The "+" menu with servers lists the projects that live only on them.
         if state == "remote-picker" { services.appState = DemoAppState(projects: RemoteScreensHarness.serverProjects) }
-        store = AppStore(services: services, thisMac: thisMac)
+        store = AppStore(services: services, thisMac: thisMac, commandShortcut: Keymap.keys(ofNamed:in:))
         if let width = environment["DRAKKAR_HARNESS_SIDEBAR"].flatMap(Double.init) { store.resizeSidebar(to: width) }
         welcome = WelcomeStore(app: store, finder: DemoFinder(root: root), home: root)
         pool = TerminalPool(app: terminalApp, store: store, files: LocalMacFiles())
@@ -122,6 +124,8 @@ final class WindowHarness {
         hooks.backlog = backlog
         remote = state.hasPrefix("remote") ? RemoteScreensHarness(state: state) : nil
         remote?.install(in: hooks)
+        places = state.hasPrefix("nw-machines") ? HarnessProjectPlaces(state: state) : nil
+        hooks.places = places
         if state == "multi-branch" || state == "multi-log" {
             let feature = GitFeature(services: GitScreenServices(details: DemoGitDetails(), files: DemoFileReader()))
             feature.install(in: hooks)
@@ -715,9 +719,6 @@ final class WindowHarness {
         controller: ProjectWindowController,
         window: NSWindow
     ) async {
-        controller.newWorkspaceMachines = { project in
-            MachinesHarnessFixture.newWorkspace(project: project.project.name, state: state)
-        }
         if state == "nw-machines-only" {
             controller.newWorkspace(filledWith: NewWorkspaceRequest(branchType: "feature", base: "feature/login"))
         } else {
@@ -1066,7 +1067,7 @@ final class WindowHarness {
                 drakkar.saveWorkspaceSettings(
                     setup: setup,
                     teardown: "./vendor/bin/sail down -v",
-                    copy: AgentAdapters.registry.defaultCopy + ["node_modules/"],
+                    copy: AgentDefinitions.known.registry.defaultCopy + ["node_modules/"],
                     shown: drakkar.workspaceSettings()
                 )
             }
@@ -1117,7 +1118,7 @@ final class WindowHarness {
             setup: "cp .env.example .env\ncomposer install\n./vendor/bin/sail up -d",
             teardown: "./vendor/bin/sail down -v",
             fullSetup: .set(Self.fullSetup),
-            copy: AgentAdapters.registry.defaultCopy + ["node_modules/"],
+            copy: AgentDefinitions.known.registry.defaultCopy + ["node_modules/"],
             shown: drakkar.workspaceSettings()
         )
         guard let controller = coordinator.frontController ?? anyController(), let window = controller.window,
@@ -1237,7 +1238,7 @@ final class WindowHarness {
                     copied: copy.copied,
                     synced: copy.synced,
                     removedPresets: copy.removed,
-                    presets: AgentAdapters.registry.presets
+                    presets: AgentDefinitions.known.registry.presets
                 ),
                 shown: drakkar.workspaceSettings()
             )
@@ -1334,7 +1335,7 @@ final class WindowHarness {
         drakkar.saveWorkspaceSettings(
             setup: "cp .env.example .env\ncomposer install",
             teardown: "./vendor/bin/sail down -v",
-            copy: AgentAdapters.registry.defaultCopy + ["node_modules/", ".env.testing", key],
+            copy: AgentDefinitions.known.registry.defaultCopy + ["node_modules/", ".env.testing", key],
             shown: drakkar.workspaceSettings()
         )
         let machines = [
@@ -1708,7 +1709,11 @@ private final class DemoServices: Sendable {
         worktrees = DemoWorktrees(root: root, git: git, withCopies: withCopies, manyCopies: manyCopies)
         hookServer = DemoHookServer(losesPort: losesHookServer)
         services = StoreServices(
-            git: git,
+            git: MachineGit(
+                git: git,
+                workspaceSettings: HostWorkspaceSettings(client: client),
+                workspaceFiles: DemoWorkspaceFiles(visibleToGit: visibleToGit)
+            ),
             worktrees: worktrees,
             adapters: AgentAdapterSet([
                 ClaudeAdapter(
@@ -1728,15 +1733,14 @@ private final class DemoServices: Sendable {
             } nestedRepositories: {
                 NestedRepositories.firstLevel(in: $0)
             },
-            workspaceSettings: HostWorkspaceSettings(client: client),
             agentFiles: HostAgentFiles(client: client),
             inventory: worktrees,
             occupancy: DemoOccupancy(),
             backlog: backlog,
             commandLines: realCommandLines ? DarwinProcessTable() : DemoCommandLines(),
             leftBehind: HostWorktrees(client: client),
-            workspaceFiles: DemoWorkspaceFiles(visibleToGit: visibleToGit),
-            asksFirstWorkspaceSetup: asksFirstWorkspaceSetup
+            asksFirstWorkspaceSetup: asksFirstWorkspaceSetup,
+            createFolder: { try FolderMaker().make(at: $0) }
         )
     }
 
@@ -2220,7 +2224,7 @@ private actor DemoWorktrees: WorktreeManager {
 extension DemoWorktrees: WorktreeInventory {
     func forgetEntry(gitdir: URL) async throws {}
 
-    func inventory(of repository: URL, legacyFolder: String, drakkarRoot: URL?) async throws -> Inventory {
+    func inventory(of repository: URL, inRepositoryFolder: String, drakkarRoot: URL?) async throws -> Inventory {
         if let entries = DemoMultiRepo.entries(of: repository, demo: root) {
             let made = madeGroupWorktrees[repository.standardizedFileURL.lastPathComponent] ?? []
             return Inventory(entries: entries + made)
@@ -2234,7 +2238,7 @@ extension DemoWorktrees: WorktreeInventory {
                     branch: workspace.branch,
                     prunableReason: gone.contains(workspace.name) ? "gitdir file points to non-existent location" : nil
                 ),
-                kind: workspace.isMain ? .main : .legacyWorkspace,
+                kind: workspace.isMain ? .main : .inRepositoryWorkspace,
                 parent: workspace.isMain ? nil : repository
             )
         }
@@ -2320,7 +2324,8 @@ private final class DemoWorkspaceFiles: WorkspaceFileTools {
         let visible = visible.withLock { $0 }
         return Set(
             paths.filter {
-                (AgentAdapters.registry.preset(named: $0) != nil || Self.ignored.contains($0)) && !visible.contains($0)
+                (AgentDefinitions.known.registry.preset(named: $0) != nil || Self.ignored.contains($0))
+                    && !visible.contains($0)
                     && Self.exists($0, in: project)
             }
         )

@@ -32,7 +32,7 @@ private struct AutomationHint: View {
 
     var body: some View {
         Text(text)
-            .font(fonts.font(DesignTokens.Text.caption, size: FlowsSettingsMetrics.captionSize))
+            .font(fonts.font(DesignTokens.Text.hint))
             .lineSpacing(AutomationsMetrics.hintLineGap)
             .foregroundStyle(color.color)
             .fixedSize(horizontal: false, vertical: true)
@@ -256,10 +256,7 @@ struct AutomationGeneralFields: View {
         guard let path = automation.projectPath, let machine = model.automationMachines?.label(of: slug) else {
             return nil
         }
-        guard var home = model.app.machines.reached[machine.name]?.home.path(percentEncoded: false) else { return path }
-        if home.hasSuffix("/") { home.removeLast() }
-        if path == home { return "~" }
-        return PathKey.tilde(path, home: home)
+        return PathKey.tilde(path, home: model.app.machines.reached[machine.name]?.home)
     }
 
     private var projectRow: some View {
@@ -588,7 +585,7 @@ struct AutomationGeneralFields: View {
             HStack(spacing: FlowsSettingsMetrics.controlGap) {
                 Text.agentMark(
                     automation.agent,
-                    font: fonts.nsFont(DesignTokens.Text.body, size: SettingsMetrics.fieldFont)
+                    font: fonts.nsFont(DesignTokens.Text.row)
                 )
                 .font(fonts.field)
                 Text(automation.agent.name).font(fonts.field).foregroundStyle(Theme.Color.textBody.color)

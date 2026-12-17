@@ -266,7 +266,7 @@ extension AppStore {
     private static func placeKind(of workspace: WorkspaceModel, in project: ProjectStore) -> BusyPlace.Kind {
         switch workspace.kind {
         case .main: project.repository.isGit ? .yourBranch : .yourFolder
-        case .workspace, .legacyWorkspace: .workspace
+        case .workspace, .inRepositoryWorkspace: .workspace
         case .agent: .agentWorktree
         case .external: .external
         }
@@ -290,7 +290,7 @@ extension AppStore {
     package var workingCopiesNote: String? {
         let count = workingCopies.count
         guard count > 0 else { return nil }
-        return count == 1 ? "1 agent worktree still working" : "\(count) agent worktrees still working"
+        return plural(count, "agent worktree") + " still working"
     }
 
     /// True when quitting should ask first: the setting is on and an agent is busy, in a tab or in a copy, or a

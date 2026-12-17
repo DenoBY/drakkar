@@ -158,7 +158,7 @@ extension WorkspaceMerger {
         guard into.checkout == .inFolder else { return 0 }
         let inventory = try await deleter.inventory.inventory(
             of: part.member.project,
-            legacyFolder: part.layout.legacyFolder,
+            inRepositoryFolder: part.layout.inRepositoryFolder,
             drakkarRoot: part.layout.root
         )
         let status = try await git.status(in: into.folder).excluding(
@@ -603,7 +603,7 @@ extension WorkspaceMerger {
             let carry = try await agentFiles.carry(.toBase, copy: group.folder, base: base)
             return .carried(CarriedAgentFiles(carry: carry, base: base.folder))
         } catch {
-            return .failed(error.sentence)
+            return .failed(ErrorText.of(error))
         }
     }
 

@@ -1,7 +1,6 @@
 import DrakkarModel
 import DrakkarProtocol
 import DrakkarState
-import DrakkarUI
 import Foundation
 
 /// Remove <project> from <server> as the window shows it: the card with what the place's folder would lose, as the
@@ -22,7 +21,7 @@ extension PlaceSheets {
         let window = window ?? frontNoticeWindow()
         Task { [weak self] in
             guard let model = await self?.removalModel(ofProjectAt: root, on: server, noticeIn: window) else { return }
-            self?.machines?.kit.show(MachineSheets.card(of: model))
+            _ = self?.machines?.kit.show(.removeFrom(model))
         }
     }
 
@@ -75,27 +74,15 @@ extension PlaceSheets {
 
     /// What the card says goes with the place `found` names.
     private func removalFacts(of found: PlaceToRemove, root: URL, on server: String) -> PlaceRemovalFacts {
-        let home = app?.machines.reached[server]?.home
         var facts = PlaceRemovalFacts(
             project: app?.knownProject(at: root)?.name ?? root.lastPathComponent,
             machine: server,
-            path: Self.shown(found.place.path, home: home)
+            path: app?.shownPath(found.place.path, on: found.place.hostId) ?? PathKey.plain(found.place.path)
         )
         facts.workspaces = found.facts.repository?.worktrees ?? 0
         facts.uncommitted = found.facts.repository?.uncommitted ?? 0
         facts.branchesOnlyHere = found.facts.repository?.branchesOnlyHere ?? []
         return facts
-    }
-
-    /// `path` as the user names it on the server: under its home with `~/`.
-    static func shown(_ path: URL, home: URL?) -> String {
-        let plain = path.path(percentEncoded: false)
-        guard let home else { return plain }
-        let prefix =
-            home.path(percentEncoded: false).hasSuffix("/")
-            ? home.path(percentEncoded: false) : home.path(percentEncoded: false) + "/"
-        guard plain.hasPrefix(prefix) else { return plain }
-        return "~/" + plain.dropFirst(prefix.count)
     }
 }
 

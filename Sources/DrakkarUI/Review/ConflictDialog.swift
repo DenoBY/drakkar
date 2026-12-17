@@ -49,7 +49,7 @@ final class ConflictDialog {
 
     private static func make(_ facts: ConflictFacts, store: ReviewStore, links: ReviewDialogs.Links) -> DialogView {
         let name = facts.group?.name ?? facts.workspace.name
-        let files = ReviewNaming.plural(facts.files.count, "file", "files")
+        let files = plural(facts.files.count, "file", "files")
         // A project of several: it is named, and every project is as it was.
         let place = facts.project.map { " in \($0)" } ?? ""
         let untouched =
@@ -119,7 +119,7 @@ final class ConflictDialog {
         let folder =
             file.path.contains("/") ? String(file.path[..<(file.path.lastIndex(of: "/") ?? file.path.endIndex)]) : ""
         let fileName = file.path.split(separator: "/").last.map(String.init) ?? file.path
-        let count = file.conflicts.map { ReviewNaming.plural($0, "conflict", "conflicts") } ?? "conflict"
+        let count = file.conflicts.map { plural($0, "conflict", "conflicts") } ?? "conflict"
         // A synced file is not git's: the tag says Drakkar carries it.
         let tag: [BoxRow.Part] = file.isAgentFile ? [.init(view: AgentFileTag())] : []
         let name: [BoxRow.Part] = [

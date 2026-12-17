@@ -1,3 +1,4 @@
+import DrakkarCore
 import DrakkarHost
 import DrakkarHostDarwin
 import DrakkarModel
@@ -87,6 +88,7 @@ extension LocalHost {
             ask: ask,
             flowCommands: flowCommands,
             flowPlugins: flowPlugins?.setup,
+            flowFold: FlowSlug.folded,
             turnTimings: turnTimings,
             liveSessions: liveSessions,
             listInventory: listInventory,
@@ -261,10 +263,10 @@ extension AutomationRunnerParts {
         AutomationRunnerParts(
             folder: folder.url,
             agents: [:],
-            sessions: AgentAdapters.sessionVariables,
+            sessions: AgentDefinitions.known.sessionVariables,
             connections: NoAutomationConnections(),
             processes: SystemProcessRunner(),
-            loading: AgentAdapters.flowLoadCommands,
+            loading: AgentDefinitions.known.flowLoadCommands,
             hashing: DarwinPlatform.sha256,
             watcher: nil,
             trash: trash,

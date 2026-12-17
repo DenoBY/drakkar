@@ -16,8 +16,6 @@ package struct GitWorktreeManager: WorktreeManager {
     /// Removes the workspaces on their machine and keeps its trash.
     let remover: any WorkspaceRemover
     let home: URL
-    /// The agents whose copy folders git leaves out.
-    let agents: AgentRegistry
 
     /// Creates a manager.
     /// - Parameters:
@@ -27,17 +25,14 @@ package struct GitWorktreeManager: WorktreeManager {
     ///   - scripts: Runs the workspaces' setup and teardown on their machine.
     ///   - remover: Removes the workspaces on their machine and keeps its trash.
     ///   - home: The user's home folder, for a Location setting starting with `~/`.
-    ///   - agents: The agents whose copy folders git leaves out.
     package init(
         git: any GitClient,
         workspaceSettings: any WorkspaceSettingsStore,
         maker: any WorkspaceMaker,
         scripts: any WorkspaceScripts,
         remover: any WorkspaceRemover,
-        home: URL = FileManager.default.homeDirectoryForCurrentUser,
-        agents: AgentRegistry = AgentAdapters.registry
+        home: URL = FileManager.default.homeDirectoryForCurrentUser
     ) {
-        self.agents = agents
         self.remover = remover
         self.git = git
         self.workspaceSettings = workspaceSettings
@@ -50,7 +45,7 @@ package struct GitWorktreeManager: WorktreeManager {
         try await maker.layout(
             for: project,
             root: settings.worktreesRoot(home: home),
-            legacyFolder: settings.inRepositoryWorktreesFolder,
+            inRepositoryFolder: settings.inRepositoryWorktreesFolder,
             isRepository: true
         )
     }
@@ -84,18 +79,21 @@ package struct GitWorktreeManager: WorktreeManager {
         preferences: ProjectPreferences,
         reports: CreationReports
     ) async throws -> CreatedWorkspace {
-        guard try await gitCall({ try await git.hasCommits(in: project) }) else {
-            throw WorktreeError.needsFirstCommit
-        }
-        try await gitCall { try await excludeWorkspaceFolders(of: project, layout: layout) }
-        let prepared = try await maker.create(options, in: project, layout: layout, preferences: preferences) { event in
+        let made = try await maker.createAndSetUp(
+            options,
+            in: project,
+            layout: layout,
+            preferences: preferences
+        ) { event in
             switch event {
             case .added(let workspace): reports.added?(workspace)
             case .copied(let copied): reports.progress?(copied)
+            case .setupStarted(let command): reports.setupStarted?(command)
             }
         }
+        let prepared = made.prepared
         return await setUp(
-            CreatedWorkspace(prepared),
+            made,
             in: project,
             preferences: preferences,
             variables: .given(name: prepared.workspace.name, ports: prepared.ports, groupPorts: nil, projects: nil),
@@ -103,25 +101,27 @@ package struct GitWorktreeManager: WorktreeManager {
         )
     }
 
-    /// Keeps the folders a new workspace of `project` goes to out of its status, as `info/exclude` lines, and the
-    /// agents' copy folders too.
-    ///
-    /// - Throws: `WorktreeError.fileOperationFailed` when the file cannot be read or written.
-    private func excludeWorkspaceFolders(of project: URL, layout: WorktreeLayout) async throws {
-        if layout.root != nil {
-            // A Location inside the repository: its workspaces and copies are not the main checkout's work.
-            if let folder = layout.rootFolder(inside: project) {
-                try await excludeFromStatus(folder, in: project)
-            }
-        } else {
-            try await excludeFromStatus(layout.legacyFolder, in: project)
+    /// Returns the workspace `made` with the setup its machine ran; one whose machine ran none is set up now.
+    func setUp(
+        _ made: MadeWorkspace,
+        in project: URL,
+        preferences: ProjectPreferences,
+        variables: ScriptVariables,
+        setupStarted: (@Sendable (String) -> Void)? = nil
+    ) async -> CreatedWorkspace {
+        var created = CreatedWorkspace(made.prepared)
+        guard let onMachine = made.setup else {
+            return await setUp(
+                created,
+                in: project,
+                preferences: preferences,
+                variables: variables,
+                setupStarted: setupStarted
+            )
         }
-        // Best effort: an unreadable info/exclude must not stop a workspace from being made.
-        if let exclude = try? await gitCall({ try await git.gitPath("info/exclude", in: project) }) {
-            for folder in agents.copyFolders {
-                try? await workspaceSettings.edit(.folder(folder), excludeFile: exclude)
-            }
-        }
+        created.setup = onMachine.ran?.outcome
+        created.setupRun = onMachine.ran?.run
+        return created
     }
 
     /// Runs the setup command of a workspace that was just made, on its machine.
@@ -253,21 +253,6 @@ package struct GitWorktreeManager: WorktreeManager {
 
     // MARK: - Helpers
 
-    /// Adds `/<folder>/` to `info/exclude`: in-repository worktrees would otherwise show up as
-    /// untracked files of the main checkout.
-    ///
-    /// - Throws: `WorktreeError.fileOperationFailed` when the file cannot be read or written.
-    private func excludeFromStatus(_ folder: String, in project: URL) async throws {
-        let exclude = try await gitCall { try await git.gitPath("info/exclude", in: project) }
-        do {
-            try await workspaceSettings.edit(.folder(folder), excludeFile: exclude)
-        } catch WorkspaceFilesError.readFailed(let path, let reason) {
-            throw WorktreeError.fileOperationFailed(path: path, reason: reason)
-        } catch WorkspaceFilesError.writeFailed(let path, let reason) {
-            throw WorktreeError.fileOperationFailed(path: path, reason: reason)
-        }
-    }
-
     /// Runs `body`, its git failure as `WorktreeError.git` and a machine that did not answer as
     /// `WorktreeError.unanswered`, not as git refusing.
     func gitCall<T>(_ body: () async throws -> T) async throws -> T {
@@ -278,15 +263,5 @@ package struct GitWorktreeManager: WorktreeManager {
         } catch let error as any MachineCallFailure {
             throw WorktreeError.unanswered(mayHaveRun: !error.notReached)
         }
-    }
-
-    /// A path to compare by, for folders that may be gone: symlinks cannot be resolved then, so the
-    /// `/private` git prints for `/var` and `/tmp` is dropped instead.
-    static func pathKey(_ url: URL) -> String {
-        var path = url.standardizedFileURL.path(percentEncoded: false)
-        if path.hasPrefix("/private/") {
-            path.removeFirst("/private".count)
-        }
-        return path.hasSuffix("/") ? path : path + "/"
     }
 }

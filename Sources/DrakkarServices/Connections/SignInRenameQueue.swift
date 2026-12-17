@@ -37,20 +37,36 @@ package struct SignInRenameQueue: Sendable {
     }
 
     /// Keeps `renames` in place of what the file held; none removes it.
+    ///
+    /// A broken file is set aside first; a newer, older or unreadable one is neither written over nor removed.
     package func save(_ renames: [String: [ConnectionRename]]) {
-        guard !renames.isEmpty else {
-            try? FileManager.default.removeItem(at: file)
-            return
-        }
+        let stored = stored
         do throws(VersionedFileError) {
-            try stored.write(renames)
+            _ = try stored.contentToChange()
+            if renames.isEmpty {
+                try stored.remove()
+            } else {
+                try stored.write(renames)
+            }
         } catch {
             Self.log.error("The renames waiting for servers were not kept", detail: error.sentence)
         }
     }
 
     /// The file: version 1, which it does not state, owner only.
-    private var stored: VersionedFile<[String: [ConnectionRename]]> {
-        VersionedFile(url: file, version: 1, stamp: .implied, mode: 0o600)
+    var stored: VersionedFile<[String: [ConnectionRename]]> {
+        VersionedFile(url: file, versions: Versions.self, stamp: .implied, mode: 0o600)
+    }
+
+    private enum Versions: Int, DataFileVersions {
+        case v1 = 1
+
+        static let kind = DataFileKind.userData
+
+        func upgraded(_ file: JSONValue) -> JSONValue? {
+            switch self {
+            case .v1: nil
+            }
+        }
     }
 }

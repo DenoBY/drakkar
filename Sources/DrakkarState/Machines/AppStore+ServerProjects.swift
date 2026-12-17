@@ -175,4 +175,26 @@ extension AppStore {
         }
         return machines.caches[host]?.places.first?.home
     }
+
+    /// The home folder of the machine `host` names, this Mac for `nil`; `nil` when a server's is not known.
+    package func home(of host: HostID?) -> URL? {
+        guard let host, host != services.thisMacId else { return .homeDirectory }
+        return serverHome(of: host).map { URL(filePath: $0, directoryHint: .isDirectory) }
+    }
+
+    /// `path` as people read it on the machine `host` names, this Mac for `nil`: `~` for that machine's home, in full
+    /// when its home is not known.
+    package func shownPath(_ path: URL, on host: HostID?) -> String {
+        PathKey.tilde(path, home: home(of: host))
+    }
+
+    /// The home folder of the machine the automation of `entry` runs on; `nil` when a server's is not known.
+    package func home(ofAutomation entry: AutomationEntry) -> URL? {
+        home(of: automations.machine(ofRow: entry.slug))
+    }
+
+    /// The folder of the automation of `entry` as people read it on its machine, `~` for that machine's home.
+    package func shownFolder(ofAutomation entry: AutomationEntry) -> String {
+        PathKey.tilde(entry.folder, home: home(ofAutomation: entry))
+    }
 }

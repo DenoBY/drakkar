@@ -1,12 +1,14 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
+import DrakkarState
 import SwiftUI
 
 /// Sizes of Settings › Machines: the list 300 wide with rows at least 44 tall, the panel `padding: 18px 24px` with
 /// a 140-point label column and rows `padding: 9px 0`; banners `padding: 10px 12px`.
 enum MachinesSettingsMetrics {
     static let listWidth = Scale.length(300)
-    static let rowHeight = Scale.length(44)
+    static let rowHeight: CGFloat = DesignTokens.Size.s44
     static let rowInsets = EdgeInsets(
         top: DesignTokens.Space.s4,
         leading: DesignTokens.Space.s10,
@@ -14,9 +16,9 @@ enum MachinesSettingsMetrics {
         trailing: DesignTokens.Space.s10
     )
     static let paneInsets = EdgeInsets(
-        top: Scale.length(18),
+        top: DesignTokens.Space.s18,
         leading: DesignTokens.Space.s24,
-        bottom: Scale.length(18),
+        bottom: DesignTokens.Space.s18,
         trailing: DesignTokens.Space.s24
     )
     static let labelWidth = Scale.length(140)
@@ -28,7 +30,7 @@ enum MachinesSettingsMetrics {
         trailing: DesignTokens.Space.s12
     )
     static let progressHeight: CGFloat = 4
-    static let dotColumn: CGFloat = DesignTokens.Space.s16
+    static let dotColumn: CGFloat = DesignTokens.Size.s16
 }
 
 /// Settings › Machines: this Mac and the servers on the left, the one picked on the right.
@@ -186,15 +188,7 @@ struct SettingsMachinesPage: View {
                 .chromeScrollers()
             }
             FlowFooter {
-                FlowBorderedButton {
-                    machines.perform(.connectServer)
-                } label: {
-                    HStack(spacing: DesignTokens.Space.s6) {
-                        SettingsIcon(data: Icon.plus.pathData)
-                            .icon(size: FlowsSettingsMetrics.smallIcon, color: Theme.Color.textBody.color)
-                        Text("Connect a server…").font(fonts.field).foregroundStyle(Theme.Color.textBody.color)
-                    }
-                }
+                KitButton(title: "Connect a server…", icon: .plus) { machines.perform(.connectServer) }
                 Spacer(minLength: 0)
             }
         }
@@ -205,22 +199,17 @@ struct SettingsMachinesPage: View {
     }
 
     private func empty(_ machines: MachinesModel) -> some View {
-        VStack(spacing: ConnectionsMetrics.emptyGap) {
-            MachineIcon(icon: .server, color: Theme.Color.borderControl, size: MachineMetrics.emptyIcon)
-                .padding(.bottom, DesignTokens.Space.s6)
-            Text("No servers yet").font(fonts.title).foregroundStyle(Theme.Color.textPrimary.color)
-            Text(
+        KitEmptyState(
+            icon: Icon.server.pathData,
+            iconLineWidth: Icon.server.strokeWidth,
+            title: "No servers yet",
+            message:
                 "Connect a Linux server you can ssh into. Drakkar sets it up, and agents there keep working while "
-                    + "this Mac sleeps."
-            )
-            .font(fonts.body)
-            .foregroundStyle(Theme.Color.textMuted.color)
-            .multilineTextAlignment(.center)
-            .frame(maxWidth: ConnectionsMetrics.emptyTextWidth)
-            MachineButton(title: "Connect a server…", kind: .primary) { machines.perform(.connectServer) }
-                .padding(.top, ConnectionsMetrics.emptyButtonsTop)
+                + "this Mac sleeps.",
+            messageWidth: ConnectionsMetrics.emptyTextWidth
+        ) {
+            KitButton(title: "Connect a server…", style: .primary) { machines.perform(.connectServer) }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
@@ -387,7 +376,7 @@ private struct MachinePane: View {
                 .fixedSize(horizontal: false, vertical: true)
             CommandBox(text: output)
             if let action {
-                MachineButton(title: action.title, kind: .primary, small: true) { machines.perform(action.action) }
+                KitButton(title: action.title, style: .primary) { machines.perform(action.action) }
                     .padding(.top, DesignTokens.Space.s2)
             }
         }
@@ -415,10 +404,9 @@ private struct MachinePane: View {
                 .fixedSize(horizontal: false, vertical: true)
             if let action = banner.action {
                 HStack(spacing: DesignTokens.Space.s12) {
-                    MachineButton(
+                    KitButton(
                         title: action.title,
-                        kind: isError || banner.leads ? .primary : .secondary,
-                        small: true
+                        style: isError || banner.leads ? .primary : .secondary
                     ) {
                         machines.perform(action.action)
                     }
@@ -439,6 +427,7 @@ private struct MachinePane: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
             RoundedRectangle(cornerRadius: DesignTokens.Radius.md)
+                // swiftlint:disable:next kit_copy - the page's banner turns red, it is not a problem box
                 .fill(isError ? Theme.Color.statusErrorFill.color : .clear)
         )
         .overlay(
@@ -542,11 +531,17 @@ private struct MachinePane: View {
                     .fixedSize(horizontal: false, vertical: true)
                 }
                 VStack(alignment: .leading, spacing: DesignTokens.Space.s2) {
-                    SettingsSwitch(text: "Sync Claude instructions", isOn: sync.instructions, isEnabled: takesActions) {
+                    SettingsSwitch(
+                        text: "Sync \(AgentKind.serverAgent.displayName) instructions",
+                        isOn: sync.instructions,
+                        isEnabled: takesActions
+                    ) {
                         machines.perform(.setSyncInstructions(machine.name, !sync.instructions))
                     }
-                    Text("Your CLAUDE.md, skills, agents and commands on this Mac reach the server.")
-                        .font(fonts.small).foregroundStyle(Theme.Color.textMuted.color)
+                    if let files = AgentKind.serverAgent.instructionFiles {
+                        Text("Your \(files) on this Mac reach the server.")
+                            .font(fonts.small).foregroundStyle(Theme.Color.textMuted.color)
+                    }
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -599,14 +594,14 @@ struct RemoveMachineView: View {
                                 [
                                     .init(
                                         text:
-                                            "\(detail.workingAgents) agent\(detail.workingAgents == 1 ? " is" : "s are") working",
+                                            "\(plural(detail.workingAgents, "agent")) \(detail.workingAgents == 1 ? "is" : "are") working",
                                         color: Theme.Color.statusWaiting
                                     ),
                                     .init(text: " on the server; they stop.", color: Theme.Color.textMuted),
                                 ],
                                 font: fonts.small
                             )
-                            .padding(.leading, MachineMetrics.check + DesignTokens.Space.s8)
+                            .padding(.leading, Metrics.checkboxSize + DesignTokens.Space.s8)
                         }
                     }
                     CheckLine(
@@ -648,9 +643,9 @@ struct RemoveMachineView: View {
                 reason: "Couldn't stop Drakkar on the server: \(failure.words).",
                 detail: "The server stays in the list. Remove without stopping leaves \(leftThere)."
             ) {
-                MachineButton(title: "Retry", kind: .primary, small: true) { machines.confirmRemove() }
+                KitButton(title: "Retry", style: .primary) { machines.confirmRemove() }
                     .keyboardShortcut(.return, modifiers: [])
-                MachineButton(title: "Remove without stopping", small: true) { machines.removeWithoutStopping() }
+                KitButton(title: "Remove without stopping") { machines.removeWithoutStopping() }
             }
         case nil:
             EmptyView()
@@ -661,7 +656,7 @@ struct RemoveMachineView: View {
     /// place`.
     private var leftThere: String {
         let agents = detail.workingAgents
-        let running = agents > 0 ? "Drakkar and its \(agents) agent\(agents == 1 ? "" : "s")" : "Drakkar"
+        let running = agents > 0 ? "Drakkar and its \(plural(agents, "agent"))" : "Drakkar"
         return running + " running there" + (choice.deleteHostFolder ? ", and its files in place" : "")
     }
 
@@ -671,21 +666,21 @@ struct RemoveMachineView: View {
             CardFooter(hints: []) {
                 EmptyView()
             } buttons: {
-                MachineButton(title: "Cancel", kind: .plain, isEnabled: false) {}
-                MachineButton(title: "Remove", kind: .primary, isEnabled: false) {}
+                KitButton(title: "Cancel", style: .plain, isEnabled: false) {}
+                KitButton(title: "Remove", style: .primary, isEnabled: false) {}
             }
         case .stopFailed:
             CardFooter(hints: [KeyHint("↵", "retry"), KeyHint("Esc", "cancel")]) {
                 EmptyView()
             } buttons: {
-                MachineButton(title: "Cancel", kind: .plain) { machines.cancelRemove() }
+                KitButton(title: "Cancel", style: .plain) { machines.cancelRemove() }
             }
         case nil:
             CardFooter(hints: [KeyHint("⌘↵", "remove"), KeyHint("Esc", "cancel")]) {
                 EmptyView()
             } buttons: {
-                MachineButton(title: "Cancel", kind: .plain) { machines.cancelRemove() }
-                MachineButton(title: "Remove", kind: .danger) { machines.confirmRemove() }
+                KitButton(title: "Cancel", style: .plain) { machines.cancelRemove() }
+                KitButton(title: "Remove", style: .danger) { machines.confirmRemove() }
                     .keyboardShortcut(.return, modifiers: .command)
             }
         }
@@ -697,7 +692,7 @@ struct RemoveMachineView: View {
         guard others > 0 else {
             return "~/.drakkar-host: its agents, their sign-in, secrets and session index. Only with Stop."
         }
-        let servers = others == 1 ? "1 other server" : "\(others) other servers"
+        let servers = plural(others, "other server")
         return "Only this server's part of ~/.drakkar-host: its runs, Inbox and caches. The home is shared with "
             + "\(servers), so the agents' sign-in, secrets and session index stay. Only with Stop."
     }

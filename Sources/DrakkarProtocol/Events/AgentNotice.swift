@@ -87,8 +87,9 @@ package enum AgentNoticeDelivery: Hashable, Sendable {
     /// The last the host knows of each agent: its journal no longer holds the notices since the subscriber's
     /// place, which are not told again.
     case snapshot([AgentRecord])
-    /// A notice that does not read, or a subscription that failed and is asked again; nothing a user sees.
-    case trouble(String)
+    /// A notice that does not read, or a subscription that failed and is asked again; nothing a user sees. The
+    /// detail is what failed, for the log's private part.
+    case trouble(String, detail: String? = nil)
 }
 
 extension HostClient {
@@ -135,7 +136,7 @@ extension HostClient {
             do {
                 return .snapshot(try payload.decode([AgentRecord].self))
             } catch {
-                return .trouble("The agents' snapshot does not read: \(error)")
+                return .trouble("The agents' snapshot does not read", detail: String(describing: error))
             }
         }
     }
@@ -189,7 +190,8 @@ private actor AgentNoticeFollower {
                 waitBeforeAsking = true
                 if !failing {
                     failing = true
-                    told.append(.trouble("Following the agents failed, asking again: \(error)"))
+                    let detail = String(describing: error)
+                    told.append(.trouble("Following the agents failed, asking again", detail: detail))
                 }
             }
         }

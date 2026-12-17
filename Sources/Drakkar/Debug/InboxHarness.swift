@@ -26,23 +26,25 @@ enum InboxHarnessServices {
             control: SystemLaunchControl(processes: runner)
         )
         let client = HarnessAutomations.client(folder: folder, trash: trash)
-        return AutomationServices(
+        let connections = ConnectionServices(
             folder: folder,
-            host: HostAutomations(client: client),
-            inbox: HostInbox(client: client),
-            connections: ConnectionsConfig(folder: folder, keychain: ThrowawayKeychain()),
-            background: AutomationBackgroundControl(
-                agent: agent,
-                ownsJob: false,
-                processes: runner,
-                program: "/usr/bin/true"
-            ),
-            launchAgent: agent,
-            isFromApp: false,
-            usesStandardFolder: false,
+            keychain: ThrowawayKeychain(),
             client: MCPClient(clientVersion: "0.0.0"),
-            processes: runner,
-            home: root
+            processes: runner
+        )
+        return AutomationAssembly.services(
+            folder: folder,
+            thisMac: client,
+            home: root,
+            connections: connections,
+            job: AutomationAssembly.Job(
+                agent: agent,
+                program: "/usr/bin/true",
+                processes: runner,
+                ownsJob: false,
+                isFromApp: false,
+                usesStandardFolder: false
+            )
         )
     }
 
@@ -57,9 +59,9 @@ enum InboxHarnessServices {
         let chats = UUID()
         let check = UUID()
         let root = project.project.root
-        let path = FilePaths.plainPath(of: root)
-        let other = FilePaths.plainPath(
-            of: root.deletingLastPathComponent().appending(path: "Primrose", directoryHint: .isDirectory)
+        let path = PathKey.plain(root)
+        let other = PathKey.plain(
+            root.deletingLastPathComponent().appending(path: "Primrose", directoryHint: .isDirectory)
         )
         Task {
             let automations = store.automations

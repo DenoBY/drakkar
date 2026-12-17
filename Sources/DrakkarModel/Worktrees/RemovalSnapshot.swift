@@ -132,6 +132,11 @@ package struct RemovalSnapshot: Sendable, Hashable, Codable {
         return confirmed
     }
 
+    /// Why a Delete the user confirmed stops: `files` turned up uncommitted since the dialog read the workspace.
+    package static func newUncommitted(_ files: [String]) -> String {
+        "New uncommitted files: " + files.joined(separator: ", ")
+    }
+
     /// What changed in a workspace since a dialog or an agent's Delete read it, `nil` when nothing did.
     ///
     /// - Parameters:
@@ -154,13 +159,13 @@ package struct RemovalSnapshot: Sendable, Hashable, Codable {
     ) -> String? {
         let added = Set(nowUncommitted).subtracting(uncommitted)
         if !added.isEmpty {
-            return "New uncommitted files: " + added.sorted().joined(separator: ", ")
+            return newUncommitted(added.sorted())
         }
         if let tip, nowHead != tip {
             return "The branch got new commits."
         }
         if nowCommits > unmerged {
-            return TranscriptPhrase.plural(nowCommits, "commit is", "commits are") + " not in \(target)."
+            return plural(nowCommits, "commit is", "commits are") + " not in \(target)."
         }
         return nil
     }
@@ -170,6 +175,10 @@ package struct RemovalSnapshot: Sendable, Hashable, Codable {
     package static func keptTitle(_ name: String, merged: Bool) -> String {
         merged ? "Merged; \(name) kept" : "\(name) not deleted"
     }
+
+    /// Why a Delete stopped when the workspace changed under it without a reason of its own, such as going from the
+    /// list.
+    package static let changedMeanwhile = "It changed while the Delete started. Try again."
 
     /// Why a Delete deferred to the end of its agent's turn does not run: the turn ended otherwise.
     package static func turnEndedUnfinished(agent: AgentKind) -> String {
@@ -300,10 +309,10 @@ package struct RemovalSnapshot: Sendable, Hashable, Codable {
             guard !choice.confirmedLosingWork, !entry.isTarget else { continue }
             var work: [String] = []
             if entry.uncommittedFiles > 0 {
-                work.append(TranscriptPhrase.plural(entry.uncommittedFiles, "uncommitted file", "uncommitted files"))
+                work.append(plural(entry.uncommittedFiles, "uncommitted file", "uncommitted files"))
             }
             if entry.lostCommits > 0 {
-                work.append(TranscriptPhrase.plural(entry.lostCommits, "commit", "commits") + " on no other branch")
+                work.append(plural(entry.lostCommits, "commit", "commits") + " on no other branch")
             }
             if !work.isEmpty { sentences.append("\(name) has " + work.joined(separator: " and ") + ".") }
         }

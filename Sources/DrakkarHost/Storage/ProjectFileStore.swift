@@ -9,8 +9,7 @@ import DrakkarModel
 
 /// The content of a project's file in a ``ProjectFileStore``.
 protocol ProjectFileContent: Codable, Sendable {
-    /// Version of the file layout; a file from a newer Drakkar is not read.
-    static var currentVersion: Int { get }
+    associatedtype Versions: DataFileVersions
     /// What the store logs, such as `Backlog`.
     static var name: String { get }
 
@@ -26,8 +25,9 @@ protocol ProjectFileContent: Codable, Sendable {
 /// 0600: what these files hold quotes code.
 ///
 /// The store holds each project's content once read, and writes a change at once. A broken file is moved aside
-/// (`<name>.broken.json`) and the project starts empty; a file of another layout, older or newer, or one that cannot be
-/// read, stays as it is and is not written over in this run. A content that tests empty is written as no file at all.
+/// (`<name>.broken.json`) and the project starts empty, and so does one older than the oldest layout read
+/// (`<name>.v<N>.old.json`); a newer file, an older one that could not be moved, or one that cannot be read, stays as
+/// it is and is not written over in this run. A content that tests empty is written as no file at all.
 actor ProjectFileStore<Content: ProjectFileContent> {
     private let folder: URL?
     private let log: DrakkarLog
@@ -90,9 +90,9 @@ actor ProjectFileStore<Content: ProjectFileContent> {
         case .unreadable(let reason):
             log.error("\(Content.name) not read", detail: reason)
         case .newer(let version), .older(let version):
-            // A newer layout could hold what this version does not know, and the next write would erase it; only the
-            // last release's layout is supported, so an older one is left too.
-            log.error("\(Content.name) is of version \(version), not \(Content.currentVersion); left as it is")
+            // A newer layout could hold what this version does not know, and the next write would erase it; an older
+            // one is here only when it could not be set aside.
+            log.error("\(Content.name) is of version \(version), not \(file.version); left as it is")
         case .broken:
             log.error("\(Content.name) file is broken; set aside")
             if file.setAside() == nil { keptFiles.insert(project) }
@@ -124,7 +124,7 @@ actor ProjectFileStore<Content: ProjectFileContent> {
         }
     }
 
-    private func file(of project: String) -> VersionedFile<Content>? {
+    func file(of project: String) -> VersionedFile<Content>? {
         guard let folder else { return nil }
         let digest = SHA256Digest.digest(of: Data(project.utf8)).prefix(8)
         let name = digest.map { byte in
@@ -133,7 +133,7 @@ actor ProjectFileStore<Content: ProjectFileContent> {
         }.joined()
         return VersionedFile(
             url: folder.appending(path: "\(name).json", directoryHint: .notDirectory),
-            version: Content.currentVersion,
+            versions: Content.Versions.self,
             mode: 0o600
         )
     }
@@ -141,7 +141,18 @@ actor ProjectFileStore<Content: ProjectFileContent> {
 
 /// What a project's file in `backlog/` holds: the machine's replica of the project's backlog.
 struct BacklogFile: ProjectFileContent {
-    static let currentVersion = 2
+    enum Versions: Int, DataFileVersions {
+        case v2 = 2
+
+        static let kind = DataFileKind.userData
+
+        func upgraded(_ file: JSONValue) -> JSONValue? {
+            switch self {
+            case .v2: nil
+            }
+        }
+    }
+
     static let name = "Backlog"
     /// The folder the files go in, in the host's data folder.
     static let folderName = "backlog"
@@ -167,7 +178,18 @@ struct BacklogFile: ProjectFileContent {
 
 /// What a project's file in `review-notes/` holds.
 struct ReviewNotesFile: ProjectFileContent {
-    static let currentVersion = 1
+    enum Versions: Int, DataFileVersions {
+        case v1 = 1
+
+        static let kind = DataFileKind.userData
+
+        func upgraded(_ file: JSONValue) -> JSONValue? {
+            switch self {
+            case .v1: nil
+            }
+        }
+    }
+
     static let name = "Review notes"
     /// The folder the files go in, in the host's data folder.
     static let folderName = "review-notes"

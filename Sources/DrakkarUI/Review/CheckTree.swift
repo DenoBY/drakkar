@@ -188,7 +188,7 @@ final class CheckTree: FlippedView {
                     ? TextLabel(sections[section].title, font: ReviewType.folder, color: Theme.Color.textPrimary)
                     : DialogParts.caps(sections[section].title),
                 trailing: TextLabel(
-                    ReviewNaming.plural(sections[section].files.count, "file", "files"),
+                    plural(sections[section].files.count, "file", "files"),
                     style: mono,
                     color: Theme.Color.textMuted
                 )
@@ -201,7 +201,7 @@ final class CheckTree: FlippedView {
                 icon: .folder,
                 name: TextLabel(name, font: ReviewType.folder, color: Theme.Color.textPrimary),
                 trailing: TextLabel(
-                    ReviewNaming.plural(fileCount, "file", "files"),
+                    plural(fileCount, "file", "files"),
                     style: mono,
                     color: Theme.Color.textMuted
                 )
@@ -422,7 +422,7 @@ private final class CheckTreeRow: Surface {
         resolveHint = hint as NSString
         let note = TextLabel(
             "conflicted",
-            font: DesignTokens.Text.small.resized(to: DesignTokens.Text.monoSmall.size),
+            font: DesignTokens.Text.caption.nsFont,
             color: Theme.Color.statusError
         )
         let resolve = TextLabel("Resolve…", style: DesignTokens.Text.small, color: Theme.Color.accentText)

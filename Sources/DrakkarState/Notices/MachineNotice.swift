@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarModel
 import Foundation
 
 /// News of a machine the window tells: a workspace moved there, its host started anew under open sessions, Claude's
@@ -37,7 +38,7 @@ package enum MachineNotice: Sendable, Hashable {
         case .moved(let moved): ("\(moved.workspace) moved to \(moved.machine)", moved.detail)
         case .restarted(let machine, let sessions, let at): ("\(machine) restarted", Self.ended(sessions, at: at))
         case .signInExpired(let machine, let agents):
-            ("Sign in to Claude on \(machine)", Self.waiting(agents))
+            ("Sign in to \(AgentKind.serverAgent.displayName) on \(machine)", Self.waiting(agents))
         case .attention(let concern): (concern.title, concern.text)
         case .away(let summary): (summary.systemNotification.title, summary.systemNotification.body)
         case .linkLost(let machine, let reconnecting):
@@ -94,13 +95,13 @@ package struct MovedWorkspace: Sendable, Hashable {
         self.setup = setup
     }
 
-    /// `2 Claude tabs reopened there; each continues its conversation with your next message. Setup ran: uv sync.`;
+    /// `2 agent tabs reopened there; each continues its conversation with your next message. Setup ran: uv sync.`;
     /// `nil` with neither.
     package var detail: String? {
         var parts: [String] = []
         if agentTabs > 0 {
             parts.append(
-                "\(agentTabs) Claude tab\(agentTabs == 1 ? "" : "s") reopened there; each continues its "
+                "\(plural(agentTabs, "agent tab")) reopened there; each continues its "
                     + "conversation with your next message."
             )
         }
@@ -169,21 +170,17 @@ package struct AwaySummary: Hashable, Sendable {
 
     /// `12 events on dev-1, dev-2 since 23:40 · 2 agents wait for an answer`.
     package var text: String {
-        var text = "\(Self.count(events, "event")) on \(machines.joined(separator: ", ")) since \(since)"
-        if waiting > 0 { text += " · \(Self.count(waiting, "agent")) \(waiting == 1 ? "waits" : "wait") for an answer" }
+        var text = "\(plural(events, "event")) on \(machines.joined(separator: ", ")) since \(since)"
+        if waiting > 0 { text += " · \(plural(waiting, "agent")) \(waiting == 1 ? "waits" : "wait") for an answer" }
         return text
     }
 
     /// The words of the one macOS banner for all of them.
     package var systemNotification: (title: String, body: String) {
         let body =
-            "\(Self.count(events, "event")) on your servers"
+            "\(plural(events, "event")) on your servers"
             + (waiting > 0
-                ? "; \(Self.count(waiting, "agent")) \(waiting == 1 ? "waits" : "wait") for an answer." : ".")
+                ? "; \(plural(waiting, "agent")) \(waiting == 1 ? "waits" : "wait") for an answer." : ".")
         return (title, body)
-    }
-
-    private static func count(_ count: Int, _ noun: String) -> String {
-        count == 1 ? "1 \(noun)" : "\(count) \(noun)s"
     }
 }

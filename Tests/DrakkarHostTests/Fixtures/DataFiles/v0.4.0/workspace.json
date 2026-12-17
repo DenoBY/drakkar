@@ -1,0 +1,11 @@
+{
+  "copy" : [
+    ".env",
+    "config/"
+  ],
+  "setup" : "npm ci",
+  "sync" : [
+    "data/"
+  ],
+  "teardown" : "make clean"
+}

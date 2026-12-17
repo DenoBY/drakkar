@@ -28,27 +28,28 @@ package struct SpawnRunner: ProcessRunner {
 
     package func stream(_ request: ProcessRequest) -> AsyncThrowingStream<ProcessEvent, any Error> {
         let output = ProcessOutput()
-        let run = Task { await Self.run(request, into: output) }
+        let run = Task { output.finish(throwing: await Self.run(request, into: output)) }
         output.whenConsumerLeaves { run.cancel() }
         return output.events
     }
 
+    /// Runs the request, its script file removed by the time it returns.
+    ///
+    /// - Returns: Why the run failed; `nil` when the program exited, its status told.
     private static func run(
         _ request: ProcessRequest,
         into continuation: ProcessOutput
-    ) async {
+    ) async -> ProcessError? {
         let runsScript = request.scriptIsProgram && request.script != nil
         guard let program = runsScript ? request.executable : executable(request.executable) else {
             request.streamedInput?.end()
-            continuation.finish(throwing: ProcessError.executableNotFound(request.executable))
-            return
+            return .executableNotFound(request.executable)
         }
         let scriptFile: String?
         if let script = request.script {
             guard let file = writeScript(script, mode: runsScript ? 0o700 : 0o600) else {
                 request.streamedInput?.end()
-                continuation.finish(throwing: ProcessError.launchFailed(executable: program, reason: "no script file"))
-                return
+                return .launchFailed(executable: program, reason: "no script file")
             }
             scriptFile = file
         } else {
@@ -65,8 +66,7 @@ package struct SpawnRunner: ProcessRunner {
         } catch {
             removeScript()
             request.streamedInput?.end()
-            continuation.finish(throwing: ProcessError.launchFailed(executable: program, reason: "\(error)"))
-            return
+            return .launchFailed(executable: program, reason: "\(error)")
         }
         var options = Spawn.Options()
         options.directory = request.currentDirectory?.path(percentEncoded: false)
@@ -79,8 +79,7 @@ package struct SpawnRunner: ProcessRunner {
             stdio.closeAll()
             removeScript()
             request.streamedInput?.end()
-            continuation.finish(throwing: ProcessError.launchFailed(executable: program, reason: "\(error)"))
-            return
+            return .launchFailed(executable: program, reason: "\(error)")
         }
         stdio.closeChildEnds()
         if let input = stdio.pipes.input { feed(request, to: input.write) }
@@ -114,11 +113,10 @@ package struct SpawnRunner: ProcessRunner {
         for (descriptor, _) in stdio.read { POSIX.closeDescriptor(descriptor) }
         removeScript()
         if await stopper.timedOut {
-            continuation.finish(throwing: ProcessError.timedOut(executable: program))
-            return
+            return .timedOut(executable: program)
         }
         continuation.yield(.exited(status))
-        continuation.finish()
+        return nil
     }
 
     /// Writes the request's stdin to the pipe on a thread of its own and closes it: its bytes at once, or what the
@@ -335,7 +333,8 @@ private actor Stopper {
     let target: pid_t
     let grace: Duration
     private(set) var timedOut = false
-    private var stopping = false
+    /// The grace after SIGTERM, once a stop came.
+    private var graceRunning: Task<Void, Never>?
     private var gone = false
 
     init(target: pid_t, grace: Duration) {
@@ -345,19 +344,27 @@ private actor Stopper {
 
     func stop(timedOut: Bool) async {
         if timedOut { self.timedOut = true }
-        guard !stopping, !gone else { return }
-        stopping = true
+        guard graceRunning == nil, !gone else { return }
         kill(target, SIGTERM)
-        try? await Task.sleep(for: grace)
+        let duration = grace
+        let waiting = Task { _ = try? await Task.sleep(for: duration) }
+        graceRunning = waiting
+        await waiting.value
         // A pid that was waited for may be another program by now; a group's children outlive the program that led
         // them, and its number stays theirs while one of them runs: a group that is gone gives ESRCH.
         guard !gone || target < 0 else { return }
         kill(target, SIGKILL)
     }
 
-    /// The program was waited for: no signal goes to its pid any more.
-    func exited() {
+    /// Notes that the program was waited for: no signal goes to its pid any more.
+    ///
+    /// A group a stop reached and that still has a member gets the rest of its stop first: the run ends only once the
+    /// group is gone or got SIGKILL, so an owner that ends its process after it leaves none of them behind.
+    func exited() async {
         gone = true
+        guard target < 0, let graceRunning, kill(target, 0) == 0 else { return }
+        await graceRunning.value
+        kill(target, SIGKILL)
     }
 }
 

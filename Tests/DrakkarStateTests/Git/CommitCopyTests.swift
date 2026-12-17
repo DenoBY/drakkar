@@ -51,12 +51,7 @@ private final class DiskRepository {
             .appending(path: "drakkar-commit-\(UUID().uuidString)", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         // git prints real paths; /var is a symlink to /private/var, which Foundation keeps.
-        let real =
-            realpath(folder.path(percentEncoded: false), nil).map { path in
-                defer { free(path) }
-                return String(cString: path)
-            } ?? folder.path(percentEncoded: false)
-        base = URL(filePath: real, directoryHint: .isDirectory)
+        base = URL(filePath: PathKey.real(folder), directoryHint: .isDirectory)
         root = base.appending(path: "repo", directoryHint: .isDirectory)
         workspaceRoot = root.appending(path: ".worktrees/ws-1", directoryHint: .isDirectory)
         client = CLIGitClient(runner: runner)
@@ -65,7 +60,7 @@ private final class DiskRepository {
         let claudeHome = ClaudeHome(root: base.appending(path: "claude", directoryHint: .isDirectory))
         app = AppStore(
             services: StoreServices(
-                git: client,
+                git: MachineGit(git: client, workspaceSettings: WorkspaceSettingsDisk(log: DrakkarLog.silent)),
                 worktrees: GitWorktreeManager(
                     git: client,
                     workspaceSettings: WorkspaceSettingsDisk(log: DrakkarLog.silent),
@@ -87,15 +82,16 @@ private final class DiskRepository {
                 fileWatcher: FakeWatcher(),
                 folderWatcher: FakeWatcher(),
                 files: DiskProbe(),
-                workspaceSettings: WorkspaceSettingsDisk(log: DrakkarLog.silent),
                 agentFiles: AgentFilesSync.onThisMac,
                 environment: [:],
                 inventory: DiskWorktreeInventory.onThisMac(git: client, claude: claudeHome, home: base),
                 occupancy: FakeOccupancy(),
                 commandLines: DarwinProcessTable(),
-                leftBehind: MachineProcesses.onThisMac(claude: claudeHome)
+                leftBehind: MachineProcesses.onThisMac(claude: claudeHome),
+                createFolder: { try FolderMaker().make(at: $0) }
             ),
-            thisMac: .inProcess()
+            thisMac: .inProcess(),
+            commandShortcut: { _, _ in nil }
         )
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         try await git("init", "--quiet", "--initial-branch=main")

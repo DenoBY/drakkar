@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarState
 
 /// The machine's name in a mono frame after a name in mixed lists: the branch name's colour in a solid
 /// control-border frame; offline faint and dashed; the name yellow or red when something is wrong there.
@@ -54,7 +55,7 @@ package final class MachineLabelView: NSView {
             xRadius: MachineMetrics.labelRadius,
             yRadius: MachineMetrics.labelRadius
         )
-        outline.lineWidth = 1
+        outline.lineWidth = Metrics.borderWidth
         if tone == .offline { outline.setLineDash(MachineMetrics.labelDash, count: 2, phase: 0) }
         tone.frameColor.nsColor.setStroke()
         outline.stroke()

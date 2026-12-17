@@ -61,7 +61,7 @@ package enum ConnectionsMetrics {
     static let secretRowHeight = Scale.length(34)
     static let secretValueWidth = Scale.length(64)
     static let sideInset: CGFloat = DesignTokens.Space.s20
-    static let toolRowHeight = Scale.length(26)
+    static let toolRowHeight: CGFloat = DesignTokens.Size.s26
     static let toolNameWidth = Scale.length(170)
     static let toolsBottom: CGFloat = DesignTokens.Space.s8
     static let configMaxHeight = Scale.length(240)
@@ -73,19 +73,12 @@ package enum ConnectionsMetrics {
     static let portWidth = Scale.length(72)
     static let pairGap: CGFloat = DesignTokens.Space.s8
     static let keyCut = 26
-    static let reasonInsets = EdgeInsets(
-        top: DesignTokens.Space.s10,
-        leading: DesignTokens.Space.s12,
-        bottom: DesignTokens.Space.s10,
-        trailing: DesignTokens.Space.s12
-    )
     static let reasonGap: CGFloat = DesignTokens.Space.s8
     /// After a machine's name in SIGN-IN, past the row's own 8: its words line up with the values of Bound to and
     /// Environment, 12 past their label column.
     static let signInNameGap: CGFloat = DesignTokens.Space.s4
     /// Under the box of a machine's failed sign-in.
     static let signInBoxBottom: CGFloat = DesignTokens.Space.s10
-    static let reasonBottom: CGFloat = DesignTokens.Space.s12
     static let errorInsets = EdgeInsets(
         top: DesignTokens.Space.s8,
         leading: DesignTokens.Space.s20,
@@ -98,13 +91,9 @@ package enum ConnectionsMetrics {
         bottom: DesignTokens.Space.s12,
         trailing: DesignTokens.Space.s20
     )
-    static let hintSize = DesignTokens.Text.hint.size
     static let rowMenuWidth = Scale.length(220)
     static let emptyTextWidth = Scale.length(400)
-    static let emptyGap: CGFloat = DesignTokens.Space.s6
-    static let emptyButtonsTop: CGFloat = DesignTokens.Space.s10
     static let nameTop: CGFloat = DesignTokens.Space.s4
-    static let actionButtonPadding: CGFloat = DesignTokens.Space.s10
 }
 
 enum ConnectionMenu {
@@ -200,7 +189,7 @@ struct SettingsConnectionsPage: View {
                     .padding(.top, DesignTokens.Space.s2)
                 }
                 if let problem = store.snapshot.fileProblem {
-                    Text(problem.description)
+                    Text(ErrorText.of(problem))
                         .font(fonts.small)
                         .foregroundStyle(Theme.Color.statusError.color)
                         .fixedSize(horizontal: false, vertical: true)
@@ -214,12 +203,9 @@ struct SettingsConnectionsPage: View {
             }
             Spacer(minLength: 0)
             if !entries.isEmpty, let source = store.importSource {
-                FlowBorderedButton(highlighted: model.isHighlighted(.connectionList)) {
+                KitButton(title: "Import from \(source)", highlighted: model.isHighlighted(.connectionList)) {
                     model.openImport()
-                } label: {
-                    Text("Import from \(source)").font(fonts.field).foregroundStyle(Theme.Color.textBody.color)
                 }
-                .accessibilityLabel("Import from \(source)")
             }
         }
         .padding(FlowsSettingsMetrics.headInsets)
@@ -313,28 +299,19 @@ struct SettingsConnectionsPage: View {
     }
 
     private var addButton: some View {
-        FlowBorderedButton(
+        KitButton(
+            title: "Add",
+            icon: .plus,
+            opensMenu: true,
             isOpen: model.openMenu == ConnectionMenu.add,
             highlighted: model.isHighlighted(.connectionList)
         ) {
             model.openMenu = model.openMenu == ConnectionMenu.add ? nil : ConnectionMenu.add
-        } label: {
-            HStack(spacing: DesignTokens.Space.s6) {
-                SettingsIcon(data: Icon.plus.pathData)
-                    .icon(
-                        size: FlowsSettingsMetrics.smallIcon,
-                        color: Theme.Color.textBody.color,
-                        lineWidth: Icon.plus.strokeWidth
-                    )
-                Text("Add").font(fonts.field).foregroundStyle(Theme.Color.textBody.color)
-                FlowChevronDown()
-            }
         }
-        .accessibilityLabel("Add")
         .settingsMenu(
             isOpen: model.openMenu == ConnectionMenu.add,
             alignment: .bottomLeading,
-            below: DesignTokens.Size.control,
+            below: Metrics.dialogButtonHeight,
             opensUp: true
         ) {
             SettingsMenu(items: Self.addItems, width: ConnectionsMetrics.rowMenuWidth, leadingSlot: true) { id in
@@ -351,7 +328,7 @@ struct SettingsConnectionsPage: View {
 
     private static let addItems = [
         SettingsMenuItem(id: "connection", label: "Add connection", icon: Icon.link.pathData),
-        SettingsMenuItem(id: newFolderItem, label: "New Folder", icon: Icon.folder.pathData),
+        SettingsMenuItem(id: newFolderItem, label: "New folder", icon: Icon.folder.pathData),
     ]
 
     // MARK: - Dragging
@@ -534,9 +511,9 @@ struct SettingsConnectionsPage: View {
                 isCurrent: name == folder
             )
         }
-        items.append(SettingsMenuItem(id: Self.newFolderItem, label: "New Folder…", icon: Icon.plus.pathData))
+        items.append(SettingsMenuItem(id: Self.newFolderItem, label: "New folder…", icon: Icon.plus.pathData))
         if folder != nil {
-            items.append(SettingsMenuItem(id: Self.unfileItem, label: "Remove from Folder", icon: Icon.close.pathData))
+            items.append(SettingsMenuItem(id: Self.unfileItem, label: "Remove from folder", icon: Icon.close.pathData))
         }
         items.append(
             SettingsMenuItem(
@@ -749,39 +726,20 @@ struct ConnectionKindIcon: View {
 /// The right side while there are no connections.
 private struct ConnectionsEmptyPane: View {
     var model: SettingsModel
-    @Environment(\.settingsFonts) private var fonts
 
     var body: some View {
-        VStack(spacing: ConnectionsMetrics.emptyGap) {
-            SettingsIcon(data: SettingsPage.connections.icon)
-                .icon(size: Metrics.emptyStateIcon, color: Theme.Color.borderControl.color)
-                .padding(.bottom, Metrics.emptyStateIconGap - ConnectionsMetrics.emptyGap)
-            Text(ConnectionsPage.emptyTitle)
-                .font(fonts.title)
-                .foregroundStyle(Theme.Color.textPrimary.color)
-            Text(ConnectionsPage.emptyText(importSource: model.app.connections.importSource))
-                .font(fonts.body)
-                .foregroundStyle(Theme.Color.textMuted.color)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: ConnectionsMetrics.emptyTextWidth)
-            HStack(spacing: DesignTokens.Space.s8) {
-                AllowButton(title: "Add connection", padding: ConnectionsMetrics.actionButtonPadding) {
-                    model.openAddConnection()
-                }
-                if let source = model.app.connections.importSource {
-                    FlowBorderedButton {
-                        model.openImport()
-                    } label: {
-                        Text("Import from \(source)").font(fonts.field).foregroundStyle(Theme.Color.textBody.color)
-                    }
-                    .accessibilityLabel("Import from \(source)")
-                }
+        let source = model.app.connections.importSource
+        KitEmptyState(
+            icon: SettingsPage.connections.icon,
+            title: ConnectionsPage.emptyTitle,
+            message: ConnectionsPage.emptyText(importSource: source),
+            messageWidth: ConnectionsMetrics.emptyTextWidth
+        ) {
+            if let source {
+                KitButton(title: "Import from \(source)") { model.openImport() }
             }
-            .padding(.top, ConnectionsMetrics.emptyButtonsTop)
+            KitButton(title: "Add connection", style: .primary) { model.openAddConnection() }
         }
-        .padding(DesignTokens.Space.s24)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
@@ -872,7 +830,7 @@ extension SettingsModel {
                 if state.selected == name { state.select(nil) }
             } catch {
                 Self.connectionsLog.error("Delete failed", detail: error.description)
-                state.changeProblems[name] = error.description
+                state.changeProblems[name] = ErrorText.of(error)
             }
         }
     }

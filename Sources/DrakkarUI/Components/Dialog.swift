@@ -1,11 +1,12 @@
 import AppKit
 import DrakkarCore
+import DrakkarState
 
 /// Sizes of dialogs: footer `padding: 14px 16px`, body `padding: 14px 16px 0`, margins around the card.
 enum DialogMetrics {
-    static let footerPadding = Scale.length(14)
+    static let footerPadding: CGFloat = DesignTokens.Space.s14
     static let bodyInsets = NSEdgeInsets(
-        top: Scale.length(14),
+        top: DesignTokens.Space.s14,
         left: DesignTokens.Space.s16,
         bottom: 0,
         right: DesignTokens.Space.s16
@@ -13,9 +14,9 @@ enum DialogMetrics {
     /// The card keeps half of this to the window on each side, across and up and down.
     static let windowMargin: CGFloat = 64
     /// Under a body that scrolls, so its last row does not touch the line over the footer.
-    static let scrollingBodyBottom = Scale.length(14)
+    static let scrollingBodyBottom: CGFloat = DesignTokens.Space.s14
     /// The card's border.
-    static let border: CGFloat = 1
+    static let border = Metrics.borderWidth
     /// A footer with buttons on the left puts its key hint on a row of its own under them
     /// (buttons `padding: 14px 16px 6px`, hint `padding: 0 16px 12px`, mono 11).
     static let hintRowGap: CGFloat = DesignTokens.Space.s6

@@ -52,7 +52,7 @@ final class FilesHarness {
         let trash = FileFlowStore.trash(into: support.url.appending(path: "Trash", directoryHint: .isDirectory))
         let (thisMac, thisMacHooks) = AppDelegate.makeThisMacEngine(
             trash: { _ = try trash($0) },
-            storage: ThisMacHost.storage(in: support, appState: appState),
+            storage: ThisMacHost.storage(in: support),
             claude: ClaudeFolders(root: homes.claude.root),
             home: homes.home,
             ask: AskHarnessSample.parts
@@ -60,7 +60,7 @@ final class FilesHarness {
         let git = HostGitClient(client: thisMac.client)
         let watcher = SystemFileWatcher(folders: FSEventsWatcher())
         let services = StoreServices(
-            git: git,
+            git: MachineGit(git: git, workspaceSettings: HostWorkspaceSettings(client: thisMac.client)),
             worktrees: homes.worktrees(
                 git: git,
                 workspaceSettings: HostWorkspaceSettings(client: thisMac.client),
@@ -86,15 +86,15 @@ final class FilesHarness {
             fileWatcher: watcher,
             folderWatcher: HostFolderWatcher(client: thisMac.client),
             files: ThisMacHost.fileProbe(of: thisMac.client),
-            workspaceSettings: HostWorkspaceSettings(client: thisMac.client),
             agentFiles: HostAgentFiles(client: thisMac.client),
             inventory: HostWorktrees(client: thisMac.client),
             occupancy: HostWorktrees(client: thisMac.client),
             preferences: HostProjectPreferences(client: thisMac.client),
             commandLines: DarwinProcessTable(),
             leftBehind: HostWorktrees(client: thisMac.client),
+            createFolder: { try FolderMaker().make(at: $0) }
         )
-        store = AppStore(services: services, thisMac: thisMac)
+        store = AppStore(services: services, thisMac: thisMac, commandShortcut: Keymap.keys(ofNamed:in:))
         hostClient = thisMac.client
         let pool = TerminalPool(app: terminalApp, store: store, files: LocalMacFiles())
         let locator = LanguageServerLocator.standard()
@@ -196,13 +196,13 @@ final class FilesHarness {
             files.filter = .changes
         case "quick", "quickexcluded":
             files.setQuickOpenIncludesExcluded(state == "quickexcluded", in: files.active?.copy ?? files.copyPath)
-            hooks.openFile?(project)
+            hooks.perform(.openFile(project))
             await settle(0.3)
             type("conn", in: window)
         case "find", "findempty":
             let none = "n  func zzqx no such thing in any file at all"
             files.search.query = TextQuery(state == "find" ? "reconnect" : none)
-            hooks.findInFiles?(project)
+            hooks.perform(.findInFiles(project))
         case "findbar", "replace", "findclose":
             await openFindBar(replace: state == "replace", in: window)
         case "savefailed":

@@ -81,7 +81,7 @@ package final class FileSearch {
     @ObservationIgnored package var timeLimit = TextQuery.timeLimit
 
     @ObservationIgnored weak var store: FilesStore?
-    @ObservationIgnored private let files: any ProjectFiles
+    @ObservationIgnored let files: any ProjectFiles
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var loadingTask: Task<Void, Never>?
     /// Counts searches started, so a slower earlier one never shows its hits over a later one.
@@ -145,7 +145,7 @@ package final class FileSearch {
         defer { if current == runs { finish() } }
         let lines: [GrepLine]
         do {
-            lines = try await store.searchProjects(request, in: copy, limit: Self.lineLimit)
+            lines = try await searchProjects(request, in: copy, limit: Self.lineLimit)
         } catch is CancellationError {
             return
         } catch {
@@ -206,13 +206,13 @@ package final class FileSearch {
     /// Runs the second pass, over the files git ignores, and adds its hits under the others, `lines` being what the
     /// first found; in a big project git reads those files for seconds, and the others show by then.
     private func addIgnored(_ run: SearchRun, after lines: [GrepLine]) async {
-        guard !isTruncated, let store else { return }
+        guard !isTruncated, store != nil else { return }
         pass = .ignored
         var request = run.request
         request.pass = .ignored
         let more: [GrepLine]
         do {
-            more = try await store.searchProjects(request, in: run.copy, limit: Self.lineLimit - lines.count)
+            more = try await searchProjects(request, in: run.copy, limit: Self.lineLimit - lines.count)
         } catch {
             // The hits shown stand; a failure of the ignored files says nothing over them.
             return

@@ -44,7 +44,8 @@ package struct DiskWorktreeInventory: WorktreeInventory {
         self.log = log
     }
 
-    package func inventory(of repository: URL, legacyFolder: String, drakkarRoot: URL?) async throws -> Inventory {
+    package func inventory(of repository: URL, inRepositoryFolder: String, drakkarRoot: URL?) async throws -> Inventory
+    {
         var listed = try await git.worktrees(in: repository)
         for index in listed.indices {
             listed[index].path = WorktreePaths.canonical(listed[index].path)
@@ -73,7 +74,7 @@ package struct DiskWorktreeInventory: WorktreeInventory {
         }
         let context = ClassifierContext(
             mainRoot: main.path,
-            legacyFolder: legacyFolder,
+            inRepositoryFolder: inRepositoryFolder,
             drakkarRoot: drakkarRoot.map(WorktreePaths.canonical),
             home: WorktreePaths.canonical(home),
             agents: agents
@@ -123,7 +124,7 @@ package struct DiskWorktreeInventory: WorktreeInventory {
             let stored = readLearnedParent(gitdir: gitdir)
             if let live = liveParent(of: entries[index], probe: probe, among: candidates, entries: entries) {
                 entries[index].parent = live
-                if stored.map(WorktreePaths.realPath) != WorktreePaths.realPath(live) {
+                if stored.map({ PathKey.real(standardizing: $0) }) != PathKey.real(standardizing: live) {
                     writeLearnedParent(live, gitdir: gitdir)
                 }
             } else if let stored,
@@ -148,16 +149,16 @@ package struct DiskWorktreeInventory: WorktreeInventory {
         guard case .agentLock(let lock) = copy.lock, let cwd = probe.holderFolder(of: lock) else {
             return nil
         }
-        let directory = WorktreePaths.realPath(cwd)
+        let directory = PathKey.real(standardizing: cwd)
         let holder =
             candidates
             .filter { candidate in
-                let folder = WorktreePaths.realPath(entries[candidate].worktree.path)
+                let folder = PathKey.real(standardizing: entries[candidate].worktree.path)
                 return PathKey.isWithin(directory, folder)
             }
             .max {
-                Self.directoryPath(entries[$0].worktree.path).count
-                    < Self.directoryPath(entries[$1].worktree.path).count
+                PathKey.standard(entries[$0].worktree.path).count
+                    < PathKey.standard(entries[$1].worktree.path).count
             }
         return holder.map { entries[$0].worktree.path }
     }
@@ -178,16 +179,28 @@ package struct DiskWorktreeInventory: WorktreeInventory {
     }
 
     /// What `drakkar-parent.json` holds.
-    private struct LearnedParent: Codable, Sendable {
+    struct LearnedParent: Codable, Sendable {
         var parent: String
         var learnedAt: Date
     }
 
+    private enum LearnedParentVersions: Int, DataFileVersions {
+        case v1 = 1
+
+        static let kind = DataFileKind.userData
+
+        func upgraded(_ file: JSONValue) -> JSONValue? {
+            switch self {
+            case .v1: nil
+            }
+        }
+    }
+
     /// The file, version 1 which it does not state.
-    private static func learnedParent(gitdir: URL) -> VersionedFile<LearnedParent> {
+    static func learnedParent(gitdir: URL) -> VersionedFile<LearnedParent> {
         VersionedFile(
             url: gitdir.appending(path: learnedParentFileName),
-            version: 1,
+            versions: LearnedParentVersions.self,
             stamp: .implied,
             coding: VersionedFileCoding.readable.dates(.iso8601)
         )
@@ -207,10 +220,11 @@ package struct DiskWorktreeInventory: WorktreeInventory {
         }
     }
 
+    /// Writes the parent learned, a broken file set aside first; a newer or unreadable one is left as it is.
     private func writeLearnedParent(_ parent: URL, gitdir: URL) {
+        let file = Self.learnedParent(gitdir: gitdir)
         do throws(VersionedFileError) {
-            let learned = LearnedParent(parent: parent.path(percentEncoded: false), learnedAt: Date())
-            try Self.learnedParent(gitdir: gitdir).write(learned)
+            try file.replace(with: LearnedParent(parent: parent.path(percentEncoded: false), learnedAt: Date()))
         } catch {
             // Only the memory is lost: the next scan while the agent runs learns the parent again.
             log.error("Cannot remember the parent of an agent copy", error: error)
@@ -223,13 +237,12 @@ package struct DiskWorktreeInventory: WorktreeInventory {
     static func nested(_ paths: [URL]) -> [URL: [String]] {
         var nested: [URL: [String]] = [:]
         for outer in paths {
-            let prefix = directoryPath(outer)
+            let folder = PathKey.standard(outer)
             let inside = paths.compactMap { inner -> String? in
-                let path = directoryPath(inner)
-                guard path != prefix, path.hasPrefix(prefix) else {
+                guard let path = PathKey.relative(PathKey.standard(inner), to: folder), !path.isEmpty else {
                     return nil
                 }
-                return String(path.dropFirst(prefix.count).dropLast())
+                return path
             }
             if !inside.isEmpty {
                 nested[outer] = inside.sorted()
@@ -238,18 +251,13 @@ package struct DiskWorktreeInventory: WorktreeInventory {
         return nested
     }
 
-    private static func directoryPath(_ url: URL) -> String {
-        let path = url.standardizedFileURL.path(percentEncoded: false)
-        return path.hasSuffix("/") ? path : path + "/"
-    }
-
     /// Returns whether `inner` is `outer` or lies inside it.
     private static func contains(_ outer: URL, _ inner: URL) -> Bool {
-        directoryPath(inner).hasPrefix(directoryPath(outer))
+        PathKey.isWithin(PathKey.standard(inner), PathKey.standard(outer))
     }
 
     private static func samePath(_ lhs: URL, _ rhs: URL) -> Bool {
-        WorktreePaths.realPath(lhs) == WorktreePaths.realPath(rhs)
+        PathKey.real(standardizing: lhs) == PathKey.real(standardizing: rhs)
     }
 
     private static func exists(_ url: URL) -> Bool {

@@ -6,7 +6,7 @@ import DrakkarState
 /// Sizes of the question of which version stays: 440 wide, a choice 28 tall with its 14-point ring.
 private enum ShareMetrics {
     static let width = Scale.length(440)
-    static let choiceHeight: CGFloat = DesignTokens.Space.s28
+    static let choiceHeight: CGFloat = DesignTokens.Size.s28
     static let ring: CGFloat = 14
     static let ringDot: CGFloat = 6
     /// The settings folder after the title of Share parts of `.claude/`: mono a point under the title's size.

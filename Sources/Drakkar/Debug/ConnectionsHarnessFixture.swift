@@ -8,13 +8,13 @@ import DrakkarUI
 import Foundation
 
 /// Settings › Connections for its screenshots: `DRAKKAR_HARNESS_STATE=settings-connections` with the panel of chats
-/// open, and `-add`, `-addjson`, `-addbad`, `-addsecret`, `-plain`, `-signin`, `-failed`, `-editfail`, `-jsonbad`,
-/// `-changesecret`, `-allow`, `-allowout`, `-addssh`, `-addsshpaste`, `-trust`, `-ssh`, `-sshok` (its test passed),
-/// `-sshchanged`, `-lastcall` (its last call failed, with the notice), `-rowmenu`, `-rename`, `-renamedup`,
-/// `-delused`, `-import`, `-empty`; with the folder primrose, `-folder` (its landing waits for Allow), `-folderenv`
-/// (its secret's env name), `-foldermove` (a move refused), `-foldername` (Drakkar's own name typed for a folder),
-/// `-folderbound` (primrose bound to the project Primrose, with its notice), `-folderbind` (the question before it)
-/// and `-foldermenu` (the bound folder's menu);
+/// open, and `-add`, `-addjson`, `-addbad`, `-addsecret`, `-plain`, `-signin`, `-failed`, `-exited` (a stdio server's
+/// test failed with what it printed), `-editfail`, `-jsonbad`, `-changesecret`, `-allow`, `-allowout`, `-addssh`,
+/// `-addsshpaste`, `-trust`, `-ssh`, `-sshok` (its test passed), `-sshchanged`, `-lastcall` (its last call failed,
+/// with the notice), `-rowmenu`, `-rename`, `-renamedup`, `-delused`, `-import`, `-empty`; with the folder primrose,
+/// `-folder` (its landing waits for Allow), `-folderenv` (its secret's env name), `-foldermove` (a move refused),
+/// `-foldername` (Drakkar's own name typed for a folder), `-folderbound` (primrose bound to the project Primrose, with
+/// its notice), `-folderbind` (the question before it) and `-foldermenu` (the bound folder's menu);
 /// `-oauth-<stage>`: atlassian, which signs in in the browser, in place of tracker (``ConnectionSignInsHarness``).
 ///
 /// Files stay in the harness's folder, values in memory, launchd untouched, and no server is asked: what a test
@@ -56,7 +56,13 @@ final class ConnectionsHarnessFixture {
     init(state: String, folder: AppSupportFolder, home: URL, runner: any ProcessRunner) {
         self.state = state
         self.home = home
-        config = ConnectionsConfig(folder: folder, keychain: ThrowawayKeychain())
+        let connections = ConnectionServices(
+            folder: folder,
+            keychain: ThrowawayKeychain(),
+            client: MCPClient(),
+            processes: runner
+        )
+        config = connections.config
         let agent = AutomationLaunchAgent(
             bundleID: "dev.drakkar.harness",
             launchAgents: home.appending(path: "LaunchAgents", directoryHint: .isDirectory),
@@ -67,23 +73,19 @@ final class ConnectionsHarnessFixture {
             folder: folder,
             trash: FileFlowStore.trash(into: home.appending(path: "Trash", directoryHint: .isDirectory))
         )
-        services = AutomationServices(
+        services = AutomationAssembly.services(
             folder: folder,
-            host: HostAutomations(client: client),
-            inbox: HostInbox(client: client),
-            connections: config,
-            background: AutomationBackgroundControl(
+            thisMac: client,
+            home: home,
+            connections: connections,
+            job: AutomationAssembly.Job(
                 agent: agent,
-                ownsJob: false,
+                program: "/usr/bin/false",
                 processes: runner,
-                program: "/usr/bin/false"
-            ),
-            launchAgent: agent,
-            isFromApp: false,
-            usesStandardFolder: false,
-            client: MCPClient(),
-            processes: runner,
-            home: home
+                ownsJob: false,
+                isFromApp: false,
+                usesStandardFolder: false
+            )
         )
     }
 
@@ -330,12 +332,25 @@ final class ConnectionsHarnessFixture {
                 of: "metrics"
             )
         }
+        if variant == "exited" {
+            let failure = ConnectionFailure(
+                .exited(code: 1),
+                detail: "The server exited with code 1 before it answered.",
+                fix: "Install the server, or check \"command\" in the config.",
+                output: """
+                    Error: LOGS_TOKEN is not set
+                        at main (file:///…/logs-mcp/dist/index.js:14:11)
+                    npm error code 1
+                    """
+            )
+            store.show(.failed(failure), of: "logs")
+        }
     }
 
     private static let selections = [
         "failed": "tracker", "changesecret": "tracker", "editfail": "metrics", "jsonbad": "metrics",
         "plain": "TELEGRAM_TOKEN", "ssh": "prod-logs", "sshok": "prod-logs", "sshchanged": "prod-logs",
-        "lastcall": "prod-logs", "allow": "logs", "import": "logs",
+        "lastcall": "prod-logs", "allow": "logs", "import": "logs", "exited": "logs",
         "delused": "browser", "folder": "primrose.landing", "folderenv": "primrose.API_KEY", "foldermove": "prod",
         "foldername": "prod", "folderbound": "primrose.prod", "folderbind": "primrose.prod",
         "foldermenu": "primrose.prod",

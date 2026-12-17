@@ -3,43 +3,6 @@ import DrakkarModel
 import DrakkarState
 import SwiftUI
 
-/// The box of a tool or a connection: on, off, or some of a connection's tools on.
-private struct AutomationToolBox: View {
-    enum Mark {
-        case on, off, mixed
-    }
-
-    var mark: Mark
-
-    var body: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: DesignTokens.Radius.xs)
-                .fill(mark == .off ? Theme.Color.surfaceTerminal.color : Theme.Color.accent.color)
-            RoundedRectangle(cornerRadius: DesignTokens.Radius.xs)
-                .strokeBorder((mark == .off ? Theme.Color.borderControl : Theme.Color.accent).color)
-            switch mark {
-            case .on:
-                SettingsIcon(data: Icon.check.pathData)
-                    .icon(
-                        size: FlowsSettingsMetrics.checkTick,
-                        color: Theme.Color.onAccent.color,
-                        lineWidth: FlowsSettingsMetrics.checkTickWidth
-                    )
-            case .mixed:
-                SettingsIcon(data: Icon.minus.pathData)
-                    .icon(
-                        size: FlowsSettingsMetrics.checkTick,
-                        color: Theme.Color.onAccent.color,
-                        lineWidth: FlowsSettingsMetrics.checkTickWidth
-                    )
-            case .off:
-                EmptyView()
-            }
-        }
-        .frame(width: FlowsSettingsMetrics.checkbox, height: FlowsSettingsMetrics.checkbox)
-    }
-}
-
 /// A command of the Commands list, with the × that takes it out.
 private struct AutomationCommandChip: View {
     var command: String
@@ -132,10 +95,10 @@ struct AutomationToolsTab: View {
             VStack(alignment: .leading, spacing: DesignTokens.Space.s10) {
                 HStack(alignment: .top, spacing: DesignTokens.Space.s12) {
                     Text("Everything is off until you turn it on. This folder's files are always allowed.")
-                        .font(fonts.font(DesignTokens.Text.caption, size: FlowsSettingsMetrics.captionSize))
+                        .font(fonts.font(DesignTokens.Text.hint))
                         .foregroundStyle(Theme.Color.textMuted.color)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                    SettingsButton(title: "Add connection…") { model.openAddConnection() }
+                    KitButton(title: "Add connection…") { model.openAddConnection() }
                 }
                 builtInGroup
                 drakkarGroup
@@ -170,7 +133,7 @@ struct AutomationToolsTab: View {
     private var builtInGroup: some View {
         let count = AutomationsPage.builtInCount(in: automation.tools)
         let total = AutomationsPage.builtInRowCount
-        let mark: AutomationToolBox.Mark = count == 0 ? .off : count == total ? .on : .mixed
+        let mark: KitCheckboxBox.Mark = count == 0 ? .off : count == total ? .on : .mixed
         return VStack(alignment: .leading, spacing: 0) {
             groupRow(name: "Built-in", mark: mark, count: "\(count) of \(total)", failed: false) {
                 change { AutomationsPage.togglingBuiltIn(in: $0) }
@@ -196,7 +159,7 @@ struct AutomationToolsTab: View {
                 change { AutomationsPage.togglingCommands(in: $0) }
             } label: {
                 HStack(spacing: DesignTokens.Space.s8) {
-                    AutomationToolBox(mark: commands == .off ? .off : .on)
+                    KitCheckboxBox(mark: commands == .off ? .off : .on)
                     Text("Commands")
                         .font(fonts.field)
                         .foregroundStyle(Theme.Color.textBody.color)
@@ -268,7 +231,7 @@ struct AutomationToolsTab: View {
     /// A muted line under a tool's row.
     private func hint(_ text: String) -> some View {
         Text(text)
-            .font(fonts.font(DesignTokens.Text.caption, size: FlowsSettingsMetrics.captionSize))
+            .font(fonts.font(DesignTokens.Text.hint))
             .foregroundStyle(Theme.Color.textMuted.color)
             .lineSpacing(AutomationsMetrics.hintLineGap)
             .fixedSize(horizontal: false, vertical: true)
@@ -291,7 +254,7 @@ struct AutomationToolsTab: View {
     @ViewBuilder private func group(_ group: AutomationToolGroup) -> some View {
         let names = group.tools.map(\.name)
         let onCount = names.count { automation.tools.contains($0) }
-        let mark: AutomationToolBox.Mark = onCount == 0 ? .off : onCount == names.count ? .on : .mixed
+        let mark: KitCheckboxBox.Mark = onCount == 0 ? .off : onCount == names.count ? .on : .mixed
         if group.isMissing {
             missingGroup(group, names: names, mark: mark)
         } else if let variable = group.variable {
@@ -310,7 +273,7 @@ struct AutomationToolsTab: View {
         _ group: AutomationToolGroup,
         names: [String],
         onCount: Int,
-        mark: AutomationToolBox.Mark
+        mark: KitCheckboxBox.Mark
     ) -> some View {
         groupRow(
             name: group.name,
@@ -331,9 +294,9 @@ struct AutomationToolsTab: View {
     @ViewBuilder private func missingGroup(
         _ group: AutomationToolGroup,
         names: [String],
-        mark: AutomationToolBox.Mark
+        mark: KitCheckboxBox.Mark
     ) -> some View {
-        let font = fonts.font(DesignTokens.Text.caption, size: FlowsSettingsMetrics.captionSize)
+        let font = fonts.font(DesignTokens.Text.hint)
         groupRow(name: group.name, mark: mark, count: "", failed: false, blocked: group.blockedWords) {
             toggle(names)
         }
@@ -377,7 +340,7 @@ struct AutomationToolsTab: View {
 
     private func groupRow(
         name: String,
-        mark: AutomationToolBox.Mark,
+        mark: KitCheckboxBox.Mark,
         count: String,
         failed: Bool,
         blocked: String? = nil,
@@ -385,16 +348,16 @@ struct AutomationToolsTab: View {
     ) -> some View {
         Button(action: toggle) {
             HStack(spacing: DesignTokens.Space.s8) {
-                AutomationToolBox(mark: mark)
+                KitCheckboxBox(mark: mark)
                 Text(name).font(fonts.field).foregroundStyle(Theme.Color.textPrimary.color)
                 Spacer(minLength: 0)
                 if let blocked {
                     Text(blocked)
-                        .font(fonts.font(DesignTokens.Text.caption, size: FlowsSettingsMetrics.captionSize))
+                        .font(fonts.font(DesignTokens.Text.hint))
                         .foregroundStyle(Theme.Color.statusError.color)
                 } else if failed {
                     Text("failed")
-                        .font(fonts.font(DesignTokens.Text.caption, size: FlowsSettingsMetrics.captionSize))
+                        .font(fonts.font(DesignTokens.Text.hint))
                         .foregroundStyle(Theme.Color.statusError.color)
                 } else {
                     Text(count).font(fonts.monoSmall).foregroundStyle(Theme.Color.textMuted.color)
@@ -421,7 +384,7 @@ struct AutomationToolsTab: View {
             toggle([name])
         } label: {
             HStack(spacing: DesignTokens.Space.s8) {
-                AutomationToolBox(mark: isOn ? .on : .off)
+                KitCheckboxBox(mark: isOn ? .on : .off)
                 Text(title ?? name)
                     .font(isWord ? fonts.field : fonts.mono)
                     .foregroundStyle(Theme.Color.textBody.color)
@@ -450,7 +413,7 @@ struct AutomationToolsTab: View {
     /// Connections with none yet: a group of the list like the others, its box's place empty as there is nothing to
     /// turn on, and under it what a connection is with the links to add one.
     private var noConnectionsGroup: some View {
-        let font = fonts.font(DesignTokens.Text.caption, size: FlowsSettingsMetrics.captionSize)
+        let font = fonts.font(DesignTokens.Text.hint)
         return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: DesignTokens.Space.s8) {
                 Color.clear.frame(width: FlowsSettingsMetrics.checkbox, height: FlowsSettingsMetrics.checkbox)

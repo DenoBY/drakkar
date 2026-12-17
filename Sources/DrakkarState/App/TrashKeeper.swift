@@ -4,6 +4,15 @@ import DrakkarProtocol
 import DrakkarServices
 import Foundation
 
+/// What the app does as the trash's purges end.
+@MainActor
+protocol TrashKeeperDelegate: AnyObject {
+    /// Takes what a purge Drakkar started by itself did, after the Undo window or at a sweep.
+    func notePurge(_ result: PurgeResult)
+    /// Takes a Delete whose Undo is over: its batch was purged.
+    func batchGone(_ batch: UUID)
+}
+
 /// Knows what Deletes put in the trash of this Mac while Undo is offered, as its host keeps it: the host's keeper of
 /// the trash purges each Delete once its Undo is over and sweeps what earlier runs left (`EngineTrash`); the window
 /// mirrors it for its notices, its Undo and its checks, and hands the host each Delete it runs itself.
@@ -38,10 +47,8 @@ final class TrashKeeper {
 
     /// How long a Delete of this run can be undone: ``undoWindow``, shorter in a scenario.
     var undo = TrashKeeper.undoWindow
-    /// Gets what each purge Drakkar starts by itself did, after the Undo window or at a sweep.
-    var onPurge: ((PurgeResult) -> Void)?
-    /// Gets each Delete whose Undo is over: its batch was purged.
-    var onBatchGone: ((UUID) -> Void)?
+    /// Gets what each purge Drakkar starts by itself did, and each Delete whose Undo is over.
+    weak var delegate: (any TrashKeeperDelegate)?
     private let services: StoreServices
     /// The host whose keeper of the trash keeps and purges what this Mac's Deletes trashed.
     private let host: HostWorkspaceDeletes
@@ -189,8 +196,8 @@ final class TrashKeeper {
             batches[batch] = nil
         }
         note(purge.result)
-        onPurge?(purge.result)
-        for batch in purge.batches { onBatchGone?(batch) }
+        delegate?.notePurge(purge.result)
+        for batch in purge.batches { delegate?.batchGone(batch) }
     }
 
     /// Starts the Undo of a batch: returns it, kept busy until ``finishUndo(_:)``; `nil` when it is purged or
@@ -241,8 +248,8 @@ final class TrashKeeper {
             let result = await (kept.server ?? host).purge(kept.records, teardown: .run(limit: Self.teardownLimit))
             batches[batch] = nil
             note(result)
-            onPurge?(result)
-            onBatchGone?(batch)
+            delegate?.notePurge(result)
+            delegate?.batchGone(batch)
         }
     }
 

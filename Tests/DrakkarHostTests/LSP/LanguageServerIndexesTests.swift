@@ -155,7 +155,7 @@ struct WorkspaceIndexTests {
         let layout = try await maker.layout(
             for: repo.url,
             root: repo.sibling("location"),
-            legacyFolder: ".worktrees",
+            inRepositoryFolder: ".worktrees",
             isRepository: true
         )
         let workspace = try await maker.create(

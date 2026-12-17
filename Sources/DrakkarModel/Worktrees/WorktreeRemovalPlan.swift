@@ -197,7 +197,7 @@ package enum WorktreeRemovalPlan: Sendable, Hashable {
         hasTeardown: Bool,
         choice: RemovalChoice
     ) throws(WorktreeRemovalPlanError) -> WorktreeRemovalPlan {
-        let targetPath = WorktreeClassifier.directoryPath(target)
+        let targetPath = PathKey.standard(target)
         guard let targetWorktree = worktrees.first(where: { path($0) == targetPath }) else {
             throw .unknownTarget(target)
         }
@@ -206,7 +206,7 @@ package enum WorktreeRemovalPlan: Sendable, Hashable {
         }
         var factsByPath: [String: RemovalFacts] = [:]
         for (url, fact) in facts {
-            factsByPath[WorktreeClassifier.directoryPath(url)] = fact
+            factsByPath[PathKey.standard(url)] = fact
         }
         var entries: [Planned] = []
         for worktree in removalOrder(targetPath: targetPath, worktrees: worktrees) {
@@ -257,17 +257,17 @@ package enum WorktreeRemovalPlan: Sendable, Hashable {
     ///   - worktrees: All classified worktrees of the repository.
     /// - Returns: The children whose marker names `target` as their parent.
     package static func keptChildren(of target: URL, in worktrees: [ClassifiedWorktree]) -> [ClassifiedWorktree] {
-        let targetPath = WorktreeClassifier.directoryPath(target)
+        let targetPath = PathKey.standard(target)
         return worktrees.filter { worktree in
             guard isWorkspace(worktree), let parent = worktree.marker?.parent else { return false }
             let own = path(worktree)
-            return own != targetPath && !own.hasPrefix(targetPath)
-                && WorktreeClassifier.directoryPath(URL(filePath: parent, directoryHint: .isDirectory)) == targetPath
+            return !PathKey.isWithin(own, targetPath)
+                && PathKey.standard(URL(filePath: parent)) == targetPath
         }
     }
 
     private static func isWorkspace(_ worktree: ClassifiedWorktree) -> Bool {
-        worktree.kind == .workspace || worktree.kind == .legacyWorkspace
+        worktree.kind == .workspace || worktree.kind == .inRepositoryWorkspace
     }
 
     /// Returns the worktrees of the removal, children before their parents, the target last.
@@ -287,9 +287,9 @@ package enum WorktreeRemovalPlan: Sendable, Hashable {
                 // A child workspace outlives its parent: it has its own branch, task and agent.
                 let parentInSet =
                     !isWorkspace(worktree)
-                    && (worktree.parent.map { members.contains(WorktreeClassifier.directoryPath($0)) } ?? false)
+                    && (worktree.parent.map { members.contains(PathKey.standard($0)) } ?? false)
                 // An external worktree inside a removed folder has no parent but goes with the folder.
-                let insideMember = members.contains { path(worktree).hasPrefix($0) }
+                let insideMember = members.contains { PathKey.isWithin(path(worktree), $0) }
                 if parentInSet || insideMember {
                     members.insert(path(worktree))
                     grew = true
@@ -317,11 +317,11 @@ package enum WorktreeRemovalPlan: Sendable, Hashable {
         while path(current) != targetPath, visited.insert(path(current)).inserted {
             let currentPath = path(current)
             let byParent = current.parent.flatMap { parent in
-                members.first { path($0) == WorktreeClassifier.directoryPath(parent) }
+                members.first { path($0) == PathKey.standard(parent) }
             }
             let byFolder =
                 members
-                .filter { path($0) != currentPath && currentPath.hasPrefix(path($0)) }
+                .filter { PathKey.isStrictlyInside(currentPath, path($0)) }
                 .max { path($0).count < path($1).count }
             guard let next = byParent ?? byFolder else {
                 break
@@ -333,7 +333,7 @@ package enum WorktreeRemovalPlan: Sendable, Hashable {
     }
 
     private static func path(_ worktree: ClassifiedWorktree) -> String {
-        WorktreeClassifier.directoryPath(worktree.worktree.path)
+        PathKey.standard(worktree.worktree.path)
     }
 }
 

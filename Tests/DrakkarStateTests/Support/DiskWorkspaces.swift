@@ -61,6 +61,8 @@ final class DiskWorkspaces {
     /// Hands what a test plays into the app, and a hook server's hooks, to this Mac's in-process host.
     private(set) var played: EngineHookRelay
     private(set) var center: ReviewCenter
+    /// The agents' terminals as Review reaches them; none until a test says.
+    let terminals = AgentTerminals()
     /// The time of the app and of this Mac's host: the real one until a test sets it.
     let clock: TaskClock
     /// How long this Mac's host waits, and how often it checks, for the agents' turns.
@@ -122,6 +124,10 @@ final class DiskWorkspaces {
     ///     the app's for the reports of workspaces too. Its clock is ``clock``.
     ///   - hostWatchesFolders: Whether this Mac's host watches the projects' lists of workspaces on disk and tells the
     ///     app of their changes; without, only what the test does refreshes the app, as with `fileWatcher`.
+    ///   - hostPreferences: Keeps the projects' preferences on this Mac's host, as the app does, in place of
+    ///     ``preferences``: the host then reads them, such as for `workspace_settings`.
+    ///   - hostRunLog: Keeps the workspaces' last runs on this Mac's host, as the app does, in place of memory: the
+    ///     host then reads them, such as for `workspace_settings`.
     /// - Throws: When a folder or a git command fails.
     init(
         repositories: [String] = ["repo"],
@@ -139,7 +145,9 @@ final class DiskWorkspaces {
         hooks: EngineHookRelay? = nil,
         transport: (@Sendable (any HostTransport) -> any HostTransport)? = nil,
         turns: AgentTurnTimings = AgentTurnTimings(),
-        hostWatchesFolders: Bool = true
+        hostWatchesFolders: Bool = true,
+        hostPreferences: Bool = false,
+        hostRunLog: Bool = false
     ) async throws {
         let clock = TaskClock()
         self.clock = clock
@@ -150,7 +158,7 @@ final class DiskWorkspaces {
         let folder = FileManager.default.temporaryDirectory
             .appending(path: "drakkar-e2e-\(UUID().uuidString)", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        base = URL(filePath: Self.realPath(folder), directoryHint: .isDirectory)
+        base = URL(filePath: PathKey.real(folder), directoryHint: .isDirectory)
         let support = AppSupportFolder(url: base.appending(path: "support", directoryHint: .isDirectory))
         automations = hasInbox ? try AutomationsFixture.services(base: base, support: support) : nil
         if flowsOnDisk {
@@ -215,9 +223,12 @@ final class DiskWorkspaces {
                 claude: claude,
                 settings: settings,
                 appState: appState,
-                preferences: hooks == nil ? preferences : HostProjectPreferences(client: thisMac.client, delay: .zero),
+                preferences: hooks == nil && !hostPreferences
+                    ? preferences : HostProjectPreferences(client: thisMac.client, delay: .zero),
                 // This Mac's host keeps the backlogs: its agents' backlog tools change them there.
                 backlog: HostBacklogStorage(client: thisMac.client, delay: .zero),
+                workspaceRuns: hostRunLog
+                    ? HostWorkspaceRunLog(client: thisMac.client, failed: { _, _ in }) : WorkspaceRunCache(send: nil),
                 thisMac: gitThroughHost ? thisMac : nil
             )
             .watching(with: fileWatcher)
@@ -228,12 +239,14 @@ final class DiskWorkspaces {
             .stopping(with: leftBehind)
             .occupying(with: occupancy)
             .automating(with: automations),
-            thisMac: thisMac
+            thisMac: thisMac,
+            commandShortcut: { _, _ in nil }
         )
         // The app connects this Mac's host first thing at its start: a test that never starts it reaches the host's
         // keeper of the trash too.
         app.machines.start()
         center = Self.reviewCenter(details: client)
+        center.delegate = terminals
         app.reviews = center
         Self.follow(app, played, clock: clock, turns: turns)
         for name in repositories {
@@ -259,12 +272,13 @@ final class DiskWorkspaces {
         appState: FakeAppState,
         preferences: any ProjectPreferencesStorage,
         backlog: any BacklogStorage,
+        workspaceRuns: any WorkspaceRunRecording,
         thisMac: LocalHost?
     ) -> StoreServices {
         let client: any GitClient = thisMac.map { HostGitClient(client: $0.client) } ?? CLIGitClient(runner: runner)
         let claudeHome = ClaudeHome(root: base.appending(path: "claude", directoryHint: .isDirectory))
         return StoreServices(
-            git: client,
+            git: MachineGit(git: client, workspaceSettings: WorkspaceSettingsDisk(log: DrakkarLog.silent, git: client)),
             worktrees: GitWorktreeManager(
                 git: client,
                 workspaceSettings: WorkspaceSettingsDisk(log: DrakkarLog.silent),
@@ -286,7 +300,6 @@ final class DiskWorkspaces {
             fileWatcher: FakeWatcher(),
             folderWatcher: FakeWatcher(),
             files: DiskFileProbe(),
-            workspaceSettings: WorkspaceSettingsDisk(log: DrakkarLog.silent, git: client),
             agentFiles: AgentFilesSync.onThisMac,
             environment: [:],
             // Through the host, the list is the host's, which tells when a workspace comes or goes past the app.
@@ -297,7 +310,9 @@ final class DiskWorkspaces {
             preferences: preferences,
             commandLines: DarwinProcessTable(),
             leftBehind: MachineProcesses.onThisMac(claude: claudeHome),
-            supportFolder: base.appending(path: "support", directoryHint: .isDirectory)
+            workspaceRuns: workspaceRuns,
+            supportFolder: base.appending(path: "support", directoryHint: .isDirectory),
+            createFolder: { try FolderMaker().make(at: $0) }
         )
     }
 
@@ -311,7 +326,7 @@ final class DiskWorkspaces {
     ) -> RemovalSpy {
         let disk = DiskWorkspaceMaker(
             platform: DarwinPlatform(processes: runner, shell: "/bin/sh"),
-            agents: AgentAdapters.registry,
+            agents: AgentDefinitions.known.registry,
             ports: ports,
             trash: WorktreeTrash(move: mover)
         )
@@ -396,6 +411,7 @@ final class DiskWorkspaces {
                 appState: appState,
                 preferences: preferences,
                 backlog: HostBacklogStorage(client: thisMac.client, delay: .zero),
+                workspaceRuns: WorkspaceRunCache(send: nil),
                 thisMac: gitThroughHost ? thisMac : nil
             )
             .watching(with: fileWatcher)
@@ -406,9 +422,11 @@ final class DiskWorkspaces {
             .stopping(with: leftBehind)
             .occupying(with: occupancy)
             .automating(with: automations),
-            thisMac: thisMac
+            thisMac: thisMac,
+            commandShortcut: { _, _ in nil }
         )
         center = Self.reviewCenter(details: client)
+        center.delegate = terminals
         app.reviews = center
         Self.follow(app, played, clock: clock, turns: turns)
         await app.start(launchDirectory: nil)
@@ -418,13 +436,6 @@ final class DiskWorkspaces {
     private static func follow(_ app: AppStore, _ played: EngineHookRelay, clock: TaskClock, turns: AgentTurnTimings) {
         app.playHooks(into: played)
         app.now = { clock.date }
-    }
-
-    static func realPath(_ url: URL) -> String {
-        realpath(url.path(percentEncoded: false), nil).map { path in
-            defer { free(path) }
-            return String(cString: path)
-        } ?? url.path(percentEncoded: false)
     }
 
     // MARK: - Folders

@@ -157,6 +157,34 @@ struct ConnectionSignInTests {
         held.release()
     }
 
+    @Test("A broken or older sign-in is set aside under a hidden name, never read as a connection's; a newer stays")
+    func keptBesideHidden() async throws {
+        let temp = try TempFolder()
+        let folder = temp.url.appending(path: "connections/sign-ins")
+        let signIns = ConnectionSignIns(folder: folder, log: .silent)
+        try await signIns.put(Self.record(access: "dotted"), of: "api.v1")
+        let api = folder.appending(path: "api.json")
+        try Data("not json".utf8).write(to: api)
+        try await signIns.put(Self.record(), of: "api")
+        try Data(#"{"version":0}"#.utf8).write(to: api)
+        #expect(await signIns.record(of: "api") == nil)
+        try await signIns.put(Self.record(), of: "api")
+
+        let names = try FileManager.default.contentsOfDirectory(atPath: folder.path(percentEncoded: false))
+        let files = Set(names.filter { $0.hasSuffix(".json") })
+        #expect(files == [".api.broken.json", ".api.v0.old.json", "api.json", "api.v1.json"])
+        #expect(try Data(contentsOf: folder.appending(path: ".api.broken.json")) == Data("not json".utf8))
+        let records = await signIns.records()
+        #expect(records == ["api": Self.record(), "api.v1": Self.record(access: "dotted")])
+
+        let newer = Data(#"{"version":2}"#.utf8)
+        try newer.write(to: api)
+        await #expect(throws: HostError.internal) { try await signIns.put(Self.record(), of: "api") }
+        await #expect(throws: HostError.internal) { try await signIns.rename(from: "api.v1", to: "api") }
+        #expect(try Data(contentsOf: api) == newer)
+        #expect(await signIns.record(of: "api.v1") == Self.record(access: "dotted"))
+    }
+
     // MARK: - One change at a time
 
     @Test("A sign-in put while another process renews is not written over; a Sign out then is not undone")

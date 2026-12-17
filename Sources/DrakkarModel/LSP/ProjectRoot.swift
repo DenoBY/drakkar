@@ -36,7 +36,7 @@ package enum ProjectRoot {
         let components = inner.split(separator: "/")
         if let outermost = components.firstIndex(where: { dependencyFolders.contains(String($0)) }) {
             let owner = components[..<outermost].joined(separator: "/")
-            current = owner.isEmpty ? stop : (stop.hasSuffix("/") ? stop : stop + "/") + owner
+            current = PathKey.joined(stop, owner)
         }
         while true {
             if hasMarker(current) { return current }

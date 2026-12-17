@@ -77,11 +77,13 @@ struct DiskTreeTests {
         await store.refresh(project.main.path)
         files.entriesHeld.withLock { $0 = true }
         store.toggle(try #require(row(store, "node_modules")))
-        #expect(store.loadingFolders[project.main.path]?.contains("node_modules") != true)
-        #expect(await eventually { store.loadingFolders[project.main.path]?.contains("node_modules") == true })
+        #expect(store.treeListings.loadingFolders[project.main.path]?.contains("node_modules") != true)
+        #expect(
+            await eventually { store.treeListings.loadingFolders[project.main.path]?.contains("node_modules") == true }
+        )
         files.entriesHeld.withLock { $0 = false }
         #expect(await eventually { row(store, "node_modules/x") != nil })
-        #expect(store.loadingFolders[project.main.path]?.isEmpty != false)
+        #expect(store.treeListings.loadingFolders[project.main.path]?.isEmpty != false)
     }
 
     @Test("A change on disk reads the open folders it touched; a closed folder is read when it opens")
@@ -112,10 +114,10 @@ struct DiskTreeTests {
             FileEvent(path: "/tmp/drakkar-tree-events/new", flags: [.created, .isDirectory]),
             FileEvent(path: "/tmp/drakkar-tree-events/lib/util/b.py", flags: .created),
         ]
-        let affected = await FilesStore.affected(by: events, documents: [], copies: [root])
+        let affected = await TreeListings.affected(by: events, documents: [], copies: [root])
         // `lib` reads whether `util` holds anything now.
         #expect(affected.copies[root] == .folders(["src", "", "new", "lib/util", "lib"]))
-        let rescan = await FilesStore.affected(
+        let rescan = await TreeListings.affected(
             by: [FileEvent(path: "/tmp/drakkar-tree-events", flags: .mustRescan)],
             documents: [],
             copies: [root]
@@ -136,11 +138,30 @@ struct DiskTreeTests {
         try Data("print()".utf8).write(to: elsewhere.appending(path: "a.py"))
         let event = FileEvent(path: root.appending(path: "src/a.py").path(percentEncoded: false), flags: .modified)
 
-        let onServer = await FilesStore.affected(by: [event], documents: [], copies: [root], onThisMac: false)
-        let onThisMac = await FilesStore.affected(by: [event], documents: [], copies: [root], onThisMac: true)
+        let onServer = await TreeListings.affected(by: [event], documents: [], copies: [root], onThisMac: false)
+        let onThisMac = await TreeListings.affected(by: [event], documents: [], copies: [root], onThisMac: true)
 
         #expect(onServer.copies[root] != nil)
         #expect(onThisMac.copies[root] == nil)
+    }
+
+    @Test("A file removed under /var is matched by FSEvents' /private/var path, and the root stays /")
+    func removedFileByRealPath() async throws {
+        let base = FileManager.default.temporaryDirectory.appending(path: "drakkar-real-" + UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: base) }
+        let root = base.appending(path: "copy", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let real = PathKey.real(root)
+        try #require(real.hasPrefix("/private/") && !PathKey.plain(root).hasPrefix("/private/"))
+        let gone = (id: UUID(), path: root.appending(path: "gone.py").path(percentEncoded: false))
+        let event = FileEvent(path: real + "/gone.py", flags: .removed)
+
+        let affected = await TreeListings.affected(by: [event], documents: [gone], copies: [root])
+
+        #expect(affected.documents == [gone.id])
+        #expect(affected.copies[root] == .folders([""]))
+        #expect(FilesStore.normalized("/", onThisMac: true) == "/")
+        #expect(FilesStore.normalized("/", onThisMac: false) == "/")
     }
 
     @Test("A folder renamed or removed touches the open files inside it, not those beside it")
@@ -148,7 +169,7 @@ struct DiskTreeTests {
         let root = URL(filePath: "/tmp/drakkar-tree-moves", directoryHint: .isDirectory)
         let inside = (id: UUID(), path: "/tmp/drakkar-tree-moves/src/deep/a.py")
         let beside = (id: UUID(), path: "/tmp/drakkar-tree-moves/srcs/b.py")
-        let renamed = await FilesStore.affected(
+        let renamed = await TreeListings.affected(
             by: [
                 FileEvent(path: "/tmp/drakkar-tree-moves/src", flags: [.renamed, .isDirectory]),
                 FileEvent(path: "/tmp/drakkar-tree-moves/lib", flags: [.renamed, .isDirectory]),
@@ -157,7 +178,7 @@ struct DiskTreeTests {
             copies: [root]
         )
         #expect(renamed.documents == [inside.id])
-        let modified = await FilesStore.affected(
+        let modified = await TreeListings.affected(
             by: [FileEvent(path: "/tmp/drakkar-tree-moves/src", flags: [.modified, .isDirectory])],
             documents: [inside],
             copies: [root]

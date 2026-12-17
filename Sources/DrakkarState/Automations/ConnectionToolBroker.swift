@@ -55,7 +55,7 @@ final class ConnectionToolBroker {
 
     /// Runs tool `tool` for the agent in pane `agentID`.
     func call(tool: String, arguments: [String: JSONValue], agentID: String) async -> MCPToolResult {
-        let unknown = MCPToolResult.error("Drakkar has no pane \(agentID); this agent cannot use Drakkar's tools.")
+        let unknown = MCPToolResult.error(DrakkarMCPTools.noPane(agentID))
         guard let app, caller(ofAgent: agentID) != nil else { return unknown }
         // A connection in use is named by its automations.
         guard app.automations.isLoaded else {
@@ -136,7 +136,7 @@ final class ConnectionToolBroker {
         do throws(AutomationActionError) {
             try await app.connections.delete(name)
         } catch {
-            throw Refusal(error.description)
+            throw Refusal(ErrorText.of(error))
         }
         let json: JSONValue = [
             "connection": .string(name),
@@ -185,7 +185,7 @@ final class ConnectionToolBroker {
                 waits = try await app.connections.propose(connection, by: author, asNew: isNew)?.change != nil
             } catch {
                 let renamedFirst = renamed.from == nil ? "" : "It is renamed, the rest is not saved: "
-                throw Refusal(renamedFirst + error.description)
+                throw Refusal(renamedFirst + ErrorText.of(error))
             }
         } else {
             waits = app.connections.entry(named: name)?.change != nil
@@ -329,7 +329,7 @@ final class ConnectionToolBroker {
         do throws(AutomationActionError) {
             _ = try await store.bind(connection: name, to: own, notifying: false)
         } catch {
-            throw Refusal("The connection is saved, but not bound to this project: \(error.description)")
+            throw Refusal("The connection is saved, but not bound to this project: \(ErrorText.of(error))")
         }
     }
 
@@ -375,7 +375,7 @@ final class ConnectionToolBroker {
         do throws(AutomationActionError) {
             try await store.rename(name, to: newName)
         } catch {
-            throw Refusal(error.description)
+            throw Refusal(ErrorText.of(error))
         }
     }
 
@@ -451,7 +451,7 @@ final class ConnectionToolBroker {
                 renames = try await store.addFolder(folder, moving: connection)
             }
         } catch {
-            throw Refusal("The connection is saved, but not filed: \(error.description)")
+            throw Refusal("The connection is saved, but not filed: \(ErrorText.of(error))")
         }
         return renames.first { $0.from == connection }?.to ?? connection
     }
@@ -560,7 +560,7 @@ final class ConnectionToolBroker {
         )
         switch tools {
         case .success(let tools)?: object["tools"] = ConnectionCallTool.json(of: tools)
-        case .failure(let refusal)?: object["tools_problem"] = .string(refusal.description)
+        case .failure(let refusal)?: object["tools_problem"] = .string(ErrorText.of(refusal))
         case nil: break
         }
         return .object(object)
@@ -572,7 +572,7 @@ final class ConnectionToolBroker {
         guard let gateway = app?.connections.gateway else { return .error(Self.gone) }
         switch ConnectionCallTool.request(from: arguments) {
         case .failure(let refusal):
-            return .error(refusal.description)
+            return .error(ErrorText.of(refusal))
         case .success(let request):
             let result = await gateway.call(
                 request.connection,

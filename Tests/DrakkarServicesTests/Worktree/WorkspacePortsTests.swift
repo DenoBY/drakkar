@@ -96,7 +96,7 @@ struct WorkspacePortsTests {
     }
 
     @Test("A workspace made before ports gets a block once, written into its marker")
-    func legacyWorkspace() async throws {
+    func inRepositoryWorkspace() async throws {
         let manager = manager()
         let (repo, layout) = try await project(manager)
         let first = try await create(manager, repo, layout)

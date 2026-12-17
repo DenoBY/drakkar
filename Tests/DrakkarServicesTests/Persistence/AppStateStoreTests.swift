@@ -78,7 +78,7 @@ struct AppStateStoreTests {
         #expect(panes.map(\.sessionID) == ["s-1", nil, "s-2"])
 
         let text = try String(contentsOf: folder.url.appending(path: "state.json"), encoding: .utf8)
-        #expect(text.contains(#""version" : 4"#))
+        #expect(text.contains(#""version" : 5"#))
     }
 
     @Test("When a project was last opened survives a save and load; a project saved without it reads as never")
@@ -98,26 +98,6 @@ struct AppStateStoreTests {
         #expect(project.name == "sundial")
         #expect(project.group == "Work")
         #expect(project.lastOpened == nil)
-    }
-
-    @Test("Project preferences the host saves survive a load; the app's save keeps them")
-    func preferences() async throws {
-        let folder = try TempFolder()
-        let app = AppSupportFolder(url: folder.url)
-        let entries = [
-            ProjectPreferences(
-                root: Self.root,
-                setupCommand: "uv sync",
-                workspaceNames: ["/Users/dev/Projects/sundial/.worktrees/ws-1": "fix noon"]
-            )
-        ]
-        let store = FileAppStateStore(folder: app)
-        try await store.save(Self.state)
-        try await store.savePreferences(entries)
-        try await store.save(Self.state)
-        let next = FileAppStateStore(folder: app)
-        #expect(try await next.load() == Self.state)
-        #expect(await next.loadPreferences() == entries)
     }
 
     @Test("Approved and skipped commands survive as exact text; hash-only approvals of older builds are dropped")
@@ -510,45 +490,6 @@ struct AppStateStoreTests {
         #expect(!saved.contains("1F2E3D4C"))
     }
 
-    @Test("Workspaces of several repositories the host wrote survive the app's save and a load; an old file has none")
-    func workspaceGroups() async throws {
-        let folder = try TempFolder()
-        let app = AppSupportFolder(url: folder.url)
-        let root = URL(filePath: "/Users/dev/Projects/ivroshe/", directoryHint: .isDirectory)
-        let workspace = URL(
-            filePath: "/Users/dev/.drakkar/worktrees/ivroshe-1a2b3c4d/ws-2/",
-            directoryHint: .isDirectory
-        )
-        let group = WorkspaceGroup(
-            name: "ws-2",
-            branch: "feature/payments",
-            root: root,
-            folder: workspace,
-            members: [
-                WorkspaceGroup.Member(
-                    project: root.appending(path: "api", directoryHint: .isDirectory),
-                    worktree: workspace.appending(path: "api", directoryHint: .isDirectory),
-                    base: "main"
-                )
-            ],
-            task: "Payments",
-            createdBy: .agent
-        )
-        // The host's to write: the app's save keeps what the host wrote.
-        let store = FileAppStateStore(folder: app)
-        try await store.saveGroups([group])
-        try await store.save(Self.state)
-        #expect(try await FileAppStateStore(folder: app).load() == Self.state)
-        #expect(await FileAppStateStore(folder: app).loadGroups() == [group])
-        let old = try folder.write(
-            #"""
-            {"version": 4, "projects": [], "groups": [], "windows": [{"projects": []}]}
-            """#,
-            to: "old.json"
-        )
-        #expect(await FileAppStateStore(file: old).loadGroups().isEmpty)
-    }
-
     @Test("The mode and the Review position of a project survive a save and load")
     func reviewMode() async throws {
         let folder = try TempFolder()
@@ -648,22 +589,19 @@ struct AppStateStoreTests {
         #expect(try String(contentsOf: file, encoding: .utf8) == text)
     }
 
-    @Test("A file of an older version is refused and stays byte for byte: no save of this run, no preference")
+    @Test("A file of an older version is set aside byte for byte and reads as none; this run saves anew")
     func olderVersion() async throws {
         let folder = try TempFolder()
         let text = #"{"version": 3, "projects": [{"root": "file:///Users/dev/notes/", "name": "notes"}]}"#
         let file = try folder.write(text, to: "state.json")
         let store = FileAppStateStore(file: file)
-        #expect(await store.loadPreferences().isEmpty)
-        await #expect(throws: PersistenceError.unsupportedVersion(path: file.path(percentEncoded: false), version: 3)) {
-            try await store.load()
-        }
+        #expect(try await store.load() == nil)
         try await store.save(Self.state)
-        try await store.savePreferences([ProjectPreferences(root: Self.root, setupCommand: "npm ci")])
-        try await store.saveGroups([])
-        #expect(try Data(contentsOf: file) == Data(text.utf8))
+        let aside = folder.url.appending(path: "state.v3.old.json")
+        #expect(try Data(contentsOf: aside) == Data(text.utf8))
+        #expect(try await FileAppStateStore(file: file).load() == Self.state)
         let siblings = try FileManager.default.contentsOfDirectory(atPath: folder.url.path(percentEncoded: false))
-        #expect(siblings == ["state.json"])
+        #expect(siblings.sorted() == ["state.json", "state.v3.old.json"])
     }
 
     @Test("A broken file is reported as invalid and moved aside before the next save replaces it")

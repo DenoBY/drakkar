@@ -1,5 +1,6 @@
 #if DEBUG
 import AppKit
+import DrakkarCore
 import DrakkarHost
 import DrakkarModel
 import DrakkarServices
@@ -70,10 +71,10 @@ final class DiffHarness: NSObject, DiffViewDelegate {
         findField.action = #selector(find)
         let bar = NSStackView(views: [filePopup, NSView(), findField, modeControl])
         bar.edgeInsets = NSEdgeInsets(
-            top: Theme.Space.s6,
-            left: Theme.Space.s12,
-            bottom: Theme.Space.s6,
-            right: Theme.Space.s12
+            top: DesignTokens.Space.s6,
+            left: DesignTokens.Space.s12,
+            bottom: DesignTokens.Space.s6,
+            right: DesignTokens.Space.s12
         )
         filePopup.setContentHuggingPriority(.defaultLow, for: .horizontal)
         findField.widthAnchor.constraint(equalToConstant: 160).isActive = true

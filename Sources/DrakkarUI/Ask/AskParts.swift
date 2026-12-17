@@ -10,15 +10,15 @@ enum AskMetrics {
     static let headerLeft: CGFloat = DesignTokens.Space.s6
     static let headerRight: CGFloat = DesignTokens.Space.s8
     static let headerGap: CGFloat = DesignTokens.Space.s2
-    static let titleHeight: CGFloat = DesignTokens.Space.s28
+    static let titleHeight: CGFloat = DesignTokens.Size.s28
     static let titlePadding: CGFloat = DesignTokens.Space.s8
     static let titleGap: CGFloat = DesignTokens.Space.s6
     static let chevron: CGFloat = 10
-    static let plusButton: CGFloat = DesignTokens.Space.s24
+    static let plusButton: CGFloat = DesignTokens.Size.s24
     static let plusIcon: CGFloat = 14
-    static let messagesSide = Scale.length(14)
-    static let messagesBottom = Scale.length(14)
-    static let messageGap = Scale.length(14)
+    static let messagesSide: CGFloat = DesignTokens.Space.s14
+    static let messagesBottom: CGFloat = DesignTokens.Space.s14
+    static let messageGap: CGFloat = DesignTokens.Space.s14
     static let liveGap: CGFloat = DesignTokens.Space.s8
     static let liveHeight = CGFloat(DesignTokens.Text.small.lineHeight)
     static let liveDot: CGFloat = 6
@@ -32,7 +32,7 @@ enum AskMetrics {
     static let fieldHeight = Scale.length(64)
     static let fieldLine = CGFloat(DesignTokens.Text.body.lineHeight)
     static let hintHeight = CGFloat(DesignTokens.Text.monoSmall.lineHeight)
-    static let chipHeight = Scale.length(22)
+    static let chipHeight: CGFloat = DesignTokens.Size.s22
     static let chipPadding: CGFloat = DesignTokens.Space.s4
     static let chipGap: CGFloat = DesignTokens.Space.s6
     static let chipIcon: CGFloat = 13
@@ -41,7 +41,7 @@ enum AskMetrics {
     static let chipDash: [NSNumber] = [3, 2]
     static let emptyTextWidth = Scale.length(290)
     /// The menu of `⌄` lines up with the header's title and ends this far from the panel's right edge.
-    static let menuInset = Scale.length(14)
+    static let menuInset: CGFloat = DesignTokens.Space.s14
 }
 
 /// The header's title, `Who clears _attached…? ⌄`: a click opens the list of the copy's conversations; without a
@@ -185,7 +185,7 @@ package final class AskLiveChip: Surface {
         remove.setAccessibilityLabel("Not for this question")
         remove.onPress = { [weak self] in self?.onDismiss?() }
         dashes.fillColor = nil
-        dashes.lineWidth = 1
+        dashes.lineWidth = Metrics.borderWidth
         dashes.lineDashPattern = AskMetrics.chipDash
         layer?.addSublayer(dashes)
         [icon, lead, placeLabel, remove].forEach(addSubview)

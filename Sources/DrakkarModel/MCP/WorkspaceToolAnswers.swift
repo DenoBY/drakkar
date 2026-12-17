@@ -4,8 +4,8 @@
     import Foundation
 #endif
 
-// What `merge_workspace` and `delete_workspace` did, and the answers and refusals the agent reads: the Mac's window and
-// the engine of a server word them alike.
+// What `merge_workspace` and `delete_workspace` did, and the answers and refusals the agent reads: the engine words them
+// for this Mac's agents and a server's alike.
 
 /// What a workspace tool does to a workspace other than the caller's, as its refusals name it.
 package enum WorkspaceToolAction: Sendable, Hashable {
@@ -74,6 +74,11 @@ package enum WorkspaceToolAction: Sendable, Hashable {
             + "sidebar, then call again."
     }
 
+    /// The answer to what Drakkar's window did for a call when the host no longer knows the call, as after a restart.
+    package static let callForgotten =
+        "Drakkar's host no longer knows this call, so what it did is unknown. Check it with list_workspaces and "
+        + "workspace_settings."
+
     /// The refusal of a name no workspace of the project goes by.
     package static func notFound(_ name: String, in project: String) -> String {
         "No workspace \(name) in \(project); list_workspaces shows the workspaces by name."
@@ -132,8 +137,6 @@ package struct AgentMerge: Sendable, Hashable {
     package var deletesByItself = false
     /// Why the workspace stayed although Delete was asked for.
     package var kept: String?
-    /// True when this Mac's host did not say how the Delete asked for went: it may have run.
-    package var deleteUnknown = false
     /// The stash commit the target's uncommitted changes stay in.
     package var stash: String?
 
@@ -206,6 +209,41 @@ package struct AgentGroupDelete: Sendable, Hashable {
 }
 
 extension AgentMerge {
+    /// True when nothing went in: the answer is an error.
+    package var isError: Bool {
+        switch outcome {
+        case .merged, .alreadyMerged: false
+        case .conflict, .refused, .unknown: true
+        }
+    }
+
+    /// Why `name`, which is no workspace Drakkar made, does not merge.
+    package static func notWorkspace(_ name: String) -> String {
+        "\(name) is not a workspace: only workspaces merge."
+    }
+
+    /// Why an agent's merge of `subject` stopped when it changed since the merge read it a moment before.
+    package static func changedMeanwhile(_ subject: String) -> String {
+        "\(subject) changed while the merge started. Try again."
+    }
+
+    /// Why a merge stopped when its synced files were not carried, for `reason`.
+    package static func notCarried(_ reason: String) -> String {
+        "Its synced files were not carried: \(reason)"
+    }
+
+    /// True when Drakkar removes a merged workspace by itself once its agents stop: an agent made it, no Delete was
+    /// asked for or ran, and the user did not bring it back from the trash.
+    package static func deletesByItself(
+        deleteAsked: Bool,
+        createdBy: WorkspaceCreator,
+        merged: Bool,
+        deleted: Bool,
+        cameBackFromTrash: Bool
+    ) -> Bool {
+        !deleteAsked && createdBy == .agent && merged && !deleted && !cameBackFromTrash
+    }
+
     /// The answer to `merge_workspace`: what happened, then what the agent can do next.
     package func answer(undo: Duration) -> String {
         let merge = self
@@ -254,10 +292,6 @@ extension AgentMerge {
         lines += Self.notCarriedAdvice(merge)
         if merge.deleted {
             lines.append("Deleted \(name) with its branch.")
-        } else if merge.deleteUnknown {
-            lines.append(
-                "Whether \(name) was deleted is unknown: Drakkar's host did not say. Check it with list_workspaces."
-            )
         } else if let kept = merge.kept, !merge.deletesAfterTurn {
             lines.append("\(name) was kept, not deleted: \(kept)")
         }
@@ -323,6 +357,38 @@ extension AgentMerge {
 }
 
 extension AgentDelete {
+    /// True when nothing went and nothing waits for the turn's end: the answer is an error.
+    package var isError: Bool {
+        switch outcome {
+        case .deleted, .deletesAfterTurn: false
+        case .refused, .unknown: true
+        }
+    }
+
+    /// Why `name`, which is no workspace Drakkar made, is not deleted by `delete_workspace`.
+    package static func notWorkspace(_ name: String) -> String {
+        "\(name) is not a workspace: only workspaces are deleted here."
+    }
+
+    /// Why an agent's merge or Delete does not run before the Mac's Review is ready.
+    package static let reviewNotReady = "Drakkar's Review is not ready yet. Try again in a few seconds."
+
+    /// Why `name`, gone from the window's list meanwhile, is not deleted.
+    package static func gone(_ name: String) -> String {
+        "\(name) is gone."
+    }
+
+    /// A program a Delete stopped first, as answers and dialogs name it: `ugrep (pid 812)`.
+    package static func label(of name: String, pid: Int32) -> String {
+        "\(name) (pid \(pid))"
+    }
+
+    /// What the answer of a Delete that did not run adds of the programs it stopped first; empty when none.
+    package var stoppedFirst: String {
+        guard !stopped.isEmpty else { return "" }
+        return " What agents left running there was stopped first: " + stopped.joined(separator: ", ") + "."
+    }
+
     /// The answer to `delete_workspace`.
     package func answer(undo: Duration) -> String {
         let deletion = self
@@ -359,6 +425,14 @@ extension AgentDelete {
 }
 
 extension AgentGroupDelete {
+    /// True when nothing went, or only some projects did, and nothing waits for the turn's end: the answer is an error.
+    package var isError: Bool {
+        switch outcome {
+        case .deleted, .deletesAfterTurn: false
+        case .partly, .refused, .unknown: true
+        }
+    }
+
     /// The answer to `delete_workspace` for a workspace of several repositories, project by project.
     package func answer(undo: Duration) -> String {
         let deletion = self
@@ -384,9 +458,4 @@ extension AgentGroupDelete {
                 + WorkspaceTaskArguments.list(deletion.kept) + ": \(reason)\nFor what went, \(undoLine)"
         }
     }
-}
-
-/// `1 minute`, `2 minutes`.
-private func plural(_ count: Int, _ one: String, _ many: String) -> String {
-    "\(count) \(count == 1 ? one : many)"
 }

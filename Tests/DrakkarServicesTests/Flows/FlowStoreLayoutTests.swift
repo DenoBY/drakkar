@@ -567,7 +567,7 @@ struct FlowStoreLayoutTests {
 
         try await store.saveLine(command("gate", set: "planning"), in: "default", approvedByUser: true)
         let inside = try FileManager.default.contentsOfDirectory(
-            atPath: FlowLayout.plainPath(fixture.url("default/Planning"))
+            atPath: PathKey.plain(fixture.url("default/Planning"))
         )
         #expect(inside == ["x.md"])
         let flow = try #require(await store.load().flow("default"))
@@ -612,7 +612,7 @@ struct FlowStoreLayoutTests {
         #expect(!fixture.exists("default"))
         let history = fixture.temp.url.appending(path: "flow-history/default", directoryHint: .isDirectory)
         let kept = try #require(
-            try FileManager.default.contentsOfDirectory(atPath: FlowLayout.plainPath(history))
+            try FileManager.default.contentsOfDirectory(atPath: PathKey.plain(history))
                 .first { $0.hasPrefix(".folder-") }
         )
         let folder = history.appending(path: kept, directoryHint: .isDirectory)
@@ -707,7 +707,7 @@ struct FlowStoreLayoutTests {
         #expect(before.keys.contains("planning/plan/template.md") && before.keys.contains("skills/other/SKILL.md"))
         #expect(await !store.history(of: "plan", in: "default").isEmpty)
         let history = fixture.temp.url.appending(path: "flow-history/default", directoryHint: .isDirectory)
-        let kept = try FileManager.default.contentsOfDirectory(atPath: FlowLayout.plainPath(history))
+        let kept = try FileManager.default.contentsOfDirectory(atPath: PathKey.plain(history))
             .filter { $0.hasPrefix(".folder-") }
         #expect(kept.count == 1)
         let folder = history.appending(path: kept.first ?? "", directoryHint: .notDirectory)
@@ -770,7 +770,7 @@ struct FlowStoreLayoutTests {
         #expect(await store.load().flow("default")?.lines.map(\.id) == ["gate", "plan"])
 
         // A name the root already has, in any case, keeps a line in too.
-        try FileManager.default.removeItem(atPath: FlowLayout.plainPath(fixture.url("default/planning/plan")))
+        try FileManager.default.removeItem(atPath: PathKey.plain(fixture.url("default/planning/plan")))
         try fixture.write("notes", "default/GATE.md")
         await #expect(throws: FlowStoreError.self) {
             try await store.deleteSet("planning", in: "default", keepLines: true)

@@ -188,9 +188,12 @@ package final class FlowsPageState {
 
     /// The words no name of a new line or set may start with (``FlowsStore/reservedNames``).
     @ObservationIgnored private let reservedNames: [String]
+    /// How the default agent runs flows, whose usual tools and event a new line starts with.
+    @ObservationIgnored let dialect: any FlowDialect
 
-    package init(reservedNames: [String]) {
+    package init(reservedNames: [String], dialect: any FlowDialect) {
         self.reservedNames = reservedNames
+        self.dialect = dialect
     }
 
     /// The selected line by id, a new one included, also when one of its files is selected.
@@ -250,7 +253,7 @@ package final class FlowsPageState {
     /// line under `role`.
     package func add(_ addition: FlowAddition, to flow: String, set: String? = nil, role: String? = nil) {
         select(nil)
-        var line = FlowsPage.blank(addition, id: FlowsPage.draftID)
+        var line = FlowsPage.blank(addition, id: FlowsPage.draftID, dialect: dialect)
         line.set = set
         if let role, case .roleDone(var done) = line.kind {
             done.role = role

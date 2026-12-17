@@ -25,8 +25,6 @@ import DrakkarProtocol
 ///
 /// Without a folder it keeps them only while the host runs.
 package actor ConnectionStore {
-    /// Version of the files' layout; a file from a newer Drakkar is not read nor written over.
-    static let currentVersion = 1
     /// The folder of the store in the host's data folder.
     package static let folderName = "connections"
 
@@ -120,7 +118,7 @@ package actor ConnectionStore {
         var secrets: [StoredSecret] = []
         for connection in try Self.names(in: secretsFolder) where SyncedConnection.isValidName(connection) {
             let folder = secretsFolder.appending(path: connection, directoryHint: .isDirectory)
-            for file in try Self.names(in: folder) where file.hasSuffix(".json") {
+            for file in try Self.names(in: folder) where file.hasSuffix(".json") && !file.hasPrefix(".") {
                 let key = SecretKey(connection: connection, name: String(file.dropLast(".json".count)))
                 guard key.isValid, let secret = try read(key) else { continue }
                 secrets.append(StoredSecret(key: key, stamp: secret.stamp))
@@ -144,6 +142,7 @@ package actor ConnectionStore {
             return
         }
         do {
+            _ = try file.contentToChange()
             try Self.makePrivateFolders([folder, secretsFolder, file.url.deletingLastPathComponent()])
             try file.write(secret)
         } catch {
@@ -170,7 +169,7 @@ package actor ConnectionStore {
 
     // MARK: - Files
 
-    private struct ConnectionsFile: Codable, Sendable {
+    struct ConnectionsFile: Codable, Sendable {
         var connections: [SyncedConnection]
 
         init(connections: [SyncedConnection]) {
@@ -179,7 +178,7 @@ package actor ConnectionStore {
     }
 
     /// What a secret's file holds.
-    private struct SecretFile: Codable, Sendable {
+    struct SecretFile: Codable, Sendable {
         var value: String
         var stamp: String
 
@@ -189,25 +188,61 @@ package actor ConnectionStore {
         }
     }
 
-    private var connectionsFile: VersionedFile<ConnectionsFile>? {
-        folder.map { Self.file(at: $0.appending(path: "connections.json", directoryHint: .notDirectory)) }
+    var connectionsFile: VersionedFile<ConnectionsFile>? {
+        folder.map {
+            Self.file(
+                at: $0.appending(path: "connections.json", directoryHint: .notDirectory),
+                versions: ConnectionsVersions.self
+            )
+        }
     }
 
     private var secretsFolder: URL? {
         folder?.appending(path: "secrets", directoryHint: .isDirectory)
     }
 
-    private func file(of key: SecretKey) -> VersionedFile<SecretFile>? {
+    /// A secret's file; what is kept beside it is hidden from ``secrets()`` and removed with the connection's.
+    func file(of key: SecretKey) -> VersionedFile<SecretFile>? {
         secretsFolder.map {
             Self.file(
                 at: $0.appending(path: key.connection, directoryHint: .isDirectory)
-                    .appending(path: "\(key.name).json", directoryHint: .notDirectory)
+                    .appending(path: "\(key.name).json", directoryHint: .notDirectory),
+                versions: SecretVersions.self,
+                inElementFolder: true
             )
         }
     }
 
-    private static func file<Content>(at url: URL) -> VersionedFile<Content> {
-        VersionedFile(url: url, version: currentVersion, oldestVersion: 1, mode: 0o600)
+    private static func file<Content, Versions: DataFileVersions>(
+        at url: URL,
+        versions: Versions.Type,
+        inElementFolder: Bool = false
+    ) -> VersionedFile<Content> {
+        VersionedFile(url: url, versions: versions, mode: 0o600, inElementFolder: inElementFolder)
+    }
+
+    private enum ConnectionsVersions: Int, DataFileVersions {
+        case v1 = 1
+
+        static let kind = DataFileKind.cache
+
+        func upgraded(_ file: JSONValue) -> JSONValue? {
+            switch self {
+            case .v1: nil
+            }
+        }
+    }
+
+    private enum SecretVersions: Int, DataFileVersions {
+        case v1 = 1
+
+        static let kind = DataFileKind.cache
+
+        func upgraded(_ file: JSONValue) -> JSONValue? {
+            switch self {
+            case .v1: nil
+            }
+        }
     }
 
     private func loaded() throws(HostError) -> [String: SyncedConnection] {
@@ -222,10 +257,15 @@ package actor ConnectionStore {
             case .unreadable(let reason):
                 log.error("Connections not read", detail: reason)
                 throw .internal
-            case .newer, .older, .broken:
-                // A file of a newer Drakkar, or one that does not read, is not written over: what it holds is the
-                // user's to look at.
-                log.error("Connections not read: the file is of a newer Drakkar or broken")
+            case .broken:
+                // The Mac syncs the connections again; a file set aside is the user's to look at.
+                guard connectionsFile.setAside() != nil else {
+                    log.error("Connections not read: the file is broken and could not be set aside")
+                    throw .internal
+                }
+                log.notice("Broken connections were set aside")
+            case .newer(let version), .older(let version):
+                log.error("Connections not read: the file is of another Drakkar", detail: "version \(version)")
                 throw .internal
             }
         }

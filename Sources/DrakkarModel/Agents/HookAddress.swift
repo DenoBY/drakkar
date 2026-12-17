@@ -39,10 +39,17 @@ package enum ShellQuote {
     )
 
     /// `word` as one shell word: unchanged when it is safe, single-quoted otherwise.
+    ///
+    /// A leading `=` is quoted too: zsh expands `=name` to the program's path, tcsh `=1` to a folder of its stack.
     package static func word(_ word: String) -> String {
-        if !word.isEmpty, word.unicodeScalars.allSatisfy(safe.contains) {
+        if !word.isEmpty, !word.hasPrefix("="), word.unicodeScalars.allSatisfy(safe.contains) {
             return word
         }
-        return "'" + word.replacing("'", with: #"'\''"#) + "'"
+        return quoted(word)
+    }
+
+    /// `word` in single quotes whatever it holds, each `'` inside written as `'\''`.
+    package static func quoted(_ word: String) -> String {
+        "'" + word.replacing("'", with: #"'\''"#) + "'"
     }
 }

@@ -7,8 +7,9 @@ import Observation
 
 /// Why the Scratch agent did not start.
 package enum ScratchStartFailure: Sendable, Hashable {
-    /// The folder its session runs in is gone, or the default one could not be made.
-    case folderNotFound(URL)
+    /// The folder its session runs in is gone, or the default one could not be made; `home` is the home folder of
+    /// its machine, `nil` when not known.
+    case folderNotFound(URL, home: URL?)
     /// Its process ended before the agent reported anything.
     case exited(code: Int32)
     /// The terminal refused to start.
@@ -31,8 +32,7 @@ package enum ScratchStartFailure: Sendable, Hashable {
     /// The line under the title.
     package var reason: String {
         switch self {
-        case .folderNotFound(let folder):
-            "folder not found: \((folder.path(percentEncoded: false) as NSString).abbreviatingWithTildeInPath)"
+        case .folderNotFound(let folder, let home): "folder not found: \(PathKey.tilde(folder, home: home))"
         // 0 is often the code of the `login` wrapper around the program: it says nothing about how that ended.
         case .exited(let code): code == 0 ? "exited" : "exited with code \(code)"
         case .terminalRefused: "the terminal could not start"
@@ -70,6 +70,14 @@ package struct ScratchHistoryRow: Identifiable, Sendable, Hashable {
     package var machine: HostID?
 }
 
+/// What the Scratch window answers about itself: the UI's controller of it, or a scenario's stand-in.
+package protocol ScratchWindowDelegate: AnyObject {
+    /// Whether something over the window must be dealt with before it hides.
+    var holdsWindow: Bool { get }
+    /// Whether the window is on the desktop on screen.
+    var isOnActiveDesktop: Bool { get }
+}
+
 /// The agent of the Scratch window: one session beside every project window, which hiding the window leaves running
 /// and a relaunch resumes.
 ///
@@ -99,10 +107,8 @@ package final class ScratchStore {
     package private(set) var isKey = false
     /// True when the Scratch window is to come forward with the keyboard; the UI takes it from there.
     package private(set) var wantsKeyboard = false
-    /// Answers whether something over the Scratch window must be dealt with before it hides; the UI sets it.
-    @ObservationIgnored package var holdsWindow: (() -> Bool)?
-    /// Answers whether the Scratch window is on the desktop on screen; the UI sets it.
-    @ObservationIgnored package var isOnActiveDesktop: (() -> Bool)?
+    /// The Scratch window, once the UI made it.
+    @ObservationIgnored package weak var windowDelegate: (any ScratchWindowDelegate)?
     /// The event the user did not see: done, needs you or error; `nil` when there is none.
     package private(set) var unseenEvent: AgentStatus?
     /// The session the window continues.
@@ -143,7 +149,7 @@ package final class ScratchStore {
     /// It need not have the keyboard: the window stands beside the one the user types in.
     package var isVisible: Bool {
         guard let app, app.isActive, isShown else { return false }
-        return isOnActiveDesktop?() ?? true
+        return windowDelegate?.isOnActiveDesktop ?? true
     }
 
     /// What the window shows under its header.
@@ -325,7 +331,7 @@ package final class ScratchStore {
 
     /// Hides the window, unless something over it holds it there; the agent goes on.
     package func hide() {
-        guard holdsWindow?() != true else { return }
+        guard windowDelegate?.holdsWindow != true else { return }
         showsOnceRestored = false
         if isShown { isShown = false }
         if isKey { isKey = false }
@@ -551,7 +557,9 @@ package final class ScratchStore {
         preparingID = nil
         if let empty = target.replacedEmptySession { forget(empty) }
         guard folderIsReady == true else {
-            startFailure = folderIsReady == nil ? .notConnected : .folderNotFound(target.folder)
+            startFailure =
+                folderIsReady == nil
+                ? .notConnected : .folderNotFound(target.folder, home: app?.home(of: target.server?.host))
             // The agent it replaced may have left a session nothing can resume.
             app?.scheduleSave()
             return

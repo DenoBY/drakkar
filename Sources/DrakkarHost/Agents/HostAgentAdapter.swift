@@ -10,28 +10,18 @@ import DrakkarModel
 /// copies, keeps its own folders writable and writes the files its sessions start with.
 ///
 /// The composition root makes one per agent and hands them to the engine through ``HostAgentAdapters``. What the agent
-/// can do shows in its optional members: one that runs no flows has no ``flowDialect``, one the host does not install
-/// no ``setup``.
+/// is comes from its ``AgentDefinition``, which the Mac reads too. What the agent can do shows in optional members: one
+/// that runs no flows has no `flowDialect`, one the host does not install no ``setup``.
 package protocol HostAgentAdapter: Sendable {
-    /// The agent it runs.
-    var kind: AgentKind { get }
-    /// What general code knows of the agent's files, copies and locks.
-    var profile: AgentProfile { get }
-    /// Reads the agent's hooks and status line.
+    /// The agent it runs, as the Mac and a server's host both describe it.
+    var agent: any AgentDefinition { get }
+    /// Reads the agent's hooks.
     var hookReader: any AgentHookReader.Type { get }
-    /// How the agent asks a flow line's check, `nil` for an agent that runs no flows.
-    var flowDialect: (any FlowDialect)? { get }
-    /// How soon the agent follows up its own events.
-    var timings: AgentTimings { get }
     /// The folders the agent writes in its normal work, writable from any workspace.
     var alwaysWritable: [URL] { get }
     /// The agent as a server's host installs and signs it in for its agents; `nil` where they run the user's own, as
     /// on a Mac.
     var setup: (any HostAgentSetup)? { get }
-    /// The variables the agent's sessions set, which a run drops from what it inherits.
-    var sessionVariables: SessionVariables { get }
-    /// What the agent runs by itself as it loads a skill's text, which approvals ask Allow for.
-    var flowLoadCommands: any FlowLoadCommands { get }
 
     /// Returns what tells the process behind a lock the agent wrote and the copies it made on `platform`.
     func copyProbe(on platform: any HostPlatform) -> any AgentCopyProbe
@@ -78,6 +68,11 @@ package protocol HostAgentAdapter: Sendable {
     ) throws(AgentFileFailure) -> (files: AgentLaunchFiles, leftOut: [AgentFileFailure])
 }
 
+extension HostAgentAdapter {
+    /// The agent it runs.
+    package var kind: AgentKind { agent.kind }
+}
+
 /// Where a server's host writes the files its agents start with, and where the user's own agent is found.
 package struct ServerAgentFolders: Sendable {
     /// The host's `support/` folder.
@@ -100,6 +95,8 @@ package struct HostAgentAdapters: Sendable {
     /// The adapter of ``AgentKind/defaultAgent``: it reads the hooks of an agent of a kind none runs, and its sessions
     /// are what `sessions.*` serves.
     package let defaultAgent: any HostAgentAdapter
+    /// The agents the adapters run, as the Mac and a server's host both describe them.
+    package let agents: AgentDefinitions
     /// What general code knows of the agents' files, copies and locks.
     package let registry: AgentRegistry
 
@@ -117,7 +114,9 @@ package struct HostAgentAdapters: Sendable {
         }
         self.adapters = byKind
         self.defaultAgent = defaultAgent
-        self.registry = registry ?? AgentRegistry(AgentKind.agents.compactMap { byKind[$0]?.profile })
+        let agents = AgentDefinitions(adapters.map(\.agent))
+        self.agents = agents
+        self.registry = registry ?? agents.registry
     }
 
     /// The adapter of an agent, `nil` for a kind none runs.
@@ -130,19 +129,13 @@ package struct HostAgentAdapters: Sendable {
         AgentKind.agents.compactMap { adapters[$0] }
     }
 
+    /// Where Scratch starts the agents the host sets up, which share it; `nil` on a host that sets up none.
+    package var scratch: URL? {
+        all.lazy.compactMap(\.setup).first?.scratch
+    }
+
     /// The adapter that reads the hooks of `kind`: its own, the default agent's for a kind none runs.
     func reading(_ kind: AgentKind) -> any HostAgentAdapter {
         adapters[kind] ?? defaultAgent
-    }
-
-    /// How soon the agent of `kind` follows up its own events; the default agent's pace for a kind none runs.
-    func timings(of kind: AgentKind) -> AgentTimings {
-        reading(kind).timings
-    }
-
-    /// The words every agent the host runs flows for keeps for its own skills and agents, which no name of a line or
-    /// set may start with.
-    var reservedFlowNames: [String] {
-        all.flatMap { $0.flowDialect?.reservedNames ?? [] }
     }
 }

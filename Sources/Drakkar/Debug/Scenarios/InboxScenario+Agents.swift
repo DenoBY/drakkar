@@ -328,7 +328,8 @@ extension InboxScenario {
         try await s.step("The agent calls merge_workspace", within: .seconds(30)) {
             s.user.type("mcp \(DrakkarMCPTools.mergeWorkspace) {}\n", in: window)
         } expect: {
-            try s.check(workspace.isMerged, "the workspace marked merged", got: "not merged")
+            let screen = (try? s.ui.screen(of: pane)) ?? ""
+            try s.check(workspace.isMerged, "the workspace marked merged", got: "not merged, the agent read: \(screen)")
         }
         try await s.step("Press ⌘8: Done, and no link") {
             try s.user.press("8", .command, in: window)

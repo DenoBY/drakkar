@@ -232,7 +232,7 @@ extension ProjectStore {
         let present = copies.filter { $0.availability == .present }
         let workspacesFolders = [
             layout.workspacesFolder(project: project.root),
-            project.root.appending(path: layout.legacyFolder, directoryHint: .isDirectory),
+            project.root.appending(path: layout.inRepositoryFolder, directoryHint: .isDirectory),
         ]
         return GitRefreshRouter(
             mainRoot: PathKey.normalized(project.root),

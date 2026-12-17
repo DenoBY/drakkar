@@ -1,9 +1,11 @@
 import DrakkarCore
+import DrakkarModel
+import DrakkarState
 import SwiftUI
 
 /// Sizes of Use this server: its list of projects `height: 30px` a row, `padding: 0 10px`.
 enum UseServerMetrics {
-    static let rowHeight = Scale.length(30)
+    static let rowHeight: CGFloat = DesignTokens.Size.s30
     static let rowPadding: CGFloat = DesignTokens.Space.s10
 }
 
@@ -44,8 +46,8 @@ struct UseServerView: View {
             CardFooter(hints: [KeyHint("↵", "use"), KeyHint("Esc", "cancel")]) {
                 EmptyView()
             } buttons: {
-                MachineButton(title: "Cancel") { machines.cancelUseServer() }
-                MachineButton(title: "Use this server", kind: .primary) { machines.confirmUseServer() }
+                KitButton(title: "Cancel") { machines.cancelUseServer() }
+                KitButton(title: "Use this server", style: .primary) { machines.confirmUseServer() }
                     .keyboardShortcut(.return, modifiers: [])
             }
         }
@@ -95,7 +97,7 @@ struct UseServerView: View {
         HStack(spacing: DesignTokens.Space.s8) {
             Text(project.name).font(fonts.field).fontWeight(.medium).foregroundStyle(Theme.Color.textBody.color)
             if let count = project.workspaces, count > 0 {
-                Text("· \(count) workspace\(count == 1 ? "" : "s")").font(fonts.small)
+                Text("· " + plural(count, "workspace")).font(fonts.small)
                     .foregroundStyle(Theme.Color.textMuted.color)
             }
             Spacer(minLength: DesignTokens.Space.s8)
@@ -108,7 +110,7 @@ struct UseServerView: View {
 
     /// A folder without the slash at its end: `~/projects/drakkar`.
     static func shown(_ path: String) -> String {
-        path.count > 1 && path.hasSuffix("/") ? String(path.dropLast()) : path
+        PathKey.plain(path)
     }
 }
 

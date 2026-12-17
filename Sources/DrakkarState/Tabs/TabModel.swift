@@ -405,7 +405,7 @@ package final class WorkspaceModel: Identifiable {
 
     /// True for a workspace Drakkar made, in the workspace root or the old in-repository folder.
     package var isWorkspace: Bool {
-        kind == .workspace || kind == .legacyWorkspace
+        kind == .workspace || kind == .inRepositoryWorkspace
     }
 
     /// The state of an agent's copy for its sidebar row; `nil` for any other worktree.

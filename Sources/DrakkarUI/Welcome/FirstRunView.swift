@@ -248,7 +248,7 @@ private final class AgentWarning: Surface {
         let text = NSMutableAttributedString(
             string: agent.name,
             attributes: [
-                .font: DesignTokens.Text.monoSmall.resized(to: DesignTokens.Text.small.size),
+                .font: DesignTokens.Text.monoLabel.nsFont,
                 .foregroundColor: Theme.Color.textPrimary.nsColor,
             ]
         )
@@ -302,7 +302,7 @@ private final class FoundRow: WelcomeHoverRow {
         self.name = TextLabel(name, style: DesignTokens.Text.bodyStrong, color: Theme.Color.textPrimary)
         self.path = TextLabel(path, style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
         self.sessions = TextLabel(
-            sessions == 1 ? "1 session" : "\(sessions) sessions",
+            plural(sessions, "session"),
             style: DesignTokens.Text.small,
             color: Theme.Color.textMuted
         )

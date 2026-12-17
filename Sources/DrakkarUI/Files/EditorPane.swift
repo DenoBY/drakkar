@@ -273,7 +273,7 @@ final class EditorPane: FlippedView, NSTextViewDelegate {
         guard visible.height > 0 else { return }
         let first = lines.line(of: codeView.characterIndexForInsertion(at: NSPoint(x: 0, y: visible.minY)))
         let last = lines.line(of: codeView.characterIndexForInsertion(at: NSPoint(x: 0, y: visible.maxY)))
-        store.editorShows(document, lines: min(first, last)...max(first, last))
+        store.languages.editorShows(document, lines: min(first, last)...max(first, last))
     }
 
     /// The text a diagnostic's squiggle goes under.
@@ -523,7 +523,7 @@ extension EditorPane: CodeTextViewCommands {
         }
         let keymap = store.project?.app?.settings.keymap ?? [:]
         return CodeMenuContext(
-            hasDefinition: store.languageFeatures(of: document)?.hasDefinition == true,
+            hasDefinition: store.languages.languageFeatures(of: document)?.hasDefinition == true,
             review: review,
             path: store.absolutePath(document.path, in: document.copy),
             replaceKeys: Keymap.keys(ofCommand: "replaceInFile", in: keymap),

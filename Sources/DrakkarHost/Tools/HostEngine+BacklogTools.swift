@@ -9,7 +9,7 @@ import Synchronization
 #endif
 
 /// Where the agent that calls a backlog tool works, as the engine placed its pane, with what the engine knows of its
-/// project.
+/// project; or the agent of the Scratch of this Mac's window, with what the window knows of the project it names.
 struct BacklogToolCaller: Sendable {
     /// The pane.
     var agentID: String
@@ -17,30 +17,35 @@ struct BacklogToolCaller: Sendable {
     var root: URL
     /// The project's name, as the client that placed the pane named it.
     var name: String
-    /// The folder of the agent's tab.
-    var folder: URL
+    /// The folder of the agent's tab; `nil` for the agent of Scratch, which works in no project.
+    var folder: URL?
     /// The session the pane's agent is on, `nil` before the engine learns it.
     var session: String?
     /// The tools' name of each workspace the project lists, by normalized path.
     var workspaces: [String: String]
     /// The branch of each workspace the project lists, by normalized path.
     var branches: [String: String]
-    /// The repositories of a folder of several, its own left out, in the folder's order; empty for any other project.
-    var projectNames: [String]
+    /// The repositories of a folder of several, its own left out, in the folder's order; empty for any other project,
+    /// `nil` for a project closed in the window of Scratch, which can't check them.
+    var projectNames: [String]?
     /// The connection of the client that asked for the call, `nil` for an agent's own call to `/mcp`.
     var origin: String?
     /// False while the engine cannot read which workspaces the project lists, as for a project not laid out since the
     /// host started: every workspace a task is linked to then holds it.
     var listsKnown = true
+    /// The workspaces the project lists on any of its machines, normalized, as the window of Scratch told them; `nil`
+    /// for the engine's own lists.
+    var listed: Set<String>?
 
     /// The normalized root the backlog is kept under.
     var project: String { PathKey.normalized(root) }
 
     /// True for an agent in the main checkout.
-    var isMain: Bool { PathKey.normalized(folder) == project }
+    var isMain: Bool { folder.map { PathKey.normalized($0) == project } ?? false }
 
-    /// Where a task the caller takes is linked: its workspace, or its pane in the main checkout.
-    var link: BacklogLink {
+    /// Where a task the caller takes is linked: its workspace, or its pane in the main checkout; `nil` in Scratch.
+    var link: BacklogLink? {
+        guard let folder else { return nil }
         guard !isMain else {
             // A pane is a client's UUID; one named otherwise is found by its session alone.
             return .mainSession(paneID: UUID(uuidString: agentID) ?? UUID(), sessionID: session)
@@ -61,7 +66,19 @@ struct BacklogToolCaller: Sendable {
 
     /// True when the project lists the workspace at the normalized `path`, or may: it holds its task.
     func lists(_ path: String) -> Bool {
-        !listsKnown || workspaces[path] != nil
+        listed?.contains(path) ?? (!listsKnown || workspaces[path] != nil)
+    }
+
+    /// The projects `names` names, as the folder of several repositories spells them, in its order.
+    func projects(_ names: [String]) -> Result<[String], BacklogToolAnswers.ProjectsRefusal> {
+        guard let projectNames else {
+            guard names.isEmpty else {
+                let why = BacklogToolAnswers.projectsUnchecked(in: name)
+                return .failure(BacklogToolAnswers.ProjectsRefusal(message: why))
+            }
+            return .success([])
+        }
+        return BacklogToolAnswers.projects(names, known: projectNames)
     }
 }
 
@@ -84,13 +101,47 @@ extension HostEngine {
             return AgentToolAnswer(text: Self.unknownPane(params.agentID), isError: true)
         }
         caller.origin = origin
-        switch params.tool {
+        return await answerBacklogTool(params.tool, arguments, for: caller)
+    }
+
+    /// Runs backlog tool `params.tool` for the agent of the Scratch of this Mac's window, on the backlog of the project
+    /// it names, as the window that asks (`origin`) knows it.
+    func answerScratchBacklogTool(_ params: AgentToolParams, facts: BacklogToolFacts, origin: String?) async
+        -> AgentToolAnswer
+    {
+        guard let reference = params.arguments[BacklogMCPTools.backlogOfKey]?.stringValue, !reference.isEmpty else {
+            return AgentToolAnswer(text: BacklogToolAnswers.nameTheProject(among: facts.projects), isError: true)
+        }
+        let named: ListedProject
+        switch ListedProjects.find(reference, among: facts.projects) {
+        case .success(let index): named = facts.projects[index]
+        case .failure(let refusal): return AgentToolAnswer(text: refusal.message, isError: true)
+        }
+        let open = facts.open(at: named.root)
+        let caller = BacklogToolCaller(
+            agentID: params.agentID,
+            root: URL(filePath: named.root, directoryHint: .isDirectory),
+            name: named.name,
+            folder: nil,
+            workspaces: open?.workspaces ?? [:],
+            branches: [:],
+            projectNames: open?.projectNames,
+            origin: origin,
+            listed: Set(open?.listed ?? [])
+        )
+        return await answerBacklogTool(params.tool, params.arguments, for: caller)
+    }
+
+    private func answerBacklogTool(_ tool: String, _ arguments: [String: JSONValue], for caller: BacklogToolCaller)
+        async -> AgentToolAnswer
+    {
+        switch tool {
         case BacklogMCPTools.backlogList: return await listBacklog(arguments, for: caller)
         case BacklogMCPTools.backlogGet: return await getTask(arguments, for: caller)
         case BacklogMCPTools.backlogAdd: return await addTask(arguments, for: caller)
         case BacklogMCPTools.backlogUpdate: return await updateTask(arguments, for: caller)
         case BacklogMCPTools.backlogDelete: return await deleteTask(arguments, for: caller)
-        default: return AgentToolAnswer(text: "Drakkar has no tool \(params.tool).", isError: true)
+        default: return AgentToolAnswer(text: "Drakkar has no tool \(tool).", isError: true)
         }
     }
 
@@ -175,7 +226,7 @@ extension HostEngine {
         case .failure(let error): return AgentToolAnswer(text: error.message, isError: true)
         }
         let projects: [String]
-        switch BacklogToolAnswers.projects(addition.projects, known: caller.projectNames) {
+        switch caller.projects(addition.projects) {
         case .success(let named): projects = named
         case .failure(let refusal): return AgentToolAnswer(text: refusal.message, isError: true)
         }
@@ -200,6 +251,12 @@ extension HostEngine {
         }
     }
 
+    /// The HEAD of the main checkout an agent there puts a task in Done at; `nil` for any other update.
+    private func doneHead(of update: BacklogToolArguments.Update, for caller: BacklogToolCaller) async -> String? {
+        guard update.status == .done, caller.isMain, let folder = caller.folder else { return nil }
+        return try? await deleter.git.status(in: folder).head
+    }
+
     private func updateTask(_ arguments: [String: JSONValue], for caller: BacklogToolCaller) async
         -> AgentToolAnswer
     {
@@ -213,14 +270,16 @@ extension HostEngine {
         }
         var projects: [String]?
         if let asked = update.projects {
-            switch BacklogToolAnswers.projects(asked, known: caller.projectNames) {
+            switch caller.projects(asked) {
             case .success(let named): projects = named
             case .failure(let refusal): return AgentToolAnswer(text: refusal.message, isError: true)
             }
         }
+        if update.status == .inProgress, caller.link == nil {
+            return AgentToolAnswer(text: BacklogToolAnswers.notTakenInScratch, isError: true)
+        }
         // Read before any change: the call changes all it asks for or nothing.
-        var head: String?
-        if update.status == .done, caller.isMain { head = try? await deleter.git.status(in: caller.folder).head }
+        let head = await doneHead(of: update, for: caller)
         let change = BacklogAgentUpdate(update: update, projects: projects, link: caller.link, head: head)
         let now = Date()
         let number = update.number

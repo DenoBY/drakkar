@@ -1,6 +1,6 @@
 import DrakkarModel
 import DrakkarRemote
-import DrakkarUI
+import DrakkarState
 import Foundation
 
 /// A server Connect a server reached and looked at: what its setup goes on with.
@@ -37,13 +37,12 @@ package final class ServerConnector: ServerConnecting {
     package weak var model: ConnectServerModel?
     /// The server reached and looked at, once the card says it is connected.
     package private(set) var connected: ConnectedServer?
-    /// Runs when the user chose another key file for a server: the machine keeps it.
-    package var onKeyFile: ((ConnectTarget, String) -> Void)?
-
     private let makeSession: ServerSessionMaker
     private let makeChecker: (any ServerSession) -> any ServerChecking
     private let publicKey: () throws -> String
     private let pickKeyFile: () async -> String?
+    /// Runs when the user chose another key file for a server: the machine keeps it.
+    private let onKeyFile: (ConnectTarget, String) -> Void
     private var session: Session?
     private var keyFile: String?
     private var work: Task<Void, Never>?
@@ -64,16 +63,19 @@ package final class ServerConnector: ServerConnecting {
     ///   - makeChecker: Makes the first look at a server over its ssh: the `HostInstaller` of the app's binaries.
     ///   - publicKey: Reads this Mac's public key, the line Add this Mac's key puts on the server.
     ///   - pickKeyFile: Asks the user for a key file; `nil` when they cancel.
+    ///   - onKeyFile: Runs when the user chose another key file for a server: the machine keeps it.
     package init(
         makeSession: @escaping ServerSessionMaker,
         makeChecker: @escaping (any ServerSession) -> any ServerChecking,
         publicKey: @escaping () throws -> String,
-        pickKeyFile: @escaping () async -> String? = { nil }
+        pickKeyFile: @escaping () async -> String?,
+        onKeyFile: @escaping (ConnectTarget, String) -> Void
     ) {
         self.makeSession = makeSession
         self.makeChecker = makeChecker
         self.publicKey = publicKey
         self.pickKeyFile = pickKeyFile
+        self.onKeyFile = onKeyFile
     }
 
     // MARK: - ServerConnecting
@@ -100,7 +102,7 @@ package final class ServerConnector: ServerConnecting {
         start { connector in
             guard let file = await connector.pickKeyFile() else { return }
             connector.keyFile = file
-            connector.onKeyFile?(target, file)
+            connector.onKeyFile(target, file)
             await connector.dropSession()
             connector.model?.reached(.ssh)
             await connector.run(target)
@@ -178,7 +180,7 @@ package final class ServerConnector: ServerConnecting {
         switch failure {
         case .cancelled: break
         case .authenticationFailed: if hasPublicKey { model?.lacksKey() } else { model?.lacksPublicKey() }
-        default: model?.unreachable(failure.sentence)
+        default: model?.unreachable(ErrorText.of(failure))
         }
     }
 

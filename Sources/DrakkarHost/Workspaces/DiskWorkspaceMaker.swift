@@ -43,6 +43,10 @@ package struct DiskWorkspaceMaker: WorkspaceMaker {
     /// The indexes of the host's language servers, which go with the folders they index; `nil` for a host that
     /// runs none.
     let languageServerIndexes: LanguageServerIndexes?
+    /// Told of a project whose new worktrees and their markers are on the disk, before their creation tells of them.
+    let worktreesAdded: @Sendable (_ project: URL) async -> Void
+    /// The setup and teardown commands running, which the engine's stop ends.
+    let scripts = ScriptProcesses()
 
     /// Makes workspaces on the host's disk.
     ///
@@ -54,13 +58,17 @@ package struct DiskWorkspaceMaker: WorkspaceMaker {
     ///   - teardowns: Keeps the teardowns Delete readied for the purge, in the host's data folder; `nil` keeps them
     ///     in memory only.
     ///   - languageServerIndexes: The indexes of the host's language servers, removed with the folders they index.
+    ///   - worktreesAdded: Told of a project whose new worktrees and their markers are on the disk, before their
+    ///     creation tells of them: the host's lists read them now, so whoever learns of a new workspace finds it
+    ///     listed with its marker, however late the watches tell of the marker.
     package init(
         platform: any HostPlatform,
         agents: AgentRegistry,
         ports: PortLedger = PortLedger(),
         trash: WorktreeTrash = WorktreeTrash(),
         teardowns: TrashTeardownLedger? = nil,
-        languageServerIndexes: LanguageServerIndexes? = nil
+        languageServerIndexes: LanguageServerIndexes? = nil,
+        worktreesAdded: @escaping @Sendable (_ project: URL) async -> Void = { _ in }
     ) {
         let git = CLIGitClient(runner: platform.processes, trash: { try platform.trash($0) }, log: platform.log)
         self.git = git
@@ -73,22 +81,23 @@ package struct DiskWorkspaceMaker: WorkspaceMaker {
         markers = WorktreeMarkers(log: platform.log)
         numbers = WorkspaceNumbers(log: platform.log)
         self.languageServerIndexes = languageServerIndexes
+        self.worktreesAdded = worktreesAdded
     }
 
-    package func layout(for project: URL, root: URL?, legacyFolder: String, isRepository: Bool) async throws
+    package func layout(for project: URL, root: URL?, inRepositoryFolder: String, isRepository: Bool) async throws
         -> WorktreeLayout
     {
         let name = project.standardizedFileURL.lastPathComponent
         guard isRepository else {
             // Without a common dir the folder's own path keeps two roots named alike apart.
             let path = URL(filePath: resolvedPath(project), directoryHint: .isDirectory)
-            return WorktreeLayout(root: root, legacyFolder: legacyFolder, repoName: name, commonDir: path)
+            return WorktreeLayout(root: root, inRepositoryFolder: inRepositoryFolder, repoName: name, commonDir: path)
         }
         let commonDir = try await gitCall { try await git.commonDir(in: project) }
         // Every project laid out counts: its workspaces may lie where no other project looks for blocks.
         await ports.remember([commonDir])
         let resolved = URL(filePath: resolvedPath(commonDir), directoryHint: .isDirectory)
-        return WorktreeLayout(root: root, legacyFolder: legacyFolder, repoName: name, commonDir: resolved)
+        return WorktreeLayout(root: root, inRepositoryFolder: inRepositoryFolder, repoName: name, commonDir: resolved)
     }
 
     package func nextFreeName(in project: URL, layout: WorktreeLayout, excluding: Set<String>) async throws -> String {
@@ -115,10 +124,12 @@ package struct DiskWorkspaceMaker: WorkspaceMaker {
         guard try await gitCall({ try await git.hasCommits(in: project) }) else {
             throw WorktreeError.needsFirstCommit
         }
+        try await excludeWorkspaceFolders(of: project, layout: layout)
         // Name, branch and the add in one turn: a creation alongside then sees this one's folder and branch.
         let (workspace, block) = try await addGate.run {
             try await addWorkspace(options, in: project, layout: layout)
         }
+        await worktreesAdded(project)
         events(.added(workspace))
         return await prepare(
             workspace,
@@ -226,7 +237,7 @@ package struct DiskWorkspaceMaker: WorkspaceMaker {
     /// markers name checkouts and layouts hash common dirs.
     func resolvedPath(_ url: URL) -> String {
         let path = url.standardizedFileURL.path(percentEncoded: false)
-        var resolved = platform.folderName(ofRealPath: DiskFiles.realPath(path))
+        var resolved = platform.folderName(ofRealPath: PathKey.real(path))
         if path.hasSuffix("/"), !resolved.hasSuffix("/") { resolved += "/" }
         return resolved
     }
@@ -277,10 +288,10 @@ package struct DiskWorkspaceMaker: WorkspaceMaker {
         return prepared
     }
 
-    /// Gives `folder` its own copy of the synced files of `base` (``AgentFileCopies``), recorded for the
-    /// default agent.
+    /// Gives `folder` its own copy of the synced files of `base` (``AgentFileCopies``), recorded for the agent
+    /// whose files they are (``AgentRegistry/fileSet(syncing:)``).
     func provideAgentFiles(from base: URL, into folder: URL, roots: [String]) async {
-        guard let files = agents[.defaultAgent]?.files else { return }
+        guard let files = agents.fileSet(syncing: roots) else { return }
         await AgentFileCopies.provide(from: base, into: folder, roots: roots, files: files, platform: platform)
     }
 
@@ -339,7 +350,7 @@ package struct DiskWorkspaceMaker: WorkspaceMaker {
     /// copies folder, worktrees and local branches.
     func usedNames(in project: URL, layout: WorktreeLayout) async throws -> Set<String> {
         var used = Set<String>()
-        var folders = [project.appending(path: layout.legacyFolder, directoryHint: .isDirectory)]
+        var folders = [project.appending(path: layout.inRepositoryFolder, directoryHint: .isDirectory)]
         if layout.root != nil {
             // Subagents' copies live in `<root>/<repo key>/agents` even before the folder exists.
             used.insert(WorktreeLocation.agentsFolder)
@@ -358,13 +369,7 @@ package struct DiskWorkspaceMaker: WorkspaceMaker {
         let worktrees = try await gitCall { try await git.worktrees(in: project) }
         used.formUnion(worktrees.dropFirst().map(\.path.lastPathComponent))
         let refs = try await gitCall { try await git.refs(in: project) }
-        for ref in refs where ref.kind == .local {
-            used.insert(ref.name)
-            // Older versions named the branch of `ws-3` `worktree-ws-3`.
-            if ref.name.hasPrefix(WorktreeLocation.legacyBranchPrefix) {
-                used.insert(String(ref.name.dropFirst(WorktreeLocation.legacyBranchPrefix.count)))
-            }
-        }
+        used.formUnion(refs.filter { $0.kind == .local }.map(\.name))
         return used
     }
 
@@ -372,7 +377,7 @@ package struct DiskWorkspaceMaker: WorkspaceMaker {
     /// root's trash holds: Undo brings each back to its own folder.
     func trashedNames(in workspaces: URL, root: URL) -> Set<String> {
         let trash = root.appending(path: TrashedWorktree.rootTrashFolder, directoryHint: .isDirectory)
-        let rootKey = Self.realKey(root)
+        let rootKey = PathKey.real(standardizing: root)
         var names = Set<String>()
         for record in WorktreeTrash.records(in: trash) {
             // A member of a workspace of several repositories was moved from `<workspaces>/<name>/<project>`.
@@ -380,7 +385,7 @@ package struct DiskWorkspaceMaker: WorkspaceMaker {
             while folder.pathComponents.count > 1 {
                 let parent = folder.deletingLastPathComponent()
                 if parent.lastPathComponent == workspaces.lastPathComponent,
-                    Self.realKey(parent.deletingLastPathComponent()) == rootKey
+                    PathKey.real(standardizing: parent.deletingLastPathComponent()) == rootKey
                 {
                     names.insert(folder.lastPathComponent)
                     break
@@ -407,15 +412,8 @@ package struct DiskWorkspaceMaker: WorkspaceMaker {
     func holdsWorktree(at path: URL, on branch: String, in project: URL) async -> Bool {
         guard let listed = try? await git.worktrees(in: project) else { return false }
         // git prints `/private/var` where the path may say `/var`.
-        let key = Self.realKey(path)
-        return listed.contains { Self.realKey($0.path) == key && $0.branch == branch }
-    }
-
-    /// The folder key of `url` with links resolved where it exists.
-    static func realKey(_ url: URL) -> String {
-        WorktreeGroupPath.key(
-            URL(filePath: DiskFiles.realPath(url.path(percentEncoded: false)), directoryHint: .isDirectory)
-        )
+        let key = PathKey.real(standardizing: path)
+        return listed.contains { PathKey.real(standardizing: $0.path) == key && $0.branch == branch }
     }
 
     func gitCall<T>(_ body: () async throws -> T) async throws -> T {

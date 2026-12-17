@@ -130,8 +130,8 @@ package enum NoticeEffect: Sendable, Hashable {
     case banner(Notice, sound: NotificationSound)
 }
 
-/// The app state the center reads but does not own: unsolved problems and whether an action still has
-/// something to act on.
+/// The app around the center: the unsolved problems and whether an action still has something to act on, which it
+/// reads; the sounds, banners and answers, which it hands over.
 @MainActor
 package protocol NoticeDomain: AnyObject {
     /// The problems unsolved now, read from the app's state, so they go once solved.
@@ -139,6 +139,10 @@ package protocol NoticeDomain: AnyObject {
     /// Returns false once the actions of `content` have nothing left to act on, such as a deleted
     /// workspace purged from the trash.
     func canAct(on content: NoticeContent) -> Bool
+    /// Plays the sound or posts the banner the center asks for.
+    func perform(_ effect: NoticeEffect)
+    /// Takes a notice the user answered: closed, acted on, or saw its tab, in the stack or the history.
+    func answered(_ notice: UUID)
 }
 
 /// The time the center's timers go by; tests move it by hand.

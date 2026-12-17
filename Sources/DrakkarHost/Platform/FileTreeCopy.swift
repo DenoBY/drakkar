@@ -1,3 +1,5 @@
+import DrakkarModel
+
 #if canImport(Darwin)
     import Darwin
 #elseif canImport(Glibc)
@@ -48,16 +50,9 @@ package enum FileTreeCopy {
         withoutActuallyEscaping(event) { event in
             withoutActuallyEscaping(contents) { contents in
                 var walk = Walk(event: event, contents: contents)
-                return walk.copy(Self.trimmed(source), to: Self.trimmed(destination), isTop: true)
+                return walk.copy(PathKey.plain(source), to: PathKey.plain(destination), isTop: true)
             }
         }
-    }
-
-    /// The path without its trailing `/`, so the paths of what a folder holds have one `/` between names.
-    private static func trimmed(_ path: String) -> String {
-        var path = path
-        while path.count > 1, path.hasSuffix("/") { path.removeLast() }
-        return path
     }
 
     /// Copies the bytes with `read` and `write`, a mebibyte at a time.

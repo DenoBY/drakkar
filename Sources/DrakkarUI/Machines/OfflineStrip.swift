@@ -3,8 +3,8 @@ import DrakkarCore
 
 /// Sizes of the offline strip: `min-height: 30px`, `padding: 5px 12px`, `gap: 8px`, a 7-point dot.
 private enum OfflineStripMetrics {
-    static let minimumHeight = Scale.length(30)
-    static let vertical = Scale.length(5)
+    static let minimumHeight: CGFloat = DesignTokens.Size.s30
+    static let vertical: CGFloat = DesignTokens.Space.s5
     static let horizontal: CGFloat = DesignTokens.Space.s12
     static let gap: CGFloat = DesignTokens.Space.s8
 }
@@ -31,16 +31,8 @@ package final class OfflineStrip: Surface {
 
     /// Shows `lead`, as the strong first sentence, and `rest` after it.
     func show(lead: String, rest: String) {
-        let small = DesignTokens.Text.small
-        let strong = TextStyle(
-            family: small.family,
-            size: small.size,
-            lineHeight: small.lineHeight,
-            weight: DesignTokens.Text.bodyStrong.weight,
-            tracking: small.tracking
-        )
-        let words = RichText().add(lead, strong.nsFont, Theme.Color.textPrimary)
-        if !rest.isEmpty { words.add(" " + rest, small.nsFont, Theme.Color.textBody) }
+        let words = RichText().add(lead, DesignTokens.Text.smallStrong.nsFont, Theme.Color.textPrimary)
+        if !rest.isEmpty { words.add(" " + rest, DesignTokens.Text.small.nsFont, Theme.Color.textBody) }
         text.attributedStringValue = words.value
         needsLayout = true
     }

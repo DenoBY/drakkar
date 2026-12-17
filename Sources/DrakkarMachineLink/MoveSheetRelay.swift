@@ -1,5 +1,6 @@
+import DrakkarModel
 import DrakkarProtocol
-import DrakkarUI
+import DrakkarState
 import Foundation
 
 /// Tells the Move sheet of a workspace where its `WorkspaceMove` is: each `MoveProgress` as the step it runs, and
@@ -9,6 +10,8 @@ import Foundation
 /// tells the sheet of them itself.
 package final class MoveSheetRelay {
     private weak var model: MoveWorkspaceModel?
+    /// The agent that moves with the workspace.
+    private let agent: AgentKind
     private let from: String
     private let to: String
     /// The step running now.
@@ -21,11 +24,13 @@ package final class MoveSheetRelay {
     ///
     /// - Parameters:
     ///   - model: The sheet's model.
+    ///   - agent: The agent that moves with the workspace.
     ///   - from: The machine the workspace leaves, as the user names it.
     ///   - to: The machine it moves to.
     ///   - targetVersion: The version of the agent of the machine it moves to, as it told it.
-    package init(model: MoveWorkspaceModel, from: String, to: String, targetVersion: String? = nil) {
+    package init(model: MoveWorkspaceModel, agent: AgentKind, from: String, to: String, targetVersion: String? = nil) {
         self.model = model
+        self.agent = agent
         self.from = from
         self.to = to
         self.targetVersion = targetVersion
@@ -62,25 +67,25 @@ package final class MoveSheetRelay {
         let step = current ?? .send
         switch failure {
         case .source(let error):
-            model.failed(step, reason: "\(from) stopped the move.", output: error.sentence)
+            model.failed(step, reason: "\(from) stopped the move.", output: ErrorText.of(error))
         case .target(let error):
-            model.failed(step, reason: "\(to) stopped the move.", output: error.sentence)
+            model.failed(step, reason: "\(to) stopped the move.", output: ErrorText.of(error))
         case .agentNotUpdated(let version, let failure) where failure.failure == nil && failure.command != nil:
             // An installer of the user's own keeps that Claude Code: the user runs its update, then Retry.
             model.failed(
                 .updateAgent,
-                reason: "Run this on \(to) to bring Claude Code to \(version), then Retry.",
+                reason: "Run this on \(to) to bring \(agent.productName) to \(version), then Retry.",
                 output: failure.command
             )
         case .agentNotUpdated(let version, let failure):
-            let said = [failure.command, failure.failure?.sentence].compactMap(\.self).joined(separator: "\n")
+            let said = [failure.command, failure.failure.map(ErrorText.of)].compactMap(\.self).joined(separator: "\n")
             model.failed(
                 .updateAgent,
-                reason: "Claude Code \(version) could not be installed on \(to).",
+                reason: "\(agent.productName) \(version) could not be installed on \(to).",
                 output: said.isEmpty ? nil : said
             )
         case .agentSignedOut:
-            model.failed(step, reason: "Claude isn't signed in on \(to): the agent can't go on there.")
+            model.failed(step, reason: "\(agent.displayName) isn't signed in on \(to): the agent can't go on there.")
         case .noSpace(let needed, let free):
             model.failed(
                 .send,
@@ -90,7 +95,7 @@ package final class MoveSheetRelay {
             // The move waited for the machine and gave up: both journals keep it, and Retry goes on from there.
             model.failed(step, reason: "A machine was not reached again in time: Retry goes on from here.")
         case .notReleased(_, let error):
-            model.movedButKept(error.sentence)
+            model.movedButKept(ErrorText.of(error))
         }
     }
 

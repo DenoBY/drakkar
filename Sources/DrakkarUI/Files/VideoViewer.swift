@@ -2,6 +2,7 @@ import AVFoundation
 import AVKit
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 
 /// The video player of Files: the system player, its controls floating over the picture, fitted into the view with
@@ -128,7 +129,7 @@ final class VideoViewer: FlippedView {
             } catch {
                 // Re-check after await: another read or the tab's close came meanwhile.
                 guard isCurrent(version) else { return }
-                show(problem: .broken(reason: error.localizedDescription), name: name)
+                show(problem: .broken(reason: ErrorText.of(error)), name: name)
                 return
             }
         }
@@ -226,7 +227,7 @@ final class VideoViewer: FlippedView {
     /// Returns AVFoundation's reason a video does not open, as it gives it for a damaged file.
     private static func reason(of error: any Error) -> String {
         let error = error as NSError
-        return error.localizedFailureReason ?? error.localizedDescription
+        return error.localizedFailureReason ?? ErrorText.of(error)
     }
 
     // MARK: - Pausing

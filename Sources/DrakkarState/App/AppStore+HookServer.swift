@@ -1,3 +1,4 @@
+import DrakkarCore
 import DrakkarModel
 import DrakkarServices
 import Foundation
@@ -145,18 +146,9 @@ extension AppStore {
         postHookNotice(.listeningAgain)
     }
 
-    /// Starts the proxy of the agents: This Mac's setting from the settings, saved through them, and the agent files
-    /// written again whenever This Mac's proxy changes.
+    /// Starts the proxy of the agents with This Mac's setting from the settings.
     func startAgentProxy() async {
-        guard let agentProxy else { return }
-        agentProxy.save = { [weak self] setting in
-            guard let self else { return }
-            var updated = settings
-            updated.agentProxy = setting
-            saveSettingsSoon(updated)
-        }
-        agentProxy.onMacProxyChange = { [weak self] in self?.writeAgentFilesAgain() }
-        await agentProxy.start(settings.agentProxy)
+        await agentProxy?.start(settings.agentProxy)
     }
 
     /// Writes the agent files for the endpoint of the launchers again, as This Mac's proxy changed: agents started
@@ -190,5 +182,17 @@ extension AppStore {
 
     private func postHookNotice(_ kind: HookServerNotice.Kind) {
         noticeCenter.post(.hookServer(kind), category: .app, in: appNoticeWindow)
+    }
+}
+
+extension AppStore: AgentProxyStoreDelegate {
+    package func saveMacProxy(_ setting: MacProxySetting) {
+        var updated = settings
+        updated.agentProxy = setting
+        saveSettingsSoon(updated)
+    }
+
+    package func macProxyChanged() {
+        writeAgentFilesAgain()
     }
 }

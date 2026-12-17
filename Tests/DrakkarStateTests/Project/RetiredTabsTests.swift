@@ -96,7 +96,7 @@ struct RetiredTabsTests {
         let fixture = try await fixture()
         let project = fixture.project
         var endedInTab: [UUID] = []
-        fixture.disk.center.endAgent = { _, pane in
+        fixture.disk.terminals.end = { pane, _ in
             if project.tab(of: pane) != nil { endedInTab.append(pane.id) }
         }
         _ = try await delete(fixture)
@@ -241,7 +241,7 @@ struct RetiredTabsTests {
         let fixture = try await fixture()
         let project = fixture.project
         let undo = try await delete(fixture)
-        fixture.disk.app.trash.onBatchGone?(undo.batch)
+        fixture.disk.app.batchGone(undo.batch)
 
         await fixture.review.undoDelete(undo)
         #expect(fixture.disk.exists(fixture.workspace.path))

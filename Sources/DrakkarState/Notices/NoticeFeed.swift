@@ -31,26 +31,39 @@ final class NoticeFeed {
     let host: HostID
     let client: HostClient
     /// Gets each listing's change.
-    var onDelivery: ((Delivery) -> Void)?
+    private let onDelivery: (Delivery) -> Void
     /// Gets the place listed up to after each listing that moved it.
-    var onPosition: ((NoticePosition) -> Void)?
+    private let onPosition: (NoticePosition) -> Void
     private var ledger: NoticeLedger
     private var tasks: [Task<Void, Never>] = []
     private var listing: Task<Void, Never>?
     private var listsAgain = false
     /// How long each drop of the connection lasted, as this Mac saw it.
     private var drops = DropWatch()
-    /// The current moment; tests set it.
-    var now: () -> Date = Date.init
+    /// The current moment.
+    private let now: () -> Date
 
     /// - Parameters:
     ///   - host: The machine.
     ///   - client: The client of its host.
     ///   - position: The place listed up to in an earlier run; `nil` takes what stands as known.
-    init(host: HostID, client: HostClient, position: NoticePosition?) {
+    ///   - now: The current moment.
+    ///   - onDelivery: Gets each listing's change.
+    ///   - onPosition: Gets the place listed up to after each listing that moved it.
+    init(
+        host: HostID,
+        client: HostClient,
+        position: NoticePosition?,
+        now: @escaping () -> Date = Date.init,
+        onDelivery: @escaping (Delivery) -> Void,
+        onPosition: @escaping (NoticePosition) -> Void
+    ) {
         self.host = host
         self.client = client
         ledger = NoticeLedger(position: position)
+        self.now = now
+        self.onDelivery = onDelivery
+        self.onPosition = onPosition
     }
 
     /// The notices standing as last listed, oldest first.
@@ -146,10 +159,10 @@ final class NoticeFeed {
         }
         // Re-check after await: the feed may have stopped meanwhile.
         guard !Task.isCancelled, let change = ledger.take(listing) else { return }
-        if ledger.position != position, let moved = ledger.position { onPosition?(moved) }
+        if ledger.position != position, let moved = ledger.position { onPosition(moved) }
         guard !change.isEmpty else { return }
         let afterShortDrop = drops.isAfterShortDrop(result.hostTime)
-        onDelivery?(Self.delivery(of: change, connectedAt: result.hostTime, afterShortDrop: afterShortDrop))
+        onDelivery(Self.delivery(of: change, connectedAt: result.hostTime, afterShortDrop: afterShortDrop))
     }
 
     /// The change of a listing as this Mac takes it: what the host posted before the connection's handshake was

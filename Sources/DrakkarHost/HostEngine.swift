@@ -32,6 +32,14 @@ package actor HostEngine {
     }
 
     package nonisolated let identity: Identity
+    /// The engine's own background work, which ``stop()`` ends; a composition root adds what serves the engine alone.
+    package nonisolated let background: TaskBag
+    /// The stop under way, once ``stop()`` came: the engine takes no new connection or call.
+    private var stopping: Task<Void, Never>?
+    /// Whether ``stop()`` came.
+    var isStopping: Bool { stopping != nil }
+    /// The index of the agents' sessions, which the stop writes.
+    private let sessionIndex: any SessionStore
     /// The run of this engine: it keeps no `requestKey` results from an earlier one.
     private let runId: UUID
     /// The home folder of the engine's user, without a trailing slash.
@@ -55,6 +63,8 @@ package actor HostEngine {
     let preferences: PreferencesStore
     /// The copy of the Mac's flows and the changes the agents asked for (``FlowsKeeper``).
     var flows: FlowsKeeper
+    /// A title lowercased and folded to Latin, for the id of a line or set a flow tool adds (`FlowToolAnswers.fold`).
+    nonisolated let flowFold: @Sendable (String) -> String
     /// Runs the checks of the flows' lines (`/flow`).
     nonisolated let flowChecks: FlowChecks
     /// The flows' plugins of the machine's agents and the projects linked to them (`HostEngine+FlowPlugins`).
@@ -98,6 +108,8 @@ package actor HostEngine {
     var childStarts: EngineChildStarts
     /// The setups, trials and saves of the agents' workspace settings tools (`HostEngine+SettingsTools`).
     var settingsRuns = EngineSettingsRuns()
+    /// What clients' windows apply for their agents' tools, and the answers to their reports (`HostEngine+ToolApply`).
+    var applies = EngineApplies()
     /// The merges whose askers no longer wait for them.
     nonisolated let mergeStops = MergeStops()
     /// The last runs of the projects' setup and teardown.
@@ -111,12 +123,8 @@ package actor HostEngine {
     /// Whether the host launches agents of its own (`agent.run`), as a server's does: it keeps the workspaces they
     /// start in, and names their sessions by workspace.
     let startsAgents: Bool
-    /// The files the default agent starts with when `agent.run` launches it, from the daemon once its hooks listen.
-    var agentFiles: AgentLaunchFiles?
-    /// Writes ``agentFiles`` again when the variables their settings carry change; `nil` for files given as they are.
-    var agentFilesWriter: AgentFilesWriter?
-    /// The variables ``agentFiles`` carry in their settings.
-    var agentFilesEnvironment: [String: String] = [:]
+    /// The files each agent starts with when `agent.run` launches it, from the daemon once its hooks listen.
+    var launchFiles: [AgentKind: AgentLaunchFileSource] = [:]
     /// Tells which background shells of an agent serve, `nil` on a machine that cannot.
     let serverProbe: (any ServerProbe)?
     /// The machine's automations, which its agents' automation tools reach; `nil` for a host without them.
@@ -129,8 +137,9 @@ package actor HostEngine {
     var toldConnectionCalls: [String: ConnectionCallRecord] = [:]
     /// The server's sign-ins as the clients were last told them, by connection.
     var toldSignIns: [String: ConnectionSignInState] = [:]
-    /// The panes of the agents of Scratch this host launched: no project, every connection this host keeps.
-    var scratchAgents: Set<String> = []
+    /// The panes of the agents of Scratch this host launched, each with the folder it started in: no project, every
+    /// connection this host keeps.
+    var scratchAgents: [String: String] = [:]
     /// What the agents' session registry tells of their processes, each time it changes.
     let liveSessionUpdates: @Sendable () -> AsyncStream<[AgentPresence]>
 
@@ -168,6 +177,9 @@ package actor HostEngine {
     ///   - flowCommands: Runs the commands of the flows' checks in place of the platform's programs, such as a test's
     ///     script; `nil` runs them as the platform runs any program.
     ///   - flowPlugins: Where the engine builds its agents' flow plugins; `nil` builds none.
+    ///   - flowFold: Folds a title for the id of a line or set a flow tool adds, as the Mac's flows name them: the
+    ///     app's on this Mac. `nil` only lowercases it, as a server's build lacks the transliteration of full
+    ///     Foundation, so the id of a title in another script may differ from the Mac's.
     ///   - keepAwake: The user's setting: keep the machine awake while its agents and automations work.
     ///   - awakeReleaseDelay: How long nothing has to work before the machine may sleep again.
     ///   - configuration: The timings of its connections.
@@ -196,6 +208,7 @@ package actor HostEngine {
         keepsFlows: Bool = true,
         flowCommands: (any ProcessRunner)? = nil,
         flowPlugins: FlowPluginSetup? = nil,
+        flowFold: (@Sendable (String) -> String)? = nil,
         keepAwake: Bool = false,
         awakeReleaseDelay: Duration = HostEngine.awakeReleaseDelay,
         configuration: FrameConnection.Configuration = FrameConnection.Configuration(),
@@ -206,12 +219,13 @@ package actor HostEngine {
         deleteParts: DeleteParts = DeleteParts()
     ) {
         self.identity = identity
+        let background = TaskBag()
+        self.background = background
         notices = NoticeBook(folder: keepsNotices ? storage.folder : nil, log: platform.log)
         awake = AwakeKeeper(hold: platform.sleepHold, enabled: keepAwake, releaseDelay: awakeReleaseDelay)
         let runId = UUID()
         self.runId = runId
-        let homeFolder = home.path(percentEncoded: false)
-        self.homeFolder = homeFolder.count > 1 && homeFolder.hasSuffix("/") ? String(homeFolder.dropLast()) : homeFolder
+        homeFolder = PathKey.plain(home)
         journal = EventJournal(hostId: identity.hostId, runId: runId, capacity: Self.journalCapacity)
         self.platform = platform
         self.daemon = daemon
@@ -243,6 +257,7 @@ package actor HostEngine {
         )
         self.preferences = preferences
         flows = FlowsKeeper(folder: keepsFlows ? storage.folder : nil, log: platform.log)
+        self.flowFold = flowFold ?? { $0.lowercased() }
         flowChecks = FlowChecks(
             tree: { try await git.worktreeTree(in: $0) },
             commands: flowCommands ?? platform.processes,
@@ -293,7 +308,8 @@ package actor HostEngine {
             platform: platform,
             agents: agents,
             teardowns: TrashTeardownLedger(folder: storage.folder, log: platform.log),
-            languageServerIndexes: indexes
+            languageServerIndexes: indexes,
+            worktreesAdded: { await lists.readAgain($0) }
         )
         self.maker = maker
         let moves = MoveFolders(
@@ -304,12 +320,11 @@ package actor HostEngine {
                 )
         )
         moveNotes = moves.notes
-        let homePath = home.path(percentEncoded: false)
         let mover = WorkspaceMover(
             maker: maker,
             platform: platform,
             folders: moves,
-            home: homePath.count > 1 && homePath.hasSuffix("/") ? String(homePath.dropLast()) : homePath
+            home: PathKey.plain(home)
         )
         let sessions = adapters.defaultAgent.sessions(
             on: AgentSessionsMachine(
@@ -321,6 +336,7 @@ package actor HostEngine {
             )
         )
         let sessionStore = sessions.store
+        sessionIndex = sessionStore
         liveSessionUpdates = liveSessions ?? { sessionStore.liveSessionUpdates() }
         let (toldTurns, turnTold) = AsyncStream.makeStream(of: ToldTurnFact.self)
         let (toldWork, workTold) = AsyncStream.makeStream(of: ToldWork.self)
@@ -360,7 +376,7 @@ package actor HostEngine {
             // A Mac's git reaches origin the user's way, asking nothing of a terminal it has not got.
             await gitAccess?.remoteEnvironment(in: nil) ?? ["GIT_TERMINAL_PROMPT": "0"]
         }
-        Task { await placeKeeper.sweepLeftDrafts() }
+        background.run { await placeKeeper.sweepLeftDrafts() }
         var services: [any CallService] = [
             GitService(git: git, languageServerIndexes: indexes),
             FilesService(files: files, watcher: platform.watcher, watches: Watches(), sha256: platform.sha256),
@@ -405,7 +421,8 @@ package actor HostEngine {
                 scopes: scopes,
                 processes: processes,
                 work: workSource,
-                deletes: deleteSource
+                deletes: deleteSource,
+                background: background
             ),
             MoveService(mover: mover, sessions: sessions.mover),
             HostCheckService(platform: platform, started: Date()),
@@ -443,12 +460,12 @@ package actor HostEngine {
         if let automations, let watcher = platform.watcher { followAutomationFiles(automations, watcher: watcher) }
         followConnectionCalls(watcher: platform.watcher)
         followSignIns(watcher: platform.watcher)
-        Task { [weak self] in
+        background.follow { [weak self] in
             for await news in listNews {
                 await self?.publish(news)
             }
         }
-        Task { [weak self] in
+        background.follow { [weak self] in
             // Sessions of Inbox items an earlier daemon started and nobody forgot: their files go after a day.
             self?.removeLeftAutomationSessionFiles()
             for await agentID in forgottenPanes {
@@ -457,7 +474,7 @@ package actor HostEngine {
                 await self?.forgetStartedAgent(agentID)
             }
         }
-        Task { [weak self] in
+        background.follow { [weak self] in
             for await told in toldTurns {
                 guard let self else {
                     told.queued()
@@ -546,11 +563,6 @@ package actor HostEngine {
     /// How long nothing has to work before the machine may sleep again: the gaps between an agent's turns.
     package static let awakeReleaseDelay = Duration.seconds(30)
 
-    /// How many outcomes of changes the engine keeps for repeats.
-    var rememberedChanges: Int {
-        get async { await changes.count }
-    }
-
     /// The folders the list of `project` follows, by their real paths, and how deep.
     func followedFolders(of project: URL) async -> [String: WatchDepth] {
         await lists.followedFolders(of: project)
@@ -570,10 +582,15 @@ package actor HostEngine {
     }
 
     private func accept(_ transport: any HostTransport, configuration: FrameConnection.Configuration) async {
+        guard stopping == nil else {
+            await transport.close()
+            return
+        }
         let connection = FrameConnection(transport: transport, role: .host, configuration: configuration)
         let key = ObjectIdentifier(connection)
         clients[key] = Client(connection: connection)
         await connection.start()
+        // The connection's own: they end with it, and the engine's stop closes it.
         Task { [weak self] in
             for await stream in connection.laggingStreams {
                 await self?.lagged(stream, from: key)
@@ -633,6 +650,10 @@ package actor HostEngine {
     private func answer(_ id: RequestID, _ method: String, _ incoming: Incoming, from key: ObjectIdentifier) {
         let message = incoming.message
         guard var client = clients[key] else { return }
+        guard stopping == nil else {
+            send(RPCFailure(id: id, error: RPCErrorObject(.refused(.stopping))), on: client.connection)
+            return
+        }
         if method == RPCMethod.initialize.name {
             do {
                 let params = try RPCCoding.decode(RPCRequest<InitializeParams>.self, from: message).params
@@ -713,6 +734,7 @@ package actor HostEngine {
             send(RPCFailure(id: id, error: error), on: client.connection)
             return
         }
+        noteScriptRun(method, incoming.message)
         let call = HostCall(
             method: method,
             message: incoming.message,
@@ -721,20 +743,26 @@ package actor HostEngine {
         )
         let log = platform.log
         let changes = changes
-        let task = Task {
-            let outcome: CallOutcome
-            if let requestKey {
-                outcome = await changes.outcome(of: requestKey) { await Self.run(call, on: service, log: log) }
-            } else {
-                outcome = await Self.run(call, on: service, log: log)
+        guard let requestKey else {
+            clients[key]?.running[id] = Task {
+                self.conclude(id, await Self.run(call, on: service, log: log), of: call, from: key)
             }
-            self.deliver(outcome, to: id, from: key)
-            for notice in call.notices.posted {
-                self.publish(notice.topic, key: notice.key, .changed(kind: method, origin: notice.origin))
-            }
+            return
         }
-        // A change runs to its end: a repeat of it on another connection may be waiting for its outcome.
-        if requestKey == nil { clients[key]?.running[id] = task }
+        // A change runs to its end, the engine's stop waits for it: a repeat of it on another connection may be waiting
+        // for its outcome.
+        background.run {
+            let outcome = await changes.outcome(of: requestKey) { await Self.run(call, on: service, log: log) }
+            await self.conclude(id, outcome, of: call, from: key)
+        }
+    }
+
+    /// Delivers the outcome of `call` and tells the subscribers of what it changed.
+    private func conclude(_ id: RequestID, _ outcome: CallOutcome, of call: HostCall, from key: ObjectIdentifier) {
+        deliver(outcome, to: id, from: key)
+        for notice in call.notices.posted {
+            publish(notice.topic, key: notice.key, .changed(kind: call.method, origin: notice.origin))
+        }
     }
 
     /// Answers a request whose params did not fit a frame once the whole of it came on the client's stream.
@@ -882,7 +910,8 @@ package actor HostEngine {
     ///   - copyDeadline: How long a copy into an agent's copy may take before the answer is 202 and the copy stops.
     /// - Returns: The answer to the agent: 400 for a body that is not the route's; for a copy 200 once it is
     ///   filled, 404 when the engine did nothing for it, so its hook links the agent's files itself; for a flow check
-    ///   the agent's JSON output, empty once the line's budget passed.
+    ///   the agent's JSON output, empty once the line's budget passed; for `/env` 404, as only the Mac's hook server
+    ///   gives the shim's secrets.
     package nonisolated func queueHook(_ request: HookRequest, copyDeadline: Duration = AgentCopyPost.deadline)
         -> HookOrder.Pending<HookAnswer>
     {
@@ -895,6 +924,8 @@ package actor HostEngine {
             return .now { await self.flowCheckAnswer(request) }
         case .mcp:
             return .now { await self.mcpAnswer(request) }
+        case .env:
+            return .now { .notFound }
         case .hook, .statusLine:
             let read = queueRead(request)
             return .now { await read.value(or: HookReceipt(answer: .empty)).answer }
@@ -1164,7 +1195,7 @@ package actor HostEngine {
             runId: runId,
             home: homeFolder,
             shell: platform.shell,
-            scratch: adapters.defaultAgent.setup?.scratch.path(percentEncoded: false)
+            scratch: adapters.scratch?.path(percentEncoded: false)
         )
     }
 
@@ -1187,6 +1218,7 @@ package actor HostEngine {
             send(RPCFailure(id: id, error: RPCErrorObject(.refused(.notADaemon))), on: connection)
             return
         }
+        // Not the engine's background work: the daemon's end, which it ends in, waits for the engine's stop.
         Task {
             do throws(HostError) {
                 try await body(daemon, params)
@@ -1243,6 +1275,58 @@ package actor HostEngine {
         try? connection.sendRPC(json)
     }
 
+    // MARK: - Stop
+
+    /// Stops the engine, as its daemon ends or the app quits, and returns once it stopped.
+    ///
+    /// It takes no new connection or call, ends its own background work, the workspaces' setups and teardowns and the
+    /// servers its gateway keeps with their processes and its clients' connections, and keeps the session index; the
+    /// machine's sessions, terminals and automation runs go on. A second call waits for the same stop.
+    package func stop() async {
+        if let stopping { return await stopping.value }
+        let services = stopServices()
+        let stop = Task { await services.stop() }
+        stopping = stop
+        await stop.value
+    }
+
+    /// What the engine's stop ends, in order.
+    private func stopServices() -> ServiceGroup {
+        let (background, hookOrder, sessionIndex, scripts) = (background, hookOrder, sessionIndex, maker.scripts)
+        let stop = ServiceGroup.Wait.ownWork
+        let processStop = ServiceGroup.Wait.processes
+        return ServiceGroup(
+            [
+                ServiceGroup.Entry("the engine's follow-ups", waits: stop) { await self.cancelFollowUps() },
+                ServiceGroup.Entry("the hooks queued", waits: stop) { await hookOrder.enqueue {}.value(or: ()) },
+                ServiceGroup.Entry("the workspaces' setups and teardowns", waits: processStop) {
+                    await scripts.stopAll()
+                },
+                ServiceGroup.Entry("the connections' servers", waits: processStop) {
+                    await self.heldConnectionGateway?.stopAll()
+                },
+                ServiceGroup.Entry("the engine's work", waits: processStop) { await background.ended() },
+                ServiceGroup.Entry("the session index", waits: .toEnd) { await sessionIndex.saveIndex() },
+                ServiceGroup.Entry("the clients' connections", waits: processStop) { await self.closeClients() },
+            ],
+            log: platform.log
+        )
+    }
+
+    private func cancelFollowUps() {
+        background.cancelFollowing()
+        turnWaits.registry?.cancel()
+    }
+
+    /// Closes the clients' connections and waits for what ran on them, the live streams of language servers and
+    /// questions among it.
+    private func closeClients() async {
+        let tasks = clients.values.flatMap { Array($0.running.values) + Array($0.live.values) }
+        for client in clients.values { await client.connection.close() }
+        for task in tasks { task.cancel() }
+        for task in tasks { await task.value }
+    }
+
     private func ended(_ key: ObjectIdentifier) async {
         guard let client = clients.removeValue(forKey: key) else { return }
         // The lists it followed are followed no more for it.
@@ -1252,6 +1336,7 @@ package actor HostEngine {
         if !clients.values.contains(where: { $0.origin == client.origin }) {
             deleteClientGone(client.origin)
             settingsClientGone(client.origin)
+            appliesClientGone(client.origin)
         }
         for task in client.running.values {
             task.cancel()

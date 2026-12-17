@@ -37,4 +37,32 @@ struct SpawnRunnerStopTests {
         if !ended { kill(child, SIGKILL) }
         #expect(ended)
     }
+
+    @Test("A stopped run read to its end ends once its group's child that outlives SIGTERM got SIGKILL")
+    func stoppedRunEndsAfterItsGroup() async throws {
+        let folder = try TempFolder()
+        let pidFile = folder.url.appending(path: "child").path(percentEncoded: false)
+        let stop = ProcessStop()
+        var request = ProcessRequest(
+            executable: "/bin/sh",
+            arguments: [
+                "-c", #"sh -c 'trap "" TERM; echo $$ > "$0"; exec sleep 600 >/dev/null 2>&1' "$0" & wait"#, pidFile,
+            ],
+            terminationGrace: .milliseconds(300)
+        )
+        request.stopsProcessGroup = true
+        request.stop = stop
+        let run = Task {
+            for try await _ in SpawnRunner().stream(request) {}
+        }
+        #expect(await eventually { (try? String(contentsOfFile: pidFile, encoding: .utf8))?.hasSuffix("\n") == true })
+        let child = try #require(
+            Int32(String(contentsOfFile: pidFile, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines))
+        )
+        stop.stop()
+        _ = await run.result
+        let killed = await ProcessEnd.wait(for: child, upTo: .seconds(60))
+        if !killed { kill(child, SIGKILL) }
+        #expect(killed)
+    }
 }

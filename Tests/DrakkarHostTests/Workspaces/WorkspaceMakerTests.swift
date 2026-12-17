@@ -48,7 +48,7 @@ struct WorkspaceMakerTests {
                     layout: try await maker.layout(
                         for: project,
                         root: location,
-                        legacyFolder: ".worktrees",
+                        inRepositoryFolder: ".worktrees",
                         isRepository: true
                     ),
                     base: "main",
@@ -58,7 +58,12 @@ struct WorkspaceMakerTests {
         }
         return GroupWorkspaceOptions(
             root: root,
-            layout: try await maker.layout(for: root, root: location, legacyFolder: ".worktrees", isRepository: false),
+            layout: try await maker.layout(
+                for: root,
+                root: location,
+                inRepositoryFolder: ".worktrees",
+                isRepository: false
+            ),
             rootPreferences: ProjectPreferences(root: root),
             projects: chosen,
             allProjects: projects
@@ -71,11 +76,16 @@ struct WorkspaceMakerTests {
         let two = try await repository()
         let location = one.sibling("location")
         let (root, projects) = try await folder(one)
-        let first = try await maker.layout(for: one.url, root: location, legacyFolder: ".worktrees", isRepository: true)
+        let first = try await maker.layout(
+            for: one.url,
+            root: location,
+            inRepositoryFolder: ".worktrees",
+            isRepository: true
+        )
         let second = try await maker.layout(
             for: two.url,
             root: location,
-            legacyFolder: ".worktrees",
+            inRepositoryFolder: ".worktrees",
             isRepository: true
         )
         let group = try await options(root: root, projects: projects, location: location)
@@ -132,7 +142,7 @@ struct WorkspaceMakerTests {
         let layout = try await maker.layout(
             for: repo.url,
             root: repo.sibling("location"),
-            legacyFolder: ".worktrees",
+            inRepositoryFolder: ".worktrees",
             isRepository: true
         )
         let (maker, url) = (maker, repo.url)
@@ -172,7 +182,7 @@ struct WorkspaceMakerTests {
         let layout = try await maker.layout(
             for: repo.url,
             root: repo.sibling("location"),
-            legacyFolder: ".worktrees",
+            inRepositoryFolder: ".worktrees",
             isRepository: true
         )
         let events = Mutex<[WorkspaceCreationEvent]>([])
@@ -202,13 +212,42 @@ struct WorkspaceMakerTests {
         )
     }
 
+    @Test("A creation keeps a Location inside the repository and the agents' copies out of the main checkout's status")
+    func creationExcludesItsFolders() async throws {
+        let repo = try await repository()
+        let maker = DiskWorkspaceMaker(
+            platform: InProcessHost.systemPlatform,
+            agents: AgentRegistry([ClaudeAgent.profile]),
+            ports: PortLedger(probe: FreePorts())
+        )
+        let layout = try await maker.layout(
+            for: repo.url,
+            root: repo.url.appending(path: "wt/inner", directoryHint: .isDirectory),
+            inRepositoryFolder: ".worktrees",
+            isRepository: true
+        )
+        for _ in 0..<2 {
+            _ = try await maker.create(
+                WorkspaceOptions(base: "main"),
+                in: repo.url,
+                layout: layout,
+                preferences: ProjectPreferences(root: repo.url),
+                events: { _ in }
+            )
+        }
+        let lines = (repo.read(".git/info/exclude") ?? "").split(separator: "\n")
+        #expect(lines.filter { $0 == "/wt/inner/" }.count == 1)
+        #expect(lines.contains("/.claude/worktrees/"))
+        #expect(try await repo.git("status", "--porcelain").isEmpty)
+    }
+
     @Test("A marker change through the maker writes only what it changes, as the app did")
     func markerChange() async throws {
         let repo = try await repository()
         let layout = try await maker.layout(
             for: repo.url,
             root: repo.sibling("location"),
-            legacyFolder: ".worktrees",
+            inRepositoryFolder: ".worktrees",
             isRepository: true
         )
         let made = try await maker.create(

@@ -1,4 +1,5 @@
 import AppKit
+import DrakkarState
 
 /// A menu command whose shortcut can be changed in Settings › Keymap.
 package struct KeyCommand: Sendable, Hashable, Identifiable {
@@ -18,13 +19,15 @@ package struct KeyCommand: Sendable, Hashable, Identifiable {
         case TreeCommand.group: .tree
         case ViewerZoomCommand.group: .viewer
         case FindOptionCommand.group: .find
+        case DiffCommand.group: .diff
         default: .window
         }
     }
 }
 
 /// Where a shortcut acts: the window's menu, a tree while it has the keyboard, the picture viewer of
-/// Files while it has the keyboard, or the query field of a search while it has the keyboard.
+/// Files while it has the keyboard, the query field of a search while it has the keyboard, or a diff's
+/// rows while they have the keyboard.
 ///
 /// ⌘C Copy path of a tree does not clash with Edit › Copy: the tree takes the press first.
 package enum KeyScope: Sendable {
@@ -32,6 +35,7 @@ package enum KeyScope: Sendable {
     case tree
     case viewer
     case find
+    case diff
 }
 
 /// A key of the app menu that Settings › Keymap does not change, as Edit › Copy's ⌘C.
@@ -167,6 +171,27 @@ package enum FindOptionCommand: String, CaseIterable, Sendable {
     }
 }
 
+/// A copy of the picked rows of a diff (Review, a commit), by key while the diff has the keyboard.
+package enum DiffCommand: String, CaseIterable, Sendable {
+    case copyReference = "diffCopyReference"
+    case copyReferenceWithCode = "diffCopyReferenceWithCode"
+
+    /// The Settings › Keymap heading of the diff's commands.
+    package static let group = "DIFF"
+
+    /// The Settings › Keymap row of the command.
+    package var command: KeyCommand {
+        switch self {
+        case .copyReference: command("Copy reference", "⇧⌘C", "copyDiffReference:")
+        case .copyReferenceWithCode: command("Copy reference with code", "⌥⇧⌘C", "copyDiffReferenceWithCode:")
+        }
+    }
+
+    private func command(_ name: String, _ keys: String, _ selector: String) -> KeyCommand {
+        KeyCommand(id: rawValue, name: name, group: Self.group, defaultKeys: keys, selector: selector)
+    }
+}
+
 /// A shortcut as Drakkar writes it: modifier glyphs in the order ⌃⌥⇧⌘, then the key.
 package struct Shortcut: Sendable, Hashable {
     package static func == (lhs: Shortcut, rhs: Shortcut) -> Bool {
@@ -281,6 +306,7 @@ package enum Keymap {
     package static let commands: [KeyCommand] =
         menuCommands + TreeCommand.allCases.map(\.command) + TreeFoldCommand.allCases.map(\.command)
         + ViewerZoomCommand.allCases.map(\.command) + FindOptionCommand.allCases.map(\.command)
+        + DiffCommand.allCases.map(\.command)
 
     private static let menuCommands: [KeyCommand] = [
         KeyCommand(id: "settings", name: "Settings…", group: "WINDOW", defaultKeys: "⌘,", selector: "openSettings:"),
@@ -567,6 +593,16 @@ package enum Keymap {
         return shortcut(of: command, in: keymap, fixed: fixed)
     }
 
+    /// The shortcuts of `keymap` for the commands a text of the State names.
+    package static func commandKeys(in keymap: [String: String]) -> CommandKeys {
+        { keys(ofNamed: $0, in: keymap) }
+    }
+
+    /// The shortcut `keymap` gives the command a text of the State names.
+    package static func keys(ofNamed command: NamedCommand, in keymap: [String: String]) -> String? {
+        keys(ofCommand: command.rawValue, in: keymap)
+    }
+
     /// A tooltip of `name` with the shortcut of the app menu command `id`, as `New tab (⌘T)`; `name`
     /// alone when the command has none.
     package static func tip(
@@ -575,7 +611,7 @@ package enum Keymap {
         in keymap: [String: String],
         fixed: [FixedKey] = menuFixedKeys
     ) -> String {
-        keys(ofCommand: id, in: keymap, fixed: fixed).map { "\(name) (\($0))" } ?? name
+        shortcutTip(name, keys: keys(ofCommand: id, in: keymap, fixed: fixed))
     }
 
     /// The shortcut of a tree command as its menu item shows it, as `⌘C`; `nil` when it has none.
@@ -637,6 +673,18 @@ package enum Keymap {
 
     /// The shortcut of a search option as its tooltip shows it, as `⌥C`; `nil` when it has none.
     package static func keys(of command: FindOptionCommand, in keymap: [String: String]) -> String? {
+        keys(of: command.command, in: keymap, fixed: [])
+    }
+
+    /// The diff command whose shortcut `event` presses.
+    package static func diffCommand(pressedBy event: NSEvent, in keymap: [String: String]) -> DiffCommand? {
+        guard let pressed = Shortcut(event: event) else { return nil }
+        let shortcuts = shortcuts(in: keymap, fixed: [])
+        return DiffCommand.allCases.first { shortcuts[$0.rawValue] == pressed }
+    }
+
+    /// The shortcut of a diff command as its menu row shows it, as `⇧⌘C`; `nil` when it has none.
+    package static func keys(ofDiff command: DiffCommand, in keymap: [String: String]) -> String? {
         keys(of: command.command, in: keymap, fixed: [])
     }
 

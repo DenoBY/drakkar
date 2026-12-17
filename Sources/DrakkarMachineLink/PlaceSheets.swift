@@ -1,8 +1,24 @@
 import DrakkarModel
 import DrakkarProtocol
 import DrakkarState
-import DrakkarUI
 import Foundation
+
+/// What the places' sheets open in the windows.
+@MainActor
+package protocol PlaceWindows: AnyObject {
+    /// Settings comes forward on Machines.
+    func openMachinesSettings()
+    /// The Push window of `workspace` of `project`, or of its main checkout for `nil`.
+    func openPush(of project: ProjectStore, workspace: WorkspaceModel?)
+    /// The host's log on `server` in a window of its own.
+    ///
+    /// - Returns: False while the server does not answer.
+    func openHostLog(on server: String) -> Bool
+    /// A shell in the home of `server` in a window of its own.
+    ///
+    /// - Returns: False while the server does not answer.
+    func openHostShell(on server: String) -> Bool
+}
 
 /// Add <project> to <server> as the window shows it: the sheet over the hosts of this Mac and the server, the place
 /// kept with the project once the server has it.
@@ -14,48 +30,53 @@ package final class PlaceSheets {
     var open: (model: AddToMachineModel, adder: PlaceAdder)?
     /// The projects the setup last offered, by the name it showed: two projects of one name are offered once.
     private var offered: [String: URL] = [:]
-    /// The windows' hooks, which open the Push window of a branch New workspace asks to push first.
-    package weak var hooks: WindowHooks?
+    /// The windows, which open the Push window of a branch New workspace asks to push first.
+    package weak var windows: (any PlaceWindows)?
     /// The Move sheets open or under way, by the workspace's folder: a move goes on with its sheet closed, and its
     /// row in the sidebar opens the sheet again.
     var moves: [URL: (model: MoveWorkspaceModel, runner: WorkspaceMoveRunner)] = [:]
     /// The window the user works in, as the notices name it: Settings or Welcome in front, `nil` for a project's.
-    package var frontNoticeWindow: () -> NoticeWindow? = { nil }
+    let frontNoticeWindow: () -> NoticeWindow?
 
     static let log = DrakkarLog(.machines)
 
-    package init(app: AppStore) {
+    /// - Parameters:
+    ///   - app: The app's store.
+    ///   - frontNoticeWindow: The window the user works in, as the notices name it: Settings or Welcome in front, `nil`
+    ///     for a project's.
+    package init(app: AppStore, frontNoticeWindow: @escaping () -> NoticeWindow?) {
         self.app = app
+        self.frontNoticeWindow = frontNoticeWindow
         // A move this window runs is in the journals of both machines until it ends: the cleanup leaves it alone.
-        app.moveCleanup.excluding = { [weak self] in self?.runningMoveIDs ?? [] }
+        app.moveCleanup.exclusions = self
     }
 
-    /// Takes the setup's last step, Add <project>…, from `machines`, whose cards show the sheet.
+    /// Takes the setup's last step, Add <project>…, and the places' actions of Settings › Machines from `machines`,
+    /// whose cards show the sheet.
     package func attach(to machines: ServerMachines) {
         self.machines = machines
-        machines.onAddProject = { [weak self] server, project in self?.addTo(offered: project, on: server) }
-        machines.onOpenLogs = { [weak self] server in self?.openLogs(on: server) ?? false }
-        machines.onAddTo = { [weak self] root, server in self?.addTo(projectAt: root, on: server) }
-        machines.onRemoveFrom = { [weak self] root, server in self?.removeFrom(projectAt: root, on: server) }
-        machines.onAgentInstalled = { [weak self] server in
-            guard let app = self?.app, let hostId = app.machines.server(named: server)?.hostId else { return }
-            app.startAgentsThatLackedTheirProgram(on: HostID(rawValue: hostId))
-        }
+        machines.places = self
+    }
+
+    /// The setup put the agent on the server named `server`: its panes that did not start for want of it start again.
+    func agentInstalled(on server: String) {
+        guard let app, let hostId = app.machines.server(named: server)?.hostId else { return }
+        app.startAgentsThatLackedTheirProgram(on: HostID(rawValue: hostId))
     }
 
     /// Logs of Settings › Machines: a tab `Drakkar log · <server>` on the server named `server` that follows the
     /// host's log, in the place there of the project shown, else of the first open project with one, whose window comes
-    /// to the front; without one, a window of its own (``WindowHooks/openHostLog``).
+    /// to the front; without one, a window of its own (``PlaceWindows/openHostLog(on:)``).
     ///
     /// - Returns: False while the server does not answer.
-    private func openLogs(on server: String) -> Bool {
+    func openLogs(on server: String) -> Bool {
         guard let app, let hostId = app.machines.server(named: server)?.hostId,
             let program = app.machines.reached[server].flatMap({ HostLogPanes.followLog(on: $0) })
         else { return false }
         let places = app.placeStores.filter { $0.place.hostId == HostID(rawValue: hostId) }
         let shown = Set(app.windows.compactMap(\.selectedProject).map(ObjectIdentifier.init))
         guard let place = places.first(where: { shown.contains(ObjectIdentifier($0.tabStore)) }) ?? places.first
-        else { return hooks?.openHostLog?(server) ?? false }
+        else { return windows?.openHostLog(on: server) ?? false }
         let tab = place.tabStore
         tab.showPlace(place)
         app.select(tab)
@@ -67,7 +88,7 @@ package final class PlaceSheets {
     ///
     /// It opens in the main checkout of the place there of the project at `root`, else of the project shown, else of
     /// the first open one; on a server without an open place, in a window of its own in its home
-    /// (``WindowHooks/openHostShell``). The window holding it comes to the front.
+    /// (``PlaceWindows/openHostShell(on:)``). The window holding it comes to the front.
     ///
     /// - Returns: False when nothing opened: the server does not answer, or this Mac has no open project.
     @discardableResult
@@ -76,7 +97,7 @@ package final class PlaceSheets {
         let stores: [ProjectStore]
         if let server = app.machines.server(named: machine) {
             // A server not seen yet has no place of a project: only its own window.
-            guard let hostId = server.hostId else { return hooks?.openHostShell?(machine) ?? false }
+            guard let hostId = server.hostId else { return windows?.openHostShell(on: machine) ?? false }
             stores = app.placeStores.filter { $0.place.hostId == HostID(rawValue: hostId) }
         } else {
             stores = app.projects
@@ -87,7 +108,7 @@ package final class PlaceSheets {
             ?? stores.first { shown.contains(ObjectIdentifier($0.tabStore)) } ?? stores.first
         guard let store, let main = store.workspaces.first(where: \.isMain) else {
             guard app.machines.server(named: machine) != nil else { return false }
-            return hooks?.openHostShell?(machine) ?? false
+            return windows?.openHostShell(on: machine) ?? false
         }
         let tab = store.tabStore
         tab.showPlace(store)
@@ -97,7 +118,7 @@ package final class PlaceSheets {
     }
 
     /// Shows Add <project> to <server> for the project the setup offered as `name`.
-    private func addTo(offered name: String, on server: String) {
+    func addTo(offered name: String, on server: String) {
         guard let root = offered[name] else {
             Self.log.error("Add to: the setup offered no project", detail: name)
             return
@@ -109,25 +130,28 @@ package final class PlaceSheets {
     package func addTo(projectAt root: URL, on server: String) {
         guard let app, let target = target(root, on: server, in: app) else { return }
         let answers = ServerAnswerWait(store: app.machines, machines: machines)
+        let actions = actions(ofProjectAt: root, on: target.server)
         // `app` is held for the work, while the sheet's action holds it weakly.
         Task { [weak self, app] in
-            let sheet = await PlaceAdder.sheet(for: target, answers: answers) { [weak app] place in
+            let sheet = await PlaceAdder.sheet(
+                for: target,
+                answers: answers,
+                actions: actions,
+                activities: app.activities
+            ) { [weak app] place in
                 app?.addPlace(place, toProjectAt: root)
             }
             guard let self, let (model, adder) = sheet else {
                 Self.log.error("Add to: this Mac's host did not read", detail: root.path(percentEncoded: false))
                 return
             }
-            adder.actions = actions(ofProjectAt: root, on: target.server)
-            adder.activities = app.activities
             open = (model, adder)
-            let card = MachineSheets.card(of: model)
+            _ = machines?.kit.show(.addTo(model))
             let close = model.onClose
             model.onClose = { [weak self] in
                 close()
                 self?.open = nil
             }
-            machines?.kit.show(card)
         }
     }
 
@@ -176,3 +200,5 @@ package final class PlaceSheets {
         return choices
     }
 }
+
+extension PlaceSheets: MoveCleanupExclusions {}

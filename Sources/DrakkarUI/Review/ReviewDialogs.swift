@@ -132,8 +132,8 @@ private final class MergeDialog {
             .add("→ ", mono, Theme.Color.textMuted)
             .add("\(facts.target)  ", mono, Theme.Color.textPrimary)
             .add(
-                ReviewNaming.plural(facts.commits.count, "commit", "commits") + " · "
-                    + ReviewNaming.plural(facts.fileCount, "file", "files") + " · ",
+                plural(facts.commits.count, "commit", "commits") + " · "
+                    + plural(facts.fileCount, "file", "files") + " · ",
                 small,
                 Theme.Color.textMuted
             )
@@ -169,8 +169,8 @@ private final class MergeDialog {
         let count = facts.commits.count
         let text =
             showsAllCommits
-            ? ReviewNaming.plural(count, "commit", "commits")
-            : ReviewNaming.plural(count - ReviewMetrics.foldedCommits, "more commit", "more commits")
+            ? plural(count, "commit", "commits")
+            : plural(count - ReviewMetrics.foldedCommits, "more commit", "more commits")
         let toggle = ChromeButton(showsAllCommits ? "Show fewer" : "Show all", style: .link) { [weak self] in
             guard let self else { return }
             showsAllCommits.toggle()
@@ -230,7 +230,7 @@ private final class MergeDialog {
     private func afterText() -> (String, RGBA) {
         var losses: [String] = []
         if facts.unsentNotes > 0 {
-            losses.append(ReviewNaming.plural(facts.unsentNotes, "unsent note", "unsent notes"))
+            losses.append(plural(facts.unsentNotes, "unsent note", "unsent notes"))
         }
         if !facts.unsavedInWorkspace.isEmpty {
             losses.append(facts.unsavedInWorkspace.map(\.path).joined(separator: ", ") + " (unsaved)")
@@ -260,7 +260,7 @@ private final class MergeDialog {
     }
 
     private func update() {
-        let commits = ReviewNaming.plural(facts.commits.count, "commit", "commits")
+        let commits = plural(facts.commits.count, "commit", "commits")
         for (index, button) in ways.enumerated() {
             let on = MergeWay.allCases[index] == way
             button.isOn = on
@@ -348,7 +348,7 @@ final class WayLayout: FlippedView {
                 shape.fill()
             }
             (index == selected ? Theme.Color.accent : Theme.Color.borderControl).nsColor.setStroke()
-            shape.lineWidth = 1
+            shape.lineWidth = Metrics.borderWidth
             shape.stroke()
         }
     }

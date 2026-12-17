@@ -5,19 +5,19 @@ import DrakkarCore
 /// title; a history row is `padding: 8px` with no frame, a pinned one `padding: 6px 8px 7px`.
 private enum NoticeMetrics {
     static let paddingTop: CGFloat = DesignTokens.Space.s10
-    static let paddingLeft = Scale.length(14)
+    static let paddingLeft: CGFloat = DesignTokens.Space.s14
     static let paddingRight: CGFloat = DesignTokens.Space.s8
     static let paddingBottom: CGFloat = DesignTokens.Space.s10
     static let rowPaddingVertical: CGFloat = DesignTokens.Space.s8
     static let rowPaddingSide: CGFloat = DesignTokens.Space.s8
     static let pinnedPaddingTop: CGFloat = DesignTokens.Space.s6
-    static let pinnedPaddingBottom = Scale.length(7)
+    static let pinnedPaddingBottom: CGFloat = DesignTokens.Space.s7
     static let close: CGFloat = 22
     static let closeIcon: CGFloat = 12
     /// The title line of a notice in the stack, as tall as ×.
-    static let titleHeight = Scale.length(22)
+    static let titleHeight: CGFloat = DesignTokens.Size.s22
     /// The title line of a history row.
-    static let rowTitleHeight = Scale.length(18)
+    static let rowTitleHeight: CGFloat = DesignTokens.Size.s18
     /// Under the title line: 4 in the stack, 2 on a history row.
     static let bodyGap: CGFloat = DesignTokens.Space.s4
     static let rowBodyGap: CGFloat = DesignTokens.Space.s2
@@ -25,7 +25,7 @@ private enum NoticeMetrics {
     static let textX: CGFloat = DesignTokens.Space.s16
     /// Between the title, its ×N and the time of a history row.
     static let titleGap: CGFloat = DesignTokens.Space.s8
-    static let lineHeight = Scale.length(18)
+    static let lineHeight: CGFloat = DesignTokens.Size.s18
     /// Between the links of a row.
     static let linkGap: CGFloat = DesignTokens.Space.s12
     /// Between Undo and the time it has left.

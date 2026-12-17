@@ -44,6 +44,9 @@ struct ServerWorkspaceSettingsToolTests {
         #expect(wrong.isError && wrong.text.contains("takes none"))
         let untold = await server.call(WorkspaceSettingsMCPTools.workspaceSettings)
         #expect(untold.isError && untold.text == WorkspaceCreationWords.settingsNotTold)
+        // An argument it does not take is refused first, as the Mac's window refuses it.
+        let unknown = await server.call(WorkspaceSettingsMCPTools.workspaceSettings, #"{"x":1}"#)
+        #expect(unknown.isError && unknown.text == "`x` is not an argument: workspace_settings takes only project.")
         _ = try await server.client.call(
             .agentSettings,
             MacAgentSettings(canCreateWorkspaces: true, branchTypes: ["feature"], projects: [])
@@ -151,7 +154,7 @@ struct ServerWorkspaceSettingsToolTests {
             preferences: ProjectPreferences(root: server.repository),
             variables: .marker(projects: nil)
         )
-        await server.engine.clientSetup(request, running: true)
+        await server.engine.clientScript(request, running: true)
         let busy = await server.call(WorkspaceSettingsMCPTools.runWorkspaceSetup, #"{"workspace":"fix-it"}"#)
         #expect(
             busy.isError && busy.text == WorkspaceSettingsWords.alreadyRunning("fix-it", full: false),
@@ -159,7 +162,7 @@ struct ServerWorkspaceSettingsToolTests {
         )
         let delete = await server.call(DrakkarMCPTools.deleteWorkspace, #"{"workspace":"fix-it"}"#)
         #expect(delete.isError, "\(delete.text)")
-        await server.engine.clientSetup(request, running: false)
+        await server.engine.clientScript(request, running: false)
         #expect(await server.engine.runningSetups().isEmpty)
         following.cancel()
         await server.finish()

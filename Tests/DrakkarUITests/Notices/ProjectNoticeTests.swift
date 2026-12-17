@@ -21,7 +21,11 @@ private struct Fixture {
 
     init() throws {
         benches = [try BenchProject(name: "drakkar"), try BenchProject(name: "primrose")]
-        app = AppStore(services: benches[0].store.services, thisMac: .inProcess())
+        app = AppStore(
+            services: benches[0].store.services,
+            thisMac: .inProcess(),
+            commandShortcut: Keymap.keys(ofNamed:in:)
+        )
         window = WindowModel()
         window.projects = benches.map(\.store)
         app.windows = [window]
@@ -262,7 +266,7 @@ struct NoticePresenterTests {
         defer { fixture.remove() }
         let hooks = WindowHooks()
         var retried: [BranchRenameRetry] = []
-        hooks.retryBranchRename = { _, retry in
+        hooks.git = RetrySpy { retry in
             retried.append(retry)
             return true
         }
@@ -295,7 +299,7 @@ struct NoticePresenterTests {
         defer { fixture.remove() }
         let hooks = WindowHooks()
         let gate = RetryGate()
-        hooks.retryBranchRename = { _, _ in await gate.wait() }
+        hooks.git = RetrySpy { _ in await gate.wait() }
         let presenter = NoticePresenter(store: fixture.app, hooks: hooks, window: nil)
         let result = Self.renamed(.failed(message: "Permission to drakkar.git denied.", pushed: false))
         let notice = try #require(fixture.post(.branchRenamed(result)))
@@ -418,6 +422,27 @@ struct NoticePresenterTests {
     }
 }
 
+/// Git screens that only answer Retry on origin.
+private final class RetrySpy: GitPerformer {
+    private let retry: (BranchRenameRetry) async -> Bool
+
+    init(_ retry: @escaping (BranchRenameRetry) async -> Bool) {
+        self.retry = retry
+    }
+
+    func perform(_ action: GitAction) {}
+
+    func branchMenu(_ project: ProjectStore, ref: BranchRef) -> PopupMenu {
+        PopupMenu([], width: Metrics.rowMenuWidth)
+    }
+
+    func gitLogPanel(for project: ProjectStore) -> NSView { NSView() }
+
+    func retryBranchRename(_ retry: BranchRenameRetry, in project: ProjectStore) async -> Bool {
+        await self.retry(retry)
+    }
+}
+
 /// Holds a Retry until the test lets it end.
 @MainActor
 private final class RetryGate {
@@ -437,8 +462,8 @@ private final class RetryGate {
 
 /// An updater that finds nothing and records nothing.
 private final class FakeUpdates: AppUpdater {
-    var onEvent: ((AppUpdaterEvent) -> Void)?
-    func start(automatic: Bool) {}
+    private(set) var onEvent: ((AppUpdaterEvent) -> Void)?
+    func start(automatic: Bool, onEvent: @escaping (AppUpdaterEvent) -> Void) { self.onEvent = onEvent }
     func setAutomatic(_ automatic: Bool) {}
     func check() {}
     func choose(_ choice: UpdateChoice) {}

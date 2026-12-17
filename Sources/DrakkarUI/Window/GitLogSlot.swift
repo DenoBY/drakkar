@@ -14,8 +14,8 @@ enum GitLogMetrics {
     static let workAreaReserve: CGFloat = 160
     static let headerHeight = Scale.length(34)
     static let titleWidth = Scale.length(60)
-    static let hideWidth: CGFloat = DesignTokens.Space.s28
-    static let hideHeight = Scale.length(26)
+    static let hideWidth: CGFloat = DesignTokens.Size.s28
+    static let hideHeight: CGFloat = DesignTokens.Size.s26
     static let hideIcon: CGFloat = 14
     static let hideRight: CGFloat = DesignTokens.Space.s8
     static let hideTop: CGFloat = DesignTokens.Space.s4

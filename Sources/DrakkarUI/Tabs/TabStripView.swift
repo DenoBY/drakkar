@@ -7,23 +7,23 @@ import DrakkarState
 /// tab closes the same way; the window of a host's log draws its one tab with them too.
 enum StripMetrics {
     /// Split buttons: 32×28.
-    static let splitWidth = Scale.length(32)
+    static let splitWidth: CGFloat = DesignTokens.Size.s32
     static let button: CGFloat = DesignTokens.Space.s28
     /// The "+" button: 28×26, 4 points after the last tab.
-    static let newHeight = Scale.length(26)
+    static let newHeight: CGFloat = DesignTokens.Size.s26
     static let newGap: CGFloat = DesignTokens.Space.s4
     static let icon: CGFloat = 13
     /// After "+" of a strip that scrolls, before the split buttons; the ▾ before it is 26 tall,
     /// as "+".
     static let overflowTrailing: CGFloat = DesignTokens.Space.s2
     /// A tab: `padding: 0 14px`, glyph column 14 points.
-    static let tabPadding = Scale.length(14)
-    static let glyphColumn = Scale.length(14)
+    static let tabPadding: CGFloat = DesignTokens.Space.s14
+    static let glyphColumn: CGFloat = DesignTokens.Size.s14
     /// The longest a tab's name gets before it ends in "…": a long agent title would take the strip from the others.
     static let nameMaxWidth = Scale.length(160)
     /// The rename field inside a tab.
     static let renameMinWidth = Scale.length(180)
-    static let renameHeight: CGFloat = DesignTokens.Space.s24
+    static let renameHeight: CGFloat = DesignTokens.Size.s24
     static let renamePull: CGFloat = DesignTokens.Space.s4
     static let renameRight: CGFloat = DesignTokens.Space.s10
     /// The × of a tab: a 20-point button with a 12-point icon, 6 after the name, 8 from the

@@ -41,7 +41,7 @@ final class RPCOutbox: Sendable {
         do {
             frame = try message.frame()
         } catch {
-            throw LSPError.protocolViolation("cannot encode message: \(error)")
+            throw LSPError.protocolViolation("cannot encode message: \(ErrorText.of(error))")
         }
         transport.enqueue(frame)
     }

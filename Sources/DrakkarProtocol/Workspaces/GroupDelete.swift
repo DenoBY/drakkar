@@ -314,3 +314,21 @@ package struct GroupDeleteApproval: Codable, Hashable, Sendable {
         self.change = change
     }
 }
+
+extension AgentGroupDelete {
+    /// Takes what the removal did: every project gone, or those that went apart from those that stay with the folder,
+    /// for `reason`.
+    package mutating func take(_ removal: GroupRemoval, stays reason: @autoclosure () -> String) {
+        let names = removal.projects.map { $0.standardizedFileURL.lastPathComponent }
+        guard let rest = removal.group else {
+            deleted = names
+            outcome = .deleted
+            return
+        }
+        let stayed = Set(rest.members.map { PathKey.normalized($0.project) })
+        kept = removal.projects.filter { stayed.contains(PathKey.normalized($0)) }
+            .map { $0.standardizedFileURL.lastPathComponent }
+        deleted = names.filter { !kept.contains($0) }
+        outcome = deleted.isEmpty ? .refused(reason()) : .partly(reason())
+    }
+}

@@ -19,7 +19,7 @@ extension DiskWorktreeInventory {
     static func onThisMac(git: any GitClient, claude: ClaudeHome, home: URL) -> DiskWorktreeInventory {
         DiskWorktreeInventory(
             git: git,
-            agents: AgentAdapters.registry,
+            agents: AgentDefinitions.known.registry,
             probes: [.claude: ClaudeCopyProbe.onThisMac(claude: claude)],
             home: home,
             creationDate: FileCreationDate.of,

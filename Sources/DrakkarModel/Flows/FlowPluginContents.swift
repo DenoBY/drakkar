@@ -81,8 +81,8 @@ package struct FlowPluginContents: Sendable, Hashable {
     /// Returns the short note of its line, such as `4 skills, 1 agent, hooks`, for the plugin of `agent`.
     package func detail(agent: AgentKind) -> String {
         var parts: [String] = []
-        if !skills.isEmpty { parts.append(Self.count(skills.count, "skill")) }
-        if !agents.isEmpty { parts.append(Self.count(agents.count, "agent")) }
+        if !skills.isEmpty { parts.append(plural(skills.count, "skill")) }
+        if !agents.isEmpty { parts.append(plural(agents.count, "agent")) }
         if !hooks.isEmpty { parts.append("hooks") }
         if servers.contains(where: { $0.kind == .mcp }) { parts.append("MCP") }
         if servers.contains(where: { $0.kind == .lsp }) { parts.append("LSP") }
@@ -105,10 +105,6 @@ package struct FlowPluginContents: Sendable, Hashable {
         }
         lines += runningFiles
         return lines.joined(separator: "\n")
-    }
-
-    private static func count(_ number: Int, _ noun: String) -> String {
-        "\(number) \(noun)\(number == 1 ? "" : "s")"
     }
 }
 
@@ -187,8 +183,7 @@ package enum FlowPluginSource: Sendable, Hashable, Codable {
 
     /// `path` as the page shows it: `~` for the home folder `home`, no trailing slash.
     package static func shown(_ path: String, home: String) -> String {
-        let trimmed = path.count > 1 && path.hasSuffix("/") ? String(path.dropLast()) : path
-        return PathKey.tilde(trimmed, home: home)
+        PathKey.tilde(PathKey.plain(path), home: home)
     }
 
     /// The Source field of its line: `git · github.com/acme/conventions`, `folder · ~/x`.

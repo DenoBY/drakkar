@@ -14,23 +14,36 @@ struct MoveNotes: Sendable {
     let folder: URL
 
     /// What a note's file holds.
-    private struct Note: Codable, Sendable {
+    struct Note: Codable, Sendable {
         var text: String
+    }
+
+    private enum NoteVersions: Int, DataFileVersions {
+        case v1 = 1
+
+        static let kind = DataFileKind.userData
+
+        func upgraded(_ file: JSONValue) -> JSONValue? {
+            switch self {
+            case .v1: nil
+            }
+        }
     }
 
     /// The file of the note of `session`, version 1 which it does not state, one line as `JSONEncoder` writes it;
     /// `nil` for a session id that is no UUID, which names no file here.
-    private func file(of session: String) -> VersionedFile<Note>? {
+    func file(of session: String) -> VersionedFile<Note>? {
         guard let id = UUID(uuidString: session) else { return nil }
         return VersionedFile(
             url: folder.appending(path: "\(id.uuidString.lowercased()).json", directoryHint: .notDirectory),
-            version: 1,
+            versions: NoteVersions.self,
             stamp: .implied,
             coding: .compact
         )
     }
 
-    /// Keeps `text` for each of `sessions`, replacing a note one of them waits with.
+    /// Keeps `text` for each of `sessions`, replacing a note one of them waits with; a broken note is set aside
+    /// first.
     func write(_ text: String, for sessions: [String]) throws {
         let files = sessions.compactMap(file(of:))
         guard !files.isEmpty else { return }
@@ -39,18 +52,24 @@ struct MoveNotes: Sendable {
             withIntermediateDirectories: true,
             attributes: [.posixPermissions: 0o700]
         )
-        for file in files { try file.write(Note(text: text)) }
+        for file in files {
+            try file.replace(with: Note(text: text))
+        }
     }
 
     /// The note `session` waits with, which it no longer waits with then; `nil` for none.
     ///
+    /// A broken note is set aside, for fixing by hand.
     /// A note the disk does not let go goes to `log`: the agent would read it with each prompt.
     func take(_ session: String, log: DrakkarLog) -> String? {
         guard let file = file(of: session) else { return nil }
         let found = file.read()
         switch found {
-        case .content, .broken: break
+        case .content: break
         case .missing, .newer, .older, .unreadable: return nil
+        case .broken:
+            if file.setAside() == nil { log.error("A broken note of a move stays", detail: file.url.lastPathComponent) }
+            return nil
         }
         do {
             try FileManager.default.removeItem(at: file.url)

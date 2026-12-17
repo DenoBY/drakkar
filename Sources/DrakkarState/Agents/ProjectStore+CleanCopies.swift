@@ -232,9 +232,6 @@ extension ProjectStore {
     }
 
     private static func why(_ reason: StayingCopy.Reason, parentBranch: String) -> String {
-        func plural(_ count: Int, _ one: String, _ many: String) -> String {
-            count == 1 ? "1 \(one)" : "\(count) \(many)"
-        }
         switch reason {
         case .inUse:
             return "in use"
@@ -360,7 +357,7 @@ extension ProjectStore {
             notice = .failure(title: "No agent worktrees deleted", detail: detail ?? "")
             return
         }
-        let name = removed == 1 ? "1 clean agent worktree" : "\(removed) clean agent worktrees"
+        let name = plural(removed, "clean agent worktree")
         notice = .removedCopies(
             title: "Deleted \(name)",
             detail: detail,
@@ -476,10 +473,6 @@ extension ProjectStore {
         )
         app.trash.keep(result.trashed, batch: batch)
         guard result.stopped else { return .removed }
-        let reason = result.steps.lazy.compactMap { done -> String? in
-            guard !done.step.continuesOnFailure, case .failed(let reason) = done.outcome else { return nil }
-            return reason
-        }.first
-        return .failed(reason ?? "git stopped the removal")
+        return .failed(result.stopReason ?? "git stopped the removal")
     }
 }

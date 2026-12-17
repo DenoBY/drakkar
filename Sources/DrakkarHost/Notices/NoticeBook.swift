@@ -1,3 +1,4 @@
+import DrakkarLocalFiles
 import DrakkarModel
 import DrakkarProtocol
 import Synchronization
@@ -34,7 +35,7 @@ final class NoticeBook: Sendable {
     /// A file that does not read is set aside, and the journal starts empty; one from a newer Drakkar is neither read
     /// nor written over, and the journal is kept in memory.
     init(folder: URL?, log: DrakkarLog) {
-        var files = StateFiles(folder: folder, version: NoticeJournalFile.currentVersion, log: log)
+        var files = StateFiles(folder: folder, log: log)
         var read = files.read(NoticeJournalFile.self, from: Self.fileName) ?? NoticeJournalFile()
         // An earlier build kept an ask whole.
         for index in read.notices.indices {
@@ -136,14 +137,24 @@ final class NoticeBook: Sendable {
 }
 
 /// The journal of notices as its file keeps it.
-struct NoticeJournalFile: Codable, Sendable {
+struct NoticeJournalFile: StateFileContent {
     /// A dismissal remembered for clients that come back.
     struct Dismissal: Codable, Sendable {
         var id: UUID
         var seq: UInt64
     }
 
-    static let currentVersion = 1
+    enum Versions: Int, DataFileVersions {
+        case v1 = 1
+
+        static let kind = DataFileKind.userData
+
+        func upgraded(_ file: JSONValue) -> JSONValue? {
+            switch self {
+            case .v1: nil
+            }
+        }
+    }
 
     /// The journal, made with its file.
     var id = UUID()

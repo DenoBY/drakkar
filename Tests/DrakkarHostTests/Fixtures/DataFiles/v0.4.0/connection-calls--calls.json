@@ -1,0 +1,1 @@
+{"logs":{"at":800003600},"shop\/db":{"at":800000000,"caller":"claude in shop","failingSince":800000000,"failure":{"cause":{"exited":{"code":1}},"detail":"db-mcp exited","fix":"Check the path.","output":"boom"}}}

@@ -47,7 +47,7 @@ package struct TaskListChange: Codable, Sendable, Hashable {
         let counts = [(done, "done"), (inProgress, "in progress"), (open, "open")]
             .filter { $0.0 > 0 }
             .map { "\($0.0) \($0.1)" }
-        let head = TranscriptPhrase.plural(done + inProgress + open, "task")
+        let head = plural(done + inProgress + open, "task")
         return counts.isEmpty ? head : "\(head) (\(counts.joined(separator: ", ")))"
     }
 }

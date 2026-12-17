@@ -23,7 +23,7 @@ struct SessionFilesBenchmarks {
             .appending(path: "drakkar-bench-\(UUID().uuidString)", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
-        let base = URL(filePath: DiskWorkspaces.realPath(folder), directoryHint: .isDirectory)
+        let base = URL(filePath: PathKey.real(folder), directoryHint: .isDirectory)
         let root = base.appending(path: "project", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let home = ClaudeHome(root: base.appending(path: "home/claude", directoryHint: .isDirectory))
@@ -125,7 +125,7 @@ struct SessionFilesBenchmarks {
         let worktrees = FakeWorktrees(git: fake)
         return AppStore(
             services: StoreServices(
-                git: fake,
+                git: MachineGit(git: fake, workspaceSettings: WorkspaceSettingsDisk(log: DrakkarLog.silent)),
                 worktrees: worktrees,
                 adapters: AgentAdapterSet([
                     ClaudeAdapter(
@@ -141,15 +141,16 @@ struct SessionFilesBenchmarks {
                 fileWatcher: FakeWatcher(),
                 folderWatcher: FakeWatcher(),
                 files: files,
-                workspaceSettings: WorkspaceSettingsDisk(log: DrakkarLog.silent),
                 agentFiles: AgentFilesSync.onThisMac,
                 environment: [:],
                 inventory: FakeInventory(worktrees: worktrees),
                 occupancy: FakeOccupancy(),
                 commandLines: DarwinProcessTable(),
-                leftBehind: MachineProcesses.onThisMac()
+                leftBehind: MachineProcesses.onThisMac(),
+                createFolder: { try FolderMaker().make(at: $0) }
             ),
-            thisMac: .inProcess()
+            thisMac: .inProcess(),
+            commandShortcut: { _, _ in nil }
         )
     }
 

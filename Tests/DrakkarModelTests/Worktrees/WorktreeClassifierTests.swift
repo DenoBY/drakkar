@@ -69,7 +69,7 @@ struct WorktreeClassifierTests {
             (.workspace, nil),
             (.workspace, nil),
             (.workspace, nil),
-            (.legacyWorkspace, "/Users/me/repo/"),
+            (.inRepositoryWorkspace, "/Users/me/repo/"),
             (claude(disposable: true), ws4 + "/"),
             (claude(disposable: false), "/Users/me/repo/.worktrees/ws-1/"),
             (agent("codex", "Codex"), "/Users/me/repo/"),

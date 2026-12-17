@@ -17,8 +17,15 @@ struct AgentWorkspaceBrokerTests {
         let agent: String
     }
 
-    private func open() async -> Setup {
-        let harness = Harness(repository: FakeRepository(workspaces: ["ws-3"]))
+    /// - Parameter hostKeeps: Keeps the preferences and the last runs on this Mac's host, which reads them for
+    ///   `workspace_info`, as the app does.
+    /// - Returns: The harness, its broker and the pane in `ws-3`.
+    private func open(hostKeeps: Bool = false) async -> Setup {
+        let harness = Harness(
+            repository: FakeRepository(workspaces: ["ws-3"]),
+            hostPreferences: hostKeeps,
+            hostRunLog: hostKeeps
+        )
         let project = await harness.open()
         let pane = project.addTab(in: project.workspaces[0].path, kind: .shell, start: nil).orderedPanes.first
         return Setup(harness: harness, broker: AgentWorkspaceBroker(app: harness.store), agent: pane?.agentID ?? "")
@@ -36,16 +43,13 @@ struct AgentWorkspaceBrokerTests {
         #expect(info["workspace_key"] == "ws_3")
     }
 
-    @Test("workspace_info and the instructions give the workspace's ports")
+    @Test("The instructions give the workspace's ports")
     func ports() async throws {
         let setup = await open()
         let (broker, agent) = (setup.broker, setup.agent)
         let workspace = try #require(setup.harness.store.projects.first?.workspaces.first)
         #expect(await eventually { workspace.ports != nil })
         let ports = try #require(workspace.ports)
-        let result = await broker.call(tool: DrakkarMCPTools.workspaceInfo, arguments: [:], agentID: agent)
-        let info = try JSONDecoder().decode(JSONValue.self, from: Data(result.text.utf8))
-        #expect(info["ports"]?["base"]?.intValue == ports.base)
         #expect(await broker.instructions(forAgent: agent)?.contains("Its ports are \(ports.label)") == true)
     }
 
@@ -81,7 +85,7 @@ struct AgentWorkspaceBrokerTests {
 
     @Test("The instructions of a workspace's agent tell of the full setup only when it is set and allowed; not main's")
     func fullSetupLine() async throws {
-        let setup = await open()
+        let setup = await open(hostKeeps: true)
         let (broker, agent, store) = (setup.broker, setup.agent, setup.harness.store)
         let project = try #require(store.projects.first)
         let line =

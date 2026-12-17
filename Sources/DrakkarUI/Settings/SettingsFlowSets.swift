@@ -54,7 +54,7 @@ struct FlowSetPane: View {
     }
 
     private func change(_ edit: @escaping (inout FlowSet) -> Void) {
-        ui.changeSet(set.id, in: flow.slug, edit)
+        ui.actions.changeSet(set.id, in: flow.slug, edit)
     }
 
     private func takeRename() {
@@ -95,7 +95,7 @@ struct FlowPluginPane: View {
                     head: FlowsPage.pluginAllowHead(plugin),
                     rows: FlowsPage.pluginRuns(plugin.contents, before: before, isUpdate: plugin.loadedFolder != nil)
                 ) {
-                    ui.allowPlugin(plugin, line: line.id, in: flow.slug)
+                    ui.actions.allowPlugin(plugin, line: line.id, in: flow.slug)
                 }
             }
             VStack(alignment: .leading, spacing: FlowsSettingsMetrics.propRowGap) {
@@ -120,7 +120,7 @@ struct FlowPluginPane: View {
                 }
                 if let copy = status?.plugin?.loadedFolder ?? status?.plugin?.currentFolder {
                     FlowPropertyRow(label: "Copy", caption: nil) {
-                        Text((copy.path(percentEncoded: false) as NSString).abbreviatingWithTildeInPath)
+                        Text(PathKey.tilde(copy, home: .homeDirectory))
                             .font(fonts.monoSmall)
                             .foregroundStyle(Theme.Color.textMuted.color)
                             .lineLimit(1)
@@ -134,12 +134,8 @@ struct FlowPluginPane: View {
             Spacer(minLength: 0)
             FlowFooter {
                 if case .plugin(let slug) = line.kind, isGit {
-                    FlowBorderedButton {
-                        ui.updatePlugin(slug, line: line.id)
-                    } label: {
-                        Text("Update").font(fonts.field).foregroundStyle(Theme.Color.textBody.color)
-                    }
-                    .help("Pulls it again from git")
+                    KitButton(title: "Update") { ui.actions.updatePlugin(slug, line: line.id) }
+                        .help("Pulls it again from git")
                 }
                 Spacer(minLength: 0)
                 FlowDeleteButton(title: "Remove") { ui.delete(.plugin(line.id), in: flow.slug) }
@@ -190,8 +186,7 @@ struct FlowPluginPane: View {
 /// The home folder as plugin sources show it, `~`.
 private enum FlowPluginsHome {
     static var path: String {
-        let home = FileManager.default.homeDirectoryForCurrentUser.path(percentEncoded: false)
-        return String(home.dropLast(home.hasSuffix("/") ? 1 : 0))
+        PathKey.plain(URL.homeDirectory)
     }
 }
 

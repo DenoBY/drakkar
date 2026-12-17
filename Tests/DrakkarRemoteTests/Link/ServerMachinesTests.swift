@@ -4,7 +4,6 @@ import DrakkarProtocol
 import DrakkarServices
 import DrakkarState
 import DrakkarTestSupport
-import DrakkarUI
 import Foundation
 import Synchronization
 import Testing
@@ -19,7 +18,7 @@ import Testing
 struct ServerMachinesTests {
     final class Seen {
         var sessions: [FakeSession] = []
-        var cards: [MachineCard] = []
+        var cards: [FakeCard] = []
         var notified: [AwaySummary] = []
         var told: [MachineNotice] = []
     }
@@ -60,7 +59,8 @@ struct ServerMachinesTests {
         connectAsks: [AskpassPrompt] = [],
         gate: Gate? = nil,
         installs: HeldInstalls? = nil,
-        rereads: Backoff = Backoff(first: .milliseconds(10))
+        rereads: Backoff = Backoff(first: .milliseconds(10)),
+        syncing source: (any ConnectionsSourceReading)? = nil
     ) -> (ServerMachines, MachineStore) {
         let (host, thisMac, seen) = (host, thisMac, seen)
         let store = MachineStore(
@@ -92,17 +92,31 @@ struct ServerMachinesTests {
                 await gate?.wait()
                 return MacSide(claudeVersion: nil, instructions: { [] }, settings: { nil })
             },
-            show: { seen.cards.append($0) },
-            notify: { seen.notified.append($0) }
+            show: { form in
+                let card = FakeCard(form)
+                seen.cards.append(card)
+                return card
+            },
+            notify: { seen.notified.append($0) },
+            tell: { seen.told.append($0) },
+            tellBellRow: { _ in nil },
+            withdrawBellRow: { _ in },
+            activities: nil,
+            macClaudeVersion: { nil },
+            placedOrigins: { _ in [] }
         )
-        kit.tell = { seen.told.append($0) }
         kit.awayGathering = .milliseconds(20)
         kit.connection.backoff = Backoff(first: .milliseconds(10))
         kit.rereads = rereads
         let machines = ServerMachines(
             store: store,
             thisMac: MachineSummary(name: "This Mac", address: "Mac", kind: .thisMac),
-            kit: kit
+            kit: kit,
+            notices: nil,
+            agentProxy: nil,
+            connectionsSync: source.map {
+                ConnectionsSyncRunner(machines: store, source: $0, activities: nil, debounce: .zero)
+            }
         )
         store.keepServers(in: list) { [weak machines] saved, client in
             machines?.link(for: saved, client: client) ?? ServerMachines.noLink(named: saved.name)
@@ -548,7 +562,7 @@ struct ServerMachinesTests {
         // Signed in and looked at, the setup waits for what it reads of this Mac.
         #expect(await eventually { gate.held == 1 })
         opener.card.close()
-        #expect(machines.opening == nil && !opener.shown.isShown)
+        #expect(machines.opening == nil && (opener.shown as? FakeCard)?.isClosed == true)
         // A new click opens a card again; the first load ends with nowhere to show it.
         machines.perform(.showKey("dev-1"))
         let again = try #require(machines.opening)
@@ -684,15 +698,15 @@ struct ServerMachinesTests {
     @Test func cancelSetupBeforeTheInstallRemovesTheServerAtOnce() async throws {
         let list = MemoryList(MachineList(client: "mac-1"))
         let (machines, store) = try await connected(list)
-        var shown = 0
-        machines.onShowMachines = { shown += 1 }
+        let windows = ShownWindows()
+        machines.windows = windows
         let model = try #require(machines.setup?.model)
         #expect(model.hasCancelSetup)
         model.cancelSetup()
         #expect(machines.setup == nil)
         #expect(await eventually { store.servers.isEmpty && machines.model.servers.isEmpty })
         #expect(machines.model.removing == nil)
-        #expect(shown == 0)
+        #expect(windows.machines == 0)
         #expect(await host.params(of: "host.shutdown").isEmpty)
         await store.stop()
         #expect(await list.list.servers.isEmpty)
@@ -700,15 +714,15 @@ struct ServerMachinesTests {
 
     @Test func cancelSetupAfterTheInstallAsksRemoveMachineWithEverythingTicked() async throws {
         let (machines, store) = try await connected(MemoryList(MachineList(client: "mac-1")))
-        var shown = 0
-        machines.onShowMachines = { shown += 1 }
+        let windows = ShownWindows()
+        machines.windows = windows
         let model = try #require(machines.setup?.model)
         // Install, under way when Cancel setup stops it.
         model.confirm()
         #expect(model.step == .install)
         model.cancelSetup()
         #expect(machines.setup == nil)
-        #expect(shown == 1)
+        #expect(windows.machines == 1)
         #expect(machines.model.selected == "dev-4")
         #expect(machines.model.removing == "dev-4")
         #expect(machines.model.removeChoice == RemoveMachineChoice(stopHost: true, deleteHostFolder: true))
@@ -839,5 +853,18 @@ actor ShellInstaller: HostInstalling, ServerChecking {
 
     func install() async throws(HostInstallFailure) {
         await held?.install()
+    }
+}
+
+/// Counts what the machine screens brought forward in the windows.
+@MainActor
+private final class ShownWindows: MachineWindows {
+    private(set) var machines = 0
+
+    func openInTab(_ command: String) {}
+    func showWelcome() {}
+
+    func showMachines() {
+        machines += 1
     }
 }

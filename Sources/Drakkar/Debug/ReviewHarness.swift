@@ -87,7 +87,7 @@ final class ReviewHarness {
         let git = HostGitClient(client: thisMac.client)
         let claude = root.appending(path: "fake-claude.sh")
         let services = StoreServices(
-            git: git,
+            git: MachineGit(git: git, workspaceSettings: HostWorkspaceSettings(client: thisMac.client)),
             worktrees: homes.worktrees(
                 git: git,
                 workspaceSettings: HostWorkspaceSettings(client: thisMac.client),
@@ -109,14 +109,14 @@ final class ReviewHarness {
             fileWatcher: SystemFileWatcher(folders: FSEventsWatcher()),
             folderWatcher: HostFolderWatcher(client: thisMac.client),
             files: ThisMacHost.fileProbe(of: thisMac.client),
-            workspaceSettings: HostWorkspaceSettings(client: thisMac.client),
             agentFiles: HostAgentFiles(client: thisMac.client),
             inventory: HostWorktrees(client: thisMac.client),
             occupancy: HostWorktrees(client: thisMac.client),
             commandLines: DarwinProcessTable(),
             leftBehind: HostWorktrees(client: thisMac.client),
+            createFolder: { try FolderMaker().make(at: $0) }
         )
-        store = AppStore(services: services, thisMac: thisMac)
+        store = AppStore(services: services, thisMac: thisMac, commandShortcut: Keymap.keys(ofNamed:in:))
         hostClient = thisMac.client
         let pool = TerminalPool(app: terminalApp, store: store, files: LocalMacFiles())
         hooks = WindowHooks()
@@ -586,7 +586,7 @@ final class ReviewHarness {
         guard let unnamed = project.workspaces.first(where: { $0.folderName == "ws-5" }) else { return }
         reviewStore.review(unnamed)
         await settle(0.6)
-        hooks.pushWorkspace?(project, unnamed)
+        hooks.perform(.pushWorkspace(project, unnamed))
     }
 
     /// Runs the keyboard navigation states on `daemon/conn.py`; false for any other state.

@@ -22,22 +22,22 @@ enum NewWorkspaceMetrics {
     static let slashGap: CGFloat = DesignTokens.Space.s6
     /// Error dot of a branch that cannot be used, and the text after it.
     static let errorDot: CGFloat = 7
-    static let errorDotTop = Scale.length(5)
+    static let errorDotTop: CGFloat = DesignTokens.Space.s5
     static let errorTextOffset = Scale.length(13)
     static let errorLinkGap: CGFloat = DesignTokens.Space.s12
     /// The preview `⎇ feature/x  ▭ ~/.drakkar/worktrees/…`: gap between the two, and between wrapped lines.
     static let previewGap: CGFloat = DesignTokens.Space.s16
     static let previewLineGap: CGFloat = DesignTokens.Space.s4
     /// The Setup, teardown, copy line.
-    static let settingsLine = Scale.length(18)
+    static let settingsLine: CGFloat = DesignTokens.Size.s18
     /// The shared database warning under it: gap above, gap between its links.
     static let warningGap: CGFloat = DesignTokens.Space.s10
-    static let warningLinkGap = Scale.length(14)
+    static let warningLinkGap: CGFloat = DesignTokens.Space.s14
     /// The Machine row: its label column, and the box of a base branch only on another machine.
     static let machineLabelWidth = Scale.length(64)
     static let elsewherePadding: CGFloat = DesignTokens.Space.s12
     static let elsewhereGap: CGFloat = DesignTokens.Space.s6
-    static let elsewhereLinkGap = Scale.length(14)
+    static let elsewhereLinkGap: CGFloat = DesignTokens.Space.s14
     static let settingsIcon: CGFloat = 13
     static let settingsGap: CGFloat = DesignTokens.Space.s8
     /// The space between "project" and its link.

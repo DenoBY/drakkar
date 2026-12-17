@@ -9,7 +9,7 @@ package enum FlowAddition: CaseIterable, Sendable, Hashable {
 
     /// The menu item's words, the kind's own name.
     package var label: String {
-        FlowsPage.kindLabel(of: FlowsPage.blank(self, id: fallbackID))
+        FlowsPage.kindLabel(of: FlowsPage.empty(self, id: fallbackID))
     }
 
     /// The line id when the user saves it before naming it.
@@ -90,7 +90,7 @@ package enum FlowsPage {
     static func summary(counting nouns: [String]) -> String {
         let parts = summaryNouns.compactMap { noun -> String? in
             let count = nouns.count { $0 == noun }
-            return count == 0 ? nil : count == 1 ? "1 \(noun)" : "\(count) \(noun)s"
+            return count == 0 ? nil : plural(count, noun)
         }
         return parts.isEmpty ? "empty" : parts.joined(separator: " · ")
     }
@@ -225,8 +225,18 @@ package enum FlowsPage {
 
     // MARK: - New lines
 
-    /// An empty line of `addition` with `id`, as + Add opens it.
-    package static func blank(_ addition: FlowAddition, id: String) -> FlowLine {
+    /// An empty line of `addition` with `id`, as + Add opens it: a check before tool runs for the tools that edit
+    /// files, a hook at the event a session starts with.
+    package static func blank(_ addition: FlowAddition, id: String, dialect: any FlowDialect) -> FlowLine {
+        line(addition, id: id, tools: dialect.fileEditTools, event: dialect.sessionStartEvent)
+    }
+
+    /// A line of `addition` with `id` and every field empty, for what its kind alone tells: its label and icon.
+    package static func empty(_ addition: FlowAddition, id: String) -> FlowLine {
+        line(addition, id: id, tools: "", event: "")
+    }
+
+    private static func line(_ addition: FlowAddition, id: String, tools: String, event: String) -> FlowLine {
         let kind: FlowLine.Kind =
             switch addition {
             case .rule: .rule(text: "")
@@ -240,10 +250,10 @@ package enum FlowsPage {
                 .finishCheck(FlowFinishCheck(condition: .filesChanged, action: .command(""), timeLimit: .seconds(300)))
             case .toolCheck:
                 .toolCheck(
-                    FlowToolCheck(timing: .after, tools: "Edit, Write", action: .command(""), timeLimit: .seconds(60))
+                    FlowToolCheck(timing: .after, tools: tools, action: .command(""), timeLimit: .seconds(60))
                 )
             case .rawHook:
-                .rawHook(FlowRawHook(event: "SessionStart", handler: #"{ "type": "command", "command": "" }"#))
+                .rawHook(FlowRawHook(event: event, handler: #"{ "type": "command", "command": "" }"#))
             }
         return FlowLine(id: id, title: "", kind: kind)
     }

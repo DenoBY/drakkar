@@ -218,7 +218,7 @@ package final class SaveFailedBanner: Surface {
         FilesIcon.alert,
         size: FilesMetrics.bannerIcon,
         color: Theme.Color.statusError,
-        lineWidth: 2
+        lineWidth: FilesMetrics.bannerIconStroke
     )
     private let message = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textPrimary)
     private let keys = KeyHintLine([KeyHint("⌘S", "try again")])
@@ -368,7 +368,7 @@ enum TrashDialog {
         path.lineBreakMode = .byTruncatingMiddle
         var parts: [NSView] = [first, path]
         if request.isFolder, request.fileCount > 0 {
-            let files = request.fileCount == 1 ? "The 1 file inside goes" : "The \(request.fileCount) files inside go"
+            let files = "The \(plural(request.fileCount, "file")) inside " + (request.fileCount == 1 ? "goes" : "go")
             parts.append(TextLabel("\(files) with it.", style: DesignTokens.Text.small, color: Theme.Color.textBody))
         }
         if request.closesTabs {

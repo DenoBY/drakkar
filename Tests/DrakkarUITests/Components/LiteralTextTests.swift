@@ -7,7 +7,7 @@ import Testing
 
 // Serialized: the windows of the tests share one field editor.
 @MainActor
-@Suite("A literal SwiftUI field takes the text as typed", .serialized)
+@Suite("A literal SwiftUI field takes the text as typed", .serialized, .hangGuard)
 struct LiteralTextTests {
     private struct Fields: View {
         @State var host = ""

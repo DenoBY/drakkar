@@ -249,7 +249,7 @@ extension InboxStore {
                 try await bringBack(deletion, showingIn: nil)
                 back.append(deletion.item)
             } catch {
-                refusals.append((deletion.title, error.description))
+                refusals.append((deletion.title, ErrorText.of(error)))
             }
         }
         // Read after await: the user may have moved on meanwhile; what came back is what they asked for.
@@ -286,10 +286,10 @@ extension InboxStore {
         let items = selectedItems
         var parts = Self.kindWords.compactMap { one, many -> String? in
             let number = items.count(where: { Self.kindWord(of: $0.kind) == one })
-            return number == 0 ? nil : "\(number) \(number == 1 ? one : many)"
+            return number == 0 ? nil : plural(number, one, many)
         }
         let working = items.count(where: { deleteStopsAgent($0.id) })
-        if working > 0 { parts.append("\(working) \(working == 1 ? "agent" : "agents") working") }
+        if working > 0 { parts.append(plural(working, "agent") + " working") }
         return parts.joined(separator: " · ")
     }
 

@@ -23,13 +23,16 @@ enum ProxySettingsScenario {
         block: .settings,
         covers: ScenarioPaths(
             "Sources/DrakkarUI/Settings/SettingsProxyPage.swift",
-            "Sources/DrakkarUI/Settings/ProxySource.swift",
+            "Sources/DrakkarState/Machines/ProxySource.swift",
             "Sources/DrakkarState/Machines/AgentProxyStore.swift",
             "Sources/DrakkarCore/Settings/ProxySettings.swift",
             "Sources/DrakkarModel/Agents/AgentProxy.swift",
             "Sources/DrakkarModel/Agents/AgentProxySetting.swift",
             "Sources/DrakkarUI/Settings/SettingsMachinesPage.swift",
-            "Sources/DrakkarUI/Machines/MachineDetail.swift",
+            "Sources/DrakkarState/MachineScreens/MachineDetail.swift",
+            "Sources/DrakkarState/App/AppStore+Quit.swift",
+            "Sources/DrakkarModel/Concurrency/ServiceGroup.swift",
+            "Sources/DrakkarModel/Concurrency/TaskBag.swift",
         ),
         summary: "Settings › Proxy: This Mac from None to Custom, a SOCKS address refused, an HTTP one saved; on the "
             + "next launch an offline server from Same as This Mac to its own proxy, shown in Settings › Machines, "

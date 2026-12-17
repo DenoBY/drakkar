@@ -146,7 +146,7 @@ package enum FlowHooks {
             "type": .string("http"),
             "url": .string(url),
             "headers": .object([
-                HookHeader.token: .string("${\(DrakkarEnvironment.token)}"),
+                HookHeader.token: .string(HookGate.unexpandedToken),
                 HookHeader.agent: .string("${\(DrakkarEnvironment.agentID)}"),
             ]),
             "allowedEnvVars": .array([.string(DrakkarEnvironment.token), .string(DrakkarEnvironment.agentID)]),

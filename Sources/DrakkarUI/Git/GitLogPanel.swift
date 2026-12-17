@@ -7,7 +7,7 @@ import DrakkarState
 private enum LogPanelMetrics {
     /// Branches 200 wide, details 260 by default (see `PanelLimits.gitColumns`); the log takes the rest.
     static let treePadding: CGFloat = DesignTokens.Space.s6
-    static let treeRow: CGFloat = DesignTokens.Space.s24
+    static let treeRow: CGFloat = DesignTokens.Size.s24
     static let treeIndent: CGFloat = DesignTokens.Space.s16
     static let treeIcon: CGFloat = 16
     static let treeChevron: CGFloat = 10
@@ -20,21 +20,21 @@ private enum LogPanelMetrics {
     static let buttonGap: CGFloat = DesignTokens.Space.s8
     static let searchMinimum = Scale.length(110)
     static let searchMaximum = Scale.length(220)
-    static let searchHeight = Scale.length(26)
+    static let searchHeight: CGFloat = DesignTokens.Size.s26
     static let searchIcon: CGFloat = 12
-    static let chipHeight = Scale.length(26)
+    static let chipHeight: CGFloat = DesignTokens.Size.s26
     /// How long the branches column takes to close or open.
     static let treeSlide: TimeInterval = 0.2
     static let tableTop: CGFloat = DesignTokens.Space.s2
     /// The "No commits match" row: 40 tall, `padding: 0 16px`.
-    static let emptyRow = Scale.length(40)
+    static let emptyRow: CGFloat = DesignTokens.Size.s40
     /// Details: 14 at the sides; the message `padding: 10px 14px 12px`, 10 between its parts.
     static let detailsPadding = Scale.size(width: 14, height: 12)
     static let detailsGap: CGFloat = DesignTokens.Space.s10
     static let messageTop: CGFloat = DesignTokens.Space.s10
     /// The FILES line over the commit's files: 8 above, 24 tall for its buttons, 4 below; 6 under the last row.
     static let filesHeaderTop: CGFloat = DesignTokens.Space.s8
-    static let filesHeader: CGFloat = DesignTokens.Space.s24
+    static let filesHeader: CGFloat = DesignTokens.Size.s24
     static let filesHeaderBottom: CGFloat = DesignTokens.Space.s4
     static let filesBottom: CGFloat = DesignTokens.Space.s6
     /// Paths rows shown at once; typing finds the others.
@@ -99,8 +99,6 @@ final class GitLogPanel: FlippedView {
     private let operationBar = OperationBar()
     /// The log column's own background under the filters and the rows; the whole panel's while it is empty.
     private let logBackground = Surface(background: Theme.Color.surfaceChrome)
-    /// True while the bar's Abort, Skip or Continue runs.
-    private var isFinishingOperation = false
     private weak var project: ProjectStore?
     private let treeHandle = DividerHandle(.horizontal)
     private let detailsHandle = DividerHandle(.horizontal)
@@ -215,8 +213,8 @@ final class GitLogPanel: FlippedView {
         operationBar.onAbort = { [weak self] in self?.countChangesThenAsk(.abort) }
         operationBar.onSkip = { [weak self] in self?.countChangesThenAsk(.skip) }
         operationBar.onContinue = { [weak self] in
-            guard let self, let operation = project?.inProgress else { return }
-            finishOperation { await $0.continueOperation(operation) }
+            guard let self, let operation = project?.mainStop?.operation else { return }
+            finishOperation(.continue, operation)
         }
         treeEdge.dividers = [.right]
         treeEdge.identifier = NSUserInterfaceItemIdentifier("treeEdge")
@@ -292,42 +290,31 @@ final class GitLogPanel: FlippedView {
 
     /// Counts what Abort or Skip loses besides the resolutions, with the bar's buttons grey, then asks.
     private func countChangesThenAsk(_ exit: OperationExit) {
-        guard let operation = project?.inProgress, !isFinishingOperation else { return }
-        // The bar's buttons wait while the changes since the stop are counted.
-        isFinishingOperation = true
-        render()
-        Task { [weak self] in
-            guard let store = self?.store else { return }
-            let changes = await store.changesSinceStop(operation)
+        guard let operation = project?.mainStop?.operation else { return }
+        let counting = store.countChanges(since: operation) { [weak self] changes in
             // Re-check after await: the panel may have gone, or the stop with it.
             guard let self else { return }
-            isFinishingOperation = false
             render()
-            guard let window, project?.inProgress?.isSameStop(as: operation) == true else { return }
+            guard let window, project?.mainStop?.operation.isSameStop(as: operation) == true else { return }
             switch exit {
             case .abort:
                 OperationAbortQuestion.ask(operation, changes: changes, in: window) { [weak self] in
-                    self?.finishOperation { await $0.abortOperation(operation) }
+                    self?.finishOperation(.abort, operation)
                 }
             case .skip:
                 OperationSkipQuestion.ask(operation, changes: changes, in: window) { [weak self] in
-                    self?.finishOperation { await $0.skipOperation(operation) }
+                    self?.finishOperation(.skip, operation)
                 }
             }
         }
+        guard counting != nil else { return }
+        render()
     }
 
     /// Runs the bar's Abort, Skip or Continue with its buttons grey meanwhile.
-    private func finishOperation(_ run: @escaping (GitLogStore) async -> Void) {
-        guard !isFinishingOperation else { return }
-        isFinishingOperation = true
+    private func finishOperation(_ end: GitLogStore.OperationEnd, _ operation: GitOperation) {
+        guard store.finishOperation(end, of: operation) != nil else { return }
         render()
-        Task { [weak self] in
-            guard let store = self?.store else { return }
-            await run(store)
-            self?.isFinishingOperation = false
-            self?.render()
-        }
     }
 
     /// Room the bar takes under the panel's header.
@@ -394,9 +381,9 @@ final class GitLogPanel: FlippedView {
         subviews.filter { $0.identifier != nil }.forEach { $0.isHidden = !hasCommits }
         treeScroll.isHidden = !hasCommits || isTreeClosed
         if isTreeClosed { treeEdge.isHidden = true }
-        let operation = hasCommits ? project?.inProgress : nil
-        if let operation { operationBar.show(operation, isBusy: isFinishingOperation) }
-        operationBar.isHidden = operation == nil
+        let stop = hasCommits ? project?.mainStop : nil
+        if let stop { operationBar.show(stop.operation, isBusy: store.isFinishingOperation, project: stop.project) }
+        operationBar.isHidden = stop == nil
         let filters = store.filters
         let isMultiRepo = store.isMultiRepo
         updateSelection()
@@ -466,32 +453,8 @@ final class GitLogPanel: FlippedView {
     // MARK: - Branch tree
 
     private func isOpen(_ group: String) -> Bool {
-        folds[group] ?? isOpenByDefault(group)
+        folds[group] ?? store.opensByDefault(group)
     }
-
-    /// Local and the folder of the current branch start open, so the current branch shows.
-    ///
-    /// Remote and the other folders of Local start closed; a remote's folder opens with Remote. In a folder of
-    /// several repositories each project starts closed, its groups keyed `Project/web/Local/feature`.
-    private func isOpenByDefault(_ group: String) -> Bool {
-        var key = Substring(group)
-        var refs = store.refs
-        if key.hasPrefix(Self.projectGroup) {
-            let rest = key.dropFirst(Self.projectGroup.count)
-            guard let slash = rest.firstIndex(of: "/") else { return false }
-            let name = String(rest[..<slash])
-            refs = store.projects.first { $0.name == name }?.refs ?? []
-            key = rest[rest.index(after: slash)...]
-        }
-        if key == "Local" { return true }
-        if key == "Remote" { return false }
-        guard key.hasPrefix("Local/") else { return true }
-        let folder = key.dropFirst("Local/".count) + "/"
-        return refs.contains { $0.kind == .local && $0.isCurrent && $0.name.hasPrefix(folder) }
-    }
-
-    /// The start of the keys of a project's groups in the branch tree.
-    private static let projectGroup = "Project/"
 
     /// The branch tree of a folder of several repositories: each project with its branch, opening to its
     /// local branches and Remote.
@@ -499,7 +462,7 @@ final class GitLogPanel: FlippedView {
         var rows = [BranchTree.Row.head("HEAD of each project")]
         for logProject in store.projects {
             let name = logProject.name
-            let key = Self.projectGroup + name
+            let key = GitLogStore.projectGroup + name
             var row = BranchTree.Row(title: name, depth: 0, icon: .folder, ref: nil, group: key, isOpen: isOpen(key))
             row.detail = logProject.refs.first { $0.kind == .local && $0.isCurrent }?.name
             row.isProject = true
@@ -1642,7 +1605,7 @@ private final class TreeRowView: ClickableSurface {
             isSelected || row.isProject || row.isHead
             ? Theme.Color.textPrimary : Theme.Color.textBody
         title = TextLabel(row.title, style: DesignTokens.Text.small, color: color)
-        if row.isProject { title.font = DesignTokens.Text.title.resized(to: DesignTokens.Text.small.size) }
+        if row.isProject { title.font = DesignTokens.Text.smallSemibold.nsFont }
         detail = row.detail.map { TextLabel($0, style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted) }
         super.init(
             background: isSelected ? Theme.Color.surfaceSelected : nil,
@@ -2083,7 +2046,7 @@ private final class CommitMessageView: FlippedView {
         let text = NSMutableAttributedString(
             string: subject,
             attributes: [
-                .font: DesignTokens.Text.title.resized(to: style.size),
+                .font: DesignTokens.Text.bodySemibold.nsFont,
                 .foregroundColor: Theme.Color.textPrimary.nsColor,
                 .paragraphStyle: paragraph,
             ]

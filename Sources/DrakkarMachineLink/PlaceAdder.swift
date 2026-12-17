@@ -1,7 +1,6 @@
 import DrakkarModel
 import DrakkarProtocol
 import DrakkarState
-import DrakkarUI
 import Foundation
 
 /// Add <project> to <server> over the hosts' `places.*`: a partial clone of origin on the server, a bundle from this
@@ -45,19 +44,27 @@ package final class PlaceAdder: PlaceAdding {
     /// What the sheet's other buttons open in the window, for the project and the server of the sheet.
     package struct Actions {
         /// Set up git access…: where the server's key for its hostings is.
-        package var setUpGitAccess: () -> Void = {}
+        package let setUpGitAccess: () -> Void
         /// git init…: a repository of the project's folder on this Mac.
-        package var initializeGit: () -> Void = {}
+        package let initializeGit: () -> Void
         /// Choose…: the picker of the server's folders, which fills the Folder field.
-        package var chooseFolder: () -> Void = {}
+        package let chooseFolder: () -> Void
 
-        package init() {}
+        package init(
+            setUpGitAccess: @escaping () -> Void,
+            initializeGit: @escaping () -> Void,
+            chooseFolder: @escaping () -> Void
+        ) {
+            self.setUpGitAccess = setUpGitAccess
+            self.initializeGit = initializeGit
+            self.chooseFolder = chooseFolder
+        }
     }
 
     /// The sheet it fills.
     package weak var model: AddToMachineModel?
     /// What the sheet's other buttons open.
-    package var actions = Actions()
+    private let actions: Actions
     private let target: Target
     /// Keeps the place the server made.
     private let added: (ProjectPlace) -> Void
@@ -72,7 +79,7 @@ package final class PlaceAdder: PlaceAdding {
     /// When the bytes began to go, for the speed of the send.
     private var sendingSince: ContinuousClock.Instant?
     /// Shows the add while it runs, with the sheet closed too.
-    var activities: ActivityCenter?
+    private let activities: ActivityCenter?
     /// The add under way as the corner of the status bar shows it.
     private var activity: ActivityHandle?
 
@@ -81,10 +88,20 @@ package final class PlaceAdder: PlaceAdding {
     /// - Parameters:
     ///   - target: The project and the server.
     ///   - answers: Waits for the server to answer.
+    ///   - actions: What the sheet's other buttons open.
+    ///   - activities: Shows the send while it runs; `nil` shows none.
     ///   - added: Keeps the place the server made.
-    init(target: Target, answers: ServerAnswerWait, added: @escaping (ProjectPlace) -> Void) {
+    init(
+        target: Target,
+        answers: ServerAnswerWait,
+        actions: Actions,
+        activities: ActivityCenter?,
+        added: @escaping (ProjectPlace) -> Void
+    ) {
         self.target = target
         self.answers = answers
+        self.actions = actions
+        self.activities = activities
         self.added = added
     }
 
@@ -94,23 +111,33 @@ package final class PlaceAdder: PlaceAdding {
     /// - Parameters:
     ///   - target: The project and the server.
     ///   - answers: Waits for the server to answer.
+    ///   - actions: What the sheet's other buttons open.
+    ///   - activities: Shows the send while it runs; `nil` shows none.
     ///   - added: Keeps the place the server made.
     /// - Returns: The sheet and the adder that fills it: whoever shows the sheet holds both.
     static func sheet(
         for target: Target,
         answers: ServerAnswerWait,
+        actions: Actions,
+        activities: ActivityCenter?,
         added: @escaping (ProjectPlace) -> Void
     ) async -> (AddToMachineModel, PlaceAdder)? {
         let mac = try? await HostPlaces(client: target.thisMac).info(target.root.path(percentEncoded: false))
         guard let mac, mac.exists else { return nil }
-        let adder = PlaceAdder(target: target, answers: answers, added: added)
+        let adder = PlaceAdder(
+            target: target,
+            answers: answers,
+            actions: actions,
+            activities: activities,
+            added: added
+        )
         adder.source = mac.repository
         let model = AddToMachineModel(
             project: target.name,
             machine: target.server,
             origin: mac.repository?.origin.map(shown(origin:)),
             path: "~/projects/\(target.root.lastPathComponent)",
-            folderWithoutGit: mac.repository == nil ? homeRelative(target.root) : nil,
+            folderWithoutGit: mac.repository == nil ? PathKey.tilde(target.root, home: .homeDirectory) : nil,
             adder: adder
         )
         adder.model = model
@@ -396,7 +423,7 @@ package final class PlaceAdder: PlaceAdding {
         }
         let state =
             repository.uncommitted == 0
-            ? "clean" : "\(repository.uncommitted) uncommitted change\(repository.uncommitted == 1 ? "" : "s")"
+            ? "clean" : plural(repository.uncommitted, "uncommitted change")
         text += " · on \(repository.branch ?? "a detached HEAD"), \(state)"
         return text
     }
@@ -415,15 +442,6 @@ package final class PlaceAdder: PlaceAdding {
         if path.hasSuffix("/") { path = path.dropLast() }
         if path.hasSuffix(".git") { path = path.dropLast(4) }
         return path.isEmpty ? host : "\(host):\(path)"
-    }
-
-    /// `~/Documents/notes` of a folder under the home.
-    private static func homeRelative(_ folder: URL) -> String {
-        let home = FileManager.default.homeDirectoryForCurrentUser.path(percentEncoded: false)
-        let path = folder.path(percentEncoded: false)
-        let trimmed = path.count > 1 && path.hasSuffix("/") ? String(path.dropLast()) : path
-        guard trimmed.hasPrefix(home) else { return trimmed }
-        return "~/" + trimmed.dropFirst(home.hasSuffix("/") ? home.count : home.count + 1)
     }
 
     /// The send's line: `129 of 212 MB · 8.3 MB/s`, the speed once it is known.

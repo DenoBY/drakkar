@@ -9,10 +9,10 @@ private enum GroupSetupMetrics {
     static let padding: CGFloat = DesignTokens.Space.s10
     static let gap: CGFloat = DesignTokens.Space.s6
     static let headerGap: CGFloat = DesignTokens.Space.s10
-    static let headerHeight = Scale.length(18)
+    static let headerHeight: CGFloat = DesignTokens.Size.s18
     /// The project's name: mono 13, bold.
     static var nameFont: NSFont {
-        let font = DesignTokens.Text.terminal.resized(to: DesignTokens.Text.body.size)
+        let font = DesignTokens.Text.monoBody.nsFont
         return NSFontManager.shared.convert(font, toHaveTrait: .boldFontMask)
     }
 }

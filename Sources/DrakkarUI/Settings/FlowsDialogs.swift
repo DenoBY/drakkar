@@ -78,7 +78,7 @@ final class FlowsDialogs {
                 hint: [.confirm("delete"), .cancel],
                 requiresCommand: true,
                 action: Action(button: ChromeButton("Delete", style: .destructive)) { [model] _ in
-                    model.deleteFlow(slug)
+                    model.flowDialogs.deleteFlow(slug)
                 }
             )
         case .deleteSet(let ref):
@@ -94,7 +94,7 @@ final class FlowsDialogs {
                 hint: [.confirm("delete"), .cancel],
                 requiresCommand: true,
                 action: Action(button: ChromeButton("Delete", style: .destructive)) { [model] _ in
-                    model.deleteSet(ref)
+                    model.flowDialogs.deleteSet(ref)
                 }
             )
         case .rename(let slug):
@@ -107,7 +107,7 @@ final class FlowsDialogs {
                 hint: [.confirm("rename"), .cancel],
                 action: Action(button: ChromeButton("Rename", style: .primary)) { [model] text in
                     model.flowsPage.newName = text
-                    model.renameFlow(slug)
+                    model.flowDialogs.renameFlow(slug)
                 }
             )
         case .gitImport(let slug):
@@ -125,7 +125,7 @@ final class FlowsDialogs {
                 hint: [.confirm("import"), .cancel],
                 action: Action(button: ChromeButton("Import", style: .primary)) { [model] text in
                     model.flowsPage.gitSource = text
-                    model.importFromGit(into: slug)
+                    model.flowDialogs.importFromGit(into: slug)
                 }
             )
         case .allow(let question):
@@ -137,9 +137,9 @@ final class FlowsDialogs {
                 parts: [RunsBlock(question.runs), Self.note(question.note(dialect: dialect))],
                 hint: [.cancel],
                 action: Action(button: ChromeButton("Allow", style: .primary), onReturn: false) { [model] _ in
-                    model.answer(question, allowing: true)
+                    model.flowDialogs.answer(question, allowing: true)
                 },
-                onCancel: { [model] in model.answer(question, allowing: false) }
+                onCancel: { [model] in model.flowDialogs.answer(question, allowing: false) }
             )
         }
     }
@@ -228,7 +228,7 @@ private final class RunsBlock: Surface, DialogBody {
     init(_ text: String) {
         label = TextLabel(
             text,
-            font: DesignTokens.Text.monoSmall.resized(to: DesignTokens.Text.small.size),
+            font: DesignTokens.Text.monoLabel.nsFont,
             color: Theme.Color.textPrimary
         )
         .wraps()

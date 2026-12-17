@@ -162,7 +162,7 @@ package final class AppStore {
     /// Every notification: the windows' stacks, the history behind the bell, the missed count.
     package let noticeCenter = NoticeCenter()
     /// The long work under way in the background, which the corner of every status bar shows.
-    package let activities = ActivityCenter()
+    package let activities: ActivityCenter
     /// The activity of each setup under way, by its store, workspace and kind (``followSetupActivities()``).
     @ObservationIgnored var setupActivities: [String: ActivityHandle] = [:]
     /// The notices of every machine's host: its agents' in the window, what a server did while this Mac was away.
@@ -230,8 +230,14 @@ package final class AppStore {
     @ObservationIgnored var purgingProjects: Set<UUID> = []
     /// The corner's activities of the purges that run, by record.
     @ObservationIgnored var purgeActivities: [UUID: ActivityHandle] = [:]
-    /// Gets each step of a project's purge as it goes, and its end.
-    @ObservationIgnored package var onProjectPurge: ((ProjectPurgeProgress) -> Void)?
+    /// Follows the projects' purges, as tests do.
+    @ObservationIgnored package weak var purgeDelegate: (any ProjectPurgeDelegate)?
+    private let commandShortcut: CommandShortcut
+    /// The shortcuts ``settings`` give the commands a text names.
+    package var commandKeys: CommandKeys {
+        let (shortcut, keymap) = (commandShortcut, settings.keymap)
+        return { shortcut($0, keymap) }
+    }
     /// The tabs of projects that live only on a server, waiting at launch for what is known of their servers.
     @ObservationIgnored var serverTabsToRestore: [ServerTabToRestore] = []
     /// True once the servers and what this Mac kept of them are read: the tabs of projects that live only on a server
@@ -240,10 +246,8 @@ package final class AppStore {
     /// The panes whose sessions ended with their server lately, by host, gathered into one notice
     /// (``sessionEndedWithMachine(_:of:at:)``).
     @ObservationIgnored var endedSessions: [HostID: EndedSessions] = [:]
-    /// Tells that a server's host started anew under the sessions of the panes, the first one's at the time; the
-    /// connection sets it.
-    @ObservationIgnored package var onSessionsEndedWithMachine:
-        ((HostID, [(store: ProjectStore, tab: TabModel)], Date) -> Void)?
+    /// Tells that a server's host started anew under the sessions of panes.
+    @ObservationIgnored package weak var machineRestarts: (any MachineRestartDelegate)?
     /// The workspaces of several repositories this Mac's host keeps: ``workspaceGroups`` is what it last told.
     let groupRecords: HostWorkspaceGroups
 
@@ -338,12 +342,16 @@ package final class AppStore {
     /// - Parameters:
     ///   - services: The services the stores call.
     ///   - thisMac: This Mac's host, which only ``machines`` connects to.
-    package init(services: StoreServices, thisMac: LocalHost) {
+    ///   - commandShortcut: The shortcut a keymap gives a command a text names.
+    package init(services: StoreServices, thisMac: LocalHost, commandShortcut: @escaping CommandShortcut) {
+        self.commandShortcut = commandShortcut
         var services = services
         services.thisMacId = thisMac.hostId
         self.services = services
         let machines = MachineStore(thisMac: thisMac)
         self.machines = machines
+        let activities = ActivityCenter()
+        self.activities = activities
         agentPlacements = AgentPlacements(client: machines.thisMac.client)
         let groupLog = DrakkarLog(.storage)
         groupRecords = HostWorkspaceGroups(client: machines.thisMac.client) { method, error in
@@ -356,9 +364,9 @@ package final class AppStore {
             store: services.flowStore,
             plugins: services.flowPlugins,
             imports: services.flowImports,
-            dialect: services.adapters.defaultAgent.flowDialect,
-            reservedNames: services.adapters.reservedFlowNames,
-            loading: services.adapters.flowLoadCommands
+            dialect: services.adapters.flowDialect,
+            reservedNames: services.adapters.agents.reservedFlowNames,
+            loading: services.adapters.agents.flowLoadCommands
         )
         scratch = ScratchStore(services: services)
         automations = AutomationsStore(
@@ -382,7 +390,8 @@ package final class AppStore {
             ConnectionsSyncRunner(
                 machines: machines,
                 source: source,
-                renameQueue: services.automations.map { SignInRenameQueue(folder: $0.folder) }
+                renameQueue: services.automations?.renameQueue,
+                activities: activities
             )
         }
         agentProxy = services.agentProxy.map {
@@ -395,25 +404,18 @@ package final class AppStore {
         scratch.app = self
         automations.app = self
         connections.app = self
-        connectionsSync?.placeRoot = { [weak self] root, hostId in self?.placeRoot(ofProjectAt: root, on: hostId) }
-        connectionsSync?.activities = activities
-        replicas.projects = { [weak self] in self?.replicatedProjects() ?? [] }
+        connectionsSync?.delegate = self
+        replicas.delegate = self
         sharedFiles.app = self
-        replicas.flush = { [weak self] data in await self?.flushReplicated(data) }
         inbox.app = self
         inboxPanes.app = self
         hostLogs.app = self
         hostShells.app = self
         hostNotices.app = self
+        agentProxy?.delegate = self
         serverCalls.app = self
-        moveCleanup.stayed = { [weak self] move in self?.noteStayed(move) }
-        moveCleanup.listedEveryMachine = { [weak self] listed in self?.forgetEndedStayed(keeping: listed) }
-        trash.onPurge = { [weak self] result in self?.notePurge(result) }
-        trash.onBatchGone = { [weak self] batch in
-            self?.noteBatchPurgedInBacklogs(batch)
-            self?.inbox.record(.batchPurged(batch))
-            self?.forgetRetiredTabs(of: batch)
-        }
+        moveCleanup.delegate = self
+        trash.delegate = self
         connectNoticeCenter()
     }
 
@@ -515,8 +517,8 @@ package final class AppStore {
         await inbox.start()
     }
 
-    /// Stops background work and saves the state, the review notes and the backlogs, before the app quits.
-    package func shutdown() async {
+    /// Stops the app's background work in one turn of the main actor, first of what quitting stops.
+    func stopBackgroundWork() {
         tasks.forEach { $0.cancel() }
         fetchTask?.cancel()
         saveTask?.cancel()
@@ -534,17 +536,6 @@ package final class AppStore {
         replicas.stop()
         inbox.stop()
         inboxPanes.endAll()
-        await save()
-        await keepPlaceCaches()
-        await endServerShells()
-        await purgeRemovedPlaces()
-        await services.preferences?.flush()
-        // Before the servers' clients stop: a change of a server's place waits a moment to go there.
-        await flushServerPreferences()
-        await reviews?.saveNotes()
-        await saveBacklogs()
-        await services.sessions.saveIndex()
-        await machines.stop()
     }
 
     /// Starts the hook server, or takes its endpoint, and writes the hook files and flow plugins for it.
@@ -1015,7 +1006,8 @@ package final class AppStore {
                 }
             }
         case .snapshot(let records): adoptAgentRecords(records)
-        case .trouble(let trouble): Self.hookLog.error("An agent's hooks are in trouble", detail: "\(trouble)")
+        case .trouble(let trouble, let detail):
+            Self.hookLog.error("An agent's hooks are in trouble", detail: detail.map { "\(trouble): \($0)" } ?? trouble)
         }
     }
 
@@ -1097,7 +1089,7 @@ package final class AppStore {
         // A hook that comes after the process ended, such as a permission request it never waited
         // for, must not cover "exited".
         if pane.exit == nil, pane.admit(event) {
-            pane.apply(event, limitResetsAt: limitReset(of: pane, at: event.receivedAt ?? now()))
+            pane.apply(event, limitResetsAt: limitReset(of: pane, at: event.receivedAt ?? now()), home: home(of: agent))
         }
         if event.subagentID == nil { followTurn(event, of: pane) }
         if before.isBusy { endTurn(of: pane) }
@@ -1303,7 +1295,7 @@ package final class AppStore {
 
     /// `claude created 3 workspaces · login-form, token-refresh, api-auth`.
     static func createdBody(_ names: [String], by agent: AgentKind) -> String {
-        let count = names.count == 1 ? "1 workspace" : "\(names.count) workspaces"
+        let count = plural(names.count, "workspace")
         return "\(agent.name) created \(count) · " + names.joined(separator: ", ")
     }
 
@@ -1709,7 +1701,7 @@ package final class AppStore {
         }
     }
 
-    private func save() async {
+    func save() async {
         // Until the restore ends the windows hold only part of the saved state; the file still
         // has all of it.
         guard isReady else { return }
@@ -1730,8 +1722,6 @@ package final class AppStore {
     }
 
     private func restore() async {
-        // The app's state first: on this Mac the preferences are in the same file, and their read would set a
-        // broken file aside before the app hears of it.
         let state: AppState?
         do {
             state = try await services.appState.load()
@@ -1829,15 +1819,13 @@ extension AppStore {
 }
 
 extension PaneModel {
-    /// The home folder, where paths an agent asks about start with `~`.
-    private static let home = PathKey.normalized(FileManager.default.homeDirectoryForCurrentUser)
-
     /// Updates status, session, title and what the agent asks from one of its events; `limitResetsAt` is when the
-    /// usage limit that ends a turn starts over, `nil` when unknown.
-    func apply(_ event: AgentEvent, limitResetsAt: Date? = nil) {
+    /// usage limit that ends a turn starts over, `nil` when unknown; `home` is the home folder of the agent's
+    /// machine, where paths it asks about start with `~`.
+    func apply(_ event: AgentEvent, limitResetsAt: Date? = nil, home: URL?) {
         var ask: AgentAsk?
         if case .needsUser(_, let draft) = event.kind {
-            ask = draft?.ask(root: PathKey.normalized(directory), home: Self.home)
+            ask = draft?.ask(root: PathKey.normalized(directory), home: home.map(PathKey.normalized) ?? "/")
         }
         let sessionBefore = sessionID
         changeTurn { $0.apply(event, ask: ask, limitResetsAt: limitResetsAt, now: Date()) }
@@ -1876,3 +1864,13 @@ extension AgentNotice {
         }
     }
 }
+
+extension AppStore: TrashKeeperDelegate {
+    func batchGone(_ batch: UUID) {
+        noteBatchPurgedInBacklogs(batch)
+        inbox.record(.batchPurged(batch))
+        forgetRetiredTabs(of: batch)
+    }
+}
+
+extension AppStore: MoveCleanupDelegate, ReplicaRunnerDelegate, ConnectionsSyncDelegate {}

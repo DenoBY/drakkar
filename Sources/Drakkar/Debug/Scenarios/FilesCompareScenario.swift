@@ -60,6 +60,13 @@ enum FilesCompareScenario {
         covers: ScenarioPaths(
             "Sources/DrakkarUI/Files/FilesWorkArea.swift",
             "Sources/DrakkarUI/Files/MergeEditor.swift",
+            "Sources/DrakkarUI/Files/MergeEditorBody.swift",
+            "Sources/DrakkarUI/Files/MergeEditorCanvas.swift",
+            "Sources/DrakkarUI/Files/MergeEditorCanvas+Drawing.swift",
+            "Sources/DrakkarUI/Files/MergeEditorToolbar.swift",
+            "Sources/DrakkarUI/Files/MergeEditorHeader.swift",
+            "Sources/DrakkarState/Files/MergeEditorModel+Ribbons.swift",
+            "Sources/DrakkarState/Files/SharedEnds.swift",
             "Sources/DrakkarUI/Files/MergeControls.swift",
             "Sources/DrakkarUI/Files/FilesBars.swift",
             "Sources/DrakkarUI/Files/FilesControls.swift",
@@ -211,7 +218,7 @@ enum FilesCompareScenario {
             } expect: {
                 let editor = try s.ui.requireDialog("Merge \(file)", in: window)
                 try ScenarioCheckFailure.requireEqual(try s.ui.mergeResult(in: editor), pick.result, "the Result")
-                let summary = pick.left == 1 ? "1 conflict left" : "\(pick.left) conflicts left"
+                let summary = plural(pick.left, "conflict") + " left"
                 _ = try s.ui.label(summary, in: window, inside: editor)
                 // The gutters are made anew with each pick and laid out on the next pass.
                 _ = try gutterButton("Ignore", right: true, in: editor, s: s)

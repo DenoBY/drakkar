@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarModel
+import DrakkarState
 
 /// What stands before a notice's title: what happened.
 package enum NoticeMark: Equatable {

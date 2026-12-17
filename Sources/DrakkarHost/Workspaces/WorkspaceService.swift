@@ -30,6 +30,8 @@ struct WorkspaceService: CallService {
     let work: WorkspaceWorkSource
     /// The engine, which keeps the Deletes agents defer to the end of their turns.
     let deletes: WorkspaceDeleteSource
+    /// The engine's background work: a job runs there to its end apart from its call.
+    let background: TaskBag
     /// The setup and teardown going on, for a stop.
     let runs = ScriptRuns()
 
@@ -44,8 +46,8 @@ struct WorkspaceService: CallService {
         case .settingsGet, .settingsSave, .excludeGet, .excludeEdit, .copyMatches, .drakkarFolderFiles, .notCopied,
             .visibleToGit:
             return try await files(request, call: call)
-        case .create(let project, let layout, let options, let preferences):
-            return create(options, in: project, layout: layout, preferences: preferences)
+        case .create(let project, let layout, let options, let preferences, let setup):
+            return create(options, in: project, layout: layout, preferences: preferences, setup: setup)
         case .runScript, .readyTeardown, .runReadiedTeardown, .stopScript, .holdsCopiedDrakkarFolder,
             .removeCopiedDrakkarFolder:
             return try await script(request)
@@ -185,10 +187,14 @@ struct WorkspaceService: CallService {
         switch request {
         case .list, .unfollow:
             return try await following(request, call: call)
-        case .inventory(let repository, let legacyFolder, let drakkarRoot):
+        case .inventory(let repository, let inRepositoryFolder, let drakkarRoot):
             do {
                 return .streamed(
-                    try await inventory.inventory(of: repository, legacyFolder: legacyFolder, drakkarRoot: drakkarRoot)
+                    try await inventory.inventory(
+                        of: repository,
+                        inRepositoryFolder: inRepositoryFolder,
+                        drakkarRoot: drakkarRoot
+                    )
                 )
             } catch let error as GitError {
                 throw HostError.git(error)
@@ -332,7 +338,7 @@ struct WorkspaceService: CallService {
     ) -> CallReply {
         let job = CreationJob<CreationLine<Never, Outcome, Never>>()
         let runs = runs
-        Task {
+        background.run {
             let outcome = await body(.parts(of: id, in: runs))
             runs.end(id)
             job.end(with: .done(outcome))
@@ -347,11 +353,10 @@ struct WorkspaceService: CallService {
         case .runScript(let script):
             let engine = try? deletes.engine()
             return run(script.id) { job in
-                // The engine's tools and Delete know the setups a client runs, as the window knows its own.
-                await engine?.clientSetup(script, running: true)
-                let ran = await maker.run(script) { job.keep(.event(.started(command: $0))) }
-                await engine?.clientSetup(script, running: false)
-                return ran
+                // The engine counted the run as its call came (``HostEngine/noteScriptRun(_:_:)``).
+                await Self.runClientScript(script, maker: maker, engine: engine) {
+                    job.keep(.event(.started(command: $0)))
+                }
             }
         case .runReadiedTeardown(let id, let teardown, let folder, let limit):
             return run(id) { _ in await maker.runReadied(teardown, in: folder, limit: limit) }
@@ -370,6 +375,20 @@ struct WorkspaceService: CallService {
         }
     }
 
+    /// Runs a setup, full setup or teardown a client asked for, which the engine counts as running till it ends: its
+    /// tools and Delete know it, as the window knows its own.
+    private static func runClientScript(
+        _ request: ScriptRequest,
+        maker: DiskWorkspaceMaker,
+        engine: HostEngine?,
+        started: @escaping @Sendable (String) -> Void
+    ) async -> RanScript? {
+        await engine?.clientScript(request, running: true)
+        let ran = await maker.run(request, started: started)
+        await engine?.clientScript(request, running: false)
+        return ran
+    }
+
     /// Starts the run `id` names and answers with the stream that follows it.
     ///
     /// The run goes on to its end apart from the call, unless `workspace.script.stop` stops it: the reply a repeat of
@@ -379,7 +398,7 @@ struct WorkspaceService: CallService {
         _ body: @escaping @Sendable (CreationJob<ScriptLine>) async -> RanScript?
     ) -> CallReply {
         let job = CreationJob<ScriptLine>()
-        runs.start(id) {
+        runs.start(id, in: background) {
             job.end(with: .done(ScriptAnswer(ran: await body(job))))
         }
         return .live { await job.follow(into: $0) }
@@ -451,9 +470,14 @@ struct WorkspaceService: CallService {
             throw RPCErrorObject(code: RPCErrorObject.invalidParams, message: "not a call of the maker")
         case .createGroup(let options):
             return createGroup(options)
-        case .layout(let project, let root, let legacyFolder, let isRepository):
+        case .layout(let project, let root, let inRepositoryFolder, let isRepository):
             let layout = try await made {
-                try await maker.layout(for: project, root: root, legacyFolder: legacyFolder, isRepository: isRepository)
+                try await maker.layout(
+                    for: project,
+                    root: root,
+                    inRepositoryFolder: inRepositoryFolder,
+                    isRepository: isRepository
+                )
             }
             if isRepository {
                 await lists.laidOut(project, as: layout)
@@ -472,8 +496,8 @@ struct WorkspaceService: CallService {
             )
         case .nextFreeGroupName(let options, let excluding):
             return .value(try await made { try await maker.nextFreeGroupName(in: options, excluding: Set(excluding)) })
-        case .addGroupProject(let project, let group, let place):
-            return .streamed(try await made { try await maker.addGroupProject(project, to: group, place: place) })
+        case .addGroupProject(let project, let group, let place, let setup):
+            return .streamed(try await addGroupProject(project, to: group, place: place, setup: setup))
         case .assignPorts(let worktrees, let project, let layout):
             let given = await maker.assignPorts(to: worktrees, in: project, layout: layout)
             return .value(
@@ -486,25 +510,31 @@ struct WorkspaceService: CallService {
         }
     }
 
-    /// Starts a creation of one workspace and answers with the stream that follows it.
+    /// Starts a creation of one workspace, with its setup when `setup` asks for it, and answers with the stream that
+    /// follows it.
     ///
-    /// The creation runs to its end apart from the call: the reply a repeat of the call gets follows the same run.
+    /// The creation and its setup run to their end apart from the call: the reply a repeat of the call gets follows
+    /// the same run. `workspace.script.stop` with the setup's id stops only the setup.
     private func create(
         _ options: WorkspaceOptions,
         in project: URL,
         layout: WorktreeLayout,
-        preferences: ProjectPreferences
+        preferences: ProjectPreferences,
+        setup: CreationSetup?
     ) -> CallReply {
         let job = CreationJob<WorkspaceCreationLine>()
         let maker = maker
         let made = MadeFolders(scopes: scopes)
-        Task {
+        let engine = try? deletes.engine()
+        let runs = runs
+        background.run {
+            let prepared: PreparedWorkspace
             do {
                 let tell: @Sendable (WorkspaceCreationEvent) -> Void = { event in
                     switch event {
                     case .added(let workspace):
                         // Known as a child of the agent that asked before the answer reaches it, and so before its
-                        // end of turn: the project's list has it only once it is read again.
+                        // end of turn.
                         let creation = EditScopes.Creation(
                             project: project,
                             folder: workspace.path,
@@ -516,23 +546,79 @@ struct WorkspaceService: CallService {
                         made.add(workspace.path, as: creation)
                         job.keep(.event(event))
                     case .copied: job.progress(.event(event))
+                    case .setupStarted: job.keep(.event(event))
                     }
                 }
-                let prepared = try await maker.create(
+                prepared = try await maker.create(
                     options,
                     in: project,
                     layout: layout,
                     preferences: preferences,
                     events: tell
                 )
-                made.end()
-                job.end(with: .done(prepared))
             } catch {
                 made.end()
                 job.end(with: .failed(DiskWorkspaceMaker.worktreeError(error)))
+                return
             }
+            guard let setup else {
+                made.end()
+                job.end(with: .done(MadeWorkspace(prepared: prepared)))
+                return
+            }
+            let request = ScriptRequest(
+                id: setup.id,
+                script: .setup,
+                workspace: prepared.workspace.path,
+                project: project,
+                preferences: preferences,
+                variables: .given(name: prepared.workspace.name, ports: prepared.ports, groupPorts: nil, projects: nil)
+            )
+            // Counted as running before it stops being created: no call in between finds the workspace idle.
+            await engine?.clientScriptCame(request)
+            made.end()
+            let ran = await runs.part(of: setup.id) {
+                await Self.runClientScript(request, maker: maker, engine: engine) {
+                    job.keep(.event(.setupStarted(command: $0)))
+                }
+            }
+            runs.end(setup.id)
+            job.end(with: .done(MadeWorkspace(prepared: prepared, setup: MadeSetup(ran: ran))))
         }
         return .live { await job.follow(into: $0) }
+    }
+
+    /// Adds a project to a workspace of several repositories, then runs its setup when `setup` asks for it.
+    ///
+    /// `workspace.script.stop` with the setup's id stops only the setup.
+    private func addGroupProject(
+        _ project: GroupProjectOptions,
+        to group: WorkspaceGroup,
+        place: Int,
+        setup: CreationSetup?
+    ) async throws -> MadeWorkspace {
+        let maker = maker
+        let prepared = try await made { try await maker.addGroupProject(project, to: group, place: place) }
+        guard let setup else { return MadeWorkspace(prepared: prepared) }
+        let request = ScriptRequest(
+            id: setup.id,
+            script: .setup,
+            workspace: prepared.workspace.path,
+            project: project.project,
+            preferences: project.preferences,
+            variables: .given(
+                name: group.name,
+                ports: prepared.ports,
+                groupPorts: prepared.groupPorts,
+                projects: setup.projects
+            )
+        )
+        let engine = try? deletes.engine()
+        let ran = await runs.part(of: setup.id) {
+            await Self.runClientScript(request, maker: maker, engine: engine) { _ in }
+        }
+        runs.end(setup.id)
+        return MadeWorkspace(prepared: prepared, setup: MadeSetup(ran: ran))
     }
 
     /// Starts a creation of a workspace of several repositories and answers with the stream that follows it.
@@ -540,7 +626,7 @@ struct WorkspaceService: CallService {
         let job = CreationJob<GroupCreationLine>()
         let maker = maker
         let made = MadeFolders(scopes: scopes)
-        Task {
+        background.run {
             do throws(GroupCreationError) {
                 let prepared = try await maker.createGroup(options) { event in
                     switch event {
@@ -658,7 +744,7 @@ final class MadeFolders: Sendable {
         }
         for folder in made {
             scopes.created(folder)
-            if forgetting { scopes.forgetCreation(EditScopeFacts.key(folder)) }
+            if forgetting { scopes.forgetCreation(PathKey.normalized(folder)) }
         }
     }
 }

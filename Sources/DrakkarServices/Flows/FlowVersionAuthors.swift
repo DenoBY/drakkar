@@ -35,16 +35,30 @@ struct FlowVersionAuthors: Codable, Sendable, Equatable {
         return current.digest == data.sha256Hex ? current.by : FlowVersionAuthor.outside.mark
     }
 
-    /// Saves the authors into the history folder `folder`; a failure only loses names.
+    /// Saves the authors into the history folder `folder`, a broken file set aside first; a failure only loses
+    /// names.
     func write(in folder: URL) {
+        let file = Self.file(in: folder)
         do throws(VersionedFileError) {
-            try Self.file(in: folder).write(self)
+            try file.replace(with: self)
         } catch {
             Self.log.error("Keeping who wrote a version failed", detail: error.sentence)
         }
     }
 
-    private static func file(in folder: URL) -> VersionedFile<FlowVersionAuthors> {
-        VersionedFile(url: folder.appending(path: fileName, directoryHint: .notDirectory), version: 1)
+    static func file(in folder: URL) -> VersionedFile<FlowVersionAuthors> {
+        VersionedFile(url: folder.appending(path: fileName, directoryHint: .notDirectory), versions: Versions.self)
+    }
+
+    private enum Versions: Int, DataFileVersions {
+        case v1 = 1
+
+        static let kind = DataFileKind.userData
+
+        func upgraded(_ file: JSONValue) -> JSONValue? {
+            switch self {
+            case .v1: nil
+            }
+        }
     }
 }

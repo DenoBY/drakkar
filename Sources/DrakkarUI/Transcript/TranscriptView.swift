@@ -39,12 +39,14 @@ package final class TranscriptView: NSView {
 
     /// Creates an empty transcript.
     ///
-    /// - Parameter projectRoot: Paths inside it are shown relative to it, as the agent shows them.
-    package init(projectRoot: URL? = nil) {
+    /// - Parameters:
+    ///   - projectRoot: Paths inside it are shown relative to it, as the agent shows them.
+    ///   - home: The home folder of the machine the agent ran on: paths inside it are shown with `~`.
+    package init(projectRoot: URL? = nil, home: URL? = nil) {
         self.projectRoot = projectRoot
         let builder = TranscriptBlockBuilder(
-            root: projectRoot?.standardizedFileURL.path,
-            home: FileManager.default.homeDirectoryForCurrentUser.path
+            root: projectRoot.map(PathKey.standard),
+            home: home.map(PathKey.plain)
         )
         document = TranscriptDocument(builder: builder)
         canvas = TranscriptCanvas(document: document, style: style)

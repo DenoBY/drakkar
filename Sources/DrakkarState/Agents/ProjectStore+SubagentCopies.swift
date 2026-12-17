@@ -705,7 +705,7 @@ extension ProjectStore {
     @discardableResult
     func remove(_ clean: CleanCopy) async -> Bool {
         let copy = clean.copy
-        await files?.stopLanguageServers(in: copy.path)?.value
+        await files?.languages.stopLanguageServers(in: copy.path)?.value
         do {
             // Re-check after await: a tab or an agent may have come back to the copy while its servers stopped.
             guard isStillClean(clean) else {

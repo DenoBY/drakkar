@@ -59,6 +59,7 @@ enum FindInFilesScenario {
             "Sources/DrakkarUI/Files/FindInFilesPanel.swift",
             "Sources/DrakkarUI/Files/HitPreview.swift",
             "Sources/DrakkarState/Files/FileSearch.swift",
+            "Sources/DrakkarState/Files/FileSearch+Projects.swift",
             "Sources/DrakkarModel/Files/SearchFileKind.swift",
             "Sources/DrakkarHost/Files/DiskFiles+Search.swift",
         ).adding(Scenarios.hostFiles),

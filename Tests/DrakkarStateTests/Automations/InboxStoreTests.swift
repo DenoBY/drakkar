@@ -227,6 +227,19 @@ struct InboxStoreTests {
         #expect(answerRequests(fixture).count == 2)
     }
 
+    @Test("A change made just before quit is in its file once the quit returns")
+    func quitWaitsForWrites() async throws {
+        let fixture = try AutomationsFixture()
+        await opened(fixture)
+        let item = try fixture.item(.failure(reason: "No result", lastOutput: nil))
+        await fixture.inbox.reload()
+
+        fixture.inbox.archive(item.id)
+        await fixture.app.shutdown()
+
+        #expect(fixture.folder.all().first { $0.id == item.id }?.archivedAt != nil)
+    }
+
     @Test("The menu marks what the agent suggested and a folder of several repositories, and picks nothing")
     func projectChoices() async throws {
         let fixture = try AutomationsFixture()

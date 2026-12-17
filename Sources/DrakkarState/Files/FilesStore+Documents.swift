@@ -108,7 +108,7 @@ extension FilesStore {
             return
         }
         await refreshChanges(document)
-        await openLanguageServer(for: document)
+        await languages.openLanguageServer(for: document)
     }
 
     /// Reads the bytes of a file a viewer shows and shows them as `content`.
@@ -167,9 +167,9 @@ extension FilesStore {
                 guard self.tabs.contains(where: { $0 === document }) else { return }
                 let changedSinceRename = document.isDirty || document.conflict != nil || document.diskMerge != nil
                 guard !changedSinceRename else {
-                    return await self.reopenLanguageServer(of: document)
+                    return await self.languages.reopenLanguageServer(of: document)
                 }
-                await self.closeLanguageServer(of: document)
+                await self.languages.closeLanguageServer(of: document)
                 document.content = .loading
                 document.picture = nil
                 document.measured = nil
@@ -228,7 +228,7 @@ extension FilesStore {
         // only a running server was told, which the typing path below would not respect.
         guard text != document.buffer else { return }
         if !fromHistory { document.savesAsIs = false }
-        moveDiagnostics(of: document, to: text)
+        languages.moveDiagnostics(of: document, to: text)
         document.moveSemanticTokens(to: text)
         document.moveUnusedMembers(to: text)
         document.buffer = text
@@ -244,7 +244,7 @@ extension FilesStore {
             state = .unsaved
         }
         if document.saveState != state, document.conflict == nil { document.saveState = state }
-        textChanged(document)
+        languages.textChanged(document)
         bufferChanged(document)
         document.saveTask?.cancel()
         guard dirty, document.conflict == nil, autosaves else { return }
@@ -308,7 +308,7 @@ extension FilesStore {
             // Typing during the write leaves the newer edits unsaved.
             document.isDirty = document.buffer != text
             document.saveState = document.isDirty ? .unsaved : .saved
-            await languageServerSaved(document)
+            await languages.languageServerSaved(document)
         case .changed(let snapshot):
             if document.saveState == .saving { document.saveState = .unsaved }
             raiseConflict(document, snapshot: snapshot)
@@ -339,10 +339,10 @@ extension FilesStore {
                 selectionLength: document.selectionLength
             )
         else { return }
-        moveDiagnostics(of: document, to: cleanup.text)
+        languages.moveDiagnostics(of: document, to: cleanup.text)
         document.replace(with: cleanup)
         countConflicts(in: document)
-        textChanged(document, startingServer: false)
+        languages.textChanged(document, startingServer: false)
         bufferChanged(document)
     }
 
@@ -453,7 +453,7 @@ extension FilesStore {
         document.replace(with: text)
         countConflicts(in: document)
         document.saveState = .saved
-        textChanged(document, startingServer: false)
+        languages.textChanged(document, startingServer: false)
         await refreshChanges(document)
     }
 
@@ -551,7 +551,7 @@ extension FilesStore {
         document.replace(with: text, undoable: true)
         countConflicts(in: document)
         document.isDirty = text != document.savedText
-        textChanged(document, startingServer: false)
+        languages.textChanged(document, startingServer: false)
         bufferChanged(document)
         await serialized(document) { [weak self] in
             await self?.write(document, over: merge.snapshot)
@@ -580,7 +580,7 @@ extension FilesStore {
         document.diskMerge = nil
         document.isDirty = document.buffer != document.savedText
         document.saveState = document.isDirty ? .unsaved : .saved
-        textChanged(document, startingServer: false)
+        languages.textChanged(document, startingServer: false)
         Task { await refreshChanges(document) }
     }
 

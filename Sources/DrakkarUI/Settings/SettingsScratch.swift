@@ -41,9 +41,7 @@ extension AgentPermissionMode {
 extension SettingsModel {
     /// The folder new Scratch sessions start in, `~/…` for one in the home folder.
     var scratchFolderText: String {
-        var path = app.scratch.folderFromSettings.path(percentEncoded: false)
-        if path.count > 1, path.hasSuffix("/") { path.removeLast() }
-        return (path as NSString).abbreviatingWithTildeInPath
+        PathKey.tilde(app.scratch.folderFromSettings, home: .homeDirectory)
     }
 
     /// True while the settings name no Scratch folder of their own.

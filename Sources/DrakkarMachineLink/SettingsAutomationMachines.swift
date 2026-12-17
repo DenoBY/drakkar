@@ -1,7 +1,6 @@
 import DrakkarModel
 import DrakkarProtocol
 import DrakkarState
-import DrakkarUI
 import Foundation
 
 /// Tells Settings › Automations which machine each automation runs on, which ones move and which machines cannot run
@@ -10,10 +9,10 @@ import Foundation
 package final class SettingsAutomationMachines {
     private weak var app: AppStore?
     private weak var machines: ServerMachines?
-    private weak var settings: SettingsModel?
+    private weak var settings: (any MachineSettings)?
     /// Open terminal on <machine> of a move: a shell there, in the project's place when it has one; false when nothing
     /// opened.
-    package var openShell: (_ machine: String, _ project: URL?) -> Bool = { _, _ in false }
+    private let openShell: (_ machine: String, _ project: URL?) -> Bool
     private var model: AutomationMachines?
     private var loop: ObservationLoop?
     /// The moves under way, by the automation's row: a move goes on after its sheet closed.
@@ -23,10 +22,18 @@ package final class SettingsAutomationMachines {
     ///   - app: The app's state.
     ///   - machines: The servers as the screens show them.
     ///   - settings: The Settings window's model.
-    package init(app: AppStore, machines: ServerMachines, settings: SettingsModel) {
+    ///   - openShell: Open terminal on <machine> of a move: a shell there, in the project's place when it has one; false
+    ///     when nothing opened.
+    package init(
+        app: AppStore,
+        machines: ServerMachines,
+        settings: any MachineSettings,
+        openShell: @escaping (_ machine: String, _ project: URL?) -> Bool
+    ) {
         self.app = app
         self.machines = machines
         self.settings = settings
+        self.openShell = openShell
     }
 
     /// Gives Settings the machines of the automations, and tells it again whenever they change.
@@ -35,11 +42,7 @@ package final class SettingsAutomationMachines {
         let model = AutomationMachines(machines: machines.model)
         model.makeMove = { [weak self] row, name, target in self?.makeMove(row, named: name, to: target) }
         model.refusal = { [weak self] row, name in self?.refusal(of: row, named: name) }
-        model.setKey = { [weak settings] connection, machine in
-            settings?.page = .connections
-            settings?.connectionsPage.select(connection)
-            settings?.connectionsPage.dialog = .machineKey(connection: connection, machine: machine)
-        }
+        model.setKey = { [weak settings] connection, machine in settings?.askMachineKey(of: connection, on: machine) }
         self.model = model
         settings?.automationMachines = model
         settings?.chooseMachineFile = { [weak self] machine, typed, chosen in
@@ -65,14 +68,13 @@ package final class SettingsAutomationMachines {
             choose: chosen
         )
         browser.model = picker
-        let card = MachineSheets.card(of: picker)
+        _ = machines.kit.show(.remoteFolder(picker))
         // The card holds the picker, the picker its browser.
         let close = picker.onClose
         picker.onClose = { [browser] in
             close()
             _ = browser
         }
-        machines.kit.show(card)
         picker.load()
     }
 
@@ -127,16 +129,20 @@ package final class SettingsAutomationMachines {
                 ?? self.connectionsBlocker(of: automation, to: target, app)
         }
         facts.blocker = blockerNow()
-        let runner = AutomationMoveRunner(route: route, app: app, machines: model, perform: machines.model.perform)
-        runner.openShell = openShell
+        let runner = AutomationMoveRunner(
+            route: route,
+            app: app,
+            machines: model,
+            perform: machines.model.perform,
+            openShell: openShell
+        ) { [weak self] runner, arrived in
+            if self?.runners[row] === runner { self?.runners[row] = nil }
+            guard let arrived else { return }
+            self?.settings?.automationMoved(from: row, to: arrived)
+        }
         let sheet = MoveAutomationModel(facts: facts, mover: runner)
         runner.model = sheet
         runners[row] = runner
-        runner.onEnded = { [weak self, weak runner] arrived in
-            if let runner, self?.runners[row] === runner { self?.runners[row] = nil }
-            guard let arrived, let page = self?.settings?.automationsPage else { return }
-            if page.selection?.slug == row { page.select(slug: arrived) }
-        }
         runner.followBlockers(blockerNow)
         runner.startRoomCheck()
         // The runs move too: the sheet counts them once its machine told.
@@ -208,7 +214,7 @@ package final class SettingsAutomationMachines {
     static func blocker(of health: MachineHealth?) -> MoveBlocker? {
         switch health {
         case .offline(let since)?: .offline(since: since)
-        case .failed(.signInExpired)?: .signedOut
+        case .failed(.signInExpired)?: .signedOut(.serverAgent)
         default: nil
         }
     }

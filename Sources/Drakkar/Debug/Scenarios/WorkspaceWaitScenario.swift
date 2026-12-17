@@ -23,7 +23,9 @@ import Foundation
 /// A child done for a moment while its background agents hand back their results holds the creator again: the
 /// ring of that release goes, unless the creator answered out of the user's sight; its dot says waiting. A child
 /// whose claude runs into the usage limit is no failure: the creator shows `limit · HH:mm` too, with a grey ring
-/// and no notice of its own, and its `Stop` hook gets the child's report only after the user's next prompt.
+/// and no notice of its own, and its `Stop` hook gets the child's report only after the user's next prompt. A child
+/// whose background agent handed back its result and ended its turn with its shell left running is done, and the
+/// creator's `merge_workspace` merges it.
 ///
 /// The stand-in claude makes the call itself (`mcp <tool> <arguments>` in `Scripts/fake-claude.sh`) and
 /// runs Drakkar's `Stop` command hook (`stop`); its agents' events are sent as the hook server hands them
@@ -36,7 +38,7 @@ enum WorkspaceWaitScenario {
             "Sources/DrakkarState/Agents/AppStore+WorkspaceReports.swift",
             "Sources/DrakkarState/Agents/AppStore+WorkTold.swift",
             "Sources/Drakkar/EngineHooks.swift",
-            "Sources/DrakkarState/Agents/AgentWorkspaceBroker+List.swift",
+            "Sources/DrakkarHost/Tools/HostEngine+WorkspaceTools.swift",
             "Sources/DrakkarHost/Claude/AgentFiles/HookSettings.swift",
             "Sources/DrakkarServices/HookServer/HookServer.swift",
             "Sources/DrakkarUI/Dialogs/ProjectDialogs.swift",
@@ -47,6 +49,7 @@ enum WorkspaceWaitScenario {
             "Sources/DrakkarState/Project/ProjectStore+ChildWorkspaces.swift",
             "Sources/Drakkar/Debug/Scenarios/AgentStatusScenario.swift",
             "Sources/Drakkar/Debug/Scenarios/MergeToolScenario.swift",
+            "Sources/DrakkarModel/Claude/Hooks/ClaudeHookTranslator.swift",
         ).adding(Scenarios.agentNotices, Scenarios.tabs, Scenarios.newWorkspace),
         summary:
             "claude in a workspace calls create_workspaces for cart and ends its turn while cart's claude works: "
@@ -68,7 +71,9 @@ enum WorkspaceWaitScenario {
             + "ring, when cart holds it again; "
             + "cart's claude runs into the usage limit — cart and the creator say limit · HH:mm, the creator a grey "
             + "ring and no notice of its own; its Stop hook waits without the report, and after the user's prompt "
-            + "its next Stop hook wakes it with Workspace cart hit the usage limit; it resets at HH:mm"
+            + "its next Stop hook wakes it with Workspace cart hit the usage limit; it resets at HH:mm; cart's "
+            + "background agent hands back its result with SubagentHandback and ends its turn with its shell running, "
+            + "and cart's claude stops with both listed — cart is done, and the creator's merge_workspace merges it"
     ) { s in
         let repo = try await s.prepare("Make the repository shop on main") {
             try await s.disk.makeGitRepository("shop")
@@ -289,6 +294,49 @@ enum WorkspaceWaitScenario {
         try await pausedChild(cartAgent, creator: creator, in: window, s: s)
         try await heldAgain(creator, child: cartAgent, of: project, window: window, s: s)
         try await limitedChild(cartAgent, creator: creator, of: project, window: window, s: s)
+        try await handedBackChild(cartAgent, of: cart, creator: creator, window: window, s: s)
+    }
+
+    /// Has cart's background agent hand back its result and end its turn with its shell still running: cart's claude
+    /// that stops with both listed is done, not waiting for them, and the creator's `merge_workspace` merges cart.
+    @MainActor
+    private static func handedBackChild(
+        _ child: PaneModel,
+        of cart: WorkspaceModel,
+        creator: PaneModel,
+        window: NSWindow,
+        s: ScenarioContext
+    ) async throws {
+        let parent = try s.found(cart.parentPath, "the workspace cart merges into")
+        let watch = ["b3": "npm run watch"]
+        try await s.prepare(
+            "cart's claude commits cart.txt, then starts background agent a3, which runs a shell in the background, "
+                + "hands back its result and ends its turn; cart's claude stops with a3 and its shell listed "
+                + "(UserPromptSubmit, SubagentStart, PostToolUse Bash, PostToolUse SubagentHandback, SubagentStop, Stop)"
+        ) {
+            try await s.disk.commit("Add the cart", writing: ["cart.txt": "cart\n"], in: cart.path)
+            send(.userPromptSubmit, from: child, s: s)
+            send(.subagentStart, from: child, subagent: "a3", s: s)
+            send(.postToolUse, from: child, subagent: "a3", tool: "Bash", startedTask: "b3", s: s)
+            send(.postToolUse, from: child, subagent: "a3", tool: "SubagentHandback", s: s)
+            send(.subagentStop, from: child, subagent: "a3", running: ["a3"], shells: watch, s: s)
+            send(.stop, from: child, running: ["a3"], message: "The cart is ready.", shells: watch, s: s)
+        }
+        try await s.step("Look at cart's claude: done, not waiting for a3 or its shell") {
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(child.displayStatus, AgentStatus.done, "cart's status")
+            let waiting = s.ui.labels("waiting · 1 agent", in: window)
+            try s.check(waiting.isEmpty, "no waiting · 1 agent", got: "\(waiting.count) labels")
+        }
+        await s.shot("handed-back", of: window)
+        try await s.step("claude calls merge_workspace for cart", within: .seconds(30)) {
+            s.user.type(#"mcp \#(DrakkarMCPTools.mergeWorkspace) {"workspace":"cart"}"# + "\n", in: window)
+        } expect: {
+            let screen = try s.ui.screen(of: creator).replacingOccurrences(of: "\n", with: "")
+            try s.check(!screen.contains("cart's agent"), "no refusal for cart's agent", got: s.tail(screen))
+            try s.check(cart.isMerged, "cart marked merged", got: "not merged: \(s.tail(screen))")
+            try ScenarioCheckFailure.requireEqual(try s.disk.read("cart.txt", in: parent), "cart\n", "cart.txt")
+        }
     }
 
     /// Has cart's claude run into the usage limit while the creator waits for it: both say `limit · HH:mm`, the
@@ -629,7 +677,8 @@ enum WorkspaceWaitScenario {
 
     /// Sends the hook event `name` from the claude of `pane`, or from its subagent `subagent`, as the hook server
     /// hands it over: on `session`, the pane's own unless given, with the `source`, `reason`, `error`, last
-    /// message, prompt, running background agents and shells (commands by id) Claude Code gives.
+    /// message, prompt, running background agents and shells (commands by id), the tool and the task its call started
+    /// Claude Code gives.
     @MainActor
     private static func send(
         _ name: ClaudeHookEvent.Name,
@@ -643,6 +692,8 @@ enum WorkspaceWaitScenario {
         message: String? = nil,
         prompt: String? = nil,
         shells: [String: String]? = nil,
+        tool: String? = nil,
+        startedTask: String? = nil,
         s: ScenarioContext
     ) {
         s.app.store.handle(
@@ -651,11 +702,13 @@ enum WorkspaceWaitScenario {
                 sessionID: session ?? pane.sessionID ?? "session",
                 agentID: pane.agentID,
                 subagentID: subagent,
+                toolName: tool,
                 error: error,
                 source: source,
                 reason: reason,
                 prompt: prompt,
                 lastAssistantMessage: message,
+                startedTaskID: startedTask,
                 backgroundAgents: running ?? shells.map { _ in [] },
                 backgroundTasks: shells?.mapValues { _ in .shell } ?? running.map { _ in [:] },
                 backgroundCommands: shells

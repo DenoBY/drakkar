@@ -57,7 +57,7 @@ extension AppStore {
     }
 
     /// The root on the machine `hostId` of the place of the project at `root` on this Mac; `nil` without one.
-    func placeRoot(ofProjectAt root: String, on hostId: HostID) -> String? {
+    package func placeRoot(ofProjectAt root: String, on hostId: HostID) -> String? {
         places(ofProjectAt: URL(filePath: root, directoryHint: .isDirectory))
             .first { $0.hostId == hostId }?.path.path(percentEncoded: false)
     }

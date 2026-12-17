@@ -1,3 +1,4 @@
+import DrakkarLocalFiles
 import DrakkarModel
 
 #if canImport(FoundationEssentials)
@@ -10,6 +11,7 @@ import DrakkarModel
 package struct ClaudeHostAdapter: HostAgentAdapter {
     /// Claude Code's folder on the machine: its session registry, transcripts and the folders it writes in.
     package let folders: ClaudeFolders
+    package let agent: any AgentDefinition = ClaudeAgent()
     private let claudeSetup: ClaudeSetup?
 
     /// Claude Code as the user runs it, from `folders`, as on a Mac.
@@ -48,15 +50,9 @@ package struct ClaudeHostAdapter: HostAgentAdapter {
         return ServerAgent(adapter: ClaudeHostAdapter(setup: setup), setup: setup)
     }
 
-    package var kind: AgentKind { .claude }
-    package var profile: AgentProfile { ClaudeAgent.profile }
     package var hookReader: any AgentHookReader.Type { ClaudeHookReader.self }
-    package var flowDialect: (any FlowDialect)? { ClaudeFlowDialect() }
-    package var timings: AgentTimings { .claude }
     package var alwaysWritable: [URL] { EditGuard.writable(in: folders) }
     package var setup: (any HostAgentSetup)? { claudeSetup }
-    package var sessionVariables: SessionVariables { ClaudeAgent.sessionVariables }
-    package var flowLoadCommands: any FlowLoadCommands { ClaudeLoadCommands() }
 
     package func copyProbe(on platform: any HostPlatform) -> any AgentCopyProbe {
         ClaudeCopyProbe(home: folders, processStart: { platform.processStart(of: $0) })

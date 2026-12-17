@@ -43,7 +43,7 @@ struct BacklogAddDialogTests {
         let storage = HeldBacklogStorage()
         var services = folder.store.services
         services.backlog = storage
-        let app = AppStore(services: services, thisMac: .inProcess())
+        let app = AppStore(services: services, thisMac: .inProcess(), commandShortcut: Keymap.keys(ofNamed:in:))
         let project = folder.store
         project.app = app
         let window = OffscreenWindow(size: NSSize(width: 1000, height: 700))

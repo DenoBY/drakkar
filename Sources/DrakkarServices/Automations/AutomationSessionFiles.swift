@@ -52,7 +52,7 @@ package enum AutomationAgentServers {
     ) async throws(ConnectionRefusal) -> [AgentMCPServer] {
         try await checkReach(of: automation, connections: connections)
         // The agent's environment drops Drakkar's variables, and a subcommand must find this data folder.
-        let folderVariable = [DrakkarEnvironment.supportFolder: FilePaths.plainPath(of: folder.url)]
+        let folderVariable = [DrakkarEnvironment.supportFolder: PathKey.plain(folder.url)]
         let own = AgentMCPServer(
             name: AutomationInboxTools.serverName,
             transport: .stdio(

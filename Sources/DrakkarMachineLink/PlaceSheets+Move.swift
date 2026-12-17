@@ -1,7 +1,6 @@
 import DrakkarModel
 import DrakkarProtocol
 import DrakkarState
-import DrakkarUI
 import Foundation
 
 /// Move to <machine> as the window shows it: the machines a workspace can go to, and its sheet with what goes along,
@@ -21,12 +20,9 @@ extension PlaceSheets {
         for place in store.tabStore.placeGroup {
             if place.isServerPlace {
                 guard let name = app.machines.serverName(of: place.place.hostId) else { continue }
-                places[name] = Self.shown(place.project.root, home: app.machines.reached[name]?.home)
+                places[name] = place.shownPath(place.project.root)
             } else {
-                places[machines.model.thisMac.name] = Self.shown(
-                    place.project.root,
-                    home: FileManager.default.homeDirectoryForCurrentUser
-                )
+                places[machines.model.thisMac.name] = place.shownPath(place.project.root)
             }
         }
         return MoveTarget.targets(
@@ -76,10 +72,9 @@ extension PlaceSheets {
                 sourceIsServer: source.isServerPlace
             ),
             places: self
-        )
+        ) { [weak self] in self?.moves[workspace.path] = nil }
         let model = MoveWorkspaceModel(facts: facts, mover: runner)
         runner.model = model
-        runner.ended = { [weak self] in self?.moves[workspace.path] = nil }
         let started = model.onClose
         model.onClose = { [weak self, weak runner] in
             started()
@@ -102,7 +97,7 @@ extension PlaceSheets {
     }
 
     /// The ids of the moves the window runs, which the cleanup of the machines' journals leaves alone.
-    var runningMoveIDs: Set<UUID> {
+    package var runningMoveIDs: Set<UUID> {
         Set(moves.values.compactMap { $0.runner.holdsMove ? $0.runner.id : nil })
     }
 

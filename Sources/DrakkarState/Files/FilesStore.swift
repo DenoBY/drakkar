@@ -47,16 +47,12 @@ package final class FilesStore {
         get { project?.panels.filesFilter ?? .project }
         set { project?.panels.filesFilter = newValue }
     }
-    package internal(set) var listings: [URL: Listing] = [:]
     /// Folders opened in Project per copy, paths without the trailing `/`; everything starts closed.
     package internal(set) var expanded: [URL: Set<String>] = [:]
     /// Copies whose tree lists excluded folders (the eye button); excluded folders are hidden by default.
     package internal(set) var excludedShown: Set<URL> = []
     /// Open file's Include excluded box, kept while Drakkar runs.
     package internal(set) var quickOpenIncludesExcluded = false
-    /// Files inside ignored entries per copy, read from disk once the copy is listed, for Open file and Expand all;
-    /// files in excluded folders only with Include excluded.
-    package internal(set) var ignoredFiles: [URL: [String]] = [:]
     /// Folders opened in Changes per copy; like Project, everything starts closed.
     package internal(set) var expandedChanges: [URL: Set<String>] = [:]
     /// The files open in tabs, in the order they opened; the project's strip orders their tabs.
@@ -78,8 +74,10 @@ package final class FilesStore {
     package let sender = FileSender(origin: "Files")
     /// Find in files: query, scope and results.
     package let search: FileSearch
-    /// Folders per copy whose first read is slow enough for the tree to say Loading….
-    package internal(set) var loadingFolders: [URL: Set<String>] = [:]
+    /// The language servers of the file tabs and of the file Review shows.
+    package let languages: FileLanguageServers
+    /// What the tree knows of each copy, and the watch on the disk that keeps it current.
+    package let treeListings: TreeListings
     /// Editor, Split or Preview of each file with a preview switched from where it starts, while Drakkar runs.
     package internal(set) var markdownModes: [MarkdownModeKey: MarkdownViewMode] = [:]
     /// The delimiter picked in the status bar for each CSV or TSV file, in place of the one found, while Drakkar runs.
@@ -91,56 +89,8 @@ package final class FilesStore {
     @ObservationIgnored let filesServices: FilesServices
     /// How long a write runs before the file counts as saving; a quick write would only flicker.
     @ObservationIgnored var savingIndicatorDelay = Duration.milliseconds(500)
-    /// Streams of changes on disk, by the folder they watch.
-    @ObservationIgnored var watchTasks: [String: Task<Void, Never>] = [:]
-    @ObservationIgnored var isWatching = false
-    /// Bumped by each ``start()``: an observation of the copies from an earlier one stops.
-    @ObservationIgnored var watchGeneration = 0
-    @ObservationIgnored var refreshTasks: [URL: Task<Void, Never>] = [:]
-    /// Folders per copy changed on disk since the last refresh.
-    @ObservationIgnored var changedFolders: [URL: FolderChange] = [:]
-    /// Copies where a file came, went or was renamed, or git's ignore rules changed, since git last
-    /// listed their files, with the number of the latest such change.
-    ///
-    /// A copy leaves only once a listing started after that change is stored: a refresh cancelled by
-    /// a newer batch of rewrites keeps the copy listed again.
-    @ObservationIgnored var renamedIn: [URL: Int] = [:]
-    /// Numbers the changes in ``renamedIn``.
-    @ObservationIgnored var renameCount = 0
-    /// Folders per copy being read from disk now.
-    @ObservationIgnored var readingFolders: [URL: Set<String>] = [:]
-    /// Folders per copy asked for while they were being read: read once more when that read ends.
-    @ObservationIgnored var pendingFolders: [URL: Set<String>] = [:]
-    @ObservationIgnored var ignoredFilesTasks: [URL: Task<Void, Never>] = [:]
-    @ObservationIgnored var languageServers: (any LanguageServerProvider)?
-    @ObservationIgnored var languageEventsTask: Task<Void, Never>?
-    /// Recent crashes of the language servers, for the restart after a crash.
-    @ObservationIgnored var serverCrashes = ServerCrashes()
-    /// Restarts of crashed servers waiting out their pause, by server.
-    @ObservationIgnored var serverRestarts: [LanguageServerKey: Task<Void, Never>] = [:]
-    /// The serial of the server whose crash was counted last, by key: a process that reports its
-    /// exit twice counts once.
-    @ObservationIgnored var countedCrashes: [LanguageServerKey: Int] = [:]
-    /// The file Review shows, held on its language server while Review is on it.
-    @ObservationIgnored var reviewHold: ReviewHold?
-    /// What the language server of the file Review shows does, as a tab's status says.
-    package internal(set) var reviewServerStatus = LanguageStatus.none
-    /// Whether each language's server is installed, for the files Review shows: on a server the
-    /// look is a search of its disk.
-    @ObservationIgnored var serverAvailability: [String: LanguageServerAvailability] = [:]
-    /// Ends the wait of a rename for its language servers early, as Revoke does.
-    @ObservationIgnored var renameWait: AsyncStream<Void>.Continuation?
-    /// The starts of the language servers not ready yet, which the corner of the status bar shows, by server.
-    @ObservationIgnored var serverStarts: [LanguageServerKey: ServerStart] = [:]
-    /// The short name of each language's server, `intelephense` for `php`, as its tabs name it.
-    @ObservationIgnored var serverNames: [String: String] = [:]
-    /// How long a server starts before its start counts as an activity, unless it tells its progress sooner: one
-    /// without progress is ready only once a probe a second after `initialize` answers, past the corner's threshold.
-    @ObservationIgnored var serverStartQuiet = Duration.seconds(2)
 
     nonisolated static let log = DrakkarLog(.editor)
-    /// Wait after the last change on disk before listing again: a checkout touches many files.
-    static let refreshDelay = Duration.milliseconds(250)
 
     /// Creates the files of `project`.
     package init(project: ProjectStore, services: FilesServices) {
@@ -149,19 +99,12 @@ package final class FilesStore {
         filesServices = services
         copyPath = project.activeTab.map(project.workspace(of:))?.path ?? project.main.path
         search = FileSearch(files: services.files)
+        languages = FileLanguageServers(services: services)
+        treeListings = TreeListings(services: project.services, files: services.files)
         search.store = self
+        languages.store = self
+        treeListings.store = self
         project.files = self
-    }
-
-    // `@MainActor` on the class is spelled out, not left to the module default: Swift 6.3 with
-    // `-enable-testing` in release loses that default when a test target reads the class and then
-    // rejects this deinit. Drop it once such a build passes without.
-    isolated deinit {
-        watchTasks.values.forEach { $0.cancel() }
-        languageEventsTask?.cancel()
-        refreshTasks.values.forEach { $0.cancel() }
-        ignoredFilesTasks.values.forEach { $0.cancel() }
-        endServerStarts { _ in true }
     }
 
     // MARK: - Copies
@@ -222,150 +165,37 @@ package final class FilesStore {
     package func start() {
         if let project, project.workspace(at: copyPath) == nil { copyPath = project.main.path }
         if listings[copyPath]?.isLoaded != true { Task { await refresh(copyPath) } }
-        guard !isWatching else { return }
-        isWatching = true
-        watchGeneration += 1
-        followCopies(generation: watchGeneration)
+        treeListings.watch()
     }
 
-    /// Follows the disk under the project folder and under each copy outside it, again whenever the
-    /// copies change: workspaces live in `~/.drakkar/worktrees` by default, which the project folder's
-    /// stream does not see.
-    private func followCopies(generation: Int) {
-        guard isWatching, generation == watchGeneration, let project else { return }
-        let roots = withObservationTracking {
-            [project.project.root] + copies.filter { $0.availability == .present }.map(\.path)
-        } onChange: { [weak self] in
-            Task { @MainActor in self?.followCopies(generation: generation) }
-        }
-        let rootKey = Self.watchKey(project.project.root)
-        var wanted: [String: URL] = [:]
-        // The project folder's stream already sees the copies inside it.
-        for root in roots where !PathKey.isStrictlyInside(Self.watchKey(root), rootKey) {
-            wanted[Self.watchKey(root)] = root
-        }
-        for (key, task) in watchTasks where wanted[key] == nil {
-            task.cancel()
-            watchTasks[key] = nil
-        }
-        for (key, root) in wanted where watchTasks[key] == nil {
-            let changes = services.folderWatcher.changes(under: root, latency: .milliseconds(200))
-            watchTasks[key] = Task { [weak self] in
-                for await events in changes {
-                    guard let self else { return }
-                    self.handle(events)
-                }
-            }
-        }
-    }
+    /// What the tree knows of each copy, by its root.
+    package var listings: [URL: Listing] { treeListings.listings }
 
-    /// A folder's path for telling streams apart, without touching the disk.
-    private static func watchKey(_ folder: URL) -> String {
-        let path = folder.standardizedFileURL.path(percentEncoded: false)
-        return path.hasSuffix("/") && path.count > 1 ? String(path.dropLast()) : path
-    }
+    /// Files inside ignored entries per copy, for Open file and Expand all.
+    package var ignoredFiles: [URL: [String]] { treeListings.ignoredFiles }
 
-    private func handle(_ events: [FileEvent]) {
-        projectFilesChanged(events)
-        let documents = tabs.map { (id: $0.id, path: $0.url.path(percentEncoded: false)) }
-        let copies = Array(listings.keys)
-        let onThisMac = !isServerPlace
-        // Resolving symlinks touches the disk: it runs off the main actor, once per batch.
-        Task { [weak self] in
-            let affected = await Self.affected(by: events, documents: documents, copies: copies, onThisMac: onThisMac)
-            guard let self else { return }
-            // Re-check after await: tabs may have closed; only the ones still open are read.
-            for document in self.tabs where affected.documents.contains(document.id) {
-                Task { await self.checkDisk(document) }
-            }
-            for (copy, change) in affected.copies {
-                self.scheduleRefresh(copy, change, names: affected.names.contains(copy))
-            }
-        }
-    }
-
-    /// What a batch of changes on disk touches.
-    nonisolated struct DiskChanges: Sendable {
-        /// Open files to read again.
-        var documents: Set<UUID>
-        /// Listed copies to refresh, with the folders touched in each.
-        var copies: [URL: FolderChange]
-        /// Copies whose file names may have changed, whose lists git makes again.
-        var names: Set<URL>
-    }
-
-    /// The open files and listed copies a batch of events touches.
+    /// Lists a copy's files, reads its git status and reads its shown folders from disk again.
     ///
     /// - Parameters:
-    ///   - events: The batch.
-    ///   - documents: The open files, by id and path.
-    ///   - copies: The listed copies.
-    ///   - onThisMac: False for a server's place, whose paths this Mac's disk does not resolve.
-    /// - Returns: What to read again.
-    @concurrent
-    nonisolated static func affected(
-        by events: [FileEvent],
-        documents: [(id: UUID, path: String)],
-        copies: [URL],
-        onThisMac: Bool = true
-    ) async -> DiskChanges {
-        let normalized = { (path: String) in Self.normalized(path, onThisMac: onThisMac) }
-        let rescan = events.contains { $0.flags.contains(.mustRescan) }
-        let changed = events.map { (path: normalized($0.path), flags: $0.flags) }
-        let paths = Set(changed.map(\.path))
-        // A folder moved or removed reports only itself, not the files inside it.
-        let gone = events.filter {
-            $0.flags.contains(.isDirectory) && !$0.flags.isDisjoint(with: [.renamed, .removed])
-        }
-        .map { normalized($0.path) + "/" }
-        var touched = Set<UUID>()
-        for document in documents {
-            let path = normalized(document.path)
-            guard rescan || paths.contains(path) || gone.contains(where: path.hasPrefix) else { continue }
-            touched.insert(document.id)
-        }
-        var refreshed: [URL: FolderChange] = [:]
-        var names = Set<URL>()
-        for copy in copies {
-            let root = normalized(copy.path(percentEncoded: false))
-            if rescan {
-                refreshed[copy] = .all
-                names.insert(copy)
-                continue
-            }
-            var folders = Set<String>()
-            for item in changed {
-                if item.path == root {
-                    folders.insert("")
-                    names.insert(copy)
-                } else if let relative = PathKey.relative(item.path, to: root), !relative.isEmpty {
-                    let namesChange = changesNames(relative, flags: item.flags)
-                    let isDirectory = item.flags.contains(.isDirectory)
-                    folders.formUnion(changedFolders(at: relative, isDirectory: isDirectory, namesChange: namesChange))
-                    if namesChange { names.insert(copy) }
-                }
-            }
-            if !folders.isEmpty { refreshed[copy] = .folders(folders) }
-        }
-        return DiskChanges(documents: touched, copies: refreshed, names: names)
+    ///   - copy: Root of the copy.
+    ///   - change: The folders changed on disk; only the shown ones among them are read.
+    ///   - names: False when the files on disk were only rewritten: git's lists of them stay, and only
+    ///     its status is read again.
+    package func refresh(_ copy: URL, change: FolderChange = .all, names: Bool = true) async {
+        await treeListings.refresh(copy, change: change, names: names)
     }
 
-    /// Whether an event can change git's lists of a copy's files: anything but a rewrite of a file
-    /// that was there, and any change to the ignore rules or inside `.git`, as `git add -f` moves an
-    /// ignored file into the index.
-    nonisolated static func changesNames(_ relative: String, flags: FileEvent.Flags) -> Bool {
-        guard flags.contains(.modified), flags.isSubset(of: [.modified, .isDirectory]) else { return true }
-        let parts = relative.split(separator: "/")
-        return parts.last == ".gitignore" || parts.contains(".git")
+    /// Reads the files inside the ignored entries of `copy` from disk, for Open file and Expand all.
+    package func loadIgnoredFiles(in copy: URL) {
+        treeListings.loadIgnoredFiles(in: copy)
     }
 
-    /// Paths as the place's machine reports them, no trailing `/`: on this Mac as FSEvents does, symlinks resolved,
-    /// `/private` kept; on a server as written, `.` and `..` taken out: its host tells paths as it was asked of them,
-    /// and this Mac's disk knows nothing of the server's links.
+    /// Paths as the place's machine reports them, no trailing `/`: on this Mac as FSEvents does, links resolved as far
+    /// as the path exists, so a removed file keeps the `/private/var` of its folder; on a server as written, `.` and
+    /// `..` taken out: its host tells paths as it was asked of them, and this Mac's disk knows nothing of the server's
+    /// links.
     nonisolated static func normalized(_ path: String, onThisMac: Bool) -> String {
-        let url = URL(filePath: path)
-        let resolved = (onThisMac ? url.resolvingSymlinksInPath() : url.standardizedFileURL).path(percentEncoded: false)
-        return resolved.hasSuffix("/") ? String(resolved.dropLast()) : resolved
+        onThisMac ? PathKey.real(path) : PathKey.standard(URL(filePath: path))
     }
 
     /// ``normalized(_:onThisMac:)`` on the machine of the store's place.
@@ -376,92 +206,9 @@ package final class FilesStore {
     /// True when the project's place is on a server.
     var isServerPlace: Bool { project?.isServerPlace ?? false }
 
-    func scheduleRefresh(_ copy: URL, _ change: FolderChange, names: Bool) {
-        changedFolders[copy] = change.merged(with: changedFolders[copy])
-        if names {
-            renameCount += 1
-            renamedIn[copy] = renameCount
-        }
-        refreshTasks[copy]?.cancel()
-        refreshTasks[copy] = Task { [weak self] in
-            try? await Task.sleep(for: Self.refreshDelay)
-            guard !Task.isCancelled, let self else { return }
-            let change = self.changedFolders.removeValue(forKey: copy) ?? .all
-            let names = self.renamedIn[copy] != nil
-            await self.refresh(copy, change: change, names: names)
-        }
-    }
-
-    /// Lists a copy's files, reads its git status and reads its shown folders from disk again.
-    ///
-    /// - Parameters:
-    ///   - copy: Root of the copy.
-    ///   - change: The folders changed on disk; only the shown ones among them are read.
-    ///   - names: False when the files on disk were only rewritten: git's lists of them stay, and only
-    ///     its status is read again.
-    package func refresh(_ copy: URL, change: FolderChange = .all, names: Bool = true) async {
-        let shown = shownFolders(in: copy)
-        let folders: Set<String> =
-            switch change {
-            case .all: shown
-            case .folders(let changed): changed.intersection(shown)
-            }
-        // The disk shows first; git's colours follow.
-        let reading = Task { await readFolders(folders, in: copy) }
-        let repositories = repositories(of: copy)
-        let lists = names || listings[copy]?.isLoaded != true
-        let renames = renamedIn[copy]
-        async let listed = list(copy, repositories: repositories, again: lists)
-        async let status = status(of: copy, repositories: repositories)
-        do {
-            let files = try await listed
-            let status = await status
-            // Re-check after await: a newer refresh replaced this one and lists the copy itself.
-            guard !Task.isCancelled else { return }
-            let mainMoved = take(files, status: status, in: copy)
-            // A change after this listing started stays to be listed by the next refresh.
-            if files != nil, renamedIn[copy] == renames { renamedIn[copy] = nil }
-            if mainMoved { await refreshWorkspaceChangeBases() }
-        } catch {
-            // A newer refresh cancelled this one; it is no failure.
-            guard !Task.isCancelled else { return }
-            Self.log.error("Listing a copy failed", error: error, context: copy.lastPathComponent)
-            if listings[copy]?.isLoaded != true { listings[copy, default: Listing()].isLoaded = true }
-        }
-        await reading.value
-        await refreshChangeBases(in: copy)
-    }
-
-    /// Puts git's lists and status of a copy into its listing; a `nil` keeps what the listing had.
-    ///
-    /// - Returns: Whether the main checkout's commit moved, which moves the fork point of every workspace.
-    private func take(_ files: FileListing?, status: CopyStatus?, in copy: URL) -> Bool {
-        var listing = listings[copy] ?? Listing()
-        var ignoredChanged = false
-        if let files {
-            ignoredChanged = listing.ignored != files.ignored
-            listing.files = files.files
-            listing.ignored = files.ignored
-            listing.isListed = true
-        }
-        let headBefore = listing.head
-        if let status {
-            listing.marks = status.marks
-            listing.deletions = status.deletions
-            listing.head = status.head
-            listing.projectHeads = status.heads
-            listing.operation = status.operation
-        }
-        listing.isLoaded = true
-        if listings[copy] != listing { listings[copy] = listing }
-        if status != nil { conflictStateChanged(in: copy) }
-        if listing.isListed, ignoredChanged || ignoredFilesTasks[copy] == nil { loadIgnoredFiles(in: copy) }
-        return copy == project?.main.path && listing.head != headBefore
-    }
-
     /// Reads the change bases of the workspaces' tabs again after the main checkout's commit moved:
     /// a workspace refresh that ran before the main one compared with the old commit.
-    private func refreshWorkspaceChangeBases() async {
+    func refreshWorkspaceChangeBases() async {
         guard let main = project?.main.path else { return }
         let copies = Set(tabs.map(\.copy)).subtracting([main])
         for copy in copies.sorted(by: { $0.path < $1.path }) {
@@ -473,7 +220,7 @@ package final class FilesStore {
     ///
     /// The base is the file at a commit: while the commits stay, so does the base, and git is not
     /// asked again for every tab on every change on disk.
-    private func refreshChangeBases(in copy: URL) async {
+    func refreshChangeBases(in copy: URL) async {
         for document in tabs where document.copy == copy && document.content == .text {
             let commits = changeBaseCommits(of: document)
             if let commits, commits == document.changeBaseCommits, document.changeBase != nil { continue }
@@ -497,98 +244,6 @@ package final class FilesStore {
             mainHead: mainHead,
             isUntracked: listing.marks[document.path] == .untracked
         )
-    }
-
-    /// Git's lists of a copy's files; `nil` without `again`, when the lists the tree has stand.
-    private func list(_ copy: URL, repositories: [CopyRepository], again: Bool) async throws -> FileListing? {
-        guard again else { return nil }
-        if repositories.contains(where: { !$0.prefix.isEmpty }) {
-            return try await listProjects(repositories, in: copy)
-        }
-        return try await filesServices.files.list(
-            in: copy,
-            isRepository: !repositories.isEmpty,
-            excluded: excludedFolders
-        )
-    }
-
-    /// What git's status says of a copy: its files' colours, its commit and a stop with unmerged files.
-    private struct CopyStatus {
-        var marks: [String: GitMark]
-        var deletions: [String: Int] = [:]
-        var head: String?
-        var operation: GitOperation?
-        /// The commits of the projects of a folder of several, by prefix.
-        var heads: [String: String] = [:]
-    }
-
-    /// Git's colours of a copy's files and its commit; `nil` when its status failed, so the tree keeps
-    /// the colours it had rather than losing them.
-    private func status(of copy: URL, repositories: [CopyRepository]) async -> CopyStatus? {
-        guard !repositories.isEmpty else { return CopyStatus(marks: [:]) }
-        if repositories.contains(where: { !$0.prefix.isEmpty }) {
-            guard let status = await statusOfProjects(repositories) else { return nil }
-            var operation: GitOperation?
-            if let root = status.rootSnapshot { operation = await self.operation(of: copy, status: root) }
-            return CopyStatus(
-                marks: status.marks,
-                deletions: status.deletions,
-                head: status.head,
-                operation: operation,
-                heads: status.heads
-            )
-        }
-        do {
-            let snapshot = try await services.git.status(in: copy)
-            return CopyStatus(
-                marks: Self.marks(snapshot),
-                deletions: await Self.deletedLines(of: snapshot, in: copy, git: services.git),
-                head: snapshot.head,
-                operation: await operation(of: copy, status: snapshot)
-            )
-        } catch {
-            if !Task.isCancelled {
-                Self.log.error("Status of a copy failed", error: error, context: copy.lastPathComponent)
-            }
-            return nil
-        }
-    }
-
-    /// The stop of a copy whose status lists unmerged files; without them no file has conflicts to compare.
-    private func operation(of copy: URL, status: StatusSnapshot) async -> GitOperation? {
-        guard !status.unmerged.isEmpty else { return nil }
-        do {
-            return try await services.git.operationInProgress(in: copy, status: status)
-        } catch {
-            Self.log.error("Stop in a copy unreadable", error: error, context: copy.lastPathComponent)
-            return nil
-        }
-    }
-
-    static func marks(_ snapshot: StatusSnapshot?) -> [String: GitMark] {
-        guard let snapshot else { return [:] }
-        var marks: [String: GitMark] = [:]
-        for change in snapshot.changes {
-            marks[change.path] = GitMark(change.kind)
-        }
-        for path in snapshot.ignored { marks[path] = .ignored }
-        return marks
-    }
-
-    /// The lines each deleted file of `snapshot` had, by path; none when git cannot say, which is logged: the
-    /// rows show without their `−N`.
-    nonisolated static func deletedLines(of snapshot: StatusSnapshot, in folder: URL, git: any GitClient) async
-        -> [String: Int]
-    {
-        let deleted = snapshot.changes.filter { $0.kind == .deleted }.map(\.path)
-        guard !deleted.isEmpty else { return [:] }
-        do {
-            let stats = try await git.numstat(.workingTree, paths: deleted, in: folder)
-            return Dictionary(stats.compactMap { stat in stat.deletions.map { (stat.path, $0) } }) { first, _ in first }
-        } catch {
-            if !Task.isCancelled { log.error("Lines of deleted files unreadable", error: error) }
-            return [:]
-        }
     }
 
     // MARK: - Tabs
@@ -663,6 +318,17 @@ package final class FilesStore {
         return false
     }
 
+    /// The copy and relative path of an absolute file URL inside the project.
+    func locate(_ url: URL) -> (copy: URL, path: String)? {
+        let path = normalized(url.path(percentEncoded: false))
+        let copies = copies.map(\.path).sorted { $0.path.count > $1.path.count }
+        for copy in copies {
+            let root = normalized(copy.path(percentEncoded: false))
+            if let inner = PathKey.relative(path, to: root), !inner.isEmpty { return (copy, inner) }
+        }
+        return nil
+    }
+
     /// Brings a file's tab in front, in the Workspaces mode; the tree follows its copy.
     package func activate(_ document: EditorDocument) {
         guard let project, let tab = project.tab(id: document.id) else {
@@ -680,7 +346,7 @@ package final class FilesStore {
         if copyPath != document.copy { showCopy(document.copy) }
         activeID = document.id
         // Showing the tab is use of its server, and brings back one the pool stopped or that failed.
-        Task { _ = await liveServer(of: document, restartingFailed: true) }
+        Task { _ = await languages.liveServer(of: document, restartingFailed: true) }
     }
 
     /// Follows the project's tab in front: a file tab shows its file, any tab its copy in the tree.
@@ -763,16 +429,13 @@ package final class FilesStore {
     /// Stops following the disk and the language servers, as the project closes or the app
     /// quits; saving is the caller's, so a "Don't save" answer is kept.
     package func shutdown() async {
-        isWatching = false
-        watchTasks.values.forEach { $0.cancel() }
-        watchTasks = [:]
-        refreshTasks.values.forEach { $0.cancel() }
-        await stopLanguageServers()
+        treeListings.stopWatching()
+        await languages.stopLanguageServers()
     }
 
     private func close(_ document: EditorDocument) {
         document.saveTask?.cancel()
-        Task { await closeLanguageServer(of: document) }
+        Task { await languages.closeLanguageServer(of: document) }
     }
 }
 

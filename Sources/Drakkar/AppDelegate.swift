@@ -38,8 +38,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var handingOver: NSRunningApplication?
     /// Requested folders still opening: Welcome waits for them.
     private var openingRequests = 0
-    /// What activates the app once the user came to it, set while a launch for a task keeps it behind.
-    private var activateAppOnceActive: (() -> Void)?
+    /// Whether the app activates once the user came to it, set while a launch for a task keeps it behind.
+    private var activatesAppOnceActive: Bool?
     #if DEBUG
         /// Keeps a scenario run out of App Nap for as long as it runs.
         private var scenarioActivity: NSObjectProtocol?
@@ -54,6 +54,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var servers: ServerWiring?
     /// The terminals of the sessions on servers in panes.
     private var serverTerminals: AttachedTerminals?
+    /// This Mac's host, which the quit stops once the machines let go of it.
+    private var thisMacEngine: HostEngine?
     /// Why this Mac is kept awake now, for Settings › General.
     private var settingsAwake: SettingsAwake?
     private var connectionsSync: SettingsConnectionsSync?
@@ -169,7 +171,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 reason: "Scenario run"
             )
             if !run.environment.activatesApp {
-                hooks.activateApp = {}
+                hooks.activatesApp = false
+                ScenarioActivation.watchRequests()
                 ScenarioWindowLevels.keepBehind()
             }
             // The scenario's own log file, beside its data: the user's stays the user's.
@@ -229,14 +232,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let folder = environment.folder
         keepBehindIfWokenForTask(folder: folder)
         let build = Self.build
-        // One store of state.json for the windows and this Mac's host, whose projects' preferences are in it.
-        let appState = FileAppStateStore(folder: folder)
+        // Before anything writes state.json: until both parts are in the host's files, it is their only copy.
+        let appState = FileAppStateStore(folder: folder, keepsFile: !ThisMacHost.takeFromAppState(in: folder))
         let locator = environment.languageServerLocator
         let (thisMac, thisMacHooks) = Self.makeThisMacEngine(
             hostId: HostID(rawValue: FileMachineList.thisMacId(in: folder)),
             build: build,
             trash: environment.gitTrash,
-            storage: ThisMacHost.storage(in: folder, appState: appState),
+            storage: ThisMacHost.storage(in: folder),
             claude: environment.claudeFolders,
             home: environment.home,
             languageServers: Self.languageServerSetup(locator),
@@ -258,6 +261,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 headlessClaude: environment.headlessClaude
             )
         )
+        thisMacEngine = thisMacHooks.engine
         let thisMacGit = HostGitClient(client: thisMac.client)
         let thisMacFiles = HostProjectFiles(client: thisMac.client, failed: ThisMacHost.failed)
         var services = Self.makeServices(
@@ -272,7 +276,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         services.serverTerminals = serverTerminals
         services.machineCache = FileMachineCache(folder: folder)
         self.serverTerminals = serverTerminals
-        let store = AppStore(services: services, thisMac: thisMac)
+        let store = AppStore(services: services, thisMac: thisMac, commandShortcut: Keymap.keys(ofNamed:in:))
         let git = GitFeature(
             services: GitScreenServices(details: thisMacGit, files: thisMacFiles),
             dialogGrace: environment.dialogGrace
@@ -300,7 +304,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             build: build,
             environment: environment,
             git: thisMacGit
-        ) { card in
+        ) { form in
+            let card = MachineCard.of(form)
             // The app may have gone behind meanwhile, as ssh takes its time: then the card goes over Settings while
             // the user works there, as its notices do, else over the front window, where the user finds it on coming
             // back, rather than nowhere.
@@ -308,13 +313,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 store.isSettingsInFront
                 ? NSApp.windows.first { $0.isVisible && $0.windowController is SettingsWindowController } : nil
             let front = NSApp.orderedWindows.first { $0.isVisible && !($0 is NSPanel) }
-            guard let window = NSApp.keyWindow ?? settings ?? front ?? NSApp.mainWindow else { return }
+            guard let window = NSApp.keyWindow ?? settings ?? front ?? NSApp.mainWindow else { return card }
             if NSApp.keyWindow == nil {
                 let kind = window.windowController.map { "\(type(of: $0))" } ?? "\(type(of: window))"
                 DrakkarLog(.machines)
                     .notice("A card of the machines goes over \(kind): the app is behind")
             }
             card.show(in: window)
+            return card
         }
         self.servers = servers
         if let broker = servers?.broker { Task { await serverTerminals.use(broker) } }
@@ -323,8 +329,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         sessions.machines = machines?.marks
         hooks.machineBell = machines?.bell
         if machines != nil, let places = servers?.places {
-            hooks.newWorkspaceMachines = { [weak places] project in places?.newWorkspaceMachines(for: project) }
-            places.hooks = hooks
+            hooks.places = places
+            places.windows = hooks
             let sheets = MachineSheets()
             sheets.moveTargets = { [weak places] project, workspace in
                 places?.moveTargets(of: workspace, in: project) ?? []
@@ -338,11 +344,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         let thisMacServers = HostLanguageServers(client: thisMac.client)
         installFiles(locator: locator, files: thisMacFiles, machine: thisMacServers)
-        hooks.installInTerminal = { [weak coordinator] project, command in
-            coordinator?.installInTerminal(command, in: project)
-        }
-        machines?.onOpenInTab = { [weak coordinator] command in coordinator?.typeInNewTab(command) }
-        machines?.onShowWelcome = { [weak coordinator] in coordinator?.showWelcome() }
+        machines?.windows = self
+        store.machineRestarts = self
         let reviews = ReviewCenter(services: Self.makeReviewServices(thisMac: thisMac.client))
         store.reviews = reviews
         let review = ReviewCoordinator(center: reviews, pool: pool)
@@ -375,10 +378,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             directoryHint: .isDirectory
         )
         screens.settingsModel.automationsFolder = folder.url.appending(path: "automations", directoryHint: .isDirectory)
-        hooks.openSettings = { [weak screens] page in screens?.openSettings(page: page) }
-        hooks.showFlow = { [weak screens] flow, line in
-            screens?.openSettings(page: SettingsPage.flows.rawValue, flow: (flow, line))
-        }
+        hooks.app = self
         coordinator.welcome = WelcomeWindowController(
             welcome: welcome,
             version: version,
@@ -388,7 +388,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         coordinator.welcome?.onOpenOnServer = hooks.machineSheets?.openFolder
         screens.settingsModel.machines = machines?.model
-        machines?.onShowMachines = { [weak screens] in screens?.openSettings(page: SettingsPage.machines.rawValue) }
         let settingsAwake = SettingsAwake(app: store, settings: screens.settingsModel)
         settingsAwake.start()
         self.settingsAwake = settingsAwake
@@ -409,8 +408,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 app: store,
                 machines: machines,
                 settings: screens.settingsModel
-            )
-            automationMachines.openShell = { [weak places = servers?.places] machine, project in
+            ) { [weak places = servers?.places] machine, project in
                 places?.openShell(on: machine, project: project) ?? false
             }
             automationMachines.start()
@@ -467,16 +465,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return false
         }
         guard wokenForTask else { return }
-        activateAppOnceActive = hooks.activateApp
-        hooks.activateApp = {}
+        activatesAppOnceActive = hooks.activatesApp
+        hooks.activatesApp = false
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {
         // Launch Services makes a launch from Finder or the Dock active only after it finished launching.
         if let handingOver { NSApp.yieldActivation(to: handingOver) }
-        if let activateAppOnceActive {
-            hooks.activateApp = activateAppOnceActive
-            self.activateAppOnceActive = nil
+        if let activatesAppOnceActive {
+            hooks.activatesApp = activatesAppOnceActive
+            self.activatesAppOnceActive = nil
         }
         store?.isActive = true
         store?.refreshNotifications()
@@ -517,22 +515,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Saves editor tabs and the state, then lets the app quit.
     private func finish(_ sender: NSApplication) {
-        Task { [store, filesProvider, updates, channel, servers, serverTerminals, quitFinished, runMarker] in
+        let services = quitServices()
+        Task { [filesProvider, updates, services, quitFinished, runMarker] in
             // Editor tabs first: unsaved edits are saved, or the user says what to do with them.
             if let files = filesProvider, !(await files.prepareToQuit()) {
                 updates?.restartRefused()
                 sender.reply(toApplicationShouldTerminate: false)
                 return
             }
-            // A launch from now on must not hand its folders to a Drakkar that is going away;
-            // it waits for the folder instead.
-            channel?.stop()
-            updates?.stop()
-            await servers?.stop()
-            await store?.shutdown()
-            await store?.connections.gateway?.stopAll()
-            await serverTerminals?.stop()
-            await servers?.leave()
+            await services.stop()
             if let quitFinished {
                 // Saved and stopped as at a quit: the run ended cleanly, though the process goes on.
                 runMarker?.end()
@@ -541,6 +532,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             sender.reply(toApplicationShouldTerminate: true)
         }
+    }
+
+    /// What quitting stops, in order: the app's own services around the store's part.
+    private func quitServices() -> ServiceGroup {
+        let (store, updates, channel, servers, serverTerminals) = (store, updates, channel, servers, serverTerminals)
+        let engine = thisMacEngine
+        let stop = ServiceGroup.Wait.ownWork
+        let machineStop = ServiceGroup.Wait.processes
+        return ServiceGroup(
+            [
+                // A launch from now on must not hand its folders to a Drakkar that is going away; it waits for the
+                // folder instead.
+                ServiceGroup.Entry("the launch channel", waits: stop) { channel?.stop() },
+                ServiceGroup.Entry("updates", waits: stop) { await updates?.stop() },
+                ServiceGroup.Entry("the machine screens", waits: machineStop) { await servers?.stop() },
+            ]
+                + (store?.quitServices ?? [])
+                + [
+                    // Each step of its own has its limit; a write of the user's data waits to its end.
+                    ServiceGroup.Entry("this Mac's engine", waits: .toEnd) { await engine?.stop() },
+                    ServiceGroup.Entry("the connections' servers", waits: machineStop) {
+                        await store?.connections.gateway?.stopAll()
+                    },
+                    ServiceGroup.Entry("the servers' terminals", waits: machineStop) { await serverTerminals?.stop() },
+                    ServiceGroup.Entry("the servers' ssh", waits: machineStop) { await servers?.leave() },
+                ]
+        )
     }
 
     func application(_ sender: NSApplication, open urls: [URL]) {
@@ -566,7 +584,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc func openSettings(_ sender: Any?) {
-        hooks.openSettings?(nil)
+        hooks.perform(.openSettings(page: nil))
     }
 
     @objc func showAbout(_ sender: Any?) {
@@ -792,7 +810,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             version: version
         )
         var services = StoreServices(
-            git: git,
+            git: MachineGit(git: git, workspaceSettings: HostWorkspaceSettings(client: client)),
             worktrees: environment.worktrees(
                 git: git,
                 workspaceSettings: HostWorkspaceSettings(client: client),
@@ -804,7 +822,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             hookServer: LocalHookServer(
                 receiver: hooks,
                 version: version,
-                dialects: adapters.hookDialects,
+                agents: adapters.agents,
                 workspaceReports: { await hooks.waitForReports(ofAgent: $0) },
                 flowChecks: { await hooks.flowCheck($0) }
             ),
@@ -815,7 +833,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             fileWatcher: watcher,
             folderWatcher: HostFolderWatcher(client: client),
             files: ThisMacHost.fileProbe(of: client),
-            workspaceSettings: HostWorkspaceSettings(client: client),
             agentFiles: HostAgentFiles(client: client),
             playSound: playSound,
             // Without its .zshenv, a zsh pointed at the folder would skip the user's rc files.
@@ -832,7 +849,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             asksFirstWorkspaceSetup: true,
             workspaceRuns: HostWorkspaceRunLog(client: client, failed: ThisMacHost.failed),
             supportFolder: folder.url,
-            agents: AgentAdapters.registry,
+            agents: adapters.agents.registry,
+            createFolder: { try FolderMaker().make(at: $0) },
             automations: automations
         )
         services.connectionsSource = KeychainConnectionsSource(config: automations.connections)
@@ -944,9 +962,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             flowPlugins: storage.folder.map {
                 FlowPluginSetup(root: agent.flowPluginRoot(in: $0), name: ClaudeFlowPlugins.folderName)
             },
+            // The ids of the lines and sets its windows' agents add, as the windows name them.
+            flowFold: FlowSlug.folded,
             keepAwake: keepAwake
         )
-        Task { await engine.followLid() }
+        engine.background.follow { await engine.followLid() }
         let host = LocalHost(
             hostId: identity.hostId,
             build: build,
@@ -977,30 +997,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let folder = environment.folder
         let isFromApp = BackgroundCommands.isFromApp
         let usesStandardFolder = folder.isStandard
-        let connections = ConnectionsConfig(folder: folder, keychain: environment.connectionsKeychain)
+        let connections = ConnectionServices(
+            folder: folder,
+            keychain: environment.connectionsKeychain,
+            client: MCPClient(clientVersion: version),
+            processes: runner
+        )
         let agent = AutomationLaunchAgent(
             bundleID: Bundle.main.bundleIdentifier ?? "dev.drakkar",
             launchAgents: environment.home.appending(path: "Library/LaunchAgents", directoryHint: .isDirectory),
             program: BackgroundCommands.program,
             control: SystemLaunchControl(processes: runner)
         )
-        return AutomationServices(
+        return AutomationAssembly.services(
             folder: folder,
-            host: HostAutomations(client: client),
-            inbox: HostInbox(client: client),
-            connections: connections,
-            background: AutomationBackgroundControl(
-                agent: agent,
-                ownsJob: isFromApp && usesStandardFolder,
-                processes: runner,
-                program: BackgroundCommands.program
-            ),
-            launchAgent: agent,
-            isFromApp: isFromApp,
-            usesStandardFolder: usesStandardFolder,
-            client: MCPClient(clientVersion: version).signingIn(with: connections.signIns),
-            processes: runner,
+            thisMac: client,
             home: environment.home,
+            connections: connections,
+            job: AutomationAssembly.Job(
+                agent: agent,
+                program: BackgroundCommands.program,
+                processes: runner,
+                ownsJob: isFromApp && usesStandardFolder,
+                isFromApp: isFromApp,
+                usesStandardFolder: usesStandardFolder
+            ),
             openInBrowser: environment.openInBrowser { url in await MainActor.run { NSWorkspace.shared.open(url) } }
         )
     }
@@ -1016,9 +1037,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// `url` with `~` for the home folder, as Settings shows the settings file.
     private static func displayPath(_ url: URL) -> String {
-        let path = url.path(percentEncoded: false)
-        let home = FileManager.default.homeDirectoryForCurrentUser.path(percentEncoded: false)
-        return path.hasPrefix(home) ? "~/" + path.dropFirst(home.count) : path
+        PathKey.tilde(url, home: .homeDirectory)
     }
 
     /// Review's services: the files of working copies and their rollback on the host of their machine.
@@ -1072,5 +1091,39 @@ extension AppDelegate: NSMenuItemValidation {
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         guard menuItem.action == #selector(checkForUpdates(_:)) else { return true }
         return updates?.isAvailable == true
+    }
+}
+
+extension AppDelegate: AppPerformer {
+    func perform(_ action: AppAction) {
+        switch action {
+        case .openSettings(let page):
+            screens?.openSettings(page: page)
+        case .showFlow(let flow, let line):
+            screens?.openSettings(page: SettingsPage.flows.rawValue, flow: (flow, line))
+        case .installInTerminal(let project, let command):
+            coordinator?.installInTerminal(command, in: project)
+        }
+    }
+}
+
+extension AppDelegate: MachineWindows {
+    func openInTab(_ command: String) {
+        coordinator?.typeInNewTab(command)
+    }
+
+    func showWelcome() {
+        coordinator?.showWelcome()
+    }
+
+    func showMachines() {
+        screens?.openSettings(page: SettingsPage.machines.rawValue)
+    }
+}
+
+extension AppDelegate: MachineRestartDelegate {
+    func sessionsEnded(withMachine host: HostID, panes: [(store: ProjectStore, tab: TabModel)], at: Date) {
+        guard let store else { return }
+        MachineNews.tellRestart(of: host, panes: panes, at: at, in: store)
     }
 }

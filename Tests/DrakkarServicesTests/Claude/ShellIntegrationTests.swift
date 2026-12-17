@@ -130,7 +130,7 @@ struct ShellIntegrationTests {
         let file = setup.temp.url.appending(path: "support/\(ClaudeShim.proxyFileName)")
         let mode = try FileManager.default.attributesOfItem(atPath: file.path(percentEncoded: false))[.posixPermissions]
         #expect(mode as? Int == 0o600)
-        let script = try String(contentsOf: setup.integration.shim(of: ClaudeAdapter.shellCommand), encoding: .utf8)
+        let script = try String(contentsOf: setup.integration.shim(of: ClaudeAgent.shellCommand), encoding: .utf8)
         #expect(!script.contains("it's"))
         // The test's own proxy, if it runs with one, is not what is looked for.
         let blank = Dictionary(
@@ -246,7 +246,7 @@ struct ShellIntegrationTests {
         let inside = try await setup.run(["hi"], environment: ["DRAKKAR_FLOW_PLUGINS": plugins, "CLAUDECODE": "1"])
         #expect(inside.arguments == ["hi"])
         #expect(
-            ClaudeShim(file: setup.integration.shim(of: ClaudeAdapter.shellCommand)).script(
+            ClaudeShim(file: setup.integration.shim(of: ClaudeAgent.shellCommand)).script(
                 address: setup.endpoint.address,
                 settingsFile: URL(filePath: "/s.json"),
                 fallbacks: []
@@ -293,7 +293,7 @@ struct ShellIntegrationTests {
     func lookup() async throws {
         let setup = try ShimSetup()
         let other = ShellIntegration(folder: AppSupportFolder(url: setup.temp.url.appending(path: "other")))
-        try ClaudeShim(file: other.shim(of: ClaudeAdapter.shellCommand)).write(
+        try ClaudeShim(file: other.shim(of: ClaudeAgent.shellCommand)).write(
             address: setup.endpoint.address,
             settingsFile: URL(filePath: "/other.json"),
             fallbacks: LoginShellClaudeLocator.knownPaths(home: setup.home)
@@ -460,7 +460,7 @@ private struct ShimSetup {
         realBin = try temp.folder("real bin")
         let proxyFile = temp.url.appending(path: "support/\(ClaudeShim.proxyFileName)")
         if let proxy { try ClaudeShim.writeProxy(proxy, to: proxyFile) }
-        try ClaudeShim(file: integration.shim(of: ClaudeAdapter.shellCommand)).write(
+        try ClaudeShim(file: integration.shim(of: ClaudeAgent.shellCommand)).write(
             address: self.endpoint.address,
             settingsFile: URL(filePath: settingsFile),
             mcpConfigFile: mcpConfig.map { URL(filePath: $0) },
@@ -528,7 +528,7 @@ private struct ShimSetup {
         let result = try await SystemProcessRunner(environment: TestEnvironment.inherited).run(
             ProcessRequest(
                 executable: command?.first
-                    ?? integration.shim(of: ClaudeAdapter.shellCommand).path(percentEncoded: false),
+                    ?? integration.shim(of: ClaudeAgent.shellCommand).path(percentEncoded: false),
                 arguments: command.map { Array($0.dropFirst()) } ?? arguments,
                 environment: variables,
                 timeout: .seconds(60)

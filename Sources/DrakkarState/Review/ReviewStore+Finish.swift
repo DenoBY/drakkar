@@ -126,7 +126,7 @@ extension ReviewStore {
             in: facts.workspace.path
         )
         project.activate(tab)
-        if center?.sendToAgent?(project, pane, prompt) != true {
+        if center?.delegate?.sendToAgent(prompt, in: pane, of: project) != true {
             notice = .failure(title: "Not sent", detail: "The terminal of \(holder.name) is not ready yet.")
         }
     }
@@ -166,7 +166,8 @@ extension ReviewStore {
         let place =
             status.existingUpstream.map { "\(branch) tracks \($0), and git pushes it to \(goes)." }
             ?? "git pushes \(branch) to \(goes)."
-        return .refused(place + " Push it with Push… (⇧⌘K), which shows where it goes.")
+        let push = NamedCommand.push.tip("Push…", keys: project.app?.commandKeys ?? { _ in nil })
+        return .refused(place + " Push it with \(push), which shows where it goes.")
     }
 
     /// True for a branch New workspace made without a name: `ws-N`.

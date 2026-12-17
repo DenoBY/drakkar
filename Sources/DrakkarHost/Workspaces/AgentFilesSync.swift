@@ -100,7 +100,7 @@ package struct AgentFilesSync: AgentFilesSyncing {
             do throws(AgentFilesError) {
                 store = try await storeFolder(of: copy)
             } catch {
-                return .failed(reason: error.sentence)
+                return .failed(reason: ErrorText.of(error))
             }
             guard let record = Self.readRecord(in: store) else {
                 // One a newer Drakkar wrote, or a broken one, may stand for edits: unread, not none.
@@ -231,7 +231,7 @@ package struct AgentFilesSync: AgentFilesSyncing {
             guard let head, let baseTip else { return nil }
             return try await git.mergeBase(head, baseTip, in: copy)
         }
-        let folder = WorktreePaths.realPath(base.folder)
+        let folder = PathKey.real(standardizing: base.folder)
         // Without the fork every base commit would look new and be brought into the copy at once.
         guard let fork else { return }
         record.base = folder
@@ -285,7 +285,7 @@ package struct AgentFilesSync: AgentFilesSyncing {
         store: URL,
         record: AgentFilesRecord
     ) async -> AgentFilesCheck {
-        let key = WorktreePaths.realPath(copy)
+        let key = PathKey.real(standardizing: copy)
         // Git's own files first, read without a process: a refresh where nothing moved spawns none.
         let signal = Self.linkedGitdir(of: copy).flatMap { Self.signal(gitdir: $0, baseRef: base.ref) }
         let quiet = signal.map { Quiet(signal: $0, record: record, mergedTip: mergedTip) }
@@ -319,7 +319,7 @@ package struct AgentFilesSync: AgentFilesSyncing {
             (try await git.revision("HEAD", in: copy), try await git.revision(base.ref, in: base.folder))
         }
         guard let head = read?.0, let baseTip = read?.1 else { return .failed }
-        let key = WorktreePaths.realPath(copy)
+        let key = PathKey.real(standardizing: copy)
         let seen = Seen(head: head, baseTip: baseTip, record: record, mergedTip: mergedTip)
         if let known = memory.seen.withLock({ $0[key] }), known.0 == seen { return known.1 }
         var record = record
@@ -383,6 +383,9 @@ package struct AgentFilesSync: AgentFilesSyncing {
     }
 
     /// The file's identity and time of change, or that it is absent.
+    ///
+    /// A file as small as a ref adds its text: a move rewrites it at the same size, and Linux gives a freed inode out
+    /// again and keeps the time by the tick, so two moves within one tick can leave the same inode, size and time.
     private static func stamp(_ file: URL) -> String {
         let path = file.path(percentEncoded: false)
         var info = stat()
@@ -392,8 +395,13 @@ package struct AgentFilesSync: AgentFilesSyncing {
         #else
             let time = info.st_mtim
         #endif
-        return "\(path) \(info.st_ino) \(info.st_size) \(time.tv_sec).\(time.tv_nsec)"
+        let stamp = "\(path) \(info.st_ino) \(info.st_size) \(time.tv_sec).\(time.tv_nsec)"
+        guard info.st_size <= refSizeLimit, let text = FileManager.default.contents(atPath: path) else { return stamp }
+        return stamp + " " + text.lossyUTF8
     }
+
+    /// The largest file whose text goes into its stamp: a loose ref, not `packed-refs`.
+    static let refSizeLimit = 256
 
     /// One check's copy, base and the commits it read.
     private struct Moment {
@@ -899,7 +907,7 @@ package struct AgentFilesSync: AgentFilesSyncing {
 
     /// True when `recorded` and `folder` are one folder, links resolved.
     static func samePlace(_ recorded: String, _ folder: URL) -> Bool {
-        WorktreePaths.realPath(URL(filePath: recorded, directoryHint: .isDirectory)) == WorktreePaths.realPath(folder)
+        PathKey.real(standardizing: URL(filePath: recorded)) == PathKey.real(standardizing: folder)
     }
 }
 

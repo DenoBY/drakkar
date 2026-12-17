@@ -51,27 +51,45 @@ struct BranchFavouritesStoreTests {
         #expect(!project.isFavourite(Self.local("old")))
     }
 
+    private static let keys: CommandKeys = { ["push": "⇧⌘K", "update": "⌥⌘T"][$0.rawValue] }
+
     @Test("Tooltip line of the branch: both counts, one, none, no upstream, a gone one, status not read yet")
     func upstreamHint() {
         let main = UpstreamState.tracking("origin/main")
         #expect(
-            UpstreamText.branchHint(main, ahead: 2, behind: 3, branch: "main")
+            UpstreamText.branchHint(main, ahead: 2, behind: 3, branch: "main", keys: Self.keys)
                 == "2 commits to push to origin/main, 3 to pull from it"
         )
-        #expect(UpstreamText.branchHint(main, ahead: 1, behind: 0, branch: "main") == "1 commit to push to origin/main")
         #expect(
-            UpstreamText.branchHint(main, ahead: 0, behind: 3, branch: "main")
+            UpstreamText.branchHint(main, ahead: 1, behind: 0, branch: "main", keys: Self.keys)
+                == "1 commit to push to origin/main"
+        )
+        #expect(
+            UpstreamText.branchHint(main, ahead: 0, behind: 3, branch: "main", keys: Self.keys)
                 == "3 commits to pull from origin/main: Update project (⌥⌘T)"
         )
-        #expect(UpstreamText.branchHint(main, ahead: 0, behind: 0, branch: "main") == "Up to date with origin/main")
         #expect(
-            UpstreamText.branchHint(.unset, ahead: 0, behind: 0, branch: "x")
+            UpstreamText.branchHint(main, ahead: 0, behind: 0, branch: "main", keys: Self.keys)
+                == "Up to date with origin/main"
+        )
+        #expect(
+            UpstreamText.branchHint(.unset, ahead: 0, behind: 0, branch: "x", keys: Self.keys)
                 == "Not on origin yet: Push… (⇧⌘K) puts it there"
         )
-        #expect(UpstreamText.branchHint(.unset, ahead: 0, behind: 0, branch: nil) == nil)
-        #expect(UpstreamText.branchHint(nil, ahead: 0, behind: 0, branch: "main") == nil)
         #expect(
-            UpstreamText.branchHint(.gone("origin/ghostty-pin"), ahead: 0, behind: 0, branch: "ghostty-pin")
+            UpstreamText.branchHint(.unset, ahead: 0, behind: 0, branch: "x", keys: { _ in nil })
+                == "Not on origin yet: Push… puts it there"
+        )
+        #expect(UpstreamText.branchHint(.unset, ahead: 0, behind: 0, branch: nil, keys: Self.keys) == nil)
+        #expect(UpstreamText.branchHint(nil, ahead: 0, behind: 0, branch: "main", keys: Self.keys) == nil)
+        #expect(
+            UpstreamText.branchHint(
+                .gone("origin/ghostty-pin"),
+                ahead: 0,
+                behind: 0,
+                branch: "ghostty-pin",
+                keys: Self.keys
+            )
                 == "origin/ghostty-pin is gone from origin"
         )
     }

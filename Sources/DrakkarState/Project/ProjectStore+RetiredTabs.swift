@@ -83,7 +83,7 @@ extension ProjectStore {
             // While the tab is open: the host finds the agent by its tab, and its terminal is still in the pool.
             for pane in agents {
                 app?.tellTurn(.retired, of: pane)
-                app?.reviews?.endAgent?(self, pane)
+                app?.reviews?.delegate?.endAgent(in: pane, of: self)
             }
             removeTab(tab)
         }
@@ -150,12 +150,10 @@ extension ProjectStore {
 }
 
 extension AppStore {
-    /// Why a removal of the copies at the normalized paths `keys` keeps them: files open in the editor there have edits
-    /// not on disk, beyond the `agreed` ones its dialog listed; `nil` when it loses none.
-    func unsavedRefusal(at keys: Set<String>, agreed: Set<UUID> = []) -> String? {
-        let count = allStores.flatMap { $0.unsavedFiles(at: keys) }.filter { !agreed.contains($0.id) }.count
-        guard count > 0 else { return nil }
-        return "It has " + ReviewNaming.plural(count, "unsaved file", "unsaved files") + "."
+    /// How many files open in the editor in the copies at the normalized paths `keys` have edits not on disk, beyond
+    /// the `agreed` ones a removal's dialog listed: a removal would lose them.
+    func unsavedCount(at keys: Set<String>, agreed: Set<UUID>) -> Int {
+        allStores.flatMap { $0.unsavedFiles(at: keys) }.filter { !agreed.contains($0.id) }.count
     }
 
     /// Opens again the tabs the removal `batch` closed in those of `folders` that are on disk: the removal stopped

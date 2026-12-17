@@ -1,6 +1,7 @@
 import AppKit
 import DrakkarCore
 import DrakkarModel
+import DrakkarState
 import SwiftUI
 
 /// A muted note of the setup's steps and cards, with the `code` spans of ``MachineText``.
@@ -52,7 +53,7 @@ struct SetupFixBlock: View {
         switch requirement.fix {
         case .none:
             if requirement.verdict != .met {
-                MachineButton(title: "Fix on server…", small: true) { model.askToFix(requirement.kind) }
+                KitButton(title: "Fix on server…") { model.askToFix(requirement.kind) }
             }
         case .password:
             VStack(alignment: .leading, spacing: DesignTokens.Space.s6) {
@@ -65,12 +66,12 @@ struct SetupFixBlock: View {
                         .focused($typing)
                         .onSubmit { model.runFix(requirement.kind) }
                         .padding(.horizontal, DesignTokens.Space.s10)
-                        .frame(height: MachineMetrics.smallFieldHeight)
+                        .frame(height: MachineMetrics.buttonRowField)
                         .modifier(SettingsFieldBackground(focused: typing))
                     if cancels {
-                        MachineButton(title: "Cancel", kind: .plain, small: true) { model.cancelFix(requirement.kind) }
+                        KitButton(title: "Cancel", style: .plain) { model.cancelFix(requirement.kind) }
                     }
-                    MachineButton(title: "Run", kind: .primary, isEnabled: !model.sudoPassword.isEmpty, small: true) {
+                    KitButton(title: "Run", style: .primary, isEnabled: !model.sudoPassword.isEmpty) {
                         model.runFix(requirement.kind)
                     }
                 }
@@ -92,7 +93,7 @@ struct SetupFixBlock: View {
                 Text(requirement.kind == .linger ? "Couldn't turn linger on" : "Couldn't fix it").font(fonts.field)
                     .foregroundStyle(Theme.Color.statusError.color)
                 CommandBox(text: output)
-                MachineButton(title: "Try again…", small: true) { model.askToFix(requirement.kind) }
+                KitButton(title: "Try again…") { model.askToFix(requirement.kind) }
             }
         }
     }
@@ -234,10 +235,9 @@ struct SetupSignInWays: View {
             .frame(height: DesignTokens.Size.field)
             .modifier(SettingsFieldBackground(focused: typing))
             if signsInBeside {
-                MachineButton(
+                KitButton(
                     title: model.signingIn ? "Signing in…" : "Sign in",
-                    isEnabled: !model.signingIn && !model.signInSecret.trimmingCharacters(in: .whitespaces).isEmpty,
-                    small: true
+                    isEnabled: !model.signingIn && !model.signInSecret.trimmingCharacters(in: .whitespaces).isEmpty
                 ) { model.signInNow() }
             }
         }
@@ -327,7 +327,7 @@ struct SetupGitKey: View {
             Spacer(minLength: DesignTokens.Space.s8)
             switch hosting.access {
             case .unchecked:
-                MachineButton(title: "Check access", small: true) { model.checkAccess(hosting.host) }
+                KitButton(title: "Check access") { model.checkAccess(hosting.host) }
             case .checking:
                 Spinner()
             case .fetchAndPush, .keyAccepted:

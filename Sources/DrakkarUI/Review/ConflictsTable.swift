@@ -357,7 +357,7 @@ final class ConflictsRebaseBar: Surface {
     /// Shows where the rebase of `workspace` onto `target` stopped.
     func show(_ operation: GitOperation, workspace: String, target: String) {
         let small = DesignTokens.Text.small.nsFont
-        let mono = DesignTokens.Text.monoSmall.resized(to: DesignTokens.Text.small.size)
+        let mono = DesignTokens.Text.monoLabel.nsFont
         let text = NSMutableAttributedString()
         text.append(GitFormat.text("Rebasing ", small, Theme.Color.textPrimary))
         text.append(GitFormat.text(workspace, mono, Theme.Color.textPrimary))

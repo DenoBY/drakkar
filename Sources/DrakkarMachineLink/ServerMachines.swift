@@ -3,8 +3,19 @@ import DrakkarModel
 import DrakkarProtocol
 import DrakkarRemote
 import DrakkarState
-import DrakkarUI
 import Foundation
+
+/// What the windows show for the machine screens.
+@MainActor
+package protocol MachineWindows: AnyObject {
+    /// Open in a tab of the setup's setup-token: a shell tab on this Mac with `command` typed at its prompt.
+    func openInTab(_ command: String)
+    /// Another project or folder… of the setup's First project: Welcome comes forward, whose projects' menus add them.
+    func showWelcome()
+    /// Cancel setup of a server Drakkar put something on: Settings comes forward on Machines, where Remove machine
+    /// asks.
+    func showMachines()
+}
 
 /// What the machine list takes from the app: how it reaches servers and what it shows on this Mac.
 package struct ServerKit {
@@ -31,21 +42,25 @@ package struct ServerKit {
     /// What a setup takes from this Mac.
     package var mac: () async -> MacSide
     /// Shows a card of the machine screens over the window the user works in.
-    package var show: (MachineCard) -> Void
+    package var show: (MachineCardForm) -> any MachineCardShown
     /// Posts the one notice of what the servers did while this Mac was away.
     package var notify: (AwaySummary) -> Void
     /// Posts news of a server's link: lost, back online, its host's update failed.
-    package var tell: (MachineNotice) -> Void = { _ in }
+    package let tell: (MachineNotice) -> Void
+    /// Tells a row of the bell that began in the stack; the notice's id comes back, to take it back once the row goes.
+    package let tellBellRow: (MachineBell.Row) -> UUID?
+    /// Takes back the notice of a row of the bell that went.
+    package let withdrawBellRow: (UUID) -> Void
     /// How long the summaries of servers that come back together wait for each other.
     package var awayGathering: Duration = .seconds(3)
     /// Shows each update of a server's host while it runs.
-    package weak var activities: ActivityCenter?
+    package private(set) weak var activities: ActivityCenter?
     /// The version of this Mac's Claude Code, which Settings › Machines compares a server's with; `nil` unknown.
-    package var macClaudeVersion: () async -> ClaudeVersion? = { nil }
+    package let macClaudeVersion: () async -> ClaudeVersion?
     /// The origins of the projects with a place on the server of the host id, whose access its git is checked for.
-    package var placedOrigins: (HostID) async -> [String] = { _ in [] }
+    package let placedOrigins: (HostID) async -> [String]
     /// This Mac's time zone, which servers' schedules read their times of day in.
-    package var timeZone: () -> TimeZone = { .autoupdatingCurrent }
+    package let timeZone: () -> TimeZone
     /// The waits before what a server that came online did not tell is read again.
     package var rereads = Backoff(first: .seconds(2), longest: .seconds(30))
 
@@ -58,8 +73,15 @@ package struct ServerKit {
         publicKey: @escaping () throws -> String,
         pickKeyFile: @escaping () async -> String?,
         mac: @escaping () async -> MacSide,
-        show: @escaping (MachineCard) -> Void,
-        notify: @escaping (AwaySummary) -> Void
+        show: @escaping (MachineCardForm) -> any MachineCardShown,
+        notify: @escaping (AwaySummary) -> Void,
+        tell: @escaping (MachineNotice) -> Void,
+        tellBellRow: @escaping (MachineBell.Row) -> UUID?,
+        withdrawBellRow: @escaping (UUID) -> Void,
+        activities: ActivityCenter?,
+        macClaudeVersion: @escaping () async -> ClaudeVersion?,
+        placedOrigins: @escaping (HostID) async -> [String],
+        timeZone: @escaping () -> TimeZone = { .autoupdatingCurrent }
     ) {
         self.build = build
         self.makeSession = makeSession
@@ -71,6 +93,13 @@ package struct ServerKit {
         self.mac = mac
         self.show = show
         self.notify = notify
+        self.tell = tell
+        self.tellBellRow = tellBellRow
+        self.withdrawBellRow = withdrawBellRow
+        self.activities = activities
+        self.macClaudeVersion = macClaudeVersion
+        self.placedOrigins = placedOrigins
+        self.timeZone = timeZone
     }
 }
 
@@ -146,26 +175,14 @@ package final class ServerMachines {
     var restarting: Set<String> = []
     /// The sign-ins under way of servers of the list whose ssh may ask a question, by name.
     var signingIn: [String: ServerReconnector] = [:]
-    /// Told after a server was renamed, in the same turn: what the machine screens keep by the old name goes to the new.
-    package var onRename: [(_ old: String, _ new: String) -> Void] = []
-    /// Add <project> to <server>, as the setup's last step asks it: the server's name, then the project's.
-    package var onAddProject: ((_ server: String, _ project: String) -> Void)?
-    /// Logs of a server: opens a tab on it that follows the host's log; false while the server does not answer.
-    package var onOpenLogs: ((_ server: String) -> Bool)?
-    /// Add <project> to <server>… of the project rooted at the URL on this Mac.
-    package var onAddTo: ((_ project: URL, _ server: String) -> Void)?
+    /// The sheets of the places on servers: Add <project> to <server>, Remove, Logs, and what a setup put there.
+    weak var places: PlaceSheets?
+    /// The machine of the Scratch window, which follows a server's rename.
+    weak var scratch: ScratchMachines?
+    /// What the windows show for the machine screens: a tab, Welcome, Settings › Machines.
+    package weak var windows: (any MachineWindows)?
     /// The agents' proxy, which a setup offers to choose for the server.
-    package var agentProxy: (any AgentProxyEditing)?
-    /// Remove <project> from <server>… of the project rooted at the URL on this Mac.
-    package var onRemoveFrom: ((_ project: URL, _ server: String) -> Void)?
-    /// Open in a tab of the setup's setup-token: a shell tab on this Mac with the command typed at its prompt.
-    package var onOpenInTab: ((_ command: String) -> Void)?
-    /// Another project or folder… of the setup's First project: Welcome comes forward, whose projects' menus add them.
-    package var onShowWelcome: (() -> Void)?
-    /// Cancel setup of a server Drakkar put something on: Settings comes forward on Machines, where Remove machine asks.
-    package var onShowMachines: (() -> Void)?
-    /// The setup put the agent on the server named: its panes that did not start for want of it start again.
-    package var onAgentInstalled: ((_ server: String) -> Void)?
+    let agentProxy: AgentProxyStore?
     /// The places of every known project on each server, open or not, by its name, as Settings › Machines lists them.
     package var projects: [String: [MachineProject]] = [:] {
         didSet { if projects != oldValue { refresh() } }
@@ -183,12 +200,7 @@ package final class ServerMachines {
     /// How each server's git reaches each hosting, by the server's name and the hosting, as Check access last found.
     var hostingAccess: [String: [String: GitHosting.Access]] = [:]
     /// Syncs the connections to the servers: Settings › Machines counts what each holds, Retry runs it again.
-    package var connectionsSync: ConnectionsSyncRunner? {
-        didSet {
-            connectionsSync?.onChange = { [weak self] in self?.refresh() }
-            refresh()
-        }
-    }
+    let connectionsSync: ConnectionsSyncRunner?
 
     /// What a server did while this Mac was away.
     private struct Away {
@@ -201,7 +213,7 @@ package final class ServerMachines {
     struct ConnectCard {
         var connector: ServerConnector
         var card: ConnectServerModel
-        var shown: MachineCard
+        var shown: any MachineCardShown
     }
 
     /// The setup's card: its model and the setter hold each other weakly, this holds both.
@@ -209,7 +221,7 @@ package final class ServerMachines {
         var name: String
         var setter: ServerSetter
         var model: MachineSetupModel
-        var shown: MachineCard
+        var shown: any MachineCardShown
     }
 
     /// The name a saved server's ssh asks its questions under, made before the ssh and kept by name.
@@ -225,15 +237,15 @@ package final class ServerMachines {
     final class SetupOpener {
         var name: String
         let card: MachineSetupOpening
-        let shown: MachineCard
+        let shown: any MachineCardShown
         /// The sign-in this card waits for.
         weak var signing: ServerReconnector?
         private var answer: CheckedContinuation<Bool, Never>?
 
-        init(name: String, card: MachineSetupOpening) {
+        init(name: String, card: MachineSetupOpening, shown: any MachineCardShown) {
             self.name = name
             self.card = card
-            shown = MachineCard.setup(card)
+            self.shown = shown
         }
 
         /// Shows why the load failed in the card.
@@ -262,12 +274,27 @@ package final class ServerMachines {
     ///   - store: The machines: it keeps the servers and their links.
     ///   - thisMac: This Mac as the list shows it.
     ///   - kit: How it reaches servers and what it shows on this Mac.
-    package init(store: MachineStore, thisMac: MachineSummary, kit: ServerKit) {
+    ///   - notices: The servers' notices, which tell their troubles and what they did while this Mac was away.
+    ///   - agentProxy: The agents' proxy, which a setup offers to choose for the server.
+    ///   - connectionsSync: Syncs the connections to the servers.
+    package init(
+        store: MachineStore,
+        thisMac: MachineSummary,
+        kit: ServerKit,
+        notices: HostNoticeRelay?,
+        agentProxy: AgentProxyStore?,
+        connectionsSync: ConnectionsSyncRunner?
+    ) {
         self.store = store
         self.kit = kit
+        self.agentProxy = agentProxy
+        self.connectionsSync = connectionsSync
         model = MachinesModel(thisMac: thisMac)
         marks = MachineMarks(machines: model)
-        bell = MachineBell(machines: model)
+        bell = MachineBell(machines: model, onRowBegan: kit.tellBellRow, onRowGone: kit.withdrawBellRow)
+        notices?.delegate = self
+        agentProxy?.serverDelegate = self
+        connectionsSync?.outcomeDelegate = self
         model.perform = { [weak self] action in self?.perform(action) }
         zoneChanges = NotificationCenter.default.addObserver(
             forName: .NSSystemTimeZoneDidChange,
@@ -460,7 +487,7 @@ package final class ServerMachines {
             port: saved.port,
             configHost: saved.configHost
         )
-        let signing = ServerReconnector(target: target, session: session, show: kit.show)
+        let signing = ServerReconnector(target: target, session: session, show: kit.show, onFailure: nil)
         signingIn[name] = signing
         // By the sign-in, not the name: the server may have been renamed meanwhile.
         defer { signingIn = signingIn.filter { $0.value !== signing } }
@@ -602,7 +629,7 @@ package final class ServerMachines {
         model.renamed(name, to: new)
         marks.renamed(name, to: new)
         bell.renamed(name, to: new)
-        for follower in onRename { follower(name, new) }
+        scratch?.renamed(name, to: new)
         refresh()
         return nil
     }
@@ -673,7 +700,7 @@ package final class ServerMachines {
             kit.tell(.linkLost(machine: name, reconnecting: reconnecting))
         case .needsAttention(.install(let failure)):
             if case .needsAttention(.install) = before { return }
-            kit.tell(.updateFailed(machine: name, reason: failure.sentence))
+            kit.tell(.updateFailed(machine: name, reason: ErrorText.of(failure)))
         case .stopped:
             lostTold.remove(name)
         case .connecting, .reconnecting, .updating, .needsAttention:
@@ -750,7 +777,7 @@ package final class ServerMachines {
         var told = HostTold()
         if reads.contains(.claude) {
             told.claude = await Self.answer { () async throws(HostError) in
-                try await HostAgentSetupClient(client: remote.client, kind: .claude).authStatus()
+                try await HostAgentSetupClient(client: remote.client, kind: .serverAgent).authStatus()
             }
         }
         if reads.contains(.check) {
@@ -904,7 +931,7 @@ package final class ServerMachines {
     func lookAtClaudeVersion(_ name: String) {
         guard let remote = remotes[name] else { return }
         Task {
-            let current = try? await HostAgentSetupClient(client: remote.client, kind: .claude).status().current
+            let current = try? await HostAgentSetupClient(client: remote.client, kind: .serverAgent).status().current
             let mac = await kit.macClaudeVersion()
             // Re-check after await: the server may have gone, or been renamed.
             guard let name = currentName(of: remote) else { return }
@@ -1126,9 +1153,9 @@ package final class ServerMachines {
         case .installAgent(let name):
             continueSetup(name, resumed: .step(.requirements, installs: true))
         case .addTo(let project, let name):
-            onAddTo?(project, name)
+            places?.addTo(projectAt: project, on: name)
         case .removeFrom(let project, let name):
-            onRemoveFrom?(project, name)
+            places?.removeFrom(projectAt: project, on: name)
         case .setSyncConnections(let name, let on):
             store.update(name) { $0.syncConnections = on }
             refresh()
@@ -1192,3 +1219,9 @@ struct UnreachableServer: ServerLink {
 }
 
 extension RemoteHostClient: ServerLink {}
+
+extension ServerMachines: HostNoticeRelayDelegate, ServerProxyDelegate, ConnectionsSyncOutcomeDelegate {
+    package func connectionsSyncChanged() {
+        refresh()
+    }
+}

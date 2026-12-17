@@ -146,7 +146,7 @@ struct BenchProject {
         let watcher = SystemFileWatcher(folders: FSEventsWatcher())
         let disk = DiskWorkspaceMaker(
             platform: DarwinPlatform(processes: runner, shell: "/bin/zsh"),
-            agents: AgentAdapters.registry
+            agents: AgentDefinitions.known.registry
         )
         let platform = DarwinPlatform(processes: runner, shell: "/bin/zsh")
         let probes: [AgentKind: any AgentCopyProbe] = [
@@ -156,7 +156,7 @@ struct BenchProject {
             )
         ]
         let services = StoreServices(
-            git: git,
+            git: MachineGit(git: git, workspaceSettings: WorkspaceSettingsDisk(log: DrakkarLog.silent)),
             worktrees: homes.worktrees(
                 git: git,
                 workspaceSettings: WorkspaceSettingsDisk(log: DrakkarLog.silent),
@@ -183,14 +183,13 @@ struct BenchProject {
             } nestedRepositories: {
                 NestedRepositories.firstLevel(in: $0)
             },
-            workspaceSettings: WorkspaceSettingsDisk(log: DrakkarLog.silent),
             agentFiles: AgentFilesSync(
                 platform: DarwinPlatform(processes: runner, shell: "/bin/zsh"),
-                agents: AgentAdapters.registry
+                agents: AgentDefinitions.known.registry
             ),
             inventory: DiskWorktreeInventory(
                 git: git,
-                agents: AgentAdapters.registry,
+                agents: AgentDefinitions.known.registry,
                 probes: probes,
                 home: homes.home,
                 creationDate: FileCreationDate.of,
@@ -198,7 +197,8 @@ struct BenchProject {
             ),
             occupancy: MachineProcesses(table: DarwinProcessTable(), probes: probes),
             commandLines: DarwinProcessTable(),
-            leftBehind: MachineProcesses(table: DarwinProcessTable())
+            leftBehind: MachineProcesses(table: DarwinProcessTable()),
+            createFolder: { try FolderMaker().make(at: $0) }
         )
         store = ProjectStore(project: Project(root: root), services: services, app: nil)
     }

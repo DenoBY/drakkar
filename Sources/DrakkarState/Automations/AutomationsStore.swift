@@ -199,7 +199,7 @@ package final class AutomationsStore {
     ///   agent's adapter marked it.
     package func readableLines(of line: Data, agent: AgentKind) -> [RunOutputLine] {
         let servers = Set(app?.connections.snapshot.entries.map(\.name) ?? [])
-        return app?.services.adapters[agent]?.readableHeadlessLines(of: line, servers: servers)
+        return app?.services.adapters[agent]?.agent.readableHeadlessLines(of: line, servers: servers)
             ?? [RunOutputLine(String(bytes: line, encoding: .utf8) ?? "")]
     }
 
@@ -236,7 +236,7 @@ package final class AutomationsStore {
     package func failureExplanation(of item: InboxItem) -> RunFailureExplanation? {
         guard case .failure(_, _, let code?) = item.kind else { return nil }
         return RunFailureExplanation.ofDrakkar(code)
-            ?? app?.services.adapters[agent(of: item)]?.headlessFailureExplanation(of: code)
+            ?? app?.services.adapters[agent(of: item)]?.agent.headlessFailureExplanation(of: code)
     }
 
     /// Lists the files of an automation's folder for the tree, `automation.json` left out.
@@ -247,7 +247,7 @@ package final class AutomationsStore {
         do throws(AutomationStoreError) {
             return try await home.store.files(of: home.slug)
         } catch {
-            throw .refused(reason: error.description)
+            throw .refused(reason: ErrorText.of(error))
         }
     }
 
@@ -259,7 +259,7 @@ package final class AutomationsStore {
         do throws(AutomationStoreError) {
             return try await home.store.read(path, in: home.slug)
         } catch {
-            throw .refused(reason: error.description)
+            throw .refused(reason: ErrorText.of(error))
         }
     }
 
@@ -343,7 +343,7 @@ package final class AutomationsStore {
     private func authors(of read: [AutomationEntry], services: AutomationServices) async -> [UUID: AgentChangeAuthor] {
         let waiting = Self.waitingVersions(read)
         guard !waiting.isEmpty else { return [:] }
-        let log = AgentChangeLog(folder: services.folder)
+        let log = services.agentChanges
         let versions = waiting
         return await readingFiles { log.authors(ofAutomations: versions) }
     }
@@ -526,7 +526,7 @@ package final class AutomationsStore {
             .message(
                 NoticeMessage(
                     .error,
-                    title: count == 1 ? "Stopped 1 run" : "Stopped \(count) runs",
+                    title: "Stopped " + plural(count, "run"),
                     detail: "To stop runs on schedule, set Run automations to Off in Settings."
                 )
             ),
@@ -593,7 +593,7 @@ package final class AutomationsStore {
             entry.slug = Self.rowKey(entry.slug, on: machine)
             return self.entry(slug: entry.slug) ?? entry
         } catch {
-            throw .refused(reason: error.description)
+            throw .refused(reason: ErrorText.of(error))
         }
     }
 
@@ -631,7 +631,7 @@ package final class AutomationsStore {
             await refresh()
             return entry
         } catch {
-            throw .refused(reason: error.description)
+            throw .refused(reason: ErrorText.of(error))
         }
     }
 
@@ -657,7 +657,7 @@ package final class AutomationsStore {
             try await home.store.allow(home.slug, shown: shown)
         } catch {
             await reread(home)
-            throw .refused(reason: error.description)
+            throw .refused(reason: ErrorText.of(error))
         }
         await reread(home)
     }
@@ -680,7 +680,7 @@ package final class AutomationsStore {
         do throws(AutomationStoreError) {
             try await home.store.setEnabled(isEnabled, for: id)
         } catch {
-            throw .refused(reason: error.description)
+            throw .refused(reason: ErrorText.of(error))
         }
         await reread(home)
     }
@@ -697,7 +697,7 @@ package final class AutomationsStore {
         do throws(AutomationStoreError) {
             try await home.store.writeData(data, path: path, in: home.slug)
         } catch {
-            throw .refused(reason: error.description)
+            throw .refused(reason: ErrorText.of(error))
         }
     }
 
@@ -724,7 +724,7 @@ package final class AutomationsStore {
                 actionsLastUntil: until
             )
         } catch {
-            throw .refused(reason: error.description)
+            throw .refused(reason: ErrorText.of(error))
         }
     }
 
@@ -738,7 +738,7 @@ package final class AutomationsStore {
         do throws(AutomationStoreError) {
             try await home.store.restore(restored)
         } catch {
-            throw .refused(reason: error.description)
+            throw .refused(reason: ErrorText.of(error))
         }
         await reread(home)
     }
@@ -815,7 +815,7 @@ package final class AutomationsStore {
         isFirstRead: Bool,
         services: AutomationServices
     ) async {
-        let log = AutomationChangeLog(folder: services.folder)
+        let log = services.toldChanges
         for entry in read {
             guard let id = entry.automation?.id, let request = entry.allowRequest, toldChanges[id] != request.hash
             else { continue }
@@ -836,9 +836,9 @@ package final class AutomationsStore {
 
     private func noteTold(_ id: UUID, hash: String, services: AutomationServices) async {
         toldChanges[id] = hash
-        let log = AutomationChangeLog(folder: services.folder)
-        let failure: PersistenceError? = await readingFiles {
-            do throws(PersistenceError) {
+        let log = services.toldChanges
+        let failure: AutomationStoreError? = await readingFiles {
+            do throws(AutomationStoreError) {
                 try log.noteToldByApp(id, hash: hash)
                 return nil
             } catch {

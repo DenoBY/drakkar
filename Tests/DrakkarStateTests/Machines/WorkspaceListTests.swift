@@ -54,7 +54,11 @@ struct WorkspaceListTests {
             host.close()
             return client
         }
-        let relaunched = AppStore(services: harness.store.services, thisMac: outOfReach)
+        let relaunched = AppStore(
+            services: harness.store.services,
+            thisMac: outOfReach,
+            commandShortcut: { _, _ in nil }
+        )
         await relaunched.start(launchDirectory: nil)
         #expect(!relaunched.windows.isEmpty)
         await relaunched.shutdown()

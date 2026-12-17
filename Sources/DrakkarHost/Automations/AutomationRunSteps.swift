@@ -196,7 +196,7 @@ struct AutomationRunSteps: Sendable {
         do throws(AutomationConnectionRefusal) {
             try await parts.connections.checkReach(of: automation)
         } catch {
-            throw StepEnd.failed(error.description)
+            throw StepEnd.failed(ErrorText.of(error))
         }
     }
 
@@ -204,7 +204,7 @@ struct AutomationRunSteps: Sendable {
         do throws(AutomationStoreError) {
             return try await catalog.dataFolder(of: context.slug)
         } catch {
-            throw StepEnd.failed(error.description)
+            throw StepEnd.failed(ErrorText.of(error))
         }
     }
 
@@ -286,7 +286,7 @@ struct AutomationRunSteps: Sendable {
         do throws(AutomationConnectionRefusal) {
             return try await parts.connections.secrets(of: automation)
         } catch {
-            throw StepEnd.failed("\(step): \(error.sentence)")
+            throw StepEnd.failed("\(step): \(ErrorText.of(error))")
         }
     }
 
@@ -294,7 +294,7 @@ struct AutomationRunSteps: Sendable {
         let run = place.context.run
         var variables = [
             AutomationScriptEnvironment.lastRun: place.context.previousRun.map(Self.isoText) ?? "",
-            AutomationScriptEnvironment.dataFolder: Self.plainPath(of: place.data),
+            AutomationScriptEnvironment.dataFolder: PathKey.plain(place.data),
             DrakkarEnvironment.automationRun: run.id.uuidString.lowercased(),
         ]
         guard !sshNames.isEmpty else { return variables }
@@ -304,7 +304,7 @@ struct AutomationRunSteps: Sendable {
         } catch {
             throw StepEnd.failed("The ssh command for scripts could not be written: \(ErrorText.of(error))")
         }
-        variables[AutomationScriptEnvironment.pathPrefix] = Self.plainPath(of: bin)
+        variables[AutomationScriptEnvironment.pathPrefix] = PathKey.plain(bin)
         return variables
     }
 
@@ -493,7 +493,7 @@ struct AutomationRunSteps: Sendable {
         do throws(AutomationConnectionRefusal) {
             return try await parts.connections.servers(of: automation, run: run.id)
         } catch {
-            throw StepEnd.failed(error.description)
+            throw StepEnd.failed(ErrorText.of(error))
         }
     }
 
@@ -502,11 +502,6 @@ struct AutomationRunSteps: Sendable {
     /// The process's own clock stops while the Mac sleeps, as the budget's does.
     private static func timeout(of budget: AutomationRunBudget) -> Duration {
         max(.seconds(1), budget.remaining)
-    }
-
-    private static func plainPath(of folder: URL) -> String {
-        let path = folder.path(percentEncoded: false)
-        return path.count > 1 && path.hasSuffix("/") ? String(path.dropLast()) : path
     }
 
     /// Why a run was stopped at its limit.

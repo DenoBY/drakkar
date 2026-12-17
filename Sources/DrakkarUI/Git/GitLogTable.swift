@@ -6,7 +6,7 @@ import DrakkarState
 /// Sizes of the log rows: the graph, the subject, project 64 in a folder of several repositories, author 84 and
 /// date 108 on the right, 10 between columns, `padding: 0 12px 0 4px`, rows 26.
 enum LogTableMetrics {
-    static let row = Scale.length(26)
+    static let row: CGFloat = DesignTokens.Size.s26
     static let leftPadding: CGFloat = DesignTokens.Space.s4
     static let rightPadding: CGFloat = DesignTokens.Space.s12
     static let columnGap: CGFloat = DesignTokens.Space.s10
@@ -17,7 +17,7 @@ enum LogTableMetrics {
     static let minimumWidth = Scale.length(620)
     /// The graph: lane 0 at x 8, lanes 14 apart, nodes of radius 4, 2-point lines.
     static let laneStart: CGFloat = DesignTokens.Space.s8
-    static let laneGap = Scale.length(14)
+    static let laneGap: CGFloat = DesignTokens.Space.s14
     static let nodeRadius: CGFloat = DesignTokens.Space.s4
     static let lineWidth: CGFloat = 2
     /// The widest graph before lanes are clipped.
@@ -32,7 +32,7 @@ enum LogTableMetrics {
     static let tagOutline: CGFloat = 2
     static let tagHole = CGRect(x: 5.9, y: 5.9, width: 3.2, height: 3.2)
     /// Least name width a chip shortens to; shorter forms say nothing.
-    static let chipMinimumText = Scale.length(30)
+    static let chipMinimumText: CGFloat = DesignTokens.Size.s30
     /// Least subject width kept while chips can still shorten.
     static let subjectMinimum = Scale.length(80)
 

@@ -1,6 +1,7 @@
 #if DEBUG
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 import DrakkarUI
 import Foundation
@@ -55,9 +56,10 @@ enum ReviewDefinitionScenario {
             "Sources/DrakkarUI/Review/ReviewCoordinator.swift",
             "Sources/DrakkarUI/Files/FilesWorkAreaProvider.swift",
             "Sources/DrakkarUI/Files/FilesBars.swift",
-            "Sources/DrakkarState/Files/FilesStore+ReviewedFile.swift",
-            "Sources/DrakkarState/Files/FilesStore+Language.swift",
-            "Sources/DrakkarState/Files/FilesStore+ServerStarts.swift",
+            "Sources/DrakkarState/Files/FileLanguageServers+Review.swift",
+            "Sources/DrakkarState/Files/FileLanguageServers.swift",
+            "Sources/DrakkarState/Files/FileLanguageServers+Features.swift",
+            "Sources/DrakkarState/Files/FileLanguageServers+Starts.swift",
             "Sources/DrakkarServices/LSP/LanguageServer.swift",
             "Sources/DrakkarState/Files/DefinitionLink.swift",
             "Sources/DrakkarState/Project/ProjectStore+LanguageServers.swift",
@@ -98,7 +100,11 @@ enum ReviewDefinitionScenario {
             try s.user.press(try s.ui.changedFileRow(app, in: window))
         } expect: {
             try requireShown(app, in: window, s: s)
-            try ScenarioCheckFailure.requireEqual(files.reviewServerStatus, .off("pyright"), "the server's state")
+            try ScenarioCheckFailure.requireEqual(
+                files.languages.reviewServerStatus,
+                .off("pyright"),
+                "the server's state"
+            )
             _ = try s.ui.serverQuestion(in: window)
         }
         await s.shot("asks", of: window)
@@ -109,7 +115,11 @@ enum ReviewDefinitionScenario {
             try ScenarioCheckFailure.requireEqual(project.mode, .workspaces, "the mode")
             // Review hidden, not only the mode switched: it lets go of its file then.
             try s.check((try? s.ui.diffView(in: window)) == nil, "Review's diff hidden", got: "on screen")
-            try ScenarioCheckFailure.requireEqual(files.reviewServerStatus, LanguageStatus.none, "the server's state")
+            try ScenarioCheckFailure.requireEqual(
+                files.languages.reviewServerStatus,
+                LanguageStatus.none,
+                "the server's state"
+            )
         }
 
         // Review comes back on the file it showed: the question with it, though nothing is picked again.
@@ -117,7 +127,11 @@ enum ReviewDefinitionScenario {
             try s.user.choose("View", "Review", in: window)
         } expect: {
             try requireShown(app, in: window, s: s)
-            try ScenarioCheckFailure.requireEqual(files.reviewServerStatus, .off("pyright"), "the server's state")
+            try ScenarioCheckFailure.requireEqual(
+                files.languages.reviewServerStatus,
+                .off("pyright"),
+                "the server's state"
+            )
             _ = try s.ui.serverQuestion(in: window)
         }
 
@@ -125,7 +139,11 @@ enum ReviewDefinitionScenario {
             try s.user.press(try s.ui.button("Start", in: window, inside: try s.ui.serverQuestion(in: window)))
         } expect: {
             try s.check((try? s.ui.serverQuestion(in: window)) == nil, "the question gone", got: "still asked")
-            try ScenarioCheckFailure.requireEqual(files.reviewServerStatus, .indexing("pyright"), "the server's state")
+            try ScenarioCheckFailure.requireEqual(
+                files.languages.reviewServerStatus,
+                .indexing("pyright"),
+                "the server's state"
+            )
         }
 
         try await s.step("Wait for the indexing in the corner of the status bar") {
@@ -161,7 +179,11 @@ enum ReviewDefinitionScenario {
 
         try await s.step("Wait for the server to be ready") {
         } expect: {
-            try ScenarioCheckFailure.requireEqual(files.reviewServerStatus, .ready("pyright"), "the server's state")
+            try ScenarioCheckFailure.requireEqual(
+                files.languages.reviewServerStatus,
+                .ready("pyright"),
+                "the server's state"
+            )
             try s.check(s.ui.hasNoActivityCorner(in: window), "the corner empty", got: "the corner")
         }
 
@@ -202,7 +224,11 @@ enum ReviewDefinitionScenario {
             try s.user.press(try s.ui.changedFileRow(app, in: window))
         } expect: {
             try requireShown(app, in: window, s: s)
-            try ScenarioCheckFailure.requireEqual(files.reviewServerStatus, .ready("pyright"), "the server's state")
+            try ScenarioCheckFailure.requireEqual(
+                files.languages.reviewServerStatus,
+                .ready("pyright"),
+                "the server's state"
+            )
             _ = try middle(of: helper, in: window, s: s)
         }
 
@@ -213,8 +239,8 @@ enum ReviewDefinitionScenario {
             let active = try s.found(files.active, "a file open")
             try ScenarioCheckFailure.requireEqual(active.path, util, "the open file")
             try ScenarioCheckFailure.requireEqual(
-                active.copy.resolvingSymlinksInPath(),
-                workspace.path.resolvingSymlinksInPath(),
+                PathKey.normalized(active.copy),
+                PathKey.normalized(workspace.path),
                 "the copy of the open file"
             )
             try ScenarioCheckFailure.requireEqual(active.caret, helperDefinition, "the caret")

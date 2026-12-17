@@ -90,7 +90,7 @@ enum InfoExclude {
         present: Bool,
         isLine: (String) -> Bool
     ) throws(WorkspaceFilesError) {
-        let target = URL(filePath: DiskFiles.realPath(file.path(percentEncoded: false)), directoryHint: .notDirectory)
+        let target = URL(filePath: PathKey.real(file), directoryHint: .notDirectory)
         let original = try read(target)
         var lines = original.map(Self.lines(of:)) ?? []
         guard lines.contains(where: isLine) != present else { return }
@@ -156,8 +156,8 @@ enum InfoExclude {
             return file
         case .exclude(let commonDir):
             let file = commonDir.appending(path: "info/exclude", directoryHint: .notDirectory)
-            let resolved = DiskFiles.realPathOfExistingPart(file)
-            let home = DiskFiles.realPath(commonDir.path(percentEncoded: false))
+            let resolved = PathKey.real(file)
+            let home = PathKey.real(commonDir)
             guard PathKey.isStrictlyInside(resolved, home) else {
                 throw .writeFailed(
                     path: file.path(percentEncoded: false),

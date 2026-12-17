@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 
 /// A row of the Welcome list that knows its height.
@@ -41,7 +42,7 @@ private func chevron(_ open: Bool) -> IconView {
 }
 
 private func countLabel(_ count: Int) -> String {
-    count == 1 ? "1 project" : "\(count) projects"
+    plural(count, "project")
 }
 
 // MARK: - Group header
@@ -67,7 +68,7 @@ package final class GroupHeaderView: WelcomeHoverRow, WelcomeListRow {
         chevronView = chevron(!row.isCollapsed)
         name = TextLabel(
             row.name,
-            style: DesignTokens.Text.title.resizedStyle(DesignTokens.Text.body.size),
+            style: DesignTokens.Text.bodySemibold,
             color: Theme.Color.textPrimary
         )
         count = TextLabel(countLabel(row.projects), style: DesignTokens.Text.small, color: Theme.Color.textMuted)
@@ -75,7 +76,7 @@ package final class GroupHeaderView: WelcomeHoverRow, WelcomeListRow {
             let field = WelcomeNameField(
                 text: row.name,
                 placeholder: "Group name",
-                font: DesignTokens.Text.title.resized(to: DesignTokens.Text.body.size)
+                font: DesignTokens.Text.bodySemibold.nsFont
             )
             self.field = field
             hints = EditKeyHints(
@@ -189,7 +190,7 @@ package final class NewGroupView: FlippedView, WelcomeListRow {
         let field = WelcomeNameField(
             text: "",
             placeholder: "Group name",
-            font: DesignTokens.Text.title.resized(to: DesignTokens.Text.body.size)
+            font: DesignTokens.Text.bodySemibold.nsFont
         )
         self.field = field
         count = TextLabel(countLabel(projects), style: DesignTokens.Text.small, color: Theme.Color.textMuted)
@@ -274,12 +275,12 @@ package final class ProjectRowView: WelcomeHoverRow, WelcomeListRow {
         tile = ProjectTile(
             initials: row.initials,
             tint: row.tint,
-            font: DesignTokens.Text.monoSmall.resized(to: DesignTokens.Text.small.size)
+            font: DesignTokens.Text.monoLabel.nsFont
         )
         name = TextLabel(row.name, style: DesignTokens.Text.bodyStrong, color: Theme.Color.textPrimary)
         path = TextLabel(row.path, style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
         tabCount = TextLabel(
-            row.tabs.count == 1 ? "1 tab" : "\(row.tabs.count) tabs",
+            plural(row.tabs.count, "tab"),
             style: DesignTokens.Text.small,
             color: Theme.Color.textMuted
         )
@@ -493,7 +494,7 @@ private final class TabLineView: Surface {
         glyph = TextLabel(mark: tab.kind, style: DesignTokens.Text.body)
         name = TextLabel(tab.name, style: DesignTokens.Text.body, color: Theme.Color.textPrimary)
         panes = TextLabel(
-            tab.panes == 1 ? "1 pane" : "\(tab.panes) panes",
+            plural(tab.panes, "pane"),
             style: DesignTokens.Text.small,
             color: Theme.Color.textMuted
         )
@@ -547,12 +548,5 @@ private final class TabLineView: Surface {
         place(activity, x: x, height: height, width: flexible - nameWidth)
         x += flexible - nameWidth + gap
         place(when, x: x, height: height, width: Dims.tabWhenColumn)
-    }
-}
-
-extension TextStyle {
-    /// The same style at another size, as a token style for ``TextLabel``.
-    func resizedStyle(_ size: Double) -> TextStyle {
-        TextStyle(family: family, size: size, lineHeight: lineHeight, weight: weight, tracking: tracking)
     }
 }

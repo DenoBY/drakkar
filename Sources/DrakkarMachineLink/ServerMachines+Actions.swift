@@ -3,7 +3,6 @@ import DrakkarModel
 import DrakkarProtocol
 import DrakkarRemote
 import DrakkarState
-import DrakkarUI
 import Foundation
 
 /// Where the setup card of a server in the list opens: the setup at a step, or the card of one task.
@@ -56,7 +55,7 @@ extension ServerMachines {
         case .restartHost(let name):
             restartHost(name)
         case .logs(let name):
-            if onOpenLogs?(name) != true {
+            if places?.openLogs(on: name) != true {
                 Self.log.notice("Logs: the server does not answer", detail: name)
             }
         case .showKey(let name), .changeCommitIdentity(let name), .addProject(let name), .fixSandbox(let name):
@@ -199,7 +198,7 @@ extension ServerMachines {
     /// Why a shutdown call failed, as the Remove sheet says it.
     static func stopFailure(_ error: any Error) -> HostStopFailure {
         guard let error = error as? HostError else { return .refused(ErrorText.of(error)) }
-        return error == .offline ? .dropped : .refused(error.sentence)
+        return error == .offline ? .dropped : .refused(ErrorText.of(error))
     }
 
     /// Waits for `remote` to be online, asking it to connect now when it is not.
@@ -309,7 +308,7 @@ extension ServerMachines {
         claudeUpdatesTried[name] = version
         claudeUpdates[name] = version
         refresh()
-        let lines = HostAgentSetupClient(client: remote.client, kind: .claude).install(version)
+        let lines = HostAgentSetupClient(client: remote.client, kind: .serverAgent).install(version)
         Task {
             var failure: ClaudeSetupFailure?
             for await line in lines {

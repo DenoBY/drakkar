@@ -54,9 +54,4 @@ package nonisolated enum ReviewNaming {
         guard let lines else { return "Deleted" }
         return "Deleted · " + plural(lines, "line", "lines")
     }
-
-    /// `1 commit`, `2 commits`.
-    package static func plural(_ count: Int, _ one: String, _ many: String) -> String {
-        "\(count) \(count == 1 ? one : many)"
-    }
 }

@@ -34,7 +34,7 @@ struct WorkspaceSetupGuideToolTests {
         let disk = try await DiskWorkspaces()
         let (result, instructions) = try await guide(in: disk, folder: disk.repo())
         #expect(!result.isError)
-        #expect(result.text == WorkspaceSetupGuide.rules(agents: AgentAdapters.registry))
+        #expect(result.text == WorkspaceSetupGuide.rules(agents: AgentDefinitions.known.registry))
         #expect(!result.text.contains("Projects of a folder"))
         #expect(
             instructions?.contains("Before saving or changing workspace settings, read workspace_setup_guide.") == true
@@ -47,7 +47,7 @@ struct WorkspaceSetupGuideToolTests {
         let (result, _) = try await guide(in: disk, folder: disk.repo("ivroshe"))
         #expect(!result.isError)
         #expect(
-            result.text == WorkspaceSetupGuide.rules(agents: AgentAdapters.registry) + "\n\n"
+            result.text == WorkspaceSetupGuide.rules(agents: AgentDefinitions.known.registry) + "\n\n"
                 + WorkspaceSetupGuide.folderRules
         )
     }

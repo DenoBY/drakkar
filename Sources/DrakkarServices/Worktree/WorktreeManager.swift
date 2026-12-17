@@ -2,41 +2,6 @@ import DrakkarCore
 import DrakkarModel
 import Foundation
 
-extension WorktreeLayout {
-    /// Returns the folder of `project` that the root is, or lies in, when the Location points inside
-    /// the repository; `nil` when the root is elsewhere or `nil`.
-    ///
-    /// - Parameter project: The main checkout's root.
-    /// - Returns: The root relative to `project`, such as `wt`.
-    package func rootFolder(inside project: URL) -> String? {
-        guard let root else { return nil }
-        let projectPath = Self.resolvedPath(project)
-        let rootPath = Self.resolvedPath(root)
-        guard rootPath.count > projectPath.count, rootPath.hasPrefix(projectPath) else { return nil }
-        return String(rootPath.dropFirst(projectPath.count).dropLast())
-    }
-
-    /// The path of `url` with symlinks resolved and a trailing slash, for a folder that may not exist yet.
-    private static func resolvedPath(_ url: URL) -> String {
-        // Foundation resolves only paths that exist: the nearest existing folder is resolved and the
-        // rest appended, and `/private` is dropped the same way whether the folder exists or not.
-        var existing = url.standardizedFileURL
-        var missing: [String] = []
-        while !FileManager.default.fileExists(atPath: existing.path(percentEncoded: false)),
-            existing.path(percentEncoded: false) != "/"
-        {
-            missing.insert(existing.lastPathComponent, at: 0)
-            existing.deleteLastPathComponent()
-        }
-        var path = existing.resolvingSymlinksInPath().path(percentEncoded: false)
-        for link in ["/private/var/", "/private/tmp/", "/private/etc/"] where path.hasPrefix(link) {
-            path.removeFirst("/private".count)
-        }
-        if !path.hasSuffix("/") { path += "/" }
-        return path + missing.map { $0 + "/" }.joined()
-    }
-}
-
 /// What a creation reports while it runs, off the main actor.
 package struct CreationReports: Sendable {
     /// Called now and then while files are copied.
@@ -124,7 +89,7 @@ package protocol WorktreeManager: Sendable {
 
     /// Creates a worktree on a new branch, copies the chosen files and runs the setup command.
     ///
-    /// The folder is `<root>/<repo key>/<name>`, or `<project>/<legacy folder>/<name>` without a root;
+    /// The folder is `<root>/<repo key>/<name>`, or `<project>/<in-repository folder>/<name>` without a root;
     /// Drakkar's marker goes into its gitdir, with a block of ports no other workspace holds. Creations
     /// may run at once: only adding the worktree (shared refs, git's records and the ports) waits for
     /// the others; copy and setup run side by side.

@@ -96,7 +96,7 @@ package struct WorkspaceSettingsDisk: WorkspaceSettingsStore {
             files.config = try StoredFile.read(config)
         } catch {
             files.configReadFailure = .readFailed(
-                path: DiskFiles.realPath(config.path(percentEncoded: false)),
+                path: PathKey.real(config),
                 reason: error.reason
             )
         }
@@ -149,11 +149,11 @@ package struct WorkspaceSettingsDisk: WorkspaceSettingsStore {
     @discardableResult
     package func write(_ write: WorkspaceConfigWrite, in project: URL) async throws(WorkspaceFilesError) -> Data? {
         let file = project.appending(path: WorkspaceConfig.relativePath)
-        let home = DiskFiles.realPath(project.path(percentEncoded: false))
+        let home = PathKey.real(project)
         return try await Self.gate.run { () throws(WorkspaceFilesError) -> Data? in
             switch write {
             case .create(let config):
-                return try Self.create(config, at: try Self.inside(home, DiskFiles.realPathOfExistingPart(file), file))
+                return try Self.create(config, at: try Self.inside(home, PathKey.real(file), file))
             case .replace(let edit, let expected):
                 return try Self.replace(file, in: home, expecting: expected) { current throws(WorkspaceFilesError) in
                     try Self.edited(current, by: edit, file: file)
@@ -254,12 +254,27 @@ package struct WorkspaceSettingsDisk: WorkspaceSettingsStore {
     /// The layout of `file`: version 1, which it does not state, keys sorted, indented, slashes as they are.
     ///
     /// It is written here, in place, only while it holds the bytes the caller read.
-    private static func stored<Content>(_ file: URL) -> VersionedFile<Content> {
-        VersionedFile(url: file, version: 1, stamp: .implied)
+    static func stored<Content>(_ file: URL) -> VersionedFile<Content> {
+        VersionedFile(url: file, versions: ConfigVersions.self, stamp: .implied)
+    }
+
+    private enum ConfigVersions: Int, DataFileVersions {
+        case v1 = 1
+
+        static let kind = DataFileKind.userData
+
+        func upgraded(_ file: JSONValue) -> JSONValue? {
+            switch self {
+            case .v1: nil
+            }
+        }
     }
 
     /// `value` as `file` holds it, with a newline at the end.
-    private static func encoded<Content: Codable & Sendable>(_ value: Content, file: URL) throws(VersionedFileError)
+    ///
+    /// No copy of an older file is kept beside it: the file is in the user's repository, where a copy would be one
+    /// more file to commit and would change the hash of the scripts folder the user allowed.
+    static func encoded<Content: Codable & Sendable>(_ value: Content, file: URL) throws(VersionedFileError)
         -> Data
     {
         var data = try stored(file).encode(value)
@@ -279,8 +294,8 @@ package struct WorkspaceSettingsDisk: WorkspaceSettingsStore {
         expecting expected: Data?,
         with make: (Data?) throws(WorkspaceFilesError) -> Data?
     ) throws(WorkspaceFilesError) -> Data? {
-        let folder = DiskFiles.realPathOfExistingPart(file.deletingLastPathComponent())
-        let entry = try inside(home, (folder.hasSuffix("/") ? folder : folder + "/") + file.lastPathComponent, file)
+        let folder = PathKey.real(file.deletingLastPathComponent())
+        let entry = try inside(home, PathKey.joined(folder, file.lastPathComponent), file)
         let target: URL
         do {
             target = try DiskFiles.target(of: entry)
@@ -301,7 +316,7 @@ package struct WorkspaceSettingsDisk: WorkspaceSettingsStore {
             }
             return nil
         }
-        let destination = try inside(home, DiskFiles.realPathOfExistingPart(target), file)
+        let destination = try inside(home, PathKey.real(target), file)
         do {
             try writeInPlace(data, at: destination)
         } catch {

@@ -86,7 +86,7 @@ package final class FilesStatusBar: Surface {
 
     @objc private func recheckServers() {
         guard window != nil, !isHiddenOrHasHiddenAncestor else { return }
-        store.recheckMissingServers()
+        store.languages.recheckMissingServers()
     }
 
     private func render() {
@@ -236,7 +236,7 @@ package final class FilesStatusBar: Surface {
         case .failed(let name, let reason):
             server = .stopped(name: name, reason: reason)
         case .stoppedByPool, .crashedRepeatedly, .off:
-            Task { [store] in await store.startServer(of: document) }
+            Task { [store] in await store.languages.startServer(of: document) }
             return
         default:
             return
@@ -387,11 +387,11 @@ private final class ServerStatus: FlippedView {
         case .stoppedByPool(let name):
             dot.color = Theme.Color.textFaint
             label.stringValue = "\(name) · stopped"
-            hint = "Stopped to save memory: at most \(FilesStore.maximumServers) servers run. Click to start."
+            hint = "Stopped to save memory: at most \(FileLanguageServers.maximumServers) servers run. Click to start."
         case .crashedRepeatedly(let name, let reason):
             dot.color = Theme.Color.statusError
             label.color = Theme.Color.statusError
-            label.stringValue = "\(name) crashed \(FilesStore.crashLimit) times · Click to restart"
+            label.stringValue = "\(name) crashed \(FileLanguageServers.crashLimit) times · Click to restart"
             hint = reason + " · click to start it again"
         case .off(let name):
             dot.color = Theme.Color.textFaint

@@ -75,11 +75,12 @@ struct ProcTableTests {
     }
 
     @Test func statIsReadAfterTheLastParenthesisOfTheName() {
-        let stat = "123 (a) b (c d)) S 77 88 88 0 -1\n"
+        let stat = "123 (a) b (c d)) S 77 88 99 0 -1\n"
         #expect(
-            ProcTable.statFields(Array(stat.utf8)) == ProcTable.Stat(name: "a) b (c d)", parent: 77, group: 88)
+            ProcTable.statFields(Array(stat.utf8))
+                == ProcTable.Stat(name: "a) b (c d)", parent: 77, group: 88, session: 99)
         )
-        #expect(ProcTable.statFields(Array("123 (x) S".utf8)) == nil)
+        #expect(ProcTable.statFields(Array("123 (x) S 77 88".utf8)) == nil)
         #expect(ProcTable.statFields(nil) == nil)
     }
 

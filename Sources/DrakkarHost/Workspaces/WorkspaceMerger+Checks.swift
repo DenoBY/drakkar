@@ -96,7 +96,7 @@ extension WorkspaceMerger {
             }
             let inventory = try await merger.deleter.inventory.inventory(
                 of: request.project,
-                legacyFolder: request.layout.legacyFolder,
+                inRepositoryFolder: request.layout.inRepositoryFolder,
                 drakkarRoot: request.layout.root
             )
             let nested = WorkspaceMerger.nested(in: inventory, of: into.folder)
@@ -177,9 +177,7 @@ extension WorkspaceMerger {
         private func workspaceRebasesSafely() async throws -> MergeStop? {
             let key = PathKey.normalized(request.workspace)
             if !(await agents.busy([key], besides)).isEmpty {
-                return MergeStop(
-                    reason: "Its agent is working — a rebase rewrites the branch under it. Try again when it stops."
-                )
+                return MergeStop(reason: WorkspaceHold.agentWorkingBeforeRebase.sentence(of: name))
             }
             let status = try await git.status(in: request.workspace).excluding(nested: read.nested)
             // Untracked files stay where they are: git stops the rebase rather than overwrite one.

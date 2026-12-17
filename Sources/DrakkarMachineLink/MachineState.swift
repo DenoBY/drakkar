@@ -1,7 +1,7 @@
 import DrakkarModel
 import DrakkarProtocol
 import DrakkarRemote
-import DrakkarUI
+import DrakkarState
 import Foundation
 
 /// What a server's host tells beyond its connection: the troubles it keeps as notices, its Claude sign-in, the setup.
@@ -141,10 +141,10 @@ package enum MachineState {
     /// What the user has to act on, in a few words.
     package static func words(of problem: RemoteHostClient.Problem) -> String {
         switch problem {
-        case .ssh(let failure): failure.sentence
-        case .refused(let error): "drakkar-host refused: \(error.sentence)"
+        case .ssh(let failure): ErrorText.of(failure)
+        case .refused(let error): "drakkar-host refused: \(ErrorText.of(error))"
         case .wrongHost: "Drakkar was installed again on the server"
-        case .install(let failure): failure.sentence
+        case .install(let failure): ErrorText.of(failure)
         }
     }
 
@@ -161,7 +161,7 @@ package enum MachineState {
         address: String = ""
     ) -> String? {
         switch status {
-        case .needsAttention(.ssh(let failure)): return failure.sentence
+        case .needsAttention(.ssh(let failure)): return ErrorText.of(failure)
         case .reconnecting, .offline: return tries?.failure.map { reason(of: $0, address: address) }
         default: return nil
         }
@@ -219,7 +219,7 @@ package enum MachineState {
         case .signInNeeded: return "Sign-in needed"
         default:
             // One sentence among others: the strip puts its own full stop.
-            let words = failure.sentence
+            let words = ErrorText.of(failure)
             return words.hasSuffix(".") ? String(words.dropLast()) : words
         }
     }

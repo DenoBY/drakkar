@@ -29,7 +29,7 @@ extension WorkspaceDeleter {
     func destination(of request: WorkspaceDeleteRequest, names: [String: String] = [:]) async throws -> Destination {
         let entries = try await inventory.inventory(
             of: request.project,
-            legacyFolder: request.layout.legacyFolder,
+            inRepositoryFolder: request.layout.inRepositoryFolder,
             drakkarRoot: request.layout.root
         ).entries
         let key = PathKey.normalized(request.workspace)

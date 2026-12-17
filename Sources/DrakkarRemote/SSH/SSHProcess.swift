@@ -107,7 +107,7 @@ final class SSHProcess: Sendable {
             stdout?.fileHandleForReading.readabilityHandler = nil
             errors.fileHandleForReading.readabilityHandler = nil
             continuation.finish()
-            throw .launchFailed(error.localizedDescription)
+            throw .launchFailed(ErrorText.of(error))
         }
         if let stdin {
             // A write after ssh exited must fail with EPIPE instead of killing the app with SIGPIPE.

@@ -1,3 +1,4 @@
+import DrakkarLocalFiles
 import DrakkarModel
 import DrakkarProtocol
 
@@ -272,7 +273,18 @@ struct AskFolders: Sendable {
 
 /// What a project's file in `ask-conversations/` holds.
 struct AskConversationsFile: ProjectFileContent {
-    static let currentVersion = 1
+    enum Versions: Int, DataFileVersions {
+        case v1 = 1
+
+        static let kind = DataFileKind.userData
+
+        func upgraded(_ file: JSONValue) -> JSONValue? {
+            switch self {
+            case .v1: nil
+            }
+        }
+    }
+
     static let name = "Ask conversations"
     /// The folder the files go in, in the host's data folder.
     static let folderName = "ask-conversations"

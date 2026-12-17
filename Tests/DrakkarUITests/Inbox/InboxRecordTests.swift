@@ -277,7 +277,7 @@ struct InboxRecordTests {
 
     @Test("The Inbox segment shows its number apart from its word, muted, body-coloured when chosen")
     func segmentCount() throws {
-        let control = SegmentedControl([Segment("Inbox"), Segment("Archive")], selectedIndex: 1, size: .compact)
+        let control = SegmentedControl([Segment("Inbox"), Segment("Archive")], selectedIndex: 1, size: .small)
         let plain = control.fittingSize.width
         control.setCount(3, at: 0)
         control.frame = NSRect(origin: .zero, size: control.fittingSize)

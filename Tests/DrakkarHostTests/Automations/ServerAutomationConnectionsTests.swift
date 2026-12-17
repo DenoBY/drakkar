@@ -67,7 +67,9 @@ struct ServerAutomationConnectionsTests {
         try await store.putSecret(SecretKey(connection: "logs", name: "TOKEN"), value: "s3cret", stamp: "1")
         try await store.putSecret(SecretKey(connection: "docs", name: "TOKEN"), value: "d0cs", stamp: "1")
         try await store.putSecret(SecretKey(connection: "billing.API_KEY", name: "API_KEY"), value: "k3y", stamp: "1")
-        return (ServerAutomationConnections(store: store, program: program, log: DrakkarLog.silent), store)
+        return (
+            ServerAutomationConnections(store: store, program: program, log: DrakkarLog.silent), store
+        )
     }
 
     private static func automation(tools: [String] = []) -> Automation {
@@ -147,7 +149,7 @@ struct ServerAutomationConnectionsTests {
             knownHosts: []
         )
         let request = target.request(
-            key: SSHKeyPath.expanded("~/.ssh/logs_ed25519", home: "/home/dev"),
+            key: PathKey.expandingTilde("~/.ssh/logs_ed25519", home: "/home/dev"),
             knownHosts: "/tmp/k",
             command: "tail -n 5 app.log",
             timeout: .seconds(5)
@@ -183,7 +185,9 @@ struct ServerAutomationConnectionsTests {
         #expect(secrets.variables == ["API_KEY": "k3y"] && secrets.hidden == ["k3y"])
         let launched = try await source.launch(
             "logs",
-            environment: ["PATH": "/usr/bin", "GITHUB_TOKEN": "x", "DRAKKAR_AGENT_ID": "pane"]
+            environment: [
+                "PATH": "/usr/bin", "GITHUB_TOKEN": "x", "DRAKKAR_AGENT_ID": "pane", "CLAUDECODE": "1", "PORT": "1",
+            ]
         )
         #expect(launched.command == "logs-mcp" && launched.args == ["--token", "s3cret"])
         #expect(launched.env == ["PATH": "/usr/bin", "KEY": "s3cret"])

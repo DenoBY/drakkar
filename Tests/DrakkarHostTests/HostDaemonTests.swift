@@ -125,7 +125,7 @@ extension HostSuites {
                 let endpoint = try JSONDecoder().decode(Endpoint.self, from: Data(hooks.utf8))
                 if try await home.run("command -v curl").status == 0 {
                     // A GET is no hook; the token is checked first.
-                    #expect(try await home.hookStatus(endpoint, token: endpoint.token) == "404", "\(machine)")
+                    #expect(try await home.hookStatus(endpoint, token: endpoint.token) == "405", "\(machine)")
                     #expect(try await home.hookStatus(endpoint, token: "wrong") == "403", "\(machine)")
                     let session = "5f0c2a8e-9a3c-4f5e-8b1d-2c7e6a4b9d10"
                     let hook = #"{"session_id":"\#(session)","hook_event_name":"Stop"}"#
@@ -197,6 +197,22 @@ extension HostSuites {
                     (try? await home.processes(of: machine.hostProgram, running: "daemon"))?.isEmpty == true
                 }
                 #expect(daemonGone, "\(machine)")
+                await home.remove()
+            }
+        }
+
+        @Test func daemonTellsItsClientsOfANearlyFullDiskAsTheMachinesNotice() async throws {
+            for machine in try LinuxMachines.require() {
+                let home = FreshHome(on: machine).with(environment: ["DRAKKAR_HOST_LOW_DISK_MIB": String(1 << 32)])
+                let client = home.client()
+                _ = try await client.connect(over: try home.proxy())
+                let notices = await eventuallyRead {
+                    let notices = try await HostNotices(client: client).list(after: nil).notices
+                    return notices.isEmpty ? nil : notices
+                }
+                #expect(notices?.map(\.kind) == [.machine], "\(machine)")
+                #expect(notices?.map(\.trouble) == [.diskSpace], "\(machine)")
+                await client.disconnect()
                 await home.remove()
             }
         }

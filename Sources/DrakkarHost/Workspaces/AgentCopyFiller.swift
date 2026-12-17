@@ -111,22 +111,18 @@ struct AgentCopyFiller: Sendable {
             let marker = WorktreeMarkers.read(gitdir: gitdir, log: platform.log), marker.createdBy == .subagent,
             let parentPath = marker.parent,
             let named = WorktreeEntries.worktreeDotGit(gitdir: gitdir),
-            Self.realPath(named.deletingLastPathComponent()) == Self.realPath(copy)
+            PathKey.real(standardizing: named.deletingLastPathComponent())
+                == PathKey.real(standardizing: copy)
         else { throw .notAWorkspace(copy) }
         let parent = URL(filePath: parentPath, directoryHint: .isDirectory)
         let project = URL(filePath: marker.projectRoot, directoryHint: .isDirectory)
-        guard Self.realPath(parent) != Self.realPath(copy),
+        guard PathKey.real(standardizing: parent) != PathKey.real(standardizing: copy),
             let common = try? await git.commonDir(in: copy),
             let parentCommon = try? await git.commonDir(in: parent),
             let projectCommon = try? await git.commonDir(in: project),
-            Set([common, parentCommon, projectCommon].map(Self.realPath)).count == 1
+            Set([common, parentCommon, projectCommon].map { PathKey.real(standardizing: $0) }).count == 1
         else { throw .notAWorkspace(copy) }
         return (parent, project)
-    }
-
-    private static func realPath(_ url: URL) -> String {
-        let path = DiskFiles.realPath(url.standardizedFileURL.path(percentEncoded: false))
-        return path.count > 1 && path.hasSuffix("/") ? String(path.dropLast()) : path
     }
 
     private static func exists(_ relative: String, in folder: URL) -> Bool {

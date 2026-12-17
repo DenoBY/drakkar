@@ -1,3 +1,4 @@
+import DrakkarCore
 import DrakkarModel
 import DrakkarProtocol
 import DrakkarServices
@@ -15,32 +16,7 @@ extension AppStore {
 
     /// Opens and follows the servers' places of the open projects as their machines answer and stop answering.
     func followPlaces() {
-        machines.onReachChange = { [weak self] in
-            self?.syncAllPlaces()
-            self?.connectionsSync?.reachChanged()
-            self?.serverCalls.sync()
-            self?.replicas.refresh()
-            self?.hostNotices.sync()
-            self?.syncInboxMachines()
-            self?.syncAutomationMachines()
-            self?.moveCleanup.reachChanged()
-            self?.sharedFiles.reachChanged()
-            self?.agentProxy?.reachChanged()
-        }
-        machines.onRemove = { [weak self] server in
-            self?.agentProxy?.removed(server)
-            self?.connectionsSync?.removed(server.name)
-        }
-        machines.onSyncConnectionsChange = { [weak self] name in self?.connectionsSync?.consentChanged(name) }
-        machines.onHostReplaced = { [weak self] old in self?.forgetPlaces(on: old) }
-        machines.onRename = { [weak self] old, new in
-            self?.hostLogs.renamed(old, to: new)
-            self?.hostShells.renamed(old, to: new)
-            self?.connectionsSync?.renamed(old, to: new)
-            self?.connections.signIns.serverRenamed(old, to: new)
-            self?.moveCleanup.renamed(old, to: new)
-            self?.agentProxy?.renamed(old, to: new)
-        }
+        machines.delegate = self
         let cache = services.machineCache
         tasks.append(
             Task { [weak self] in
@@ -325,5 +301,42 @@ extension AppStore {
             retire(Set(retiring.folders.map(PathKey.normalized)), batch: retiring.batch, in: place)
         }
         await deletes.retired(DeleteRetiredParams(id: retiring.id, kept: nil))
+    }
+}
+
+extension AppStore: MachineStoreDelegate {
+    func reachChanged() {
+        syncAllPlaces()
+        connectionsSync?.reachChanged()
+        serverCalls.sync()
+        replicas.refresh()
+        hostNotices.sync()
+        syncInboxMachines()
+        syncAutomationMachines()
+        moveCleanup.reachChanged()
+        sharedFiles.reachChanged()
+        agentProxy?.reachChanged()
+    }
+
+    func syncConnectionsChanged(of name: String) {
+        connectionsSync?.consentChanged(name)
+    }
+
+    func serverRenamed(_ old: String, to new: String) {
+        hostLogs.renamed(old, to: new)
+        hostShells.renamed(old, to: new)
+        connectionsSync?.renamed(old, to: new)
+        connections.signIns.serverRenamed(old, to: new)
+        moveCleanup.renamed(old, to: new)
+        agentProxy?.renamed(old, to: new)
+    }
+
+    func serverRemoved(_ server: SavedServer) {
+        agentProxy?.removed(server)
+        connectionsSync?.removed(server.name)
+    }
+
+    func hostReplaced(_ old: HostID) {
+        forgetPlaces(on: old)
     }
 }

@@ -3,7 +3,6 @@ import DrakkarModel
 import DrakkarProtocol
 import DrakkarRemote
 import DrakkarState
-import DrakkarUI
 import Foundation
 import Testing
 
@@ -226,7 +225,7 @@ struct MachineMappingTests {
         var facts = MoveFacts(workspace: "feature", project: "drakkar", from: "This Mac", to: "dev-1", branch: "f")
         facts.agentUpdate = VersionChange(from: "2.1.89", to: "2.1.90")
         let model = MoveWorkspaceModel(facts: facts, mover: IdleMover())
-        let relay = MoveSheetRelay(model: model, from: "This Mac", to: "dev-1")
+        let relay = MoveSheetRelay(model: model, agent: .claude, from: "This Mac", to: "dev-1")
         relay.report(.checking)
         relay.report(.updatingAgent(try #require(ClaudeVersion("2.1.90"))))
         #expect(model.progress[.updateAgent] == .running(0))
@@ -257,7 +256,7 @@ struct MachineMappingTests {
         )
 
         let other = MoveWorkspaceModel(facts: facts, mover: IdleMover())
-        let otherRelay = MoveSheetRelay(model: other, from: "This Mac", to: "dev-1")
+        let otherRelay = MoveSheetRelay(model: other, agent: .claude, from: "This Mac", to: "dev-1")
         otherRelay.report(.packing)
         otherRelay.failed(.noSpace(needed: 3_000_000_000, free: 1_000_000_000))
         #expect(other.stage == .failed(.send, reason: "dev-1 has 1 GB free; the move needs about 3 GB.", output: nil))
@@ -268,7 +267,7 @@ struct MachineMappingTests {
         let version = try #require(ClaudeVersion("2.1.96"))
         let facts = MoveFacts(workspace: "feature", project: "drakkar", from: "dev-1", to: "This Mac", branch: "f")
         let failed = MoveWorkspaceModel(facts: facts, mover: IdleMover())
-        MoveSheetRelay(model: failed, from: "dev-1", to: "This Mac").failed(
+        MoveSheetRelay(model: failed, agent: .claude, from: "dev-1", to: "This Mac").failed(
             .agentNotUpdated(
                 version,
                 MoveUpdateFailure(.claudeFailed("Error: download failed"), command: "claude install 2.1.96")
@@ -283,7 +282,7 @@ struct MachineMappingTests {
                 )
         )
         let theirs = MoveWorkspaceModel(facts: facts, mover: IdleMover())
-        MoveSheetRelay(model: theirs, from: "dev-1", to: "This Mac").failed(
+        MoveSheetRelay(model: theirs, agent: .claude, from: "dev-1", to: "This Mac").failed(
             .agentNotUpdated(version, MoveUpdateFailure(nil, command: "brew upgrade --cask claude-code"))
         )
         #expect(
@@ -300,7 +299,7 @@ struct MachineMappingTests {
     func theMovesFactsFollowItsProgress() throws {
         let facts = MoveFacts(workspace: "feature", project: "drakkar", from: "This Mac", to: "dev-1", branch: "f")
         let model = MoveWorkspaceModel(facts: facts, mover: IdleMover())
-        let relay = MoveSheetRelay(model: model, from: "This Mac", to: "dev-1", targetVersion: "2.1.94")
+        let relay = MoveSheetRelay(model: model, agent: .claude, from: "This Mac", to: "dev-1", targetVersion: "2.1.94")
         model.press(.confirm)
         #expect(!model.steps.contains(.updateAgent))
         relay.report(.updatingAgent(try #require(ClaudeVersion("2.1.96"))))

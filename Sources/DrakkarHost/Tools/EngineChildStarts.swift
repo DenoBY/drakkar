@@ -1,3 +1,4 @@
+import DrakkarLocalFiles
 import DrakkarModel
 import DrakkarProtocol
 import Synchronization
@@ -94,22 +95,30 @@ struct CreationMade: Sendable {
     var entries: [JSONValue]?
     /// The line on the uncommitted changes the new workspaces leave behind.
     var leftBehind: String?
+    /// The normalized folders of the children whose setup was to wait for "Run this setup?".
+    var waits: Set<String> = []
 }
 
 /// One `create_workspaces` call, which a repeat of it joins.
 final class CreationCall: Sendable {
     let made: Task<CreationMade, Never>
+    /// The client whose window makes the children, `nil` for the engine's own.
+    let origin: String?
+    /// The apply the window makes them under.
+    let apply: UUID?
     private let answeredTime = Mutex<ContinuousClock.Instant?>(nil)
 
-    init(made: Task<CreationMade, Never>) {
+    init(made: Task<CreationMade, Never>, origin: String? = nil, apply: UUID? = nil) {
         self.made = made
+        self.origin = origin
+        self.apply = apply
     }
 
     /// When it was answered, `nil` while it runs.
     var answeredAt: ContinuousClock.Instant? { answeredTime.withLock { $0 } }
 
-    func answered() {
-        answeredTime.withLock { $0 = .now }
+    func answered(at instant: ContinuousClock.Instant = .now) {
+        answeredTime.withLock { $0 = instant }
     }
 }
 
@@ -127,8 +136,6 @@ struct WaitingChild: Sendable, Codable {
 /// starts the agent. This Mac's host keeps them in memory: its window starts its agents' children itself.
 struct EngineChildStarts {
     static let fileName = "agent-starts.json"
-    /// Version of the file's layout.
-    static let currentVersion = 1
 
     /// The agents the engine started, by pane, until a client closes the pane.
     var started: [String: HostStartedAgent] = [:] {
@@ -150,25 +157,47 @@ struct EngineChildStarts {
     /// a newline and the normalized root of the project.
     var adding: Set<String> = []
 
+    /// The lowercased tools' names and the branches of the children being created, or made while the list may not
+    /// show them yet, in the project at the normalized `root`.
+    func holding(in root: String) -> Set<String> {
+        let prefix = root + "\n"
+        return Set(reserved.union(made.keys).filter { $0.hasPrefix(prefix) }.map { String($0.dropFirst(prefix.count)) })
+    }
+
     /// How long an answered call is kept, so the same call repeated gets its workspaces back.
     static let retryWindow = Duration.seconds(600)
 
-    /// Drops the calls answered longer than ``retryWindow`` ago.
+    /// Drops the engine's own calls answered longer than ``retryWindow`` ago; a window's call is kept while its
+    /// children are made, which only the window's rows tell (``HostEngine/forgetOldWindowCalls(rows:)``).
     mutating func forgetOldCalls() {
         let now = ContinuousClock.now
-        calls = calls.filter { _, call in call.answeredAt.map { now - $0 < Self.retryWindow } ?? true }
+        calls = calls.filter { _, call in
+            call.origin != nil || call.answeredAt.map { now - $0 < Self.retryWindow } ?? true
+        }
     }
 
     private var files: StateFiles
 
-    private struct File: Codable, Sendable {
+    struct File: StateFileContent {
         var started: [HostStartedAgent]
         var waiting: [WaitingChild]
+
+        enum Versions: Int, DataFileVersions {
+            case v1 = 1
+
+            static let kind = DataFileKind.cache
+
+            func upgraded(_ file: JSONValue) -> JSONValue? {
+                switch self {
+                case .v1: nil
+                }
+            }
+        }
     }
 
     /// Reads what `folder` keeps, leaving out the agents and setups whose workspace is gone; `nil` keeps them in memory.
     init(folder: URL?, log: DrakkarLog) {
-        files = StateFiles(folder: folder, version: Self.currentVersion, log: log)
+        files = StateFiles(folder: folder, log: log)
         guard let file = files.read(File.self, from: Self.fileName) else { return }
         let isThere = { (folder: String) in FileManager.default.fileExists(atPath: folder) }
         let started = file.started.filter { isThere($0.workspace.folder) }
@@ -201,8 +230,8 @@ struct EngineChildStarts {
     }
 }
 
-/// The answer of a child whose worktrees are added, told once the engine's own lists have the workspace: the agent's
-/// next call finds it, however late the watches tell of it.
+/// The answer of a child of several repositories whose worktrees are added, told once the engine keeps its record: the
+/// agent's next call finds it.
 final class ListedAnswer: Sendable {
     private let told = Mutex<Task<Void, Never>?>(nil)
 

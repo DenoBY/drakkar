@@ -16,9 +16,9 @@ extension DiskWorkspaceMaker {
         var failures: [RollbackFailure] = []
         for (project, worktree) in added.reversed() {
             // `worktree remove` would erase a kept worktree inside this one with its folder.
-            let holder = WorktreeGroupPath.key(worktree)
+            let holder = PathKey.standard(worktree)
             if let inner = failures.compactMap(\.worktree).first(where: {
-                WorktreeGroupPath.key($0) != holder && WorktreeGroupPath.key($0).hasPrefix(holder)
+                PathKey.isStrictlyInside(PathKey.standard($0), holder)
             }) {
                 await forgetMembership(of: worktree)
                 let reason = "It holds \(inner.lastPathComponent), which stays."

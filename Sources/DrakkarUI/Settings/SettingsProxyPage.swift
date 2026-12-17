@@ -4,55 +4,6 @@ import DrakkarState
 import Observation
 import SwiftUI
 
-/// What Settings › Proxy shows: the machine picked, the fields typed on each, the note of the imported proxy.
-@Observable
-@MainActor
-package final class ProxyPageState {
-    /// The server picked, `nil` for This Mac.
-    package var selected: String?
-    /// Whether This Mac's panel says its proxy came from `~/.claude/settings.json`: this opening of the page only, until
-    /// This Mac's proxy changes.
-    package private(set) var showsImport = false
-    /// This Mac's setting when the page opened with the imported proxy.
-    @ObservationIgnored private var imported: MacProxySetting?
-    @ObservationIgnored private var editors: [ProxyMachine: ProxyEditor] = [:]
-
-    package init() {}
-
-    /// The page opened: an imported proxy is told this once, and not on the next opening.
-    package func appeared(_ source: any AgentProxyEditing) {
-        guard source.mac.imported else {
-            showsImport = false
-            imported = nil
-            return
-        }
-        showsImport = true
-        imported = MacProxySetting(mode: source.mac.mode, fields: source.mac.fields)
-        source.forgetImport()
-    }
-
-    /// The page closed or another one shows: the fields typed are saved, the note goes.
-    package func left() {
-        for editor in editors.values { editor.commit() }
-        showsImport = false
-        imported = nil
-    }
-
-    /// Whether the note of the imported proxy shows under This Mac's mode: until its mode or fields change.
-    package func showsImportNote(_ source: any AgentProxyEditing) -> Bool {
-        guard showsImport, let imported else { return false }
-        return source.mac.mode == .custom && source.mac.mode == imported.mode && source.mac.fields == imported.fields
-    }
-
-    /// The fields of `machine`, made on first use.
-    package func editor(of machine: ProxyMachine, _ source: any AgentProxyEditing) -> ProxyEditor {
-        if let editor = editors[machine] { return editor }
-        let editor = ProxyEditor(machine: machine, source: source)
-        editors[machine] = editor
-        return editor
-    }
-}
-
 /// Sizes of Settings › Proxy past those of Machines, whose list and panel it has: fields 360 and 220 wide, the panel's
 /// hints up to 360.
 enum ProxySettingsMetrics {
@@ -61,7 +12,7 @@ enum ProxySettingsMetrics {
     static let hintWidth = Scale.length(360)
     /// The wizard's fields: label 72, `column-gap: 10px`, `row-gap: 8px`, 22 in under the box's title.
     static let wizardLabel = Scale.length(72)
-    static let wizardIndent = MachineMetrics.check + DesignTokens.Space.s8
+    static let wizardIndent = Metrics.checkboxSize + DesignTokens.Space.s8
 }
 
 /// Settings › Proxy: This Mac and the servers on the left, the proxy of the one picked on the right.
@@ -265,7 +216,7 @@ private struct ProxyPane: View {
 
     @ViewBuilder private var mode: some View {
         if let server {
-            SettingsSegmented(
+            KitSegmented(
                 options: ServerProxyMode.allCases.map { SettingsSegment(id: $0.rawValue, label: ProxyWords.title($0)) },
                 selected: source.setting(ofServer: server).mode.rawValue
             ) { id in
@@ -274,7 +225,7 @@ private struct ProxyPane: View {
                 source.setServerMode(server, mode)
             }
         } else {
-            SettingsSegmented(
+            KitSegmented(
                 options: MacProxyMode.allCases.map { SettingsSegment(id: $0.rawValue, label: ProxyWords.title($0)) },
                 selected: source.mac.mode.rawValue
             ) { id in
@@ -552,11 +503,7 @@ struct ProxyStatusLine: View {
 
     var body: some View {
         HStack(spacing: DesignTokens.Space.s6) {
-            switch status.dot {
-            case .working: PulsingDot(color: Theme.Color.statusWorking.color, diameter: Metrics.dotMedium)
-            case .ok, .error, .idle:
-                Circle().fill(color.color).frame(width: Metrics.dotMedium, height: Metrics.dotMedium)
-            }
+            StatusDot(style: dotStyle, size: Metrics.dotMedium, pulses: status.dot == .working)
             Text(status.words).font(fonts.small).foregroundStyle(wordsColor.color)
                 .fixedSize(horizontal: false, vertical: true)
             if let meta = status.meta {
@@ -566,18 +513,19 @@ struct ProxyStatusLine: View {
         .accessibilityElement(children: .combine)
     }
 
-    private var color: RGBA {
+    private var dotStyle: DotStyle {
         switch status.dot {
-        case .working: Theme.Color.statusWorking
-        case .ok: Theme.Color.statusDone
-        case .error: Theme.Color.statusError
-        case .idle: Theme.Color.statusIdle
+        case .working: .working
+        case .ok: .done
+        case .error: .error
+        case .idle: .quiet
         }
     }
 
     private var wordsColor: RGBA {
         switch status.dot {
-        case .ok, .error: color
+        case .ok: Theme.Color.statusDone
+        case .error: Theme.Color.statusError
         case .working, .idle: Theme.Color.textMuted
         }
     }

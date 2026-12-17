@@ -1,3 +1,4 @@
+#if DEBUG
 import Foundation
 
 /// Scenarios by name, in the order they are listed and run.
@@ -66,3 +67,4 @@ package enum ScenarioShot {
         return slug.isEmpty ? number : "\(number)-\(slug)"
     }
 }
+#endif

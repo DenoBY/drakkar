@@ -161,30 +161,6 @@ package enum ConnectionsPage {
         }
     }
 
-    /// Why a folder can't take the name typed, `nil` when it can.
-    ///
-    /// - Parameters:
-    ///   - name: The name as it is kept (``ConnectionFolder/cleanName(_:)``).
-    ///   - renaming: The folder renamed, `nil` for a new one.
-    ///   - snapshot: The connections and folders there are.
-    /// - Returns: The reason under the field.
-    static func folderNameProblem(_ name: String, renaming: String?, snapshot: ConnectionsSnapshot) -> String? {
-        ConnectionName.folderProblem(
-            name,
-            renaming: renaming,
-            connections: snapshot.shownConnections,
-            folders: snapshot.folders.map(\.name)
-        )?.description
-    }
-
-    /// Why a folder stays when it is deleted: one of its connections can't move up.
-    static func removalRefusal(_ connection: String, _ problem: ConnectionNameProblem) -> String {
-        if case .connectionExists(let other) = problem {
-            return "Its \(connection) would move up next to \(other). Rename one of them first."
-        }
-        return "Its \(connection) can't move up: \(problem). Rename one of them first."
-    }
-
     /// The version the page shows: what the file holds, or what was allowed when an edit took it out.
     static func version(of entry: ConnectionEntry) -> Connection? {
         entry.shown

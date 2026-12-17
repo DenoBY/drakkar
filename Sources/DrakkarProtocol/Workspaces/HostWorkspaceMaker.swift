@@ -21,10 +21,12 @@ package struct HostWorkspaceMaker: WorkspaceMaker {
         self.client = client
     }
 
-    package func layout(for project: URL, root: URL?, legacyFolder: String, isRepository: Bool) async throws
+    package func layout(for project: URL, root: URL?, inRepositoryFolder: String, isRepository: Bool) async throws
         -> WorktreeLayout
     {
-        try await value(.layout(project: project, root: root, legacyFolder: legacyFolder, isRepository: isRepository))
+        try await value(
+            .layout(project: project, root: root, inRepositoryFolder: inRepositoryFolder, isRepository: isRepository)
+        )
     }
 
     package func nextFreeName(in project: URL, layout: WorktreeLayout, excluding: Set<String>) async throws -> String {
@@ -43,6 +45,32 @@ package struct HostWorkspaceMaker: WorkspaceMaker {
         events: @escaping @Sendable (WorkspaceCreationEvent) -> Void
     ) async throws -> PreparedWorkspace {
         let call = WorkspaceCall.create(project: project, layout: layout, options: options, preferences: preferences)
+        return try await made(by: call, events: events).prepared
+    }
+
+    package func createAndSetUp(
+        _ options: WorkspaceOptions,
+        in project: URL,
+        layout: WorktreeLayout,
+        preferences: ProjectPreferences,
+        events: @escaping @Sendable (WorkspaceCreationEvent) -> Void
+    ) async throws -> MadeWorkspace {
+        let setup = UUID()
+        let call = WorkspaceCall.create(
+            project: project,
+            layout: layout,
+            options: options,
+            preferences: preferences,
+            setup: CreationSetup(id: setup)
+        )
+        return try await stoppingOnCancel(setup) { try await made(by: call, events: events) }
+    }
+
+    /// Makes the creation of one workspace and reads its lines to the outcome.
+    private func made(
+        by call: WorkspaceCall,
+        events: @escaping @Sendable (WorkspaceCreationEvent) -> Void
+    ) async throws -> MadeWorkspace {
         let outcome: WorkspaceCreationLine
         do {
             outcome = try await lines(of: call, as: WorkspaceCreationLine.self, events: events)
@@ -50,7 +78,7 @@ package struct HostWorkspaceMaker: WorkspaceMaker {
             throw WorktreeError.host(error)
         }
         switch outcome {
-        case .done(let prepared): return prepared
+        case .done(let made): return made
         case .failed(let error): throw error
         case .event: throw WorktreeError.host(.internal)
         }
@@ -79,6 +107,26 @@ package struct HostWorkspaceMaker: WorkspaceMaker {
         do {
             let call = WorkspaceCall.addGroupProject(project: project, group: group, place: place)
             return try await streamed(call, as: PreparedWorkspace.self)
+        } catch let error as HostError {
+            throw WorktreeError.host(error)
+        }
+    }
+
+    package func addGroupProjectAndSetUp(
+        _ project: GroupProjectOptions,
+        to group: WorkspaceGroup,
+        place: Int,
+        projects: [String]
+    ) async throws -> MadeWorkspace {
+        let setup = UUID()
+        let call = WorkspaceCall.addGroupProject(
+            project: project,
+            group: group,
+            place: place,
+            setup: CreationSetup(id: setup, projects: projects)
+        )
+        do {
+            return try await stoppingOnCancel(setup) { try await streamed(call, as: MadeWorkspace.self) }
         } catch let error as HostError {
             throw WorktreeError.host(error)
         }

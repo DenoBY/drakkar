@@ -228,7 +228,7 @@ final class LockKeeper {
         let keeper = try LockKeeper(lock: lock, root: root)
         do {
             let held = try await s.disk.openFiles(of: keeper.pid)
-            let path = realPath(of: lock)
+            let path = PathKey.realIfPresent(lock) ?? lock.path(percentEncoded: false)
             try s.check(held.contains(path), "the keeper holding \(path)", got: held.joined(separator: ", "))
         } catch {
             await keeper.stop()
@@ -273,19 +273,9 @@ final class LockKeeper {
         }
     }
 
-    /// The path of `file` as the kernel names it, `/private/var/folders/…`: `resolvingSymlinksInPath`
-    /// drops `/private`.
-    static func realPath(of file: URL) -> String {
-        guard let resolved = realpath(file.path(percentEncoded: false), nil) else {
-            return file.path(percentEncoded: false)
-        }
-        defer { free(resolved) }
-        return String(cString: resolved)
-    }
-
     /// The descriptor this process has open on `file`.
     private static func descriptor(of file: URL) -> Int32? {
-        let target = realPath(of: file)
+        let target = PathKey.realIfPresent(file) ?? file.path(percentEncoded: false)
         var path = [CChar](repeating: 0, count: Int(MAXPATHLEN))
         for descriptor in 0..<getdtablesize() where fcntl(descriptor, F_GETPATH, &path) == 0 {
             let bytes = path.prefix { $0 != 0 }.map(UInt8.init(bitPattern:))

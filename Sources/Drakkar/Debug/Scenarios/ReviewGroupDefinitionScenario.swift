@@ -43,8 +43,9 @@ enum ReviewGroupDefinitionScenario {
             "Sources/DrakkarServices/LSP/LanguageServerPool.swift",
             "Sources/DrakkarModel/LSP/ProjectRoot.swift",
             "Sources/DrakkarHost/LSP/LanguageServerService.swift",
-            "Sources/DrakkarState/Files/FilesStore+ReviewedFile.swift",
-            "Sources/DrakkarState/Files/FilesStore+Language.swift",
+            "Sources/DrakkarState/Files/FileLanguageServers+Review.swift",
+            "Sources/DrakkarState/Files/FileLanguageServers.swift",
+            "Sources/DrakkarState/Files/FileLanguageServers+Features.swift",
             "Sources/DrakkarState/Review/ReviewStore+Projects.swift",
             "Sources/DrakkarUI/Review/ReviewView.swift",
             "Sources/Drakkar/Debug/Scenarios/ReviewDefinitionScenario.swift",
@@ -100,14 +101,22 @@ enum ReviewGroupDefinitionScenario {
             try s.user.press(try s.ui.changedFileRow(app, in: window))
         } expect: {
             try ReviewDefinitionScenario.requireShown(app, in: window, s: s)
-            try ScenarioCheckFailure.requireEqual(files.reviewServerStatus, .off("pyright"), "the server's state")
+            try ScenarioCheckFailure.requireEqual(
+                files.languages.reviewServerStatus,
+                .off("pyright"),
+                "the server's state"
+            )
             _ = try s.ui.serverQuestion(in: window)
         }
 
         try await s.step("Click Start") {
             try s.user.press(try s.ui.button("Start", in: window, inside: try s.ui.serverQuestion(in: window)))
         } expect: {
-            try ScenarioCheckFailure.requireEqual(files.reviewServerStatus, .ready("pyright"), "the server's state")
+            try ScenarioCheckFailure.requireEqual(
+                files.languages.reviewServerStatus,
+                .ready("pyright"),
+                "the server's state"
+            )
             _ = try ReviewDefinitionScenario.middle(of: makeShop, in: window, s: s)
             let starts = ((try? s.disk.read(startsFile, in: s.root.url)) ?? "").split(separator: "\n")
             try s.check(!starts.isEmpty, "the server started", got: "no start")

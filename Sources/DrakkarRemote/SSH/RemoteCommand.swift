@@ -1,3 +1,5 @@
+import DrakkarModel
+
 /// A command line for the server's shell, built on the Mac from Mac-side values only.
 ///
 /// ssh joins its command words with spaces and hands them to the remote user's shell, so every
@@ -8,7 +10,7 @@ package struct RemoteCommand: Sendable, Hashable {
 
     /// Quotes each word for a POSIX shell.
     package init(_ words: [String]) {
-        line = words.map(Self.quoted).joined(separator: " ")
+        line = words.map(ShellQuote.quoted).joined(separator: " ")
     }
 
     /// `drakkar-host proxy --stdio` of one build: the bridge between this ssh channel and the
@@ -50,11 +52,6 @@ package struct RemoteCommand: Sendable, Hashable {
     /// - Returns: The line.
     package static func oneLine(_ script: String) -> String {
         script.split(whereSeparator: \.isNewline).joined(separator: "; ")
-    }
-
-    /// `word` in single quotes, each `'` inside written as `'\''`.
-    static func quoted(_ word: String) -> String {
-        "'" + word.replacing("'", with: "'\\''") + "'"
     }
 }
 

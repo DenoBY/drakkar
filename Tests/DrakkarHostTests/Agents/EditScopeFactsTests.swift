@@ -16,7 +16,7 @@ struct EditScopeFactsTests {
     }
 
     private static func keys(_ urls: [URL]) -> Set<String> {
-        Set(urls.map(EditScopeFacts.key))
+        Set(urls.map(PathKey.normalized))
     }
 
     private static func entry(
@@ -84,7 +84,7 @@ struct EditScopeFactsTests {
         var facts = Self.repository()
         let named = Self.folder("location/repo/ws-4")
         #expect(facts.scope(ofFolder: named)?.name == "login-form")
-        facts.names = [EditScopeFacts.key(named): "Login form"]
+        facts.names = [PathKey.normalized(named): "Login form"]
         #expect(facts.scope(ofFolder: named)?.name == "Login form")
         // A folder the list does not have, such as a gone workspace's that a tab keeps, goes by its folder.
         let gone = Self.folder("location/repo/ws-9")
@@ -92,7 +92,7 @@ struct EditScopeFactsTests {
         #expect(scope.name == "ws-9")
         #expect(scope.folders == [gone])
         #expect(scope.extraFolders.isEmpty)
-        #expect(Self.keys(scope.readOnly).contains(EditScopeFacts.key(Self.repo)))
+        #expect(Self.keys(scope.readOnly).contains(PathKey.normalized(Self.repo)))
     }
 
     @Test("A claude in a tab of an agent's copy edits that copy, its workspace and their copies")
@@ -109,7 +109,7 @@ struct EditScopeFactsTests {
         let agents = WorktreeLocation.agentsPath(root: Self.folder("location"), key: "repo", workspace: "ws-3")
         #expect(Self.keys(scope.extraFolders) == Self.keys([agents, sibling]))
         #expect(scope.name == "ws-3")
-        #expect(Self.keys(scope.readOnly).contains(EditScopeFacts.key(Self.repo)))
+        #expect(Self.keys(scope.readOnly).contains(PathKey.normalized(Self.repo)))
 
         // A copy of the main checkout's agent edits it and the main checkout.
         let mainCopy = Self.folder("repo/.claude/worktrees/agent-a35")
@@ -117,7 +117,7 @@ struct EditScopeFactsTests {
         let ofMain = try #require(main.scope(ofFolder: mainCopy))
         #expect(Self.keys(ofMain.folders) == Self.keys([mainCopy, Self.repo]))
         #expect(ofMain.name == "main")
-        #expect(!Self.keys(ofMain.readOnly).contains(EditScopeFacts.key(Self.repo)))
+        #expect(!Self.keys(ofMain.readOnly).contains(PathKey.normalized(Self.repo)))
     }
 
     @Test("A workspace being created is in nobody's read-only folders; its own agent edits only its folder")
@@ -126,7 +126,7 @@ struct EditScopeFactsTests {
         let created = Self.folder("location/repo/ws-4")
         facts.creating = [created]
         let other = try #require(facts.scope(ofFolder: Self.folder("location/repo/ws-3")))
-        #expect(!Self.keys(other.readOnly).contains(EditScopeFacts.key(created)))
+        #expect(!Self.keys(other.readOnly).contains(PathKey.normalized(created)))
         let own = try #require(facts.scope(ofFolder: created))
         #expect(own.name == "ws-4")
         #expect(own.folders == [created])
@@ -140,7 +140,7 @@ struct EditScopeFactsTests {
             Self.entry(theirs, .workspace, branch: "ws-1", marker: Self.marker(name: "ws-1", groupID: UUID()))
         ])
         let scope = try #require(facts.scope(ofFolder: Self.folder("location/repo/ws-3")))
-        #expect(!Self.keys(scope.readOnly).contains(EditScopeFacts.key(theirs)))
+        #expect(!Self.keys(scope.readOnly).contains(PathKey.normalized(theirs)))
     }
 
     /// A folder of several repositories without git, `ivroshe`, with projects api, docs and web, and two workspaces:
@@ -209,11 +209,11 @@ struct EditScopeFactsTests {
         let folders = Self.keys(scope.folders)
         #expect(folders == Self.keys([several.ws1] + several.first.members.map(\.worktree)))
         let docs = several.root.appending(path: "docs", directoryHint: .isDirectory)
-        #expect(scope.projectsLeftOut.map(EditScopeFacts.key) == [EditScopeFacts.key(docs)])
+        #expect(scope.projectsLeftOut.map(PathKey.normalized) == [PathKey.normalized(docs)])
         let readOnly = Self.keys(scope.readOnly)
-        #expect(readOnly.contains(EditScopeFacts.key(several.root)))
-        #expect(readOnly.contains(EditScopeFacts.key(docs)))
-        #expect(readOnly.contains(EditScopeFacts.key(several.ws2)))
+        #expect(readOnly.contains(PathKey.normalized(several.root)))
+        #expect(readOnly.contains(PathKey.normalized(docs)))
+        #expect(readOnly.contains(PathKey.normalized(several.ws2)))
         #expect(readOnly.isSuperset(of: Self.keys(several.second.members.map(\.worktree))))
         #expect(readOnly.isDisjoint(with: folders))
         #expect(scope.name == "ws-1")
@@ -223,7 +223,7 @@ struct EditScopeFactsTests {
         #expect(refusal.contains("is in project docs, which workspace"))
         #expect(refusal.contains("add_workspace_project"))
         // The root has no git: its files are links to one original.
-        #expect(scope.sharedRoot.map { EditScopeFacts.key($0.root) } == EditScopeFacts.key(several.root))
+        #expect(scope.sharedRoot.map { PathKey.normalized($0.root) } == PathKey.normalized(several.root))
         #expect(scope.sharedRoot?.projects.count == 3)
     }
 

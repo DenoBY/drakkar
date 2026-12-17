@@ -30,7 +30,7 @@ extension HostSuites.HostConformanceTests {
         let layout = try await maker.layout(
             for: fixture.repository,
             root: fixture.root.appending(path: "workspaces", directoryHint: .isDirectory),
-            legacyFolder: ".worktrees",
+            inRepositoryFolder: ".worktrees",
             isRepository: true
         )
         let preferences = ProjectPreferences(root: fixture.repository)
@@ -128,7 +128,8 @@ extension HostSuites.HostConformanceTests {
         let late = request.workspace.appending(path: "late.txt")
         try await host.disk.write([(file: late, data: Data("late\n".utf8))])
         let agents = await deleteAfter(merged)
-        #expect(agents.outcome == .kept(DeleteRefusal(reason: "Uncommitted files: late.txt.")))
+        let lost = WorkspaceHold.uncommittedFiles(["late.txt"]).sentence(of: request.told.name)
+        #expect(agents.outcome == .kept(DeleteRefusal(reason: lost)))
         // The user merged it in the Merge dialog, which listed no such file: it is new to them too.
         var byUser = merged
         byUser.byUser = true
@@ -142,7 +143,8 @@ extension HostSuites.HostConformanceTests {
         var elsewhere = merged
         elsewhere.target = "release"
         let moved = await deleteAfter(elsewhere)
-        #expect(moved.outcome == .kept(DeleteRefusal(reason: "Where it merges changed meanwhile.")))
+        let changed = WorkspaceHold.targetChanged.sentence(of: request.told.name)
+        #expect(moved.outcome == .kept(DeleteRefusal(reason: changed)))
         #expect(try await host.disk.size(of: request.workspace.appending(path: "work.txt")) != nil)
         await client.disconnect()
         withExtendedLifetime(fixture) {}

@@ -1,4 +1,5 @@
 import DrakkarModel
+import DrakkarProtocol
 import DrakkarServices
 import DrakkarTestSupport
 import Foundation
@@ -30,7 +31,11 @@ struct FlowToolBrokerTests {
     )
 
     /// The flows Default, Mine and Strict review, the project's own flow `own`; the agent of a claude tab of it.
-    private func fixture(store: (any FlowStore)? = nil, own: String? = "mine") async throws -> Fixture {
+    private func fixture(
+        store: (any FlowStore)? = nil,
+        own: String? = "mine",
+        transport: (@Sendable (any HostTransport) -> any HostTransport)? = nil
+    ) async throws -> Fixture {
         let store =
             store
             ?? FakeFlowStore(
@@ -41,7 +46,7 @@ struct FlowToolBrokerTests {
                 ],
                 tracksApprovals: true
             )
-        let harness = Harness(flowStore: store)
+        let harness = Harness(flowStore: store, hostPreferences: true, transport: transport)
         let project = await harness.open()
         if let own { harness.store.flows.setFlow(own, forProject: project.project.root) }
         let pane = try #require(project.newTab(.claude).orderedPanes.first)
@@ -136,6 +141,25 @@ struct FlowToolBrokerTests {
 
         let refusal = "Drakkar has no pane \(fixture.agent); this agent cannot use Drakkar's tools."
         #expect(list.isError && list.text == refusal, "\(list.text)")
+        #expect(save.isError && save.text == refusal, "\(save.text)")
+        #expect(fixture.flows.flow("mine")?.lines == [Self.reviewer])
+        #expect(fixture.flows.notices.isEmpty)
+    }
+
+    @Test("A change the host checked is not applied for a pane closed before its answer came")
+    func closedWhileChecked() async throws {
+        let held = HeldAnswer()
+        let fixture = try await fixture(transport: { held.wrap($0) })
+        let place = try #require(fixture.harness.store.place(ofAgent: fixture.agent))
+        held.arm(RPCMethod.agentTool.name)
+        let line: [String: JSONValue] = ["kind": "rule", "title": "X", "text": "Y"]
+        let saving = Task { await fixture.call(FlowMCPTools.flowLineSave, line) }
+        #expect(await eventually { held.isHolding })
+        place.project.removeTab(place.tab)
+        held.release()
+        let save = await saving.value
+
+        let refusal = "Drakkar has no pane \(fixture.agent); this agent cannot use Drakkar's tools."
         #expect(save.isError && save.text == refusal, "\(save.text)")
         #expect(fixture.flows.flow("mine")?.lines == [Self.reviewer])
         #expect(fixture.flows.notices.isEmpty)

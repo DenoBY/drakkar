@@ -144,13 +144,18 @@ package enum MergeFactsAnswer: Codable, Hashable, Sendable {
 
 /// Why git or the disk failed a merge's read or its run: git's own error, which the client words, or the host's
 /// sentence.
-package struct MergeFailure: Codable, Hashable, Sendable {
+package struct MergeFailure: Error, Codable, Hashable, Sendable, UserFacingError {
     package var reason: String
     package var git: GitError?
 
     package init(reason: String, git: GitError? = nil) {
         self.reason = reason
         self.git = git
+    }
+
+    /// The failure in the client's words: git's error as ``ErrorText`` words it, else the host's sentence.
+    package var sentence: String {
+        git.map(ErrorText.of) ?? reason
     }
 }
 
@@ -287,6 +292,11 @@ package struct MergeStop: Codable, Hashable, Sendable {
         self.closesDialog = closesDialog
         self.rightBeforeGit = rightBeforeGit
         self.byAsker = byAsker
+    }
+
+    /// Why it did not run in the client's words: git's error as ``ErrorText`` words it, else the host's sentence.
+    package var sentence: String {
+        git.map(ErrorText.of) ?? reason
     }
 }
 

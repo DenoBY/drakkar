@@ -63,12 +63,12 @@ final class EditScopes: Sendable {
 
     /// Keeps where the workspaces of the folder `project`, which is no repository, live.
     func laidOut(folder project: URL, as layout: WorktreeLayout) {
-        folderLayouts.withLock { $0[EditScopeFacts.key(project)] = layout }
+        folderLayouts.withLock { $0[PathKey.normalized(project)] = layout }
     }
 
     /// Where the workspaces of the folder `project`, which is no repository, live; `nil` until a client laid it out.
     func folderLayout(of project: URL) -> WorktreeLayout? {
-        folderLayouts.withLock { $0[EditScopeFacts.key(project)] }
+        folderLayouts.withLock { $0[PathKey.normalized(project)] }
     }
 
     /// Notes that a creation made the workspace at `folder` and is still making it, until ``created(_:)``.
@@ -78,7 +78,7 @@ final class EditScopes: Sendable {
     ///   - creation: What the workspace is; `nil` for a project of a workspace of several repositories.
     func creating(_ folder: URL, as creation: Creation? = nil) {
         creating.withLock { $0[folder, default: 0] += 1 }
-        if let creation { creations.withLock { $0[EditScopeFacts.key(folder)] = creation } }
+        if let creation { creations.withLock { $0[PathKey.normalized(folder)] = creation } }
         changed()
     }
 
@@ -89,7 +89,7 @@ final class EditScopes: Sendable {
             creating[folder] = left > 0 ? left : nil
             return left <= 0
         }
-        if over { creations.withLock { $0[EditScopeFacts.key(folder)]?.isOver = true } }
+        if over { creations.withLock { $0[PathKey.normalized(folder)]?.isOver = true } }
         changed()
     }
 
@@ -109,8 +109,13 @@ final class EditScopes: Sendable {
 
     /// Whether a creation is still making the workspace at `folder`.
     func isCreating(_ folder: URL) -> Bool {
-        let key = EditScopeFacts.key(folder)
-        return creating.withLock { $0.keys.contains { EditScopeFacts.key($0) == key } }
+        let key = PathKey.normalized(folder)
+        return creating.withLock { $0.keys.contains { PathKey.normalized($0) == key } }
+    }
+
+    /// The normalized paths of the workspaces creations are still making.
+    func creatingKeys() -> Set<String> {
+        Set(creating.withLock { $0.keys.map(PathKey.normalized) })
     }
 
     /// The names the user gave the workspaces of `project`, by path.
@@ -128,7 +133,7 @@ final class EditScopes: Sendable {
         let project = URL(filePath: workspace.project, directoryHint: .isDirectory)
         let folder = URL(filePath: workspace.folder, directoryHint: .isDirectory)
         // The main checkout's agent reads nothing.
-        guard EditScopeFacts.key(folder) != EditScopeFacts.key(project) else { return nil }
+        guard PathKey.normalized(folder) != PathKey.normalized(project) else { return nil }
         return await facts(of: project).scope(ofFolder: folder)
     }
 
@@ -136,14 +141,14 @@ final class EditScopes: Sendable {
     func facts(of project: URL) async -> EditScopeFacts {
         let listed = await lists.current(of: project)
         let laidOut = await lists.layout(of: project)
-        let layout = laidOut ?? folderLayouts.withLock { $0[EditScopeFacts.key(project)] }
+        let layout = laidOut ?? folderLayouts.withLock { $0[PathKey.normalized(project)] }
         var members: [EditScopeFacts.Member] = []
         let nested = NestedRepositories.firstLevel(in: project).sorted { $0.lastPathComponent < $1.lastPathComponent }
         for path in nested {
             members.append(EditScopeFacts.Member(path: path, listed: await lists.current(of: path)))
         }
-        let projectKey = EditScopeFacts.key(project)
-        let groups = members.isEmpty ? [] : await groups.load().filter { EditScopeFacts.key($0.root) == projectKey }
+        let projectKey = PathKey.normalized(project)
+        let groups = members.isEmpty ? [] : await groups.load().filter { PathKey.normalized($0.root) == projectKey }
         return EditScopeFacts(
             project: project,
             layout: layout,

@@ -12,6 +12,7 @@ disabled_rules:
   - opening_brace
   - line_length
   - identifier_name
+  # Lengths run from .swiftlint-length.yml, which names the files still to be split.
   - type_body_length
   - file_length
   - function_body_length
@@ -24,65 +25,58 @@ opt_in_rules:
   - weak_delegate
 
 custom_rules:
-  model_imports:
+  # Scripts/check_imports.swift checks each module's imports against the module table of the architecture skill, and
+  # those of this package's modules against the manifest. Under CI there is no table: the *_system rules keep the
+  # system modules each layer must not import.
+  model_system:
     included: "Sources/DrakkarModel/.*\\.swift"
-    regex: "^\\s*import\\s+(AppKit|Cocoa|SwiftUI|GhosttyKit|DrakkarCore|DrakkarServices|DrakkarState|DrakkarTerminal|DrakkarUI|Markdown|SwiftTreeSitter|FoundationXML|FoundationNetworking|CoreFoundation|Dispatch|os)\\b"
+    regex: "^\\s*import\\s+(AppKit|Cocoa|SwiftUI|os|Dispatch|FoundationXML|FoundationNetworking|CoreFoundation)\\b"
     message: "ARCH-11: DrakkarModel imports only FoundationEssentials, Synchronization and libc"
+    severity: error
+  shared_system:
+    included: "Sources/(DrakkarProtocol|DrakkarLocalFiles|DrakkarHost)/.*\\.swift"
+    regex: "^\\s*import\\s+(AppKit|Cocoa|SwiftUI|os|Dispatch|Network|FoundationXML|FoundationNetworking|CoreFoundation)\\b"
+    message: "ARCH-13/14/19: the modules the Linux host shares have no system framework: FoundationEssentials, Synchronization, libc"
+    severity: error
+  host_linux_system:
+    included: "Sources/(DrakkarHostLinux|drakkar-host)/.*\\.swift"
+    regex: "^\\s*import\\s+(AppKit|Cocoa|SwiftUI|os|Dispatch|Network|FoundationXML|FoundationNetworking|CoreFoundation|Darwin)\\b"
+    message: "ARCH-17: the Linux host is one static binary: no Darwin framework, Foundation only in #else"
+    severity: error
+  no_ui_system:
+    included: "Sources/(DrakkarCore|DrakkarServices|DrakkarState|DrakkarHostDarwin)/.*\\.swift"
+    regex: "^\\s*import\\s+(AppKit|Cocoa|SwiftUI)\\b"
+    message: "ARCH-2/3/15: only DrakkarUI, DrakkarTerminal and the app draw"
+    severity: error
+  machine_link_system:
+    included: "Sources/DrakkarMachineLink/.*\\.swift"
+    regex: "^\\s*import\\s+(AppKit|Cocoa|SwiftUI|GhosttyKit|DrakkarUI|DrakkarTerminal)\\b"
+    message: "ARCH-3: DrakkarMachineLink draws nothing: screen models live in DrakkarState, views in DrakkarUI"
+    severity: error
+  remote_system:
+    included: "Sources/DrakkarRemote/.*\\.swift"
+    regex: "^\\s*import\\s+(Cocoa|SwiftUI)\\b"
+    message: "REM-1: DrakkarRemote draws nothing"
     severity: error
   model_foundation:
     included: "Sources/DrakkarModel/.*\\.swift"
     regex: "(?<!#else\\n)^\\s*import\\s+Foundation\\b"
     message: "ARCH-11: DrakkarModel takes Foundation only in the #else of #if canImport(FoundationEssentials)"
     severity: error
-  host_imports:
-    included: "Sources/DrakkarHost/.*\\.swift"
-    regex: "^\\s*import\\s+(AppKit|Cocoa|SwiftUI|GhosttyKit|os|Dispatch|Network|Markdown|SwiftTreeSitter|FoundationXML|FoundationNetworking|CoreFoundation|DrakkarCore|DrakkarServices|DrakkarState|DrakkarTerminal|DrakkarUI|DrakkarHost[A-Za-z]+)\\b"
-    message: "ARCH-14: DrakkarHost builds on Linux and reaches the machine through HostPlatform: DrakkarModel, DrakkarProtocol, FoundationEssentials, Synchronization"
-    severity: error
   host_foundation:
     included: "Sources/DrakkarHost/.*\\.swift"
     regex: "(?<!#else\\n)^\\s*import\\s+Foundation\\b"
     message: "ARCH-14: DrakkarHost takes Foundation only in the #else of #if canImport(FoundationEssentials)"
-    severity: error
-  local_files_imports:
-    included: "Sources/DrakkarLocalFiles/.*\\.swift"
-    regex: "^\\s*import\\s+(AppKit|Cocoa|SwiftUI|GhosttyKit|os|Dispatch|Network|Markdown|SwiftTreeSitter|FoundationXML|FoundationNetworking|CoreFoundation|DrakkarProtocol|DrakkarCore|DrakkarServices|DrakkarState|DrakkarTerminal|DrakkarUI|DrakkarRemote|DrakkarMachineLink|DrakkarHost[A-Za-z]*)\\b"
-    message: "ARCH-19: DrakkarLocalFiles is the app's and the Linux host's own disk work: DrakkarModel, FoundationEssentials, Synchronization, libc"
     severity: error
   local_files_foundation:
     included: "Sources/DrakkarLocalFiles/.*\\.swift"
     regex: "(?<!#else\\n)^\\s*import\\s+Foundation\\b"
     message: "ARCH-19: DrakkarLocalFiles takes Foundation only in the #else of #if canImport(FoundationEssentials)"
     severity: error
-  host_darwin_imports:
-    included: "Sources/DrakkarHostDarwin/.*\\.swift"
-    regex: "^\\s*import\\s+(AppKit|Cocoa|SwiftUI|GhosttyKit|DrakkarCore|DrakkarServices|DrakkarState|DrakkarTerminal|DrakkarUI)\\b"
-    message: "ARCH-15: DrakkarHostDarwin is the host's macOS platform: DrakkarHost and system frameworks, no app layer"
-    severity: error
-  host_linux_imports:
-    included: "Sources/(DrakkarHostLinux|drakkar-host)/.*\\.swift"
-    regex: "^\\s*import\\s+(AppKit|Cocoa|SwiftUI|GhosttyKit|Darwin|os|Dispatch|Network|Markdown|SwiftTreeSitter|FoundationXML|FoundationNetworking|CoreFoundation|DrakkarCore|DrakkarServices|DrakkarState|DrakkarTerminal|DrakkarUI|DrakkarHostDarwin)\\b"
-    message: "ARCH-17: the Linux host is one static binary: DrakkarHost, DrakkarProtocol, DrakkarModel, CDrakkarPTY, CGhosttyVT, NIO, swift-log, FoundationEssentials, Glibc/Musl"
-    severity: error
   host_linux_foundation:
     included: "Sources/(DrakkarHostLinux|drakkar-host)/.*\\.swift"
     regex: "(?<!#else\\n)^\\s*import\\s+Foundation\\b"
     message: "ARCH-17: the Linux host takes Foundation only in the #else of #if canImport(FoundationEssentials)"
-    severity: error
-  core_imports:
-    included: "Sources/DrakkarCore/.*\\.swift"
-    regex: "^\\s*import\\s+(AppKit|Cocoa|SwiftUI|GhosttyKit|DrakkarServices|DrakkarState|DrakkarTerminal|DrakkarUI)\\b"
-    message: "ARCH-2: DrakkarCore imports no UI, terminal or outer layer"
-    severity: error
-  protocol_imports:
-    included: "Sources/DrakkarProtocol/.*\\.swift"
-    regex: "^\\s*import\\s+(AppKit|Cocoa|SwiftUI|GhosttyKit|os|Dispatch|Network|Markdown|SwiftTreeSitter|FoundationXML|FoundationNetworking|CoreFoundation|DrakkarCore|DrakkarServices|DrakkarState|DrakkarTerminal|DrakkarUI|DrakkarHost[A-Za-z]*)\\b"
-    message: "ARCH-13: DrakkarProtocol has no I/O and builds on Linux: DrakkarModel, FoundationEssentials, Synchronization"
-    severity: error
-  remote_imports:
-    included: "Sources/DrakkarRemote/.*\\.swift"
-    regex: "^\\s*import\\s+(Cocoa|SwiftUI|GhosttyKit|DrakkarCore|DrakkarServices|DrakkarState|DrakkarTerminal|DrakkarUI|DrakkarHost[A-Za-z]*)\\b"
-    message: "REM-1: DrakkarRemote reaches a machine only through DrakkarProtocol: no app layer, terminal or host engine"
     severity: error
   remote_appkit:
     included: "Sources/DrakkarRemote/.*\\.swift"
@@ -95,16 +89,6 @@ custom_rules:
     regex: "(?<!#else\\n)^\\s*import\\s+Foundation\\b"
     message: "ARCH-13: DrakkarProtocol takes Foundation only in the #else of #if canImport(FoundationEssentials)"
     severity: error
-  services_imports:
-    included: "Sources/DrakkarServices/.*\\.swift"
-    regex: "^\\s*import\\s+(AppKit|Cocoa|SwiftUI|GhosttyKit|DrakkarState|DrakkarTerminal|DrakkarUI)\\b"
-    message: "ARCH-3: DrakkarServices does not import UI or GhosttyKit"
-    severity: error
-  state_imports:
-    included: "Sources/DrakkarState/.*\\.swift"
-    regex: "^\\s*import\\s+(AppKit|Cocoa|SwiftUI|GhosttyKit|DrakkarTerminal|DrakkarUI|DrakkarHost[A-Za-z]*)\\b"
-    message: "ARCH-3: DrakkarState does not import UI, GhosttyKit or the host's engine: machines only through HostClient"
-    severity: error
   state_project_data:
     included: "Sources/DrakkarState/.*\\.swift"
     regex: "(\\.(write\\((to|toFile):|resourceValues\\()|\\b(FileManager\\.default\\.(?!homeDirectoryForCurrentUser\\b|temporaryDirectory\\b)[a-z]\\w*|(Data|String|FileHandle|InputStream|OutputStream)\\((contentsOf|contentsOfFile|forReadingFrom|forWritingTo|forUpdating|forReadingAtPath|forWritingAtPath|url|fileAtPath)\\b|Process\\(\\)|SystemProcessRunner|SystemFileWatcher|FSEventsWatcher|CLIGitClient|DiskFiles|opendir|fopen|l?stat\\())"
@@ -114,6 +98,23 @@ custom_rules:
       - string
     message: "ARCH-16: DrakkarState reaches the projects' files, git and processes only through its machine's HostClient, never the disk or a process directly"
     severity: error
+  state_closure_var:
+    included: "Sources/DrakkarState/.*\\.swift"
+    excluded:
+      # The machine screens' models: the card that shows one and the link that fills it each wire its Close and its
+      # actions once it is made, one after the other.
+      - "Sources/DrakkarState/MachineScreens/(AddToMachineModel|AutomationMachines|MoveAutomationModel|MoveWorkspaceModel|RemoteFolderModel|RemoveFromMachineModel|ScratchMachineModel)\\.swift"
+    regex: "^\\s*(@\\w+\\s+)*((package|internal)\\s+)?var\\s+(?!now\\b)\\w+\\s*:([^=\\n]*->[^=\\n]*=\\s*\\{|[^=\\n]+=\\s*\\{\\s*(\\[[^\\]]*\\]\\s*)?\\w+(\\s*,\\s*\\w+)*\\s+in\\b)"
+    message: "ARCH-6: a store's callback is a parameter of its init, a weak …Delegate or an AsyncStream, not a closure var set after init: a forgotten assignment loses the event silently"
+    severity: error
+  host_copy_comment:
+    included: "Sources/DrakkarHost[A-Za-z]*/.*\\.swift"
+    regex: "(?i)(as on the Mac|as the Mac does)"
+    match_kinds:
+      - comment
+      - doccomment
+    message: "ARCH-21: a comment that the host does it as on the Mac marks a copy: share the code in a module both build, or say the reason without the Mac"
+    severity: warning
   git_outside_client:
     included: "Sources/.*\\.swift"
     excluded: "Sources/DrakkarHost/Git/"
@@ -159,20 +160,52 @@ custom_rules:
       - doccomment
     message: "SEC-8: a path inside a folder is PathKey.isWithin, isStrictlyInside or relative(_:to:): whole components, `/` and a trailing slash, no way out by `..`"
     severity: error
-  ui_imports:
-    included: "Sources/DrakkarUI/.*\\.swift"
-    regex: "^\\s*import\\s+(DrakkarServices|GhosttyKit|DrakkarHost[A-Za-z]*)\\b"
-    message: "ARCH-4/ARCH-5: UI goes through DrakkarState and DrakkarTerminal"
+  # resolvingSymlinksInPath is not in it: reading a file through its link is not a key; as a key it is PathKey too.
+  path_realpath:
+    included: "Sources/.*\\.swift"
+    excluded: "Sources/DrakkarModel/Worktrees/PathKey\\.swift"
+    regex: "\\brealpath\\s*\\("
+    excluded_match_kinds:
+      - comment
+      - doccomment
+      - string
+    message: "A real path is PathKey.real or realIfPresent, a key to compare PathKey.normalized: one spelling of /private/var and of a tail not there yet"
     severity: error
-  ui_remote_imports:
-    included: "Sources/(DrakkarUI|DrakkarState)/.*\\.swift"
-    regex: "^\\s*import\\s+(DrakkarRemote|DrakkarMachineLink)\\b"
-    message: "REM-3: UI and State reach ssh and the servers' hosts only through DrakkarMachineLink, which imports them"
+  path_tilde:
+    included: "Sources/.*\\.swift"
+    regex: "\\babbreviatingWithTildeInPath\\b"
+    excluded_match_kinds:
+      - comment
+      - doccomment
+    message: "A path under ~ is PathKey.tilde with the home of the machine it is on (AppStore.shownPath, ProjectStore.shownPath): this Mac's home shortens no server's path"
     severity: error
-  machine_link_imports:
-    included: "Sources/DrakkarMachineLink/.*\\.swift"
-    regex: "^\\s*import\\s+(DrakkarServices|DrakkarTerminal|GhosttyKit|DrakkarHost[A-Za-z]*)\\b"
-    message: "REM-3: DrakkarMachineLink joins the machine screens to DrakkarRemote and DrakkarProtocol, nothing else"
+  # `while x.count > 1, x.hasSuffix("/")` takes every trailing slash off typed text: not the same as plain.
+  path_trailing_slash:
+    included: "Sources/.*\\.swift"
+    excluded: "Sources/DrakkarModel/Worktrees/PathKey\\.swift"
+    regex: "(?<!while )\\b[A-Za-z_][A-Za-z0-9_.]*\\.count > 1(,| &&) [A-Za-z_][A-Za-z0-9_.]*\\.hasSuffix\\(\"/\"\\)|\\.hasSuffix\\(\"/\"\\)( && [A-Za-z_][A-Za-z0-9_.]*\\.count > 1)? \\? String\\([A-Za-z_$][A-Za-z0-9_.$]*\\.dropLast\\(\\)\\)"
+    excluded_match_kinds:
+      - comment
+      - doccomment
+    message: "A path without its trailing slash is PathKey.plain (or standard): a hand trim turns `/` into an empty path"
+    severity: error
+  path_real_standard:
+    included: "Sources/.*\\.swift"
+    excluded: "Sources/DrakkarModel/Worktrees/PathKey\\.swift"
+    regex: "PathKey\\.real\\([^\\n]*\\.standardizedFileURL\\)"
+    excluded_match_kinds:
+      - comment
+      - doccomment
+    message: "A real path after `..` is taken out by the text is PathKey.real(standardizing:)"
+    severity: error
+  path_private:
+    included: "Sources/.*\\.swift"
+    excluded: "Sources/DrakkarModel/Worktrees/PathKey\\.swift"
+    regex: "\"/private\\b"
+    excluded_match_kinds:
+      - comment
+      - doccomment
+    message: "/var and /private/var are one folder: PathKey.withoutPrivate, real or normalized, not a list of its own"
     severity: error
   test_support_imports:
     included: "Tests/DrakkarTestSupport/.*\\.swift"
@@ -215,6 +248,21 @@ custom_rules:
     regex: "[lL]og\\??\\.(debug|info|notice|error|fault)\\(\\s*\"[^\"\\n]*\\\\\\((String\\(describing: )?(error|failure)(\\.localizedDescription)?\\)"
     message: "ERR-2: the message is public and reaches the log file unredacted; log an error with error(_:error:context:)"
     severity: error
+  error_text_direct:
+    included: "Sources/(DrakkarUI|DrakkarState|DrakkarMachineLink|DrakkarHost|DrakkarHostDarwin|DrakkarServices|DrakkarProtocol|DrakkarLocalFiles|DrakkarCore|DrakkarRemote|DrakkarHostLinux)/.*\\.swift"
+    excluded:
+      # fix/review-leftovers changes these; drop after it merges.
+      - "Sources/Drakkar(Host|Services)/Connections/.*"
+      - "Sources/DrakkarHost/Tools/HostEngine\\+ConnectionTools\\.swift"
+      - "Sources/DrakkarServices/Automations/MacAutomationConnections\\.swift"
+      - "Sources/DrakkarProtocol/(Automations/HostAutomations|Claude/HostSessionStore|RPC/HostError\\+Sentence)\\.swift"
+      - "Sources/DrakkarHostLinux/Process/SpawnRunner\\.swift"
+    regex: "^(?![^\\n]*(DrakkarLog|[lL]og\\w*\\??\\.(debug|info|notice|warning|error|fault)\\())[^\\n]*?(\\.localizedDescription\\b|\\b(error|failure|err)\\??\\.(description|sentence)\\b(?!\\s*\\()|\\\\\\((String\\(describing: *)?(error|failure|err)\\))"
+    excluded_match_kinds:
+      - comment
+      - doccomment
+    message: "ERR-4: words of an error for people are ErrorText.of(error), its type's UserFacingError.sentence; the raw error only in a log"
+    severity: error
   no_block_comments:
     regex: "/\\*"
     match_kinds: comment
@@ -243,10 +291,41 @@ custom_rules:
     severity: error
   space_step_literal:
     included: "Sources/.*\\.swift"
-    excluded: "Sources/(Drakkar/Debug|DrakkarUI/Theme)/.*"
-    regex: "\\bScale\\.length\\(\\s*(2|3|4|6|8|10|12|16|20|24|28)(\\.0+)?\\s*\\)"
+    excluded:
+      - "Sources/(Drakkar/Debug|DrakkarUI/Theme)/.*"
+      # Branch fix/review-leftovers moves these onto the 5, 7 and 22 tokens; drop them after it merges.
+      - "Sources/DrakkarUI/Git/(CommitDialog|PushDialogs|UpdateDialog|GitLogFilters)\\.swift"
+    regex: "\\bScale\\.length\\(\\s*(2|3|4|5|6|7|8|10|12|14|16|18|20|22|24|28)(\\.0+)?\\s*\\)"
     excluded_match_kinds: [comment, doccomment]
-    message: "A space-* step is DesignTokens.Space.sN; Scale.length is only for lengths off the spacing scale"
+    message: "A space-* step is DesignTokens.Space.sN, a height or width DesignTokens.Size.sN; Scale.length is only for lengths off both scales"
+    severity: error
+  size_step_literal:
+    included: "Sources/.*\\.swift"
+    excluded: "Sources/(Drakkar/Debug|DrakkarUI/Theme)/.*"
+    regex: "([A-Za-z]*(Height|Width|Row|Line|Column|Header|Side)\\s*(:\\s*CGFloat)?\\s*=|\\b(height|width|minHeight|minWidth|maxHeight|maxWidth|side)\\s*:)\\s*Scale\\.length\\(\\s*(26|30|32|36|40|44)(\\.0+)?\\s*\\)"
+    excluded_match_kinds: [comment, doccomment]
+    message: "A height or width on the size scale is DesignTokens.Size.sN, or a named size-* token when several parts share it"
+    severity: error
+  size_from_space:
+    included: "Sources/.*\\.swift"
+    excluded: "Sources/(Drakkar/Debug|DrakkarUI/Theme)/.*"
+    regex: "([A-Za-z]*(Height|Width)\\s*(:\\s*CGFloat)?\\s*=|\\.frame\\([^)]*\\b(width|height|minWidth|minHeight|maxWidth|maxHeight)\\s*:)\\s*(DesignTokens\\.|Theme\\.)?Space\\.s[0-9]+\\b"
+    excluded_match_kinds: [comment, doccomment]
+    message: "A height or width is a size (DesignTokens.Size), a space-* step is for paddings and gaps"
+    severity: error
+  radius_literal:
+    included: "Sources/DrakkarUI/.*\\.swift"
+    excluded: "Sources/DrakkarUI/Theme/.*"
+    regex: "(\\b(cornerRadius|xRadius|yRadius)\\s*:\\s*[0-9.]+\\b|\\bcornerRadius\\s*=\\s*[1-9]|static let \\w*[Rr]adius\\s*(:\\s*CGFloat)?\\s*=\\s*[0-9.]+\\b)"
+    excluded_match_kinds: [comment, doccomment]
+    message: "A corner radius is a radius-* token (DesignTokens.Radius); a new one goes into Design/tokens.json first"
+    severity: error
+  stroke_literal:
+    included: "Sources/DrakkarUI/.*\\.swift"
+    excluded: "Sources/DrakkarUI/Theme/.*"
+    regex: "(\\blineWidth\\s*[:=]\\s*[0-9.]+\\b|\\bIconView\\([^)]*\\bsize\\s*:\\s*[0-9.]+\\b)"
+    excluded_match_kinds: [comment, doccomment]
+    message: "A line width or an icon size is a named constant (Metrics.borderWidth, the component's metrics), not a number in place"
     severity: error
   font_size_literal:
     included: "Sources/.*\\.swift"
@@ -254,6 +333,61 @@ custom_rules:
     regex: "\\bScale\\.font\\(\\s*[0-9.]+\\s*\\)"
     excluded_match_kinds: [comment, doccomment]
     message: "A font size is a text style in Design/tokens.json (DesignTokens.Text.<style>.size or .nsFont)"
+    severity: error
+  font_style_by_hand:
+    included: "Sources/(DrakkarUI|Drakkar|DrakkarTerminal)/.*\\.swift"
+    excluded: "Sources/(Drakkar/Debug|DrakkarUI/Theme)/.*"
+    regex: "(\\bresized\\(to:\\s*[0-9.]|\\bTextStyle\\(|(systemFont|monospacedSystemFont|monospacedDigitSystemFont)\\(ofSize:\\s*[0-9.]|\\bFont\\.system\\(size:\\s*[0-9.])"
+    excluded_match_kinds: [comment, doccomment]
+    message: "A font is a text style in Design/tokens.json (DesignTokens.Text.<style>.nsFont); a new one goes there first"
+    severity: error
+  colour_through_theme:
+    included: "Sources/(DrakkarUI|Drakkar)/.*\\.swift"
+    excluded: "Sources/DrakkarUI/Theme/.*"
+    regex: "\\bDesignTokens\\.Color\\b"
+    excluded_match_kinds: [comment, doccomment]
+    message: "A colour of the interface is read as Theme.Color; other tokens as DesignTokens"
+    severity: error
+  kit_copy:
+    included: "Sources/DrakkarUI/.*\\.swift"
+    excluded: "Sources/DrakkarUI/(Components|Theme)/.*"
+    regex: "(\\bText\\(\"✓\"\\)|\\bCircle\\(\\)\\s*\\.fill\\([^)]*\\bstatus|\\bstatusErrorFill\\.color\\b)"
+    excluded_match_kinds: [comment, doccomment]
+    message: "A tick, a status dot or a red box in SwiftUI is the kit's (SettingsTick, StatusDot, ProblemBox in Components/SwiftUIKit.swift)"
+    severity: error
+  window_title_case:
+    included: "Sources/DrakkarUI/.*\\.swift"
+    regex: "(\\b(MenuItem|menuItem|KitButton|ChromeButton)\\(|\\b(label|title):)\\s*\"[A-Z][a-z]+( [^\"\\s\\\\]+)*? (?!(Review|Finder|Inbox|Git|Mac|This|System|Trash|Welcome|JSON|Meta|Claude|Drakkar|Keymap|Settings|Scratch|Backlog|Sessions|Workspaces|Files|Ask|SSH|MCP|GitHub|Terminal|Markdown|Docker|Linux|Keychain|Agents|Automations|Connections|Flows|Proxy|Machines|General|Appearance|Languages)\\b)[A-Z][a-z]+"
+    excluded_match_kinds: [comment, doccomment]
+    message: "Menus, buttons and titles inside the window are in sentence case (New folder…); Title Case is for the menu bar"
+    severity: error
+  agent_name_in_text:
+    included: "Sources/(DrakkarHost|DrakkarMachineLink|DrakkarState|DrakkarUI)/.*\\.swift"
+    excluded:
+      # The agent's adapter in each layer.
+      - "Sources/(DrakkarHost|DrakkarState)/Claude/"
+      # Setting up a server and the machine cards install Claude Code and sign it in: one agent's screens until a
+      # second one sets up on a machine (as in claude_outside_adapter).
+      - "Sources/DrakkarMachineLink/(ServerSetter|ServerMachines(\\+(Actions|Cards|Known))?|ServerRequirements|MachineState)\\.swift"
+      - "Sources/DrakkarUI/Machines/(MachineSetupView|MachineSetupTaskView|SetupStepParts)\\.swift"
+      - "Sources/DrakkarState/MachineScreens/(MachineSetupModel|MachineModels|MachineDetail)\\.swift"
+    regex: "\"[^\"\\n]*\\b([Cc]laude (tabs?|panes?|is working|works|waits)|Claude( Code)?)\\b"
+    excluded_match_kinds: [comment, doccomment]
+    message: "A line about every agent says agent or agents (2 agent tabs); a line about one agent takes its words from its definition: kind.displayName, kind.productName, kind.signInCommand"
+    severity: error
+  hand_made_plural:
+    included: "Sources/.*\\.swift"
+    excluded:
+      # fix/review-leftovers changes these and GitText.count; drop after it merges.
+      - "Sources/DrakkarCore/Automations/ConnectionViews\\.swift"
+      - "Sources/DrakkarState/Automations/ConnectionToolBroker\\.swift"
+      - "Sources/DrakkarState/Git/GitScreenServices\\.swift"
+      - "Sources/DrakkarUI/Git/(CheckoutDialog|GitFeature|GitLogPanel)\\.swift"
+      # Grouped digits, `200,000 rows`: plural writes the count plain.
+      - "Sources/DrakkarUI/Files/FilesStatusFit\\.swift"
+    regex: "== ?1 \\? \"([^\"]*\" : \"e?s[\" ]|[^\"]*\\b1 [a-z][^\"]*\" : \"[^\"]*\\\\\\(|([a-z ]+)\" : \"\\2e?s\"|([a-z ]*)y\" : \"\\3ies\")"
+    excluded_match_kinds: [comment, doccomment]
+    message: "A count with its noun is plural(count, one, many): 1 file, 2 files, 2 copies; only a verb that agrees with it stays a ternary"
     severity: error
   no_design_refs:
     regex: "\\.dc\\.html\\b"
@@ -273,13 +407,13 @@ custom_rules:
     included: "Sources/.*\\.swift"
     excluded:
       # The agent's adapter in each layer.
-      - "Sources/Drakkar(Host|Model|Protocol|Services|State)/Claude/"
+      - "Sources/Drakkar(Host|LocalFiles|Model|Protocol|Services|State)/Claude/"
       # Composition roots pick the agent: the app target only wires (ARCH-9), its Debug harnesses drive Claude
-      # as tests do; the server's host is wired in DrakkarHostCommand; AgentAdapters lists the adapters.
+      # as tests do; the server's host is wired in DrakkarHostCommand; KnownAgents lists the agents.
       - "Sources/Drakkar/"
       - "Sources/drakkar-host/DrakkarHostCommand\\.swift"
-      - "Sources/DrakkarServices/AgentAdapters\\.swift"
-      # The kinds and what each is: AgentKind, its mark and its colour.
+      - "Sources/DrakkarModel/Agents/KnownAgents\\.swift"
+      # The kinds, a case for each agent, and the colour of each kind's mark.
       - "Sources/DrakkarModel/Project/Project\\.swift"
       - "Sources/DrakkarUI/(Components/AgentMark|Theme/Theme)\\.swift"
       # The protocol only grows: agent setup carries Claude's setup values and answers its old `claude` names.
@@ -288,10 +422,11 @@ custom_rules:
       - "Sources/DrakkarCore/Machines/SavedServer\\.swift"
       # Setting up a server and the machine cards install Claude Code, sign it in and read its version and its
       # settings' proxy: one agent's screens until a second one sets up on a machine.
-      - "Sources/DrakkarMachineLink/(ServerSetter|ServerMachines(\\+(Actions|Cards|Known))?|MachineState)\\.swift"
-      - "Sources/DrakkarUI/Machines/(MachineSetupModel|MachineSetupView|MachineSetupTaskView|SetupStepParts|MachineModels|MachineDetail)\\.swift"
+      - "Sources/DrakkarMachineLink/(ServerSetter|ServerMachines(\\+(Actions|Cards|Known))?|ServerRequirements|MachineState)\\.swift"
+      - "Sources/DrakkarUI/Machines/(MachineSetupView|MachineSetupTaskView|SetupStepParts)\\.swift"
+      - "Sources/DrakkarState/MachineScreens/(MachineSetupModel|MachineModels|MachineDetail)\\.swift"
       - "Sources/DrakkarState/Machines/AgentProxyStore\\.swift"
-    regex: "\\b[Cc]laude\\w*"
+    regex: "\\w*[Cc]laude\\w*"
     excluded_match_kinds: [comment, doccomment, string]
     message: "ARCH-10: Claude's code lives in its adapter (a Claude folder); elsewhere speak of the agent of a kind: adapters[kind], kind.productName, AgentKind.defaultAgent"
     severity: error

@@ -44,10 +44,15 @@ package enum ConnectionEnv {
         connection.firstIndex(of: ".").map { String(connection[connection.index(after: $0)...]) } ?? connection
     }
 
-    /// Returns whether Scratch's agent gets a secret in `variable`: not one its program keeps for itself
+    /// Returns whether Scratch's agent gets a secret in `variable`: not one any agent's program keeps for itself
     /// (``AgentKind/ownsVariable(_:)``).
     package static func reachesScratch(_ variable: String) -> Bool {
-        !AgentKind.defaultAgent.ownsVariable(variable)
+        owner(of: variable) == nil
+    }
+
+    /// The agent whose program keeps `variable` for itself, `nil` when none does.
+    package static func owner(of variable: String) -> AgentKind? {
+        AgentKind.agents.first { $0.ownsVariable(variable) }
     }
 
     /// Picks the secrets the agents of `target` get, each variable once: a project's, those bound to it; Scratch's,

@@ -75,8 +75,20 @@ package actor FlowPluginImporter: FlowPluginImports {
     }
 
     /// `imported.json`: `{"version": 2, …}`.
-    private var sourcesFile: VersionedFile<StoredRecords> {
-        VersionedFile(url: sourcesURL, version: 2)
+    var sourcesFile: VersionedFile<StoredRecords> {
+        VersionedFile(url: sourcesURL, versions: SourcesVersions.self)
+    }
+
+    private enum SourcesVersions: Int, DataFileVersions {
+        case v2 = 2
+
+        static let kind = DataFileKind.userData
+
+        func upgraded(_ file: JSONValue) -> JSONValue? {
+            switch self {
+            case .v2: nil
+            }
+        }
     }
 
     /// Where an unreadable `imported.json` is moved.
@@ -171,9 +183,7 @@ package actor FlowPluginImporter: FlowPluginImports {
             try? FileManager.default.removeItem(at: staging)
             throw error
         }
-        var path = source.path(percentEncoded: false)
-        if path.count > 1, path.hasSuffix("/") { path.removeLast() }
-        return try finish(staging, source: .folder(path), slug: nil)
+        return try finish(staging, source: .folder(PathKey.plain(source)), slug: nil)
     }
 
     package func stage(git input: String) async throws(FlowPluginError) -> FlowPluginStage {
@@ -235,7 +245,7 @@ package actor FlowPluginImporter: FlowPluginImports {
         do {
             try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         } catch {
-            throw .writeFailed(error.localizedDescription)
+            throw .writeFailed(ErrorText.of(error))
         }
         return root.appending(path: Self.stagePrefix + UUID().uuidString, directoryHint: .isDirectory)
     }
@@ -267,7 +277,7 @@ package actor FlowPluginImporter: FlowPluginImports {
             )
         } catch {
             try? FileManager.default.removeItem(at: staging)
-            throw error as? FlowPluginError ?? .writeFailed(error.localizedDescription)
+            throw error as? FlowPluginError ?? .writeFailed(ErrorText.of(error))
         }
     }
 
@@ -292,7 +302,7 @@ package actor FlowPluginImporter: FlowPluginImports {
                 try replace(folder(name), with: staging)
             }
         } catch {
-            throw .writeFailed(error.localizedDescription)
+            throw .writeFailed(ErrorText.of(error))
         }
         if allowing, let key {
             try approve(key)
@@ -396,11 +406,13 @@ package actor FlowPluginImporter: FlowPluginImports {
         try write(updated)
     }
 
+    /// Writes the records, unless the file on disk is one that could not be moved aside.
     private func write(_ updated: [String: Record]) throws(FlowPluginError) {
+        let sourcesFile = sourcesFile
         do throws(VersionedFileError) {
-            try sourcesFile.write(StoredRecords(plugins: updated))
+            try sourcesFile.replace(with: StoredRecords(plugins: updated))
         } catch {
-            throw .writeFailed(error.sentence)
+            throw .writeFailed(ErrorText.of(error))
         }
         records = updated
     }
@@ -446,7 +458,7 @@ package actor FlowPluginImporter: FlowPluginImports {
     }
 
     /// What `imported.json` keeps of a plugin.
-    private struct Record: Codable, Sendable, Equatable {
+    struct Record: Codable, Sendable, Equatable {
         var source: FlowPluginSource
         /// The newest copy's folder, `<slug>@<version>`.
         var current: String
@@ -454,7 +466,7 @@ package actor FlowPluginImporter: FlowPluginImports {
         var loaded: String?
     }
 
-    private struct StoredRecords: Codable, Sendable {
+    struct StoredRecords: Codable, Sendable {
         var plugins: [String: Record]
     }
 
@@ -693,7 +705,7 @@ package actor FlowPluginImporter: FlowPluginImports {
             } catch let error as FlowPluginError {
                 throw error
             } catch {
-                throw .writeFailed(error.localizedDescription)
+                throw .writeFailed(ErrorText.of(error))
             }
         }
 
@@ -707,7 +719,7 @@ package actor FlowPluginImporter: FlowPluginImports {
             depth: Int,
             chain: [String]
         ) throws(FlowPluginError) {
-            guard depth <= FlowPluginImporter.linkDepth, let real = FlowPluginImporter.realPath(URL(filePath: path)),
+            guard depth <= FlowPluginImporter.linkDepth, let real = PathKey.realIfPresent(path),
                 !chain.contains(where: { PathKey.isWithin($0, real) })
             else { throw .linksOut(shown) }
             let manager = FileManager.default
@@ -737,7 +749,7 @@ package actor FlowPluginImporter: FlowPluginImports {
             } catch let error as FlowPluginError {
                 throw error
             } catch {
-                throw .writeFailed(error.localizedDescription)
+                throw .writeFailed(ErrorText.of(error))
             }
         }
     }
@@ -748,7 +760,7 @@ package actor FlowPluginImporter: FlowPluginImports {
     /// folder in its own words, which breaks once the copy moves. A link that stays in is kept: what
     /// it leads to is in the copy, and in the key.
     private static func outsideLinks(in folder: URL) -> [String] {
-        guard let base = realPath(folder) else { return links(in: folder) }
+        guard let base = PathKey.realIfPresent(folder) else { return links(in: folder) }
         return links(in: folder).filter { relative in
             let path = folder.appending(path: relative).path(percentEncoded: false)
             guard insideTarget(path, base: base) != nil,
@@ -762,7 +774,7 @@ package actor FlowPluginImporter: FlowPluginImports {
     /// (`""` for the folder itself); `nil` for a link written absolute or leading anywhere else.
     private static func insideTarget(_ path: String, base: String) -> String? {
         guard let written = try? FileManager.default.destinationOfSymbolicLink(atPath: path),
-            !written.hasPrefix("/"), let target = realPath(URL(filePath: path))
+            !written.hasPrefix("/"), let target = PathKey.realIfPresent(path)
         else { return nil }
         return PathKey.relative(target, to: base)
     }
@@ -811,16 +823,9 @@ package actor FlowPluginImporter: FlowPluginImports {
         mayLeave: Bool,
         limits: Limits
     ) throws(FlowPluginError) {
-        guard let base = realPath(source) else { throw .writeFailed(source.lastPathComponent) }
+        guard let base = PathKey.realIfPresent(source) else { throw .writeFailed(source.lastPathComponent) }
         var copy = PluginCopy(base: base, mayLeave: mayLeave, limits: limits)
         try copy.copyTree(base, shown: "", to: destination)
-    }
-
-    /// The path of `url` with every symlink resolved, `nil` when it leads to nothing.
-    private static func realPath(_ url: URL) -> String? {
-        guard let resolved = realpath(url.path(percentEncoded: false), nil) else { return nil }
-        defer { free(resolved) }
-        return String(cString: resolved)
     }
 
     /// The symlinks under `folder` but `.git`, by relative path.
@@ -914,9 +919,7 @@ package actor FlowPluginImporter: FlowPluginImports {
 
     /// The home folder without a trailing slash, for `~` in a source's text.
     package static var home: String {
-        var path = FileManager.default.homeDirectoryForCurrentUser.path(percentEncoded: false)
-        if path.hasSuffix("/") { path.removeLast() }
-        return path
+        PathKey.plain(FileManager.default.homeDirectoryForCurrentUser)
     }
 
     private static func reason(_ error: any Error) -> String {
@@ -925,7 +928,7 @@ package actor FlowPluginImporter: FlowPluginImports {
         case GitError.timedOut: "it took too long"
         case GitError.gitNotFound: "git is not installed"
         case PersistenceError.writeFailed(_, let reason), PersistenceError.readFailed(_, let reason): reason
-        default: error.localizedDescription
+        default: ErrorText.of(error)
         }
     }
 
@@ -989,7 +992,7 @@ package actor FlowPluginImporter: FlowPluginImports {
             }
         } catch {
             try? FileManager.default.removeItem(at: staging)
-            throw .writeFailed(error.localizedDescription)
+            throw .writeFailed(ErrorText.of(error))
         }
     }
 }

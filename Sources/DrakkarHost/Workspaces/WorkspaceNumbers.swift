@@ -15,10 +15,20 @@ import DrakkarModel
 struct WorkspaceNumbers: Sendable {
     static let fileName = ".drakkar-workspace-numbers.json"
 
-    private struct Saved: Codable, Sendable {
-        static let currentVersion = 1
-
+    struct Saved: Codable, Sendable {
         var highest: Int
+    }
+
+    private enum Versions: Int, DataFileVersions {
+        case v1 = 1
+
+        static let kind = DataFileKind.userData
+
+        func upgraded(_ file: JSONValue) -> JSONValue? {
+            switch self {
+            case .v1: nil
+            }
+        }
     }
 
     private struct Kept {
@@ -34,7 +44,8 @@ struct WorkspaceNumbers: Sendable {
         kept(in: folder).highest
     }
 
-    /// Keeps the number of `name` in `folder` when that `ws-N` is above the one kept.
+    /// Keeps the number of `name` in `folder` when that `ws-N` is above the one kept; a broken file is set aside
+    /// first, and an unreadable one is not written over.
     ///
     /// A failed write goes to the log: the next name still passes every folder, worktree and branch in use.
     func raise(to name: String, in folder: URL) {
@@ -49,8 +60,9 @@ struct WorkspaceNumbers: Sendable {
             )
             return
         }
+        let file = Self.file(in: folder)
         do throws(VersionedFileError) {
-            try Self.file(in: folder).write(Saved(highest: number))
+            try file.replace(with: Saved(highest: number))
         } catch {
             log.error("The workspace numbers were not kept", error: error, context: folder.path(percentEncoded: false))
         }
@@ -83,11 +95,10 @@ struct WorkspaceNumbers: Sendable {
         }
     }
 
-    private static func file(in folder: URL) -> VersionedFile<Saved> {
+    static func file(in folder: URL) -> VersionedFile<Saved> {
         VersionedFile(
             url: folder.appending(path: fileName),
-            version: Saved.currentVersion,
-            oldestVersion: 1,
+            versions: Versions.self,
             mode: 0o600
         )
     }

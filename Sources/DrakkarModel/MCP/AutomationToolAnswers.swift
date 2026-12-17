@@ -301,9 +301,9 @@ package enum AutomationToolAnswers {
         do {
             return try Automation.parse(try JSONEncoder().encode(JSONValue.object(object)))
         } catch let error as AutomationFileError {
-            throw AutomationToolRefusal(error.description)
+            throw AutomationToolRefusal(ErrorText.of(error))
         } catch {
-            throw AutomationToolRefusal("The settings can't be read: \(error)")
+            throw AutomationToolRefusal("The settings can't be read: \(ErrorText.of(error))")
         }
     }
 
@@ -359,8 +359,7 @@ package enum AutomationToolAnswers {
 
     /// The folder of a project as an automation names it, with no `/` at its end.
     package static func projectPath(of root: URL) -> String {
-        let path = root.path(percentEncoded: false)
-        return path.count > 1 && path.hasSuffix("/") ? String(path.dropLast()) : path
+        PathKey.plain(root)
     }
 
     /// The changes `files` and `delete_files` ask for, checked before anything is written.

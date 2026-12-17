@@ -1,6 +1,6 @@
 import DrakkarProtocol
 import DrakkarRemote
-import DrakkarUI
+import DrakkarState
 import Foundation
 
 /// The command that fixes what a server lacks: the words run with sudo, as the setup shows them and runs them.

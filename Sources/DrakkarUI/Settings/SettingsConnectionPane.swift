@@ -157,7 +157,7 @@ struct ConnectionPane: View {
                 try await store.allow(name, shown: shown)
                 state.changeProblems[name] = nil
             } catch {
-                state.changeProblems[name] = error.description
+                state.changeProblems[name] = ErrorText.of(error)
             }
         }
     }
@@ -199,7 +199,7 @@ struct ConnectionPane: View {
                     state.select(newName)
                 }
             } catch {
-                let reason = error.description
+                let reason = ErrorText.of(error)
                 // Nothing was renamed: the field shows the name the list does, the reason under it.
                 state.renameProblem = ConnectionRenameProblem(
                     connection: name,
@@ -236,7 +236,7 @@ private struct ConnectionServerBody: View {
         .padding(.bottom, ConnectionsMetrics.propsBottom)
         ConnectionSectionLabel(title: "Config") {
             Text(isWaiting ? "Read-only here until you allow it." : "A change reconnects when you leave the editor.")
-                .font(fonts.font(DesignTokens.Text.caption, size: ConnectionsMetrics.hintSize))
+                .font(fonts.font(DesignTokens.Text.hint))
                 .foregroundStyle(Theme.Color.textMuted.color)
         }
         editor
@@ -267,7 +267,7 @@ private struct ConnectionServerBody: View {
             .padding(.bottom, ConnectionsMetrics.toolsBottom)
         } else {
             Text(ConnectionsPage.toolsHint(waitsForSignIn: signsIn && !model.signIns.isSignedInAnywhere(entry.name)))
-                .font(fonts.font(DesignTokens.Text.caption, size: ConnectionsMetrics.hintSize))
+                .font(fonts.font(DesignTokens.Text.hint))
                 .foregroundStyle(Theme.Color.textMuted.color)
                 .padding(.horizontal, ConnectionsMetrics.sideInset)
                 .padding(.bottom, ConnectionsMetrics.propsBottom)
@@ -322,7 +322,7 @@ private struct ConnectionServerBody: View {
                 state.changeProblems[name] = nil
                 await state.refreshValues(of: name, secrets: parsed.secretNames, store: store)
             } catch {
-                state.changeProblems[name] = error.description
+                state.changeProblems[name] = ErrorText.of(error)
             }
         }
     }
@@ -400,7 +400,7 @@ private struct ConnectionSSHBody: View {
                 }
             }
             Text(ConnectionsPage.serverKeysHint(entry.name))
-                .font(fonts.font(DesignTokens.Text.caption, size: ConnectionsMetrics.hintSize))
+                .font(fonts.font(DesignTokens.Text.hint))
                 .foregroundStyle(Theme.Color.textMuted.color)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -501,11 +501,11 @@ private struct ConnectionSSHBody: View {
                     try await store.save(connection, replacing: replacing)
                     state.changeProblems[name] = nil
                 } catch {
-                    state.changeProblems[name] = error.description
+                    state.changeProblems[name] = ErrorText.of(error)
                 }
             }
         } catch {
-            state.changeProblems[name] = error.description
+            state.changeProblems[name] = ErrorText.of(error)
         }
     }
 }
@@ -644,7 +644,7 @@ struct ConnectionKeychainNote: View {
 
     var body: some View {
         Text("in Keychain")
-            .font(fonts.font(DesignTokens.Text.caption, size: ConnectionsMetrics.hintSize))
+            .font(fonts.font(DesignTokens.Text.hint))
             .foregroundStyle(Theme.Color.textMuted.color)
     }
 }
@@ -735,7 +735,7 @@ struct ConnectionHintLine: View {
 
     var body: some View {
         Text(text)
-            .font(fonts.font(DesignTokens.Text.caption, size: ConnectionsMetrics.hintSize))
+            .font(fonts.font(DesignTokens.Text.hint))
             .foregroundStyle(Theme.Color.textMuted.color)
             .fixedSize(horizontal: false, vertical: true)
             .padding(ConnectionsMetrics.hintInsets)
@@ -758,6 +758,7 @@ private struct ConnectionConfigProblem: View {
         .fixedSize(horizontal: false, vertical: true)
         .padding(ConnectionsMetrics.errorInsets)
         .frame(maxWidth: .infinity, alignment: .leading)
+        // swiftlint:disable:next kit_copy - a strip under the JSON editor, edge to edge with a red top line
         .background(Theme.Color.statusErrorFill.color)
         .background(alignment: .top) { Theme.Color.statusError.color.frame(height: 1) }
     }

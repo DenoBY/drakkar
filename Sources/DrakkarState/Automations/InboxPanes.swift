@@ -41,7 +41,7 @@ package final class InboxPanes: InboxSessions {
     }
 
     private var folder: AutomationSessionFolder? {
-        services.map { AutomationSessionFolder(folder: $0.folder) }
+        services?.sessionFolder
     }
 
     /// Removes what the sessions of a Drakkar that crashed left: their servers' config can hold secrets.
@@ -54,6 +54,16 @@ package final class InboxPanes: InboxSessions {
     /// The pane of the item's session, `nil` when none lives.
     package func pane(ofItem id: UUID) -> PaneModel? {
         panes[id]
+    }
+
+    /// The folder of the pane's session as people read it on its machine, `~` for that machine's home.
+    package func shownFolder(of pane: PaneModel) -> String {
+        PathKey.tilde(pane.directory, home: machineHome(of: pane))
+    }
+
+    /// The home folder of the machine the pane's session runs on; `nil` when not known.
+    func machineHome(of pane: PaneModel) -> URL? {
+        app?.home(of: servers[pane.id]?.host)
     }
 
     /// True when the item shows its terminal in place of the card.

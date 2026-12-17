@@ -46,7 +46,7 @@ final class AgentWorkspacesHarness {
         var settings = Settings()
         settings.worktreesFolder = root.appending(path: "wt").path(percentEncoded: false)
         let services = StoreServices(
-            git: git,
+            git: MachineGit(git: git, workspaceSettings: HostWorkspaceSettings(client: thisMac.client)),
             worktrees: homes.worktrees(
                 git: git,
                 workspaceSettings: HostWorkspaceSettings(client: thisMac.client),
@@ -68,14 +68,14 @@ final class AgentWorkspacesHarness {
             fileWatcher: SystemFileWatcher(folders: FSEventsWatcher()),
             folderWatcher: HostFolderWatcher(client: thisMac.client),
             files: ThisMacHost.fileProbe(of: thisMac.client),
-            workspaceSettings: HostWorkspaceSettings(client: thisMac.client),
             agentFiles: HostAgentFiles(client: thisMac.client),
             inventory: HostWorktrees(client: thisMac.client),
             occupancy: HostWorktrees(client: thisMac.client),
             commandLines: DarwinProcessTable(),
             leftBehind: HostWorktrees(client: thisMac.client),
+            createFolder: { try FolderMaker().make(at: $0) }
         )
-        store = AppStore(services: services, thisMac: thisMac)
+        store = AppStore(services: services, thisMac: thisMac, commandShortcut: Keymap.keys(ofNamed:in:))
         let pool = TerminalPool(app: terminalApp, store: store, files: LocalMacFiles())
         hooks = WindowHooks()
         coordinator = WindowCoordinator(store: store, pool: pool, hooks: hooks)
@@ -154,7 +154,7 @@ final class AgentWorkspacesHarness {
             center.store(for: backend).review(child)
             backend.show(.review)
             await settle()
-            hooks.merge?(backend, child)
+            hooks.perform(.merge(backend, child))
         } else if state == "targets", let child = children.first {
             center.store(for: backend).review(child)
             backend.show(.review)
@@ -165,7 +165,7 @@ final class AgentWorkspacesHarness {
             center.store(for: backend).review(parent)
             backend.show(.review)
             await settle()
-            hooks.deleteWorkspace?(backend, parent)
+            hooks.perform(.deleteWorkspace(backend, parent))
         } else {
             backend.open(parent)
         }

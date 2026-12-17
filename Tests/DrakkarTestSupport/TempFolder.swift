@@ -1,3 +1,4 @@
+import DrakkarModel
 import Foundation
 
 /// A temporary folder at its real path, deleted with the object.
@@ -9,11 +10,7 @@ package final class TempFolder: Sendable {
             .appending(path: "drakkar-tests-\(UUID().uuidString)", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
         // Claude Code names project folders after real paths: /private/var, not /var.
-        let real = realpath(base.path(percentEncoded: false), nil).map { path in
-            defer { free(path) }
-            return String(cString: path)
-        }
-        url = URL(filePath: real ?? base.path(percentEncoded: false), directoryHint: .isDirectory)
+        url = URL(filePath: PathKey.real(base), directoryHint: .isDirectory)
     }
 
     deinit {

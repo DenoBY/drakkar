@@ -423,13 +423,15 @@ struct GroupFinishTests {
         disk.app.handle(ClaudeHookEvent(name: .userPromptSubmit, sessionID: "main", agentID: main.agentID))
         #expect(main.displayStatus.isBusy, "\(main.displayStatus)")
 
-        let result = await setup.review.mergeGroupForAgent(setup.model, deleteAfter: false, caller: "pane-1")
+        let own = try #require(setup.root.tabs(for: setup.model).first?.orderedPanes.first)
+        let result = try await setup.root.mergeByAgent(setup.model, caller: own.agentID)
 
-        #expect(!result.isMerged)
+        #expect(result.isError)
         #expect(
-            result.refusal
-                == "main in api has uncommitted changes and an agent working there — the merge would put them aside "
-                + "under it until every project is in. Try again when it stops"
+            result.text
+                == "Not merged: login stopped; projects merged before were put back where they could be:\n"
+                + "- api: main in api has uncommitted changes and an agent working there — the merge would put them "
+                + "aside under it until every project is in. Try again when it stops\n- web: not merged"
         )
         #expect(try await head(setup.api, disk) == apiBefore)
         #expect(try await head(setup.web, disk) == webBefore)
@@ -437,8 +439,8 @@ struct GroupFinishTests {
         #expect(try await disk.git("stash", "list", in: setup.api).isEmpty)
 
         // The agent's own merge goes in: its working is the call itself.
-        let own = await setup.review.mergeGroupForAgent(setup.model, deleteAfter: false, caller: main.agentID)
-        #expect(own.isMerged, "\(String(describing: own.refusal)) \(own.projects)")
+        let mains = try await setup.root.mergeByAgent(setup.model, caller: main.agentID)
+        #expect(mains.text.hasPrefix("Merged login, every project:"), "\(mains.text)")
         #expect(try String(contentsOf: setup.api.appending(path: "notes.txt"), encoding: .utf8) == "agent's draft\n")
     }
 
@@ -462,10 +464,10 @@ struct GroupFinishTests {
             }
         )
 
-        let result = await review.mergeGroupForAgent(setup.model, deleteAfter: false, caller: "pane-1")
+        let result = try await setup.root.mergeByAgent(setup.model)
 
         #expect(held.withLock { $0 } == true)
-        #expect(result.isMerged, "\(String(describing: result.refusal)) \(result.projects)")
+        #expect(result.text.hasPrefix("Merged login, every project:"), "\(result.text)")
         #expect(!review.isRunning)
         #expect(try await head(setup.api, setup.disk) != apiBefore)
     }
@@ -540,14 +542,15 @@ struct GroupFinishTests {
         await refresh(setup.root)
         let apiMain = try await head(setup.api, disk)
 
-        let result = await setup.review.mergeGroupForAgent(child, deleteAfter: false, caller: "pane-1")
+        let result = try await setup.root.mergeByAgent(child)
 
-        #expect(result.isMerged, "\(result.answer(undo: TrashKeeper.undoWindow))")
-        #expect(result.projects.map(\.line) == ["api → feature/login · 1 commit"])
-        #expect(result.leftOut == ["web"])
+        let name = setup.root.toolName(of: child)
+        #expect(
+            result.text
+                == "Merged \(name), every project:\n- api → feature/login · 1 commit\nNo commits, left out: web."
+        )
         #expect(disk.exists(setup.worktree("api").appending(path: "child.txt")))
         #expect(try await head(setup.api, disk) == apiMain)
-        #expect(result.answer(undo: TrashKeeper.undoWindow).hasPrefix("Merged "))
     }
 
     @Test("A merge or rebase stopped in one project blocks Merge and names the project")

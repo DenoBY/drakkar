@@ -156,9 +156,9 @@ package struct WorktreeTrash: Sendable {
         let folder = record.trashEntry
         // `lstat`: a link in the entry's place goes itself, never what it points to.
         var info = stat()
-        guard lstat(lstatPath(folder), &info) == 0 else { return }
+        guard lstat(PathKey.plain(folder), &info) == 0 else { return }
         do {
-            try FileManager.default.removeItem(atPath: lstatPath(folder))
+            try FileManager.default.removeItem(atPath: PathKey.plain(folder))
         } catch {
             throw .fileOperationFailed(path: folder.path(percentEncoded: false), reason: ErrorText.of(error))
         }
@@ -168,14 +168,8 @@ package struct WorktreeTrash: Sendable {
     package static func holdsFolder(_ record: TrashedWorktree) -> Bool {
         [record.trashEntry, record.trashedFolder].allSatisfy { url in
             var info = stat()
-            return lstat(lstatPath(url), &info) == 0 && info.st_mode & S_IFMT == S_IFDIR
+            return lstat(PathKey.plain(url), &info) == 0 && info.st_mode & S_IFMT == S_IFDIR
         }
-    }
-
-    /// The path of `url` without a trailing `/`, with which `lstat` would follow a link.
-    private static func lstatPath(_ url: URL) -> String {
-        let path = url.path(percentEncoded: false)
-        return path.count > 1 && path.hasSuffix("/") ? String(path.dropLast()) : path
     }
 
     /// Drops the record and the mark, leaving the folder and git's entry as they are.
@@ -221,7 +215,7 @@ package struct WorktreeTrash: Sendable {
             let record = TrashedWorktree.decode(data),
             record.version == TrashedWorktree.currentVersion,
             isOneName(record.entry), isOneName(record.name),
-            samePath(record.recordFile, file)
+            PathKey.normalized(record.recordFile) == PathKey.normalized(file)
         else { return nil }
         return record
     }
@@ -236,13 +230,7 @@ package struct WorktreeTrash: Sendable {
             return false
         }
         let path = data.lossyUTF8.trimming(.whitespacesAndNewlines)
-        return samePath(URL(filePath: path), record.recordFile)
-    }
-
-    /// True when two files are one, `/var` and `/private/var` alike.
-    private static func samePath(_ first: URL, _ second: URL) -> Bool {
-        let key = { (url: URL) in url.resolvingSymlinksInPath().standardizedFileURL.path(percentEncoded: false) }
-        return key(first) == key(second)
+        return PathKey.normalized(URL(filePath: path)) == PathKey.normalized(record.recordFile)
     }
 
     /// Takes the entry's lock, so two purges, of this Drakkar or another sharing the trash, never work on

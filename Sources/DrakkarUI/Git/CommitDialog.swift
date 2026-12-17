@@ -15,8 +15,7 @@ private enum CommitMetrics {
     static let listWidth = Scale.length(320)
     /// Space around the file tree: `padding: 6px`.
     static let listInset: CGFloat = DesignTokens.Space.s6
-    static let diffHeader = Scale.length(30)
-    static let diffHeaderFont = DesignTokens.Text.hint.size
+    static let diffHeader: CGFloat = DesignTokens.Size.s30
     /// The message box: `padding: 12px 16px 0`, text inset `8px 10px`, 100 tall (72 for a first commit).
     static let messageTop: CGFloat = DesignTokens.Space.s12
     static let messageHeight = Scale.length(100)
@@ -26,11 +25,11 @@ private enum CommitMetrics {
     /// A taller window gives the message a quarter of the extra height, up to this.
     static let messageMaxHeight = Scale.length(180)
     static let messageInset = Scale.size(width: 10, height: 8)
-    static let messageLineHeight: CGFloat = DesignTokens.Space.s20
+    static let messageLineHeight: CGFloat = DesignTokens.Size.s20
     /// Text sits a point higher in its 20-point line than centring puts it.
     static let baselineNudge: CGFloat = 1
     static let gap: CGFloat = DesignTokens.Space.s6
-    static let amendRow = Scale.length(26)
+    static let amendRow: CGFloat = DesignTokens.Size.s26
     /// The note under Amend: `margin: -2px 0 0 22px`, a 7-point dot 5 down, 18-point lines.
     static let noteIndent = Scale.length(22)
     static let noteLift: CGFloat = DesignTokens.Space.s2
@@ -315,6 +314,7 @@ private final class CommitBody: FlippedView, DialogBody, NSTextViewDelegate {
 
     init(store: CommitStore) {
         self.store = store
+        diffView.keymap = { [weak store] in store?.project.app?.settings.keymap ?? [:] }
         list.inset = CommitMetrics.listInset
         list.onToggle = { [weak store] paths in store?.toggle(paths) }
         list.onSelect = { [weak store] path in store?.select(path) }
@@ -343,7 +343,7 @@ private final class CommitBody: FlippedView, DialogBody, NSTextViewDelegate {
         listScroll.hasVerticalScroller = true
         listScroll.documentView = list
         diffHeader.dividers = [.bottom]
-        diffPath.font = DesignTokens.Text.monoSmall.resized(to: CommitMetrics.diffHeaderFont)
+        diffPath.font = DesignTokens.Text.monoHint.nsFont
         diffKind.font = diffPath.font
         diffHeader.addSubview(diffPath)
         diffHeader.addSubview(diffKind)

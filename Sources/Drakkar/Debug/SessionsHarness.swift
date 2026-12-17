@@ -59,7 +59,7 @@ final class SessionsHarness {
             : ClaudeFolders(environment: environment, home: NSHomeDirectory())
         let (thisMac, thisMacHooks) = AppDelegate.makeThisMacEngine(
             trash: { _ = try trash($0) },
-            storage: ThisMacHost.storage(in: support, appState: appState),
+            storage: ThisMacHost.storage(in: support),
             claude: claude,
             home: homes.home
         )
@@ -89,7 +89,7 @@ final class SessionsHarness {
             )
             : HostSessionStore(client: thisMac.client)
         let services = StoreServices(
-            git: git,
+            git: MachineGit(git: git, workspaceSettings: HostWorkspaceSettings(client: thisMac.client)),
             worktrees: homes.worktrees(
                 git: git,
                 workspaceSettings: HostWorkspaceSettings(client: thisMac.client),
@@ -115,15 +115,15 @@ final class SessionsHarness {
             fileWatcher: watcher,
             folderWatcher: HostFolderWatcher(client: thisMac.client),
             files: ThisMacHost.fileProbe(of: thisMac.client),
-            workspaceSettings: HostWorkspaceSettings(client: thisMac.client),
             agentFiles: HostAgentFiles(client: thisMac.client),
             inventory: HostWorktrees(client: thisMac.client),
             occupancy: HostWorktrees(client: thisMac.client),
             preferences: HostProjectPreferences(client: thisMac.client),
             commandLines: DarwinProcessTable(),
             leftBehind: HostWorktrees(client: thisMac.client),
+            createFolder: { try FolderMaker().make(at: $0) }
         )
-        store = AppStore(services: services, thisMac: thisMac)
+        store = AppStore(services: services, thisMac: thisMac, commandShortcut: Keymap.keys(ofNamed:in:))
         hooks.sessions = mode
         coordinator = WindowCoordinator(
             store: store,
@@ -133,8 +133,7 @@ final class SessionsHarness {
         try? FileManager.default.removeItem(at: support.url)
         let isDemo = realRoot == nil
         if isDemo, let preferences = Self.favourites(of: root, state: state) {
-            let host = ThisMacHostState(projectPreferences: [preferences])
-            try? FileAppStateStore.write(AppState(), host: host, in: support)
+            try? PreferencesFile.write([preferences], in: support.url)
         }
         // The workspaces folder exists as in a real project: the temporary folder is under
         // `/private/var`, which path keys resolve to `/var` only for folders that exist.

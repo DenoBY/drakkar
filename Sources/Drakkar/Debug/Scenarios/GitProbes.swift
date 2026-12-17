@@ -233,7 +233,8 @@ extension UIProbe {
     /// screen.
     func operationBar(in window: NSWindow) -> (bar: NSView, text: String)? {
         let label = views(in: window).compactMap { $0 as? NSTextField }.first { label in
-            Self.operationLeads.contains { label.stringValue.hasPrefix($0) }
+            // A project of a folder of several leads the text: `api · Merge of`.
+            Self.operationLeads.contains { label.stringValue.hasPrefix($0) || label.stringValue.contains(" · \($0)") }
         }
         guard let label, let bar = label.superview else { return nil }
         return (bar, label.stringValue)

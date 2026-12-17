@@ -104,7 +104,7 @@ struct SettingsMenu: View {
                 Text(item.label).font(fonts.field).foregroundStyle(labelColor(item).color)
                 if let note = item.note {
                     Text(note)
-                        .font(fonts.font(DesignTokens.Text.caption, size: SettingsMenuMetrics.noteSize))
+                        .font(fonts.font(DesignTokens.Text.hint))
                         .foregroundStyle(noteColor(item).color)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -132,7 +132,7 @@ struct SettingsMenu: View {
         } label: {
             HStack(spacing: DesignTokens.Space.s8) {
                 if let ticked = item.isTicked {
-                    SettingsTick(isOn: ticked).frame(width: SettingsMetrics.selectTick)
+                    SettingsTick(isOn: ticked).frame(width: MenuTick.column)
                 }
                 if leadingSlot {
                     leading(item).frame(width: SettingsMenuMetrics.slot)
@@ -244,10 +244,9 @@ private enum SettingsMenuMetrics {
         bottom: DesignTokens.Space.s2,
         trailing: DesignTokens.Space.s8
     )
-    static let dividerGap = Scale.length(5)
-    static let twoLineInset = Scale.length(5)
+    static let dividerGap: CGFloat = DesignTokens.Space.s5
+    static let twoLineInset: CGFloat = DesignTokens.Space.s5
     static let noteGap = Scale.length(1)
-    static let noteSize = DesignTokens.Text.hint.size
     /// The › of an item with a submenu.
     static let submenuChevron: CGFloat = 10
     /// The menu's coordinate space, where its items' submenus open.
@@ -298,18 +297,5 @@ extension View {
                     .offset(y: opensUp ? -(height + gap) : height + gap)
             }
         }
-    }
-}
-
-/// The ✓ of the current item, the same in every menu and list of Settings and Workspace settings;
-/// off, it keeps its room so the labels stay in one column.
-struct SettingsTick: View {
-    var isOn: Bool
-    @Environment(\.settingsFonts) private var fonts
-
-    // VoiceOver hears the row selected instead: an invisible ✓ would name every row.
-    var body: some View {
-        Text("✓").font(fonts.small).foregroundStyle(isOn ? Theme.Color.textBody.color : .clear)
-            .accessibilityHidden(true)
     }
 }

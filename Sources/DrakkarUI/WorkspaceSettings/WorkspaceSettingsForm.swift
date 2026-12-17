@@ -221,11 +221,6 @@ final class WorkspaceSettingsForm {
     /// The lines of the copy list as the lists keep them, shown or not: the shared, then the own.
     var copyLines: [String] { draft.sharedRows.map(\.path) + draft.rows.map(\.path) }
 
-    /// The shared lines as the list keeps them, `.drakkar/workspace/` among them while it is shared.
-    var sharedLines: [String] {
-        draft.sharedRows.map(\.path) + (draft.sharesDrakkarFolder ? [Self.drakkarFolderTitle] : [])
-    }
-
     /// The presets Add file or folder suggests, as synced lines.
     var suggestions: [WorkspaceCopyRow] {
         Self.suggestions(disk: disk, list: draft.joinedList)

@@ -1,0 +1,88 @@
+{
+  "projectPreferences" : [
+    {
+      "approvedCommands" : [
+
+      ],
+      "commandsCheckScripts" : false,
+      "copyPaths" : [
+        ".env",
+        "config/local.yml"
+      ],
+      "drakkarFolderKeptLocal" : false,
+      "excludedFolders" : [
+
+      ],
+      "favouriteBranches" : [
+        "main"
+      ],
+      "favouriteSessions" : [
+
+      ],
+      "favouritesOnly" : false,
+      "hideSharedDatabaseWarning" : false,
+      "includedFolders" : [
+
+      ],
+      "languageServersAllowed" : false,
+      "pendingSyncPaths" : [
+
+      ],
+      "removedPresets" : [
+
+      ],
+      "root" : "file:///Users/me/code/shop/",
+      "setupCommand" : "make setup",
+      "skippedCommands" : [
+
+      ],
+      "unstarredBranches" : [
+
+      ],
+      "workspaceNames" : {
+        "/Users/me/code/shop-ws-1" : "cart"
+      },
+      "workspaceSetupAnswered" : false
+    },
+    {
+      "approvedCommands" : [
+
+      ],
+      "commandsCheckScripts" : false,
+      "drakkarFolderKeptLocal" : false,
+      "excludedFolders" : [
+
+      ],
+      "favouriteBranches" : [
+
+      ],
+      "favouriteSessions" : [
+
+      ],
+      "favouritesOnly" : false,
+      "hideSharedDatabaseWarning" : false,
+      "includedFolders" : [
+
+      ],
+      "languageServersAllowed" : false,
+      "pendingSyncPaths" : [
+
+      ],
+      "removedPresets" : [
+
+      ],
+      "root" : "file:///Users/me/code/logs/",
+      "skippedCommands" : [
+
+      ],
+      "unstarredBranches" : [
+
+      ],
+      "workspaceNames" : {
+
+      },
+      "workspaceSetupAnswered" : false
+    }
+  ],
+  "version" : 1
+}

@@ -49,7 +49,7 @@ final class GitHarness {
         let homes = SandboxHomes(root: root)
         let (thisMac, thisMacHooks) = AppDelegate.makeThisMacEngine(
             trash: { _ = try trash($0) },
-            storage: ThisMacHost.storage(in: folder, appState: appState),
+            storage: ThisMacHost.storage(in: folder),
             claude: ClaudeFolders(root: homes.claude.root),
             home: homes.home
         )
@@ -57,7 +57,7 @@ final class GitHarness {
         let watcher = SystemFileWatcher(folders: FSEventsWatcher())
         store = AppStore(
             services: StoreServices(
-                git: git,
+                git: MachineGit(git: git, workspaceSettings: HostWorkspaceSettings(client: thisMac.client)),
                 worktrees: homes.worktrees(
                     git: git,
                     workspaceSettings: HostWorkspaceSettings(client: thisMac.client),
@@ -83,15 +83,16 @@ final class GitHarness {
                 fileWatcher: watcher,
                 folderWatcher: HostFolderWatcher(client: thisMac.client),
                 files: ThisMacHost.fileProbe(of: thisMac.client),
-                workspaceSettings: HostWorkspaceSettings(client: thisMac.client),
                 agentFiles: HostAgentFiles(client: thisMac.client),
                 inventory: HostWorktrees(client: thisMac.client),
                 occupancy: HostWorktrees(client: thisMac.client),
                 preferences: HostProjectPreferences(client: thisMac.client),
                 commandLines: DarwinProcessTable(),
                 leftBehind: HostWorktrees(client: thisMac.client),
+                createFolder: { try FolderMaker().make(at: $0) }
             ),
-            thisMac: thisMac
+            thisMac: thisMac,
+            commandShortcut: Keymap.keys(ofNamed:in:)
         )
         feature = GitFeature(services: GitScreenServices(details: git, files: HostProjectFiles(client: thisMac.client)))
         feature.install(in: hooks)
@@ -285,13 +286,15 @@ final class GitHarness {
     private func firstCommit(_ project: ProjectStore) async {
         await project.newWorkspace(agent: .shell)
         await settle()
-        hooks.commit?(
-            project,
-            CommitRequest(copy: project.main, allFiles: true, message: "Initial commit") { committed in
-                Task { @MainActor in
-                    if committed { await project.firstCommitDone() } else { project.cancelFirstCommit() }
+        hooks.perform(
+            .commit(
+                project,
+                CommitRequest(copy: project.main, allFiles: true, message: "Initial commit") { committed in
+                    Task { @MainActor in
+                        if committed { await project.firstCommitDone() } else { project.cancelFirstCommit() }
+                    }
                 }
-            }
+            )
         )
         guard state == "firstcommit-run" else { return }
         await settle()

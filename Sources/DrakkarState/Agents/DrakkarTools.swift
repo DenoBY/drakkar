@@ -69,7 +69,7 @@ final class DrakkarTools: MCPToolHandler {
     func call(tool: String, arguments: [String: JSONValue], agentID: String) async -> MCPToolResult {
         switch app?.toolCaller(ofAgent: agentID) {
         case nil:
-            return .error("Drakkar has no pane \(agentID); this agent cannot use Drakkar's tools.")
+            return .error(DrakkarMCPTools.noPane(agentID))
         case .scratch where !Self.scratchTools.contains(tool):
             return .error("\(tool) isn't for you, the agent in Scratch: Scratch is away from projects and workspaces.")
         case .scratch, .project:

@@ -6,8 +6,12 @@ package enum ClaudeCommandLine {
     package static let mcpConfigOption = "--mcp-config"
     /// A folder of a plugin.
     package static let pluginDirOption = "--plugin-dir"
+    /// The settings file of one session, over the user's and the project's.
+    package static let settingsOption = "--settings"
     /// The permission mode of one session.
     package static let permissionModeOption = "--permission-mode"
+    /// A rule of tools that run without asking, for one session.
+    package static let allowedToolsOption = "--allowedTools"
 
     /// The value of `--permission-mode` for `mode`; `default`, the mode's older name, every version of `claude`
     /// accepts.

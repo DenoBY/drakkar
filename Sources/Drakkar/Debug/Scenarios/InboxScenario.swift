@@ -1335,7 +1335,7 @@ enum InboxScenario {
             let automation = Automation(
                 id: id,
                 name: "Fixes",
-                projectPath: FilePaths.plainPath(of: run.repo),
+                projectPath: PathKey.plain(run.repo),
                 tools: [AutomationInboxTools.startTaskName]
             )
             _ = try await s.app.store.automations.create(automation, prompt: "Fix what the logs show.")
@@ -1526,7 +1526,7 @@ struct InboxRun {
     /// Opens the project, Drakkar in front, with the stand-in as the program the background program runs.
     static func start(_ s: ScenarioContext) async throws -> InboxRun {
         let repo = try await s.prepare("Make the repository billing on main") {
-            try await s.disk.makeRepository("billing")
+            try await s.disk.makeGitRepository("billing")
         }
         let window = try await s.openProject(repo)
         let project = try s.ui.project(at: repo)
@@ -1540,7 +1540,7 @@ struct InboxRun {
         return InboxRun(s: s, window: window, project: project, repo: repo, morningID: UUID(), chatsID: UUID())
     }
 
-    var repoPath: String { FilePaths.plainPath(of: repo) }
+    var repoPath: String { PathKey.plain(repo) }
 
     func addAutomations() async throws {
         let automations = s.app.store.automations

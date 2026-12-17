@@ -11,9 +11,7 @@ import Testing
 extension FlowsPageTests {
     /// Undoes the newest deletion as its notice's Undo does, with the page told as the Settings model tells it.
     static func undoLast(_ page: FlowsPageState, flows: FlowsStore) async throws(FlowStoreError) {
-        flows.deletions.onUndo = { [page] deletion, failure in
-            page.noteUndo(of: deletion, failure: failure, dialect: flowDialect)
-        }
+        flows.deletions.delegate = page
         guard let id = flows.deletions.pending.last?.id else { return }
         try await flows.deletions.undo(id)
     }
@@ -23,7 +21,7 @@ extension FlowsPageTests {
         let harness = Harness(flowStore: FakeFlowStore([Self.defaultFlow]))
         let flows = harness.store.flows
         await flows.start()
-        let page = FlowsPageState(reservedNames: flowDialect.reservedNames)
+        let page = FlowsPageState(reservedNames: flowDialect.reservedNames, dialect: flowDialect)
 
         try await page.delete(.line("keep-clean"), in: "default", flows: flows)
         try await page.delete(.line("split-work"), in: "default", flows: flows)
@@ -54,7 +52,7 @@ extension FlowsPageTests {
         let flows = FlowsStore(store: FakeFlowStore([Self.defaultFlow]), plugins: nil, dialect: flowDialect)
         flows.deletions.clock = hand.clock
         await flows.start()
-        var page: FlowsPageState? = FlowsPageState(reservedNames: flowDialect.reservedNames)
+        var page: FlowsPageState? = FlowsPageState(reservedNames: flowDialect.reservedNames, dialect: flowDialect)
         try await page?.delete(.line("keep-clean"), in: "default", flows: flows)
         try await page?.delete(.line("split-work"), in: "default", flows: flows)
         let pending = flows.deletions.pending
@@ -85,7 +83,7 @@ extension FlowsPageTests {
         )
         flows.deletions.clock = hand.clock
         await flows.start()
-        let page = FlowsPageState(reservedNames: flowDialect.reservedNames)
+        let page = FlowsPageState(reservedNames: flowDialect.reservedNames, dialect: flowDialect)
 
         try await page.delete(.plugin("team"), in: "strict-review", flows: flows)
         try await page.delete(.line("ctx"), in: "strict-review", flows: flows)
@@ -114,7 +112,7 @@ extension FlowsPageTests {
         let flows = FlowsStore(store: store, plugins: nil, imports: imports, dialect: flowDialect)
         flows.deletions.clock = hand.clock
         await flows.start()
-        let page = FlowsPageState(reservedNames: flowDialect.reservedNames)
+        let page = FlowsPageState(reservedNames: flowDialect.reservedNames, dialect: flowDialect)
 
         try await page.delete(.plugin("team"), in: "strict-review", flows: flows)
         hand.advance(by: .seconds(60))

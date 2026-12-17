@@ -11,8 +11,9 @@ import DrakkarModel
 /// the daemon of a server gives way to a newer one, or stops, while its runs go on, and the next daemon follows them.
 ///
 /// The process (``AutomationRunSupervisor``) holds the run's lock for its life and settles the run itself; whoever
-/// takes the lock after it settles only what it could not. A machine without these runs each run in the scheduler's
-/// own process, as the Mac does.
+/// takes the lock after it settles only what it could not. A machine without these (`runProcesses` of
+/// `AutomationRunnerParts` is `nil`) runs each run in the scheduler's own process, so the run ends with it: enough
+/// where no newer daemon takes over from the scheduler.
 package protocol AutomationRunProcesses: Sendable {
     /// Starts the process of a run whose record and start file are written.
     ///
@@ -69,16 +70,35 @@ package enum AutomationRunProcessFiles {
 /// The start file of a run in a process of its own: what the run starts from, written by the scheduler of the same
 /// build as the process it starts.
 enum AutomationRunStart {
+    enum Versions: Int, DataFileVersions {
+        case v1 = 1
+
+        static let kind = DataFileKind.cache
+
+        func upgraded(_ file: JSONValue) -> JSONValue? {
+            switch self {
+            case .v1: nil
+            }
+        }
+    }
+
     static func write(_ context: AutomationRunContext, to file: URL) throws(AutomationStoreError) {
-        try AutomationDisk.write(context, to: AutomationRecordFile.at(file, coding: runFileCoding))
+        try AutomationDisk.write(
+            context,
+            to: AutomationRecordFile.at(file, versions: Versions.self, coding: runFileCoding)
+        )
     }
 
     /// - Returns: The context, `nil` when the file is gone or does not read.
     static func read(_ file: URL) -> AutomationRunContext? {
         guard let data = AutomationDisk.readRegularFile(atPath: file.path(percentEncoded: false), limit: 16 << 20)
         else { return nil }
-        let stored: VersionedFile<AutomationRunContext> = AutomationRecordFile.at(file, coding: runFileCoding)
-        return stored.decode(data).content
+        let stored: VersionedFile<AutomationRunContext> = AutomationRecordFile.at(
+            file,
+            versions: Versions.self,
+            coding: runFileCoding
+        )
+        return stored.settlingOlder(stored.decode(data)).content
     }
 }
 
@@ -90,19 +110,35 @@ enum AutomationRunStart {
 struct AutomationRunNotices: Codable, Sendable, Hashable {
     var items: [UUID]
 
+    enum Versions: Int, DataFileVersions {
+        case v1 = 1
+
+        static let kind = DataFileKind.cache
+
+        func upgraded(_ file: JSONValue) -> JSONValue? {
+            switch self {
+            case .v1: nil
+            }
+        }
+    }
+
     static func write(_ notices: AutomationRunNotices, to file: URL) throws(AutomationStoreError) {
-        try AutomationDisk.write(notices, to: AutomationRecordFile.at(file, coding: runFileCoding))
+        try AutomationDisk.write(notices, to: stored(file))
     }
 
     /// - Returns: The notices, `nil` when the file is gone or does not read.
     static func read(_ file: URL) -> AutomationRunNotices? {
         guard let data = AutomationDisk.readRegularFile(atPath: file.path(percentEncoded: false), limit: 1 << 20)
         else { return nil }
-        let stored: VersionedFile<AutomationRunNotices> = AutomationRecordFile.at(file, coding: runFileCoding)
-        return stored.decode(data).content
+        let versioned = stored(file)
+        return versioned.settlingOlder(versioned.decode(data)).content
+    }
+
+    private static func stored(_ file: URL) -> VersionedFile<AutomationRunNotices> {
+        AutomationRecordFile.at(file, versions: Versions.self, coding: runFileCoding, inElementFolder: true)
     }
 }
 
 /// The layout of the files of runs' processes: one line, keys sorted, dates as they are, to the fraction: the process
 /// counts its limit from the run's start.
-private let runFileCoding = VersionedFileCoding(pretty: false, sortedKeys: true, escapesSlashes: false)
+let runFileCoding = VersionedFileCoding(pretty: false, sortedKeys: true, escapesSlashes: false)

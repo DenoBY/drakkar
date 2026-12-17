@@ -20,6 +20,19 @@ extension WorkspaceSettingsWords {
     package static let folderItselfNote =
         "the folder itself: its worktree is each workspace's folder, and its setup and teardown do not run there"
 
+    /// The summary's note on a project of the folder whose settings Drakkar has not read yet.
+    package static let stillReadingNote = "Drakkar is still reading this project"
+
+    /// The refusal of a call about the project `name` of the folder whose settings Drakkar has not read yet.
+    package static func stillReading(_ name: String) -> String {
+        "Drakkar is still reading \(name); try again in a moment."
+    }
+
+    /// The refusal of a run in the workspace `id` while Drakkar has not read its project `name` yet.
+    package static func stillReading(_ name: String, in id: String) -> String {
+        "Drakkar is still reading \(name) in \(id); try again in a moment."
+    }
+
     /// The refusal of a project name the folder `place` does not have; its projects are `projects`.
     package static func unknownProject(_ name: String, in place: String, projects: [String]) -> String {
         "\(name) is not a project of \(place): its projects are \(WorkspaceTaskArguments.list(projects))."

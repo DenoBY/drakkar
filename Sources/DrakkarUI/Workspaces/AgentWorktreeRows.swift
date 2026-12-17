@@ -12,14 +12,11 @@ enum WorktreeRowMetrics {
     /// Gap between the state, `28 clean ·` and Clean up (`gap: 8px`), and the right padding.
     static let gap: CGFloat = DesignTokens.Space.s8
     static let rightPadding: CGFloat = DesignTokens.Space.s10
-    /// The copy's name, mono 12.
-    static let nameFont = DesignTokens.Text.small.size
     /// The least a copy's name keeps beside its counts, about four characters; below it the counts of the
     /// whole group go to the tooltip.
     static let minCopyName = Scale.length(33)
     /// The links under a row: 11.5 points on 18-point lines, `gap: 2px 10px`, `padding-bottom: 4px`.
-    static let actionFont = DesignTokens.Text.hint.size
-    static let actionLine = Scale.length(18)
+    static let actionLine: CGFloat = DesignTokens.Size.s18
     static let actionGapX: CGFloat = DesignTokens.Space.s10
     static let actionGapY: CGFloat = DesignTokens.Space.s2
     static let actionBottom: CGFloat = DesignTokens.Space.s4
@@ -72,7 +69,7 @@ enum CopyStateDisplay: Equatable {
         case .state(.working), .workingWithChanges: "working"
         case .state(.abandoned): "abandoned"
         case .state(.unmerged): "unmerged"
-        case .agentFiles(let count): count == 1 ? "1 synced file" : "\(count) synced files"
+        case .agentFiles(let count): plural(count, "synced file")
         case .state(.noAgentRunning): "no agent running"
         case .state(.merged): "merged"
         case .state(.clean): "clean"
@@ -337,7 +334,7 @@ final class WorktreeGroupRow: Surface, DepthIndented {
     /// merged stays before `28 clean · Clean up`, which stands for those two on its own.
     func show(count: Int, isOpen: Bool, rollup: CopyStateDisplay?, clean: Int?) {
         chevron.icon = isOpen ? .chevronDown : .chevronRight
-        title.stringValue = count == 1 ? "1 agent worktree" : "\(count) agent worktrees"
+        title.stringValue = plural(count, "agent worktree")
         let showsClean = (clean ?? 0) > 0
         cleanCount.isHidden = !showsClean
         cleanUp.isHidden = !showsClean
@@ -387,7 +384,7 @@ final class WorktreeGroupRow: Surface, DepthIndented {
                 cleanUp.toolTip = "Delete the copies that hold nothing their parent lacks; asks first"
             } else {
                 cleanCount.frame = .zero
-                cleanUp.toolTip = clean == 1 ? "1 clean copy can go" : "\(clean) clean copies can go"
+                cleanUp.toolTip = plural(clean, "clean copy", "clean copies") + " can go"
             }
         }
         if !state.isHidden {
@@ -464,7 +461,7 @@ final class AgentCopyRow: Surface, DepthIndented {
     init(level: Int = 2, rightPadding: CGFloat = SidebarGridMetrics.rightPadding) {
         self.level = level
         self.rightPadding = rightPadding
-        let font = DesignTokens.Text.code.resized(to: WorktreeRowMetrics.nameFont)
+        let font = DesignTokens.Text.monoLabel.nsFont
         name = TextLabel("", font: font, color: Theme.Color.textBody)
         super.init(cornerRadius: DesignTokens.Radius.sm)
         // Copies share a prefix (`wf_`, `feat/`) and differ at the end, which a cut keeps.
@@ -621,7 +618,7 @@ final class RowActionsView: FlippedView, DepthIndented {
             buttons.forEach { $0.removeFromSuperview() }
             buttons = actions.map { action in
                 let button = ChromeButton(action.title, style: .link)
-                button.textFont = DesignTokens.Text.body.resized(to: WorktreeRowMetrics.actionFont)
+                button.textFont = DesignTokens.Text.hint.nsFont
                 addSubview(button)
                 return button
             }

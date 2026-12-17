@@ -758,7 +758,7 @@ struct WorktreeHooksTests {
         AgentCopyFiller(
             git: CLIGitClient(runner: runner),
             platform: DarwinPlatform(processes: shell ?? runner),
-            agents: AgentAdapters.registry,
+            agents: AgentDefinitions.known.registry,
             preferences: PreferencesStore(
                 backing: PreferencesFile(folder: nil, log: DrakkarLog.silent),
                 replicas: ProjectFileStore(folder: nil, log: DrakkarLog.silent)

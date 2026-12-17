@@ -101,7 +101,7 @@ package struct AutomationRequestFolder: Sendable {
         let file = url.appending(path: name, directoryHint: .notDirectory)
         let path = file.path(percentEncoded: false)
         guard let data = AutomationDisk.readRegularFile(atPath: path, limit: Self.byteLimit),
-            let request = stored(file).decode(data).content,
+            let request = stored(file).settlingOlder(stored(file).decode(data)).content,
             name == self.file(of: request.id).lastPathComponent
         else {
             log.info("An unreadable automation request was removed")
@@ -116,8 +116,25 @@ package struct AutomationRequestFolder: Sendable {
     }
 
     /// A request's file, one line as `JSONEncoder` writes it.
-    private func stored(_ file: URL) -> VersionedFile<AutomationRequest> {
-        AutomationRecordFile.at(file, coding: VersionedFileCoding.compact.dates(.iso8601))
+    func stored(_ file: URL) -> VersionedFile<AutomationRequest> {
+        AutomationRecordFile.at(
+            file,
+            versions: Versions.self,
+            coding: VersionedFileCoding.compact.dates(.iso8601),
+            inElementFolder: true
+        )
+    }
+
+    private enum Versions: Int, DataFileVersions {
+        case v1 = 1
+
+        static let kind = DataFileKind.cache
+
+        func upgraded(_ file: JSONValue) -> JSONValue? {
+            switch self {
+            case .v1: nil
+            }
+        }
     }
 }
 
@@ -156,37 +173,6 @@ package struct AutomationModeStore: Sendable {
     /// - Throws: `AutomationStoreError.writeFailed`.
     package func write(_ zone: AutomationTimeZone) throws(AutomationStoreError) {
         try file.update { $0.timeZone = zone }
-    }
-}
-
-/// Which version of each automation the user was already told changed.
-///
-/// The scheduler writes its own file and banners only while no window is there; the window's side writes its own and
-/// tells while it is there.
-struct AutomationChangeLog: Sendable {
-    private let program: AutomationStateFile<AutomationChangeNotices>
-    private let app: AutomationStateFile<AutomationChangeNotices>
-
-    init(places: AutomationPlaces) {
-        program = places.changeNotices
-        app = places.appChangeNotices
-    }
-
-    /// Whether the window told of `hash` of the automation.
-    func toldByApp(_ id: UUID, hash: String) -> Bool {
-        app.read()[id] == hash
-    }
-
-    /// Whether the scheduler, which banners only while no window is there, took note of `hash` of the automation.
-    func toldByProgram(_ id: UUID, hash: String) -> Bool {
-        program.read()[id] == hash
-    }
-
-    /// Notes that the window told of `hash` of the automation.
-    ///
-    /// - Throws: `AutomationStoreError.writeFailed`.
-    func noteToldByApp(_ id: UUID, hash: String) throws(AutomationStoreError) {
-        try app.update { $0[id] = hash }
     }
 }
 

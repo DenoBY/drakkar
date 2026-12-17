@@ -275,7 +275,7 @@ struct ReviewStoreTests {
         #expect(setup.harness.git.state.withLock { $0.pushes.isEmpty })
         let refusal =
             "worktree-fix tracks origin/release, and git pushes it to origin/worktree-fix. "
-            + "Push it with Push… (⇧⌘K), which shows where it goes."
+            + "Push it with Push…, which shows where it goes."
         #expect(setup.review.notice == .failure(title: "Not pushed", detail: refusal))
 
         setup.harness.git.state.withLock { $0.pushDefault = "upstream" }
@@ -294,7 +294,7 @@ struct ReviewStoreTests {
         #expect(setup.harness.git.state.withLock { $0.pushes.isEmpty })
         let toUpstream =
             "worktree-fix tracks upstream/worktree-fix, and git pushes it to upstream/worktree-fix. "
-            + "Push it with Push… (⇧⌘K), which shows where it goes."
+            + "Push it with Push…, which shows where it goes."
         #expect(setup.review.notice == .failure(title: "Not pushed", detail: toUpstream))
 
         // The push remote takes the branch, and the upstream stays for pulls: Review never rewrites it.
@@ -303,7 +303,7 @@ struct ReviewStoreTests {
         #expect(setup.harness.git.state.withLock { $0.pushes.isEmpty })
         let toPushRemote =
             "worktree-fix tracks upstream/worktree-fix, and git pushes it to origin/worktree-fix. "
-            + "Push it with Push… (⇧⌘K), which shows where it goes."
+            + "Push it with Push…, which shows where it goes."
         #expect(setup.review.notice == .failure(title: "Not pushed", detail: toPushRemote))
     }
 

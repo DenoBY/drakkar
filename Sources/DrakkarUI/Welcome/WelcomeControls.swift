@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarState
 
 /// Open folder on Welcome: accent fill, folder icon, semibold title and a dark shortcut.
 ///
@@ -32,7 +33,7 @@ final class WelcomeOpenButton: NSControl {
 
     override package var isFlipped: Bool { true }
 
-    private var titleFont: NSFont { DesignTokens.Text.title.resized(to: DesignTokens.Text.body.size) }
+    private var titleFont: NSFont { DesignTokens.Text.bodySemibold.nsFont }
     private var shortcutFont: NSFont { DesignTokens.Text.monoSmall.nsFont }
 
     override package var intrinsicContentSize: NSSize {

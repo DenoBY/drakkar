@@ -380,7 +380,7 @@ package final class SharedFilesRunner {
                 "Syncing \(line.title) to \(target.isThisMac ? "this Mac" : target.name)",
                 on: target.isThisMac ? .thisMac : .server(target.name),
                 place: tab.project.name,
-                detail: "\(changed) file\(changed == 1 ? "" : "s") changed on \(from.machine.inSentence)",
+                detail: "\(plural(changed, "file")) changed on \(from.machine.inSentence)",
                 by: .automatic,
                 afterQuit: .catchesUpOnLaunch
             )
@@ -510,8 +510,8 @@ package final class SharedFilesRunner {
 
     /// True when the event at `path` touches the files of `line` in the checkout spelt `spellings`.
     private static func touches(_ path: String, line: SharedLine, root spellings: [String]) -> Bool {
-        guard let base = spellings.first(where: path.hasPrefix) else { return false }
-        let relative = String(path.dropFirst(base.count))
+        guard let relative = spellings.lazy.compactMap({ PathKey.relative(path, to: $0) }).first, !relative.isEmpty
+        else { return false }
         guard WorkspaceCopyList.namesOnePath(line.pattern) else { return true }
         return WorkspaceCopyList.path(relative, isIn: line.key) || WorkspaceCopyList.path(line.key, isIn: relative)
     }

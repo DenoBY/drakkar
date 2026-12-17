@@ -24,11 +24,27 @@ nonisolated package protocol ServerLink: Sendable {
     func stop() async
 }
 
+/// What the app does as the servers of the machine list change.
+@MainActor
+protocol MachineStoreDelegate: AnyObject {
+    /// Takes a change of ``MachineStore/reached``: the app opens and grays the places of the servers with it.
+    func reachChanged()
+    /// Takes the name of a server whose Sync connections the user turned on or off.
+    func syncConnectionsChanged(of name: String)
+    /// Takes a server renamed, in the same turn: what the app keeps by the old name goes to the new one.
+    func serverRenamed(_ old: String, to new: String)
+    /// Takes a server once it left the list, whether it answered or not.
+    func serverRemoved(_ server: SavedServer)
+    /// Takes the host a server had once it took a new one (``MachineStore/takeNewHost(_:for:)``): the app forgets the
+    /// places of the old one.
+    func hostReplaced(_ old: HostID)
+}
+
 /// The machines and the clients of their hosts: this Mac, whose host runs in the app, and the servers of the
 /// machine list.
 @MainActor
 @Observable
-package final class MachineStore {
+package final class MachineStore: Service {
     /// This Mac: its host's engine runs in the app, behind the same client as a server's.
     package let thisMac: Machine
     /// The servers, in the order they were added.
@@ -37,17 +53,8 @@ package final class MachineStore {
     package private(set) var clientId: String?
     /// The servers whose host answers now, by name: what the window shows of their places is live.
     package private(set) var reached: [String: ServerReach] = [:]
-    /// Told after ``reached`` changes; the app opens and grays the places of the servers with it.
-    @ObservationIgnored var onReachChange: (() -> Void)?
-    /// Told with a server's name after the user turned its Sync connections on or off.
-    @ObservationIgnored var onSyncConnectionsChange: ((String) -> Void)?
-    /// Told after a server was renamed, in the same turn: what the app keeps by the old name goes to the new one.
-    @ObservationIgnored var onRename: ((_ old: String, _ new: String) -> Void)?
-    /// Told with a server once it left the list, whether it answered or not.
-    @ObservationIgnored var onRemove: ((SavedServer) -> Void)?
-    /// Told with the host a server had once it took a new one (``takeNewHost(_:for:)``): the app forgets the places
-    /// of the old one.
-    @ObservationIgnored var onHostReplaced: ((_ old: HostID) -> Void)?
+    /// Told of the changes of the servers: what they answer, their names, their hosts, their leaving.
+    @ObservationIgnored weak var delegate: (any MachineStoreDelegate)?
     /// What this Mac last knew of each server, by its host id, as read at the start and kept since.
     @ObservationIgnored var caches: [HostID: MachineCache] = [:]
     @ObservationIgnored private var links: [String: any ServerLink] = [:]
@@ -150,10 +157,7 @@ package final class MachineStore {
     /// A name for a new server like `name` that no server has yet: `dev-4`, else `dev-4-2` and on.
     package func freeName(like name: String) -> String {
         let taken = Set(servers.map(\.name) + [thisMac.client.clientInfo.name])
-        guard taken.contains(name) else { return name }
-        var number = 2
-        while taken.contains("\(name)-\(number)") { number += 1 }
-        return "\(name)-\(number)"
+        return NumberedName.free(name) { taken.contains($0) }
     }
 
     /// Adds a server that Connect a server reached, with the link its setup started or will start; a server of the
@@ -182,7 +186,7 @@ package final class MachineStore {
         let syncChanged = server.syncConnections != servers[index].syncConnections
         servers[index] = server
         save()
-        if syncChanged { onSyncConnectionsChange?(name) }
+        if syncChanged { delegate?.syncConnectionsChanged(of: name) }
     }
 
     /// Why `name` can't be a server's name, `nil` when it can; `renaming` is the server that would take it.
@@ -205,7 +209,7 @@ package final class MachineStore {
         if let link = links.removeValue(forKey: name) { links[newName] = link }
         if let reach = reached.removeValue(forKey: name) { reached[newName] = reach }
         save()
-        onRename?(name, newName)
+        delegate?.serverRenamed(name, to: newName)
         return nil
     }
 
@@ -228,20 +232,20 @@ package final class MachineStore {
             server.setupCardDone = nil
             server.known = nil
         }
-        if let old { onHostReplaced?(old) }
+        if let old { delegate?.hostReplaced(old) }
     }
 
     /// Notes that the host of the server named `name` answers, and what it told of itself.
     package func noteReached(_ name: String, _ reach: ServerReach) {
         guard reached[name] != reach else { return }
         reached[name] = reach
-        onReachChange?()
+        delegate?.reachChanged()
     }
 
     /// Notes that the host of the server named `name` stopped answering.
     package func noteUnreached(_ name: String) {
         guard reached.removeValue(forKey: name) != nil else { return }
-        onReachChange?()
+        delegate?.reachChanged()
     }
 
     /// The name of the server whose host has the id `id`; `nil` for this Mac and a server not in the list.
@@ -254,7 +258,7 @@ package final class MachineStore {
         let removed = server(named: name)
         servers.removeAll { $0.name == name }
         noteUnreached(name)
-        if let removed { onRemove?(removed) }
+        if let removed { delegate?.serverRemoved(removed) }
         let link = links.removeValue(forKey: name)
         save()
         await link?.stop()

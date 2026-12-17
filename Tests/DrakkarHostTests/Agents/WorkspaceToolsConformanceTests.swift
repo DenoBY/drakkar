@@ -31,7 +31,7 @@ extension HostSuites.HostConformanceTests {
             let layout = try await maker.layout(
                 for: fixture.repository,
                 root: fixture.root.appending(path: "workspaces", directoryHint: .isDirectory),
-                legacyFolder: ".worktrees",
+                inRepositoryFolder: ".worktrees",
                 isRepository: true
             )
             let made = try await maker.create(
@@ -52,12 +52,67 @@ extension HostSuites.HostConformanceTests {
                     AgentPlacement(agentID: agentID, workspace: AgentWorkspace(project: project, folder: place))
                 )
             }
-            // The Mac's window answers its own agents' workspace tools: a client gets none from the engine.
-            let asked = try await client.call(
-                .agentTool,
-                AgentToolParams(agentID: "pane-ws", tool: DrakkarMCPTools.listWorkspaces, arguments: [:])
+            // The Mac's window saves its own agents' workspace settings; of the rest, it tells facts.
+            let save = WorkspaceSettingsMCPTools.saveWorkspaceSettings
+            let asked = try await client.agentTool(AgentToolParams(agentID: "pane-ws", tool: save, arguments: [:]))
+            #expect(asked.isError && asked.text == "Drakkar has no tool \(save).")
+            for tool in [DrakkarMCPTools.mergeWorkspace, DrakkarMCPTools.deleteWorkspace] {
+                let unheld = try await client.agentTool(AgentToolParams(agentID: "pane-ws", tool: tool, arguments: [:]))
+                #expect(unheld.isError && unheld.text == AgentDelete.reviewNotReady && unheld.change == nil)
+            }
+            let told = try await client.agentTool(
+                AgentToolParams(
+                    agentID: "pane-ws",
+                    tool: DrakkarMCPTools.workspaceInfo,
+                    arguments: [:],
+                    workspaceInfo: WorkspaceInfoFacts(syncsFiles: false)
+                )
             )
-            #expect(asked.isError && asked.text == "Drakkar has no tool \(DrakkarMCPTools.listWorkspaces).")
+            #expect(!told.isError && told.text.contains(#""parent":"main""#), "\(told.text)")
+            // What the window shows of a workspace goes first: its row's note, the agents of its tabs, its strips and
+            // Review's mark; a workspace it shows no row of, the main checkout here, gets the engine's words.
+            let rows = WorkspaceRowsFacts(
+                rows: [
+                    WorkspaceRowsFacts.Row(
+                        path: PathKey.normalized(made.path),
+                        note: "needs you · 2 tabs",
+                        agent: .needsYou,
+                        agentDetail: "Asks you · Which database?",
+                        setup: .failed,
+                        setupError: "broke",
+                        fullSetup: .stopped,
+                        merged: true
+                    )
+                ],
+                creating: [WorkspaceRowsFacts.Creating(name: "Pending", createdBy: .agent, copiedFiles: 3)]
+            )
+            let shown = try await client.agentTool(
+                AgentToolParams(agentID: "pane-main", tool: DrakkarMCPTools.listWorkspaces, arguments: [:], rows: rows)
+            )
+            let facts = [
+                #""agent":"\#(WorkspaceToolFacts.agentState(.needsYou))""#, #""agent_status":"needs you · 2 tabs""#,
+                #""agent_detail":"Asks you · Which database?""#, #""setup":"failed""#, #""setup_error":"broke""#,
+                #""full_setup":"stopped""#, #""merged":true"#, #""agent_status":"not running""#,
+            ]
+            for fact in facts { #expect(!shown.isError && shown.text.contains(fact), "\(fact) in \(shown.text)") }
+            let creating = try await client.agentTool(
+                AgentToolParams(
+                    agentID: "pane-main",
+                    tool: DrakkarMCPTools.workspaceStatus,
+                    arguments: ["workspace": "pending"],
+                    rows: rows
+                )
+            )
+            let setUp = WorkspaceToolFacts.creating("Pending", createdBy: .agent, copiedFiles: 3)
+            #expect(!creating.isError && creating.text == BacklogToolAnswers.text(of: setUp), "\(creating.text)")
+            let untold = try await client.agentTool(
+                AgentToolParams(
+                    agentID: "pane-main",
+                    tool: DrakkarMCPTools.workspaceStatus,
+                    arguments: ["workspace": "pending"]
+                )
+            )
+            #expect(untold.isError && untold.text.hasPrefix("No workspace pending in "), "\(untold.text)")
             await client.disconnect()
             try await host.disk.write("work\n", to: made.path.appending(path: "work.txt"))
             try await fixture.git("-C", folder, "add", "work.txt")
@@ -89,9 +144,14 @@ extension HostSuites.HostConformanceTests {
             let info = try await call(DrakkarMCPTools.workspaceInfo, "{}", "pane-ws")
             #expect(info.text.contains(#""parent":"main""#), "\(info.text)")
             #expect(info.text.contains(#""workspace":"\#(name)""#), "\(info.text)")
+            #expect(info.text.contains(#""workspace_key":"#), "\(info.text)")
+            let copyInfo = try await call(DrakkarMCPTools.workspaceInfo, "{}", "pane-copy")
+            #expect(copyInfo.text.contains(#""workspace":"copy""#), "\(copyInfo.text)")
+            #expect(!copyInfo.text.contains("workspace_key"), "\(copyInfo.text)")
             let workspaces = try await call(DrakkarMCPTools.listWorkspaces, "{}", "pane-main")
             #expect(workspaces.text.contains(#""relation":"child""#), "\(workspaces.text)")
             #expect(workspaces.text.contains(#""commits_ahead":1"#), "\(workspaces.text)")
+            #expect(workspaces.text.contains(#""agent_status":"not running""#), "\(workspaces.text)")
             let status = try await call(DrakkarMCPTools.workspaceStatus, #"{"workspace":"\#(name)"}"#, "pane-main")
             #expect(status.text.contains(#""diff":"1 file, +1 -0""#), "\(status.text)")
             let missing = try await call(DrakkarMCPTools.workspaceStatus, #"{"workspace":"nowhere"}"#, "pane-main")

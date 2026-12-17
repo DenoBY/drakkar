@@ -379,7 +379,7 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
         let folder = project.newWorkspaceFolder(named: suggestedName)
         folderPreview.text =
             serverPlace.map { "\($0.workspacesFolder)/\(suggestedName)" }
-            ?? folder.map { ($0.path(percentEncoded: false) as NSString).abbreviatingWithTildeInPath } ?? ""
+            ?? folder.map(project.shownPath) ?? ""
         branchNote.stringValue = noteText()
 
         let problem = branchCheck.problem
@@ -535,7 +535,7 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
                 let opener = "\(AgentKind.defaultAgent.mark) \(AgentKind.defaultAgent.name.capitalized)"
                 text.append(
                     NSAttributedString(
-                        string: "Your \(count) uncommitted change\(count == 1 ? " is" : "s are") not copied",
+                        string: "Your \(plural(count, "uncommitted change")) \(count == 1 ? "is" : "are") not copied",
                         attributes: strong
                     )
                 )

@@ -1,6 +1,5 @@
 import DrakkarModel
 import DrakkarState
-import DrakkarUI
 import Foundation
 import Observation
 
@@ -49,10 +48,9 @@ package final class PlaceMarks {
             let onServers = project.allPlaces(thisMac: thisMac).filter { $0.hostId != thisMac }
             let named = onServers.compactMap { place -> ServerPlaceName? in
                 guard let name = app.machines.serverName(of: place.hostId) else { return nil }
-                let home = app.machines.reached[name]?.home.path(percentEncoded: false)
                 return ServerPlaceName(
                     server: name,
-                    path: Self.shown(place.path.path(percentEncoded: false), home: home)
+                    path: app.shownPath(place.path, on: place.hostId)
                 )
             }
             if !named.isEmpty { places[project.root.standardizedFileURL] = named }
@@ -77,13 +75,12 @@ package final class PlaceMarks {
             let open = app.project(at: known.root)
             for place in known.allPlaces(thisMac: thisMac) where place.hostId != thisMac {
                 guard let name = app.machines.serverName(of: place.hostId) else { continue }
-                let home = app.machines.reached[name]?.home.path(percentEncoded: false)
                 // The window reads the workspaces of an open project's place once its server answered.
                 let store = open?.placeGroup.first { $0.place == place }
                 projects[name, default: []].append(
                     MachineProject(
                         name: known.name,
-                        path: Self.shown(place.path.path(percentEncoded: false), home: home),
+                        path: app.shownPath(place.path, on: place.hostId),
                         workspaces: open.map { _ in store?.workspaces.count { !$0.isMain } ?? 0 },
                         // The root of a project that lives only on servers is not removed from its server.
                         root: known.rootHost == place.hostId ? nil : known.root
@@ -119,14 +116,6 @@ package final class PlaceMarks {
             found[project.root.standardizedFileURL] = ServerOnlyProject(name: project.name, machine: name)
         }
         return found
-    }
-
-    /// `path` with `~` for `home`, as a server's folders are shown.
-    static func shown(_ path: String, home: String?) -> String {
-        guard var home, !home.isEmpty else { return path }
-        if home.hasSuffix("/") { home.removeLast() }
-        if path == home { return "~" }
-        return PathKey.tilde(path, home: home)
     }
 
     /// The machine of everything the places list, by name.

@@ -222,12 +222,12 @@ struct LineChangesTests {
 
     @Test("Only a rewrite of a file that was there leaves git's file lists alone")
     func eventsThatChangeNames() {
-        #expect(!FilesStore.changesNames("src/a.py", flags: .modified))
-        #expect(FilesStore.changesNames("src/a.py", flags: [.created, .modified]))
-        #expect(FilesStore.changesNames("src/a.py", flags: .renamed))
-        #expect(FilesStore.changesNames("src/a.py", flags: .removed))
-        #expect(FilesStore.changesNames("src/.gitignore", flags: .modified))
-        #expect(FilesStore.changesNames(".git/index", flags: .modified))
-        #expect(FilesStore.changesNames("src/a.py", flags: []))
+        #expect(!TreeListings.changesNames("src/a.py", flags: .modified))
+        #expect(TreeListings.changesNames("src/a.py", flags: [.created, .modified]))
+        #expect(TreeListings.changesNames("src/a.py", flags: .renamed))
+        #expect(TreeListings.changesNames("src/a.py", flags: .removed))
+        #expect(TreeListings.changesNames("src/.gitignore", flags: .modified))
+        #expect(TreeListings.changesNames(".git/index", flags: .modified))
+        #expect(TreeListings.changesNames("src/a.py", flags: []))
     }
 }

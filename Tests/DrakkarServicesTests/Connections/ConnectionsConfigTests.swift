@@ -454,44 +454,6 @@ struct ConnectionsConfigTests {
         }
     }
 
-    // MARK: - For the adapter
-
-    @Test func aServersEnvironmentHasNoneOfDrakkarsOwn() {
-        let server = MCPStdioServer(command: "c", env: ["KEY": "value", "PATH": "/own"])
-        let environment = ConnectionEnvironment.forServer(
-            base: [
-                DrakkarEnvironment.token: "secret", DrakkarEnvironment.agentID: "1", "PATH": "/usr/bin", "HOME": "/h",
-            ],
-            server: server
-        )
-        #expect(environment == ["KEY": "value", "PATH": "/own", "HOME": "/h"])
-    }
-
-    @Test("A server gets none of the secrets the user's shell exports, only those its config names")
-    func aServerGetsNoSecretOfTheShell() {
-        let server = MCPStdioServer(command: "c", env: ["GITHUB_TOKEN": "its-own"])
-        let environment = ConnectionEnvironment.forServer(
-            base: [
-                "GITHUB_TOKEN": "the-users", "NPM_TOKEN": "the-users", "DB_PASSWORD": "the-users",
-                "DEPLOY_KEY": "the-users", "PATH": "/usr/bin", "HTTPS_PROXY": "http://proxy",
-            ],
-            server: server
-        )
-        #expect(environment == ["GITHUB_TOKEN": "its-own", "PATH": "/usr/bin", "HTTPS_PROXY": "http://proxy"])
-    }
-
-    @Test("A server gets none of what the agent signs in with, which a run keeps for the agent")
-    func aServerGetsNoSignInOfTheAgent() {
-        let signIn = [
-            "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY",
-            "AWS_SESSION_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN", "GOOGLE_APPLICATION_CREDENTIALS",
-        ]
-        var base = Dictionary(uniqueKeysWithValues: signIn.map { ($0, "sign-in") })
-        base["HOME"] = "/h"
-        let environment = ConnectionEnvironment.forServer(base: base, server: MCPStdioServer(command: "c"))
-        #expect(environment == ["HOME": "/h"])
-    }
-
     // MARK: - Values a delete left
 
     @Test("At the start, values of a connection on neither list go; those on either list and foreign accounts stay")

@@ -51,18 +51,22 @@ extension HostWorkspaceMaker: WorkspaceScripts {
         id: UUID,
         events: @escaping @Sendable (ScriptEvent) -> Void
     ) async throws -> RanScript? {
-        let outcome = try await withTaskCancellationHandler {
-            try await lines(of: call, as: ScriptLine.self, events: events)
-        } onCancel: {
+        let outcome = try await stoppingOnCancel(id) { try await lines(of: call, as: ScriptLine.self, events: events) }
+        switch outcome {
+        case .done(let answer): return answer.ran
+        case .event, .failed: throw HostError.internal
+        }
+    }
+
+    /// Runs `body`; cancelling the caller tells the host to stop the run `id` names, while `body` waits for its
+    /// outcome.
+    func stoppingOnCancel<Value>(_ id: UUID, _ body: () async throws -> Value) async throws -> Value {
+        try await withTaskCancellationHandler(operation: body) {
             let maker = self
             // Unstructured: the stop goes out while the caller keeps waiting for the run's outcome.
             Task {
                 let _: Empty? = try? await maker.value(.stopScript(id: id))
             }
-        }
-        switch outcome {
-        case .done(let answer): return answer.ran
-        case .event, .failed: throw HostError.internal
         }
     }
 }

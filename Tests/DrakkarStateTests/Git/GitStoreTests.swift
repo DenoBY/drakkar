@@ -139,7 +139,7 @@ struct CommitEntriesTests {
 struct NewBranchTests {
     @Test(
         "Names are checked like git check-ref-format",
-        arguments: ["fix reattach", "a..b", "-x", "x/", "x.lock", "a/.b", "a~1", "x@{1}", "@", "a//b", "end."]
+        arguments: ["fix reattach", "a..b", "-x", "x/", "x.lock", "a/.b", "a~1", "x@{1}", "@", "HEAD", "a//b", "end."]
     )
     func invalid(name: String) {
         #expect(BranchNameCheck.check(name, existing: []).tone == .error)

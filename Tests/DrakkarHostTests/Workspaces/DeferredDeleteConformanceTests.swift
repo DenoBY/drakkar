@@ -30,7 +30,7 @@ extension HostSuites.HostConformanceTests {
         let layout = try await maker.layout(
             for: fixture.repository,
             root: fixture.root.appending(path: "workspaces", directoryHint: .isDirectory),
-            legacyFolder: ".worktrees",
+            inRepositoryFolder: ".worktrees",
             isRepository: true
         )
         let preferences = ProjectPreferences(root: fixture.repository)
@@ -286,12 +286,13 @@ extension HostSuites.HostConformanceTests {
                 Issue.record("expected the ask before the folders go, got \(String(describing: asked))")
                 return
             }
-            await deletes.retired(DeleteRetiredParams(id: retiring.id, kept: "A tab was opened in it after the merge."))
+            let opened = WorkspaceHold.tabOpenedSinceAsked.sentence(of: workspace.lastPathComponent)
+            await deletes.retired(DeleteRetiredParams(id: retiring.id, kept: opened))
             guard case .ended(let ended)? = try await Self.nextDelete(&news) else {
                 Issue.record("expected the end")
                 return
             }
-            #expect(ended.outcome == .kept(DeleteRefusal(reason: "A tab was opened in it after the merge.")))
+            #expect(ended.outcome == .kept(DeleteRefusal(reason: opened)))
             #expect(try await host.disk.size(of: workspace.appending(path: "README.md")) != nil)
             await client.disconnect()
             // The repository goes with its fixture.
@@ -325,7 +326,8 @@ extension HostSuites.HostConformanceTests {
                 Issue.record("expected the end")
                 return
             }
-            #expect(ended.outcome == .kept(DeleteRefusal(reason: "Where it merges changed meanwhile.")))
+            let changed = WorkspaceHold.targetChanged.sentence(of: workspace.lastPathComponent)
+            #expect(ended.outcome == .kept(DeleteRefusal(reason: changed)))
             #expect(try await host.disk.size(of: workspace.appending(path: "README.md")) != nil)
             await client.disconnect()
             withExtendedLifetime(fixture) {}
@@ -361,7 +363,7 @@ extension HostSuites.HostConformanceTests {
                     layout: try await HostWorkspaceMaker(client: client).layout(
                         for: fixture.repository,
                         root: fixture.root.appending(path: "workspaces", directoryHint: .isDirectory),
-                        legacyFolder: ".worktrees",
+                        inRepositoryFolder: ".worktrees",
                         isRepository: true
                     ),
                     workspace: workspace,
@@ -410,7 +412,7 @@ extension HostSuites.HostConformanceTests {
             let layout = try await maker.layout(
                 for: fixture.repository,
                 root: fixture.root.appending(path: "workspaces", directoryHint: .isDirectory),
-                legacyFolder: ".worktrees",
+                inRepositoryFolder: ".worktrees",
                 isRepository: true
             )
             let preferences = ProjectPreferences(root: fixture.repository)

@@ -5,12 +5,11 @@ import SwiftUI
 
 /// Sizes of the Languages list.
 private enum LanguagesMetrics {
-    static let rowHeight = Scale.length(44)
-    static let rowPadding = Scale.length(5)
+    static let rowHeight: CGFloat = DesignTokens.Size.s44
+    static let rowPadding: CGFloat = DesignTokens.Space.s5
     static let nameWidth = Scale.length(180)
-    static let installHeight: CGFloat = DesignTokens.Space.s24
-    static let badgeFont = DesignTokens.Text.caption.size
-    static let badgePadding = Scale.length(5)
+    static let installHeight: CGFloat = DesignTokens.Size.s24
+    static let badgePadding: CGFloat = DesignTokens.Space.s5
     /// The note under a row starts under the command: row padding, name column, gap.
     static let noteIndent = Scale.length(206)
 }
@@ -34,7 +33,7 @@ struct LanguagesPage: View {
                     shortcut: nil,
                     focus: $searchFocused
                 )
-                SettingsButton(title: "Check again") { store.check(onRequest: true) }
+                KitButton(title: "Check again") { store.check(onRequest: true) }
             }
             .id(SettingsKey.languageServers.rawValue)
             HStack(spacing: DesignTokens.Space.s12) {
@@ -113,7 +112,7 @@ struct LanguagesPage: View {
 
     private var userFileBadge: some View {
         Text("from lsp.json")
-            .font(fonts.font(DesignTokens.Text.caption, size: LanguagesMetrics.badgeFont))
+            .font(fonts.font(DesignTokens.Text.caption))
             .foregroundStyle(Theme.Color.textBody.color)
             .padding(.horizontal, LanguagesMetrics.badgePadding)
             .background(RoundedRectangle(cornerRadius: DesignTokens.Radius.xs).fill(Theme.Color.surfacePressed.color))

@@ -1,0 +1,12 @@
+{
+  "plugins" : {
+    "reviewer" : {
+      "current" : "reviewer@a811dc425bde6472",
+      "loaded" : "reviewer@a811dc425bde6472",
+      "source" : {
+        "folder" : "/private/tmp/claude-501/s/216539698766/scratchpad/gen/work/32-plugin-source"
+      }
+    }
+  },
+  "version" : 2
+}

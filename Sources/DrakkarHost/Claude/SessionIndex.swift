@@ -16,8 +16,6 @@ import DrakkarModel
 /// no call has listed for ``forgetUnlisted`` leave at the next write.
 package struct SessionIndexFile: Sendable {
     package static let fileName = "session-index.json"
-    /// Structure of the file; raise it when the stored fields change.
-    static let version = 3
     /// The shortest time between two writes; changes within it wait for it, or for quitting.
     static let minimumInterval: Duration = .seconds(60)
     /// How long the entries of a transcript folder stay while no call lists the folder.
@@ -80,18 +78,30 @@ struct SessionIndexEntry: Sendable {
 }
 
 extension SessionIndexFile {
-    /// The file, of ``version`` and owner-only from the start: it holds first prompts, which may hold keys.
-    private var stored: VersionedFile<Document> {
-        VersionedFile(url: url, version: Self.version, mode: 0o600, coding: .compact, replacesNewer: true)
+    /// The file, owner-only from the start: it holds first prompts, which may hold keys.
+    var stored: VersionedFile<Document> {
+        VersionedFile(url: url, versions: Versions.self, mode: 0o600, coding: .compact, replacesNewer: true)
     }
 
-    private struct Document: Codable, Sendable {
+    enum Versions: Int, DataFileVersions {
+        case v3 = 3
+
+        static let kind = DataFileKind.cache
+
+        func upgraded(_ file: JSONValue) -> JSONValue? {
+            switch self {
+            case .v3: nil
+            }
+        }
+    }
+
+    struct Document: Codable, Sendable {
         var build: String
         var folders: [String: Date]
         var transcripts: [Transcript]
     }
 
-    private struct Transcript: Codable, Sendable {
+    struct Transcript: Codable, Sendable {
         var path: String
         var size: UInt64
         var modified: Date
@@ -101,7 +111,7 @@ extension SessionIndexFile {
         var summary: Summary?
     }
 
-    private struct Summary: Codable, Sendable {
+    struct Summary: Codable, Sendable {
         var id: String
         var cwd: String
         var title: String
@@ -114,6 +124,8 @@ extension SessionIndexFile {
     }
 
     /// Reads the index; a missing or unreadable file, or one of another format or build, gives an empty one.
+    ///
+    /// A broken file is set aside first, so the next write does not erase what may show why it broke.
     func load(log: DrakkarLog) -> SessionIndexContents {
         let document: Document
         switch stored.read() {
@@ -127,6 +139,7 @@ extension SessionIndexFile {
             return SessionIndexContents()
         case .broken(let error):
             log.error("Broken session index, reading transcripts anew", detail: String(describing: error))
+            _ = stored.setAside()
             return SessionIndexContents()
         }
         var entries: [URL: SessionIndexEntry] = [:]

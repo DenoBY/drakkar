@@ -6,7 +6,7 @@ import DrakkarState
 /// `settings-general-update-<state>`: uptodate, checking, downloading, ready, available, failed; local is a build from
 /// source, which never starts it. Any other harness state: nothing checked yet.
 final class HarnessUpdater: AppUpdater {
-    var onEvent: ((AppUpdaterEvent) -> Void)?
+    private var onEvent: ((AppUpdaterEvent) -> Void)?
     private let shown: [AppUpdaterEvent]
 
     /// The version a harness state shows as running.
@@ -33,8 +33,9 @@ final class HarnessUpdater: AppUpdater {
             }
     }
 
-    func start(automatic: Bool) {
-        shown.forEach { onEvent?($0) }
+    func start(automatic: Bool, onEvent: @escaping (AppUpdaterEvent) -> Void) {
+        self.onEvent = onEvent
+        shown.forEach { onEvent($0) }
     }
 
     func setAutomatic(_ automatic: Bool) {}

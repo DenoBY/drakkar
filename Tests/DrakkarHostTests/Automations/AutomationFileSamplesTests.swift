@@ -1,3 +1,4 @@
+import DrakkarLocalFiles
 import DrakkarModel
 import DrakkarTestSupport
 import Foundation
@@ -163,5 +164,41 @@ struct AutomationFileSamplesTests {
 
         #expect(inbox.all() == [item])
         #expect(try String(contentsOf: newerFile, encoding: .utf8) == newer)
+    }
+
+    @Test("the files kept beside an Inbox item are hidden and never read as items; only a change sets one aside")
+    func keptBesideInboxItem() async throws {
+        let folder = try TempFolder()
+        let inbox = InboxFolder(folder: folder.url)
+        let item = InboxItem(
+            id: UUID(),
+            automationID: Self.id,
+            automationName: "Logs",
+            createdAt: Date(timeIntervalSince1970: 1_800_000_000),
+            title: "Errors today",
+            kind: .digest
+        )
+        try inbox.write(item)
+        let file = inbox.stored(inbox.url.appending(path: "\(item.id.uuidString.lowercased()).json"))
+        let written = try Data(contentsOf: file.url)
+        for mark in ["v1", "v1.old", "broken"] {
+            let kept = file.sibling(marked: mark)
+            #expect(kept.lastPathComponent.hasPrefix("."))
+            try written.write(to: kept)
+        }
+        let older = UUID().uuidString.lowercased()
+        let olderFile = inbox.stored(inbox.url.appending(path: "\(older).json"))
+        var stated = try JSONDecoder().decode(JSONValue.self, from: written).objectValue ?? [:]
+        stated["version"] = .number(0)
+        stated["id"] = .string(older)
+        try JSONEncoder().encode(JSONValue.object(stated)).write(to: olderFile.url)
+
+        let olderBytes = try Data(contentsOf: olderFile.url)
+        #expect(inbox.all() == [item])
+        #expect(try Data(contentsOf: olderFile.url) == olderBytes)
+        let olderID = try #require(UUID(uuidString: older))
+        #expect(try await inbox.update(olderID) { $0.title = "Changed" } == nil)
+        #expect(try Data(contentsOf: olderFile.sibling(marked: "v0.old")) == olderBytes)
+        #expect(inbox.all() == [item])
     }
 }

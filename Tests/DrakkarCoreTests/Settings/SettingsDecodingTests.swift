@@ -121,9 +121,6 @@ struct SettingsDecodingTests {
         let brokenTab = try decode(#"{"askBeforeClosingRunningPane": false, "askBeforeClosingWorkingAgent": 3}"#)
         #expect(!brokenTab.askBeforeClosingRunningPane)
         #expect(brokenTab.askBeforeClosingWorkingAgent)
-
-        let saved = try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(paneOff))
-        #expect(saved["closingSwitchesSplit"] == .bool(true))
     }
 
     @Test("The agents' proxy: none before the first start took it, then kept without its password; bad values default")

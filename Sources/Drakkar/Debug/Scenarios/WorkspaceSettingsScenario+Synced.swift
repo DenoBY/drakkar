@@ -1,6 +1,7 @@
 #if DEBUG
 import AppKit
 import DrakkarCore
+import DrakkarHost
 import DrakkarModel
 import DrakkarServices
 import DrakkarState
@@ -69,12 +70,12 @@ extension WorkspaceSettingsScenario {
             let stored = try await storedPreferences(s)
             try s.check(
                 stored.syncPaths?.contains("docs") == true,
-                "docs in syncPaths of state.json",
+                "docs in syncPaths of project-preferences.json",
                 got: "\(stored.syncPaths ?? [])"
             )
             try s.check(
                 stored.copyPaths?.contains("docs/") != true,
-                "docs/ out of copyPaths of state.json",
+                "docs/ out of copyPaths of project-preferences.json",
                 got: "\(stored.copyPaths ?? [])"
             )
         }
@@ -101,7 +102,11 @@ extension WorkspaceSettingsScenario {
         } expect: {
             try s.check(!s.ui.showsText("Only you see these settings.", in: window), "the sheet closed", got: "open")
             let stored = try await storedPreferences(s)
-            try ScenarioCheckFailure.requireEqual(stored.removedPresets, ["CLAUDE.md"], "removedPresets of state.json")
+            try ScenarioCheckFailure.requireEqual(
+                stored.removedPresets,
+                ["CLAUDE.md"],
+                "removedPresets of project-preferences.json"
+            )
         }
 
         try await openSheet(window: window, s: s) {
@@ -144,7 +149,11 @@ extension WorkspaceSettingsScenario {
         } expect: {
             try s.check(!s.ui.showsText("Only you see these settings.", in: window), "the sheet closed", got: "open")
             let stored = try await storedPreferences(s)
-            try ScenarioCheckFailure.requireEqual(stored.removedPresets, [], "removedPresets of state.json")
+            try ScenarioCheckFailure.requireEqual(
+                stored.removedPresets,
+                [],
+                "removedPresets of project-preferences.json"
+            )
         }
     }
 
@@ -501,12 +510,12 @@ extension WorkspaceSettingsScenario {
         try ScenarioCheckFailure.requireEqual(chosen, [mode.rawValue], "the mode of \(title)")
     }
 
-    /// The preferences of shop that `state.json` of the scenario's data folder holds.
+    /// The preferences of shop that `project-preferences.json` of the scenario's data folder holds.
     static func storedPreferences(_ s: ScenarioContext) async throws -> ProjectPreferences {
-        let support = AppSupportFolder(url: s.root.url.appending(path: "support", directoryHint: .isDirectory))
-        let preferences = await FileAppStateStore(folder: support).loadPreferences()
+        let support = s.root.url.appending(path: "support", directoryHint: .isDirectory)
+        let preferences = await PreferencesFile(folder: support, log: .silent).loadPreferences()
         let shop = preferences.first { $0.root.lastPathComponent == "shop" }
-        return try s.found(shop, "shop's preferences in state.json")
+        return try s.found(shop, "shop's preferences in project-preferences.json")
     }
 }
 #endif

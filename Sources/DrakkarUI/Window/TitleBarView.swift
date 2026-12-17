@@ -155,18 +155,24 @@ package final class TitleBarView: Surface {
         // The branch of the place the tab shows: this Mac's checkout, or a server's.
         if let selected = selected?.shownStore, selected.repository.hasRepositories {
             branchButton.isHidden = false
+            let keys = Keymap.commandKeys(in: keymap)
+            let stop = selected.mainStop
             branchButton.show(
                 branch: selected.branchSummary,
                 ahead: selected.totalAhead,
                 behind: selected.totalBehind,
-                upstreamHint: selected.branchSummaryHint
+                hint: stop.map { stop in
+                    (stop.project.map { "\($0): " } ?? "") + OperationText.branchHint(stop.operation, keys: keys)
+                }
+                    ?? selected.branchSummaryHint
                     ?? UpstreamText.branchHint(
                         selected.upstream,
                         ahead: selected.ahead,
                         behind: selected.behind,
-                        branch: selected.main.branch
+                        branch: selected.main.branch,
+                        keys: keys
                     ),
-                operation: selected.inProgress
+                stop: stop
             )
             branchButton.showMachine(hooks.machines?.machine(of: .branch(selected.project.root.path)))
         } else {
@@ -640,7 +646,7 @@ package final class TitleBarView: Surface {
                 guard let project = await projectList.projectForSettings(root) else { return }
                 // The window of a project that was just opened appears on the next observation pass.
                 await Task.yield()
-                hooks.openWorkspaceSettings?(project)
+                hooks.perform(.openWorkspaceSettings(project))
             }
         }
         rows.onListChanged = { [weak menu, weak model] in
@@ -704,7 +710,7 @@ package final class TitleBarView: Surface {
         guard history == nil, let nsWindow = window else { return }
         let hooks = hooks
         let menu = NoticeHistoryMenu(store: store, presenter: presenter, bell: hooks.machineBell) {
-            hooks.openSettings?("machines")
+            hooks.perform(.openSettings(page: "machines"))
         }
         history = menu
         bellButton.isOn = true
@@ -737,23 +743,31 @@ package final class TitleBarView: Surface {
         guard project.repository.isGit else { return }
         branchButton.isOn = true
         Task { [weak self] in
-            let refs = await project.branchRefs()
+            let refs = await BranchMenuRefresh.readRefs(of: [project])
             guard let self else { return }
             // Re-check after await: the project may have closed or another one been selected meanwhile.
             guard self.window === nsWindow, self.model.selectedProject?.shownStore === project else {
                 self.branchButton.isOn = false
                 return
             }
-            var entries = BranchMenu.entries(for: project, refs: refs, hooks: self.hooks)
-            // A place on a machine that does not answer: its git runs there, so the menu tells why it does nothing.
-            if let marks = self.hooks.machines {
-                entries = marks.offlineEntries(entries, for: .branch(project.project.root.path))
+            let hooks = self.hooks
+            let rows: BranchMenuRefresh.Rows = { refs in
+                let entries = BranchMenu.entries(for: project, refs: refs(project), hooks: hooks)
+                // A place on a machine that does not answer: its git runs there, so the menu tells why it does nothing.
+                guard let marks = hooks.machines else { return entries }
+                return marks.offlineEntries(entries, for: .branch(project.project.root.path))
             }
-            let menu = BranchMenu.menu(entries, width: Metrics.branchMenuWidth)
-            let anchor = self.branchButton.convert(self.branchButton.bounds, to: nil)
-            menu.show(in: nsWindow, anchor: anchor, placement: .belowTrailing) { [weak self] in
-                self?.branchButton.isOn = false
-            }
+            let menu = BranchMenu.menu(rows { refs[ObjectIdentifier($0)]?.refs ?? [] }, width: Metrics.branchMenuWidth)
+            self.showBranchMenu(
+                menu,
+                in: nsWindow,
+                following: BranchMenuRefresh(
+                    menu: menu,
+                    stores: { [project] },
+                    refs: refs,
+                    rows: rows
+                )
+            )
         }
     }
 
@@ -762,31 +776,42 @@ package final class TitleBarView: Surface {
     private func showProjectsMenu(of root: ProjectStore, in nsWindow: NSWindow) {
         branchButton.isOn = true
         Task { [weak self] in
-            let repositories = root.rootRepositories
-            var refs: [[BranchRef]] = []
-            for repository in repositories {
-                refs.append(await repository.store.branchRefs())
-            }
+            let refs = await BranchMenuRefresh.readRefs(of: root.rootRepositories.map(\.store))
             guard let self else { return }
             // Re-check after await: the project may have closed or another one been selected meanwhile.
             guard self.window === nsWindow, self.model.selectedProject?.shownStore === root else {
                 self.branchButton.isOn = false
                 return
             }
-            let entries = BranchMenu.rootEntries(
-                for: root,
-                projects: Array(zip(repositories, refs)),
-                hooks: self.hooks
-            )
+            let hooks = self.hooks
+            let rows: BranchMenuRefresh.Rows = { refs in
+                let projects = root.rootRepositories.map { ($0, refs($0.store)) }
+                return BranchMenu.rootEntries(for: root, projects: projects, hooks: hooks)
+            }
             let menu = PopupMenu(
-                entries,
+                rows { refs[ObjectIdentifier($0)]?.refs ?? [] },
                 width: Metrics.branchMenuWidth,
                 searchPlaceholder: "Search projects and actions"
             )
-            let anchor = self.branchButton.convert(self.branchButton.bounds, to: nil)
-            menu.show(in: nsWindow, anchor: anchor, placement: .belowTrailing) { [weak self] in
-                self?.branchButton.isOn = false
-            }
+            self.showBranchMenu(
+                menu,
+                in: nsWindow,
+                following: BranchMenuRefresh(
+                    menu: menu,
+                    stores: { root.rootRepositories.map(\.store) },
+                    refs: refs,
+                    rows: rows
+                )
+            )
+        }
+    }
+
+    /// Shows a branch menu under the branch button, its rows following the git they show while it is open.
+    private func showBranchMenu(_ menu: PopupMenu, in nsWindow: NSWindow, following refresh: BranchMenuRefresh) {
+        let anchor = branchButton.convert(branchButton.bounds, to: nil)
+        menu.show(in: nsWindow, anchor: anchor, placement: .belowTrailing) { [weak self] in
+            refresh.stop()
+            self?.branchButton.isOn = false
         }
     }
 }
@@ -967,17 +992,15 @@ private final class BranchButton: ChromeButton {
 
     /// Shows the branch and its counts, or in their place what stopped halfway on it.
     ///
-    /// `upstreamHint` is the tooltip: the counts in words, or why there are none.
-    func show(branch: String, ahead: Int, behind: Int, upstreamHint: String?, operation: GitOperation?) {
+    /// `hint` is the tooltip: what stopped and where it is finished, naming the project of a folder of
+    /// several it waits in; otherwise the counts in words, or why there are none.
+    func show(branch: String, ahead: Int, behind: Int, hint: String?, stop: MainStop?) {
         name.stringValue = branch
-        let hint: String?
-        if let operation {
-            counts.stringValue = OperationText.branchState(operation)
+        if let stop {
+            counts.stringValue = OperationText.branchState(stop.operation)
             counts.color = Theme.Color.statusWaiting
-            hint = OperationText.branchHint(operation)
         } else {
             counts.attributedStringValue = Self.counts(ahead: ahead, behind: behind)
-            hint = upstreamHint
         }
         let isCut = otherWidth + name.fittingWidth > TitleBarMetrics.branchMaxWidth
         let lines = [isCut ? branch : nil, hint].compactMap(\.self)
@@ -1120,20 +1143,22 @@ enum BranchMenu {
             }
         }
         let counts = counts(ahead: root.totalAhead, behind: root.totalBehind)
-        var update = action("Update all projects", .update, "update") { $0.updateAllProjects?($1) }
+        var update = action("Update all projects", .update, "update") { $0.perform(.updateAllProjects($1)) }
         update.titleCount = counts.behind
         entries.append(.item(update))
         // One message, a commit in each project with checked files.
         var commit = action("Commit…", .commit, "commit") { hooks, root in
-            hooks.commit?(
-                root,
-                CommitRequest(copy: hooks.currentCopy(of: root), allFiles: false, message: nil) { _ in }
+            hooks.perform(
+                .commit(
+                    root,
+                    CommitRequest(copy: hooks.currentCopy(of: root), allFiles: false, message: nil) { _ in }
+                )
             )
         }
         let changed = projects.filter { $0.repository.store.uncommittedCount > 0 }.map(\.repository.project.name)
         commit.detail = changed.isEmpty ? nil : "in " + changed.joined(separator: ", ")
         entries.append(.item(commit))
-        var push = action("Push…", .push, "push") { $0.pushAllProjects?($1) }
+        var push = action("Push…", .push, "push") { $0.perform(.pushAllProjects($1)) }
         let pushing = projects.filter { $0.repository.store.ahead > 0 }.map(\.repository.project.name)
         push.titleCount = counts.ahead
         push.detail = pushing.isEmpty ? nil : "in " + pushing.joined(separator: ", ")
@@ -1143,7 +1168,7 @@ enum BranchMenu {
         }
         entries.append(.item(push))
         entries.append(
-            .item(action("New branch in all projects…", .plus, "newBranch") { $0.newBranchInAllProjects?($1) })
+            .item(action("New branch in all projects…", .plus, "newBranch") { $0.perform(.newBranchInAllProjects($1)) })
         )
         entries.append(.divider)
         var group = MenuItem("Projects")
@@ -1218,30 +1243,34 @@ enum BranchMenu {
         let counts = counts(ahead: project.ahead, behind: project.behind)
         let name = asProject ? project.repositoryName : nil
         action(name.map { "Update \($0)" } ?? "Update project", .update, "update", count: counts.behind) {
-            $0.updateProject?($1)
+            $0.perform(.updateProject($1))
         }
         let nothingToCommit = asProject && project.uncommittedCount == 0
         action("Commit…", .commit, "commit", off: nothingToCommit ? "nothing to commit" : nil) { hooks, project in
-            hooks.commit?(
-                project,
-                CommitRequest(copy: hooks.currentCopy(of: project), allFiles: false, message: nil) { _ in }
+            hooks.perform(
+                .commit(
+                    project,
+                    CommitRequest(copy: hooks.currentCopy(of: project), allFiles: false, message: nil) { _ in }
+                )
             )
         }
         let upToDate = asProject && project.isUpToDateWithUpstream
-        action("Push…", .push, "push", count: counts.ahead, off: upToDate ? "up to date" : nil) { $0.push?($1) }
+        action("Push…", .push, "push", count: counts.ahead, off: upToDate ? "up to date" : nil) {
+            $0.perform(.push($1))
+        }
         entries.append(.divider)
-        action("New branch…", .plus, "newBranch") { $0.newBranch?($1) }
-        action("Checkout tag or revision…", .tag, nil) { $0.checkoutRevision?($1) }
+        action("New branch…", .plus, "newBranch") { $0.perform(.newBranch($1)) }
+        action("Checkout tag or revision…", .tag, nil) { $0.perform(.checkoutRevision($1)) }
         entries.append(.divider)
 
         let inWorkspace = project.branchHolders
         func branchRow(_ ref: BranchRef, depth: Int, title: String, inRecent: Bool) -> MenuEntry {
             var item = MenuItem(title, icon: .branch)
             item.submenu = { [weak project, weak hooks] in
-                guard let project, let actions = hooks?.branchActions else {
+                guard let project, let git = hooks?.git else {
                     return PopupMenu([], width: Metrics.rowMenuWidth)
                 }
-                return actions(project, ref)
+                return git.branchMenu(project, ref: ref)
             }
             item.searchText = ref.name
             item.indent = Self.indent(depth: depth)

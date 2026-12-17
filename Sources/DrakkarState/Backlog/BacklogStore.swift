@@ -18,13 +18,9 @@ package final class BacklogStore {
     /// an empty backlog, and a quick read shows nothing in between.
     package private(set) var isLoadingShown = false
     /// Tells whether the project lists the workspace at a normalized path: such a workspace holds its task.
-    ///
-    /// ``AppStore`` fills it.
-    @ObservationIgnored var isListed: (String) -> Bool = { _ in false }
+    @ObservationIgnored private let isListed: (String) -> Bool
     /// Tells whether the Delete of a trash batch can still be undone; the saved backlog forgets the others.
-    ///
-    /// ``AppStore`` fills it from the trash; none by default, as Undo ends when Drakkar quits.
-    @ObservationIgnored var isUndoable: (UUID) -> Bool = { _ in false }
+    @ObservationIgnored private let isUndoable: (UUID) -> Bool
     /// The time of new tasks and of Done; tests set it.
     @ObservationIgnored var now: () -> Date = { Date() }
     @ObservationIgnored private let storage: (any BacklogStorage)?
@@ -37,10 +33,26 @@ package final class BacklogStore {
 
     /// Creates the store of the project at the normalized `root`; `storage` `nil` keeps it only while
     /// Drakkar runs.
-    init(root: String, storage: (any BacklogStorage)?, loadingDelay: Duration = .milliseconds(300)) {
+    /// - Parameters:
+    ///   - root: The project's root, normalized.
+    ///   - storage: Keeps the backlog between launches; `nil` keeps it only while Drakkar runs.
+    ///   - loadingDelay: How long the read may take before the screen says it is loading.
+    ///   - isListed: Tells whether the project lists the workspace at a normalized path: such a workspace holds its
+    ///     task.
+    ///   - isUndoable: Tells whether the Delete of a trash batch can still be undone, from the trash, as Undo ends when
+    ///     Drakkar quits; the saved backlog forgets the others.
+    init(
+        root: String,
+        storage: (any BacklogStorage)?,
+        loadingDelay: Duration = .milliseconds(300),
+        isListed: @escaping (String) -> Bool,
+        isUndoable: @escaping (UUID) -> Bool
+    ) {
         self.root = root
         self.storage = storage
         self.loadingDelay = loadingDelay
+        self.isListed = isListed
+        self.isUndoable = isUndoable
     }
 
     isolated deinit {
@@ -184,20 +196,6 @@ package final class BacklogStore {
     package func take(_ number: Int, link: BacklogLink) throws(BacklogError) {
         let listed = isListed
         try change { backlog throws(BacklogError) in try backlog.take(number, link: link, listed: listed) }
-    }
-
-    /// Makes the changes of `body` all or none, such as an agent's status and fields at once: one refused leaves
-    /// the backlog as it was.
-    ///
-    /// - Parameter body: Changes a copy of the backlog; it gets the time of Done and which workspaces the
-    ///   project lists.
-    /// - Throws: The first refusal of `body`, ``BacklogError/notLoaded``.
-    func changeAll(
-        _ body: (inout Backlog, Date, (String) -> Bool) throws(BacklogError) -> Void
-    ) throws(BacklogError) {
-        let now = now()
-        let listed = isListed
-        try change { backlog throws(BacklogError) in try body(&backlog, now, listed) }
     }
 
     /// Moves the tasks an event of a workspace or a Delete concerns; before the saved backlog is read,

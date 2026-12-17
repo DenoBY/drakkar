@@ -111,7 +111,7 @@ actor FileAutomationStore: AutomationStore {
             try FileManager.default.moveItem(at: staging, to: target)
         } catch {
             try? FileManager.default.removeItem(at: staging)
-            throw .writeFailed(path: target.path(percentEncoded: false), reason: Self.text(of: error))
+            throw .writeFailed(path: target.path(percentEncoded: false), reason: ErrorText.of(error))
         }
         var written = AutomationFolderContents()
         written.put(settings, path: Automation.fileName, executable: false)
@@ -198,7 +198,7 @@ actor FileAutomationStore: AutomationStore {
             do {
                 _ = try trash(target)
             } catch {
-                throw .writeFailed(path: target.path(percentEncoded: false), reason: Self.text(of: error))
+                throw .writeFailed(path: target.path(percentEncoded: false), reason: ErrorText.of(error))
             }
             written.remove(path)
         }
@@ -209,7 +209,7 @@ actor FileAutomationStore: AutomationStore {
         do {
             return try Automation.parse(automation.encoded()).encoded()
         } catch let error as AutomationFileError {
-            throw .refused(reason: error.description)
+            throw .refused(reason: ErrorText.of(error))
         } catch {
             throw .refused(reason: "\(Automation.fileName) can't be written: \(ErrorText.of(error))")
         }
@@ -242,7 +242,7 @@ actor FileAutomationStore: AutomationStore {
         do throws(AutomationFolderRefusal) {
             parts = try contents.hashParts()
         } catch {
-            throw .refused(reason: error.description)
+            throw .refused(reason: ErrorText.of(error))
         }
         let allowed = AutomationApprovals.Allowed(
             hash: SHA256Digest.hex(of: Data(parts.approvalText.utf8)),
@@ -310,7 +310,7 @@ actor FileAutomationStore: AutomationStore {
             do {
                 _ = try trash(file)
             } catch {
-                throw .writeFailed(path: file.path(percentEncoded: false), reason: Self.text(of: error))
+                throw .writeFailed(path: file.path(percentEncoded: false), reason: ErrorText.of(error))
             }
             return
         }
@@ -342,7 +342,7 @@ actor FileAutomationStore: AutomationStore {
             let trashed = try trash(folder)
             return AutomationDeletion(slug: slug, name: row.entry.automation?.name ?? slug, trashed: trashed)
         } catch {
-            throw .writeFailed(path: folder.path(percentEncoded: false), reason: Self.text(of: error))
+            throw .writeFailed(path: folder.path(percentEncoded: false), reason: ErrorText.of(error))
         }
     }
 
@@ -356,10 +356,5 @@ actor FileAutomationStore: AutomationStore {
         } catch {
             throw .refused(reason: "The Trash no longer holds \(deletion.name).")
         }
-    }
-
-    private static func text(of error: any Error) -> String {
-        if let failure = error as? StoredFile.Failure { return failure.reason }
-        return ErrorText.of(error)
     }
 }

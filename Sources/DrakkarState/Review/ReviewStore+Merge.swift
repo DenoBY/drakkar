@@ -274,7 +274,7 @@ extension ReviewStore {
         case .failed(let failure):
             await asked.synced?.written()
             dismiss(generation)
-            let detail = failure.git.map(ErrorText.of) ?? failure.reason
+            let detail = ErrorText.of(failure)
             notice = .failure(title: "Merge failed", detail: detail)
             await project?.refreshGit()
             return .stopped(detail)
@@ -314,7 +314,7 @@ extension ReviewStore {
     /// Shows why the host's merge the dialog asked for did not run: the dialog closes when what it showed changed, and
     /// shows the refusal from now on.
     private func show(_ stop: MergeStop, of asked: DialogMerge) -> MergeEnd {
-        let detail = stop.git.map(ErrorText.of) ?? stop.reason
+        let detail = stop.sentence
         if stop.closesDialog { dismiss(asked.generation) }
         if let refusal = stop.refusal, dialogGeneration == asked.generation {
             var refused = asked.facts
@@ -345,7 +345,7 @@ extension ReviewStore {
     }
 
     /// Forgets the Delete `id` a merge asked for that did not go in: the host ran none.
-    private func forget(_ id: UUID) {
+    func forget(_ id: UUID) {
         askedInHost.remove(id)
         deletingInHost[id] = nil
     }
@@ -404,11 +404,7 @@ extension ReviewStore {
             if deleteAfter {
                 // From here on a notice is the Delete's: one shown before must not pass for it.
                 notice = nil
-                switch await takeDelete(went.deleted, delete: delete, of: facts) {
-                case .deleted: merged.deleted = true
-                case .kept(let reason): merged.kept = reason
-                case .unknown: merged.deleteUnknown = true
-                }
+                if case .deleted = await takeDelete(went.deleted, delete: delete, of: facts) { merged.deleted = true }
             }
             if !deleteAfter || merged.deleted || notice == nil {
                 // A workspace gone meanwhile leaves no notice of a Delete: the merge itself is told.
@@ -600,49 +596,6 @@ extension ReviewStore {
     func keep(_ workspace: WorkspaceModel, _ reason: String, merged: Bool) -> DeleteAfterMerge {
         notice = .failure(title: Self.keptTitle(workspace.name, merged: merged), detail: reason)
         return .kept(reason)
-    }
-
-    /// Carries the merged workspace's agent files to the target before its folder goes, and returns why
-    /// it stays: a conflict among them, or for an agent's merge ``agentKeeps(_:caller:)``.
-    func keepsBeforeDelete(_ workspace: WorkspaceModel, asker: MergeAsker) async -> String? {
-        if let conflicts = await project?.syncAgentFiles(of: workspace), !conflicts.isEmpty {
-            let files = conflicts.map(\.path).joined(separator: ", ")
-            // SYNCED FILES in its Review shows the conflict and settles it.
-            return "synced file conflict: \(files). Settle it in Review."
-        }
-        switch asker {
-        case .dialog: return nil
-        case .agent(let caller, _): return await agentKeeps(workspace, caller: caller)
-        }
-    }
-
-    /// Returns why a Delete an agent asked for after its merge keeps the workspace.
-    ///
-    /// That is what the Merge dialog would have shown the user to agree to lose. Agent files not carried
-    /// keep it for every Merge (``DeleteFacts/lostAgentFiles``).
-    ///
-    /// - Parameters:
-    ///   - workspace: The merged workspace.
-    ///   - caller: The pane of the agent that asks now: its working is the call itself; `nil` counts every
-    ///     agent.
-    /// - Returns: One sentence; `nil` when the workspace may go.
-    private func agentKeeps(_ workspace: WorkspaceModel, caller: String?) async -> String? {
-        guard let project else { return nil }
-        await notesReady()
-        let notes = notes(of: workspace).count
-        if notes > 0 {
-            return "It has " + ReviewNaming.plural(notes, "unsent review note", "unsent review notes") + "."
-        }
-        if hasWorkingAgent(in: workspace, besides: caller) { return "An agent in it is working." }
-        do {
-            let nested = project.inventory.map { project.nested(in: $0, of: workspace.path) } ?? []
-            let status = try await project.services.git.status(in: workspace.path).excluding(nested: nested)
-            let files = status.changes.map(\.path)
-            guard files.isEmpty else { return "Uncommitted files: " + files.sorted().joined(separator: ", ") + "." }
-        } catch {
-            return ErrorText.of(error)
-        }
-        return nil
     }
 
     /// Conflicting files with the number of conflicts in each, read from git's trial merge into `target`:

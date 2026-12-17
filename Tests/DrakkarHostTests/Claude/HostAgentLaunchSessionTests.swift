@@ -40,9 +40,10 @@ struct HostAgentLaunchSessionTests {
             files: AgentSessionFiles(mcpConfig: URL(filePath: "/s/mcp.json"), plugin: nil),
             model: "sonnet"
         )
-        let terminal = HostAgentLaunch.terminal(
+        let terminal = try HostAgentLaunch.terminal(
             for: params,
             parts: HostAgentLaunch.Parts(
+                agent: ClaudeAgent(),
                 program: URL(filePath: "/home/dev/.drakkar-host/claude/bin/claude"),
                 files: files,
                 pluginFolder: "/plugins",

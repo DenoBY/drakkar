@@ -70,8 +70,7 @@ package enum ClaudeFlowPlugin {
     ///     app's transliterates any script (`FlowSlug.make`, which needs ICU); ``plainName(of:)`` keeps ASCII only.
     /// - Returns: `<name>-<12 hex of the SHA-256 of the path>`.
     package static func projectKey(for root: URL, name: (String) -> String = Self.plainName(of:)) -> String {
-        var path = root.standardizedFileURL.path(percentEncoded: false)
-        if path.count > 1, path.hasSuffix("/") { path.removeLast() }
+        let path = PathKey.standard(root)
         let digest = SHA256Digest.hex(of: Data(path.utf8)).prefix(12)
         return "\(name(root.lastPathComponent).prefix(keyNameLength))-\(digest)"
     }

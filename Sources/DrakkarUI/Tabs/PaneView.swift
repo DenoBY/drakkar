@@ -9,8 +9,8 @@ import DrakkarTerminal
 enum PaneMetrics {
     /// The terminal icon of a shell's header: 12 points.
     static let shellIconSize: CGFloat = 12
-    static let exitStripHeight = Scale.length(44)
-    static let buttonHeight: CGFloat = DesignTokens.Space.s28
+    static let exitStripHeight: CGFloat = DesignTokens.Size.s44
+    static let buttonHeight: CGFloat = DesignTokens.Size.s28
     /// Labels carry a little slack on the right; the gaps take it back.
     static let headerSlack: CGFloat = 4
     static let stripSlack: CGFloat = 2
@@ -275,7 +275,7 @@ package final class PaneView: Surface {
                     failed = failure.projects.first
                 }
                 let shown = failed.flatMap { name in project.members.first { $0.project.name == name } }
-                self.hooks.openWorkspaceSettings?(shown ?? project)
+                self.hooks.perform(.openWorkspaceSettings(shown ?? project))
             },
             showOutput: { [weak self] failure, command in
                 guard let self, let window = self.window, let project = self.project, let path = path() else { return }
@@ -307,12 +307,17 @@ package final class PaneView: Surface {
                 guard let self, let window, let app = project?.app else { return }
                 AgentProgramPanel.ask(for: kind, over: window, app: app)
             },
-            openSettings: { [weak self] in self?.hooks.openSettings?("agents") }
+            openSettings: { [weak self] in self?.hooks.perform(.openSettings(page: "agents")) }
         )
     }
 
     private func displayPath(in project: ProjectStore) -> String {
-        StatusBarView.locationPath(of: pane.directory, root: project.project.root, name: project.project.name)
+        StatusBarView.locationPath(
+            of: pane.directory,
+            root: project.project.root,
+            name: project.project.name,
+            home: project.machineHome
+        )
     }
 
     /// `zsh` for `/bin/zsh`; the login shell when Settings has none.
@@ -580,7 +585,7 @@ extension PaneView {
 
     /// `3 notes wait for dev-1`, `1 note waits for dev-1`.
     static func waitingWords(_ count: Int, for machine: String) -> String {
-        (count == 1 ? "1 note waits" : "\(count) notes wait") + " for \(machine)"
+        plural(count, "note") + (count == 1 ? " waits" : " wait") + " for \(machine)"
     }
 
     /// When a server restarted, as the Lost strip says it: `03:12` today, `3 Sep 03:12` before.

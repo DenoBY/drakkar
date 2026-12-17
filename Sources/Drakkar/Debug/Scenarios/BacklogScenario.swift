@@ -653,7 +653,7 @@ enum BacklogScenario {
     }
 
     private static func same(_ one: URL, _ other: URL) -> Bool {
-        one.resolvingSymlinksInPath().standardizedFileURL == other.resolvingSymlinksInPath().standardizedFileURL
+        PathKey.normalized(one) == PathKey.normalized(other)
     }
 }
 #endif

@@ -148,7 +148,9 @@ struct MachineStoreServerTests {
         let reach = ServerReach(hostId: HostID(rawValue: "server-1"), home: URL(filePath: "/root"))
         machines.noteReached("203.0.113.148", reach)
         var told: [String] = []
-        machines.onRename = { old, new in told.append("\(old) → \(new)") }
+        let events = MachineEvents()
+        events.renamed = { old, new in told.append("\(old) → \(new)") }
+        machines.delegate = events
 
         #expect(machines.rename("203.0.113.148", to: "DEV-1") == "Another machine is named dev-1.")
         #expect(machines.rename("203.0.113.148", to: "this mac") == "Another machine is named This Mac.")
@@ -193,7 +195,9 @@ struct MachineStoreServerTests {
         server.known = ServerFacts(system: "Ubuntu 24.04", account: "me@example.com", hasGitKey: true)
         machines.add(server, link: CountingLink())
         var replaced: [HostID] = []
-        machines.onHostReplaced = { replaced.append($0) }
+        let events = MachineEvents()
+        events.replaced = { replaced.append($0) }
+        machines.delegate = events
 
         machines.takeNewHost(HostID(rawValue: "new-install"), for: "HardBox")
 
@@ -227,7 +231,9 @@ struct MachineStoreServerTests {
         server.known = ServerFacts(hostBuild: "0.0.0+2c7ef7f")
         machines.add(server, link: CountingLink())
         var replaced: [HostID] = []
-        machines.onHostReplaced = { replaced.append($0) }
+        let events = MachineEvents()
+        events.replaced = { replaced.append($0) }
+        machines.delegate = events
 
         machines.takeNewHost(nil, for: "HardBox")
 

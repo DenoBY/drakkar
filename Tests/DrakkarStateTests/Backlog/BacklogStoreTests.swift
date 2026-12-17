@@ -60,7 +60,12 @@ struct BacklogStoreTests {
     @Test("Events before the read wait for it and apply to the saved tasks; nothing is written before")
     func eventsWaitForRead() async throws {
         let storage = HeldBacklogStorage(saved: try Self.saved())
-        let store = BacklogStore(root: "/projects/drakkar", storage: storage)
+        let store = BacklogStore(
+            root: "/projects/drakkar",
+            storage: storage,
+            isListed: { _ in false },
+            isUndoable: { _ in false }
+        )
         store.startLoading()
         store.record(.merged(workspace: Self.workspace, commit: "m1", at: Self.now))
         #expect(throws: BacklogError.notLoaded) { try store.add(title: "Too early") }
@@ -79,7 +84,13 @@ struct BacklogStoreTests {
     @Test("A read slower than the loading delay shows loading until the backlog is read")
     func loadingShownWhileSlow() async throws {
         let storage = HeldBacklogStorage(saved: try Self.saved())
-        let store = BacklogStore(root: "/projects/drakkar", storage: storage, loadingDelay: .milliseconds(20))
+        let store = BacklogStore(
+            root: "/projects/drakkar",
+            storage: storage,
+            loadingDelay: .milliseconds(20),
+            isListed: { _ in false },
+            isUndoable: { _ in false }
+        )
         store.startLoading()
         #expect(!store.isLoadingShown)
         #expect(await eventually { store.isLoadingShown })
@@ -94,7 +105,13 @@ struct BacklogStoreTests {
     func quickReadShowsNoLoading() async throws {
         let storage = HeldBacklogStorage(saved: try Self.saved())
         // Longer than any run takes to read, so the delay never runs out here: only the read acts.
-        let store = BacklogStore(root: "/projects/drakkar", storage: storage, loadingDelay: .seconds(60))
+        let store = BacklogStore(
+            root: "/projects/drakkar",
+            storage: storage,
+            loadingDelay: .seconds(60),
+            isListed: { _ in false },
+            isUndoable: { _ in false }
+        )
         storage.release()
         await store.load()
         #expect(store.isLoaded)
@@ -104,7 +121,12 @@ struct BacklogStoreTests {
     @Test("A backlog read again while the host cannot be read stays as it is")
     func failedReloadKeepsTheBacklog() async throws {
         let storage = HeldBacklogStorage(saved: try Self.saved())
-        let store = BacklogStore(root: "/projects/drakkar", storage: storage)
+        let store = BacklogStore(
+            root: "/projects/drakkar",
+            storage: storage,
+            isListed: { _ in false },
+            isUndoable: { _ in false }
+        )
         storage.release()
         await store.load()
         try store.add(title: "Written here")
@@ -117,7 +139,12 @@ struct BacklogStoreTests {
     @Test("Without events, reading writes nothing; a change after it keeps the saved tasks")
     func changeAfterRead() async throws {
         let storage = HeldBacklogStorage(saved: try Self.saved())
-        let store = BacklogStore(root: "/projects/drakkar", storage: storage)
+        let store = BacklogStore(
+            root: "/projects/drakkar",
+            storage: storage,
+            isListed: { _ in false },
+            isUndoable: { _ in false }
+        )
         store.now = { Self.now }
         storage.release()
         await store.load()
@@ -130,7 +157,12 @@ struct BacklogStoreTests {
     @Test("A Delete and its Undo before the read both apply after it, in order")
     func deleteAndUndoBeforeRead() async throws {
         let storage = HeldBacklogStorage(saved: try Self.saved())
-        let store = BacklogStore(root: "/projects/drakkar", storage: storage)
+        let store = BacklogStore(
+            root: "/projects/drakkar",
+            storage: storage,
+            isListed: { _ in false },
+            isUndoable: { _ in false }
+        )
         store.startLoading()
         let batch = UUID()
         store.record(.deleted(workspace: Self.workspace, batch: batch))
@@ -151,8 +183,12 @@ struct BacklogStoreTests {
         try saved.take(2, link: .workspace(other), listed: { _ in false })
         saved.apply(.deleted(workspace: other.path, batch: kept))
         let storage = HeldBacklogStorage(saved: saved)
-        let store = BacklogStore(root: "/projects/drakkar", storage: storage)
-        store.isUndoable = { $0 == kept }
+        let store = BacklogStore(
+            root: "/projects/drakkar",
+            storage: storage,
+            isListed: { _ in false },
+            isUndoable: { $0 == kept }
+        )
         storage.release()
         await store.load()
         #expect(store.task(1)?.deletion == nil)
@@ -164,8 +200,12 @@ struct BacklogStoreTests {
     @Test("A listed workspace holds its task")
     func listedWorkspaceHolds() async throws {
         let storage = HeldBacklogStorage(saved: try Self.saved())
-        let store = BacklogStore(root: "/projects/drakkar", storage: storage)
-        store.isListed = { $0 == Self.workspace }
+        let store = BacklogStore(
+            root: "/projects/drakkar",
+            storage: storage,
+            isListed: { $0 == Self.workspace },
+            isUndoable: { _ in false }
+        )
         storage.release()
         await store.load()
         let task = try #require(store.task(1))
@@ -175,7 +215,12 @@ struct BacklogStoreTests {
 
     @Test("Tasks deleted one after another go back to their places when restored in the reverse order")
     func restoresInReverse() async throws {
-        let store = BacklogStore(root: "/projects/drakkar", storage: nil)
+        let store = BacklogStore(
+            root: "/projects/drakkar",
+            storage: nil,
+            isListed: { _ in false },
+            isUndoable: { _ in false }
+        )
         await store.load()
         for title in ["A", "B", "C", "D", "E"] { try store.add(title: title) }
         let before = store.tasks.map(\.number)

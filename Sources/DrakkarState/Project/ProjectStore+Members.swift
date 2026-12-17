@@ -32,6 +32,41 @@ extension ProjectStore {
         }
     }
 
+    /// The merge or rebase stopped in the main checkout: the project's own, or in a folder of several
+    /// repositories the first stopped one in the folder's order; `nil` while none waits.
+    package var mainStop: MainStop? {
+        guard repository.isMultiRepo, owner == nil else {
+            return inProgress.map { MainStop(store: self, operation: $0, project: nil) }
+        }
+        for repository in rootRepositories {
+            guard let operation = repository.store.inProgress else { continue }
+            let name = repository.project.isRoot ? nil : repository.project.name
+            return MainStop(store: repository.store, operation: operation, project: name)
+        }
+        return nil
+    }
+
+    /// The first of `worktrees` some project lists as a workspace, with that project: this one, a repository
+    /// of this folder of several, or another open project.
+    package func listedWorkspace(at worktrees: [URL]) -> (store: ProjectStore, workspace: WorkspaceModel)? {
+        let stores = [self] + members + (app?.projects.filter { $0 !== self } ?? [])
+        for path in worktrees {
+            let key = PathKey.normalized(path)
+            for store in stores {
+                if let found = store.workspaces.first(where: { PathKey.normalized($0.path) == key }) {
+                    return (store, found)
+                }
+            }
+        }
+        return nil
+    }
+
+    /// Reads git again in this project and in each repository of this folder of several.
+    package func refreshGitWithMembers() async {
+        await refreshGit()
+        for member in members { await member.refreshGit() }
+    }
+
     /// True for a folder of several repositories that is no repository itself: nothing runs in it, and its
     /// workspaces take its copied and synced entries as their own.
     package var isPlainRoot: Bool {
@@ -130,8 +165,7 @@ extension ProjectStore {
         var own: [FileEvent] = []
         var routed: [(member: ProjectStore, events: [FileEvent])] = []
         for event in events {
-            let path = event.path.hasSuffix("/") ? event.path : event.path + "/"
-            if let folder = folders.first(where: { $0.spellings.contains(where: path.hasPrefix) }) {
+            if let folder = folders.first(where: { $0.spellings.contains { PathKey.isWithin(event.path, $0) } }) {
                 if let index = routed.firstIndex(where: { $0.member === folder.member }) {
                     routed[index].events.append(event)
                 } else {
@@ -142,7 +176,7 @@ extension ProjectStore {
             own.append(event)
             // Dropped events above a member's folder: it reads everything again too.
             guard event.flags.contains(.mustRescan) else { continue }
-            for folder in folders where folder.spellings.contains(where: { $0.hasPrefix(path) }) {
+            for folder in folders where folder.spellings.contains(where: { PathKey.isWithin($0, event.path) }) {
                 folder.member.takeEvents([])
             }
         }
@@ -177,15 +211,14 @@ extension ProjectStore {
             for worktree in worktrees { route([], to: worktree.store) }
         }
         for event in events {
-            let path = event.path.hasSuffix("/") ? event.path : event.path + "/"
-            if let worktree = worktrees.first(where: { $0.spellings.contains(where: path.hasPrefix) }) {
+            if let worktree = worktrees.first(where: { $0.spellings.contains { PathKey.isWithin(event.path, $0) } }) {
                 route([event], to: worktree.store)
                 continue
             }
             own.append(event)
             // Dropped events above a worktree: its project reads everything again too.
             guard event.flags.contains(.mustRescan) else { continue }
-            for worktree in worktrees where worktree.spellings.contains(where: { $0.hasPrefix(path) }) {
+            for worktree in worktrees where worktree.spellings.contains(where: { PathKey.isWithin($0, event.path) }) {
                 route([event], to: worktree.store)
             }
         }
@@ -218,8 +251,10 @@ extension ProjectStore {
         let roots = WorktreeEventFilter.spellings(of: project.root)
         let isRepository = repository.isGit
         return events.contains { event in
-            guard let root = roots.first(where: { event.path.hasPrefix($0) }) else { return false }
-            let parts = event.path.dropFirst(root.count).split(separator: "/")
+            guard let relative = roots.lazy.compactMap({ PathKey.relative(event.path, to: $0) }).first else {
+                return false
+            }
+            let parts = relative.split(separator: "/")
             guard let first = parts.first else { return false }
             if first == ".git" { return parts.count == 1 || !isRepository }
             switch parts.count {
@@ -265,6 +300,15 @@ extension ProjectStore {
         guard rootChanged || nested.map(PathKey.normalized) != shown else { return }
         await refreshRepository()
     }
+}
+
+/// A merge or rebase stopped in a main checkout, with the store of its repository.
+package struct MainStop {
+    /// The repository's store: the folder's own, or a member's.
+    package var store: ProjectStore
+    package var operation: GitOperation
+    /// The repository's name in a folder of several; `nil` for the folder's own.
+    package var project: String?
 }
 
 /// One repository of a folder of several, with the store that reads its git.

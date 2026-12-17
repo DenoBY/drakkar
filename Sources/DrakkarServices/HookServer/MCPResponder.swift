@@ -26,18 +26,18 @@ struct MCPResponder: Sendable {
         responder = MCPHTTPResponder(serverVersion: serverVersion, toolsWithoutHandler: Self.toolsForAnyone)
     }
 
-    /// The whole HTTP response to `request`.
-    func response(to request: HTTPRequest) async -> Data {
+    /// The whole HTTP response to `request` of `agent` in the pane `agentID`.
+    func response(to request: HTTPRequest, of agent: AgentKind, agentID: String?) async -> Data {
         let answer = await responder.answer(
             to: request.body,
-            agentID: request.header(HookHeader.agent),
-            agent: request.head.agentKind,
+            agentID: agentID,
+            agent: agent,
             handler: tools.current
         )
         switch answer {
-        case .accepted: return HTTPStatus.accepted.response
-        case .ok(let body): return HTTPStatus.ok.response(json: body)
-        case .badRequest(let body): return HTTPStatus.badRequest.response(json: body)
+        case .accepted: return HookStatus.accepted.response
+        case .ok(let body): return HookStatus.ok.response(json: body)
+        case .badRequest(let body): return HookStatus.badRequest.response(json: body)
         }
     }
 

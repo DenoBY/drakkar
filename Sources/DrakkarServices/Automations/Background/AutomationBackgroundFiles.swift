@@ -1,17 +1,8 @@
+import DrakkarLocalFiles
 import DrakkarModel
 import Foundation
 
 extension MacAutomationFiles {
-    /// The versions the app told of itself: the program's file has one writer, and it writes while the app is open
-    /// without telling anybody.
-    var appChangeNotices: AutomationStateFile<AutomationChangeNotices> {
-        AutomationStateFile(url: folder.file("automation-app-change-notices.json"), empty: AutomationChangeNotices())
-    }
-
-    var changeNotices: AutomationStateFile<AutomationChangeNotices> {
-        AutomationStateFile(url: folder.file("automation-change-notices.json"), empty: AutomationChangeNotices())
-    }
-
     /// The file the one background program holds its lock on.
     var backgroundLock: URL {
         folder.file("automations-background.lock")
@@ -23,36 +14,14 @@ extension MacAutomationFiles {
     }
 }
 
-/// Which version of each automation the user was already told changed.
-///
-/// The program writes its own file and banners only while the app is closed; the app writes its own and tells while
-/// it is open.
-package struct AutomationChangeLog: Sendable {
-    private let program: AutomationStateFile<AutomationChangeNotices>
-    private let app: AutomationStateFile<AutomationChangeNotices>
+/// Which version of each automation the user was already told changed, for the app's stores, which reach
+/// `DrakkarLocalFiles` only through this module.
+package typealias AutomationChangeLog = DrakkarLocalFiles.AutomationChangeLog
 
-    /// Takes the files in `folder`.
+extension AutomationChangeLog {
+    /// Takes the files in `folder`, telling the automations' log of a file that does not read or write.
     package init(folder: AppSupportFolder) {
-        let places = MacAutomationFiles(folder: folder)
-        program = places.changeNotices
-        app = places.appChangeNotices
-    }
-
-    /// Whether the app told of `hash` of the automation.
-    package func toldByApp(_ id: UUID, hash: String) -> Bool {
-        app.read()[id] == hash
-    }
-
-    /// Whether the program, which banners only while the app is closed, took note of `hash` of the automation.
-    package func toldByProgram(_ id: UUID, hash: String) -> Bool {
-        program.read()[id] == hash
-    }
-
-    /// Notes that the app told of `hash` of the automation.
-    ///
-    /// - Throws: `PersistenceError.writeFailed`.
-    package func noteToldByApp(_ id: UUID, hash: String) throws(PersistenceError) {
-        try app.update { $0[id] = hash }
+        self.init(folder: folder.url, log: DrakkarLog(.automations))
     }
 }
 
@@ -82,7 +51,7 @@ package final class AutomationBackgroundLock: Sendable {
         do {
             try FileManager.default.createDirectory(at: folder.url, withIntermediateDirectories: true)
         } catch {
-            throw .lockFailed(path: path, reason: error.localizedDescription)
+            throw .lockFailed(path: path, reason: String(describing: error))
         }
         // Close-on-exec: an agent or a script started by this copy must not keep the folder held after it is gone.
         let descriptor = open(path, O_RDWR | O_CREAT | O_CLOEXEC, 0o600)

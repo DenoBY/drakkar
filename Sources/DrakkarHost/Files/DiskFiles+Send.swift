@@ -34,7 +34,7 @@ extension DiskFiles {
         guard let parts = FileSendPath.parts(of: path) else { throw Self.outside(path) }
         guard !parts.contains(where: FileSendPath.isLeftOut) else { return [] }
         let start = base + "/" + path
-        guard PathKey.isWithin(Self.realPath(Self.folder(of: start)), base) else { throw Self.outside(path) }
+        guard PathKey.isWithin(PathKey.real(Self.folder(of: start)), base) else { throw Self.outside(path) }
         var found = SendWalk(base: base)
         var info = stat()
         guard lstat(start, &info) == 0 else {
@@ -44,7 +44,7 @@ extension DiskFiles {
         var item = start
         if info.st_mode & S_IFMT == S_IFLNK {
             // The item itself may be a link: it goes as what it points to, inside the root only.
-            item = Self.realPath(start)
+            item = PathKey.real(start)
             guard PathKey.isWithin(item, base), stat(item, &info) == 0 else { throw Self.outside(path) }
         }
         switch info.st_mode & S_IFMT {
@@ -65,7 +65,7 @@ extension DiskFiles {
             guard let parts = FileSendPath.parts(of: path), !parts.contains(where: FileSendPath.isLeftOut) else {
                 continue
             }
-            let file = Self.realPath(base + "/" + path)
+            let file = PathKey.real(PathKey.joined(base, path))
             var info = stat()
             guard PathKey.isWithin(file, base), stat(file, &info) == 0, info.st_mode & S_IFMT == S_IFREG else {
                 continue
@@ -104,8 +104,8 @@ extension DiskFiles {
         // A link at the file's place is written through, as the editor writes one, only to a file inside the root.
         let target = try Self.target(of: URL(filePath: folder + "/" + parts[parts.count - 1]))
         let targetPath = target.path(percentEncoded: false)
-        guard let targetFolder = Self.existingRealPath(target.deletingLastPathComponent().path(percentEncoded: false)),
-            PathKey.isWithin(targetFolder + "/" + target.lastPathComponent, base)
+        guard let targetFolder = PathKey.realIfPresent(target.deletingLastPathComponent().path(percentEncoded: false)),
+            PathKey.isWithin(PathKey.joined(targetFolder, target.lastPathComponent), base)
         else {
             throw Self.outside(path)
         }
@@ -132,8 +132,7 @@ extension DiskFiles {
 
     /// The project's root as `realpath(3)` gives it, without a trailing `/`: the base every path is checked against.
     private static func base(of root: URL) -> String {
-        let path = realPath(root.path(percentEncoded: false))
-        return path.count > 1 && path.hasSuffix("/") ? String(path.dropLast()) : path
+        PathKey.real(root)
     }
 
     /// The folder `name` in `folder`, made when missing: a link to a folder inside `base` counts as one.
@@ -153,7 +152,7 @@ extension DiskFiles {
         case S_IFDIR:
             return next
         case S_IFLNK:
-            let resolved = realPath(next)
+            let resolved = PathKey.real(next)
             guard PathKey.isWithin(resolved, base) else { throw outside(path) }
             guard stat(resolved, &info) == 0, info.st_mode & S_IFMT == S_IFDIR else {
                 throw ProjectFilesError.failed("\(name) is a file there")
@@ -245,7 +244,7 @@ private struct SendWalk {
                 try add(item, as: itemPath, size: Int(info.st_size))
             case S_IFLNK:
                 // A link to a folder could lead back up: only links to files inside the root go.
-                let target = DiskFiles.realPath(item)
+                let target = PathKey.real(item)
                 guard PathKey.isWithin(target, base), stat(target, &info) == 0, info.st_mode & S_IFMT == S_IFREG
                 else { continue }
                 try add(target, as: itemPath, size: Int(info.st_size))

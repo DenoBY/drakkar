@@ -52,7 +52,11 @@ struct MachineOwnFilesTests {
         let benches = try (0..<2).map { _ in try BenchProject(name: "sundial") }
         let thisMac = LocalHost.inProcess(trash: { _ in })
         Task { _ = try? await thisMac.client.connect(over: await thisMac.connect()) }
-        let app = AppStore(services: benches[0].store.services, thisMac: thisMac)
+        let app = AppStore(
+            services: benches[0].store.services,
+            thisMac: thisMac,
+            commandShortcut: Keymap.keys(ofNamed:in:)
+        )
         for bench in benches { bench.store.app = app }
         let fixture = Fixture(benches: benches, app: app)
         for store in [fixture.mac, fixture.box] {

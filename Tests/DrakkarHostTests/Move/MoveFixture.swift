@@ -65,11 +65,7 @@ struct MoveSide: Sendable {
         // Claude Code names it after the real path of its folder, `/private/var` where the path says `/var`; a
         // host in this process runs on this machine's disk.
         let parent = workspace.deletingLastPathComponent().path(percentEncoded: false)
-        let real = realpath(parent, nil).map { pointer in
-            defer { free(pointer) }
-            return String(cString: pointer)
-        }
-        let path = (real ?? parent) + "/" + workspace.lastPathComponent
+        let path = PathKey.joined(PathKey.realIfPresent(parent) ?? parent, workspace.lastPathComponent)
         return claude.appending(path: "projects/\(ProjectFolderName.encode(path))", directoryHint: .isDirectory)
     }
 }
@@ -191,7 +187,7 @@ final class MoveWorkspace: Sendable {
         let layout = try await maker.layout(
             for: project,
             root: root.appending(path: "workspaces", directoryHint: .isDirectory),
-            legacyFolder: ".worktrees",
+            inRepositoryFolder: ".worktrees",
             isRepository: true
         )
         let made = try await maker.create(
@@ -270,7 +266,7 @@ final class MoveWorkspace: Sendable {
         let layout = try await HostWorkspaceMaker(client: target.client).layout(
             for: targetProject,
             root: targetRoot.appending(path: "workspaces", directoryHint: .isDirectory),
-            legacyFolder: ".worktrees",
+            inRepositoryFolder: ".worktrees",
             isRepository: true
         )
         return MovePlace(disk: target.disk, root: targetRoot, project: targetProject, layout: layout)

@@ -7,11 +7,11 @@ import DrakkarState
 private enum TrashDialogMetrics {
     static let width = Scale.length(520)
     /// A line of WHAT GOES or WARNINGS: at least 24 tall, 3 above and below, a 14-point icon 8 from the text.
-    static let rowMinHeight: CGFloat = DesignTokens.Space.s24
+    static let rowMinHeight: CGFloat = DesignTokens.Size.s24
     static let rowPadding: CGFloat = DesignTokens.Space.s3
     static let icon: CGFloat = 14
     /// A caption's height, its text at the bottom.
-    static let captionHeight = Scale.length(22)
+    static let captionHeight: CGFloat = DesignTokens.Size.s22
 }
 
 /// Move to Trash… and Delete on <server>…: what goes, what stays and what would be lost, then Cancel and the
@@ -237,8 +237,7 @@ private final class TrashBody: FlippedView, DialogBody {
 
     /// The folder, the workspaces, the copies and Drakkar's data, as far as the project has them.
     private static func goes(_ facts: ProjectTrashFacts) -> [TrashLine] {
-        let path = (facts.root.path(percentEncoded: false) as NSString).abbreviatingWithTildeInPath
-        let shown = path.hasSuffix("/") && path.count > 1 ? String(path.dropLast()) : path
+        let shown = facts.shownRoot
         var lines: [TrashLine]
         if let server = facts.server {
             lines = [
@@ -253,7 +252,7 @@ private final class TrashBody: FlippedView, DialogBody {
         }
         let count = facts.workspaces.count
         if count > 0 {
-            var name = count == 1 ? "1 workspace" : "\(count) workspaces"
+            var name = plural(count, "workspace")
             if let server = facts.server {
                 name += " on \(server)"
             } else if facts.keptOn != nil {
@@ -276,7 +275,7 @@ private final class TrashBody: FlippedView, DialogBody {
             )
         }
         if !facts.copies.isEmpty {
-            let copies = facts.copies.count == 1 ? "1 agent copy" : "\(facts.copies.count) agent copies"
+            let copies = plural(facts.copies.count, "agent copy", "agent copies")
             lines.append(
                 TrashLine(icon: .branch, text: [(copies, false)], size: ProjectTrashDialog.size(facts.copyBytes))
             )
@@ -293,13 +292,11 @@ private final class TrashBody: FlippedView, DialogBody {
 
     /// `~/.drakkar/worktrees/primrose-77c1e0a2`; a folder inside the project as `drakkar/.worktrees`.
     private static func folderName(_ folder: URL, of facts: ProjectTrashFacts) -> String {
-        let path = folder.path(percentEncoded: false)
-        let root = facts.root.path(percentEncoded: false)
-        let trimmed = path.hasSuffix("/") ? String(path.dropLast()) : path
-        if let inner = PathKey.relative(trimmed, to: root), !inner.isEmpty {
+        let path = PathKey.plain(folder)
+        if let inner = PathKey.relative(path, to: facts.root.path(percentEncoded: false)), !inner.isEmpty {
             return facts.root.lastPathComponent + "/" + inner
         }
-        return (trimmed as NSString).abbreviatingWithTildeInPath
+        return PathKey.tilde(path, home: facts.home)
     }
 
     /// What stays of the project: the agent's sessions, or its place on a server.
@@ -345,12 +342,12 @@ private final class TrashBody: FlippedView, DialogBody {
             warn(text)
         }
         for copy in facts.uncommitted {
-            warn([("\(copy.copy): \(copy.files) uncommitted \(copy.files == 1 ? "file" : "files")", false)])
+            warn([("\(copy.copy): " + plural(copy.files, "uncommitted file"), false)])
         }
         if !facts.unpushed.isEmpty {
             let shown = facts.unpushed.prefix(3).map { branch in
                 guard let commits = branch.commits else { return "\(branch.branch): not pushed anywhere" }
-                return "\(branch.branch): \(commits) \(commits == 1 ? "commit" : "commits") not on origin"
+                return "\(branch.branch): \(plural(commits, "commit")) not on origin"
             }
             let more = facts.unpushed.count > 3 ? " · \(facts.unpushed.count - 3) more" : ""
             warn([(shown.joined(separator: " · ") + more, false)])
@@ -408,7 +405,7 @@ private final class LineView: FlippedView {
         let words = NSMutableAttributedString()
         for (part, mono) in line.text {
             let style =
-                mono ? DesignTokens.Text.code.resizedStyle(DesignTokens.Text.small.size) : DesignTokens.Text.body
+                mono ? DesignTokens.Text.monoLabel : DesignTokens.Text.body
             let color = mono ? Theme.Color.textPrimary : Theme.Color.textBody
             words.append(
                 NSAttributedString(string: part, attributes: [.font: style.nsFont, .foregroundColor: color.nsColor])

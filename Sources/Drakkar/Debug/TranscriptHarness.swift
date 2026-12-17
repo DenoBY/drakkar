@@ -1,5 +1,6 @@
 #if DEBUG
 import AppKit
+import DrakkarCore
 import DrakkarModel
 import DrakkarServices
 import DrakkarUI
@@ -42,7 +43,7 @@ final class TranscriptHarness: NSObject, NSWindowDelegate, NSSearchFieldDelegate
         let isBoard = source == "board"
         let isWide = source == "wide"
         let width = environment["DRAKKAR_TRANSCRIPT_WIDTH"].flatMap { Double($0) } ?? 885
-        let transcript = TranscriptView(projectRoot: isBoard ? TranscriptBoardSample.root : nil)
+        let transcript = TranscriptView(projectRoot: isBoard ? TranscriptBoardSample.root : nil, home: .homeDirectory)
         transcript.delegate = self
         self.transcript = transcript
 
@@ -89,16 +90,16 @@ final class TranscriptHarness: NSObject, NSWindowDelegate, NSSearchFieldDelegate
         searchField.delegate = self
         searchField.sendsSearchStringImmediately = true
         status.textColor = Theme.Color.textMuted.nsColor
-        status.font = Theme.Text.monoSmall.nsFont
+        status.font = DesignTokens.Text.monoSmall.nsFont
         // A narrow window cuts the status instead of growing to fit it.
         status.lineBreakMode = .byTruncatingTail
         status.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         let bar = NSStackView(views: [searchField, status])
         bar.edgeInsets = NSEdgeInsets(
-            top: Theme.Space.s6,
-            left: Theme.Space.s16,
-            bottom: Theme.Space.s6,
-            right: Theme.Space.s16
+            top: DesignTokens.Space.s6,
+            left: DesignTokens.Space.s16,
+            bottom: DesignTokens.Space.s6,
+            right: DesignTokens.Space.s16
         )
         let stack = NSStackView(views: [bar, transcript])
         stack.orientation = .vertical

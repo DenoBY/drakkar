@@ -22,8 +22,7 @@ package enum LogRedaction {
     package static func redacted(_ detail: String, home: String?) -> String {
         var text = detail
         if let home, home.count > 1 {
-            let trimmed = home.hasSuffix("/") ? String(home.dropLast()) : home
-            text = text.replacing(trimmed, with: "~")
+            text = text.replacing(PathKey.plain(home), with: "~")
         }
         return cut(masked(text))
     }

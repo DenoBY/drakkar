@@ -4,9 +4,6 @@ import Foundation
 
 /// The rows of the Files tree, its folds, the eye button and the ignored files Open file and Expand all read.
 extension FilesStore {
-    /// Files inside ignored folders Open file reads at most: `node_modules` can hold far more.
-    static let ignoredFileLimit = 20_000
-
     /// The view the tree shows: Changes needs git, so a plain folder shows Project.
     package var shownFilter: TreeFilter {
         isRepository ? filter : .project
@@ -66,7 +63,9 @@ extension FilesStore {
         guard let project else { return [] }
         var hidden = Set(project.inventory.map { project.nested(in: $0, of: copy) } ?? [])
         if PathKey.normalized(copy) == PathKey.normalized(project.main.path) {
-            hidden.insert(project.app?.settings.inRepositoryWorktreesFolder ?? Settings.oldDefaultWorktreesFolder)
+            hidden.insert(
+                project.app?.settings.inRepositoryWorktreesFolder ?? Settings.inRepositoryDefaultWorktreesFolder
+            )
         }
         return hidden.subtracting([""])
     }
@@ -105,7 +104,7 @@ extension FilesStore {
         // Go to definition can land in `vendor`: the folders above the file are read, ignored or not.
         let copy = copyPath
         let unread = shownFolders(in: copy).filter { listings[copy]?.contents[$0] == nil }
-        if !unread.isEmpty { Task { await readFolders(unread, in: copy) } }
+        if !unread.isEmpty { Task { await treeListings.readFolders(unread, in: copy) } }
     }
 
     /// Expand all of the tree's header: opens every listed folder of the shown view.
@@ -126,15 +125,15 @@ extension FilesStore {
         let ignoredFolders = listings[copy]?.ignored.filter { $0.hasSuffix("/") && !tree.isExcluded($0) } ?? []
         guard ignoredFiles[copy] == nil, !ignoredFolders.isEmpty else { return }
         // The list is read once the listing arrives; a read still running is waited for, not started again.
-        if ignoredFilesTasks[copy] == nil { loadIgnoredFiles(in: copy) }
-        let loading = ignoredFilesTasks[copy]
+        if treeListings.ignoredFilesTasks[copy] == nil { loadIgnoredFiles(in: copy) }
+        let loading = treeListings.ignoredFilesTasks[copy]
         Task { [weak self] in
             // A newer listing or Include excluded replaces the read: wait for the latest one, not the cancelled one.
             var waited = loading
             while let task = waited {
                 await task.value
                 guard let self else { return }
-                let latest = self.ignoredFilesTasks[copy]
+                let latest = self.treeListings.ignoredFilesTasks[copy]
                 waited = self.ignoredFiles[copy] == nil && latest != task ? latest : nil
             }
             // Re-check after await: a fold since the click, or the copy gone, leaves the tree as it is.
@@ -221,7 +220,7 @@ extension FilesStore {
     package func quickOpenIgnored(in copy: URL) -> [String] {
         guard let listing = listings[copy] else { return [] }
         let hidden = hiddenPaths(of: copy)
-        return listing.ignored.filter { !hidden.contains($0.hasSuffix("/") ? String($0.dropLast()) : $0) }
+        return listing.ignored.filter { !hidden.contains(PathKey.plain($0)) }
     }
 
     /// Whether a path of `copy` is ignored by git, or lies in a tool folder of a plain folder.
@@ -236,32 +235,47 @@ extension FilesStore {
         loadIgnoredFiles(in: copy)
     }
 
-    /// Reads the files inside the ignored entries of `copy` from disk, for Open file and Expand all.
-    ///
-    /// Excluded folders are read only with Open file's Include excluded. The list is capped at
-    /// ``ignoredFileLimit``; a newer call for the same copy replaces a read still running, one for another
-    /// copy leaves it be.
-    package func loadIgnoredFiles(in copy: URL) {
-        guard let listing = listings[copy], listing.isLoaded, let tree = tree(of: copy) else { return }
-        let includingExcluded = quickOpenIncludesExcluded
-        let excluded = includingExcluded ? nil : excludedFolders
-        // The walk counts excluded folders from the copy's root only: a project's own (`web/vendor/`) is left out here.
-        let entries = listing.ignored.filter { entry in
-            !tree.hidden.contains(entry.hasSuffix("/") ? String(entry.dropLast()) : entry)
-                && (includingExcluded || !tree.isExcluded(entry))
+    // MARK: - Folders shown
+
+    /// The folders of `copy` Project shows: the root (`""`) and every open folder whose parents are open.
+    func shownFolders(in copy: URL) -> Set<String> {
+        let open = expanded[copy] ?? []
+        var shown: Set<String> = [""]
+        for folder in open where Self.parents(of: folder).allSatisfy(open.contains) {
+            shown.insert(folder)
         }
-        let files = filesServices.files
-        ignoredFilesTasks[copy]?.cancel()
-        ignoredFilesTasks[copy] = Task { [weak self] in
-            let found =
-                (try? await files.ignoredFiles(
-                    entries,
-                    in: copy,
-                    limit: Self.ignoredFileLimit,
-                    excluded: excluded
-                )) ?? []
-            guard !Task.isCancelled, let self else { return }
-            if self.ignoredFiles[copy] != found { self.ignoredFiles[copy] = found }
+        return shown
+    }
+
+    /// The folders above a path, outermost first: `a/b/c` → `a`, `a/b`.
+    static func parents(of path: String) -> [String] {
+        var parents: [String] = []
+        var folder = ""
+        for part in path.split(separator: "/").dropLast() {
+            folder += (folder.isEmpty ? "" : "/") + part
+            parents.append(folder)
         }
+        return parents
+    }
+
+    /// Reads shown folders of `copy` that are inside `top` (or are `top`), as a folder opens.
+    func readShown(under top: String, in copy: URL) {
+        let folders = shownFolders(in: copy).filter { top.isEmpty || PathKey.isWithin($0, top) }
+        guard !folders.isEmpty else { return }
+        Task { await treeListings.readFolders(folders, in: copy) }
+    }
+
+    /// An open folder that turns out to hold one folder only opens it too: the row shows both, `Sources/Drakkar`.
+    func openChains(_ folders: Set<String>, in copy: URL) async {
+        guard let tree = tree(of: copy) else { return }
+        var open = expanded[copy] ?? []
+        var next: Set<String> = []
+        for folder in folders where open.contains(folder) {
+            guard let only = tree.onlyFolder(in: folder, showsExcluded: showsExcluded(in: copy)) else { continue }
+            if open.insert(only).inserted { next.insert(only) }
+        }
+        guard !next.isEmpty else { return }
+        expanded[copy] = open
+        await treeListings.readFolders(next, in: copy)
     }
 }

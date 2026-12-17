@@ -32,7 +32,7 @@ struct KeymapPage: View {
                         let follow = !model.settings.shortcutsFollowKeyPosition
                         model.update { $0.shortcutsFollowKeyPosition = follow }
                     }
-                    Text("With Russian or another non-Latin layout on, ⌘W, ⌘D and ⌃C still work.")
+                    Text(layoutExample)
                         .font(fonts.small)
                         .foregroundStyle(Theme.Color.textMuted.color)
                         .padding(.leading, SettingsMetrics.switchHintIndent)
@@ -64,6 +64,13 @@ struct KeymapPage: View {
             recorder.stop()
             model.stopKeyRecording()
         }
+    }
+
+    /// What the layout switch keeps working, by the keys Close pane and Split right have now.
+    private var layoutExample: String {
+        let keys = ["closep", "splitr"].compactMap { Keymap.keys(ofCommand: $0, in: model.settings.keymap) }
+        let works = keys.isEmpty ? "⌃C still works" : keys.joined(separator: ", ") + " and ⌃C still work"
+        return "With Russian or another non-Latin layout on, \(works)."
     }
 
     /// The search field: text as usual; while recording what to press or the keys pressed, and the keys

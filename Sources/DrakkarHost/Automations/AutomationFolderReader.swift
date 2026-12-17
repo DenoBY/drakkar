@@ -98,21 +98,21 @@ struct AutomationFolderReader: Sendable {
         do throws(AutomationFolderRefusal) {
             contents = try AutomationFolderContents.read(places.automation(slug), hashing: hashing)
         } catch {
-            scan.problem = error.description
+            scan.problem = ErrorText.of(error)
             return scan
         }
         scan.contents = contents
         do throws(AutomationFileError) {
             if let settings = contents.settings { scan.automation = try Automation.parse(settings) }
         } catch {
-            scan.problem = error.description
+            scan.problem = ErrorText.of(error)
         }
         do throws(AutomationFolderRefusal) {
             let parts = try contents.hashParts()
             scan.parts = parts
             scan.hash = SHA256Digest.hex(of: Data(parts.approvalText.utf8))
         } catch {
-            scan.problem = error.description
+            scan.problem = ErrorText.of(error)
         }
         scan.problem = scan.problem ?? contentProblem(contents, automation: scan.automation)
         return scan
@@ -280,11 +280,7 @@ struct AutomationFolderReader: Sendable {
         let root = places.root
         try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         // The watcher reports real paths, and the data folder may sit behind a link.
-        let realRoot = realpath(root.path(percentEncoded: false), nil).map { path in
-            defer { free(path) }
-            return String(cString: path)
-        }
-        let rootPath = realRoot ?? root.path(percentEncoded: false)
+        let rootPath = PathKey.realIfPresent(root) ?? root.path(percentEncoded: false)
         guard let watcher else { return AsyncStream { $0.finish() } }
         let events = watcher.changes(under: root, latency: Self.watchLatency)
         return AsyncStream { continuation in
@@ -301,9 +297,8 @@ struct AutomationFolderReader: Sendable {
     /// Whether an event can change a status: not what goes on inside `data/`, nor Finder's or Drakkar's own files.
     static func matters(_ event: FileEvent, underRoot root: String) -> Bool {
         if event.flags.contains(.mustRescan) { return true }
-        let prefix = root.hasSuffix("/") ? root : "\(root)/"
-        guard event.path.hasPrefix(prefix) else { return false }
-        let parts = event.path.dropFirst(prefix.count).split(separator: "/")
+        guard let inner = PathKey.relative(event.path, to: root) else { return false }
+        let parts = inner.split(separator: "/")
         guard let first = parts.first, !first.hasPrefix(".") else { return false }
         if parts.count > 2, parts[1] == AutomationHashParts.dataFolder { return false }
         return parts.last != ".DS_Store"

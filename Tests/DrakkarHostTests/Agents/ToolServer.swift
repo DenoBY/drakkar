@@ -108,7 +108,8 @@ struct ToolServer {
                 token: "secret-token",
                 settings: root.appending(path: "support/claude-hooks.json"),
                 mcpConfig: nil
-            )
+            ),
+            for: .claude
         )
         client = HostClient(
             identity: HostClient.Identity(
@@ -123,13 +124,18 @@ struct ToolServer {
         _ = try await maker.layout(
             for: repository,
             root: workspaces,
-            legacyFolder: ".worktrees",
+            inRepositoryFolder: ".worktrees",
             isRepository: projects.isEmpty
         )
         // A folder's window lays out each of its projects too.
         for name in projects.keys {
             let project = repository.appending(path: name, directoryHint: .isDirectory)
-            _ = try await maker.layout(for: project, root: workspaces, legacyFolder: ".worktrees", isRepository: true)
+            _ = try await maker.layout(
+                for: project,
+                root: workspaces,
+                inRepositoryFolder: ".worktrees",
+                isRepository: true
+            )
         }
         let project = repository.path(percentEncoded: false)
         _ = try await client.call(

@@ -12,35 +12,60 @@ package struct WorktreeLayout: Sendable, Hashable, Codable {
     package var repoKey: String
     /// The folder inside the repository with in-repository workspaces: new ones when `root` is `nil`,
     /// the ones older versions made otherwise.
-    package var legacyFolder: String
+    package var inRepositoryFolder: String
 
-    package init(root: URL?, repoKey: String, legacyFolder: String = WorktreeLocation.oldDefaultFolder) {
+    // The data files keep the folder under its former name.
+    private enum CodingKeys: String, CodingKey {
+        case root, repoKey
+        case inRepositoryFolder = "legacyFolder"
+    }
+
+    package init(
+        root: URL?,
+        repoKey: String,
+        inRepositoryFolder: String = WorktreeLocation.inRepositoryDefaultFolder
+    ) {
         self.root = root
         self.repoKey = repoKey
-        self.legacyFolder = legacyFolder
+        self.inRepositoryFolder = inRepositoryFolder
     }
 
     /// Creates the layout of a repository.
     ///
     /// - Parameters:
     ///   - root: The workspace root, `nil` for workspaces inside the repository.
-    ///   - legacyFolder: The folder inside the repository with in-repository workspaces.
+    ///   - inRepositoryFolder: The folder inside the repository with in-repository workspaces.
     ///   - repoName: The folder name of the main checkout.
     ///   - commonDir: The repository's common git directory, with symlinks resolved.
-    package init(root: URL?, legacyFolder: String, repoName: String, commonDir: URL) {
+    package init(root: URL?, inRepositoryFolder: String, repoName: String, commonDir: URL) {
         self.init(
             root: root,
             repoKey: WorktreeLocation.repoKey(name: repoName, commonDir: commonDir),
-            legacyFolder: legacyFolder
+            inRepositoryFolder: inRepositoryFolder
         )
     }
 
     /// Returns the folder that holds the repository's new workspaces.
     package func workspacesFolder(project: URL) -> URL {
         guard let root else {
-            return project.appending(path: legacyFolder, directoryHint: .isDirectory)
+            return project.appending(path: inRepositoryFolder, directoryHint: .isDirectory)
         }
         return root.appending(path: repoKey, directoryHint: .isDirectory)
+    }
+
+    /// Returns the folder of `project` the root is, or lies in, when the Location points inside the repository; `nil`
+    /// when the root is elsewhere or `nil`.
+    ///
+    /// Both paths are compared with their links followed, as far as they exist: the root may not be made yet.
+    ///
+    /// - Parameter project: The main checkout's root.
+    /// - Returns: The root relative to `project`, such as `wt`.
+    package func rootFolder(inside project: URL) -> String? {
+        guard let root else { return nil }
+        let projectPath = PathKey.real(standardizing: project)
+        let rootPath = PathKey.real(standardizing: root)
+        guard PathKey.isStrictlyInside(rootPath, projectPath) else { return nil }
+        return PathKey.relative(rootPath, to: projectPath)
     }
 }
 
@@ -202,6 +227,51 @@ package enum WorkspaceCreationEvent: Sendable, Hashable, Codable {
     case added(Workspace)
     /// How far the copy has got, at most every 100 ms.
     case copied(CopyProgress)
+    /// The setup command is about to start, once nothing keeps it from running; told only by a creation that sets the
+    /// workspace up too (``WorkspaceMaker/createAndSetUp(_:in:layout:preferences:events:)``).
+    case setupStarted(command: String)
+}
+
+/// A workspace its machine made and, when asked to, set up right after.
+///
+/// Coded as a ``PreparedWorkspace`` with a `setup` key beside its own: the answer of a machine that sets nothing up
+/// reads as one without it.
+package struct MadeWorkspace: Sendable, Hashable {
+    package var prepared: PreparedWorkspace
+    /// The setup the machine ran, `nil` when it ran none: the caller then runs it.
+    package var setup: MadeSetup?
+
+    package init(prepared: PreparedWorkspace, setup: MadeSetup? = nil) {
+        self.prepared = prepared
+        self.setup = setup
+    }
+}
+
+extension MadeWorkspace: Codable {
+    private enum CodingKeys: String, CodingKey {
+        case setup
+    }
+
+    package init(from decoder: any Decoder) throws {
+        prepared = try PreparedWorkspace(from: decoder)
+        setup = try decoder.container(keyedBy: CodingKeys.self).decodeIfPresent(MadeSetup.self, forKey: .setup)
+    }
+
+    package func encode(to encoder: any Encoder) throws {
+        try prepared.encode(to: encoder)
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encodeIfPresent(setup, forKey: .setup)
+    }
+}
+
+/// The setup a machine ran right after it made a workspace.
+package struct MadeSetup: Sendable, Hashable, Codable {
+    /// How it ended and its run, `nil` when the project has no setup.
+    package var ran: RanScript?
+
+    package init(ran: RanScript?) {
+        self.ran = ran
+    }
 }
 
 /// One project of a workspace of a folder of several repositories.
@@ -295,9 +365,9 @@ package struct GroupWorkspaceOptions: Sendable, Hashable, Codable {
     /// The chosen projects in the order their worktrees are added: the root's own first, as the others go
     /// inside its folder.
     package var orderedProjects: [GroupProjectOptions] {
-        let rootKey = WorktreeGroupPath.key(root)
-        return projects.filter { WorktreeGroupPath.key($0.project) == rootKey }
-            + projects.filter { WorktreeGroupPath.key($0.project) != rootKey }
+        let rootKey = PathKey.standard(root)
+        return projects.filter { PathKey.standard($0.project) == rootKey }
+            + projects.filter { PathKey.standard($0.project) != rootKey }
     }
 }
 
@@ -374,15 +444,6 @@ package struct GroupCreationError: Error, Sendable, Hashable, Codable {
     }
 }
 
-/// Paths of a workspace's folder compared as folders.
-package enum WorktreeGroupPath {
-    /// The standardized path with a trailing `/`.
-    package static func key(_ url: URL) -> String {
-        let path = url.standardizedFileURL.path(percentEncoded: false)
-        return path.hasSuffix("/") ? path : path + "/"
-    }
-}
-
 /// A change of a worktree's marker that leaves the rest of it as it is on disk.
 package enum MarkerChange: Sendable, Hashable, Codable {
     /// The branch, when the marker still names `from`.
@@ -421,12 +482,12 @@ package protocol WorkspaceMaker: Sendable {
     /// - Parameters:
     ///   - project: The main checkout, or the folder of several repositories.
     ///   - root: The workspace root the Location setting names, `nil` for workspaces inside the repository.
-    ///   - legacyFolder: The folder inside the repository with in-repository workspaces.
+    ///   - inRepositoryFolder: The folder inside the repository with in-repository workspaces.
     ///   - isRepository: False for a folder of several repositories that is no repository: its own path keeps
     ///     two folders named alike apart.
     /// - Returns: The layout.
     /// - Throws: `WorktreeError.git` when git cannot find the repository.
-    func layout(for project: URL, root: URL?, legacyFolder: String, isRepository: Bool) async throws
+    func layout(for project: URL, root: URL?, inRepositoryFolder: String, isRepository: Bool) async throws
         -> WorktreeLayout
 
     /// Returns the first `ws-N` that no folder, worktree or branch of `project` uses and `excluding` lacks.
@@ -440,7 +501,7 @@ package protocol WorkspaceMaker: Sendable {
     /// - Parameters:
     ///   - options: Name, branch, base and who asked.
     ///   - project: Root of the main checkout.
-    ///   - layout: From ``layout(for:root:legacyFolder:isRepository:)``.
+    ///   - layout: From ``layout(for:root:inRepositoryFolder:isRepository:)``.
     ///   - preferences: The project's copy list and approvals.
     ///   - events: Told once the worktree is there and while files are copied.
     /// - Returns: The workspace, its ports and what its copy did.
@@ -452,6 +513,23 @@ package protocol WorkspaceMaker: Sendable {
         preferences: ProjectPreferences,
         events: @escaping @Sendable (WorkspaceCreationEvent) -> Void
     ) async throws -> PreparedWorkspace
+
+    /// Adds a workspace as ``create(_:in:layout:preferences:events:)`` does, then runs its setup with the variables of
+    /// a workspace just made, as one change on the machine: a caller that loses the machine midway still learns how
+    /// the setup went.
+    ///
+    /// Cancelling the caller stops only the setup, which then ends `.cancelled`; the creation goes on. `events` also
+    /// gets `.setupStarted` right before the setup command starts.
+    ///
+    /// - Returns: The workspace, with its setup unless the machine ran none: the caller then runs it.
+    /// - Throws: As `create`.
+    func createAndSetUp(
+        _ options: WorkspaceOptions,
+        in project: URL,
+        layout: WorktreeLayout,
+        preferences: ProjectPreferences,
+        events: @escaping @Sendable (WorkspaceCreationEvent) -> Void
+    ) async throws -> MadeWorkspace
 
     /// Adds the worktrees of a workspace of a folder of several repositories, the root's own first, and gives
     /// its folder the root's files; runs no setup.
@@ -474,6 +552,22 @@ package protocol WorkspaceMaker: Sendable {
     /// - Throws: `WorktreeError` when no worktree was made.
     func addGroupProject(_ project: GroupProjectOptions, to group: WorkspaceGroup, place: Int) async throws
         -> PreparedWorkspace
+
+    /// Adds a project's worktree as ``addGroupProject(_:to:place:)`` does, then runs its setup with the variables of
+    /// a project just added, as one change on the machine: a caller that loses the machine midway still learns how the
+    /// setup went.
+    ///
+    /// Cancelling the caller stops only the setup, which then ends `.cancelled`; the add goes on. `projects` are the
+    /// workspace's projects with this one, for `$DRAKKAR_PROJECTS`.
+    ///
+    /// - Returns: The project's worktree, with its setup unless the machine ran none: the caller then runs it.
+    /// - Throws: As `addGroupProject`.
+    func addGroupProjectAndSetUp(
+        _ project: GroupProjectOptions,
+        to group: WorkspaceGroup,
+        place: Int,
+        projects: [String]
+    ) async throws -> MadeWorkspace
 
     /// Gives a block of ports to each of `worktrees` whose marker has none, in order, until none is free.
     ///
@@ -513,6 +607,31 @@ package protocol WorkspaceMaker: Sendable {
     /// - Throws: When the folder or the root cannot be read.
     func linkRootFiles(_ root: URL, into folder: URL, leaving: [URL], preferences: ProjectPreferences) async throws
         -> [FailedCopy]
+}
+
+extension WorkspaceMaker {
+    /// Adds the workspace and runs no setup: the caller runs it.
+    package func createAndSetUp(
+        _ options: WorkspaceOptions,
+        in project: URL,
+        layout: WorktreeLayout,
+        preferences: ProjectPreferences,
+        events: @escaping @Sendable (WorkspaceCreationEvent) -> Void
+    ) async throws -> MadeWorkspace {
+        MadeWorkspace(
+            prepared: try await create(options, in: project, layout: layout, preferences: preferences, events: events)
+        )
+    }
+
+    /// Adds the project's worktree and runs no setup: the caller runs it.
+    package func addGroupProjectAndSetUp(
+        _ project: GroupProjectOptions,
+        to group: WorkspaceGroup,
+        place: Int,
+        projects: [String]
+    ) async throws -> MadeWorkspace {
+        MadeWorkspace(prepared: try await addGroupProject(project, to: group, place: place))
+    }
 }
 
 extension GroupCreationError: UserFacingError {

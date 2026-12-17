@@ -22,69 +22,12 @@ package final class ReviewCoordinator {
         self.pool = pool
     }
 
-    /// Fills the Review hooks and registers the Review mode.
+    /// Performs the window's Review actions and registers the Review mode.
     package func install(in hooks: WindowHooks) {
         self.hooks = hooks
-        center.sendToAgent = { [weak self] project, pane, text in
-            guard let terminal = self?.pool.terminal(for: pane, in: project) else { return false }
-            terminal.sendText(text, submit: true)
-            return true
-        }
-        center.present = { [weak self] project in
-            _ = self?.store(for: project)
-        }
-        center.endAgent = { [weak self] _, pane in
-            self?.pool.existingTerminal(for: pane.id)?.hangUp()
-        }
-        center.foregrounds = { [weak self] tabs in
-            // A server's session not asked about yet keeps its workspace: what runs there is not known.
-            self?.pool.foregrounds(in: tabs, unasked: .serverProgram(nil)) ?? [:]
-        }
-        hooks.review = { [weak self] project, workspace in
-            self?.store(for: project).review(workspace)
-        }
-        hooks.reviewChanges = { [weak self] project, workspace in
-            guard let store = self?.store(for: project) else { return }
-            store.review(workspace)
-            store.closeCommit()
-        }
-        hooks.reviewAgainst = { [weak self] repository, branch in
-            // A project of a folder of several shows in the folder's Review.
-            self?.store(for: repository.owner ?? repository).review(against: branch, in: repository)
-        }
-        hooks.reviewFile = { [weak self] project, workspace, file in
-            self?.store(for: project).review(workspace, file: file)
-        }
-        hooks.reviewCommit = { [weak self] project, commit, file, parent in
-            guard let self, let hooks = self.hooks else { return }
-            // The copy in front, as View › Review picks it: the shown one in Review.
-            self.store(for: project).review(hooks.currentCopy(of: project), commit: commit, file: file, parent: parent)
-        }
-        hooks.rollback = { [weak self] project, workspace, scope in
-            guard let store = self?.store(for: project) else { return }
-            Task { await store.beginRollback(scope, in: workspace) }
-        }
+        center.delegate = self
+        hooks.review = self
         hooks.reviewMode = mode
-        hooks.committed = { [weak self] project, copy in
-            guard let store = self?.store(for: project), store.target === copy else { return }
-            store.reload()
-        }
-        hooks.merge = { [weak self] project, workspace in
-            guard let store = self?.store(for: project) else { return }
-            Task { await store.beginMerge(workspace) }
-        }
-        hooks.pushWorkspace = { [weak self] project, workspace in
-            guard let self else { return }
-            self.push(workspace, store: self.store(for: project), in: ReviewCoordinator.window(of: project))
-        }
-        hooks.deleteWorkspace = { [weak self] project, workspace in
-            guard let store = self?.store(for: project) else { return }
-            if project.workspaceGroup(of: workspace) != nil || project.isGroupCopy(workspace) {
-                Self.beginGroupDelete(workspace, store: store, in: Self.window(of: project))
-                return
-            }
-            Task { await store.beginDelete(workspace) }
-        }
     }
 
     /// Opens Delete of a workspace of several repositories, or of a subagent's copy of one, once its projects
@@ -160,16 +103,16 @@ package final class ReviewCoordinator {
             },
             openFile: { [weak self, weak project] url, line in
                 guard let project else { return }
-                self?.hooks?.openFileInEditor?(project, url, line)
+                self?.hooks?.perform(.openFileInEditor(project, url, line: line))
             },
             showLog: { [weak self, weak project] branch in
                 guard let project else { return }
-                self?.hooks?.showGitLog?(project, branch.map(GitLogFocus.branch))
+                self?.hooks?.perform(.showGitLog(project, branch.map(GitLogFocus.branch)))
             },
             machines: { [weak self] in self?.hooks?.machines },
             files: { [weak self, weak project] in
                 guard let project else { return nil }
-                return self?.hooks?.filesStore?(project)
+                return self?.hooks?.files?.store(for: project)
             }
         )
     }
@@ -178,8 +121,8 @@ package final class ReviewCoordinator {
     /// in (the main checkout's or a parent workspace's) or in the workspace Resolve myself starts in.
     fileprivate func commit(_ project: ProjectStore, folder: URL, completion: @escaping (Bool) -> Void) {
         let copy = project.workspace(at: folder) ?? project.main
-        guard let commit = hooks?.commit else { return completion(false) }
-        commit(project, CommitRequest(copy: copy, allFiles: false, message: nil, completion: completion))
+        guard let git = hooks?.git else { return completion(false) }
+        git.perform(.commit(project, CommitRequest(copy: copy, allFiles: false, message: nil, completion: completion)))
     }
 
     /// Merge into main… / Push branch, opening upward from the split button.
@@ -380,5 +323,68 @@ private final class Presenter {
                 coordinator.commit(project, folder: folder, completion: completion)
             }
         )
+    }
+}
+
+extension ReviewCoordinator: ReviewPerformer {
+    // swiftlint:disable:next cyclomatic_complexity
+    package func perform(_ action: ReviewAction) {
+        switch action {
+        case .review(let project, let workspace):
+            store(for: project).review(workspace)
+        case .reviewChanges(let project, let workspace):
+            let store = store(for: project)
+            store.review(workspace)
+            store.closeCommit()
+        case .reviewAgainst(let repository, let branch):
+            // A project of a folder of several shows in the folder's Review.
+            store(for: repository.owner ?? repository).review(against: branch, in: repository)
+        case .reviewFile(let project, let workspace, let path):
+            store(for: project).review(workspace, file: path)
+        case .reviewCommit(let project, let commit, let file, let parent):
+            guard let hooks else { return }
+            // The copy in front, as View › Review picks it: the shown one in Review.
+            store(for: project).review(hooks.currentCopy(of: project), commit: commit, file: file, parent: parent)
+        case .rollback(let project, let workspace, let scope):
+            let store = store(for: project)
+            Task { await store.beginRollback(scope, in: workspace) }
+        case .committed(let project, let copy):
+            let store = store(for: project)
+            guard store.target === copy else { return }
+            store.reload()
+        case .merge(let project, let workspace):
+            let store = store(for: project)
+            Task { await store.beginMerge(workspace) }
+        case .pushWorkspace(let project, let workspace):
+            push(workspace, store: store(for: project), in: Self.window(of: project))
+        case .deleteWorkspace(let project, let workspace):
+            let store = store(for: project)
+            if project.workspaceGroup(of: workspace) != nil || project.isGroupCopy(workspace) {
+                Self.beginGroupDelete(workspace, store: store, in: Self.window(of: project))
+                return
+            }
+            Task { await store.beginDelete(workspace) }
+        }
+    }
+}
+
+extension ReviewCoordinator: ReviewCenterDelegate {
+    package func sendToAgent(_ text: String, in pane: PaneModel, of project: ProjectStore) -> Bool {
+        guard let terminal = pool.terminal(for: pane, in: project) else { return false }
+        terminal.sendText(text, submit: true)
+        return true
+    }
+
+    package func present(_ project: ProjectStore) {
+        _ = store(for: project)
+    }
+
+    package func endAgent(in pane: PaneModel, of project: ProjectStore) {
+        pool.existingTerminal(for: pane.id)?.hangUp()
+    }
+
+    package func foregrounds(in tabs: [TabModel]) -> [UUID: PaneForeground] {
+        // A server's session not asked about yet keeps its workspace: what runs there is not known.
+        pool.foregrounds(in: tabs, unasked: .serverProgram(nil))
     }
 }

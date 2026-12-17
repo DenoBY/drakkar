@@ -59,7 +59,8 @@ extension FlowsPage {
             guard case .toolCheck(let check) = line.kind else { return FlowFieldWords() }
             return FlowFieldWords(
                 hint: toolsHint(check.tools, dialect: dialect),
-                help: "The agent’s tool names, comma-separated, such as Edit, Write or Bash: git commit*"
+                help: "The agent’s tool names, comma-separated, such as \(dialect.fileEditTools) or "
+                    + "\(dialect.shellTool): git commit*"
             )
         case .command:
             return commandWords(of: line, in: flow)

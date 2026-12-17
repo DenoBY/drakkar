@@ -14,22 +14,22 @@ package enum WorkspaceSettingsMetrics {
     /// The wide card: the copy list at the left, a divider, the column of the machine's settings at the right.
     static let wideWidth = Scale.length(880)
     static let machineColumnWidth = Scale.length(340)
-    static let titleHeight = Scale.length(44)
+    static let titleHeight: CGFloat = DesignTokens.Size.s44
     /// Between the fields of a part.
-    static let fieldGap = Scale.length(14)
-    static let footerPadding = Scale.length(14)
+    static let fieldGap: CGFloat = DesignTokens.Space.s14
+    static let footerPadding: CGFloat = DesignTokens.Space.s14
     static let sharingWidth = Scale.length(120)
-    static let sharingHeight = Scale.length(26)
+    static let sharingHeight: CGFloat = DesignTokens.Size.s26
     static let fieldInsets = EdgeInsets(
-        top: Scale.length(7),
+        top: DesignTokens.Space.s7,
         leading: DesignTokens.Space.s10,
-        bottom: Scale.length(7),
+        bottom: DesignTokens.Space.s7,
         trailing: DesignTokens.Space.s10
     )
     static let fieldLine = Scale.length(19)
     /// Setup, full setup and teardown start one line tall and grow with their text.
-    static let fieldMinHeight: CGFloat = DesignTokens.Space.s28
-    static let copyRowHeight: CGFloat = DesignTokens.Space.s28
+    static let fieldMinHeight: CGFloat = DesignTokens.Size.s28
+    static let copyRowHeight: CGFloat = DesignTokens.Size.s28
     static let copyRowInsets = EdgeInsets(
         top: Scale.length(0),
         leading: DesignTokens.Space.s10,
@@ -38,20 +38,19 @@ package enum WorkspaceSettingsMetrics {
     )
     static let copyClose: CGFloat = 11
     /// The warning under a synced line git sees: `padding: 0 8px 7px 10px`, a 13-point icon.
-    static let visibleBottom = Scale.length(7)
+    static let visibleBottom: CGFloat = DesignTokens.Space.s7
     static let visibleIcon: CGFloat = 13
-    static let visibleCaptionSize = DesignTokens.Text.hint.size
     /// `copy | sync` of a copy line: segments 18 tall, `padding: 0 7px`.
-    static let modeHeight = Scale.length(18)
-    static let modePadding = Scale.length(7)
+    static let modeHeight: CGFloat = DesignTokens.Size.s18
+    static let modePadding: CGFloat = DesignTokens.Space.s7
     /// The segments sit this far inside the control's border.
     static let modeInset: CGFloat = 1
     /// The menu of Add file or folder.
     static let addMenuWidth = Scale.length(280)
     static let addIcon: CGFloat = 12
     static let portsIcon: CGFloat = 13
-    static let buttonHeight = Scale.length(30)
-    static let buttonPadding = Scale.length(14)
+    static let buttonHeight: CGFloat = DesignTokens.Size.s30
+    static let buttonPadding: CGFloat = DesignTokens.Space.s14
     /// The card keeps this much of the window free around it.
     static let windowMargin: CGFloat = 64
     /// "Move settings to the project?" and "Move settings back to this Mac?" over the card.
@@ -73,7 +72,7 @@ package enum WorkspaceSettingsMetrics {
         trailing: DesignTokens.Space.s16
     )
     static let sharedPartSpacing: CGFloat = DesignTokens.Space.s10
-    static let partHeadHeight: CGFloat = DesignTokens.Space.s28
+    static let partHeadHeight: CGFloat = DesignTokens.Size.s28
     /// The copy list in its column or over the machine's settings: `padding: 12px 16px 16px`.
     static let filesPartInsets = EdgeInsets(
         top: DesignTokens.Space.s12,
@@ -82,7 +81,7 @@ package enum WorkspaceSettingsMetrics {
         trailing: DesignTokens.Space.s16
     )
     /// ⓘ beside a field's name: a 16 square, its help 320 wide.
-    static let infoSide: CGFloat = DesignTokens.Space.s16
+    static let infoSide: CGFloat = DesignTokens.Size.s16
     static let infoWidth = Scale.length(320)
     /// The menu of Send of a line, and the chevron of Send ▾ that opens it.
     static let sendMenuWidth = Scale.length(240)
@@ -93,7 +92,6 @@ package enum WorkspaceSettingsMetrics {
     static let ghostOffset: CGFloat = DesignTokens.Space.s10
     /// A line inside the folder of another line stands this far in under it, as the Files tree's steps.
     package static let treeIndent = FilesMetrics.treeIndent
-    static let sendChevron: CGFloat = 9
 }
 
 /// The Workspace settings card of the machine and entry picked: a new form each time, so nothing of the last one
@@ -471,7 +469,7 @@ struct WorkspaceSettingsView: View {
         VStack(alignment: .leading, spacing: WorkspaceSettingsMetrics.fieldGap) {
             HStack(spacing: DesignTokens.Space.s10) {
                 Text("Stored in").font(fonts.small).foregroundStyle(Theme.Color.textMuted.color).fixedSize()
-                SettingsSegmented(
+                KitSegmented(
                     options: [
                         SettingsSegment(
                             id: StoredIn.thisMac.rawValue,
@@ -716,7 +714,7 @@ struct WorkspaceSettingsView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             if let word = form.workWord(entry) {
                 HStack(spacing: DesignTokens.Space.s6) {
-                    PulsingDot(color: Theme.Color.statusWorking.color, diameter: Metrics.dotMedium)
+                    StatusDot(style: .working, size: Metrics.dotMedium, pulses: true)
                     Text(word)
                 }
                 .font(caption)
@@ -812,7 +810,7 @@ struct WorkspaceSettingsView: View {
             }
             if shared, rows.isEmpty {
                 Text(WorkspaceSettingsForm.emptySharedHint)
-                    .font(fonts.font(DesignTokens.Text.caption, size: WorkspaceSettingsMetrics.visibleCaptionSize))
+                    .font(fonts.font(DesignTokens.Text.hint))
                     .foregroundStyle(Theme.Color.textMuted.color)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, WorkspaceSettingsMetrics.copyRowInsets.leading)
@@ -937,7 +935,7 @@ struct WorkspaceSettingsView: View {
     /// What a shared line says of the machines: `syncing to HardBox`, `HardBox offline · will sync`, `changed on this
     /// Mac and HardBox · Choose`, Choose asking which version every machine keeps.
     private func statusView(_ row: WorkspaceCopyRow, text: String) -> some View {
-        let font = fonts.font(DesignTokens.Text.caption, size: WorkspaceSettingsMetrics.visibleCaptionSize)
+        let font = fonts.font(DesignTokens.Text.hint)
         let isConflict = !machines.conflictSides(of: row).isEmpty
         let machines = machines
         return HStack(spacing: DesignTokens.Space.s6) {
@@ -967,7 +965,7 @@ struct WorkspaceSettingsView: View {
     /// machines`, which opens Share parts of `.claude/`. Each wraps rather than cut short: on one line the note lost
     /// its end to the link.
     private func sharePartsLine(_ row: WorkspaceCopyRow, _ parts: [SharePart]) -> some View {
-        let font = fonts.font(DesignTokens.Text.caption, size: WorkspaceSettingsMetrics.visibleCaptionSize)
+        let font = fonts.font(DesignTokens.Text.hint)
         let form = form
         let machines = machines
         return VStack(alignment: .leading, spacing: DesignTokens.Space.s2) {
@@ -991,7 +989,7 @@ struct WorkspaceSettingsView: View {
     /// machine's own files, when all that lies in it is each machine's own.
     private func nothingToShareLine(_ own: [String]) -> some View {
         Text(WorkspaceSettingsForm.nothingToShareNote(own))
-            .font(fonts.font(DesignTokens.Text.caption, size: WorkspaceSettingsMetrics.visibleCaptionSize))
+            .font(fonts.font(DesignTokens.Text.hint))
             .foregroundStyle(Theme.Color.textMuted.color)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -1134,7 +1132,7 @@ struct WorkspaceSettingsView: View {
     /// machines (``WorkspaceSettingsMachines/ignoreTitle(for:)``); a link, not a button, so nothing stands out of
     /// the row's columns.
     private func visibleToGitLine(_ row: WorkspaceCopyRow) -> some View {
-        let font = fonts.font(DesignTokens.Text.caption, size: WorkspaceSettingsMetrics.visibleCaptionSize)
+        let font = fonts.font(DesignTokens.Text.hint)
         let machines = machines
         return HStack(spacing: DesignTokens.Space.s6) {
             SettingsIcon(data: Icon.warning.pathData)
@@ -1160,7 +1158,7 @@ struct WorkspaceSettingsView: View {
     /// `⚠ Waits for you: the agent asks to share it · Allow` under a line an agent asked every machine to keep the same,
     /// as under the lines an agent saved that wait (``visibleToGitLine(_:)``).
     private func askedLine(_ row: WorkspaceCopyRow) -> some View {
-        let font = fonts.font(DesignTokens.Text.caption, size: WorkspaceSettingsMetrics.visibleCaptionSize)
+        let font = fonts.font(DesignTokens.Text.hint)
         let form = form
         return HStack(spacing: DesignTokens.Space.s6) {
             SettingsIcon(data: Icon.warning.pathData)
@@ -1246,14 +1244,14 @@ struct WorkspaceSettingsView: View {
                                 color: Theme.Color.textMuted.color,
                                 lineWidth: Icon.close.strokeWidth
                             )
-                            .frame(width: DesignTokens.Space.s16)
+                            .frame(width: DesignTokens.Size.s16)
                             .contentShape(Rectangle())
                     }
                     .settingsButtonStyle()
                     .help(WorkspaceSettingsForm.removeHint(row))
                 } else {
                     // The × column stays, so the labels line up with those of rows that have one.
-                    Color.clear.frame(width: DesignTokens.Space.s16)
+                    Color.clear.frame(width: DesignTokens.Size.s16)
                 }
             }
         }
@@ -1342,10 +1340,7 @@ struct WorkspaceSettingsView: View {
             Text("Language servers:").foregroundStyle(Theme.Color.textMuted.color)
             Text("allowed").foregroundStyle(Theme.Color.textPrimary.color)
             Text("·").foregroundStyle(Theme.Color.textMuted.color)
-            Button(action: form.revokeLanguageServers) {
-                Text("Revoke").foregroundStyle(Theme.Color.accentText.color)
-            }
-            .settingsButtonStyle()
+            SettingsLink(title: "Revoke", font: fonts.field, action: form.revokeLanguageServers)
             Spacer(minLength: 0)
         }
         .font(fonts.field)
@@ -1379,18 +1374,8 @@ struct WorkspaceSettingsView: View {
     }
 
     private var doneButton: some View {
-        Button(action: done) {
-            Text(form.isFromRepository ? "Close" : "Done")
-                .font(fonts.font(DesignTokens.Text.bodyStrong, size: SettingsMetrics.fieldFont))
-                .fontWeight(.semibold)
-                .foregroundStyle(Theme.Color.onAccent.color)
-                .padding(.horizontal, WorkspaceSettingsMetrics.buttonPadding)
-                .frame(height: WorkspaceSettingsMetrics.buttonHeight)
-                .background(RoundedRectangle(cornerRadius: DesignTokens.Radius.sm).fill(Theme.Color.accent.color))
-                .contentShape(Rectangle())
-        }
-        .settingsButtonStyle()
-        .keyboardShortcut(.defaultAction)
+        KitButton(title: form.isFromRepository ? "Close" : "Done", style: .primary, action: done)
+            .keyboardShortcut(.defaultAction)
     }
 
     /// Done while the repository's file sets the fields: grey and disabled, the file comes first.
@@ -1416,7 +1401,7 @@ struct WorkspaceSettingsView: View {
         return Button(action: askAgent) {
             HStack(spacing: DesignTokens.Space.s6) {
                 Text("Ask")
-                Text.agentMark(agent, font: fonts.nsFont(DesignTokens.Text.body, size: SettingsMetrics.fieldFont))
+                Text.agentMark(agent, font: fonts.nsFont(DesignTokens.Text.row))
                 Text(selection.askTarget.map { "\(agent.name) to set up \($0)" } ?? "\(agent.name) to set up")
                     .lineLimit(1)
                     .truncationMode(.middle)

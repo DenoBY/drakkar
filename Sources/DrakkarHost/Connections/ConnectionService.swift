@@ -74,7 +74,7 @@ struct ConnectionService: CallService {
     /// Looks at the file at `path`, `~/` being `home`, as `ssh` takes a key: a plain file its group and others don't
     /// read; nothing of it is read.
     static func checkKey(at path: String, home: String) -> SSHKeyCheck {
-        let full = SSHKeyPath.expanded(path, home: home)
+        let full = PathKey.expandingTilde(path, home: home)
         var info = stat()
         guard stat(full, &info) == 0 else { return .missing }
         guard info.st_mode & S_IFMT == S_IFREG else { return .notAFile }
@@ -90,13 +90,5 @@ package enum SSHKeyPath {
             ?? FileManager.default.homeDirectoryForCurrentUser.path(
                 percentEncoded: false
             )
-    }
-
-    /// `path` with a leading `~/` as `home`.
-    package static func expanded(_ path: String, home: String) -> String {
-        guard path == "~" || path.hasPrefix("~/") else { return path }
-        let rest = path.dropFirst(path == "~" ? 1 : 2)
-        let base = home.hasSuffix("/") ? String(home.dropLast()) : home
-        return rest.isEmpty ? base : "\(base)/\(rest)"
     }
 }

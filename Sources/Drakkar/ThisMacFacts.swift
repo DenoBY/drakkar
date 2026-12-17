@@ -2,6 +2,7 @@ import DrakkarModel
 import DrakkarProtocol
 import DrakkarRemote
 import DrakkarServices
+import DrakkarState
 import DrakkarUI
 import Foundation
 
@@ -49,11 +50,6 @@ enum ThisMacFacts {
 
     /// `folder` with `~` for the home folder: `~/.local/bin`.
     private static func shown(_ folder: URL) -> String {
-        var path = folder.path(percentEncoded: false)
-        while path.count > 1, path.hasSuffix("/") { path.removeLast() }
-        var home = FileManager.default.homeDirectoryForCurrentUser.path(percentEncoded: false)
-        if home.hasSuffix("/") { home.removeLast() }
-        if path == home { return "~" }
-        return PathKey.tilde(path, home: home)
+        PathKey.tilde(folder, home: .homeDirectory)
     }
 }

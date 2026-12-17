@@ -100,7 +100,7 @@ final class ConnectionsDialogs {
                 try store.trust(key, of: server)
                 return nil
             } catch {
-                return error.description
+                return ErrorText.of(error)
             }
         }
         presentForm(
@@ -173,7 +173,7 @@ final class ConnectionsDialogs {
             title: "Key on \(machine)",
             accessory: TextLabel(
                 connection,
-                font: DesignTokens.Text.monoSmall.resized(to: DesignTokens.Text.small.size),
+                font: DesignTokens.Text.monoLabel.nsFont,
                 color: Theme.Color.textMuted
             ),
             width: ConnectionDialogMetrics.formWidth,
@@ -202,7 +202,7 @@ final class ConnectionsDialogs {
                     self.finish(dialog)
                 } catch {
                     isRunning = false
-                    problem?.stringValue = error.description
+                    problem?.stringValue = ErrorText.of(error)
                     view?.needsLayout = true
                 }
             }
@@ -264,7 +264,7 @@ final class ConnectionsDialogs {
                     self?.finish(dialog)
                 } catch {
                     isRunning = false
-                    body?.show(saveProblem: error.description)
+                    body?.show(saveProblem: ErrorText.of(error))
                 }
             }
         }
@@ -394,7 +394,7 @@ final class ConnectionsDialogs {
         do throws(ConnectionConfigError) {
             return try make()
         } catch {
-            throw .refused(reason: error.description)
+            throw .refused(reason: ErrorText.of(error))
         }
     }
 
@@ -461,7 +461,7 @@ final class ConnectionsDialogs {
                 state.noteValue(secret, of: connection)
                 state.changeProblems[connection] = nil
             } catch {
-                state.changeProblems[connection] = error.description
+                state.changeProblems[connection] = ErrorText.of(error)
             }
         }
     }
@@ -500,7 +500,7 @@ final class ConnectionsDialogs {
                     do throws(AutomationActionError) {
                         try self.store.trustHost(of: connection)
                     } catch {
-                        self.state.changeProblems[connection] = error.description
+                        self.state.changeProblems[connection] = ErrorText.of(error)
                     }
                 },
                 onCancel: { [store] in store.declineHost(of: connection) }
@@ -580,12 +580,6 @@ final class ConnectionsDialogs {
             ),
             as: dialog
         )
-    }
-
-    private static let monoRow = DesignTokens.Text.monoSmall.resized(to: Typography.row.pointSize)
-
-    private static func rich() -> RichText {
-        RichText()
     }
 
     private static func note(_ text: RichText) -> TextLabel {
@@ -675,7 +669,7 @@ final class ConnectionsDialogs {
                     added.append(connection.connection.name)
                 } catch {
                     Self.log.error("Import failed", detail: error.description)
-                    state.changeProblems[connection.connection.name] = error.description
+                    state.changeProblems[connection.connection.name] = ErrorText.of(error)
                 }
             }
             if let first = added.first { state.select(first) }
@@ -807,7 +801,7 @@ final class ConnectionImportBody: FlippedView, DialogBody {
             .add("What \(source) already has on this Mac, in the same ", Typography.row, Theme.Color.textMuted)
             .add(
                 "mcpServers",
-                DesignTokens.Text.monoSmall.resized(to: Typography.row.pointSize),
+                Typography.monoRow,
                 Theme.Color.textPrimary
             )
             .add(
@@ -815,7 +809,7 @@ final class ConnectionImportBody: FlippedView, DialogBody {
                 Typography.row,
                 Theme.Color.textMuted
             )
-            .add("${NAME}", DesignTokens.Text.monoSmall.resized(to: Typography.row.pointSize), Theme.Color.textPrimary)
+            .add("${NAME}", Typography.monoRow, Theme.Color.textPrimary)
             .add(" in their place. \(source)'s own settings stay as they are.", Typography.row, Theme.Color.textMuted)
             .value
         addSubview(intro)

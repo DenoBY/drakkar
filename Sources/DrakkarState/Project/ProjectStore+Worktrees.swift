@@ -12,7 +12,7 @@ private struct CopyLists {
         switch model.kind {
         case .agent: agents[parent, default: []].append(model)
         case .external: external.append(model)
-        case .main, .workspace, .legacyWorkspace: workspaces.append(model)
+        case .main, .workspace, .inRepositoryWorkspace: workspaces.append(model)
         }
     }
 }
@@ -44,13 +44,13 @@ extension ProjectStore {
         let savedNames = app?.preferences(for: project.root).workspaceNames ?? [:]
         var lists = CopyLists()
         // Workspaces first: agents' copies are placed under them.
-        for entry in entries.filter({ $0.kind == .workspace || $0.kind == .legacyWorkspace }) {
+        for entry in entries.filter({ $0.kind == .workspace || $0.kind == .inRepositoryWorkspace }) {
             if let model = listedModel(for: entry, parent: nil, known: known, savedNames: savedNames) {
                 lists.add(model, parent: main.path)
             }
         }
         var awaitingMarker: [String: ContinuousClock.Instant] = [:]
-        for entry in entries where entry.kind != .workspace && entry.kind != .legacyWorkspace {
+        for entry in entries where entry.kind != .workspace && entry.kind != .inRepositoryWorkspace {
             let key = PathKey.normalized(entry.worktree.path)
             if let since = markerWaitStart(of: entry, isKnown: known[key] != nil, firstListing: before == nil) {
                 awaitingMarker[key] = since
@@ -103,7 +103,7 @@ extension ProjectStore {
                 folderName: entry.marker?.name ?? entry.worktree.path.lastPathComponent,
                 kind: entry.kind
             )
-            if entry.kind == .workspace || entry.kind == .legacyWorkspace { model.rename(savedNames[key]) }
+            if entry.kind == .workspace || entry.kind == .inRepositoryWorkspace { model.rename(savedNames[key]) }
         }
         // A missing row stays while a tab or an Inbox point needs it: only its Forget lets the point go.
         if availability == .missing, tabs(for: model).isEmpty,
@@ -118,7 +118,7 @@ extension ProjectStore {
     /// True for a workspace whose creation, here or in another project of a folder, still copies files or runs
     /// its setup: its `ws-N` is still reserved.
     private func isBeingCreated(_ entry: ClassifiedWorktree) -> Bool {
-        guard entry.kind == .workspace || entry.kind == .legacyWorkspace else { return false }
+        guard entry.kind == .workspace || entry.kind == .inRepositoryWorkspace else { return false }
         return reservedWorkspaceNames.contains(entry.marker?.name ?? entry.worktree.path.lastPathComponent)
     }
 
@@ -153,7 +153,7 @@ extension ProjectStore {
         if lists.external.map(\.path) != externalWorktrees.map(\.path) {
             externalWorktrees = lists.external
         }
-        for copy in otherCopiesGone { files?.stopLanguageServers(in: copy.path) }
+        for copy in otherCopiesGone { files?.languages.stopLanguageServers(in: copy.path) }
         rebuildWorkspaceTree()
         copiesWereListed = true
         askStore?.copiesListed()
@@ -339,7 +339,7 @@ extension ProjectStore {
         guard let layout = worktreeLayout else { return }
         let trash = app?.trash
         let folders = [
-            project.root.appending(path: layout.legacyFolder, directoryHint: .isDirectory),
+            project.root.appending(path: layout.inRepositoryFolder, directoryHint: .isDirectory),
             layout.workspacesFolder(project: project.root),
         ]
         .map { PathKey.normalized($0) + "/" }
@@ -745,11 +745,11 @@ extension ProjectStore {
         }
         for (parent, agentCopies) in agentWorktrees where agentCopies.contains(where: { $0 === copy }) {
             agentWorktrees[parent] = agentCopies.filter { $0 !== copy }
-            files?.stopLanguageServers(in: copy.path)
+            files?.languages.stopLanguageServers(in: copy.path)
         }
         if externalWorktrees.contains(where: { $0 === copy }) {
             externalWorktrees.removeAll { $0 === copy }
-            files?.stopLanguageServers(in: copy.path)
+            files?.languages.stopLanguageServers(in: copy.path)
         }
         scheduleRefresh()
     }
@@ -793,7 +793,7 @@ extension ProjectStore {
         let ignored = inventory.entries.filter { entry in
             switch entry.kind {
             case .agent, .external: true
-            case .main, .workspace, .legacyWorkspace: false
+            case .main, .workspace, .inRepositoryWorkspace: false
             }
         }
         let worktreeRecords = commonDir.map { $0.appending(path: "worktrees", directoryHint: .isDirectory) }

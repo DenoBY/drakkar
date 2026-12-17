@@ -1,3 +1,4 @@
+import DrakkarLocalFiles
 import DrakkarModel
 import DrakkarProtocol
 import Synchronization
@@ -29,12 +30,63 @@ package struct HostStorage: Sendable {
 
     /// Keeps everything in `folder`, the preferences and the workspaces of several repositories in files of their
     /// own there.
-    package static func inFolder(_ folder: URL, log: DrakkarLog) -> HostStorage {
+    ///
+    /// - Parameters:
+    ///   - folder: The host's data folder.
+    ///   - appState: This Mac's `state.json`, which held the preferences and the workspaces of several repositories
+    ///     until v0.4.0, read while they have no files of their own (``takeSplit(in:from:log:)``); `nil` on a
+    ///     server.
+    ///   - log: Where failures go.
+    /// - Returns: The storage.
+    package static func inFolder(_ folder: URL, splitFrom appState: URL? = nil, log: DrakkarLog) -> HostStorage {
         HostStorage(
             folder: folder,
-            preferences: PreferencesFile(folder: folder, log: log),
-            groups: WorkspaceGroupsFile(folder: folder, log: log)
+            preferences: PreferencesFile(folder: folder, splitFrom: appState, log: log),
+            groups: WorkspaceGroupsFile(folder: folder, splitFrom: appState, log: log)
         )
+    }
+
+    /// Writes the preferences and the workspaces of several repositories that this Mac's `state.json` of v0.4.0
+    /// still holds to their files in `folder`, before anything writes `state.json` over.
+    ///
+    /// - Parameters:
+    ///   - folder: The host's data folder.
+    ///   - appState: This Mac's `state.json`.
+    ///   - log: Where failures go.
+    /// - Returns: False when a part was there and not written: `state.json` is then its only copy, and stays as it
+    ///   is this run.
+    package static func takeSplit(in folder: URL, from appState: URL, log: DrakkarLog) -> Bool {
+        let preferences = take(PreferencesFile.file(in: folder, splitFrom: appState), log: log)
+        let groups = take(WorkspaceGroupsFile.file(in: folder, splitFrom: appState), log: log)
+        return preferences && groups
+    }
+
+    /// Writes what `file` read in place of a file of its own; false when it was there and not written.
+    private static func take<Content>(_ file: VersionedFile<Content>, log: DrakkarLog) -> Bool {
+        let name = file.url.lastPathComponent
+        let (found, fromSplit) = file.readNotingSplit()
+        guard fromSplit else { return true }
+        let content: Content
+        switch found {
+        case .content(let read, _):
+            content = read
+        case .broken(let error):
+            log.error("\(name) not taken from state.json", error: error)
+            return false
+        case .unreadable(let reason):
+            log.error("\(name) not taken from state.json", detail: reason)
+            return false
+        case .missing, .newer, .older:
+            log.error("\(name) not taken from state.json")
+            return false
+        }
+        do throws(VersionedFileError) {
+            try file.write(content)
+            return true
+        } catch {
+            log.error("\(name) not written from state.json", detail: error.sentence)
+            return false
+        }
     }
 
     /// Keeps everything only while the host runs.

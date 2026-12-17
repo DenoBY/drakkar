@@ -1,39 +1,20 @@
 import Foundation
 
-/// One `create_workspaces` call: how far each of its tasks has got.
+/// The children of one `create_workspaces` call the window makes: how far each has got.
 ///
-/// The call is answered once every task's worktree is added or its creation ended; the creations go on
-/// in the project after that. The broker keeps the call for a while, so the same call repeated gets
-/// these workspaces instead of new ones.
+/// The call is answered once every child's worktree is added or its creation ended; the creations go on
+/// in the project after that.
 @MainActor
 final class CreationCall {
-    /// What makes two calls the same: the agent that asks, from the same workspace, the same tasks.
-    struct Key: Hashable {
-        let agentID: String
-        let parent: ObjectIdentifier
-        let requests: [ChildWorkspaceRequest]
-    }
-
-    /// How far one task has got.
+    /// How far one child has got.
     enum State {
         /// Its worktree is added; files are copied and the setup runs.
         case added(AddedChildWorkspace)
         case finished(ChildWorkspaceResult)
-
-        /// True when a workspace exists for the task.
-        var isMade: Bool {
-            switch self {
-            case .added: true
-            case .finished(let result): (try? result.get()) != nil
-            }
-        }
     }
 
     let count: Int
-    /// The line about the uncommitted changes the new workspaces leave behind, `nil` for none.
-    var leftBehind: String?
-    /// When every creation of the call ended, `nil` while one runs.
-    private(set) var endedAt: ContinuousClock.Instant?
+    private var ended = false
     private var known: [Int: State] = [:]
     private var waiters: [CheckedContinuation<Void, Never>] = []
 
@@ -41,12 +22,12 @@ final class CreationCall {
         self.count = count
     }
 
-    /// Each task's state in the order given; a task not heard of yet counts as not made.
+    /// Each child's state in the order given; a child not heard of yet counts as not made.
     var states: [State] {
         (0..<count).map { known[$0] ?? .finished(.failure(.creation(.unavailable("The workspace was not created.")))) }
     }
 
-    /// Starts the creations; they go on after the call is answered, until each ends.
+    /// Starts the creations, which the host checked; they go on after the call is answered, until each ends.
     func start(
         project: ProjectStore,
         parent: WorkspaceModel,
@@ -63,6 +44,7 @@ final class CreationCall {
             let results = await project.newChildWorkspaces(
                 parent: parent,
                 requests: requests,
+                checksAgentSetting: false,
                 asker: asker,
                 requester: requester,
                 observer: observer
@@ -71,14 +53,14 @@ final class CreationCall {
         }
     }
 
-    /// Returns once every task's worktree is added or its creation ended.
+    /// Returns once every child's worktree is added or its creation ended.
     func answer() async {
         guard !isAnswered else { return }
         await withCheckedContinuation { waiters.append($0) }
     }
 
     private var isAnswered: Bool {
-        endedAt != nil || known.count == count
+        ended || known.count == count
     }
 
     private func note(_ index: Int, _ state: State) {
@@ -93,7 +75,7 @@ final class CreationCall {
         for (index, result) in results.enumerated() where index < count {
             known[index] = .finished(result)
         }
-        endedAt = .now
+        ended = true
         resumeIfAnswered()
     }
 

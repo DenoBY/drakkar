@@ -1,3 +1,4 @@
+import DrakkarModel
 import Foundation
 
 /// What a git refresh reads again.
@@ -57,16 +58,14 @@ nonisolated struct GitRefreshRouter: Sendable {
 
     /// Git's records of a worktree whose change changes the list, which the host reads again.
     private static let recordFiles: Set<String> = ["locked", "gitdir", "drakkar.json"]
-    /// The folders macOS links into `/private`; FSEvents reports the `/private` spelling.
-    private static let privateLinks = ["/private/var/", "/private/tmp/", "/private/etc/"]
 
     private let mainRoot: String
     private let mainGitdir: String?
     private let commonDir: String?
     private let workspacesFolders: [String]
     private let mainBranch: String?
-    /// Longest folder first, so a copy nested in another wins.
     private let copies: [Copy]
+    private let copyFolders: PathKey.Folders
 
     /// Creates a router.
     ///
@@ -90,7 +89,8 @@ nonisolated struct GitRefreshRouter: Sendable {
         self.commonDir = commonDir.map(Self.key)
         self.workspacesFolders = workspacesFolders.map(Self.key)
         self.mainBranch = mainBranch
-        self.copies = copies.sorted { $0.folder.count > $1.folder.count }
+        self.copies = copies
+        copyFolders = PathKey.Folders(copies.map(\.folder))
     }
 
     /// Returns what the changed `paths` touch.
@@ -104,19 +104,23 @@ nonisolated struct GitRefreshRouter: Sendable {
     }
 
     private func route(_ path: String, into targets: inout GitRefreshTargets) {
-        if let commonDir, path.hasPrefix(commonDir) {
-            routeGitFile(String(path.dropFirst(commonDir.count)), into: &targets)
-        } else if let mainGitdir, path.hasPrefix(mainGitdir) {
+        if let commonDir, let relative = PathKey.relative(path, to: commonDir) {
+            routeGitFile(relative, into: &targets)
+        } else if let mainGitdir, PathKey.isWithin(path, mainGitdir) {
             targets.main = true
-        } else if let copy = copies.first(where: { path.hasPrefix($0.folder) }) {
+        } else if let folder = copyFolders.holding(path) {
             // The copy's own folder came or went: its row changes, not just its counts.
-            if path == copy.folder { targets.needsFullPass = true } else { targets.copies.insert(copy.folder) }
+            if PathKey.isStrictlyInside(path, folder) {
+                targets.copies.insert(folder)
+            } else {
+                targets.needsFullPass = true
+            }
         } else if path == mainRoot {
             targets.needsFullPass = true
-        } else if workspacesFolders.contains(where: path.hasPrefix) {
+        } else if workspacesFolders.contains(where: { PathKey.isWithin(path, $0) }) {
             // A workspace that came or went: the host tells.
             return
-        } else if path.hasPrefix(mainRoot) {
+        } else if PathKey.isWithin(path, mainRoot) {
             targets.main = true
         } else {
             targets.needsFullPass = true
@@ -129,7 +133,7 @@ nonisolated struct GitRefreshRouter: Sendable {
         if parts.first == "worktrees" {
             // The records, and the gitdirs of worktrees not listed yet, are the list's: the host tells.
             guard parts.count > 2, !Self.recordFiles.contains(parts[2]), let commonDir else { return }
-            let gitdir = Self.key(commonDir + "worktrees/" + parts[1])
+            let gitdir = Self.key(PathKey.joined(commonDir, "worktrees/" + parts[1]))
             if gitdir == mainGitdir {
                 targets.main = true
             } else if let copy = copies.first(where: { $0.gitdir == gitdir }) {
@@ -163,12 +167,8 @@ nonisolated struct GitRefreshRouter: Sendable {
         targets.main = true
     }
 
-    /// The path as a key: without the `/private` macOS adds and with one `/` at the end.
+    /// The path as a key: without the trailing `/` and the `/private` macOS adds, which FSEvents reports.
     static func key(_ path: String) -> String {
-        var path = path
-        if privateLinks.contains(where: { path.hasPrefix($0) }) {
-            path.removeFirst("/private".count)
-        }
-        return path.hasSuffix("/") ? path : path + "/"
+        PathKey.withoutPrivate(PathKey.plain(path))
     }
 }

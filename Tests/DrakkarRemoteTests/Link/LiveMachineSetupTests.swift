@@ -2,8 +2,8 @@ import CryptoKit
 import DrakkarMachineLink
 import DrakkarModel
 import DrakkarProtocol
+import DrakkarState
 import DrakkarTestSupport
-import DrakkarUI
 import Foundation
 import Testing
 
@@ -29,7 +29,7 @@ struct LiveMachineSetupTests {
     let environment = ProcessInfo.processInfo.environment
 
     /// A server's ssh whose commands and host run in another home.
-    actor HomeSession: ServerSession {
+    actor HomeSession: DrakkarMachineLink.ServerSession {
         let ssh: SSHConnection
         let home: String
 
@@ -95,7 +95,9 @@ struct LiveMachineSetupTests {
                 return HomeSession(ssh: ssh, home: home)
             },
             makeChecker: { session in HostInstaller(shell: session, binaries: binaries) },
-            publicKey: { "" }
+            publicKey: { "" },
+            pickKeyFile: { nil },
+            onKeyFile: { _, _ in }
         )
         let card = ConnectServerModel(hosts: [SSHHostChoice(name: "live-setup", address: "")], connector: connector)
         connector.model = card
@@ -149,7 +151,14 @@ struct LiveMachineSetupTests {
             commitName: "Drakkar Live",
             commitEmail: "live@example.com"
         )
-        let setter = ServerSetter(server: connected, remote: remote, installer: installer, build: build, mac: mac)
+        let setter = ServerSetter(
+            server: connected,
+            remote: remote,
+            installer: installer,
+            build: build,
+            mac: mac,
+            delegate: nil
+        )
         let setup = setter.makeModel()
         print("live: subtitle \(setup.subtitle)")
         for line in setup.requirements {

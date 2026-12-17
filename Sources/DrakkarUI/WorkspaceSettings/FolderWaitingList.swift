@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 import SwiftUI
 
@@ -27,7 +28,7 @@ struct FolderWaitingList: View {
                 AllowBoxCaption(text: WorkspaceSettingsForm.waitingNote)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 if many {
-                    AllowButton(title: WorkspaceSettingsForm.allowAllTitle, action: selection.allowAll)
+                    KitButton(title: WorkspaceSettingsForm.allowAllTitle, style: .primary, action: selection.allowAll)
                 }
             }
             .padding(.top, DesignTokens.Space.s8)
@@ -101,7 +102,7 @@ struct FolderWaitingList: View {
 extension WorkspaceSettingsForm {
     /// Over the folder's boxes: `1 project waits for you`, `2 projects wait for you`.
     static func waitingHead(_ count: Int) -> String {
-        count == 1 ? "1 project waits for you" : "\(count) projects wait for you"
+        plural(count, "project") + (count == 1 ? " waits for you" : " wait for you")
     }
 
     /// The button of a project's box on the folder's item: Allow for its commands and lines, Ignore on this

@@ -226,6 +226,8 @@ extension DiskWorkspaceMaker: WorkspaceScripts {
     }
 
     /// Starts the command with the login shell in `folder` and waits for it.
+    ///
+    /// A cancel ends it with its process group. The engine's stop does too, and waits until it is gone.
     private func launch(
         _ command: String,
         in folder: URL,
@@ -243,10 +245,27 @@ extension DiskWorkspaceMaker: WorkspaceScripts {
         request.script = command
         // Its servers and watchers go with it, not only the shell.
         request.stopsProcessGroup = true
+        let runner = platform.processes
+        return await scripts.run { [request] stop in
+            var request = request
+            request.stop = stop
+            return await Self.read(request, runner: runner, stop: stop)
+        }
+    }
+
+    /// Runs `request` and reads it to its end: once `stop` came or the reader was cancelled, the outcome is
+    /// `.cancelled`, with what the command printed until then.
+    private static func read(
+        _ request: ProcessRequest,
+        runner: any ProcessRunner,
+        stop: ProcessStop
+    ) async -> SetupOutcome {
+        guard !stop.isStopped, !Task.isCancelled else { return .cancelled(output: "") }
         var (stdout, stderr) = (CommandOutputTail(), CommandOutputTail())
         var status: Int32 = -1
+        let printed = { stdout.kept.lossyUTF8 + stderr.kept.lossyUTF8 }
         do {
-            for try await event in platform.processes.stream(request) {
+            for try await event in runner.stream(request) {
                 switch event {
                 case .stdout(let data): stdout.append(data)
                 case .stderr(let data): stderr.append(data)
@@ -254,18 +273,22 @@ extension DiskWorkspaceMaker: WorkspaceScripts {
                 }
             }
             // A cancelled stream ends without an error; what it printed so far stays for Show output.
-            try Task.checkCancellation()
+            if stop.isStopped || Task.isCancelled { return .cancelled(output: printed()) }
             return .finished(ProcessResult(status: status, stdout: stdout.kept, stderr: stderr.kept))
         } catch is CancellationError {
-            return .cancelled(output: stdout.kept.lossyUTF8 + stderr.kept.lossyUTF8)
-        } catch ProcessError.timedOut {
-            return .timedOut
-        } catch let ProcessError.launchFailed(_, reason) {
-            return .couldNotStart(reason: reason)
-        } catch ProcessError.executableNotFound(let executable) {
-            return .couldNotStart(reason: "\(executable) was not found.")
+            return .cancelled(output: printed())
         } catch {
-            return .couldNotStart(reason: ErrorText.of(error))
+            return outcome(of: error)
+        }
+    }
+
+    /// What a run that failed with `error` came to.
+    private static func outcome(of error: any Error) -> SetupOutcome {
+        switch error {
+        case ProcessError.timedOut: .timedOut
+        case let ProcessError.launchFailed(_, reason): .couldNotStart(reason: reason)
+        case ProcessError.executableNotFound(let executable): .couldNotStart(reason: "\(executable) was not found.")
+        default: .couldNotStart(reason: ErrorText.of(error))
         }
     }
 }

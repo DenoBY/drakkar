@@ -1,6 +1,6 @@
 #!/bin/sh
 # Runs every mechanical check in the order the review skill expects:
-# build, tokens, lint, format, tests. Stops at the first failure.
+# build, tokens, imports, lint, format, tests. Stops at the first failure.
 #
 # Prints one line per step, the errors of a failed step and the test summary;
 # the whole output goes to .build/check.log.
@@ -62,9 +62,11 @@ step() {
 }
 
 # The Swift theme and the kit's tokens.css are generated from Design/tokens.json: a token changed without
-# gen_theme.swift leaves the app and the mockups on different values. Regenerates them and fails if either changed.
+# gen_theme.swift leaves the app and the mockups on different values. The generator also rewrites the design
+# system's rgba copy of a colour taken at an alpha (`of`, `alpha`) whose base changed. Regenerates them and fails if
+# any changed.
 tokens_fresh() {
-    generated="Sources/DrakkarCore/Design/DesignTokens+Generated.swift Design/tokens.css"
+    generated="Sources/DrakkarCore/Design/DesignTokens+Generated.swift Design/tokens.css Design/tokens.json"
     before=$(cat $generated | shasum)
     swift Scripts/gen_theme.swift || return 1
     [ "$(cat $generated | shasum)" = "$before" ] && return
@@ -72,11 +74,24 @@ tokens_fresh() {
     return 1
 }
 
+# The kit is what drafts copy: a radius or font size typed in its CSS drifts from the app when the token changes.
+kit_tokens() {
+    found=$(awk '/<style id="kit">/,/<\/style>/' Design/kit.html | sed -E 's/calc\((var\([^)]*\)|[^()])*\)//g' |
+        grep -nE 'border-radius:[^;}]*[0-9](px|%)|font-size: *[0-9]|font: *[0-9]+ +[0-9.]+px')
+    [ -z "$found" ] && return
+    echo "✘ Design/kit.html: radii and font sizes in <style id=\"kit\"> come from tokens.css (var(--radius-*), var(--text-*-size))"
+    echo "$found"
+    return 1
+}
+
 if runs build || runs tests; then step ghosttykit Scripts/build_ghosttykit.sh; fi
 if runs build; then step build swift build --explicit-target-dependency-import-check error; fi
 if runs lint; then
     step tokens tokens_fresh
+    step imports swift Scripts/check_imports.swift
+    step kit kit_tokens
     step lint swiftlint lint --strict --quiet
+    step lengths swiftlint lint --strict --quiet --config .swiftlint-length.yml
     step format swift format lint --strict --recursive Package.swift Sources Tests Scripts
 fi
 runs tests || exit 0
@@ -100,14 +115,27 @@ run_tests() {
 }
 # The Mac stays busy for a while after the tests before (their programs, Docker's Linux machines), and an echo the
 # timed suites measure meanwhile takes twice its time: they start once the one-minute load is below the cores, three
-# minutes at most.
+# minutes at most. A load that no longer falls is other work on the Mac, which waiting does not end: they start then
+# without their bounds, which no clock holds under it; the simulations of the flow control check the same on their
+# own clock.
 settled() {
     waited=0
-    while [ "$waited" -lt 180 ] && awk -v load="$(one_minute_load)" -v cores="$cores" 'BEGIN { exit !(load >= cores) }'; do
-        sleep 5
-        waited=$((waited + 5))
+    before=$(one_minute_load)
+    while [ "$waited" -lt 180 ] && busy; do
+        sleep 15
+        waited=$((waited + 15))
+        now=$(one_minute_load)
+        if awk -v now="$now" -v before="$before" 'BEGIN { exit !(now > before * 0.9) }'; then break; fi
+        before=$now
     done
+    if busy; then
+        echo "timed… load $(one_minute_load) on $cores cores, bounds skipped"
+        unset DRAKKAR_TIMED_TESTS
+    fi
     "$@"
+}
+busy() {
+    awk -v load="$(one_minute_load)" -v cores="$cores" 'BEGIN { exit !(load >= cores) }'
 }
 # On macOS the timed suites run on Docker's Linux machines: without Docker only the wait for the load would be left.
 timed_step() {

@@ -6,7 +6,7 @@ import DrakkarState
 /// Sizes of the Workspaces sidebar: section labels, New workspace and the Initialize git block.
 enum WorkspacesSidebarMetrics {
     /// Section labels and the "No workspaces yet" line: 28 tall, `padding: 0 10px`.
-    static let labelHeight: CGFloat = DesignTokens.Space.s28
+    static let labelHeight: CGFloat = DesignTokens.Size.s28
     static let labelPadding: CGFloat = DesignTokens.Space.s10
     /// WORKSPACES sits 12 points under the rows above (`margin-top: 12px`).
     static let sectionGap: CGFloat = DesignTokens.Space.s12
@@ -14,13 +14,13 @@ enum WorkspacesSidebarMetrics {
     static let cardGap: CGFloat = DesignTokens.Space.s2
     static let newWorkspaceGap: CGFloat = DesignTokens.Space.s4
     /// The workspace count at the right of WORKSPACES.
-    static let countWidth = Scale.length(30)
+    static let countWidth: CGFloat = DesignTokens.Size.s30
     static let countRight = Scale.length(40)
     /// Initialize git block: `margin-top: 12px; padding: 12px 10px`, gap 10, button 28.
     static let noGitHeight = Scale.length(92)
     static let noGitPadding: CGFloat = DesignTokens.Space.s12
     static let noGitGap: CGFloat = DesignTokens.Space.s10
-    static let buttonHeight: CGFloat = DesignTokens.Space.s28
+    static let buttonHeight: CGFloat = DesignTokens.Size.s28
     /// Add project › of a workspace row: `width: 260px`.
     static let addProjectMenuWidth = Scale.length(260)
 }
@@ -331,9 +331,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
             row.removeFromSuperview()
             creatingRows[id] = nil
         }
-        let listed = Set(project.workspaces.map { Self.pathKey($0.path) })
-        for pending in named {
-            guard pending.parent.map({ !listed.contains(Self.pathKey($0)) }) ?? true else { continue }
+        for pending in project.namedPending(under: nil) {
             order.append(pendingRow(pending, depth: 0))
         }
         if errorCard?.0 != project.workspaceError {
@@ -435,11 +433,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         }
         // The rows being made are this place's own: another place's sidebar lists only its workspaces.
         guard project === self.project else { return }
-        let key = Self.pathKey(workspace.path)
-        let pending = project.creatingWorkspaces.filter {
-            !$0.name.isEmpty && $0.parent.map(Self.pathKey) == key
-        }
-        for made in pending {
+        for made in project.namedPending(under: workspace) {
             order.append(pendingRow(made, depth: depth))
         }
     }
@@ -612,13 +606,6 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         project?.workspaces.first { $0.path == path }
     }
 
-    /// A folder's path for comparing: git prints `/private/var/…` where Foundation says `/var/…`, and
-    /// worktree paths end in `/`.
-    private static func pathKey(_ url: URL) -> String {
-        let path = url.resolvingSymlinksInPath().standardizedFileURL.path(percentEncoded: false)
-        return path.count > 1 && path.hasSuffix("/") ? String(path.dropLast()) : path
-    }
-
     func makeRow(_ workspace: WorkspaceModel) -> WorkspaceRowView {
         let row = WorkspaceRowView()
         let path = workspace.path
@@ -632,7 +619,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
             guard let self, let project = self.project, let workspace = Self.workspace(at: path, in: project) else {
                 return
             }
-            self.hooks.reviewChanges?(project, workspace)
+            self.hooks.perform(.reviewChanges(project, workspace))
         }
         row.onMenu = { [weak self] point in
             guard let self, let project = self.project, let workspace = Self.workspace(at: path, in: project) else {
@@ -688,37 +675,28 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
     }
 
     /// Delete it… on a card whose rollback left worktrees behind: the ordinary Delete of the first one,
-    /// in the project that lists it.
+    /// in the project that lists it, a repository of a folder of several included.
     ///
     /// The rollback only schedules a refresh, so a quick click may come before any project lists the
-    /// worktree; then the project is read first.
+    /// worktree; then the project and its repositories are read first.
     private func deleteLeftBehind(of error: WorkspaceCreationError, from project: ProjectStore) {
         let worktrees = error.leftBehind
-        let candidates = [project] + (project.app?.projects.filter { $0 !== project } ?? [])
-        if openDelete(of: worktrees, in: candidates, from: project) { return }
+        if openDelete(of: worktrees, from: project) { return }
         Task { [weak self, weak project] in
-            await project?.refreshGit()
+            await project?.refreshGitWithMembers()
             // Re-check after await: the card may have been dismissed or the project closed meanwhile.
             guard let self, let project, project.workspaceError?.leftBehind == worktrees else { return }
-            _ = self.openDelete(of: worktrees, in: [project], from: project)
+            _ = self.openDelete(of: worktrees, from: project)
         }
     }
 
     /// Opens Delete of the first of `worktrees` some project lists; false when none lists any.
-    private func openDelete(of worktrees: [URL], in candidates: [ProjectStore], from project: ProjectStore) -> Bool {
-        for path in worktrees {
-            let key = Self.pathKey(path)
-            for owner in candidates {
-                guard let model = owner.workspaces.first(where: { Self.pathKey($0.path) == key }) else {
-                    continue
-                }
-                project.dismissWorkspaceError()
-                if owner !== project { project.app?.select(owner) }
-                hooks.deleteWorkspace?(owner, model)
-                return true
-            }
-        }
-        return false
+    private func openDelete(of worktrees: [URL], from project: ProjectStore) -> Bool {
+        guard let (owner, model) = project.listedWorkspace(at: worktrees) else { return false }
+        project.dismissWorkspaceError()
+        if (owner.owner ?? owner) !== project { project.app?.select(owner) }
+        hooks.perform(.deleteWorkspace(owner, model))
+        return true
     }
 
     // MARK: - Layout
@@ -803,7 +781,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
             guard let project else { return }
             // This Mac's settings first, from a place on a server too: its Machine select shows the others.
             let thisMac = project.isServerPlace ? project.placeGroup.first { !$0.isServerPlace } : nil
-            hooks.openWorkspaceSettings?(thisMac ?? project)
+            hooks.perform(.openWorkspaceSettings(thisMac ?? project))
         }
         let menu = PopupMenu(
             kinds + [.item(options), .divider, .item(settings)],
@@ -821,7 +799,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
             project.show(.review)
             return
         }
-        hooks.reviewChanges?(project, project.main)
+        hooks.perform(.reviewChanges(project, project.main))
     }
 
     /// The context menu of YOUR BRANCH's row of `project`: this sidebar's, or another place's listed here.
@@ -861,7 +839,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
                 icon: .review,
                 action: inPlace(of: project) { [weak project] in
                     guard let project else { return }
-                    hooks.reviewChanges?(project, project.main)
+                    hooks.perform(.reviewChanges(project, project.main))
                 }
             )
             items.append(.item(review))
@@ -873,9 +851,11 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
                         key: Keymap.keys(ofCommand: "commit", in: project.app?.settings.keymap ?? [:]),
                         action: inPlace(of: project) { [weak project] in
                             guard let project else { return }
-                            hooks.commit?(
-                                project,
-                                CommitRequest(copy: project.main, allFiles: false, message: nil) { _ in }
+                            hooks.perform(
+                                .commit(
+                                    project,
+                                    CommitRequest(copy: project.main, allFiles: false, message: nil) { _ in }
+                                )
                             )
                         }
                     )
@@ -883,7 +863,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
             )
         }
         // A server's folder is not on this Mac: Finder has nothing to show.
-        let reveal = revealItems(for: project.main.path)
+        let reveal = revealItems(for: project.main.path, in: project)
         items += reveal.filter { entry in
             guard project.isServerPlace, case .item(let item) = entry else { return true }
             return item.title != "Reveal in Finder"
@@ -986,7 +966,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
                         icon: .review,
                         action: inPlace(of: project) { [weak project, weak workspace] in
                             guard let project, let workspace else { return }
-                            hooks.reviewChanges?(project, workspace)
+                            hooks.perform(.reviewChanges(project, workspace))
                         }
                     )
                 ),
@@ -998,7 +978,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
                             icon: .merge,
                             action: inPlace(of: project) { [weak project, weak workspace] in
                                 guard let project, let workspace else { return }
-                                hooks.merge?(project, workspace)
+                                hooks.perform(.merge(project, workspace))
                             }
                         ),
                         block: workspace.mergeBlock
@@ -1011,7 +991,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
                             icon: .push,
                             action: inPlace(of: project) { [weak project, weak workspace] in
                                 guard let project, let workspace else { return }
-                                hooks.pushWorkspace?(project, workspace)
+                                hooks.perform(.pushWorkspace(project, workspace))
                             }
                         ),
                         block: workspace.pushBlock
@@ -1029,7 +1009,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
                         }
                     )
                 )
-            ] + revealItems(for: workspace.path) + [
+            ] + revealItems(for: workspace.path, in: project) + [
                 .divider,
                 .item(
                     {
@@ -1038,7 +1018,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
                             icon: .trash,
                             action: inPlace(of: project) { [weak project, weak workspace] in
                                 guard let project, let workspace else { return }
-                                hooks.deleteWorkspace?(project, workspace)
+                                hooks.perform(.deleteWorkspace(project, workspace))
                             }
                         )
                         item.isDestructive = true
@@ -1084,9 +1064,10 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         return item
     }
 
-    /// Reveal in Finder and Copy path; `shown` is the folder Finder opens when `path` is gone.
-    func revealItems(for path: URL, revealing shown: URL? = nil) -> [MenuEntry] {
-        let display = (path.path(percentEncoded: false) as NSString).abbreviatingWithTildeInPath
+    /// Reveal in Finder and Copy path of a folder of the place of `project`, its path under the home of that place's
+    /// machine; `shown` is the folder Finder opens when `path` is gone.
+    func revealItems(for path: URL, in project: ProjectStore, revealing shown: URL? = nil) -> [MenuEntry] {
+        let display = project.shownPath(path)
         return [
             .item(
                 MenuItem("Reveal in Finder", icon: .reveal, hint: display) {
