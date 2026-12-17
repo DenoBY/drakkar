@@ -354,13 +354,12 @@ package actor FileFlowStore: FlowStore {
     /// Name of the history folder in the Application Support folder.
     package static let historyFolderName = "flow-history"
     /// Versions kept per line.
-    package static let historyLimit = 20
+    package static let historyLimit = FlowHistory.versionLimit
 
     let folder: AppSupportFolder
     let root: URL
-    let historyRoot: URL
+    let history: FlowHistory
     private let watcher: any FileWatcher
-    let now: @Sendable () -> Date
     /// `nil` refuses to delete a file of a skill folder: it goes only to the Trash.
     let trash: FlowTrash?
     var snapshot: FlowSnapshot?
@@ -404,9 +403,11 @@ package actor FileFlowStore: FlowStore {
         self.loading = loading
         self.folder = folder
         root = folder.url.appending(path: Self.folderName, directoryHint: .isDirectory)
-        historyRoot = folder.url.appending(path: Self.historyFolderName, directoryHint: .isDirectory)
+        history = FlowHistory(
+            root: folder.url.appending(path: Self.historyFolderName, directoryHint: .isDirectory),
+            now: now
+        )
         self.watcher = watcher
-        self.now = now
         self.trash = trash
     }
 

@@ -2,20 +2,23 @@ import DrakkarLocalFiles
 import DrakkarModel
 import Foundation
 
-extension FileFlowStore {
-    package func history(of id: String, in flow: String) -> [FlowLineVersion] {
-        versions(in: historyFolder(flow: flow, line: id))
-    }
+/// The flow history folder: earlier texts of line files, of files of skill folders and of
+/// `flow.json`, with who wrote each, and removed skill folders and flows.
+struct FlowHistory: Sendable {
+    /// Versions kept per line.
+    static let versionLimit = 20
+    /// Removed skill folders kept per line; each holds every file of the skill, so fewer than versions.
+    private static let keptFolderLimit = 5
+    private static let fileVersionsName = ".versions"
 
-    package func history(ofFile path: String, line id: String, in flow: String) -> [FlowLineVersion] {
-        guard FlowSkillFolder.isSafe(path) else { return [] }
-        return versions(in: fileHistoryFolder(flow: flow, line: id, path: path))
-    }
+    let root: URL
+    /// The clock that names history files.
+    let now: @Sendable () -> Date
 
     /// The versions in the history folder `folder` that read as text, newest first.
-    private func versions(in folder: URL) -> [FlowLineVersion] {
+    func versions(in folder: URL) -> [FlowLineVersion] {
         let authors = FlowVersionAuthors.read(in: folder)
-        return historyFiles(in: folder).reversed().compactMap { file in
+        return files(in: folder).reversed().compactMap { file in
             guard let data = try? Data(contentsOf: file), let text = String(data: data, encoding: .utf8) else {
                 return nil
             }
@@ -30,29 +33,16 @@ extension FileFlowStore {
 
     /// Moves the history of the file `old` of skill `line` to `new`, unless `new` has one already.
     func moveFileHistory(of line: String, in flow: String, from old: String, to new: String) {
-        let source = fileHistoryFolder(flow: flow, line: line, path: old)
-        let target = fileHistoryFolder(flow: flow, line: line, path: new)
+        let source = fileFolder(flow: flow, line: line, path: old)
+        let target = fileFolder(flow: flow, line: line, path: new)
         guard FilePaths.isFolder(source), !FileManager.default.fileExists(atPath: PathKey.plain(target)) else {
             return
         }
         try? FileManager.default.moveItem(atPath: PathKey.plain(source), toPath: PathKey.plain(target))
     }
 
-    /// Keeps the text of every line file of `folder` and the `SKILL.md` of every skill folder in it
-    /// as a version in the history of `flow`, by id; nothing is moved.
-    func keepVersionsInHistory(in folder: URL, flow: String) throws(FlowStoreError) {
-        for file in visibleItems(in: folder) where file.pathExtension == FlowFile.lineExtension {
-            guard !FilePaths.isFolder(file), let old = try? Data(contentsOf: file) else { continue }
-            try keepInHistory(old, flow: flow, entry: file.deletingPathExtension().lastPathComponent)
-        }
-        for skill in visibleItems(in: folder) where FlowLayout.isSkillFolder(skill) {
-            guard let old = try? Data(contentsOf: skillFile(in: skill)) else { continue }
-            try keepInHistory(old, flow: flow, entry: skill.lastPathComponent)
-        }
-    }
-
-    func historyFolder(flow: String, line: String) -> URL {
-        historyRoot.appending(path: flow, directoryHint: .isDirectory).appending(
+    func folder(flow: String, line: String) -> URL {
+        root.appending(path: flow, directoryHint: .isDirectory).appending(
             path: line,
             directoryHint: .isDirectory
         )
@@ -62,27 +52,25 @@ extension FileFlowStore {
     ///
     /// It is `<line>/.versions/<path>` with `/` written `%2F`: hidden, so it is no version of
     /// `SKILL.md`, and not `.files-`, so removing kept skill folders never takes it.
-    func fileHistoryFolder(flow: String, line: String, path: String) -> URL {
+    func fileFolder(flow: String, line: String, path: String) -> URL {
         let name = path.replacingOccurrences(of: "%", with: "%25").replacingOccurrences(of: "/", with: "%2F")
-        return historyFolder(flow: flow, line: line).appending(path: Self.fileVersionsName, directoryHint: .isDirectory)
+        return folder(flow: flow, line: line).appending(path: Self.fileVersionsName, directoryHint: .isDirectory)
             .appending(path: name, directoryHint: .isDirectory)
     }
 
-    private static let fileVersionsName = ".versions"
-
     /// Saves `text` as the newest version of `entry` (a line id, or `flow.json`) and drops versions
     /// beyond the limit.
-    func keepInHistory(
+    func keep(
         _ text: Data,
         flow: String,
         entry: String,
         fileExtension: String = FlowFile.lineExtension
     ) throws(FlowStoreError) {
-        try keepVersion(text, in: historyFolder(flow: flow, line: entry), fileExtension: fileExtension)
+        try keepVersion(text, in: folder(flow: flow, line: entry), fileExtension: fileExtension)
     }
 
     /// Saves `data` as the newest version in the history folder `folder`, `<stamp>.<fileExtension>`
-    /// or a bare `<stamp>`, noting who wrote it, and drops versions beyond ``historyLimit``.
+    /// or a bare `<stamp>`, noting who wrote it, and drops versions beyond ``versionLimit``.
     func keepVersion(_ data: Data, in folder: URL, fileExtension: String?) throws(FlowStoreError) {
         let name = { (date: Date) in fileExtension.map { "\(Self.stamp(date)).\($0)" } ?? Self.stamp(date) }
         var date = now()
@@ -101,7 +89,7 @@ extension FileFlowStore {
         var authors = FlowVersionAuthors.read(in: folder)
         let read = authors
         authors.versions[Self.stamp(of: file)] = authors.author(of: data)
-        for old in historyFiles(in: folder).dropLast(Self.historyLimit) {
+        for old in files(in: folder).dropLast(Self.versionLimit) {
             try? FileManager.default.removeItem(at: old)
             authors.versions[Self.stamp(of: old)] = nil
         }
@@ -126,8 +114,8 @@ extension FileFlowStore {
     /// A symlinked folder moves as the link: the user's real folder stays where it is.
     ///
     /// - Returns: The kept folder's name.
-    func keepFolderInHistory(_ folder: URL, flow: String, entry: String) throws(FlowStoreError) -> String {
-        let history = historyFolder(flow: flow, line: entry)
+    func keepFolder(_ folder: URL, flow: String, entry: String) throws(FlowStoreError) -> String {
+        let history = self.folder(flow: flow, line: entry)
         var date = now()
         var kept = history.appending(path: ".files-\(Self.stamp(date))", directoryHint: .isDirectory)
         while FileManager.default.fileExists(atPath: kept.path(percentEncoded: false)) {
@@ -152,22 +140,37 @@ extension FileFlowStore {
         return kept.lastPathComponent
     }
 
-    /// Removed skill folders kept per line; each holds every file of the skill, so fewer than versions.
-    private static let keptFolderLimit = 5
+    /// Moves the folder of a deleted flow into its history whole, as `.folder-<stamp>`, symlinks as
+    /// links: deleting a flow never loses a user's file.
+    func keepFlowFolder(_ folder: URL, flow: String) throws(FlowStoreError) {
+        let history = root.appending(path: flow, directoryHint: .isDirectory)
+        var date = now()
+        var kept = history.appending(path: ".folder-\(Self.stamp(date))", directoryHint: .notDirectory)
+        while FileManager.default.fileExists(atPath: PathKey.plain(kept)) || FlowLayout.isSymlink(kept) {
+            date += 0.001
+            kept = history.appending(path: ".folder-\(Self.stamp(date))", directoryHint: .notDirectory)
+        }
+        do {
+            try FileManager.default.createDirectory(at: history, withIntermediateDirectories: true)
+            try FileManager.default.moveItem(atPath: PathKey.plain(folder), toPath: PathKey.plain(kept))
+        } catch {
+            throw .writeFailed(path: folder.path(percentEncoded: false), reason: error.localizedDescription)
+        }
+    }
 
     /// History files of one line or `flow.json`, oldest first.
-    private func historyFiles(in folder: URL) -> [URL] {
-        visibleItems(in: folder)
+    private func files(in folder: URL) -> [URL] {
+        FlowLayout.visibleItems(in: folder)
             .sorted { $0.lastPathComponent < $1.lastPathComponent }
     }
 
     /// The stamp a version file is named by, without its extension.
-    static func stamp(of file: URL) -> String {
+    private static func stamp(of file: URL) -> String {
         file.deletingPathExtension().lastPathComponent
     }
 
     /// `yyyyMMdd-HHmmss-SSS` in UTC: sorts by time as text and has no `:` for Finder.
-    static func stamp(_ date: Date) -> String {
+    private static func stamp(_ date: Date) -> String {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = .gmt
         let parts = calendar.dateComponents([.year, .month, .day, .hour, .minute, .second, .nanosecond], from: date)

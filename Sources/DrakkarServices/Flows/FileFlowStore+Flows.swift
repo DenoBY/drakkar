@@ -58,7 +58,7 @@ extension FileFlowStore {
                 let item = FlowLayout.Item(id: line.id, folder: folder, isSkillFolder: false, in: flowFolder(slug))
                 try write(text, to: item.file, key: key(slug, item.filePath))
             }
-            noteAuthor(of: text, by: .user, in: historyFolder(flow: slug, line: line.id))
+            history.noteAuthor(of: text, by: .user, in: history.folder(flow: slug, line: line.id))
         }
         try writeManifest(manifest, flow: slug)
         // Skills of the copy are folders, as it reads them back.
@@ -78,7 +78,7 @@ extension FileFlowStore {
         _ = try existingFlow(flow)
         let folder = flowFolder(flow)
         if let manifest = try? Data(contentsOf: manifestFile(flow)) {
-            try keepInHistory(manifest, flow: flow, entry: FlowFile.manifestName, fileExtension: "json")
+            try history.keep(manifest, flow: flow, entry: FlowFile.manifestName, fileExtension: "json")
         }
         // Every file that can be restored, also the ones that never parsed or are not in the order,
         // at the root and in every other folder: the sets' and those flow.json does not name.
@@ -88,21 +88,21 @@ extension FileFlowStore {
         for place in [folder] + others {
             try keepVersionsInHistory(in: place, flow: flow)
         }
-        // The folder goes to the history whole, symlinks as links: deleting a flow never loses a user's file.
-        let history = historyRoot.appending(path: flow, directoryHint: .isDirectory)
-        var date = now()
-        var kept = history.appending(path: ".folder-\(Self.stamp(date))", directoryHint: .notDirectory)
-        while FileManager.default.fileExists(atPath: PathKey.plain(kept)) || FlowLayout.isSymlink(kept) {
-            date += 0.001
-            kept = history.appending(path: ".folder-\(Self.stamp(date))", directoryHint: .notDirectory)
-        }
-        do {
-            try FileManager.default.createDirectory(at: history, withIntermediateDirectories: true)
-            try FileManager.default.moveItem(atPath: PathKey.plain(folder), toPath: PathKey.plain(kept))
-        } catch {
-            throw .writeFailed(path: folder.path(percentEncoded: false), reason: error.localizedDescription)
-        }
+        try history.keepFlowFolder(folder, flow: flow)
         known[flow] = nil
+    }
+
+    /// Keeps the text of every line file of `folder` and the `SKILL.md` of every skill folder in it
+    /// as a version in the history of `flow`, by id; nothing is moved.
+    private func keepVersionsInHistory(in folder: URL, flow: String) throws(FlowStoreError) {
+        for file in visibleItems(in: folder) where file.pathExtension == FlowFile.lineExtension {
+            guard !FilePaths.isFolder(file), let old = try? Data(contentsOf: file) else { continue }
+            try history.keep(old, flow: flow, entry: file.deletingPathExtension().lastPathComponent)
+        }
+        for skill in visibleItems(in: folder) where FlowLayout.isSkillFolder(skill) {
+            guard let old = try? Data(contentsOf: skillFile(in: skill)) else { continue }
+            try history.keep(old, flow: flow, entry: skill.lastPathComponent)
+        }
     }
 
     func existingFlow(_ slug: String) throws(FlowStoreError) -> Flow {

@@ -62,13 +62,13 @@ extension FileFlowStore {
         }
         let text = Data(FlowFile.serialize(line).utf8)
         if let old = try? Data(contentsOf: item.file), old != text {
-            try keepInHistory(old, flow: flow, entry: line.id)
+            try history.keep(old, flow: flow, entry: line.id)
         }
         if place.isNewFolder, case .skill(let skill) = stored.kind {
             try writeSkillFiles(skill.files, into: item, flow: flow, by: author)
         }
         try write(text, to: item.file, key: key(flow, item.filePath))
-        noteAuthor(of: text, by: author, in: historyFolder(flow: flow, line: line.id))
+        history.noteAuthor(of: text, by: author, in: history.folder(flow: flow, line: line.id))
     }
 
     @discardableResult
@@ -109,10 +109,10 @@ extension FileFlowStore {
         // A line whose file does not read is never allowed by its Undo.
         let waiting = line.map { !loadedApprovals().isApproved($0, inFlow: flow, loading: loading) } ?? true
         var removed = FlowRemovedLine(flow: flow, id: id, line: line, index: 0, wasWaiting: waiting)
-        try keepInHistory(old, flow: flow, entry: id)
+        try history.keep(old, flow: flow, entry: id)
         if item.isSkillFolder {
             // A skill folder goes whole into the history, scripts and all.
-            removed.keptFolder = try keepFolderInHistory(item.url, flow: flow, entry: id)
+            removed.keptFolder = try history.keepFolder(item.url, flow: flow, entry: id)
             ownWrites[key(flow, item.filePath)] = .some(nil)
         } else {
             removed.text = old
@@ -167,7 +167,7 @@ extension FileFlowStore {
         defer { refresh() }
         let stored: FlowLine?
         if let kept = removed.keptFolder {
-            try moveBack(historyFolder(flow: flow, line: id).appending(path: kept), to: item, in: flow)
+            try moveBack(history.folder(flow: flow, line: id).appending(path: kept), to: item, in: flow)
             stored = try? readSkillFolder(item.url, id: id).0
         } else if let text = removed.text {
             try write(text, to: item.file, key: key(flow, item.filePath))

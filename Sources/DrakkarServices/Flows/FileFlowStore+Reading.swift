@@ -3,6 +3,15 @@ import DrakkarModel
 import Foundation
 
 extension FileFlowStore {
+    package func history(of id: String, in flow: String) -> [FlowLineVersion] {
+        history.versions(in: history.folder(flow: flow, line: id))
+    }
+
+    package func history(ofFile path: String, line id: String, in flow: String) -> [FlowLineVersion] {
+        guard FlowSkillFolder.isSafe(path) else { return [] }
+        return history.versions(in: history.fileFolder(flow: flow, line: id, path: path))
+    }
+
     /// Every flow on disk with the files that could not be read; a file that cannot be read keeps
     /// its version from the last snapshot.
     func readFlows() -> (flows: [Flow], issues: [FlowIssue]) {

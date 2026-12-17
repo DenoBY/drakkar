@@ -191,7 +191,11 @@ extension FileFlowStore {
         }
         for file in files where FlowSkillFolder.isSafe(file.path) {
             ownWrites[key(flow, "\(item.path)/\(file.path)")] = file.digest
-            noteAuthor(of: file.data, by: author, in: fileHistoryFolder(flow: flow, line: item.id, path: file.path))
+            history.noteAuthor(
+                of: file.data,
+                by: author,
+                in: history.fileFolder(flow: flow, line: item.id, path: file.path)
+            )
         }
     }
 }

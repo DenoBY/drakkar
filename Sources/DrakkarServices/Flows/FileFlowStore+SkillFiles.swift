@@ -16,10 +16,10 @@ extension FileFlowStore {
         guard old.data != data else { return }
         try checkSize(of: change, adding: data.count - old.data.count)
         defer { refresh() }
-        let history = fileHistoryFolder(flow: flow, line: shown.id, path: path)
-        try keepVersion(old.data, in: history, fileExtension: nil)
+        let versions = history.fileFolder(flow: flow, line: shown.id, path: path)
+        try history.keepVersion(old.data, in: versions, fileExtension: nil)
         try write(data, to: change.url(of: path), key: key(flow, change.path(of: path)), makingFolders: false)
-        noteAuthor(of: data, by: .user, in: history)
+        history.noteAuthor(of: data, by: .user, in: versions)
         var files = change.skill.files
         files[index] = FlowSkillFolder.file(path: path, data: data, executable: old.executable)
         try settle(change, files: files, approvedByUser: approvedByUser, in: flow)
@@ -41,7 +41,7 @@ extension FileFlowStore {
             makingFolders: false,
             exclusive: true
         )
-        noteAuthor(of: data, by: .user, in: fileHistoryFolder(flow: flow, line: shown.id, path: path))
+        history.noteAuthor(of: data, by: .user, in: history.fileFolder(flow: flow, line: shown.id, path: path))
         try settle(
             change,
             files: change.skill.files + [FlowSkillFolder.file(path: path, data: data)],
@@ -71,7 +71,7 @@ extension FileFlowStore {
         var file = change.skill.files[index]
         ownWrites[key(flow, change.path(of: path))] = .some(nil)
         ownWrites[key(flow, change.path(of: newPath))] = file.digest
-        moveFileHistory(of: shown.id, in: flow, from: path, to: newPath)
+        history.moveFileHistory(of: shown.id, in: flow, from: path, to: newPath)
         file.path = newPath
         var files = change.skill.files
         files[index] = file
@@ -135,10 +135,10 @@ extension FileFlowStore {
         let unchanged = file.digest == trashed.digest && executable == trashed.executable
         change.approves = change.approves && unchanged && !trashed.wasWaiting
         ownWrites[key(flow, change.path(of: trashed.path))] = file.digest
-        noteAuthor(
+        history.noteAuthor(
             of: data,
             by: unchanged ? .user : .outside,
-            in: fileHistoryFolder(flow: flow, line: shown.id, path: trashed.path)
+            in: history.fileFolder(flow: flow, line: shown.id, path: trashed.path)
         )
         try settle(change, files: change.skill.files + [file], approvedByUser: true, in: flow)
     }
