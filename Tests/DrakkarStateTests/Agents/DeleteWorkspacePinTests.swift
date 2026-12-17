@@ -239,7 +239,7 @@ struct DeleteWorkspacePinTests {
         try disk.write(Self.skill, "one\nworkspace's\nthree\n", in: workspace.path)
         await fixture.project.refreshGit()
         let result = await fixture.deleteByName()
-        refused(result, "synced file conflict: \(Self.skill). Settle it in Review.", fixture)
+        refused(result, WorkspaceHold.syncedFileConflict([Self.skill]).sentence(of: workspace.name), fixture)
         #expect(workspace.agentFileConflicts.map(\.path) == [Self.skill])
     }
 

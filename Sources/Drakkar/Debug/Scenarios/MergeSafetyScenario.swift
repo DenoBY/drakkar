@@ -89,7 +89,7 @@ enum MergeSafetyScenario {
             let merge = try s.ui.button("Merge into main…", in: window)
             try s.check(merge.isEnabled, "Merge into main… enabled", got: "disabled")
         }
-        let working = "Its agent is working — a rebase rewrites the branch under it. Try again when it stops."
+        let working = WorkspaceHold.agentWorkingBeforeRebase.sentence(of: workspace.name)
         try await rebaseRefused(working, repo: repo, main: main, window: window, s: s)
 
         try await s.prepare("claude ends its turn (Stop) and leaves an edit of \(file) uncommitted") {

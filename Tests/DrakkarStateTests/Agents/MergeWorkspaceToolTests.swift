@@ -752,7 +752,7 @@ struct MergeWorkspaceToolTests {
             return
         }
         #expect(title == "Merged; \(fixture.workspace.name) kept")
-        #expect(detail == "A tab was opened in it after the merge.")
+        #expect(detail == WorkspaceHold.tabOpenedSinceAsked.sentence(of: fixture.workspace.name))
         #expect(fixture.project.tabs.contains { $0 === added })
         #expect(fixture.disk.exists(fixture.workspace.path))
 

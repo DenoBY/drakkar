@@ -578,7 +578,7 @@ struct DeleteWorkspaceToolTests {
             )
         )
         #expect(!fixture.project.tabs.contains { $0 === tab })
-        let reason = "Where it merges changed meanwhile."
+        let reason = WorkspaceHold.targetChanged.sentence(of: fixture.workspace.name)
         await fixture.disk.app.take(
             DeleteEnded(
                 project: fixture.repo,

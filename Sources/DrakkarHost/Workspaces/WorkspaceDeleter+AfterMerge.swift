@@ -92,13 +92,12 @@ extension WorkspaceDeleter {
         }
         let target = destination.target
         // The work was measured against the branch the merge went into: one the workspace merges into now is another.
-        guard target.branch == merge.target else { return keep(Self.destinationChanged) }
+        guard target.branch == merge.target else { return keep(WorkspaceHold.targetChanged.sentence(of: told.name)) }
         if merge.byUser {
             let conflicts = await syncAgentFiles(of: request.workspace, to: destination, told: told, carried: &carried)
             if !conflicts.isEmpty {
                 // SYNCED FILES in its Review shows the conflict and settles it.
-                let files = conflicts.map(\.path).joined(separator: ", ")
-                return keep("synced file conflict: \(files). Settle it in Review.")
+                return keep(WorkspaceHold.syncedFileConflict(conflicts.map(\.path)).sentence(of: told.name))
             }
         } else if let reason = await keeps(
             request,
@@ -142,7 +141,4 @@ extension WorkspaceDeleter {
             confirmingOwnWork: true
         )
     }
-
-    /// Why a Delete stops when where the workspace's work goes changed since it was measured.
-    static let destinationChanged = "Where it merges changed meanwhile."
 }

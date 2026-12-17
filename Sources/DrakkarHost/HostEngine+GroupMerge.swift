@@ -161,7 +161,7 @@ extension HostEngine {
         if byAgent {
             refusal = await deleter.groupAgentRefusal(read, of: delete.group, choice: choice)
         } else {
-            refusal = Self.userRefusal(read, choice: choice)
+            refusal = Self.userRefusal(read, choice: choice, name: request.told.name)
         }
         if let refusal { return ended(kept(refusal)) }
         return await runGroupDelete(
@@ -193,11 +193,11 @@ extension HostEngine {
 
     /// Why the user's Delete after a merge keeps the workspace by what was read: what the Delete dialog would ask
     /// about; `nil` when it goes.
-    private static func userRefusal(_ read: GroupRemovalRead, choice: RemovalChoice) -> String? {
+    private static func userRefusal(_ read: GroupRemovalRead, choice: RemovalChoice, name: String) -> String? {
         switch read.outcome(choice) {
         case .ready: nil
         case .blocked(let reason): reason
-        case .needsConfirmation: "It holds work Delete would ask about. Delete it from Review."
+        case .needsConfirmation: WorkspaceHold.needsConfirmation.sentence(of: name)
         }
     }
 }

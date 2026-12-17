@@ -212,7 +212,7 @@ extension ProjectStore {
     /// it is still listed on the same target, its tabs hold only idle agents, and no setup, Merge or Delete runs there.
     func keepsMergedChild(_ workspace: WorkspaceModel, _ retiring: DeleteRetiring, into: MergeTarget) -> String? {
         if retiring.group == nil, mergeTarget(of: workspace).branch != into.branch {
-            return "Where it merges changed meanwhile."
+            return WorkspaceHold.targetChanged.sentence(of: workspace.name)
         }
         return removalHold(
             of: workspace,

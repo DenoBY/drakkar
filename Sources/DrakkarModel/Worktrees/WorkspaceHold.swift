@@ -23,6 +23,18 @@ package enum WorkspaceHold: Sendable, Hashable {
     case unsentNotes(Int)
     /// A Review dialog about it is open: `Merge`, `Conflicts` or `Delete`.
     case openDialog(String)
+    /// A tab was opened in it since an agent asked to remove it at the end of its turn.
+    case tabOpenedSinceAsked
+    /// A program runs in a tab of it other than the asking agent's: the names it was found by, maybe none.
+    case programRunning([String])
+    /// The branch it merges into is another than the one a merge or removal read.
+    case targetChanged
+    /// Its synced agent files conflict with the target's, at these paths: SYNCED FILES in its Review settles them.
+    case syncedFileConflict([String])
+    /// A removal would lose work the Delete dialog asks the user about.
+    case needsConfirmation
+    /// Its agent works, and a rebase would rewrite the branch under it.
+    case agentWorkingBeforeRebase
 
     /// Returns the refusal about the workspace `name` as the user and the agent read it.
     package func sentence(of name: String) -> String {  // swiftlint:disable:this cyclomatic_complexity
@@ -38,6 +50,15 @@ package enum WorkspaceHold: Sendable, Hashable {
         case .unsavedFiles(let count): "\(name) has " + plural(count, "unsaved file") + "."
         case .unsentNotes(let count): "\(name) has " + plural(count, "unsent review note") + "."
         case .openDialog(let dialog): "\(name) is open in Review's \(dialog) dialog."
+        case .tabOpenedSinceAsked: "\(name) has a tab opened since the agent asked."
+        case .programRunning(let names):
+            "\(name) has a program running" + (names.isEmpty ? "." : ": " + names.joined(separator: ", ") + ".")
+        case .targetChanged: "\(name)'s merge target changed meanwhile."
+        case .syncedFileConflict(let paths):
+            "\(name) has a synced file conflict: \(paths.joined(separator: ", ")). Settle it in Review."
+        case .needsConfirmation: "\(name) holds work Delete would ask about. Delete it from Review."
+        case .agentWorkingBeforeRebase:
+            "\(name)'s agent is working — a rebase rewrites the branch under it. Try again when it stops."
         }
     }
 }

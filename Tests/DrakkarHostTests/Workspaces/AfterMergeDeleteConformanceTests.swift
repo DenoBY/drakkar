@@ -142,7 +142,8 @@ extension HostSuites.HostConformanceTests {
         var elsewhere = merged
         elsewhere.target = "release"
         let moved = await deleteAfter(elsewhere)
-        #expect(moved.outcome == .kept(DeleteRefusal(reason: "Where it merges changed meanwhile.")))
+        let changed = WorkspaceHold.targetChanged.sentence(of: request.told.name)
+        #expect(moved.outcome == .kept(DeleteRefusal(reason: changed)))
         #expect(try await host.disk.size(of: request.workspace.appending(path: "work.txt")) != nil)
         await client.disconnect()
         withExtendedLifetime(fixture) {}
