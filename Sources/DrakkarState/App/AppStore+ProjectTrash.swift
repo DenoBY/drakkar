@@ -23,7 +23,7 @@ package struct ProjectTrashFacts: Sendable, Hashable {
     /// The server of a project that lives only there, whose folder goes; `nil` for this Mac's.
     package var server: String?
     /// The home folder of the machine of ``root``; `nil` when not known.
-    package var home: URL? = .homeDirectory
+    package var home: URL?
     /// The server whose place stays, for a project of this Mac that also has one; `nil` for none.
     package var keptOn: String?
     /// The folders of the project's workspaces on the machine.
@@ -49,6 +49,18 @@ package struct ProjectTrashFacts: Sendable, Hashable {
     package var folderBytes: Int64?
     package var workspaceBytes: Int64?
     package var copyBytes: Int64?
+
+    /// Creates the facts of the project at `root`, of which nothing is read yet.
+    ///
+    /// - Parameters:
+    ///   - root: The project's folder.
+    ///   - name: The project's name.
+    ///   - home: The home folder of the machine of `root`; `nil` when not known.
+    package init(root: URL, name: String, home: URL?) {
+        self.root = root
+        self.name = name
+        self.home = home
+    }
 
     /// ``root`` as people read it, `~` for the home folder of its machine.
     package var shownRoot: String {
@@ -115,10 +127,9 @@ extension AppStore {
     /// - Returns: The facts; `nil` when the list has no project at `root`.
     package func projectTrashFacts(of root: URL) async -> ProjectTrashFacts? {
         guard let known = knownProject(at: root) else { return nil }
-        var facts = ProjectTrashFacts(root: root, name: known.name)
         let machine = serverOnlyHost(ofProjectAt: root)
+        var facts = ProjectTrashFacts(root: root, name: known.name, home: home(of: machine))
         facts.server = machine.flatMap(machines.serverName(of:))
-        facts.home = home(of: machine)
         if machine == nil, let first = known.places.first { facts.keptOn = machines.serverName(of: first.hostId) }
         guard let (services, client) = machineParts(of: root, on: machine) else { return facts }
         if let open = project(at: root) {

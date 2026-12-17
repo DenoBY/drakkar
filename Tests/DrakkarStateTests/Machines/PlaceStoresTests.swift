@@ -185,6 +185,37 @@ struct PlaceStoresTests {
         await server.client.disconnect()
     }
 
+    @Test func anAgentInAServersPlaceAsksAboutAPathUnderTheServersHomeNotThisMacs() async throws {
+        let server = Server(workspaces: [])
+        let harness = Harness(servers: server.parts)
+        let project = await harness.open()
+        let result = try await server.add(to: harness, project: project)
+        let home = URL(filePath: "/home/dev", directoryHint: .isDirectory)
+        harness.store.machines.noteReached(server.name, ServerReach(hostId: result.hostId, home: home))
+        let place = try #require(project.placeStores.first)
+        let pane = PaneModel(kind: .claude, directory: place.project.root)
+        let tab = TabModel(workspacePath: place.project.root)
+        tab.add(pane, beside: nil, axis: .sideBySide)
+        place.tabs.append(tab)
+        harness.store.handle(ClaudeHookEvent(name: .sessionStart, sessionID: "s1", agentID: pane.agentID))
+        let inMacHome = URL.homeDirectory.appending(path: ".zshrc").path(percentEncoded: false)
+
+        for (path, shown) in [("/home/dev/.zshrc", "~/.zshrc"), (inMacHome, inMacHome)] {
+            harness.store.handle(
+                ClaudeHookEvent(
+                    name: .permissionRequest,
+                    sessionID: "s1",
+                    agentID: pane.agentID,
+                    toolName: "Read",
+                    toolInput: ClaudeHookEvent.ToolInput(filePath: path)
+                )
+            )
+            #expect(pane.ask?.subject == shown)
+            harness.store.handle(ClaudeHookEvent(name: .postToolUse, sessionID: "s1", agentID: pane.agentID))
+        }
+        await server.client.disconnect()
+    }
+
     @Test func aServerThatStopsAnsweringKeepsItsListAndItsCacheListsItAfterARelaunch() async throws {
         let server = Server(workspaces: ["ring-buffer", "api-auth"])
         let harness = Harness(servers: server.parts)

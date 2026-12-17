@@ -9,7 +9,7 @@ import Observation
 package enum ScratchStartFailure: Sendable, Hashable {
     /// The folder its session runs in is gone, or the default one could not be made; `home` is the home folder of
     /// its machine, `nil` when not known.
-    case folderNotFound(URL, home: URL? = .homeDirectory)
+    case folderNotFound(URL, home: URL?)
     /// Its process ended before the agent reported anything.
     case exited(code: Int32)
     /// The terminal refused to start.
