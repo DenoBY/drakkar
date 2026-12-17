@@ -4,9 +4,11 @@ import Testing
 
 @Suite("Path spellings and keys")
 struct PathKeyTests {
-    @Test("A plain path drops one trailing slash and keeps the root")
+    @Test("A plain path drops trailing slashes and keeps the root")
     func plain() {
         #expect(PathKey.plain("/a/b/") == "/a/b")
+        #expect(PathKey.plain("/a/b//") == "/a/b")
+        #expect(PathKey.plain("//") == "/")
         #expect(PathKey.plain("/a/b") == "/a/b")
         #expect(PathKey.plain("/") == "/")
         #expect(PathKey.plain("") == "")
@@ -66,7 +68,7 @@ struct PathKeyTests {
         #expect(PathKey.normalized(URL(filePath: real + "/")) == PathKey.normalized(URL(filePath: given)))
     }
 
-    @Test("A folder reached through a link keeps its key once it is gone")
+    @Test("A folder of this machine reached through a link keeps its real key once it is gone")
     func goneUnderLink() throws {
         let folder = try Self.folder()
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -80,8 +82,15 @@ struct PathKeyTests {
 
         try FileManager.default.removeItem(at: workspace)
 
-        #expect(PathKey.normalized(throughLink) == whileThere)
-        #expect(PathKey.normalized(workspace) == whileThere)
+        #expect(PathKey.local(throughLink) == whileThere)
+        #expect(PathKey.local(workspace) == whileThere)
+    }
+
+    @Test("Another machine's path not here keys by its text, though a folder above it is a link here")
+    func otherMachinePath() {
+        #expect(PathKey.normalized(URL(filePath: "/home/dev/projects/api/")) == "/home/dev/projects/api")
+        #expect(PathKey.normalized(URL(filePath: "/var/www/api")) == "/var/www/api")
+        #expect(PathKey.normalized(URL(filePath: "/private/var/www/api")) == "/var/www/api")
     }
 
     @Test("A relative path keys by its text")

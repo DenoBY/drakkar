@@ -1090,7 +1090,7 @@ package final class AppStore {
         // A hook that comes after the process ended, such as a permission request it never waited
         // for, must not cover "exited".
         if pane.exit == nil, pane.admit(event) {
-            pane.apply(event, limitResetsAt: limitReset(of: pane, at: event.receivedAt ?? now()))
+            pane.apply(event, limitResetsAt: limitReset(of: pane, at: event.receivedAt ?? now()), home: home(of: agent))
         }
         if event.subagentID == nil { followTurn(event, of: pane) }
         if before.isBusy { endTurn(of: pane) }
@@ -1820,15 +1820,13 @@ extension AppStore {
 }
 
 extension PaneModel {
-    /// The home folder, where paths an agent asks about start with `~`.
-    private static let home = PathKey.normalized(FileManager.default.homeDirectoryForCurrentUser)
-
     /// Updates status, session, title and what the agent asks from one of its events; `limitResetsAt` is when the
-    /// usage limit that ends a turn starts over, `nil` when unknown.
-    func apply(_ event: AgentEvent, limitResetsAt: Date? = nil) {
+    /// usage limit that ends a turn starts over, `nil` when unknown; `home` is the home folder of the agent's
+    /// machine, where paths it asks about start with `~`.
+    func apply(_ event: AgentEvent, limitResetsAt: Date? = nil, home: URL?) {
         var ask: AgentAsk?
         if case .needsUser(_, let draft) = event.kind {
-            ask = draft?.ask(root: PathKey.normalized(directory), home: Self.home)
+            ask = draft?.ask(root: PathKey.normalized(directory), home: home.map(PathKey.normalized) ?? "/")
         }
         let sessionBefore = sessionID
         changeTurn { $0.apply(event, ask: ask, limitResetsAt: limitResetsAt, now: Date()) }

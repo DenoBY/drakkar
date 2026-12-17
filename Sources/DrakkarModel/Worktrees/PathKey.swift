@@ -17,17 +17,28 @@ package enum PathKey {
     /// The folders macOS links into `/private`.
     private static let privateLinks = ["/private/var/", "/private/tmp/", "/private/etc/"]
 
-    /// Returns the key two spellings of one folder share: links resolved as far as the path exists, `/private`
-    /// dropped before the folders macOS links into it, no trailing slash; a gone folder keeps the key it had.
+    /// Returns the key two spellings of one folder share: no trailing slash, `/private` dropped before the folders
+    /// macOS links into it, links resolved only when the whole path exists here.
+    ///
+    /// A path that is not here keys by its text: it may be another machine's (`/home` is a link on macOS), which
+    /// this disk must not respell; a path known to be on this machine keys by ``local(_:)``.
     package static func normalized(_ url: URL) -> String {
-        let standard = url.standardizedFileURL.path(percentEncoded: false)
-        guard standard.hasPrefix("/") else { return plain(standard) }
-        return withoutPrivate(real(standard))
+        let standard = standard(url)
+        guard standard.hasPrefix("/"), let real = realIfPresent(standard) else { return withoutPrivate(standard) }
+        return withoutPrivate(real)
     }
 
-    /// Returns `path` without a trailing slash, as git and the agents record a working directory; `/` stays.
+    /// Returns the key of a path on this machine's own disk: as ``normalized(_:)``, with the links of the part
+    /// that exists resolved, so a gone folder under a linked one keeps the key it had.
+    package static func local(_ url: URL) -> String {
+        withoutPrivate(real(standard(url)))
+    }
+
+    /// Returns `path` without trailing slashes, as git and the agents record a working directory; `/` stays.
     package static func plain(_ path: String) -> String {
-        path.count > 1 && path.hasSuffix("/") ? String(path.dropLast()) : path
+        guard path.hasSuffix("/") else { return path }
+        guard let last = path.lastIndex(where: { $0 != "/" }) else { return "/" }
+        return String(path[...last])
     }
 
     /// Returns ``plain(_:)`` of the path of `url`.

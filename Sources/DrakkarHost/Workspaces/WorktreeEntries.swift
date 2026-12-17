@@ -69,9 +69,9 @@ struct WorktreeEntries: Sendable {
 
 /// How the trash and the removal of worktrees compare and find worktree folders on the host's disk.
 enum WorktreePaths {
-    /// The folder at ``PathKey/normalized(_:)`` of `url`: links resolved as far as it exists, without `/private`.
+    /// The folder at ``PathKey/local(_:)`` of `url`, on the host's own disk.
     static func canonical(_ url: URL) -> URL {
-        URL(filePath: PathKey.normalized(url), directoryHint: .isDirectory)
+        URL(filePath: PathKey.local(url), directoryHint: .isDirectory)
     }
 
     /// The gitdir of each linked worktree of the repository whose common dir is `commonDir`, by its canonical path.
