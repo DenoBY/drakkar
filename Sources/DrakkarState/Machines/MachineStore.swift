@@ -149,6 +149,11 @@ package final class MachineStore: Service {
         links[name]
     }
 
+    /// Whether `client` is the client of a server whose host answers now; false for one known offline.
+    func isReached(through client: HostClient) -> Bool {
+        reached.keys.contains { links[$0]?.client === client }
+    }
+
     /// The server named `name`.
     package func server(named name: String) -> SavedServer? {
         servers.first { $0.name == name }

@@ -95,11 +95,14 @@ extension AppStore {
 
     /// Ends the Undo of every place taken from a server now and has its server purge it, before the app quits: no
     /// later run would.
+    ///
+    /// A server known offline keeps its place aside, as when its purge fails.
     func purgeRemovedPlaces() async {
         let waiting = placePurges
         placePurges = [:]
         for (id, removal) in waiting {
             removal.purge.cancel()
+            guard machines.isReached(through: removal.client) else { continue }
             await Self.purge(id, on: removal.client)
         }
     }

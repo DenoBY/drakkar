@@ -64,11 +64,13 @@ extension AppStore {
         }
     }
 
-    /// Sends what waits to go to the servers' preferences and returns once it is there, before the app quits.
+    /// Sends what waits to go to the preferences of the servers that answer and returns once it is there, before the
+    /// app quits; what waits for a server known offline stays unsent, as when its call fails.
     func flushServerPreferences() async {
         let kept = serverPreferences.values
         for server in kept {
             server.following?.cancel()
+            guard machines.isReached(through: server.client) else { continue }
             await server.storage.flush()
         }
     }

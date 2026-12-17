@@ -34,6 +34,8 @@ struct PlaceStoresTests {
         let sessions = FakeSessions()
         /// Keeps the calls its client sends, when a test sets it before ``add(to:project:)``.
         var log: HostCallLog?
+        /// Holds or cuts the calls its client sends, when a test sets it before ``add(to:project:)``.
+        var cut: CallCut?
         let terminals = SessionTerminals()
         let attached = AttachedPanes()
         let cache = MemoryCache()
@@ -107,8 +109,9 @@ struct PlaceStoresTests {
         ///
         /// - Returns: What its host told when it answered.
         func add(to harness: Harness, project: ProjectStore) async throws -> InitializeResult {
-            let transport = await host.connect()
-            let result = try await client.connect(over: log?.wrap(transport) ?? transport)
+            let connection = await host.connect()
+            let logged = log?.wrap(connection) ?? connection
+            let result = try await client.connect(over: cut?.wrap(logged) ?? logged)
             var saved = SavedServer(name: name, address: "dev@dev-1")
             saved.hostId = result.hostId.rawValue
             harness.store.machines.add(saved, link: Link(client: client))
