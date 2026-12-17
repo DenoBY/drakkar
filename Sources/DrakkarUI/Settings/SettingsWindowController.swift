@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarState
 import SwiftUI
 
 /// The Settings window (⌘,): its own window, every change applied at once, no OK or Cancel.

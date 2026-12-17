@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarState
 import SwiftUI
 
 /// `● Now: …` under Keep this Mac awake: green while it keeps the Mac awake, grey otherwise.

@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarState
 
 /// A machine's problem once above the list of its things: a grey dot for an offline machine, a red one for an
 /// expired sign-in, a spinner while the user's Reconnect runs; the sentence, the muted lines of why and when, and the

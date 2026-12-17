@@ -2,8 +2,8 @@ import CryptoKit
 import DrakkarMachineLink
 import DrakkarModel
 import DrakkarProtocol
+import DrakkarState
 import DrakkarTestSupport
-import DrakkarUI
 import Foundation
 import Testing
 
@@ -29,7 +29,7 @@ struct LiveMachineSetupTests {
     let environment = ProcessInfo.processInfo.environment
 
     /// A server's ssh whose commands and host run in another home.
-    actor HomeSession: ServerSession {
+    actor HomeSession: DrakkarMachineLink.ServerSession {
         let ssh: SSHConnection
         let home: String
 

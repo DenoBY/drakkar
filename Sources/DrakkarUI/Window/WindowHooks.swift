@@ -27,13 +27,6 @@ extension WorkAreaProvider {
     package func shownCopy(of project: ProjectStore) -> WorkspaceModel? { nil }
 }
 
-/// The places of projects on the machines, which the connection to servers keeps.
-@MainActor
-package protocol ProjectPlaces: AnyObject {
-    /// The machines New workspace offers for `project`; `nil` keeps this Mac alone.
-    func newWorkspaceMachines(for project: ProjectStore) -> NewWorkspaceMachines?
-}
-
 /// What the Commit window is asked to do.
 package struct CommitRequest {
     /// The copy whose changes are committed: the main checkout or a workspace.

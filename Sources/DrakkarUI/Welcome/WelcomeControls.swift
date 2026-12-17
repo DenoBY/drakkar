@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarState
 
 /// Open folder on Welcome: accent fill, folder icon, semibold title and a dark shortcut.
 ///

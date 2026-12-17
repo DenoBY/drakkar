@@ -42,7 +42,7 @@ struct ServerWiring {
         build: String,
         environment: LaunchEnvironment,
         git: HostGitClient,
-        show: @escaping (MachineCard) -> Void
+        show: @escaping (MachineCardForm) -> any MachineCardShown
     ) -> ServerWiring? {
         let folder = environment.folder
         let directory: PrivateDirectory

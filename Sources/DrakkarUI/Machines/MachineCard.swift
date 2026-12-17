@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarState
 import SwiftUI
 
 /// A card over a window that shows a SwiftUI form of the machine screens: Connect a server, the setup of a

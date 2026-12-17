@@ -1,6 +1,5 @@
 import DrakkarModel
 import DrakkarState
-import DrakkarUI
 import Foundation
 
 /// Tells the news of the machines in the window's stack: a row of the bell as it begins, a host that started anew

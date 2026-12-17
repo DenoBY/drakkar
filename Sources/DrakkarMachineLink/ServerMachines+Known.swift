@@ -1,5 +1,5 @@
 import DrakkarCore
-import DrakkarUI
+import DrakkarState
 
 extension ServerMachines {
     /// Keeps what the panel of a server that answers shows of it, over what was kept before: its panel shows it while

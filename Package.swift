@@ -221,7 +221,7 @@ let appTargets: [Target] = [
     // DrakkarRemote.
     .target(
         name: "DrakkarMachineLink",
-        dependencies: ["DrakkarCore", "DrakkarModel", "DrakkarProtocol", "DrakkarRemote", "DrakkarState", "DrakkarUI"],
+        dependencies: ["DrakkarCore", "DrakkarModel", "DrakkarProtocol", "DrakkarRemote", "DrakkarState"],
         swiftSettings: mainActor
     ),
     // The command a surface of a server's terminal runs: it attaches to the session through the app.
@@ -234,7 +234,7 @@ let appTargets: [Target] = [
         name: "DrakkarRemoteTests",
         dependencies: [
             "DrakkarCore", "DrakkarHost", "DrakkarMachineLink", "DrakkarModel", "DrakkarProtocol", "DrakkarRemote",
-            "DrakkarServices", "DrakkarState", "DrakkarTestSupport", "DrakkarUI",
+            "DrakkarServices", "DrakkarState", "DrakkarTestSupport",
         ],
         exclude: ["Fixtures"],
         swiftSettings: strict

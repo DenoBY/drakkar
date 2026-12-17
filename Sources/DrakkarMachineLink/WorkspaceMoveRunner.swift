@@ -1,7 +1,6 @@
 import DrakkarModel
 import DrakkarProtocol
 import DrakkarState
-import DrakkarUI
 import Foundation
 import Observation
 
@@ -304,7 +303,7 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
             ),
             reopen: { [weak self] in
                 guard let self, let model, !model.isShown else { return }
-                places?.machines?.kit.show(MachineSheets.card(of: model))
+                _ = places?.machines?.kit.show(.move(model))
             }
         )
     }

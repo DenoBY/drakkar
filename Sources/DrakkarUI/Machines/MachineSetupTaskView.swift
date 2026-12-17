@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarState
 import SwiftUI
 
 /// The card of one thing to change on a server set up before, as a link of its page opens it: what the setup's step

@@ -1,5 +1,5 @@
+import DrakkarState
 import DrakkarTestSupport
-import DrakkarUI
 import Testing
 
 @MainActor
@@ -111,7 +111,7 @@ struct MachineSetupModelTests {
         #expect(model.step == .install)
         #expect(setting.calls == ["install"])
         #expect(!model.canConfirm)
-        #expect(KeyHintLine.line(model.hints) == "Esc close")
+        #expect(KeyHint.line(model.hints) == "Esc close")
         model.installItems[0].progress = .done
         model.confirm()
         #expect(model.step == .signIn)
@@ -388,7 +388,7 @@ struct MachineSetupModelTests {
         model.openCard(.gitAccess)
         #expect(model.task == .gitAccess)
         #expect(SetupStep.listed.allSatisfy { !model.canOpen($0) })
-        #expect(KeyHintLine.line(model.taskHints) == "Esc close")
+        #expect(KeyHint.line(model.taskHints) == "Esc close")
         model.finish()
         #expect(closed == 1 && setting.calls == ["close"])
         #expect(SetupTask.gitAccess.title(on: "dev-1") == "Git access")
@@ -403,7 +403,7 @@ struct MachineSetupModelTests {
         model.commitName = "Novak.J"
         model.commitEmail = "deno@example.com"
         model.openCard(.commits)
-        #expect(KeyHintLine.line(model.taskHints) == "↵ done · Esc cancel")
+        #expect(KeyHint.line(model.taskHints) == "↵ done · Esc cancel")
         // Esc: the card closes and the server's git keeps its own.
         model.commitName = "Other"
         model.close()

@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarState
 
 /// The machine's name in a mono frame after a name in mixed lists: the branch name's colour in a solid
 /// control-border frame; offline faint and dashed; the name yellow or red when something is wrong there.

@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarState
 import SwiftUI
 
 /// Sizes of Connect a server: a 600-wide card, the port field 110 wide, host rows 34 tall with the name in a

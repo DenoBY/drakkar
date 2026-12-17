@@ -1,6 +1,5 @@
 import DrakkarModel
 import DrakkarState
-import DrakkarUI
 import Foundation
 
 /// The Machine row of New workspace: the machines of the project's places, the one the dialog opened on chosen, Add
@@ -74,11 +73,8 @@ extension PlaceSheets: ProjectPlaces {
             // The Push window of the machine that has the branch: of its workspace on that branch, else of its main.
             guard let store = store(on: from, of: project) else { return }
             store.showPlace(store)
-            if let workspace = ([store.main] + store.workspaces).first(where: { $0.branch == branch }) {
-                hooks?.perform(.pushWorkspace(store, workspace))
-            } else {
-                hooks?.perform(.push(store))
-            }
+            let workspace = ([store.main] + store.workspaces).first { $0.branch == branch }
+            windows?.openPush(of: store, workspace: workspace)
         }
     }
 

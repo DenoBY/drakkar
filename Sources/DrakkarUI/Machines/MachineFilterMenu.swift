@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarState
 
 /// The menu of a Machine filter chip: every machine, then each one that holds something, with its count.
 enum MachineFilterMenu {
