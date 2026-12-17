@@ -4,7 +4,6 @@ import DrakkarProtocol
 import DrakkarServices
 import DrakkarState
 import DrakkarTestSupport
-import DrakkarUI
 import Foundation
 import Synchronization
 import Testing
@@ -19,7 +18,7 @@ import Testing
 struct ServerMachinesTests {
     final class Seen {
         var sessions: [FakeSession] = []
-        var cards: [MachineCard] = []
+        var cards: [FakeCard] = []
         var notified: [AwaySummary] = []
         var told: [MachineNotice] = []
     }
@@ -93,7 +92,11 @@ struct ServerMachinesTests {
                 await gate?.wait()
                 return MacSide(claudeVersion: nil, instructions: { [] }, settings: { nil })
             },
-            show: { seen.cards.append($0) },
+            show: { form in
+                let card = FakeCard(form)
+                seen.cards.append(card)
+                return card
+            },
             notify: { seen.notified.append($0) },
             tell: { seen.told.append($0) },
             tellBellRow: { _ in nil },
@@ -559,7 +562,7 @@ struct ServerMachinesTests {
         // Signed in and looked at, the setup waits for what it reads of this Mac.
         #expect(await eventually { gate.held == 1 })
         opener.card.close()
-        #expect(machines.opening == nil && !opener.shown.isShown)
+        #expect(machines.opening == nil && (opener.shown as? FakeCard)?.isClosed == true)
         // A new click opens a card again; the first load ends with nowhere to show it.
         machines.perform(.showKey("dev-1"))
         let again = try #require(machines.opening)

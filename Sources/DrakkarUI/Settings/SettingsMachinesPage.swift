@@ -1,6 +1,7 @@
 import AppKit
 import DrakkarCore
 import DrakkarModel
+import DrakkarState
 import SwiftUI
 
 /// Sizes of Settings › Machines: the list 300 wide with rows at least 44 tall, the panel `padding: 18px 24px` with

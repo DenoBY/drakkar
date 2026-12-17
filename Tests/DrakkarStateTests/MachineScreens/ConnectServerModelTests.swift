@@ -1,4 +1,4 @@
-import DrakkarUI
+import DrakkarState
 import Testing
 
 @MainActor
@@ -127,17 +127,17 @@ struct ConnectServerModelTests {
     @Test func eachStageNamesItsActionAndKeys() {
         let model = model()
         #expect(model.actionTitle == "Connect")
-        #expect(KeyHintLine.line(model.hints) == "↑↓ pick · ↵ connect · Esc cancel")
+        #expect(KeyHint.line(model.hints) == "↑↓ pick · ↵ connect · Esc cancel")
         model.confirm()
         #expect(!model.canConfirm)
-        #expect(KeyHintLine.line(model.hints) == "Esc cancel")
+        #expect(KeyHint.line(model.hints) == "Esc cancel")
         model.asksHostKey(type: "ED25519", fingerprint: "SHA256:x")
         #expect(model.actionTitle == "Trust and connect")
         model.unreachable("timed out")
         #expect(model.actionTitle == "Try again")
         model.notLinux("macOS (Darwin arm64)")
         #expect(!model.canConfirm)
-        #expect(KeyHintLine.line(model.hints) == "Esc close")
+        #expect(KeyHint.line(model.hints) == "Esc close")
     }
 
     @Test func anAnswerGoesToSshOnceAndIsNotKept() {

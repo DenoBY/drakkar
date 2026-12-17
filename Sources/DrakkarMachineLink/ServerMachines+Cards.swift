@@ -2,7 +2,6 @@ import DrakkarCore
 import DrakkarProtocol
 import DrakkarRemote
 import DrakkarState
-import DrakkarUI
 import Foundation
 
 extension ServerMachines {
@@ -45,9 +44,7 @@ extension ServerMachines {
                 self?.setUp(server)
             }
             card.onClose = { [weak self] in self?.closeConnect() }
-            let shown = MachineCard.connectServer(card)
-            connecting = ConnectCard(connector: connector, card: card, shown: shown)
-            kit.show(shown)
+            connecting = ConnectCard(connector: connector, card: card, shown: kit.show(.connectServer(card)))
         }
     }
 
@@ -140,14 +137,14 @@ extension ServerMachines {
 
     /// Shows the setup's card, or the card of `task`, at once, a spinner in it until its setup comes.
     private func showOpening(_ name: String, subtitle: String, task: SetupTask? = nil) -> SetupOpener {
-        let opener = SetupOpener(name: name, card: MachineSetupOpening(machine: name, subtitle: subtitle, task: task))
+        let card = MachineSetupOpening(machine: name, subtitle: subtitle, task: task)
+        let opener = SetupOpener(name: name, card: card, shown: kit.show(.setup(card)))
         opener.card.onClose = { [weak self, weak opener] in
             guard let opener else { return }
             self?.closeOpening(opener)
         }
         opener.card.onRetry = { [weak opener] in opener?.answered(true) }
         opening = opener
-        kit.show(opener.shown)
         return opener
     }
 

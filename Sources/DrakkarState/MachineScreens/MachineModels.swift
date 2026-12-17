@@ -170,9 +170,6 @@ package struct MachineSummary: Identifiable, Hashable, Sendable {
         self.health = health
         self.retry = retry
     }
-
-    /// The icon of its kind: the laptop for this Mac, the rack for a server.
-    package var icon: Icon { kind == .thisMac ? .mac : .server }
 }
 
 /// The attempts to reach a server that does not answer, as its strip tells them: why the last one failed and when,

@@ -1,7 +1,6 @@
 import DrakkarModel
 import DrakkarProtocol
 import DrakkarState
-import DrakkarUI
 import Foundation
 
 /// Remove <project> from <server> as the window shows it: the card with what the place's folder would lose, as the
@@ -22,7 +21,7 @@ extension PlaceSheets {
         let window = window ?? frontNoticeWindow()
         Task { [weak self] in
             guard let model = await self?.removalModel(ofProjectAt: root, on: server, noticeIn: window) else { return }
-            self?.machines?.kit.show(MachineSheets.card(of: model))
+            _ = self?.machines?.kit.show(.removeFrom(model))
         }
     }
 

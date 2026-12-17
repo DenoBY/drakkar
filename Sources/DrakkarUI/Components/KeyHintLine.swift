@@ -1,24 +1,13 @@
 import AppKit
 import DrakkarCore
+import DrakkarState
 import SwiftUI
-
-/// A key and what it does, as a key hint line shows it: `⌘↵ apply`.
-package struct KeyHint: Equatable, Sendable {
-    package var keys: String
-    package var action: String
-
-    package init(_ keys: String, _ action: String) {
-        self.keys = keys
-        self.action = action
-    }
-}
 
 /// The key hint line of dialogs, menus, panels and strips: `⌘↵ apply · Esc cancel`.
 ///
 /// Mono-small and muted, each key before what it does, ` · ` between the hints. Every key hint line of the
 /// app is this view, or ``attributed(_:)`` in a status bar, so they all read alike.
 package final class KeyHintLine: NSView {
-    private static let separator = " · "
     /// A text field draws its text this far in from its frame: the line fragment padding of its text.
     private static let textInset: CGFloat = 2
     private let label = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
@@ -44,9 +33,9 @@ package final class KeyHintLine: NSView {
         needsLayout = true
     }
 
-    /// The line `hints` make: `⌘↵ apply · Esc cancel`; a hint without keys reads as its action alone.
+    /// The line `hints` make: `⌘↵ apply · Esc cancel`.
     package static func line(_ hints: [KeyHint]) -> String {
-        hints.map { $0.keys.isEmpty ? $0.action : "\($0.keys) \($0.action)" }.joined(separator: separator)
+        KeyHint.line(hints)
     }
 
     /// The line `hints` make in its style, for a status bar that lays out attributed text.
@@ -75,7 +64,7 @@ package final class KeyHintLine: NSView {
         let start = string.range(of: keys)
         guard start.location != NSNotFound else { return nil }
         let rest = NSRange(location: start.location, length: string.length - start.location)
-        let next = string.range(of: Self.separator, range: rest)
+        let next = string.range(of: KeyHint.separator, range: rest)
         let end = next.location == NSNotFound ? string.length : next.location
         let width = { (length: Int) in
             text.attributedSubstring(from: NSRange(location: 0, length: length)).size().width

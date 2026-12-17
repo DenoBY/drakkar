@@ -21,6 +21,7 @@ enum ServerOpenFolderScenario {
             "Sources/DrakkarState/Machines/AppStore+ServerProjects.swift",
             "Sources/DrakkarMachineLink/RemoteFolders.swift",
             "Sources/DrakkarMachineLink/ServerAnswerWait.swift",
+            "Sources/DrakkarState/MachineScreens/RemoteFolderModel.swift",
             "Sources/DrakkarUI/Machines/RemoteFolderView.swift",
             "Sources/DrakkarUI/Welcome/WelcomeListView.swift",
             "Sources/DrakkarMachineLink/PlaceSheets+AddTo.swift",

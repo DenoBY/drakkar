@@ -299,12 +299,16 @@ package final class MoveWorkspaceModel: MoveSheetModel {
         if let blocker = facts.blocker { sheet.blocker = Self.strip(of: blocker, to: to) }
         if facts.agentWorking { sheet.lines.append(.init("Stop the agent", icon: .stop, detail: "continues on \(to)")) }
         if facts.needsPlace {
-            sheet.lines.append(.init("Clone \(facts.project) to \(to)", icon: .update, detail: "from origin"))
+            sheet.lines.append(.init("Clone \(facts.project) to \(to)", icon: .clone, detail: "from origin"))
         }
         sheet.lines.append(.init("Branch \(facts.branch)", icon: .branch, detail: Self.branchDetail(of: facts)))
         if facts.uncommitted + facts.untracked > 0 {
             sheet.lines.append(
-                .init("Uncommitted changes", icon: .file, detail: "\(facts.uncommitted) · \(facts.untracked) untracked")
+                .init(
+                    "Uncommitted changes",
+                    icon: .changes,
+                    detail: "\(facts.uncommitted) · \(facts.untracked) untracked"
+                )
             )
         }
         if facts.agentTabs + facts.inHistory > 0 {

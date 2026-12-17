@@ -1,6 +1,6 @@
 import DrakkarModel
 import DrakkarProtocol
-import DrakkarUI
+import DrakkarState
 import Foundation
 
 /// Tells the Move sheet of a workspace where its `WorkspaceMove` is: each `MoveProgress` as the step it runs, and

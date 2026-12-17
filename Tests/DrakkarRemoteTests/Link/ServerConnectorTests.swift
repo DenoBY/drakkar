@@ -1,7 +1,7 @@
 import DrakkarMachineLink
 import DrakkarRemote
+import DrakkarState
 import DrakkarTestSupport
-import DrakkarUI
 import Foundation
 import Testing
 
@@ -232,7 +232,7 @@ struct ServerConnectorTests {
 
 /// The first look at a server through its fake ssh.
 struct FakeChecker: ServerChecking {
-    let session: any ServerSession
+    let session: any DrakkarMachineLink.ServerSession
 
     func check() async throws(HostInstallFailure) -> ServerCheck {
         let run: RemoteRun

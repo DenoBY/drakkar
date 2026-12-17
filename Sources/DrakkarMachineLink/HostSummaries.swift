@@ -1,6 +1,5 @@
 import DrakkarProtocol
 import DrakkarState
-import DrakkarUI
 import Foundation
 
 extension AwakeNow {

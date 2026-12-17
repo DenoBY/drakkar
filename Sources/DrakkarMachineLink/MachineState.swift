@@ -1,7 +1,7 @@
 import DrakkarModel
 import DrakkarProtocol
 import DrakkarRemote
-import DrakkarUI
+import DrakkarState
 import Foundation
 
 /// What a server's host tells beyond its connection: the troubles it keeps as notices, its Claude sign-in, the setup.

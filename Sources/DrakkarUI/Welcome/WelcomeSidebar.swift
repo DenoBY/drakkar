@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarState
 
 /// The left column of Welcome: mark and version, the Projects item, the machines, and Settings at the bottom.
 ///

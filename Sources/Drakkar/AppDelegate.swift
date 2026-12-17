@@ -301,7 +301,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             build: build,
             environment: environment,
             git: thisMacGit
-        ) { card in
+        ) { form in
+            let card = MachineCard.of(form)
             // The app may have gone behind meanwhile, as ssh takes its time: then the card goes over Settings while
             // the user works there, as its notices do, else over the front window, where the user finds it on coming
             // back, rather than nowhere.
@@ -309,13 +310,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 store.isSettingsInFront
                 ? NSApp.windows.first { $0.isVisible && $0.windowController is SettingsWindowController } : nil
             let front = NSApp.orderedWindows.first { $0.isVisible && !($0 is NSPanel) }
-            guard let window = NSApp.keyWindow ?? settings ?? front ?? NSApp.mainWindow else { return }
+            guard let window = NSApp.keyWindow ?? settings ?? front ?? NSApp.mainWindow else { return card }
             if NSApp.keyWindow == nil {
                 let kind = window.windowController.map { "\(type(of: $0))" } ?? "\(type(of: window))"
                 DrakkarLog(.machines)
                     .notice("A card of the machines goes over \(kind): the app is behind")
             }
             card.show(in: window)
+            return card
         }
         self.servers = servers
         if let broker = servers?.broker { Task { await serverTerminals.use(broker) } }
@@ -325,7 +327,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         hooks.machineBell = machines?.bell
         if machines != nil, let places = servers?.places {
             hooks.places = places
-            places.hooks = hooks
+            places.windows = hooks
             let sheets = MachineSheets()
             sheets.moveTargets = { [weak places] project, workspace in
                 places?.moveTargets(of: workspace, in: project) ?? []

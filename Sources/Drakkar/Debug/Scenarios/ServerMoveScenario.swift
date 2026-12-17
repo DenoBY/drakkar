@@ -20,8 +20,9 @@ enum ServerMoveScenario {
             "Sources/DrakkarMachineLink/WorkspaceMoveRunner.swift",
             "Sources/DrakkarMachineLink/MoveSheetRelay.swift",
             "Sources/DrakkarState/Machines/ProjectStore+WorkspaceMove.swift",
-            "Sources/DrakkarUI/Machines/MoveWorkspaceModel.swift",
-            "Sources/DrakkarUI/Machines/MoveSheet.swift",
+            "Sources/DrakkarState/MachineScreens/MoveWorkspaceModel.swift",
+            "Sources/DrakkarState/MachineScreens/MoveSheet.swift",
+            "Sources/DrakkarUI/Machines/MoveSheetView.swift",
             "Sources/DrakkarProtocol/Move/WorkspaceMove.swift",
         ),
         summary:

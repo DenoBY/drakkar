@@ -3,7 +3,6 @@ import DrakkarModel
 import DrakkarProtocol
 import DrakkarRemote
 import DrakkarState
-import DrakkarUI
 import Foundation
 
 /// What the windows show for the machine screens.
@@ -43,7 +42,7 @@ package struct ServerKit {
     /// What a setup takes from this Mac.
     package var mac: () async -> MacSide
     /// Shows a card of the machine screens over the window the user works in.
-    package var show: (MachineCard) -> Void
+    package var show: (MachineCardForm) -> any MachineCardShown
     /// Posts the one notice of what the servers did while this Mac was away.
     package var notify: (AwaySummary) -> Void
     /// Posts news of a server's link: lost, back online, its host's update failed.
@@ -74,7 +73,7 @@ package struct ServerKit {
         publicKey: @escaping () throws -> String,
         pickKeyFile: @escaping () async -> String?,
         mac: @escaping () async -> MacSide,
-        show: @escaping (MachineCard) -> Void,
+        show: @escaping (MachineCardForm) -> any MachineCardShown,
         notify: @escaping (AwaySummary) -> Void,
         tell: @escaping (MachineNotice) -> Void,
         tellBellRow: @escaping (MachineBell.Row) -> UUID?,
@@ -214,7 +213,7 @@ package final class ServerMachines {
     struct ConnectCard {
         var connector: ServerConnector
         var card: ConnectServerModel
-        var shown: MachineCard
+        var shown: any MachineCardShown
     }
 
     /// The setup's card: its model and the setter hold each other weakly, this holds both.
@@ -222,7 +221,7 @@ package final class ServerMachines {
         var name: String
         var setter: ServerSetter
         var model: MachineSetupModel
-        var shown: MachineCard
+        var shown: any MachineCardShown
     }
 
     /// The name a saved server's ssh asks its questions under, made before the ssh and kept by name.
@@ -238,15 +237,15 @@ package final class ServerMachines {
     final class SetupOpener {
         var name: String
         let card: MachineSetupOpening
-        let shown: MachineCard
+        let shown: any MachineCardShown
         /// The sign-in this card waits for.
         weak var signing: ServerReconnector?
         private var answer: CheckedContinuation<Bool, Never>?
 
-        init(name: String, card: MachineSetupOpening) {
+        init(name: String, card: MachineSetupOpening, shown: any MachineCardShown) {
             self.name = name
             self.card = card
-            shown = MachineCard.setup(card)
+            self.shown = shown
         }
 
         /// Shows why the load failed in the card.

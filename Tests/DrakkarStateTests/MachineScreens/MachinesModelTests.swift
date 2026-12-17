@@ -1,7 +1,7 @@
 import Foundation
 import Testing
 
-@testable import DrakkarUI
+@testable import DrakkarState
 
 @MainActor
 struct MachinesModelTests {
@@ -168,19 +168,6 @@ struct MachinesModelTests {
         model.askToRemove("dev-1")
         model.cancelRemove()
         #expect(model.removing == nil)
-    }
-
-    @Test func deleteOnAHomeOtherServersShareSaysOnlyThisServersPartGoes() {
-        #expect(
-            RemoveMachineView.deleteNote(homeSharedWith: 0)
-                == "~/.drakkar-host: its agents, their sign-in, secrets and session index. Only with Stop."
-        )
-        #expect(
-            RemoveMachineView.deleteNote(homeSharedWith: 2)
-                == "Only this server's part of ~/.drakkar-host: its runs, Inbox and caches. The home is shared with 2 "
-                + "other servers, so the agents' sign-in, secrets and session index stay. Only with Stop."
-        )
-        #expect(RemoveMachineView.deleteNote(homeSharedWith: 1).contains("shared with 1 other server, so"))
     }
 
     @Test func aStopThatFailedSaysWhy() {
@@ -478,52 +465,6 @@ struct MachinesModelTests {
         #expect(noAccess.banner(detail)?.text == "Setup not finished")
         // Offline, a server with no project keeps its Projects line; its Add a project… waits for the server.
         #expect(Self.home.rows(detail).first { $0.label == "Projects" }?.lines == [[.init("none yet", .muted)]])
-    }
-
-    @Test func aProjectsMenuAddsItToEachServerWithoutItAndRemovesItFromItsOwn() {
-        var asked: [MachineAction] = []
-        let model = model { asked.append($0) }
-        let dev2 = MachineSummary(name: "dev-2", address: "deploy@dev-2")
-        model.servers.append(dev2)
-        let entries = model.placeEntries(forProjectAt: Self.drakkar, removable: ["dev-1"])
-        let items = entries.compactMap { entry -> MenuItem? in
-            if case .item(let item) = entry { item } else { nil }
-        }
-        #expect(
-            items.map(\.title) == [
-                "Add to dev-2…", "Remove from dev-1…", "Add to home…", "home is offline since 14:02",
-            ]
-        )
-        #expect(items.map(\.isEnabled) == [true, true, false, false])
-        items[0].action?()
-        items[1].action?()
-        #expect(
-            asked == [
-                .addTo(project: Self.drakkar, machine: "dev-2"), .removeFrom(project: Self.drakkar, machine: "dev-1"),
-            ]
-        )
-        // Without servers the menu has none of them.
-        let alone = MachinesModel(thisMac: Self.thisMac)
-        #expect(alone.placeEntries(forProjectAt: Self.drakkar, removable: []).isEmpty)
-    }
-
-    @Test func aProjectThatLivesOnlyOnAServerKeepsItsPlaceThere() {
-        let model = model { _ in }
-        let backend = URL(filePath: "/home/deploy/srv/backend/", directoryHint: .isDirectory)
-        model.places[backend.standardizedFileURL] = [MachinePlace(machine: Self.dev1, path: "~/srv/backend")]
-        model.serverOnly[backend.standardizedFileURL] = ServerOnlyProject(name: "backend", machine: "dev-1")
-        let items = model.placeEntries(forProjectAt: backend, removable: ["dev-1"]).compactMap { entry -> MenuItem? in
-            if case .item(let item) = entry { item } else { nil }
-        }
-        #expect(
-            items.map(\.title) == [
-                "Add to home…", "Remove from dev-1…", "backend lives only on dev-1", "home is offline since 14:02",
-            ]
-        )
-        #expect(items.map(\.isEnabled) == [false, false, false, false])
-        // Welcome counts it on its server, not on this Mac.
-        #expect(model.projectCount(on: "This Mac", of: [backend, Self.drakkar]) == 1)
-        #expect(model.projectCount(on: "dev-1", of: [backend]) == 1)
     }
 
     @Test func theHeadlineTellsStatusSystemAndAddress() {

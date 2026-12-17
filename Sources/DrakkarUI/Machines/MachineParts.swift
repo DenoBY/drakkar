@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarState
 import SwiftUI
 
 /// Sizes shared by the machine screens: the label's `padding: 0 5px` in a 4-point frame, the
@@ -238,4 +239,9 @@ struct CheckLine: View {
         .clickablePointer(enabled: isEnabled)
         .onTapGesture { if isEnabled { toggle() } }
     }
+}
+
+extension MachineSummary {
+    /// The icon of its kind: the laptop for this Mac, the rack for a server.
+    package var icon: Icon { kind == .thisMac ? .mac : .server }
 }

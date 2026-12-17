@@ -1,8 +1,24 @@
 import DrakkarModel
 import DrakkarProtocol
 import DrakkarState
-import DrakkarUI
 import Foundation
+
+/// What the places' sheets open in the windows.
+@MainActor
+package protocol PlaceWindows: AnyObject {
+    /// Settings comes forward on Machines.
+    func openMachinesSettings()
+    /// The Push window of `workspace` of `project`, or of its main checkout for `nil`.
+    func openPush(of project: ProjectStore, workspace: WorkspaceModel?)
+    /// The host's log on `server` in a window of its own.
+    ///
+    /// - Returns: False while the server does not answer.
+    func openHostLog(on server: String) -> Bool
+    /// A shell in the home of `server` in a window of its own.
+    ///
+    /// - Returns: False while the server does not answer.
+    func openHostShell(on server: String) -> Bool
+}
 
 /// Add <project> to <server> as the window shows it: the sheet over the hosts of this Mac and the server, the place
 /// kept with the project once the server has it.
@@ -14,8 +30,8 @@ package final class PlaceSheets {
     var open: (model: AddToMachineModel, adder: PlaceAdder)?
     /// The projects the setup last offered, by the name it showed: two projects of one name are offered once.
     private var offered: [String: URL] = [:]
-    /// The windows' hooks, which open the Push window of a branch New workspace asks to push first.
-    package weak var hooks: WindowHooks?
+    /// The windows, which open the Push window of a branch New workspace asks to push first.
+    package weak var windows: (any PlaceWindows)?
     /// The Move sheets open or under way, by the workspace's folder: a move goes on with its sheet closed, and its
     /// row in the sidebar opens the sheet again.
     var moves: [URL: (model: MoveWorkspaceModel, runner: WorkspaceMoveRunner)] = [:]
@@ -50,7 +66,7 @@ package final class PlaceSheets {
 
     /// Logs of Settings › Machines: a tab `Drakkar log · <server>` on the server named `server` that follows the
     /// host's log, in the place there of the project shown, else of the first open project with one, whose window comes
-    /// to the front; without one, a window of its own (``WindowPerformer/openHostLog(on:)``).
+    /// to the front; without one, a window of its own (``PlaceWindows/openHostLog(on:)``).
     ///
     /// - Returns: False while the server does not answer.
     func openLogs(on server: String) -> Bool {
@@ -60,7 +76,7 @@ package final class PlaceSheets {
         let places = app.placeStores.filter { $0.place.hostId == HostID(rawValue: hostId) }
         let shown = Set(app.windows.compactMap(\.selectedProject).map(ObjectIdentifier.init))
         guard let place = places.first(where: { shown.contains(ObjectIdentifier($0.tabStore)) }) ?? places.first
-        else { return hooks?.windows?.openHostLog(on: server) ?? false }
+        else { return windows?.openHostLog(on: server) ?? false }
         let tab = place.tabStore
         tab.showPlace(place)
         app.select(tab)
@@ -72,7 +88,7 @@ package final class PlaceSheets {
     ///
     /// It opens in the main checkout of the place there of the project at `root`, else of the project shown, else of
     /// the first open one; on a server without an open place, in a window of its own in its home
-    /// (``WindowPerformer/openHostShell(on:)``). The window holding it comes to the front.
+    /// (``PlaceWindows/openHostShell(on:)``). The window holding it comes to the front.
     ///
     /// - Returns: False when nothing opened: the server does not answer, or this Mac has no open project.
     @discardableResult
@@ -81,7 +97,7 @@ package final class PlaceSheets {
         let stores: [ProjectStore]
         if let server = app.machines.server(named: machine) {
             // A server not seen yet has no place of a project: only its own window.
-            guard let hostId = server.hostId else { return hooks?.windows?.openHostShell(on: machine) ?? false }
+            guard let hostId = server.hostId else { return windows?.openHostShell(on: machine) ?? false }
             stores = app.placeStores.filter { $0.place.hostId == HostID(rawValue: hostId) }
         } else {
             stores = app.projects
@@ -92,7 +108,7 @@ package final class PlaceSheets {
             ?? stores.first { shown.contains(ObjectIdentifier($0.tabStore)) } ?? stores.first
         guard let store, let main = store.workspaces.first(where: \.isMain) else {
             guard app.machines.server(named: machine) != nil else { return false }
-            return hooks?.windows?.openHostShell(on: machine) ?? false
+            return windows?.openHostShell(on: machine) ?? false
         }
         let tab = store.tabStore
         tab.showPlace(store)
@@ -130,13 +146,12 @@ package final class PlaceSheets {
                 return
             }
             open = (model, adder)
-            let card = MachineSheets.card(of: model)
+            _ = machines?.kit.show(.addTo(model))
             let close = model.onClose
             model.onClose = { [weak self] in
                 close()
                 self?.open = nil
             }
-            machines?.kit.show(card)
         }
     }
 

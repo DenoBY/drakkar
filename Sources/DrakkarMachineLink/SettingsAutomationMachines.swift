@@ -1,7 +1,6 @@
 import DrakkarModel
 import DrakkarProtocol
 import DrakkarState
-import DrakkarUI
 import Foundation
 
 /// Tells Settings › Automations which machine each automation runs on, which ones move and which machines cannot run
@@ -10,7 +9,7 @@ import Foundation
 package final class SettingsAutomationMachines {
     private weak var app: AppStore?
     private weak var machines: ServerMachines?
-    private weak var settings: SettingsModel?
+    private weak var settings: (any MachineSettings)?
     /// Open terminal on <machine> of a move: a shell there, in the project's place when it has one; false when nothing
     /// opened.
     private let openShell: (_ machine: String, _ project: URL?) -> Bool
@@ -28,7 +27,7 @@ package final class SettingsAutomationMachines {
     package init(
         app: AppStore,
         machines: ServerMachines,
-        settings: SettingsModel,
+        settings: any MachineSettings,
         openShell: @escaping (_ machine: String, _ project: URL?) -> Bool
     ) {
         self.app = app
@@ -43,11 +42,7 @@ package final class SettingsAutomationMachines {
         let model = AutomationMachines(machines: machines.model)
         model.makeMove = { [weak self] row, name, target in self?.makeMove(row, named: name, to: target) }
         model.refusal = { [weak self] row, name in self?.refusal(of: row, named: name) }
-        model.setKey = { [weak settings] connection, machine in
-            settings?.page = .connections
-            settings?.connectionsPage.select(connection)
-            settings?.connectionsPage.dialog = .machineKey(connection: connection, machine: machine)
-        }
+        model.setKey = { [weak settings] connection, machine in settings?.askMachineKey(of: connection, on: machine) }
         self.model = model
         settings?.automationMachines = model
         settings?.chooseMachineFile = { [weak self] machine, typed, chosen in
@@ -73,14 +68,13 @@ package final class SettingsAutomationMachines {
             choose: chosen
         )
         browser.model = picker
-        let card = MachineSheets.card(of: picker)
+        _ = machines.kit.show(.remoteFolder(picker))
         // The card holds the picker, the picker its browser.
         let close = picker.onClose
         picker.onClose = { [browser] in
             close()
             _ = browser
         }
-        machines.kit.show(card)
         picker.load()
     }
 
@@ -143,8 +137,8 @@ package final class SettingsAutomationMachines {
             openShell: openShell
         ) { [weak self] runner, arrived in
             if self?.runners[row] === runner { self?.runners[row] = nil }
-            guard let arrived, let page = self?.settings?.automationsPage else { return }
-            if page.selection?.slug == row { page.select(slug: arrived) }
+            guard let arrived else { return }
+            self?.settings?.automationMoved(from: row, to: arrived)
         }
         let sheet = MoveAutomationModel(facts: facts, mover: runner)
         runner.model = sheet

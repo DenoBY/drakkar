@@ -1,6 +1,6 @@
 import DrakkarModel
 import DrakkarRemote
-import DrakkarUI
+import DrakkarState
 import Foundation
 
 /// The sign-in of a server of the list whose ssh asks a question, as Reconnect, Continue setup… and Sign in again…
@@ -21,8 +21,8 @@ final class ServerReconnector: ServerConnecting {
     private let target: ConnectTarget
     private let session: any ServerSession
     /// Shows the card over the window the user works in.
-    private let show: (MachineCard) -> Void
-    private var card: MachineCard?
+    private let show: (MachineCardForm) -> any MachineCardShown
+    private var card: (any MachineCardShown)?
     private var route = SSHRoute.direct
     /// The jump host the card names.
     private var jump: String? {
@@ -48,7 +48,7 @@ final class ServerReconnector: ServerConnecting {
     init(
         target: ConnectTarget,
         session: any ServerSession,
-        show: @escaping (MachineCard) -> Void,
+        show: @escaping (MachineCardForm) -> any MachineCardShown,
         onFailure: ((String) async -> Bool)?
     ) {
         self.target = target
@@ -185,9 +185,7 @@ final class ServerReconnector: ServerConnecting {
         let model = ConnectServerModel(reconnecting: target, jump: jump, connector: self)
         model.onClose = { [weak self] in self?.close() }
         self.model = model
-        let card = MachineCard.connectServer(model)
-        self.card = card
-        show(card)
+        card = show(.connectServer(model))
         return model
     }
 

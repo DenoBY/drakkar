@@ -4,7 +4,6 @@ import DrakkarProtocol
 import DrakkarServices
 import DrakkarState
 import DrakkarTestSupport
-import DrakkarUI
 import Foundation
 import Testing
 
@@ -24,7 +23,7 @@ struct LiveServerMachinesTests {
     let environment = ProcessInfo.processInfo.environment
 
     final class Seen {
-        var cards: [MachineCard] = []
+        var cards: [FakeCard] = []
     }
 
     struct Launch {
@@ -82,7 +81,11 @@ struct LiveServerMachinesTests {
             publicKey: { "" },
             pickKeyFile: { nil },
             mac: { MacSide(claudeVersion: nil, instructions: { [] }, settings: { nil }) },
-            show: { seen.cards.append($0) },
+            show: { form in
+                let card = FakeCard(form)
+                seen.cards.append(card)
+                return card
+            },
             notify: { _ in },
             tell: { _ in },
             tellBellRow: { _ in nil },

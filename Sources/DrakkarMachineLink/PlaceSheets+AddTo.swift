@@ -1,6 +1,5 @@
 import DrakkarModel
 import DrakkarState
-import DrakkarUI
 import Foundation
 
 /// The buttons of Add to <server> that lead elsewhere in the app: the server's git access, the picker of its
@@ -34,14 +33,13 @@ extension PlaceSheets {
             sheet.pathChanged()
         }
         browser.model = picker
-        let card = MachineSheets.card(of: picker)
+        _ = machines.kit.show(.remoteFolder(picker))
         // The card holds the picker, the picker its browser.
         let close = picker.onClose
         picker.onClose = { [browser] in
             close()
             _ = browser
         }
-        machines.kit.show(card)
         picker.load()
     }
 
@@ -57,7 +55,7 @@ extension PlaceSheets {
     /// Settings › Machines on `server`, where its key for the hostings and Check access are.
     private func showGitAccess(of server: String) {
         machines?.model.selected = server
-        hooks?.perform(.openSettings(page: SettingsPage.machines.rawValue))
+        windows?.openMachinesSettings()
     }
 
     /// git init in the project's folder on this Mac, as YOUR FOLDER's git init does.

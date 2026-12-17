@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarState
 
 /// The search row of a menu, as the branch menu has it: a muted magnifier, then a borderless field.
 enum MenuSearchRow {

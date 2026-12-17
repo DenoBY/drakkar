@@ -47,6 +47,11 @@ custom_rules:
     regex: "^\\s*import\\s+(AppKit|Cocoa|SwiftUI)\\b"
     message: "ARCH-2/3/15: only DrakkarUI, DrakkarTerminal and the app draw"
     severity: error
+  machine_link_system:
+    included: "Sources/DrakkarMachineLink/.*\\.swift"
+    regex: "^\\s*import\\s+(AppKit|Cocoa|SwiftUI|GhosttyKit|DrakkarUI|DrakkarTerminal)\\b"
+    message: "ARCH-3: DrakkarMachineLink draws nothing: screen models live in DrakkarState, views in DrakkarUI"
+    severity: error
   remote_system:
     included: "Sources/DrakkarRemote/.*\\.swift"
     regex: "^\\s*import\\s+(Cocoa|SwiftUI)\\b"
@@ -94,6 +99,10 @@ custom_rules:
     severity: error
   state_closure_var:
     included: "Sources/DrakkarState/.*\\.swift"
+    excluded:
+      # The machine screens' models: the card that shows one and the link that fills it each wire its Close and its
+      # actions once it is made, one after the other.
+      - "Sources/DrakkarState/MachineScreens/(AddToMachineModel|AutomationMachines|MoveAutomationModel|MoveWorkspaceModel|RemoteFolderModel|RemoveFromMachineModel|ScratchMachineModel)\\.swift"
     regex: "^\\s*(@\\w+\\s+)*((package|internal)\\s+)?var\\s+(?!now\\b)\\w+\\s*:([^=\\n]*->[^=\\n]*=\\s*\\{|[^=\\n]+=\\s*\\{\\s*(\\[[^\\]]*\\]\\s*)?\\w+(\\s*,\\s*\\w+)*\\s+in\\b)"
     message: "ARCH-6: a store's callback is a parameter of its init, a weak …Delegate or an AsyncStream, not a closure var set after init: a forgotten assignment loses the event silently"
     severity: error
@@ -359,7 +368,8 @@ custom_rules:
       # Setting up a server and the machine cards install Claude Code and sign it in: one agent's screens until a
       # second one sets up on a machine (as in claude_outside_adapter).
       - "Sources/DrakkarMachineLink/(ServerSetter|ServerMachines(\\+(Actions|Cards|Known))?|ServerRequirements|MachineState)\\.swift"
-      - "Sources/DrakkarUI/Machines/(MachineSetupModel|MachineSetupView|MachineSetupTaskView|SetupStepParts|MachineModels|MachineDetail)\\.swift"
+      - "Sources/DrakkarUI/Machines/(MachineSetupView|MachineSetupTaskView|SetupStepParts)\\.swift"
+      - "Sources/DrakkarState/MachineScreens/(MachineSetupModel|MachineModels|MachineDetail)\\.swift"
     regex: "\"[^\"\\n]*\\b([Cc]laude (tabs?|panes?|is working|works|waits)|Claude( Code)?)\\b"
     excluded_match_kinds: [comment, doccomment]
     message: "A line about every agent says agent or agents (2 agent tabs); a line about one agent takes its words from its definition: kind.displayName, kind.productName, kind.signInCommand"
@@ -412,7 +422,8 @@ custom_rules:
       # Setting up a server and the machine cards install Claude Code, sign it in and read its version and its
       # settings' proxy: one agent's screens until a second one sets up on a machine.
       - "Sources/DrakkarMachineLink/(ServerSetter|ServerMachines(\\+(Actions|Cards|Known))?|ServerRequirements|MachineState)\\.swift"
-      - "Sources/DrakkarUI/Machines/(MachineSetupModel|MachineSetupView|MachineSetupTaskView|SetupStepParts|MachineModels|MachineDetail)\\.swift"
+      - "Sources/DrakkarUI/Machines/(MachineSetupView|MachineSetupTaskView|SetupStepParts)\\.swift"
+      - "Sources/DrakkarState/MachineScreens/(MachineSetupModel|MachineModels|MachineDetail)\\.swift"
       - "Sources/DrakkarState/Machines/AgentProxyStore\\.swift"
     regex: "\\w*[Cc]laude\\w*"
     excluded_match_kinds: [comment, doccomment, string]

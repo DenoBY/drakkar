@@ -4,55 +4,6 @@ import DrakkarState
 import Observation
 import SwiftUI
 
-/// What Settings › Proxy shows: the machine picked, the fields typed on each, the note of the imported proxy.
-@Observable
-@MainActor
-package final class ProxyPageState {
-    /// The server picked, `nil` for This Mac.
-    package var selected: String?
-    /// Whether This Mac's panel says its proxy came from `~/.claude/settings.json`: this opening of the page only, until
-    /// This Mac's proxy changes.
-    package private(set) var showsImport = false
-    /// This Mac's setting when the page opened with the imported proxy.
-    @ObservationIgnored private var imported: MacProxySetting?
-    @ObservationIgnored private var editors: [ProxyMachine: ProxyEditor] = [:]
-
-    package init() {}
-
-    /// The page opened: an imported proxy is told this once, and not on the next opening.
-    package func appeared(_ source: any AgentProxyEditing) {
-        guard source.mac.imported else {
-            showsImport = false
-            imported = nil
-            return
-        }
-        showsImport = true
-        imported = MacProxySetting(mode: source.mac.mode, fields: source.mac.fields)
-        source.forgetImport()
-    }
-
-    /// The page closed or another one shows: the fields typed are saved, the note goes.
-    package func left() {
-        for editor in editors.values { editor.commit() }
-        showsImport = false
-        imported = nil
-    }
-
-    /// Whether the note of the imported proxy shows under This Mac's mode: until its mode or fields change.
-    package func showsImportNote(_ source: any AgentProxyEditing) -> Bool {
-        guard showsImport, let imported else { return false }
-        return source.mac.mode == .custom && source.mac.mode == imported.mode && source.mac.fields == imported.fields
-    }
-
-    /// The fields of `machine`, made on first use.
-    package func editor(of machine: ProxyMachine, _ source: any AgentProxyEditing) -> ProxyEditor {
-        if let editor = editors[machine] { return editor }
-        let editor = ProxyEditor(machine: machine, source: source)
-        editors[machine] = editor
-        return editor
-    }
-}
-
 /// Sizes of Settings › Proxy past those of Machines, whose list and panel it has: fields 360 and 220 wide, the panel's
 /// hints up to 360.
 enum ProxySettingsMetrics {

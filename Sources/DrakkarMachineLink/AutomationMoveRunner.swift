@@ -1,7 +1,6 @@
 import DrakkarModel
 import DrakkarProtocol
 import DrakkarState
-import DrakkarUI
 import Foundation
 
 /// Runs the move of one automation for its sheet with ``AutomationMove``: clones its project first when the machine it

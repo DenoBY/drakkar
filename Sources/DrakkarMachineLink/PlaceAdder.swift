@@ -1,7 +1,6 @@
 import DrakkarModel
 import DrakkarProtocol
 import DrakkarState
-import DrakkarUI
 import Foundation
 
 /// Add <project> to <server> over the hosts' `places.*`: a partial clone of origin on the server, a bundle from this

@@ -1,18 +1,17 @@
 import DrakkarState
-import DrakkarUI
 
 /// Tells Settings › General why this Mac is kept awake now: from what this Mac's host tells, with the agents at work
 /// in the servers' places beside, which never need this Mac awake.
 @MainActor
 package final class SettingsAwake {
     private weak var app: AppStore?
-    private weak var settings: SettingsModel?
+    private weak var settings: (any MachineSettings)?
     private var loop: ObservationLoop?
 
     /// - Parameters:
     ///   - app: The app's store.
     ///   - settings: The Settings window's model.
-    package init(app: AppStore, settings: SettingsModel) {
+    package init(app: AppStore, settings: any MachineSettings) {
         self.app = app
         self.settings = settings
     }
