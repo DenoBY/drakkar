@@ -16,7 +16,11 @@ struct AppScreensTests {
     private static let settingsPath = "~/Library/Application Support/Drakkar/settings.json"
 
     private static func settingsModel(_ bench: BenchProject) -> SettingsModel {
-        let app = AppStore(services: bench.store.services, thisMac: .inProcess(), commandShortcut: Keymap.keys(ofNamed:in:))
+        let app = AppStore(
+            services: bench.store.services,
+            thisMac: .inProcess(),
+            commandShortcut: Keymap.keys(ofNamed:in:)
+        )
         return SettingsModel(
             app: app,
             updates: AppUpdates(updater: NoUpdates(), currentVersion: "0.1.0", app: app),

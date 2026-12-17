@@ -313,7 +313,11 @@ struct WelcomeStoreTests {
         let saved = try #require(harness.appState.saved.withLock { $0 })
         #expect(saved.closedProjects.count == 1)
         harness.settings.current.withLock { $0.onStart = .welcome }
-        let relaunched = AppStore(services: harness.store.services, thisMac: .inProcess(), commandShortcut: { _, _ in nil })
+        let relaunched = AppStore(
+            services: harness.store.services,
+            thisMac: .inProcess(),
+            commandShortcut: { _, _ in nil }
+        )
         await relaunched.start(launchDirectory: nil)
         #expect(relaunched.windows.isEmpty)
         let layout = try #require(relaunched.savedLayout(for: harness.root))

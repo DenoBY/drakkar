@@ -87,7 +87,11 @@ struct SharedFilesTests {
             )
         })
         Task { _ = try? await thisMac.client.connect(over: await thisMac.connect()) }
-        let app = AppStore(services: benches[0].store.services, thisMac: thisMac, commandShortcut: Keymap.keys(ofNamed:in:))
+        let app = AppStore(
+            services: benches[0].store.services,
+            thisMac: thisMac,
+            commandShortcut: Keymap.keys(ofNamed:in:)
+        )
         for bench in benches { bench.store.app = app }
         app.sharedFiles.debounce = .milliseconds(10)
         let fixture = Fixture(benches: benches, app: app, trash: trash)

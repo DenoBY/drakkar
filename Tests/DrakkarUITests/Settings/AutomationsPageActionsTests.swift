@@ -487,7 +487,11 @@ struct AutomationsPageActionsTests {
     func stopAllFailureShows() async throws {
         let bench = try BenchProject(name: "automations-stop-all")
         defer { bench.remove() }
-        let app = AppStore(services: bench.store.services, thisMac: .inProcess(), commandShortcut: Keymap.keys(ofNamed:in:))
+        let app = AppStore(
+            services: bench.store.services,
+            thisMac: .inProcess(),
+            commandShortcut: Keymap.keys(ofNamed:in:)
+        )
         let model = SettingsModel(
             app: app,
             updates: AppUpdates(updater: NoUpdates(), currentVersion: "0.1.0", app: app),

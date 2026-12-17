@@ -27,7 +27,11 @@ struct WorkspaceSettingsMoveTests {
             atPath: bench.root.appending(path: "notes.md").path(percentEncoded: false),
             contents: Data("notes\n".utf8)
         )
-        let app = AppStore(services: bench.store.services, thisMac: .inProcess(), commandShortcut: Keymap.keys(ofNamed:in:))
+        let app = AppStore(
+            services: bench.store.services,
+            thisMac: .inProcess(),
+            commandShortcut: Keymap.keys(ofNamed:in:)
+        )
         bench.store.app = app
         return Fixture(bench: bench, app: app)
     }

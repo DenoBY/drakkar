@@ -80,7 +80,11 @@ struct BranchMenuProjectsTests {
         await place.refreshRepository()
         defer { place.members.forEach { $0.close() } }
         #expect(place.repository.isMultiRepo)
-        let app = AppStore(services: mac.store.services, thisMac: .inProcess(), commandShortcut: Keymap.keys(ofNamed:in:))
+        let app = AppStore(
+            services: mac.store.services,
+            thisMac: .inProcess(),
+            commandShortcut: Keymap.keys(ofNamed:in:)
+        )
         mac.store.app = app
         let model = WindowModel()
         model.projects = [mac.store]
@@ -123,7 +127,11 @@ struct BranchMenuProjectsTests {
         let root = folder.store
         await root.refreshRepository()
         defer { root.members.forEach { $0.close() } }
-        let app = AppStore(services: folder.store.services, thisMac: .inProcess(), commandShortcut: Keymap.keys(ofNamed:in:))
+        let app = AppStore(
+            services: folder.store.services,
+            thisMac: .inProcess(),
+            commandShortcut: Keymap.keys(ofNamed:in:)
+        )
         root.app = app
         let model = WindowModel()
         model.projects = [root]
@@ -169,7 +177,11 @@ struct BranchMenuProjectsTests {
         try await folder.run(["init", "-q", "-b", "main"])
         try await folder.run(["commit", "-q", "--allow-empty", "-m", "initial"])
         await folder.store.refreshRepository()
-        let app = AppStore(services: folder.store.services, thisMac: .inProcess(), commandShortcut: Keymap.keys(ofNamed:in:))
+        let app = AppStore(
+            services: folder.store.services,
+            thisMac: .inProcess(),
+            commandShortcut: Keymap.keys(ofNamed:in:)
+        )
         folder.store.app = app
         let model = WindowModel()
         model.projects = [folder.store]
