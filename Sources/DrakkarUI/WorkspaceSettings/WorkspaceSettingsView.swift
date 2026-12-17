@@ -1340,10 +1340,7 @@ struct WorkspaceSettingsView: View {
             Text("Language servers:").foregroundStyle(Theme.Color.textMuted.color)
             Text("allowed").foregroundStyle(Theme.Color.textPrimary.color)
             Text("·").foregroundStyle(Theme.Color.textMuted.color)
-            Button(action: form.revokeLanguageServers) {
-                Text("Revoke").foregroundStyle(Theme.Color.accentText.color)
-            }
-            .settingsButtonStyle()
+            SettingsLink(title: "Revoke", font: fonts.field, action: form.revokeLanguageServers)
             Spacer(minLength: 0)
         }
         .font(fonts.field)
@@ -1377,17 +1374,8 @@ struct WorkspaceSettingsView: View {
     }
 
     private var doneButton: some View {
-        Button(action: done) {
-            Text(form.isFromRepository ? "Close" : "Done")
-                .font(fonts.font(DesignTokens.Text.button))
-                .foregroundStyle(Theme.Color.onAccent.color)
-                .padding(.horizontal, WorkspaceSettingsMetrics.buttonPadding)
-                .frame(height: WorkspaceSettingsMetrics.buttonHeight)
-                .background(RoundedRectangle(cornerRadius: DesignTokens.Radius.sm).fill(Theme.Color.accent.color))
-                .contentShape(Rectangle())
-        }
-        .settingsButtonStyle()
-        .keyboardShortcut(.defaultAction)
+        KitButton(title: form.isFromRepository ? "Close" : "Done", style: .primary, action: done)
+            .keyboardShortcut(.defaultAction)
     }
 
     /// Done while the repository's file sets the fields: grey and disabled, the file comes first.
