@@ -66,7 +66,7 @@ package struct SpawnRunner: ProcessRunner {
         } catch {
             removeScript()
             request.streamedInput?.end()
-            return .launchFailed(executable: program, reason: "\(error)")
+            return .launchFailed(executable: program, reason: ErrorText.of(error))
         }
         var options = Spawn.Options()
         options.directory = request.currentDirectory?.path(percentEncoded: false)
@@ -79,7 +79,7 @@ package struct SpawnRunner: ProcessRunner {
             stdio.closeAll()
             removeScript()
             request.streamedInput?.end()
-            return .launchFailed(executable: program, reason: "\(error)")
+            return .launchFailed(executable: program, reason: ErrorText.of(error))
         }
         stdio.closeChildEnds()
         if let input = stdio.pipes.input { feed(request, to: input.write) }

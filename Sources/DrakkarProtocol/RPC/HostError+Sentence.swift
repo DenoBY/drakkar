@@ -10,7 +10,6 @@ extension HostError: UserFacingError {
         case .versionMismatch: "The machine's drakkar-host is another build: it can't do this until Drakkar updates it."
         case .unauthorized: "The machine's host did not take the call: reconnect and try again."
         case .refused(let reason): Self.sentence(of: reason)
-        case .agentSetup(_, let failure): failure.sentence
         case .move(let refusal): refusal.sentence
         default: carried.map(ErrorText.of) ?? ErrorText.unknown
         }
@@ -20,6 +19,7 @@ extension HostError: UserFacingError {
     private var carried: (any Error)? {
         switch self {
         case .git(let error): error
+        case .agentSetup(_, let failure): failure
         case .files(let error): error
         case .rollback(let error): error
         case .sessions(let error): error

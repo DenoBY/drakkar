@@ -42,7 +42,7 @@ package enum ConnectionProposal {
         do throws(ConnectionConfigError) {
             connection = try self.connection(named: name, arguments)
         } catch {
-            throw ConnectionProposalError(error.description)
+            throw ConnectionProposalError(ErrorText.of(error))
         }
         if let place = placeHoldingValue(in: connection) {
             throw ConnectionProposalError("\(place) of \(name) reads as holding a value. \(setTheValue)")

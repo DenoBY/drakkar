@@ -685,7 +685,7 @@ package struct SSHConnectionRunner: Sendable {
             do throws(SSHExecError) {
                 return .success(try await exec(connection: connection, command: command, timeout: timeout))
             } catch {
-                return .failure(SSHExecFailure(error.description))
+                return .failure(SSHExecFailure(ErrorText.of(error)))
             }
         }
     }

@@ -24,7 +24,7 @@ package enum ConnectionRefusal: Error, Sendable, Hashable, UserFacingError, Cust
         case .secretMissing(let connection, let secret):
             "\(connection): \(secret) has no value yet. Set it in Settings > Connections."
         case .keychain(let connection, let error):
-            "\(connection): \(error.sentence)"
+            "\(connection): \(ErrorText.of(error))"
         case .ownSecret(let connection, let secret):
             "\(connection): ${\(secret)} is a name Drakkar keeps its own values under. "
                 + "Give this secret another name in Settings > Connections."
@@ -45,7 +45,7 @@ package enum ConnectionSecretError: Error, Sendable, Hashable, UserFacingError, 
         switch self {
         case .invalidName(let name): "\(name) can't be a secret's name. Use letters, digits and _."
         case .emptyValue(let name): "\(name) needs a value."
-        case .keychain(let error): error.description
+        case .keychain(let error): ErrorText.of(error)
         }
     }
 }

@@ -126,7 +126,7 @@ extension HostEngine {
                 do throws(ConnectionCallRefusal) {
                     object["tools"] = ConnectionCallTool.json(of: try await gateway.listedTools(of: connection.name))
                 } catch {
-                    object["tools_problem"] = .string(error.description)
+                    object["tools_problem"] = .string(ErrorText.of(error))
                 }
             }
             items.append(.object(object))

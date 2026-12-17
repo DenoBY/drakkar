@@ -377,7 +377,7 @@ package struct ServerAutomationConnections: AutomationConnectionSource {
         do throws(AutomationConnectionRefusal) {
             kept = try await self.kept()
         } catch {
-            return .failure(SSHExecFailure(error.description))
+            return .failure(SSHExecFailure(ErrorText.of(error)))
         }
         guard case .ssh(let target) = kept[name]?.kind else {
             return .failure(SSHExecFailure("There is no SSH connection \(name)."))

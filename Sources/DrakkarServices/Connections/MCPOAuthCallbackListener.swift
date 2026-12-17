@@ -91,7 +91,7 @@ final class MCPOAuthCallbackListener: Sendable {
         do {
             listener = try NWListener(using: parameters)
         } catch {
-            throw .noListener(reason: error.localizedDescription)
+            throw .noListener(reason: words(of: error))
         }
         let queue = DispatchQueue(label: "dev.drakkar.sign-in-callback")
         let (callbacks, delivery) = AsyncStream.makeStream(
@@ -119,7 +119,7 @@ final class MCPOAuthCallbackListener: Sendable {
         let result = await ready(listener, on: queue)
         guard case .success = result, let bound = listener.port?.rawValue else {
             listener.cancel()
-            if case .failure(let error) = result { throw .noListener(reason: error.localizedDescription) }
+            if case .failure(let error) = result { throw .noListener(reason: words(of: error)) }
             throw .noListener(reason: "no port")
         }
         return MCPOAuthCallbackListener(
@@ -171,6 +171,12 @@ final class MCPOAuthCallbackListener: Sendable {
         connection.start(queue: queue)
         queue.asyncAfter(deadline: .now() + connectionTime) { connection.cancel() }
         readHead(connection, Data(), then: handle)
+    }
+
+    /// The words for a failure of the listener: a POSIX one's `strerror`, such as `Address already in use`.
+    private static func words(of error: any Error) -> String {
+        if case .posix(let code) = error as? NWError { return ErrorText.of(errno: code.rawValue) }
+        return ErrorText.of(error)
     }
 
     /// Starts `listener` and waits until it listens or cannot.

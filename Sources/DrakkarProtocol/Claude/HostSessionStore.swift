@@ -180,7 +180,7 @@ package struct HostSessionStore: SessionStore {
         let reason =
             switch error {
             case .outcomeUnknown: "The result is unknown — check the session."
-            default: error.sentence
+            default: ErrorText.of(error)
             }
         return writing ? .writeFailed(path: path, reason: reason) : .readFailed(path: path, reason: reason)
     }

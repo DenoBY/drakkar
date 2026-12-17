@@ -40,9 +40,9 @@ package enum ConnectionsConfigError: Error, Sendable, Hashable, UserFacingError,
         case .fileUnreadable(let problem):
             problem.description
         case .notSaved(let error):
-            "Couldn't save: \(error.sentence)"
+            "Couldn't save: \(ErrorText.of(error))"
         case .secrets(let error):
-            error.description
+            ErrorText.of(error)
         case .invalidFolderName:
             "A folder needs a name."
         case .folderTaken(let name):
