@@ -230,8 +230,8 @@ package final class AppStore {
     @ObservationIgnored var purgingProjects: Set<UUID> = []
     /// The corner's activities of the purges that run, by record.
     @ObservationIgnored var purgeActivities: [UUID: ActivityHandle] = [:]
-    /// Gets each step of a project's purge as it goes, and its end.
-    @ObservationIgnored package var onProjectPurge: ((ProjectPurgeProgress) -> Void)?
+    /// Follows the projects' purges, as tests do.
+    @ObservationIgnored package weak var purgeDelegate: (any ProjectPurgeDelegate)?
     /// The tabs of projects that live only on a server, waiting at launch for what is known of their servers.
     @ObservationIgnored var serverTabsToRestore: [ServerTabToRestore] = []
     /// True once the servers and what this Mac kept of them are read: the tabs of projects that live only on a server

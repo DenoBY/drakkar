@@ -51,7 +51,7 @@ struct ScratchRun {
             s.app.store.isActive = true
             s.app.store.keyWindowID = s.app.store.window(of: project)?.id
             // The user may change desktop during a run: it must not change whether Scratch is in sight.
-            s.app.store.scratch.isOnActiveDesktop = { true }
+            ScratchOnDesktop.standIn(for: s.app.store.scratch)
             run.send(.sessionStart, from: run.projectAgent)
         }
         return run
@@ -248,6 +248,30 @@ struct ScratchRun {
             try s.check(abs(frame.midX - across) <= 1, "button \(index) centred at x \(across)", got: "\(frame)")
         }
     }
+}
+
+/// The Scratch window of a scenario: on the user's desktop whatever desktop is on screen; what holds it there is the
+/// window's own.
+final class ScratchOnDesktop: ScratchWindowDelegate {
+    /// The stand-in in place: the store holds its window's delegate weakly.
+    private static var current: ScratchOnDesktop?
+
+    private weak var window: (any ScratchWindowDelegate)?
+
+    private init(window: (any ScratchWindowDelegate)?) {
+        self.window = window
+    }
+
+    /// Puts a stand-in in place of the window `scratch` has.
+    static func standIn(for scratch: ScratchStore) {
+        guard !(scratch.windowDelegate is ScratchOnDesktop) else { return }
+        let standIn = ScratchOnDesktop(window: scratch.windowDelegate)
+        current = standIn
+        scratch.windowDelegate = standIn
+    }
+
+    var holdsWindow: Bool { window?.holdsWindow ?? false }
+    var isOnActiveDesktop: Bool { true }
 }
 
 extension NSRect {

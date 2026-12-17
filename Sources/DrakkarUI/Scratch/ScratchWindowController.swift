@@ -6,7 +6,7 @@ import DrakkarState
 /// An ordinary window: a project window clicked comes in front of it, ⌘J brings it back. Red and ⌘W only hide it:
 /// the agent goes on, and it comes back where the user left it. It is in the responder chain of its own window, and
 /// it can be main, so the commands of a project do not reach a project behind it.
-package final class ScratchWindowController: NSWindowController, NSWindowDelegate {
+package final class ScratchWindowController: NSWindowController, NSWindowDelegate, ScratchWindowDelegate {
     private let store: AppStore
     private let pool: TerminalPool
     private let hooks: WindowHooks
@@ -49,11 +49,7 @@ package final class ScratchWindowController: NSWindowController, NSWindowDelegat
         content.body.exitStrip.onSecondary = { [weak self] in self?.resumeEnded() }
         content.body.lostStrip.onPrimary = { [weak self] in self?.resumeEnded() }
         window.takesKey = { [weak self] event in self?.takeKeyAfterExit(event) ?? false }
-        store.scratch.holdsWindow = { [weak window] in
-            guard let window else { return false }
-            return OverlayHost.of(window)?.isPresenting == true || window.attachedSheet != nil
-        }
-        store.scratch.isOnActiveDesktop = { [weak window] in window?.isOnActiveSpace ?? false }
+        store.scratch.windowDelegate = self
         NSWorkspace.shared.notificationCenter.addObserver(
             self,
             selector: #selector(desktopChanged),
@@ -66,6 +62,17 @@ package final class ScratchWindowController: NSWindowController, NSWindowDelegat
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         fatalError("init(coder:) is not supported")
+    }
+
+    // MARK: - ScratchWindowDelegate
+
+    package var holdsWindow: Bool {
+        guard let window else { return false }
+        return OverlayHost.of(window)?.isPresenting == true || window.attachedSheet != nil
+    }
+
+    package var isOnActiveDesktop: Bool {
+        window?.isOnActiveSpace ?? false
     }
 
     // MARK: - Render

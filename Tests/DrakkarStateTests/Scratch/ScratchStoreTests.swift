@@ -508,8 +508,9 @@ struct ScratchStoreTests {
     func heldWindow() async throws {
         let fixture = try await fixture()
         let scratch = fixture.scratch
-        var held = true
-        scratch.holdsWindow = { held }
+        let window = FakeScratchWindow()
+        window.holdsWindow = true
+        scratch.windowDelegate = window
         scratch.show()
         _ = try await fixture.started()
         scratch.keyboardRequestHandled()
@@ -527,7 +528,7 @@ struct ScratchStoreTests {
         #expect(scratch.isShown)
         #expect(scratch.wantsKeyboard)
 
-        held = false
+        window.holdsWindow = false
         scratch.hide()
         #expect(!scratch.isShown)
     }
@@ -536,8 +537,8 @@ struct ScratchStoreTests {
     func windowVisibility() async throws {
         let fixture = try await fixture()
         let scratch = fixture.scratch
-        var onDesktop = true
-        scratch.isOnActiveDesktop = { onDesktop }
+        let window = FakeScratchWindow()
+        scratch.windowDelegate = window
         #expect(!scratch.isVisible)
         scratch.show()
         _ = try await fixture.started()
@@ -553,9 +554,9 @@ struct ScratchStoreTests {
         fixture.app.isActive = true
         #expect(scratch.isVisible)
 
-        onDesktop = false
+        window.isOnActiveDesktop = false
         #expect(!scratch.isVisible)
-        onDesktop = true
+        window.isOnActiveDesktop = true
         #expect(scratch.isVisible)
 
         scratch.hide()
@@ -566,8 +567,8 @@ struct ScratchStoreTests {
     func windowTakesOffTheDot() async throws {
         let fixture = try await fixture()
         let scratch = fixture.scratch
-        var onDesktop = true
-        scratch.isOnActiveDesktop = { onDesktop }
+        let window = FakeScratchWindow()
+        scratch.windowDelegate = window
         scratch.show()
         let pane = try await fixture.started()
         scratch.keyboardRequestHandled()
@@ -579,7 +580,7 @@ struct ScratchStoreTests {
         #expect(scratch.unseenEvent == nil)
 
         scratch.hide()
-        onDesktop = false
+        window.isOnActiveDesktop = false
         try fixture.post(Hook.prompt(session))
         try fixture.post(Hook.stop(session, tasks: "[]"))
         await fixture.harness.noticesTold()
@@ -590,7 +591,7 @@ struct ScratchStoreTests {
         scratch.show()
         #expect(scratch.unseenEvent == .done)
         scratch.keyboardRequestHandled()
-        onDesktop = true
+        window.isOnActiveDesktop = true
         scratch.windowKeyChanged(true)
         #expect(scratch.unseenEvent == nil)
         #expect(!stackHolds(fixture))
@@ -600,13 +601,13 @@ struct ScratchStoreTests {
     func anotherDesktop() async throws {
         let fixture = try await fixture()
         let scratch = fixture.scratch
-        var onDesktop = true
-        scratch.isOnActiveDesktop = { onDesktop }
+        let window = FakeScratchWindow()
+        scratch.windowDelegate = window
         let pane = try await fixture.openWindow()
         let session = pane.sessionID
         scratch.keyboardRequestHandled()
 
-        onDesktop = false
+        window.isOnActiveDesktop = false
         scratch.desktopChanged()
         try fixture.post(Hook.prompt(session))
         try fixture.post(Hook.stop(session, tasks: "[]"))
@@ -614,7 +615,7 @@ struct ScratchStoreTests {
         #expect(stackHolds(fixture))
         #expect(scratch.unseenEvent == .done)
 
-        onDesktop = true
+        window.isOnActiveDesktop = true
         scratch.desktopChanged()
         #expect(!stackHolds(fixture))
         #expect(scratch.unseenEvent == nil)
@@ -1111,4 +1112,10 @@ private enum Hook {
         }
         return "[" + entries.joined(separator: ",") + "]"
     }
+}
+
+/// The Scratch window as a test has it.
+private final class FakeScratchWindow: ScratchWindowDelegate {
+    var holdsWindow = false
+    var isOnActiveDesktop = true
 }
