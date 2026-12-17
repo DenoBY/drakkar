@@ -38,7 +38,9 @@ extension TreeListings {
         for (folder, read) in results { listing.contents[folder] = read }
         if listings[copy] != listing { listings[copy] = listing }
         await store.openChains(Set(results.keys), in: copy)
-        if let again = pendingFolders.removeValue(forKey: copy)?.intersection(store.shownFolders(in: copy)), !again.isEmpty {
+        if let again = pendingFolders.removeValue(forKey: copy)?.intersection(store.shownFolders(in: copy)),
+            !again.isEmpty
+        {
             await readFolders(again, in: copy)
         }
     }

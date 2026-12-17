@@ -78,7 +78,9 @@ struct DiskTreeTests {
         files.entriesHeld.withLock { $0 = true }
         store.toggle(try #require(row(store, "node_modules")))
         #expect(store.treeListings.loadingFolders[project.main.path]?.contains("node_modules") != true)
-        #expect(await eventually { store.treeListings.loadingFolders[project.main.path]?.contains("node_modules") == true })
+        #expect(
+            await eventually { store.treeListings.loadingFolders[project.main.path]?.contains("node_modules") == true }
+        )
         files.entriesHeld.withLock { $0 = false }
         #expect(await eventually { row(store, "node_modules/x") != nil })
         #expect(store.treeListings.loadingFolders[project.main.path]?.isEmpty != false)
