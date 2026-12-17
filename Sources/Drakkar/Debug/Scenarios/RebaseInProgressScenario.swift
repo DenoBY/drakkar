@@ -25,6 +25,7 @@ enum RebaseInProgressScenario {
             "Sources/DrakkarUI/Components/FileIcons/",
             "Sources/DrakkarState/Git/CommitStore.swift",
             "Sources/DrakkarState/Git/OperationText.swift",
+            "Sources/DrakkarState/App/NamedCommand.swift",
             "Sources/DrakkarState/Review/FileChecks.swift",
             "Sources/DrakkarState/Project/ProjectStore+GitOperation.swift",
             "Sources/DrakkarState/TreeNavigation.swift",
