@@ -17,8 +17,9 @@
             /// The round trip the link adds, both ways together.
             static let roundTrip = Duration.milliseconds(100)
             static let bitsPerSecond = 1_000_000.0
-            /// The bounds hold only on an otherwise idle Mac: `check.sh` runs the suite alone and sets this; amid
-            /// other suites the tests check the behaviour and report the times.
+            /// The bounds hold only on an otherwise idle Mac: `check.sh` runs the suite alone and sets this once the
+            /// load fell below the cores; amid other work the tests check the behaviour and report the times, and the
+            /// simulations of the flow control (`CreditSimulationTests`) check the same bounds on their own clock.
             static let timed = ProcessInfo.processInfo.environment["DRAKKAR_TIMED_TESTS"] == "1"
 
             @Test
@@ -72,7 +73,11 @@
                     let typed = ContinuousClock.now
                     try screen.type("x")
                     let count = echoes.count + 1
-                    #expect(await eventually(every: .milliseconds(1)) { screen.text.count { $0 == "x" } >= count })
+                    #expect(
+                        await eventually(looks: 60_000, every: .milliseconds(1)) {
+                            screen.text.count { $0 == "x" } >= count
+                        }
+                    )
                     echoes.append(ContinuousClock.now - typed)
                     try await Task.sleep(for: .milliseconds(20))
                 }

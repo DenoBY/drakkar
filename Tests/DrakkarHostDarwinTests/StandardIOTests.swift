@@ -28,7 +28,7 @@ struct StandardIOTests {
 
     /// A pipe whose writer fails with EPIPE instead of ending the tests with SIGPIPE once its reader is gone.
     private static func pipe() -> Pipe {
-        let pipe = Pipe()
+        let pipe = ProcessStarts.pipe()
         _ = fcntl(pipe.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
         return pipe
     }

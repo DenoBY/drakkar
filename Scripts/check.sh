@@ -114,18 +114,27 @@ run_tests() {
 }
 # The Mac stays busy for a while after the tests before (their programs, Docker's Linux machines), and an echo the
 # timed suites measure meanwhile takes twice its time: they start once the one-minute load is below the cores, three
-# minutes at most. A load that no longer falls is other work on the Mac, which waiting does not end: they start then.
+# minutes at most. A load that no longer falls is other work on the Mac, which waiting does not end: they start then
+# without their bounds, which no clock holds under it; the simulations of the flow control check the same on their
+# own clock.
 settled() {
     waited=0
     before=$(one_minute_load)
-    while [ "$waited" -lt 180 ] && awk -v load="$(one_minute_load)" -v cores="$cores" 'BEGIN { exit !(load >= cores) }'; do
+    while [ "$waited" -lt 180 ] && busy; do
         sleep 15
         waited=$((waited + 15))
         now=$(one_minute_load)
         if awk -v now="$now" -v before="$before" 'BEGIN { exit !(now > before * 0.9) }'; then break; fi
         before=$now
     done
+    if busy; then
+        echo "timed… load $(one_minute_load) on $cores cores, bounds skipped"
+        unset DRAKKAR_TIMED_TESTS
+    fi
     "$@"
+}
+busy() {
+    awk -v load="$(one_minute_load)" -v cores="$cores" 'BEGIN { exit !(load >= cores) }'
 }
 # On macOS the timed suites run on Docker's Linux machines: without Docker only the wait for the load would be left.
 timed_step() {

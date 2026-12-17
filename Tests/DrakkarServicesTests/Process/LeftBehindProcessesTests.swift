@@ -88,7 +88,8 @@ struct LeftBehindProcessesTests {
         Issue.record("the processes did not start: \(programs)")
     }
 
-    /// Starts `program` as a child of the test, in the test's own process group, with `environment`.
+    /// Starts `program` as a child of the test, in the test's own process group, with `environment` and the test's
+    /// stdio alone: a descriptor another test keeps open, such as a pipe whose reader it closes, stays its own.
     private func spawnInOwnGroup(_ program: String, _ arguments: [String], environment: [String: String]) throws
         -> Int32
     {
@@ -98,8 +99,18 @@ struct LeftBehindProcessesTests {
             argv.forEach { free($0) }
             envp.forEach { free($0) }
         }
+        var actions: posix_spawn_file_actions_t?
+        posix_spawn_file_actions_init(&actions)
+        defer { posix_spawn_file_actions_destroy(&actions) }
+        for stdio: Int32 in 0...2 { posix_spawn_file_actions_addinherit_np(&actions, stdio) }
+        var attributes: posix_spawnattr_t?
+        posix_spawnattr_init(&attributes)
+        defer { posix_spawnattr_destroy(&attributes) }
+        posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_CLOEXEC_DEFAULT))
         var pid: pid_t = 0
-        guard posix_spawn(&pid, program, nil, nil, &argv, &envp) == 0 else { throw CocoaError(.executableLoad) }
+        guard posix_spawn(&pid, program, &actions, &attributes, &argv, &envp) == 0 else {
+            throw CocoaError(.executableLoad)
+        }
         return pid
     }
 
