@@ -383,6 +383,9 @@ package struct AgentFilesSync: AgentFilesSyncing {
     }
 
     /// The file's identity and time of change, or that it is absent.
+    ///
+    /// A file as small as a ref adds its text: a move rewrites it at the same size, and Linux gives a freed inode out
+    /// again and keeps the time by the tick, so two moves within one tick can leave the same inode, size and time.
     private static func stamp(_ file: URL) -> String {
         let path = file.path(percentEncoded: false)
         var info = stat()
@@ -392,8 +395,13 @@ package struct AgentFilesSync: AgentFilesSyncing {
         #else
             let time = info.st_mtim
         #endif
-        return "\(path) \(info.st_ino) \(info.st_size) \(time.tv_sec).\(time.tv_nsec)"
+        let stamp = "\(path) \(info.st_ino) \(info.st_size) \(time.tv_sec).\(time.tv_nsec)"
+        guard info.st_size <= refSizeLimit, let text = FileManager.default.contents(atPath: path) else { return stamp }
+        return stamp + " " + text.lossyUTF8
     }
+
+    /// The largest file whose text goes into its stamp: a loose ref, not `packed-refs`.
+    static let refSizeLimit = 256
 
     /// One check's copy, base and the commits it read.
     private struct Moment {
