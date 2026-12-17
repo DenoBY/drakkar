@@ -593,7 +593,7 @@ struct RemoveMachineView: View {
                                 [
                                     .init(
                                         text:
-                                            "\(detail.workingAgents) agent\(detail.workingAgents == 1 ? " is" : "s are") working",
+                                            "\(plural(detail.workingAgents, "agent")) \(detail.workingAgents == 1 ? "is" : "are") working",
                                         color: Theme.Color.statusWaiting
                                     ),
                                     .init(text: " on the server; they stop.", color: Theme.Color.textMuted),
@@ -655,7 +655,7 @@ struct RemoveMachineView: View {
     /// place`.
     private var leftThere: String {
         let agents = detail.workingAgents
-        let running = agents > 0 ? "Drakkar and its \(agents) agent\(agents == 1 ? "" : "s")" : "Drakkar"
+        let running = agents > 0 ? "Drakkar and its \(plural(agents, "agent"))" : "Drakkar"
         return running + " running there" + (choice.deleteHostFolder ? ", and its files in place" : "")
     }
 
@@ -691,7 +691,7 @@ struct RemoveMachineView: View {
         guard others > 0 else {
             return "~/.drakkar-host: its agents, their sign-in, secrets and session index. Only with Stop."
         }
-        let servers = others == 1 ? "1 other server" : "\(others) other servers"
+        let servers = plural(others, "other server")
         return "Only this server's part of ~/.drakkar-host: its runs, Inbox and caches. The home is shared with "
             + "\(servers), so the agents' sign-in, secrets and session index stay. Only with Stop."
     }

@@ -157,7 +157,7 @@ struct FlowLayout {
 
     /// `1 line`, `2 lines`.
     private static func count(_ lines: Int) -> String {
-        lines == 1 ? "1 line" : "\(lines) lines"
+        plural(lines, "line")
     }
 
     /// The item of line `id`.

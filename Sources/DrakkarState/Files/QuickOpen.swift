@@ -147,9 +147,9 @@ package nonisolated enum QuickOpen {
             if folders > 0, files > 0 {
                 "\(matches.count) matches"
             } else if folders > 0 {
-                folders == 1 ? "1 folder" : "\(folders) folders"
+                plural(folders, "folder")
             } else {
-                files == 1 ? "1 file" : "\(files) files"
+                plural(files, "file")
             }
         let ignored = matches.count { $0.candidate.mark == .ignored }
         return ignored > 0 ? "\(listed) · \(ignored) ignored" : "\(listed) \(place)"

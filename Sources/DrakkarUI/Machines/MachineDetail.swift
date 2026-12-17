@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarModel
 import Foundation
 
 /// What Settings › Machines knows of one machine, as last heard from it.
@@ -543,7 +544,7 @@ extension MachineSummary {
         } else if let uptime = detail.uptime {
             line.append(.init(" · up \(uptime)"))
             if detail.workingAgents > 0 {
-                line.append(.init(" · \(detail.workingAgents) agent\(detail.workingAgents == 1 ? "" : "s") working"))
+                line.append(.init(" · \(plural(detail.workingAgents, "agent")) working"))
             }
         }
         return MachineFactRow(
@@ -559,7 +560,7 @@ extension MachineSummary {
         if let account = signIn.account { line.append(.init(" · \(account)")) }
         if let days = signIn.daysLeft {
             line.append(.init(" · ", .muted))
-            line.append(.init("expires in \(days) day\(days == 1 ? "" : "s")", .attention))
+            line.append(.init("expires in \(plural(days, "day"))", .attention))
             link = "Replace token…"
         } else if let until = signIn.until {
             line.append(.init(" · until \(until)"))

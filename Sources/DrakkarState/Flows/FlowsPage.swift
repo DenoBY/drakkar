@@ -90,7 +90,7 @@ package enum FlowsPage {
     static func summary(counting nouns: [String]) -> String {
         let parts = summaryNouns.compactMap { noun -> String? in
             let count = nouns.count { $0 == noun }
-            return count == 0 ? nil : count == 1 ? "1 \(noun)" : "\(count) \(noun)s"
+            return count == 0 ? nil : plural(count, noun)
         }
         return parts.isEmpty ? "empty" : parts.joined(separator: " · ")
     }

@@ -1,4 +1,5 @@
 import AppKit
+import DrakkarModel
 import DrakkarState
 
 /// The Sessions mode (⌘2) of the project window: the list of sessions, or one session read in place.
@@ -172,7 +173,7 @@ private final class SessionsStatusBar: SessionsBarView {
                 show(left: branch + loading, right: [])
                 return
             }
-            let sessions = listed.total == 1 ? "1 session" : "\(listed.total) sessions"
+            let sessions = plural(listed.total, "session")
             show(
                 left: branch + [StatusText.make("\(sessions) · \(listed.live) live")],
                 right: [

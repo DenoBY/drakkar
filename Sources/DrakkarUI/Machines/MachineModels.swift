@@ -71,7 +71,7 @@ package enum MachineAttention: Hashable, Sendable {
     package var word: String {
         switch self {
         case .signInExpiring(let days, let method):
-            "\(method == .token ? "setup-token" : "sign-in") expires in \(days) day\(days == 1 ? "" : "s")"
+            "\(method == .token ? "setup-token" : "sign-in") expires in \(plural(days, "day"))"
         case .noGitAccess: "no git access"
         case .lowDisk: "low on disk space"
         case .setupUnfinished: "setup not finished"

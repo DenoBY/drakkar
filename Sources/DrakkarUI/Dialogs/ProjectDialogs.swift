@@ -75,7 +75,7 @@ enum ProjectDialogs {
             + (isWorkspace
                 ? "\(name) stays in the sidebar with its status; click it to open the tab again."
                 : "stays under \(entry.store.mainName) in the sidebar.")
-            + (others > 0 ? " The same goes for \(others) more busy tab\(others == 1 ? "" : "s")." : "")
+            + (others > 0 ? " The same goes for \(plural(others, "more busy tab"))." : "")
             + (waitsForWorkspaces ? WorkspaceWaitWording.keepNote : "")
         let hint = TextLabel(keepHint, style: DesignTokens.Text.small, color: Theme.Color.textMuted).wraps()
         let dontAsk = Checkbox("Don’t ask again", isOn: false)
@@ -177,7 +177,7 @@ enum ProjectDialogs {
             title =
                 tabs == 1 && count == 1
                 ? "Close 1 tab with a running program?"
-                : "Close \(tabs) tab\(tabs == 1 ? "" : "s") with running programs?"
+                : "Close \(plural(tabs, "tab")) with running programs?"
             let lead = TextLabel(
                 count == 1 ? "Closing stops it:" : "Closing stops them:",
                 style: DesignTokens.Text.body,
@@ -372,7 +372,7 @@ enum ProjectDialogs {
 private enum WorkspaceWaitWording {
     /// `claude is waiting for 2 workspaces`.
     static func line(_ agent: AgentKind, count: Int) -> String {
-        "\(agent.name) is waiting for \(count) workspace\(count == 1 ? "" : "s")"
+        "\(agent.name) is waiting for \(plural(count, "workspace"))"
     }
 
     /// `(cart, login-form)`: the workspaces that hold it.

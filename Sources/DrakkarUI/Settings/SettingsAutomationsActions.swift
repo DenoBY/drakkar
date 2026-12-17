@@ -174,7 +174,7 @@ final class AutomationsPageUI {
                 .message(
                     NoticeMessage(
                         .error,
-                        title: stopped == 1 ? "Stopped 1 run" : "Stopped \(stopped) runs",
+                        title: "Stopped " + plural(stopped, "run"),
                         detail: "Nothing runs on schedule. Run now still works."
                     )
                 ),

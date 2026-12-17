@@ -525,7 +525,7 @@ nonisolated extension AgentStatus {
 
     /// `["2 agents"]` for a count above zero, `[]` for none.
     private static func count(_ count: Int, _ noun: String) -> [String] {
-        count == 0 ? [] : ["\(count) \(noun)\(count == 1 ? "" : "s")"]
+        count == 0 ? [] : [plural(count, noun)]
     }
 
     /// True when stopping the agent would interrupt work of its own.

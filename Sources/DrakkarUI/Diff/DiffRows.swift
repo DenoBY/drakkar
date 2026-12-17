@@ -143,7 +143,7 @@ package nonisolated struct DiffFold: Sendable, Hashable {
 
     /// The fold's text.
     package var label: String {
-        let hidden = hiddenCount == 1 ? "1 unchanged line" : "\(hiddenCount) unchanged lines"
+        let hidden = plural(hiddenCount, "unchanged line")
         return canExpand && steps.isEmpty && opensWithReturn ? "\(hidden) · ↵ expands" : hidden
     }
 }

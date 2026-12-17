@@ -37,7 +37,7 @@ package enum MachineTime {
             default: (0, "")
             }
         guard count > 0 else { return "less than a minute" }
-        return "\(count) \(unit)\(count == 1 ? "" : "s")"
+        return plural(count, unit)
     }
 
     private static func format(_ date: Date, _ pattern: String, calendar: Calendar) -> String {

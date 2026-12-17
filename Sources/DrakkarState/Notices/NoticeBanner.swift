@@ -43,7 +43,7 @@ extension NoticeContent {
         case .gitAction(let report): (report.title, report.detail)
         case .projectsReport(let report): (report.title, report.lines.map(\.shown).joined(separator: "\n"))
         case .branchesDeleted(let result):
-            ("Deleted \(result.deleted.count == 1 ? "1 branch" : "\(result.deleted.count) branches")", nil)
+            ("Deleted " + plural(result.deleted.count, "branch", "branches"), nil)
         case .branchesRestored(let result): ("Branches not all restored", result.failureLines.joined(separator: "\n"))
         case .branchRenamed(let result): (result.title, result.detail)
         case .copied(let title, let detail): (title, detail)

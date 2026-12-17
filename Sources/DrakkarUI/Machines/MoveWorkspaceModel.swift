@@ -347,7 +347,7 @@ package final class MoveWorkspaceModel: MoveSheetModel {
     /// `3 commits not in origin`, `in origin`, or `not pushed` for a branch without an upstream.
     private static func branchDetail(of facts: MoveFacts) -> String {
         let commits = facts.commitsNotInOrigin
-        if commits > 0 { return "\(commits) commit\(commits == 1 ? "" : "s") not in origin" }
+        if commits > 0 { return plural(commits, "commit") + " not in origin" }
         return facts.isPushed ? "in origin" : "not pushed"
     }
 
@@ -438,7 +438,7 @@ package final class MoveWorkspaceModel: MoveSheetModel {
             "\(facts.workspace) moved to \(facts.to)."
             + (tabs == 0
                 ? ""
-                : " \(tabs) agent tab\(tabs == 1 ? "" : "s") reopened there; each continues its conversation with "
+                : " \(plural(tabs, "agent tab")) reopened there; each continues its conversation with "
                     + "your next message.")
         if runSetup, let setup = facts.setup, progress[.setup] == .done { note += " Setup ran: \(setup)." }
         sheet.note = asks ? nil : note

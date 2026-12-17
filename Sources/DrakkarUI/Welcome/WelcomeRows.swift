@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 
 /// A row of the Welcome list that knows its height.
@@ -41,7 +42,7 @@ private func chevron(_ open: Bool) -> IconView {
 }
 
 private func countLabel(_ count: Int) -> String {
-    count == 1 ? "1 project" : "\(count) projects"
+    plural(count, "project")
 }
 
 // MARK: - Group header
@@ -279,7 +280,7 @@ package final class ProjectRowView: WelcomeHoverRow, WelcomeListRow {
         name = TextLabel(row.name, style: DesignTokens.Text.bodyStrong, color: Theme.Color.textPrimary)
         path = TextLabel(row.path, style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
         tabCount = TextLabel(
-            row.tabs.count == 1 ? "1 tab" : "\(row.tabs.count) tabs",
+            plural(row.tabs.count, "tab"),
             style: DesignTokens.Text.small,
             color: Theme.Color.textMuted
         )
@@ -493,7 +494,7 @@ private final class TabLineView: Surface {
         glyph = TextLabel(mark: tab.kind, style: DesignTokens.Text.body)
         name = TextLabel(tab.name, style: DesignTokens.Text.body, color: Theme.Color.textPrimary)
         panes = TextLabel(
-            tab.panes == 1 ? "1 pane" : "\(tab.panes) panes",
+            plural(tab.panes, "pane"),
             style: DesignTokens.Text.small,
             color: Theme.Color.textMuted
         )

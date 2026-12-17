@@ -136,7 +136,7 @@ package final class MachineBell {
                 machine: name,
                 kind: .attention,
                 title: "\(AgentKind.serverAgent.displayName) sign-in on \(name) expires in "
-                    + "\(days) day\(days == 1 ? "" : "s")",
+                    + plural(days, "day"),
                 text: "\(name) · \(method == .token ? "setup-token" : method.title)\(until)",
                 link: "Sign in again…",
                 request: .signIn(name),

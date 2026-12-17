@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 
 /// Open file (⇧⌘O): a fuzzy list of files and folders, near the top of the window.
@@ -158,7 +159,7 @@ package final class QuickOpenPanel: Surface, NSTextFieldDelegate, OverlayMenu {
         let copies = Set(matches.map(\.candidate.copy)).count
         let place =
             scope.selectedIndex == 0
-            ? "in \(store.name(of: active))" : "in \(copies == 1 ? "1 copy" : "\(copies) copies")"
+            ? "in \(store.name(of: active))" : "in " + plural(copies, "copy", "copies")
         footer.show(hints: hints, trailing: QuickOpen.count(of: matches, place: place))
         if let host { frame = frameIn(host) }
         needsLayout = true

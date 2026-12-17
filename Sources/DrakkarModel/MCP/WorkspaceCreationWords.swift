@@ -202,7 +202,7 @@ package struct TrashedBranchHolder: Sendable, Equatable {
         }
         let (whole, part) = undoLeft.components
         let seconds = max(1, Int(whole) + (part > 0 ? 1 : 0))
-        let span = seconds == 1 ? "1 more second" : "\(seconds) more seconds"
+        let span = plural(seconds, "more second")
         return " and kept in the trash for the user's Undo for \(span); create \(name) again after that, or pick "
             + "another name."
     }
@@ -256,7 +256,7 @@ package enum WorkspaceCreationWords {
     /// - Returns: The line, naming at most three files.
     package static func leftBehind(_ parent: String, paths: [String], head: String) -> String {
         let shown = paths.prefix(listedFiles).joined(separator: ", ") + (paths.count > listedFiles ? "…" : "")
-        let files = paths.count == 1 ? "1 file" : "\(paths.count) files"
+        let files = plural(paths.count, "file")
         return "\(parent) had uncommitted changes in \(files) (\(shown)); new workspaces start "
             + "from commit \(head.prefix(7)) and don't include them."
     }
@@ -283,7 +283,7 @@ package enum WorkspaceCreationWords {
     /// two of larger units, halves to the even digit, such as `6 bytes`, `133 kB`, `1.5 MB`.
     static func fileSize(_ bytes: Int64) -> String {
         guard bytes > 0 else { return "Zero kB" }
-        if bytes < 1000 { return bytes == 1 ? "1 byte" : "\(bytes) bytes" }
+        if bytes < 1000 { return plural(Int(bytes), "byte") }
         // Each unit with the power of ten its decimals take.
         let units: [(name: String, scale: Int64)] = [("kB", 1), ("MB", 10), ("GB", 100), ("TB", 100), ("PB", 100)]
         var divisor: Int64 = 1

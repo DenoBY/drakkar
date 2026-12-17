@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import Observation
 import SwiftUI
 
@@ -55,7 +56,7 @@ package final class RemoveFromMachineModel {
     package var reasonOff: String? {
         if facts.workspaces > 0 {
             let count = facts.workspaces
-            return "\(facts.machine) still has \(count) workspace\(count == 1 ? "" : "s") of \(facts.project): merge "
+            return "\(facts.machine) still has \(plural(count, "workspace")) of \(facts.project): merge "
                 + "or delete \(count == 1 ? "it" : "them") first."
         }
         if tabsOpen { return "Close the tabs of \(facts.project) on \(facts.machine) first." }
@@ -72,7 +73,7 @@ package final class RemoveFromMachineModel {
         var lines: [String] = []
         if facts.uncommitted > 0 {
             let count = facts.uncommitted
-            lines.append("\(count) uncommitted change\(count == 1 ? "" : "s") in its main checkout")
+            lines.append(plural(count, "uncommitted change") + " in its main checkout")
         }
         if !facts.branchesOnlyHere.isEmpty {
             lines.append(

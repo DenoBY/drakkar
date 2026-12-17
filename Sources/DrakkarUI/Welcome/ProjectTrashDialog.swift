@@ -252,7 +252,7 @@ private final class TrashBody: FlippedView, DialogBody {
         }
         let count = facts.workspaces.count
         if count > 0 {
-            var name = count == 1 ? "1 workspace" : "\(count) workspaces"
+            var name = plural(count, "workspace")
             if let server = facts.server {
                 name += " on \(server)"
             } else if facts.keptOn != nil {
@@ -275,7 +275,7 @@ private final class TrashBody: FlippedView, DialogBody {
             )
         }
         if !facts.copies.isEmpty {
-            let copies = facts.copies.count == 1 ? "1 agent copy" : "\(facts.copies.count) agent copies"
+            let copies = plural(facts.copies.count, "agent copy", "agent copies")
             lines.append(
                 TrashLine(icon: .branch, text: [(copies, false)], size: ProjectTrashDialog.size(facts.copyBytes))
             )
@@ -342,12 +342,12 @@ private final class TrashBody: FlippedView, DialogBody {
             warn(text)
         }
         for copy in facts.uncommitted {
-            warn([("\(copy.copy): \(copy.files) uncommitted \(copy.files == 1 ? "file" : "files")", false)])
+            warn([("\(copy.copy): " + plural(copy.files, "uncommitted file"), false)])
         }
         if !facts.unpushed.isEmpty {
             let shown = facts.unpushed.prefix(3).map { branch in
                 guard let commits = branch.commits else { return "\(branch.branch): not pushed anywhere" }
-                return "\(branch.branch): \(commits) \(commits == 1 ? "commit" : "commits") not on origin"
+                return "\(branch.branch): \(plural(commits, "commit")) not on origin"
             }
             let more = facts.unpushed.count > 3 ? " · \(facts.unpushed.count - 3) more" : ""
             warn([(shown.joined(separator: " · ") + more, false)])

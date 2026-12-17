@@ -116,7 +116,7 @@ final class InboxCountsLine: FlippedView {
             if counts.high > 0 { plaques.append(("● \(counts.high) high", .high)) }
             if counts.normal > 0 { plaques.append(("\(counts.normal) normal", .neutral)) }
         }
-        if tasks > 0 { plaques.append((tasks == 1 ? "1 task" : "\(tasks) tasks", .neutral)) }
+        if tasks > 0 { plaques.append((plural(tasks, "task"), .neutral)) }
         return plaques
     }
 
