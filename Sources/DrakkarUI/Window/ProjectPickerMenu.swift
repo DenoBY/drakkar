@@ -19,15 +19,15 @@ private enum PickerMetrics {
     static let rowHeight: CGFloat = DesignTokens.Size.s40
     static let tile: CGFloat = DesignTokens.Size.s26
     static let columnGap: CGFloat = DesignTokens.Space.s10
-    static let groupedLeft = Scale.length(22)
+    static let groupedLeft: CGFloat = DesignTokens.Space.s22
     /// `min-width` of the age of a recent project.
-    static let whenMinWidth = Scale.length(22)
+    static let whenMinWidth: CGFloat = DesignTokens.Size.s22
     /// Between a project's name and the label of its server.
     static let labelGap: CGFloat = DesignTokens.Space.s6
     /// The `window 2` tag: `padding: 0 6px`, 4-point corners.
     static let tagPadding: CGFloat = DesignTokens.Space.s6
     /// Divider: `height: 1px; margin: 5px 4px`.
-    static let dividerMargin = Scale.length(5)
+    static let dividerMargin: CGFloat = DesignTokens.Space.s5
     static let dividerInset: CGFloat = DesignTokens.Space.s4
     /// Nothing found: `padding: 14px 8px 12px; gap: 4px`.
     static let emptyTop: CGFloat = DesignTokens.Space.s14

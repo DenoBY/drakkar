@@ -148,7 +148,9 @@
   --space-2: 2px;
   --space-3: 3px;
   --space-4: 4px;
+  --space-5: 5px;
   --space-6: 6px;
+  --space-7: 7px;
   --space-8: 8px;
   --space-10: 10px;
   --space-12: 12px;
@@ -156,6 +158,7 @@
   --space-16: 16px;
   --space-18: 18px;
   --space-20: 20px;
+  --space-22: 22px;
   --space-24: 24px;
   --space-28: 28px;
 
@@ -192,6 +195,7 @@
   --size-16: 16px;
   --size-18: 18px;
   --size-20: 20px;
+  --size-22: 22px;
   --size-24: 24px;
   --size-26: 26px;
   --size-28: 28px;

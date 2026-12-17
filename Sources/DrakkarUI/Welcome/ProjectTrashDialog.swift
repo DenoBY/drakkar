@@ -11,7 +11,7 @@ private enum TrashDialogMetrics {
     static let rowPadding: CGFloat = DesignTokens.Space.s3
     static let icon: CGFloat = 14
     /// A caption's height, its text at the bottom.
-    static let captionHeight = Scale.length(22)
+    static let captionHeight: CGFloat = DesignTokens.Size.s22
 }
 
 /// Move to Trash… and Delete on <server>…: what goes, what stays and what would be lost, then Cancel and the

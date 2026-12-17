@@ -11,7 +11,7 @@ private enum ErrorCardMetrics {
     static let top: CGFloat = DesignTokens.Space.s8
     static let right: CGFloat = DesignTokens.Space.s6
     static let bottom: CGFloat = DesignTokens.Space.s10
-    static let dotTop = Scale.length(5)
+    static let dotTop: CGFloat = DesignTokens.Space.s5
     static let close: CGFloat = 22
     static let closeIcon: CGFloat = 12
     static let titleHeight: CGFloat = DesignTokens.Size.s18

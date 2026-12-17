@@ -11,11 +11,11 @@ private enum NoticeMetrics {
     static let rowPaddingVertical: CGFloat = DesignTokens.Space.s8
     static let rowPaddingSide: CGFloat = DesignTokens.Space.s8
     static let pinnedPaddingTop: CGFloat = DesignTokens.Space.s6
-    static let pinnedPaddingBottom = Scale.length(7)
+    static let pinnedPaddingBottom: CGFloat = DesignTokens.Space.s7
     static let close: CGFloat = 22
     static let closeIcon: CGFloat = 12
     /// The title line of a notice in the stack, as tall as ×.
-    static let titleHeight = Scale.length(22)
+    static let titleHeight: CGFloat = DesignTokens.Size.s22
     /// The title line of a history row.
     static let rowTitleHeight: CGFloat = DesignTokens.Size.s18
     /// Under the title line: 4 in the stack, 2 on a history row.

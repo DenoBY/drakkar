@@ -10,7 +10,7 @@ enum TerminalFindMetrics {
     static let trailing = DesignTokens.Space.s16
     static let height = FilesMetrics.findRowHeight
     /// The card's padding: `0 4px 0 5px`.
-    static let leadingPadding = Scale.length(5)
+    static let leadingPadding: CGFloat = DesignTokens.Space.s5
     static let trailingPadding = DesignTokens.Space.s4
     static let gap = DesignTokens.Space.s6
     static let fieldWidth = Scale.length(236)

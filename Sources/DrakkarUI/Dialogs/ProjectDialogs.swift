@@ -17,7 +17,7 @@ private enum ProjectDialogMetrics {
     static let lineHeight: CGFloat = DesignTokens.Size.s18
     static let lineWidth = Scale.length(400)
     /// The status line: dot 8 points at 5 down, text after a 16-point column, detail 6 points after.
-    static let dotTop = Scale.length(5)
+    static let dotTop: CGFloat = DesignTokens.Space.s5
     static let dotColumn: CGFloat = DesignTokens.Size.s16
     static let detailGap: CGFloat = DesignTokens.Space.s6
     /// The note under "Don't ask again" lines up with its text: checkbox 14 + gap 8.

@@ -39,7 +39,7 @@ enum BacklogMetrics {
     static let statusColumn = Scale.length(96)
     static let timeColumn = Scale.length(72)
     /// A chip: `padding: 0 5px`, 16-point lines and a border; 6 between chips.
-    static let chipPadding = Scale.length(5)
+    static let chipPadding: CGFloat = DesignTokens.Space.s5
     static let chipHeight: CGFloat = DesignTokens.Size.s18
     static let chipGap: CGFloat = DesignTokens.Space.s6
     /// A line of the card's project chips and its +: the + is 20 square.
@@ -65,7 +65,7 @@ enum BacklogMetrics {
     /// The box of a task in progress: `padding: 10px 12px; gap: 6px`, radius 8; the branch 22 in.
     static let boxPadding = Scale.size(width: 12, height: 10)
     static let boxGap: CGFloat = DesignTokens.Space.s6
-    static let boxIndent = Scale.length(22)
+    static let boxIndent: CGFloat = DesignTokens.Space.s22
     static let boxLine: CGFloat = DesignTokens.Size.s18
     /// Cancel and Save in the card: 30 tall.
     static let editButtonHeight: CGFloat = DesignTokens.Size.s30

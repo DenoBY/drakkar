@@ -21,9 +21,9 @@ package enum WorkspaceSettingsMetrics {
     static let sharingWidth = Scale.length(120)
     static let sharingHeight: CGFloat = DesignTokens.Size.s26
     static let fieldInsets = EdgeInsets(
-        top: Scale.length(7),
+        top: DesignTokens.Space.s7,
         leading: DesignTokens.Space.s10,
-        bottom: Scale.length(7),
+        bottom: DesignTokens.Space.s7,
         trailing: DesignTokens.Space.s10
     )
     static let fieldLine = Scale.length(19)
@@ -38,11 +38,11 @@ package enum WorkspaceSettingsMetrics {
     )
     static let copyClose: CGFloat = 11
     /// The warning under a synced line git sees: `padding: 0 8px 7px 10px`, a 13-point icon.
-    static let visibleBottom = Scale.length(7)
+    static let visibleBottom: CGFloat = DesignTokens.Space.s7
     static let visibleIcon: CGFloat = 13
     /// `copy | sync` of a copy line: segments 18 tall, `padding: 0 7px`.
     static let modeHeight: CGFloat = DesignTokens.Size.s18
-    static let modePadding = Scale.length(7)
+    static let modePadding: CGFloat = DesignTokens.Space.s7
     /// The segments sit this far inside the control's border.
     static let modeInset: CGFloat = 1
     /// The menu of Add file or folder.

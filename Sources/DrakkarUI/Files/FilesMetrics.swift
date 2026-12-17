@@ -35,7 +35,7 @@ enum FilesMetrics {
     /// The lock before "No permission to read this folder".
     static let treeNoteIcon: CGFloat = 13
     /// The `ignored` chip in Open file and Find in files: `padding: 0 5px`, a 15-point line in a 1-point border, radius 4.
-    static let ignoredChipPadding = Scale.length(5)
+    static let ignoredChipPadding: CGFloat = DesignTokens.Space.s5
     static let ignoredChipHeight = Scale.length(17)
     static let ignoredChipRadius = DesignTokens.Radius.xs
     static let ignoredChipFont = CGFloat(DesignTokens.Text.monoTiny.size)
@@ -155,7 +155,7 @@ enum FilesMetrics {
     /// Find bar: field 320 × 28, options 24 × 22, the match label at least 64 wide.
     static let findFieldWidth = Scale.length(320)
     static let findBarOption: CGFloat = DesignTokens.Size.s24
-    static let findBarOptionHeight = Scale.length(22)
+    static let findBarOptionHeight: CGFloat = DesignTokens.Size.s22
     static let findReplaceIndent = Scale.length(40)
     /// The Replace row: `min-height: 36px`.
     static let findReplaceRow: CGFloat = DesignTokens.Size.s36
