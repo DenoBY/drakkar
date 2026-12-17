@@ -123,7 +123,7 @@ final class SessionsHarness {
             leftBehind: HostWorktrees(client: thisMac.client),
             createFolder: { try FolderMaker().make(at: $0) }
         )
-        store = AppStore(services: services, thisMac: thisMac)
+        store = AppStore(services: services, thisMac: thisMac, commandShortcut: Keymap.keys(ofNamed:in:))
         hooks.sessions = mode
         coordinator = WindowCoordinator(
             store: store,

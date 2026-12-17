@@ -595,7 +595,12 @@ package enum Keymap {
 
     /// The shortcuts of `keymap` for the commands a text of the State names.
     package static func commandKeys(in keymap: [String: String]) -> CommandKeys {
-        { keys(ofCommand: $0.rawValue, in: keymap) }
+        { keys(ofNamed: $0, in: keymap) }
+    }
+
+    /// The shortcut `keymap` gives the command a text of the State names.
+    package static func keys(ofNamed command: NamedCommand, in keymap: [String: String]) -> String? {
+        keys(ofCommand: command.rawValue, in: keymap)
     }
 
     /// A tooltip of `name` with the shortcut of the app menu command `id`, as `New tab (⌘T)`; `name`

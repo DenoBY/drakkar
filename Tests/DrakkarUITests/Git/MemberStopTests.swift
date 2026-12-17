@@ -40,7 +40,11 @@ struct MemberStopTests {
         #expect(stop.project == "web")
         #expect(root.inProgress == nil)
 
-        let app = AppStore(services: folder.store.services, thisMac: .inProcess())
+        let app = AppStore(
+            services: folder.store.services,
+            thisMac: .inProcess(),
+            commandShortcut: Keymap.keys(ofNamed:in:)
+        )
         root.app = app
         let model = WindowModel()
         model.projects = [root]

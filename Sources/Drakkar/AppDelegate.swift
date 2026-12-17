@@ -276,7 +276,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         services.serverTerminals = serverTerminals
         services.machineCache = FileMachineCache(folder: folder)
         self.serverTerminals = serverTerminals
-        let store = AppStore(services: services, thisMac: thisMac)
+        let store = AppStore(services: services, thisMac: thisMac, commandShortcut: Keymap.keys(ofNamed:in:))
         let git = GitFeature(services: GitScreenServices(details: thisMacGit, files: thisMacFiles))
         git.install(in: hooks)
         self.git = git

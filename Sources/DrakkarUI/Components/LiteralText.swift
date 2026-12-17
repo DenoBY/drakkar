@@ -21,23 +21,21 @@ private struct LiteralTextProbe: NSViewRepresentable {
 
 final class LiteralTextProbeView: NSView {
     private var focusObservation: NSKeyValueObservation?
-    private var literal: LiteralEdit?
+    /// The field this probe turned literal, with its own completion to give back.
+    private var edited: (field: NSTextField, completion: Bool)?
+    /// The shared field editor this probe turned literal, or took on from another literal field.
+    private weak var editor: NSTextView?
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         focusObservation = nil
-        restore()
+        release()
         guard let window else { return }
         focusObservation = window.observe(\.firstResponder, options: [.initial]) { [weak self] _, _ in
             MainActor.assumeIsolated {
-                // The field editor becomes first responder before the field makes itself its delegate, so the probes
-                // look a hop later: in one hop every probe gives its settings back, in the next one takes them, and
-                // never takes another probe's literal ones for the editor's own. The main actor keeps that order.
-                self?.restoreUnlessEditing()
-                Task { @MainActor in
-                    self?.restoreUnlessEditing()
-                    Task { @MainActor in self?.firstResponderChanged() }
-                }
+                self?.look()
+                // The field editor becomes first responder before the field makes itself its delegate.
+                Task { @MainActor in self?.look() }
             }
         }
     }
@@ -46,23 +44,34 @@ final class LiteralTextProbeView: NSView {
 
     override func isAccessibilityElement() -> Bool { false }
 
-    private func firstResponderChanged() {
-        guard let editor = window?.firstResponder as? NSTextView, editor.isFieldEditor,
-            let field = editor.delegate as? NSTextField, covers(field)
-        else {
-            restore()
-            return
+    /// Turns the field editor literal while it edits the field under this view, and gives it back otherwise; it looks
+    /// only at what is now, so the probes of a window may look in any order.
+    private func look() {
+        let editor = (window?.firstResponder as? NSTextView).flatMap { $0.isFieldEditor ? $0 : nil }
+        if let editor, let field = editor.delegate as? NSTextField, covers(field) {
+            take(editor, editing: field)
+        } else {
+            release()
+            if let editor { LiteralEditing.restoreIfLeft(editor) }
         }
-        guard literal?.editor !== editor || literal?.field !== field else { return }
-        restore()
-        literal = LiteralEdit(editor: editor, field: field, shared: SharedEditorSettings(of: editor, field: field))
-        SharedEditorSettings.literal.apply(to: editor, field: field)
     }
 
-    private func restoreUnlessEditing() {
-        guard let literal else { return }
-        let stillEditing = window?.firstResponder === literal.editor && literal.editor.delegate === literal.field
-        if !stillEditing { restore() }
+    private func take(_ editor: NSTextView, editing field: NSTextField) {
+        if edited?.field !== field {
+            release()
+            edited = (field, field.isAutomaticTextCompletionEnabled)
+            field.isAutomaticTextCompletionEnabled = false
+        }
+        self.editor = editor
+        LiteralEditing.take(editor, for: self)
+    }
+
+    private func release() {
+        if let edited { edited.field.isAutomaticTextCompletionEnabled = edited.completion }
+        edited = nil
+        guard let editor else { return }
+        self.editor = nil
+        LiteralEditing.give(editor, from: self)
     }
 
     /// True when `field` lies over this view: SwiftUI puts the field and its background side by side.
@@ -72,70 +81,92 @@ final class LiteralTextProbeView: NSView {
         let ownFrame = convert(bounds, to: nil)
         return ownFrame.contains(NSPoint(x: fieldFrame.midX, y: fieldFrame.midY))
     }
+}
 
-    private func restore() {
-        guard let literal else { return }
-        self.literal = nil
-        literal.shared.apply(to: literal.editor, field: literal.field)
+/// A shared field editor turned literal: its own settings to give back, and the probe whose field it edits now, which
+/// a probe whose field it edited before passes it on to without giving the settings back.
+private final class LiteralEditing {
+    weak var owner: LiteralTextProbeView?
+    let shared: SharedEditorSettings
+
+    // Safe: only its address is used, as an associated object's key; its value is never read or written.
+    nonisolated(unsafe) private static var key: UInt8 = 0
+
+    private init(owner: LiteralTextProbeView, shared: SharedEditorSettings) {
+        self.owner = owner
+        self.shared = shared
+    }
+
+    private static func of(_ editor: NSTextView) -> LiteralEditing? {
+        objc_getAssociatedObject(editor, &key) as? LiteralEditing
+    }
+
+    /// Turns `editor` literal for `probe`, keeping its own settings once: an editor literal already stays so.
+    static func take(_ editor: NSTextView, for probe: LiteralTextProbeView) {
+        if let literal = of(editor) {
+            literal.owner = probe
+            return
+        }
+        let literal = LiteralEditing(owner: probe, shared: SharedEditorSettings(of: editor))
+        objc_setAssociatedObject(editor, &key, literal, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+        SharedEditorSettings.literal.apply(to: editor)
+    }
+
+    /// Gives `editor` its settings back, unless another probe's field took it on.
+    static func give(_ editor: NSTextView, from probe: LiteralTextProbeView) {
+        guard let literal = of(editor), literal.owner === probe || literal.owner == nil else { return }
+        restore(editor, literal)
+    }
+
+    /// Gives `editor` its settings back when the probe that kept it literal is gone.
+    static func restoreIfLeft(_ editor: NSTextView) {
+        guard let literal = of(editor), literal.owner == nil else { return }
+        restore(editor, literal)
+    }
+
+    private static func restore(_ editor: NSTextView, _ literal: LiteralEditing) {
+        objc_setAssociatedObject(editor, &key, nil, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+        literal.shared.apply(to: editor)
     }
 }
 
-/// The field a ``LiteralTextProbeView`` turned literal, with the shared editor's settings to give back.
-private struct LiteralEdit {
-    let editor: NSTextView
-    let field: NSTextField
-    let shared: SharedEditorSettings
-}
-
-/// What ``LiteralTextProbeView`` changes of the shared field editor and its field.
+/// What ``LiteralTextProbeView`` changes of the shared field editor.
 private struct SharedEditorSettings {
     var prediction: NSTextInputTraitType
     var spellingCorrection: Bool
     var replacement: Bool
     var quotes: Bool
     var dashes: Bool
-    var completion: Bool
 
     static let literal = SharedEditorSettings(
         prediction: .no,
         spellingCorrection: false,
         replacement: false,
         quotes: false,
-        dashes: false,
-        completion: false
+        dashes: false
     )
 
-    init(
-        prediction: NSTextInputTraitType,
-        spellingCorrection: Bool,
-        replacement: Bool,
-        quotes: Bool,
-        dashes: Bool,
-        completion: Bool
-    ) {
+    init(prediction: NSTextInputTraitType, spellingCorrection: Bool, replacement: Bool, quotes: Bool, dashes: Bool) {
         self.prediction = prediction
         self.spellingCorrection = spellingCorrection
         self.replacement = replacement
         self.quotes = quotes
         self.dashes = dashes
-        self.completion = completion
     }
 
-    init(of editor: NSTextView, field: NSTextField) {
+    init(of editor: NSTextView) {
         prediction = editor.inlinePredictionType
         spellingCorrection = editor.isAutomaticSpellingCorrectionEnabled
         replacement = editor.isAutomaticTextReplacementEnabled
         quotes = editor.isAutomaticQuoteSubstitutionEnabled
         dashes = editor.isAutomaticDashSubstitutionEnabled
-        completion = field.isAutomaticTextCompletionEnabled
     }
 
-    func apply(to editor: NSTextView, field: NSTextField) {
+    func apply(to editor: NSTextView) {
         editor.inlinePredictionType = prediction
         editor.isAutomaticSpellingCorrectionEnabled = spellingCorrection
         editor.isAutomaticTextReplacementEnabled = replacement
         editor.isAutomaticQuoteSubstitutionEnabled = quotes
         editor.isAutomaticDashSubstitutionEnabled = dashes
-        field.isAutomaticTextCompletionEnabled = completion
     }
 }

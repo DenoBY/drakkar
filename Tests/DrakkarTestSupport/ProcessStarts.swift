@@ -46,6 +46,19 @@ package enum ProcessStarts {
         return kept
     }
 
+    /// Makes a pipe in the start's turn, both ends close-on-exec: a program another test starts holds no end of it, and
+    /// its writer fails once this process closed the reader.
+    package static func pipe() -> Pipe {
+        turn.lock()
+        defer { turn.unlock() }
+        let pipe = Pipe()
+        for end in [pipe.fileHandleForReading, pipe.fileHandleForWriting] {
+            let descriptor = end.fileDescriptor
+            _ = fcntl(descriptor, F_SETFD, fcntl(descriptor, F_GETFD) | FD_CLOEXEC)
+        }
+        return pipe
+    }
+
     /// Writes `text` to `file` as a new file mode 755 in the start's turn, making the folders it needs.
     ///
     /// The file is new even where one was: a descriptor of the old one that a child got keeps no hold on it.

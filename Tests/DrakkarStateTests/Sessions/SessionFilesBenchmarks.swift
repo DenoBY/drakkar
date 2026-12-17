@@ -149,7 +149,8 @@ struct SessionFilesBenchmarks {
                 leftBehind: MachineProcesses.onThisMac(),
                 createFolder: { try FolderMaker().make(at: $0) }
             ),
-            thisMac: .inProcess()
+            thisMac: .inProcess(),
+            commandShortcut: { _, _ in nil }
         )
     }
 

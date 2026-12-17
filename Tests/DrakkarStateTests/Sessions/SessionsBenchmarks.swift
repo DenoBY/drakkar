@@ -51,7 +51,8 @@ struct SessionsBenchmarks {
                 leftBehind: MachineProcesses.onThisMac(),
                 createFolder: { try FolderMaker().make(at: $0) }
             ),
-            thisMac: .inProcess()
+            thisMac: .inProcess(),
+            commandShortcut: { _, _ in nil }
         )
         let folders = [root] + ["billing", "orders", "docs", "gone"].map { root.appending(path: ".worktrees/\($0)") }
         let now = Date()

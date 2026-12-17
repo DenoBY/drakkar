@@ -31,7 +31,11 @@ struct UpdateRestartTests {
 
         init() throws {
             bench = try BenchProject(name: "drakkar")
-            app = AppStore(services: bench.store.services, thisMac: .inProcess())
+            app = AppStore(
+                services: bench.store.services,
+                thisMac: .inProcess(),
+                commandShortcut: Keymap.keys(ofNamed:in:)
+            )
             updates = AppUpdates(updater: updater, currentVersion: "0.1.0", app: app)
             app.updates = updates
             updates.start()

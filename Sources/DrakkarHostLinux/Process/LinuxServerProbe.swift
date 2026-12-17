@@ -93,11 +93,8 @@ private final class ProcProcesses: ProbedProcesses {
     let table: ProcTable
     private lazy var childrenByParent: [Int32: [Int32]] = {
         var children: [Int32: [Int32]] = [:]
-        for pid in table.allPIDs() {
-            guard let parent = ProcTable.statFields(try? POSIX.readAll("\(root)/\(pid)/stat"))?.parent else {
-                continue
-            }
-            children[parent, default: []].append(pid)
+        for (pid, stat) in table.stats() {
+            children[stat.parent, default: []].append(pid)
         }
         return children
     }()

@@ -239,7 +239,8 @@ final class DiskWorkspaces {
             .stopping(with: leftBehind)
             .occupying(with: occupancy)
             .automating(with: automations),
-            thisMac: thisMac
+            thisMac: thisMac,
+            commandShortcut: { _, _ in nil }
         )
         // The app connects this Mac's host first thing at its start: a test that never starts it reaches the host's
         // keeper of the trash too.
@@ -421,7 +422,8 @@ final class DiskWorkspaces {
             .stopping(with: leftBehind)
             .occupying(with: occupancy)
             .automating(with: automations),
-            thisMac: thisMac
+            thisMac: thisMac,
+            commandShortcut: { _, _ in nil }
         )
         center = Self.reviewCenter(details: client)
         center.delegate = terminals

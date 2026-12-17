@@ -115,7 +115,7 @@ final class WindowHarness {
         }
         // The "+" menu with servers lists the projects that live only on them.
         if state == "remote-picker" { services.appState = DemoAppState(projects: RemoteScreensHarness.serverProjects) }
-        store = AppStore(services: services, thisMac: thisMac)
+        store = AppStore(services: services, thisMac: thisMac, commandShortcut: Keymap.keys(ofNamed:in:))
         if let width = environment["DRAKKAR_HARNESS_SIDEBAR"].flatMap(Double.init) { store.resizeSidebar(to: width) }
         welcome = WelcomeStore(app: store, finder: DemoFinder(root: root), home: root)
         pool = TerminalPool(app: terminalApp, store: store, files: LocalMacFiles())

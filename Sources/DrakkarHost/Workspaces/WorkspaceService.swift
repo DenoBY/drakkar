@@ -398,7 +398,7 @@ struct WorkspaceService: CallService {
         _ body: @escaping @Sendable (CreationJob<ScriptLine>) async -> RanScript?
     ) -> CallReply {
         let job = CreationJob<ScriptLine>()
-        runs.start(id) {
+        runs.start(id, in: background) {
             job.end(with: .done(ScriptAnswer(ran: await body(job))))
         }
         return .live { await job.follow(into: $0) }

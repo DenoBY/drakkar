@@ -1279,9 +1279,9 @@ package actor HostEngine {
 
     /// Stops the engine, as its daemon ends or the app quits, and returns once it stopped.
     ///
-    /// It takes no new connection or call, ends its own background work, the servers its gateway keeps with their
-    /// processes and its clients' connections, and keeps the session index; the machine's sessions, terminals and
-    /// automation runs go on. A second call waits for the same stop.
+    /// It takes no new connection or call, ends its own background work, the workspaces' setups and teardowns and the
+    /// servers its gateway keeps with their processes and its clients' connections, and keeps the session index; the
+    /// machine's sessions, terminals and automation runs go on. A second call waits for the same stop.
     package func stop() async {
         if let stopping { return await stopping.value }
         let services = stopServices()
@@ -1292,13 +1292,16 @@ package actor HostEngine {
 
     /// What the engine's stop ends, in order.
     private func stopServices() -> ServiceGroup {
-        let (background, hookOrder, sessionIndex) = (background, hookOrder, sessionIndex)
+        let (background, hookOrder, sessionIndex, scripts) = (background, hookOrder, sessionIndex, maker.scripts)
         let stop = ServiceGroup.Wait.ownWork
         let processStop = ServiceGroup.Wait.processes
         return ServiceGroup(
             [
                 ServiceGroup.Entry("the engine's follow-ups", waits: stop) { await self.cancelFollowUps() },
                 ServiceGroup.Entry("the hooks queued", waits: stop) { await hookOrder.enqueue {}.value(or: ()) },
+                ServiceGroup.Entry("the workspaces' setups and teardowns", waits: processStop) {
+                    await scripts.stopAll()
+                },
                 ServiceGroup.Entry("the connections' servers", waits: processStop) {
                     await self.heldConnectionGateway?.stopAll()
                 },

@@ -1,3 +1,4 @@
+import DrakkarModel
 import DrakkarTestSupport
 import Foundation
 import Synchronization
@@ -10,14 +11,15 @@ struct ScriptRunsTests {
     @Test("A stop reaches the run it names, and one that came before its run stops it as it starts")
     func stops() async throws {
         let runs = ScriptRuns()
+        let bag = TaskBag()
         let stopped = Mutex<[String]>([])
         let (first, early) = (UUID(), UUID())
-        runs.start(first) {
+        runs.start(first, in: bag) {
             try? await Task.sleep(for: .seconds(60))
             if Task.isCancelled { stopped.withLock { $0.append("first") } }
         }
         runs.stop(early)
-        runs.start(early) {
+        runs.start(early, in: bag) {
             if Task.isCancelled { stopped.withLock { $0.append("early") } }
         }
         runs.stop(first)
@@ -26,7 +28,7 @@ struct ScriptRunsTests {
         // A stop of a run that ended stops nothing that comes later under another id.
         runs.stop(first)
         let later = Mutex(false)
-        runs.start(UUID()) { later.withLock { $0 = !Task.isCancelled } }
+        runs.start(UUID(), in: bag) { later.withLock { $0 = !Task.isCancelled } }
         #expect(await eventually { later.withLock { $0 } })
     }
 

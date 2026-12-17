@@ -232,10 +232,12 @@ package final class AppStore {
     @ObservationIgnored var purgeActivities: [UUID: ActivityHandle] = [:]
     /// Follows the projects' purges, as tests do.
     @ObservationIgnored package weak var purgeDelegate: (any ProjectPurgeDelegate)?
+    private let commandShortcut: CommandShortcut
     /// The shortcuts ``settings`` give the commands a text names.
-    ///
-    /// The UI fills it: the keymap's defaults live there. Until then a text names no shortcut.
-    @ObservationIgnored package var commandKeys: CommandKeys = { _ in nil }
+    package var commandKeys: CommandKeys {
+        let (shortcut, keymap) = (commandShortcut, settings.keymap)
+        return { shortcut($0, keymap) }
+    }
     /// The tabs of projects that live only on a server, waiting at launch for what is known of their servers.
     @ObservationIgnored var serverTabsToRestore: [ServerTabToRestore] = []
     /// True once the servers and what this Mac kept of them are read: the tabs of projects that live only on a server
@@ -340,7 +342,9 @@ package final class AppStore {
     /// - Parameters:
     ///   - services: The services the stores call.
     ///   - thisMac: This Mac's host, which only ``machines`` connects to.
-    package init(services: StoreServices, thisMac: LocalHost) {
+    ///   - commandShortcut: The shortcut a keymap gives a command a text names.
+    package init(services: StoreServices, thisMac: LocalHost, commandShortcut: @escaping CommandShortcut) {
+        self.commandShortcut = commandShortcut
         var services = services
         services.thisMacId = thisMac.hostId
         self.services = services

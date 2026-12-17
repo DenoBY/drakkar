@@ -91,7 +91,8 @@ final class GitHarness {
                 leftBehind: HostWorktrees(client: thisMac.client),
                 createFolder: { try FolderMaker().make(at: $0) }
             ),
-            thisMac: thisMac
+            thisMac: thisMac,
+            commandShortcut: Keymap.keys(ofNamed:in:)
         )
         feature = GitFeature(services: GitScreenServices(details: git, files: HostProjectFiles(client: thisMac.client)))
         feature.install(in: hooks)

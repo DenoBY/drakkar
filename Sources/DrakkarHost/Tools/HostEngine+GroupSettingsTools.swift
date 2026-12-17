@@ -314,35 +314,47 @@ extension HostEngine {
         folder: String,
         projects: [String]
     ) -> Task<[(name: String, run: WorkspaceCommandRun?)], Never> {
-        let command = { (target: GroupRunTarget) in (full ? target.settings.fullSetup : target.settings.setup) ?? "" }
+        let command = Self.command(full: full)
         // Running from the check on, with no await between: a call or a Delete alongside is refused.
         markRunning(folder, RunningSetup(isFull: full, command: targets.first.map(command) ?? ""))
-        return Task {
-            defer { self.markRunning(folder, nil) }
-            var ran: [(name: String, run: WorkspaceCommandRun?)] = []
-            for target in targets {
-                // Stop setup of the folder: the projects after the one it stopped do not run.
-                if self.settingsRuns.stopped.contains(folder) { break }
-                let key = PathKey.normalized(target.worktree)
-                let running = RunningSetup(isFull: full, command: command(target))
-                self.markRunning(folder, running)
-                self.markRunning(key, running)
-                let request = ScriptRequest(
-                    script: full ? .fullSetup : .setup,
-                    workspace: target.worktree,
-                    project: target.project,
-                    preferences: target.preferences,
-                    variables: .marker(projects: projects)
-                )
-                let result = await self.runStoppable(as: [folder, key]) { await self.runScript(request) }
-                self.markRunning(key, nil)
-                if let result {
-                    await self.runLog.change(.record(result.run, as: full ? .fullSetup : .setup, workspace: key))
-                }
-                ran.append((target.name, result?.run))
+        return background.run { await self.runGroupSetups(targets, full: full, folder: folder, projects: projects) }
+    }
+
+    private static func command(full: Bool) -> @Sendable (GroupRunTarget) -> String {
+        { target in (full ? target.settings.fullSetup : target.settings.setup) ?? "" }
+    }
+
+    private func runGroupSetups(
+        _ targets: [GroupRunTarget],
+        full: Bool,
+        folder: String,
+        projects: [String]
+    ) async -> [(name: String, run: WorkspaceCommandRun?)] {
+        defer { markRunning(folder, nil) }
+        let command = Self.command(full: full)
+        var ran: [(name: String, run: WorkspaceCommandRun?)] = []
+        for target in targets {
+            // Stop setup of the folder: the projects after the one it stopped do not run.
+            if settingsRuns.stopped.contains(folder) { break }
+            let key = PathKey.normalized(target.worktree)
+            let running = RunningSetup(isFull: full, command: command(target))
+            markRunning(folder, running)
+            markRunning(key, running)
+            let request = ScriptRequest(
+                script: full ? .fullSetup : .setup,
+                workspace: target.worktree,
+                project: target.project,
+                preferences: target.preferences,
+                variables: .marker(projects: projects)
+            )
+            let result = await runStoppable(as: [folder, key]) { await self.runScript(request) }
+            markRunning(key, nil)
+            if let result {
+                await runLog.change(.record(result.run, as: full ? .fullSetup : .setup, workspace: key))
             }
-            return ran
+            ran.append((target.name, result?.run))
         }
+        return ran
     }
 
     // MARK: - Trial
@@ -373,7 +385,7 @@ extension HostEngine {
         guard let layout = project.layout else { return refuse(Self.notReadYet(project)) }
         // Re-check after await: a trial may have started meanwhile.
         if let running = settingsRuns.trials[key] { return await answer(running, asked: named, key: key) }
-        let task = Task {
+        let task = background.run {
             await self.runGroupTrial(chosen, in: project, layout: layout, preferences, agentID: agentID)
         }
         settingsRuns.trials[key] = EngineTrial(task: task, projects: chosen.map(\.name), named: named)

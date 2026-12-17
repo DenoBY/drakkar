@@ -1,3 +1,4 @@
+import DrakkarModel
 import Synchronization
 
 #if canImport(FoundationEssentials)
@@ -28,14 +29,14 @@ final class ScriptRuns: Sendable {
 
     private let state = Mutex(State())
 
-    /// Starts `body` as the run `id` names, which a stop then reaches.
-    func start(_ id: UUID, _ body: @escaping @Sendable () async -> Void) {
+    /// Starts `body` in `background` as the run `id` names, which a stop then reaches.
+    func start(_ id: UUID, in background: TaskBag, _ body: @escaping @Sendable () async -> Void) {
         state.withLock { state in
             let early = state.early.firstIndex(of: id)
             if let early { state.early.remove(at: early) }
             let isStopped = early != nil
             // Created under the lock: the run's end, which takes the lock, comes after it is registered.
-            let task = Task {
+            let task = background.run {
                 if isStopped { Self.cancelCurrentTask() }
                 await body()
                 self.finished(id)

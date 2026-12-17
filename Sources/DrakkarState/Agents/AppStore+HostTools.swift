@@ -58,11 +58,8 @@ extension AppStore {
         )
         do {
             return .success(try await agentPlacements.tool(params))
-        } catch let error as HostError {
-            return .failure(error)
         } catch {
-            // The window's calls ended: the call never went out.
-            return .failure(.cancelled)
+            return .failure(error)
         }
     }
 

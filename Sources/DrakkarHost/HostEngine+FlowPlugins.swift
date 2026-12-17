@@ -70,7 +70,7 @@ extension HostEngine {
             flowPlugins.roots[key] = Self.pluginRoot(key)
         }
         let previous = flowPlugins.pass
-        let pass = Task {
+        let pass = background.run {
             _ = await previous?.value
             return await self.runFlowPluginPass(keys)
         }

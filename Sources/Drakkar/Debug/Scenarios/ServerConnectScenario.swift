@@ -24,6 +24,7 @@ enum ServerConnectScenario {
             "Sources/DrakkarRemote/",
             "Sources/DrakkarUI/Machines/ConnectServerModel.swift",
             "Sources/DrakkarUI/Machines/ConnectServerView.swift",
+            "Sources/DrakkarUI/Components/LiteralText.swift",
             "Sources/DrakkarUI/Machines/MachineCard.swift",
             "Sources/DrakkarUI/Machines/MachineModels.swift",
             "Sources/DrakkarUI/Machines/MachineDetail.swift",
