@@ -12,6 +12,16 @@
 package protocol AgentDefinition: Sendable {
     /// The agent it describes.
     var kind: AgentKind { get }
+    /// The agent's name in sentences about itself, such as its sign-in: `Claude`.
+    var displayName: String { get }
+    /// The program's name in sentences, such as `Claude Code`.
+    var productName: String { get }
+    /// The mark before its name in Drakkar's interface, such as `✻`.
+    var mark: String { get }
+    /// The page that tells how to install the agent.
+    var installGuide: URL? { get }
+    /// What a person runs in a terminal to sign the agent in, such as `claude /login`.
+    var signInCommand: String { get }
     /// What general code knows of the agent's files, copies and locks.
     var profile: AgentProfile { get }
     /// The variables the agent's sessions set, which Drakkar drops from what it inherits.
@@ -47,6 +57,10 @@ package protocol AgentDefinition: Sendable {
     /// - Parameter code: The code.
     /// - Returns: The explanation, `nil` for a code the agent doesn't know.
     func headlessFailureExplanation(of code: String) -> RunFailureExplanation?
+
+    /// Returns whether the program keeps the variable `name` for itself: a value of it from elsewhere would change how
+    /// the program signs in, works or reaches the network.
+    func ownsVariable(_ name: String) -> Bool
 
     /// Returns what starts the agent in a pane for `request`, the same on this Mac and on a server.
     ///

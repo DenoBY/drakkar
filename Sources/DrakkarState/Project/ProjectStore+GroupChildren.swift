@@ -157,7 +157,7 @@ extension ProjectStore {
             NewWorkspaceRequest(
                 branchType: ChildWorkspaceNaming.branchType(request.type, offered: app?.settings.branchTypes ?? []),
                 branchName: ChildWorkspaceNaming.name(request.name, task: request.task),
-                agent: .defaultAgent,
+                agent: request.agent,
                 projects: projects,
                 task: request.task,
                 parent: parent.isMain ? nil : parent.path,

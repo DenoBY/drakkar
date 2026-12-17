@@ -27,6 +27,8 @@ package struct ChildWorkspaceRequest: Sendable, Hashable {
     package var projects: [ChildWorkspaceProject]
     /// The number of the backlog task the child is made for; it goes in progress there.
     package var backlogTask: Int?
+    /// The agent the child starts: its creator's.
+    package var agent: AgentKind
 
     package init(
         task: String,
@@ -34,7 +36,8 @@ package struct ChildWorkspaceRequest: Sendable, Hashable {
         type: String? = nil,
         base: ChildWorkspaceBase = .parent,
         projects: [ChildWorkspaceProject] = [],
-        backlogTask: Int? = nil
+        backlogTask: Int? = nil,
+        agent: AgentKind = .defaultAgent
     ) {
         self.task = task
         self.name = name
@@ -42,6 +45,7 @@ package struct ChildWorkspaceRequest: Sendable, Hashable {
         self.base = base
         self.projects = projects
         self.backlogTask = backlogTask
+        self.agent = agent
     }
 }
 
@@ -211,7 +215,7 @@ extension ProjectStore {
                 branchType: ChildWorkspaceNaming.branchType(request.type, offered: app?.settings.branchTypes ?? []),
                 branchName: ChildWorkspaceNaming.name(request.name, task: request.task),
                 base: base,
-                agent: .defaultAgent,
+                agent: request.agent,
                 task: request.task,
                 parent: parent.isMain ? nil : parent.path,
                 parentBranch: parentBranch,

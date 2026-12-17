@@ -286,10 +286,10 @@ package struct DiskWorkspaceMaker: WorkspaceMaker {
         return prepared
     }
 
-    /// Gives `folder` its own copy of the synced files of `base` (``AgentFileCopies``), recorded for the
-    /// default agent.
+    /// Gives `folder` its own copy of the synced files of `base` (``AgentFileCopies``), recorded for the agent
+    /// whose files they are (``AgentRegistry/fileSet(syncing:)``).
     func provideAgentFiles(from base: URL, into folder: URL, roots: [String]) async {
-        guard let files = agents[.defaultAgent]?.files else { return }
+        guard let files = agents.fileSet(syncing: roots) else { return }
         await AgentFileCopies.provide(from: base, into: folder, roots: roots, files: files, platform: platform)
     }
 

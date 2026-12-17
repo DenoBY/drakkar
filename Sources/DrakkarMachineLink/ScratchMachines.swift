@@ -37,9 +37,9 @@ package final class ScratchMachines {
         if waitsForSignIn == old { waitsForSignIn = new }
     }
 
-    /// The words of a start on `server` whose Claude sign-in expired.
+    /// The words of a start on `server` whose agent's sign-in expired.
     static func signInExpired(on server: String) -> String {
-        "Claude sign-in expired on \(server)."
+        "\(MachineFailure.signInExpiredTitle(on: server))."
     }
 
     // MARK: - From the window

@@ -220,7 +220,7 @@ package final class SettingsAutomationMachines {
     static func blocker(of health: MachineHealth?) -> MoveBlocker? {
         switch health {
         case .offline(let since)?: .offline(since: since)
-        case .failed(.signInExpired)?: .signedOut
+        case .failed(.signInExpired)?: .signedOut(.serverAgent)
         default: nil
         }
     }

@@ -206,7 +206,8 @@ struct WorkspaceCreateToolTests {
                 token: "secret-token",
                 settings: server.root.appending(path: "support/claude-hooks.json"),
                 mcpConfig: nil
-            )
+            ),
+            for: .claude
         )
         let client = HostClient(
             identity: HostClient.Identity(

@@ -301,7 +301,7 @@ extension MachineSummary {
             let updating = "Updating Drakkar on the server"
             return detail.updating.map { "\(updating) to \($0.to)" } ?? updating
         case .failed(.signInExpired):
-            return detail.signIn?.expiredOn.map { "Claude sign-in expired on \($0)" } ?? "Claude sign-in expired"
+            return MachineFailure.signInExpiredTitle(on: detail.signIn?.expiredOn)
         case .failed(.reinstalled):
             return reinstalledTitle
         case .attention, .failed:
@@ -328,7 +328,7 @@ extension MachineSummary {
         case .failed(.signInExpired):
             return MachineBanner(
                 look: .error,
-                title: detail.signIn?.expiredOn.map { "Claude sign-in expired on \($0)" } ?? "Claude sign-in expired",
+                title: MachineFailure.signInExpiredTitle(on: detail.signIn?.expiredOn),
                 text: "Agents on the server wait until you sign in again; their sessions are kept.",
                 action: .init("Sign in again…", .signIn(name))
             )

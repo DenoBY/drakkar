@@ -94,6 +94,17 @@ package struct AgentRegistry: Sendable {
         fileSets.first { $0.agent == agent }
     }
 
+    /// The files of the agent that owns the first of `roots` an agent owns, `nil` without agents.
+    ///
+    /// A copy's record of synced roots names one agent and keeps to its rules; roots no agent owns go with the first.
+    package func fileSet(syncing roots: [String]) -> AgentFileSet? {
+        let sets = fileSets
+        let owner = roots.lazy.compactMap { root in
+            sets.first { files in files.roots.contains { PathKey.isWithin(root, $0) } }
+        }.first
+        return owner ?? sets.first
+    }
+
     /// The roots of every agent's files as presets of the copy list, in the agents' order.
     package var presets: [SyncPreset] {
         fileSets.flatMap { files in

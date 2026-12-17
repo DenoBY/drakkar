@@ -56,12 +56,6 @@ extension HostEngine {
         return list + [ConnectionCallTool.definition()]
     }
 
-    /// Answers `connection_list` or `connection_call` for the agent of Scratch.
-    func answerScratchTool(_ params: AgentToolParams) async -> AgentToolAnswer {
-        let folder = adapters.defaultAgent.setup?.scratch.path(percentEncoded: false)
-        return await answerConnectionTool(params, as: .scratch, folder: folder)
-    }
-
     /// Answers `connection_list` or `connection_call` for an agent of `target`.
     ///
     /// - Parameters:

@@ -1,3 +1,4 @@
+import DrakkarModel
 import DrakkarState
 import Foundation
 import Observation
@@ -86,7 +87,7 @@ package final class MachineBell {
             Row(
                 machine: name,
                 kind: .problem,
-                title: "Claude sign-in expired on \(name)",
+                title: MachineFailure.signInExpiredTitle(on: name),
                 text: "\(name) · Agents and automations there wait.",
                 link: "Sign in again…",
                 request: .signIn(name),
@@ -134,7 +135,8 @@ package final class MachineBell {
             return Row(
                 machine: name,
                 kind: .attention,
-                title: "Claude sign-in on \(name) expires in \(days) day\(days == 1 ? "" : "s")",
+                title: "\(AgentKind.serverAgent.displayName) sign-in on \(name) expires in "
+                    + "\(days) day\(days == 1 ? "" : "s")",
                 text: "\(name) · \(method == .token ? "setup-token" : method.title)\(until)",
                 link: "Sign in again…",
                 request: .signIn(name),

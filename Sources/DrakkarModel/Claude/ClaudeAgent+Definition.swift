@@ -15,6 +15,11 @@ extension ClaudeAgent {
     )
 
     package var kind: AgentKind { .claude }
+    package var displayName: String { "Claude" }
+    package var productName: String { "Claude Code" }
+    package var mark: String { "✻" }
+    package var installGuide: URL? { URL(string: "https://docs.claude.com/en/docs/claude-code/setup") }
+    package var signInCommand: String { "claude /login" }
     package var profile: AgentProfile { Self.profile }
     package var sessionVariables: SessionVariables { Self.sessionVariables }
     package var flowDialect: (any FlowDialect)? { ClaudeFlowDialect() }
@@ -27,6 +32,10 @@ extension ClaudeAgent {
 
     package func readableHeadlessLines(of line: Data, servers: Set<String>) -> [RunOutputLine] {
         ClaudeStreamParser.readableLines(of: line, servers: servers)
+    }
+
+    package func ownsVariable(_ name: String) -> Bool {
+        ClaudeHeadlessEnvironment.isOwn(name)
     }
 
     package func headlessFailureExplanation(of code: String) -> RunFailureExplanation? {

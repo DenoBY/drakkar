@@ -1,4 +1,37 @@
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
+
 extension AgentDefinitions {
     /// The agents of this build: the one list a new agent joins.
     package static let known = AgentDefinitions([ClaudeAgent()])
+}
+
+extension AgentKind {
+    /// What the agent of this kind is, `nil` for a shell.
+    package var definition: (any AgentDefinition)? {
+        AgentDefinitions.known[self]
+    }
+
+    /// The agent's name in sentences about itself, such as `Claude`; `shell` for a shell.
+    package var displayName: String { definition?.displayName ?? name }
+
+    /// The product's name in sentences, such as `Claude Code`; `shell` for a shell.
+    package var productName: String { definition?.productName ?? name }
+
+    /// The mark before its name in Drakkar's interface: the agent's own, `❯` for a shell.
+    package var mark: String { definition?.mark ?? "❯" }
+
+    /// The page that tells how to install the agent; `nil` for a shell.
+    package var installGuide: URL? { definition?.installGuide }
+
+    /// What a person runs in a terminal to sign the agent in; `nil` for a shell.
+    package var signInCommand: String? { definition?.signInCommand }
+
+    /// Returns whether the program keeps the variable `name` for itself; a shell keeps none.
+    package func ownsVariable(_ name: String) -> Bool {
+        definition?.ownsVariable(name) ?? false
+    }
 }
