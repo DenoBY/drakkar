@@ -274,7 +274,7 @@ package actor LocalHookServer: HookServer {
         do {
             listener = try NWListener(using: parameters)
         } catch {
-            throw .listenFailed(reason: error.localizedDescription)
+            throw .listenFailed(reason: String(describing: error))
         }
         let handler = RequestHandler(
             gate: HookGate(token: token, routes: HookRoute.withShim),
@@ -305,7 +305,7 @@ package actor LocalHookServer: HookServer {
         let id = ObjectIdentifier(listener)
         listener.stateUpdateHandler = { [weak self] state in
             if case .failed(let error) = state {
-                Task { await self?.listenerFailed(id, reason: error.localizedDescription) }
+                Task { await self?.listenerFailed(id, error: error) }
             }
         }
     }
@@ -349,9 +349,9 @@ package actor LocalHookServer: HookServer {
     /// Binds the port of a listener that failed after it was ready again, so the agents running with
     /// its URL keep reporting; when the port cannot be had back, forgets the endpoint, so the next
     /// `start()` binds a new port, and says so through `outages`.
-    func listenerFailed(_ id: ObjectIdentifier, reason: String) async {
+    func listenerFailed(_ id: ObjectIdentifier, error: any Error) async {
         guard let listener, ObjectIdentifier(listener) == id, let endpoint else { return }
-        Self.log.fault("Hook server stopped listening: \(reason)")
+        Self.log.fault("Hook server stopped listening", error: error)
         listener.cancel()
         self.listener = nil
         if let number = endpoint.url.port.flatMap(UInt16.init(exactly:)), let port = NWEndpoint.Port(rawValue: number) {
@@ -406,7 +406,7 @@ package actor LocalHookServer: HookServer {
                     }
                 case .failed(let error), .waiting(let error):
                     listener?.cancel()
-                    finish(.failure(.listenFailed(reason: error.localizedDescription)))
+                    finish(.failure(.listenFailed(reason: String(describing: error))))
                 case .cancelled:
                     finish(.failure(.listenFailed(reason: "cancelled")))
                 case .setup:

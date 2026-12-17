@@ -195,7 +195,7 @@ package struct AutomationRunServer: Sendable {
             do throws(ConnectionCallRefusal) {
                 object["tools"] = ConnectionCallTool.json(of: try await gateway.tools(of: server, for: caller))
             } catch {
-                object["tools_problem"] = .string(error.description)
+                object["tools_problem"] = .string(ErrorText.of(error))
             }
             items.append(.object(object))
         }
@@ -454,7 +454,7 @@ package struct AutomationRunServer: Sendable {
                 )
             )
         } catch {
-            return .error("The result could not be saved: \(error)")
+            return .error("The result could not be saved: \(error.agentSentence)")
         }
         return MCPToolResult(text: "The user will see this in the Inbox.")
     }
@@ -483,7 +483,7 @@ package struct AutomationRunServer: Sendable {
             let task = AutomationTaskRequest(runID: run.id, title: title, prompt: prompt, project: project)
             try requests.submit(.startTask(task), now: now())
         } catch {
-            return .error("The task could not be asked for: \(error)")
+            return .error("The task could not be asked for: \(error.agentSentence)")
         }
         if !appIsRunning(), modes.read() != .whileOpen { await machine.wakeApp() }
         return MCPToolResult(text: "Drakkar starts this task in a workspace, or queues it while others run.")

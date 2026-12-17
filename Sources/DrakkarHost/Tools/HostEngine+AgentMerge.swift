@@ -184,7 +184,7 @@ extension HostEngine {
         case .stopped(let stop):
             report.outcome = .refused(stop.sentence)
         case .failed(let failure):
-            report.outcome = .refused(failure.sentence)
+            report.outcome = .refused(ErrorText.of(failure))
         case .syncedChanged:
             report.outcome = .refused(AgentMerge.changedMeanwhile(report.workspace))
         case .notCarried(let reason):

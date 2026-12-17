@@ -169,7 +169,7 @@ extension FileAutomationStore {
         do throws(AutomationFolderRefusal) {
             return try AutomationFolderContents.read(staging, hashing: reader.hashing)
         } catch {
-            throw .automationMove(.invalidPackage(error.description))
+            throw .automationMove(.invalidPackage(ErrorText.of(error)))
         }
     }
 
@@ -453,7 +453,7 @@ enum AutomationPackageCheck {
         do throws(AutomationFileError) {
             automation = try Automation.parse(settings.data)
         } catch {
-            throw invalid(error.description)
+            throw invalid(ErrorText.of(error))
         }
         for run in package.runs {
             for file in run.files where !FileAutomationStore.runFileNames.contains(file.path) {

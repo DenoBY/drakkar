@@ -354,7 +354,7 @@ extension Connection: Codable {
                 )
             }
         } catch let error as ConnectionConfigError {
-            throw DecodingError.dataCorruptedError(forKey: .name, in: container, debugDescription: error.description)
+            throw DecodingError.dataCorruptedError(forKey: .name, in: container, debugDescription: ErrorText.of(error))
         }
     }
 

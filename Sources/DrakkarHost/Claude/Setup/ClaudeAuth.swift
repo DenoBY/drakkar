@@ -120,7 +120,7 @@ package actor ClaudeAuth {
         do throws(VersionedFileError) {
             try keptToken.write(token)
         } catch {
-            throw .diskFailed(error.sentence)
+            throw .diskFailed(ErrorText.of(error))
         }
     }
 

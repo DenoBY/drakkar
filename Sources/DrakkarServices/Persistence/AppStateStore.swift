@@ -103,7 +103,7 @@ package actor FileAppStateStore: AppStateStore {
             throw .unsupportedVersion(path: path, version: version)
         case .broken(let error):
             if file.setAside() == nil { keepsFile = true }
-            throw .invalidData(path: path, reason: error.localizedDescription)
+            throw .invalidData(path: path, reason: ErrorText.of(error))
         }
     }
 

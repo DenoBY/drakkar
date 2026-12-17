@@ -266,8 +266,11 @@ struct WorkspaceMover: Sendable {
                 try FileManager.default.removeItem(at: gitDir)
             } catch {
                 // Left, the entry lists a worktree that is gone: `git worktree prune` takes it.
-                let detail = "\(gitDir.path(percentEncoded: false)): \(error)"
-                platform.log.error("Removing a moved workspace's entry in git failed", detail: detail)
+                platform.log.error(
+                    "Removing a moved workspace's entry in git failed",
+                    error: error,
+                    context: gitDir.path(percentEncoded: false)
+                )
             }
         }
     }

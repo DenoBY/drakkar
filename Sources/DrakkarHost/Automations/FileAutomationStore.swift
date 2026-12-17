@@ -209,7 +209,7 @@ actor FileAutomationStore: AutomationStore {
         do {
             return try Automation.parse(automation.encoded()).encoded()
         } catch let error as AutomationFileError {
-            throw .refused(reason: error.description)
+            throw .refused(reason: ErrorText.of(error))
         } catch {
             throw .refused(reason: "\(Automation.fileName) can't be written: \(ErrorText.of(error))")
         }
@@ -242,7 +242,7 @@ actor FileAutomationStore: AutomationStore {
         do throws(AutomationFolderRefusal) {
             parts = try contents.hashParts()
         } catch {
-            throw .refused(reason: error.description)
+            throw .refused(reason: ErrorText.of(error))
         }
         let allowed = AutomationApprovals.Allowed(
             hash: SHA256Digest.hex(of: Data(parts.approvalText.utf8)),

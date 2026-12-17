@@ -1,4 +1,5 @@
 import Darwin
+import DrakkarModel
 import DrakkarProtocol
 import Foundation
 
@@ -8,6 +9,15 @@ package enum LocalSocketError: Error, Hashable, Sendable {
     case pathTooLong(String)
     /// A system call failed, with its `errno`.
     case failed(String, Int32)
+}
+
+extension LocalSocketError: UserFacingError {
+    package var sentence: String {
+        switch self {
+        case .pathTooLong: "The socket's path is too long."
+        case .failed(let call, let code): "\(call): \(ErrorText.of(errno: code))"
+        }
+    }
 }
 
 /// A Unix socket of this user's: the app listens on one in a private folder, the attach helper dials it.

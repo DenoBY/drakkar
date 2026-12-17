@@ -48,8 +48,8 @@ package struct AutomationStateFile<Value: Codable & Sendable>: Sendable {
         do throws(VersionedFileError) {
             try stored.update(from: empty) { value throws(VersionedFileError) in change(&value) }
         } catch {
-            log.error("Automation state not written", detail: "\(url.lastPathComponent): \(error.sentence)")
-            throw .writeFailed(path: url.path(percentEncoded: false), reason: error.sentence)
+            log.error("Automation state not written", error: error, context: url.lastPathComponent)
+            throw .writeFailed(path: url.path(percentEncoded: false), reason: ErrorText.of(error))
         }
     }
 

@@ -1,4 +1,5 @@
 import Darwin
+import DrakkarModel
 import DrakkarProtocol
 import Foundation
 
@@ -34,7 +35,8 @@ package enum AttachHelper {
         do {
             transport = try LocalSocket.dial(socket)
         } catch {
-            FileHandle.standardError.write(Data("drakkar-remote: the app's socket does not answer: \(error)\n".utf8))
+            let words = "drakkar-remote: the app's socket does not answer: \(ErrorText.of(error))\n"
+            FileHandle.standardError.write(Data(words.utf8))
             return 1
         }
         let connection = FrameConnection(transport: transport, role: .client, configuration: .inMemory)

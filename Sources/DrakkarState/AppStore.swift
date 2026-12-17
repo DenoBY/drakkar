@@ -1006,7 +1006,8 @@ package final class AppStore {
                 }
             }
         case .snapshot(let records): adoptAgentRecords(records)
-        case .trouble(let trouble): Self.hookLog.error("An agent's hooks are in trouble", detail: "\(trouble)")
+        case .trouble(let trouble, let detail):
+            Self.hookLog.error("An agent's hooks are in trouble", detail: detail.map { "\(trouble): \($0)" } ?? trouble)
         }
     }
 

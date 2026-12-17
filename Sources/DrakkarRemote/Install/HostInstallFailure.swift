@@ -48,7 +48,7 @@ package enum HostInstallFailure: Error, Sendable, Hashable {
 extension HostInstallFailure: UserFacingError {
     package var sentence: String {
         switch self {
-        case .ssh(let failure): failure.sentence
+        case .ssh(let failure): ErrorText.of(failure)
         case .unsupportedSystem(let os, let architecture):
             "\(os) \(architecture): drakkar-host runs on Linux x86_64 and aarch64."
         case .noHome: "The user has no home folder on the server."

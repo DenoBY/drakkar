@@ -104,7 +104,7 @@ package actor ClaudeConfigSync {
         do throws(VersionedFileError) {
             try instructionsList.write(after)
         } catch {
-            throw .diskFailed(error.sentence)
+            throw .diskFailed(ErrorText.of(error))
         }
         return result
     }
@@ -166,7 +166,7 @@ package actor ClaudeConfigSync {
         do throws(VersionedFileError) {
             return try file.contentToChange()
         } catch {
-            throw .diskFailed(error.sentence)
+            throw .diskFailed(ErrorText.of(error))
         }
     }
 

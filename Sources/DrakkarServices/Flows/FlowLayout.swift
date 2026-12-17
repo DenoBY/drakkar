@@ -254,7 +254,7 @@ struct FlowLayout {
         do {
             try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true)
         } catch {
-            throw MoveError(reason: error.localizedDescription)
+            throw MoveError(reason: ErrorText.of(error))
         }
         guard renamex_np(source, PathKey.plain(moved.url), UInt32(RENAME_EXCL)) == 0 else {
             let reason = String(cString: strerror(errno))
