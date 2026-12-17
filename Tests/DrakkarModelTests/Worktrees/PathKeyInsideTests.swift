@@ -59,6 +59,15 @@ struct PathKeyInsideTests {
         #expect(PathKey.isWithin("/a/b/..c", "/a/b"))
     }
 
+    @Test("Names compare as text: an accent written as one character or two is the same name")
+    func unicode() {
+        let composed = "/Users/dev/caf\u{E9}"
+        let decomposed = "/Users/dev/cafe\u{301}"
+        #expect(PathKey.isWithin(decomposed + "/a.txt", composed))
+        #expect(PathKey.relative(composed + "/\u{1F600}/b", to: decomposed) == "\u{1F600}/b")
+        #expect(!PathKey.isWithin("/Users/dev/cafe/a", composed))
+    }
+
     @Test("A relative path never lies in an absolute folder, nor the other way round")
     func relativeAndAbsolute() {
         #expect(PathKey.isWithin("a/b", "a"))

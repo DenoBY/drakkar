@@ -8,9 +8,9 @@ import Foundation
 /// works, and none of it shows in the project's own counts. Git's records of worktrees always matter:
 /// they change when a copy is made or removed.
 nonisolated struct WorktreeEventFilter: Sendable, Hashable {
-    /// Folders whose events are ignored, each ending with `/`.
+    /// Folders whose events are ignored.
     private var ignored: [String] = []
-    /// Folders whose events always count, each ending with `/`.
+    /// Folders whose events always count.
     private var kept: [String] = []
 
     /// Creates the filter.
@@ -20,17 +20,16 @@ nonisolated struct WorktreeEventFilter: Sendable, Hashable {
     ///     may report, such as `/private/var/…` and `/var/…`.
     ///   - keeping: Absolute paths of folders whose events count even inside an ignored one.
     init(ignoring: [String] = [], keeping: [String] = []) {
-        ignored = ignoring.map(Self.folderPath)
-        kept = keeping.map(Self.folderPath)
+        ignored = ignoring.map { PathKey.plain($0) }
+        kept = keeping.map { PathKey.plain($0) }
     }
 
     /// Returns whether a change at `path` can change what the project shows.
     func isRelevant(_ path: String) -> Bool {
-        let item = Self.folderPath(path)
-        if kept.contains(where: item.hasPrefix) {
+        if kept.contains(where: { PathKey.isWithin(path, $0) }) {
             return true
         }
-        return !ignored.contains(where: item.hasPrefix)
+        return !ignored.contains { PathKey.isWithin(path, $0) }
     }
 
     /// Returns what a batch of events calls for: the whole pass after a rescan or an empty batch (the
@@ -41,17 +40,12 @@ nonisolated struct WorktreeEventFilter: Sendable, Hashable {
         return relevant.isEmpty ? nil : .paths(relevant)
     }
 
-    /// The path ending with one `/`, so a prefix matches whole components and the folder itself.
-    private static func folderPath(_ path: String) -> String {
-        path.hasSuffix("/") ? path : path + "/"
-    }
-
     /// The spellings of a folder's path FSEvents and git may use: the real one (`/private/var/…`), the key
     /// without `/private` (`/var/…`) and the one given.
     @MainActor static func spellings(of folder: URL) -> [String] {
         let paths = [PathKey.standard(folder), PathKey.normalized(folder), PathKey.real(folder)]
         var unique: [String] = []
-        for path in paths.map(folderPath) where !unique.contains(path) {
+        for path in paths where !unique.contains(path) {
             unique.append(path)
         }
         return unique

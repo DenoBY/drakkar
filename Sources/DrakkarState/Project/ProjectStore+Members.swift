@@ -165,8 +165,7 @@ extension ProjectStore {
         var own: [FileEvent] = []
         var routed: [(member: ProjectStore, events: [FileEvent])] = []
         for event in events {
-            let path = event.path.hasSuffix("/") ? event.path : event.path + "/"
-            if let folder = folders.first(where: { $0.spellings.contains(where: path.hasPrefix) }) {
+            if let folder = folders.first(where: { $0.spellings.contains { PathKey.isWithin(event.path, $0) } }) {
                 if let index = routed.firstIndex(where: { $0.member === folder.member }) {
                     routed[index].events.append(event)
                 } else {
@@ -177,7 +176,7 @@ extension ProjectStore {
             own.append(event)
             // Dropped events above a member's folder: it reads everything again too.
             guard event.flags.contains(.mustRescan) else { continue }
-            for folder in folders where folder.spellings.contains(where: { $0.hasPrefix(path) }) {
+            for folder in folders where folder.spellings.contains(where: { PathKey.isWithin($0, event.path) }) {
                 folder.member.takeEvents([])
             }
         }
@@ -212,15 +211,14 @@ extension ProjectStore {
             for worktree in worktrees { route([], to: worktree.store) }
         }
         for event in events {
-            let path = event.path.hasSuffix("/") ? event.path : event.path + "/"
-            if let worktree = worktrees.first(where: { $0.spellings.contains(where: path.hasPrefix) }) {
+            if let worktree = worktrees.first(where: { $0.spellings.contains { PathKey.isWithin(event.path, $0) } }) {
                 route([event], to: worktree.store)
                 continue
             }
             own.append(event)
             // Dropped events above a worktree: its project reads everything again too.
             guard event.flags.contains(.mustRescan) else { continue }
-            for worktree in worktrees where worktree.spellings.contains(where: { $0.hasPrefix(path) }) {
+            for worktree in worktrees where worktree.spellings.contains(where: { PathKey.isWithin($0, event.path) }) {
                 route([event], to: worktree.store)
             }
         }
@@ -253,8 +251,10 @@ extension ProjectStore {
         let roots = WorktreeEventFilter.spellings(of: project.root)
         let isRepository = repository.isGit
         return events.contains { event in
-            guard let root = roots.first(where: { event.path.hasPrefix($0) }) else { return false }
-            let parts = event.path.dropFirst(root.count).split(separator: "/")
+            guard let relative = roots.lazy.compactMap({ PathKey.relative(event.path, to: $0) }).first else {
+                return false
+            }
+            let parts = relative.split(separator: "/")
             guard let first = parts.first else { return false }
             if first == ".git" { return parts.count == 1 || !isRepository }
             switch parts.count {

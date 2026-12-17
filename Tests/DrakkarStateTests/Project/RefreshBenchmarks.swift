@@ -87,6 +87,46 @@ struct RefreshBenchmarks {
         }
     }
 
+    @Test("Routing a batch of 1000 changed paths with 50 workspaces and 50 agents' copies")
+    func routing() {
+        let root = "/private/var/folders/xy/T/drakkar/repo"
+        let workspaces = "/private/var/folders/xy/T/drakkar/worktrees/repo-1234"
+        let copies = (0..<50).map { index in
+            GitRefreshRouter.Copy(
+                folder: "\(workspaces)/ws-\(index)",
+                gitdir: "\(root)/.git/worktrees/ws-\(index)",
+                branch: "feature/ws-\(index)",
+                base: "main"
+            )
+        }
+        let router = GitRefreshRouter(
+            mainRoot: root,
+            mainGitdir: nil,
+            commonDir: "\(root)/.git",
+            workspacesFolders: [workspaces],
+            mainBranch: "main",
+            copies: copies
+        )
+        let agents = (0..<50).flatMap { index in
+            ["\(root)/.claude/worktrees/agent-\(index)", "/var/folders/xy/T/drakkar/repo/.claude/worktrees/agent-\(index)"]
+        }
+        let filter = WorktreeEventFilter(ignoring: agents, keeping: ["\(root)/.git/worktrees"])
+        let paths: [String] = (0..<1000).map { index in
+            switch index % 4 {
+            case 0: "\(root)/src/m\(index % 10)/f\(index).txt"
+            case 1: "\(workspaces)/ws-\(index % 50)/src/f\(index).txt"
+            case 2: "\(root)/.claude/worktrees/agent-\(index % 50)/src/f\(index).txt"
+            default: "\(root)/.git/worktrees/ws-\(index % 50)/index"
+            }
+        }
+        SearchBenchmarks.measure("WorktreeEventFilter.isRelevant ×1000", steps: 20) {
+            for path in paths { _ = filter.isRelevant(path) }
+        }
+        SearchBenchmarks.measure("GitRefreshRouter.targets of 1000 paths, one by one", steps: 20) {
+            for path in paths { _ = router.targets(of: [path]) }
+        }
+    }
+
     /// Runs the steps whose `PathKey.normalized` calls are counted, each between two ``benchMark(_:)``
     /// calls: run under lldb with an auto-continuing breakpoint on `PathKey.normalized` and one on
     /// `benchMark` that prints the first one's hit count.
