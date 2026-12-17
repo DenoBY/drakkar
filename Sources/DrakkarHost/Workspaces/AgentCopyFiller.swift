@@ -111,16 +111,16 @@ struct AgentCopyFiller: Sendable {
             let marker = WorktreeMarkers.read(gitdir: gitdir, log: platform.log), marker.createdBy == .subagent,
             let parentPath = marker.parent,
             let named = WorktreeEntries.worktreeDotGit(gitdir: gitdir),
-            PathKey.real(named.deletingLastPathComponent().standardizedFileURL)
-                == PathKey.real(copy.standardizedFileURL)
+            PathKey.real(standardizing: named.deletingLastPathComponent())
+                == PathKey.real(standardizing: copy)
         else { throw .notAWorkspace(copy) }
         let parent = URL(filePath: parentPath, directoryHint: .isDirectory)
         let project = URL(filePath: marker.projectRoot, directoryHint: .isDirectory)
-        guard PathKey.real(parent.standardizedFileURL) != PathKey.real(copy.standardizedFileURL),
+        guard PathKey.real(standardizing: parent) != PathKey.real(standardizing: copy),
             let common = try? await git.commonDir(in: copy),
             let parentCommon = try? await git.commonDir(in: parent),
             let projectCommon = try? await git.commonDir(in: project),
-            Set([common, parentCommon, projectCommon].map { PathKey.real($0.standardizedFileURL) }).count == 1
+            Set([common, parentCommon, projectCommon].map { PathKey.real(standardizing: $0) }).count == 1
         else { throw .notAWorkspace(copy) }
         return (parent, project)
     }

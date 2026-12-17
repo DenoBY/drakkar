@@ -233,7 +233,7 @@ package struct SSHLocalFolders: Sendable, Hashable {
 
     /// Returns the folders with their links resolved by `canonical`, as a path that stays in them reads.
     package func roots(canonical: (String) -> String?) -> [String] {
-        ([own] + temporary).map { canonical($0) ?? Self.normalized($0) }
+        ([own] + temporary).map { canonical($0) ?? PathKey.lexical($0) }
     }
 
     /// Resolves `given` among the folders: a relative path from ``own``, `..` and the links of what exists resolved
@@ -247,7 +247,7 @@ package struct SSHLocalFolders: Sendable, Hashable {
         guard !given.hasPrefix("~") else {
             return .failure(SSHExecFailure("local_path can't start with ~: \(allowedWords)"))
         }
-        let whole = Self.normalized(given.hasPrefix("/") ? given : "\(own)/\(given)")
+        let whole = PathKey.lexical(given.hasPrefix("/") ? given : "\(own)/\(given)")
         let resolved = Self.resolvingLinks(of: whole, canonical: canonical)
         guard resolved != "/", roots(canonical: canonical).contains(where: { PathKey.isWithin(resolved, $0) }) else {
             return .failure(SSHExecFailure("\(given) is outside the folders you may copy files in: \(allowedWords)"))
@@ -261,19 +261,6 @@ package struct SSHLocalFolders: Sendable, Hashable {
             + "\(temporary.joined(separator: ", "))."
     }
 
-    /// `path` with `.`, `..` and repeated slashes taken out, a whole path.
-    static func normalized(_ path: String) -> String {
-        var parts: [Substring] = []
-        for part in path.split(separator: "/") {
-            switch part {
-            case ".": continue
-            case "..": _ = parts.popLast()
-            default: parts.append(part)
-            }
-        }
-        return "/" + parts.joined(separator: "/")
-    }
-
     /// `path` with the links of its longest existing start resolved; what does not exist yet stays as it is.
     private static func resolvingLinks(of path: String, canonical: (String) -> String?) -> String {
         var parts = path.split(separator: "/").map(String.init)
@@ -281,7 +268,8 @@ package struct SSHLocalFolders: Sendable, Hashable {
         while true {
             let start = "/" + parts.joined(separator: "/")
             if let resolved = canonical(start) {
-                return rest.isEmpty ? resolved : normalized(resolved + "/" + rest.reversed().joined(separator: "/"))
+                let tail = rest.reversed().joined(separator: "/")
+                return rest.isEmpty ? resolved : PathKey.lexical(resolved + "/" + tail)
             }
             guard let last = parts.popLast() else { return path }
             rest.append(last)

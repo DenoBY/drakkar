@@ -171,7 +171,7 @@ actor PreferencesStore {
     ///
     /// The app reaches a project under whichever path it was opened by; one entry holds it.
     private func key(of root: URL) -> String {
-        folderName(PathKey.real(root.standardizedFileURL))
+        folderName(PathKey.real(standardizing: root))
     }
 
     /// Returns every entry.

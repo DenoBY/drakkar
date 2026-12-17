@@ -1,3 +1,4 @@
+import DrakkarModel
 import Foundation
 
 /// What is typed or pasted into Open file: a file name or path, with the line to open it on.
@@ -31,7 +32,7 @@ package nonisolated struct QuickOpenQuery: Sendable, Hashable {
         var path = Self.unquoted(String(path))
         while path.hasPrefix("./") { path.removeFirst(2) }
         if path.hasPrefix("~/") {
-            path = FileManager.default.homeDirectoryForCurrentUser.path(percentEncoded: false) + path.dropFirst(2)
+            path = PathKey.expandingTilde(path, home: PathKey.plain(FileManager.default.homeDirectoryForCurrentUser))
         }
         self.path = path
         self.line = line.flatMap { Int($0) }.flatMap { $0 > 0 ? $0 : nil }

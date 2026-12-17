@@ -79,6 +79,11 @@ package enum PathKey {
         real(url.path(percentEncoded: false))
     }
 
+    /// Returns ``real(_:)`` of `url` with `.` and `..` taken out by the text first, as ``standard(_:)`` does.
+    package static func real(standardizing url: URL) -> String {
+        real(url.standardizedFileURL)
+    }
+
     /// Returns ``real(_:)`` of `path`.
     package static func real(_ path: String) -> String {
         if let resolved = realIfPresent(path) { return resolved }
@@ -87,6 +92,29 @@ package enum PathKey {
         let parent = slash == path.startIndex ? "/" : String(path[..<slash])
         guard parent != path else { return path }
         return joined(real(parent), String(path[path.index(after: slash)...]))
+    }
+
+    /// Returns `path` from the root with repeated slashes, `.` and `..` taken out by the text, without the disk; `..`
+    /// at the root stays there and a relative path is read from the root.
+    package static func lexical(_ path: String) -> String {
+        var parts: [Substring] = []
+        for part in path.split(separator: "/") {
+            switch part {
+            case ".": continue
+            case "..": _ = parts.popLast()
+            default: parts.append(part)
+            }
+        }
+        return "/" + parts.joined(separator: "/")
+    }
+
+    /// Returns `path` with a leading `~` read as `home`, as a shell reads it: `~` is the home and `~/x` lies in it;
+    /// `~user` and any other path stay as they are.
+    package static func expandingTilde(_ path: String, home: String) -> String {
+        guard path == "~" || path.hasPrefix("~/") else { return path }
+        let home = plain(home)
+        guard path != "~" else { return home }
+        return (home.hasSuffix("/") ? home : home + "/") + path.dropFirst(2)
     }
 
     /// Returns `folder` and `name` joined by one slash.

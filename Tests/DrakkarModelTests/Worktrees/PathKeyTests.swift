@@ -22,6 +22,26 @@ struct PathKeyTests {
         #expect(PathKey.standard(URL(filePath: "/private/var/x")) == "/private/var/x")
     }
 
+    @Test("A lexical path takes out repeated slashes and dot steps by the text, from the root")
+    func lexical() {
+        #expect(PathKey.lexical("/a/./b//c/../d") == "/a/b/d")
+        #expect(PathKey.lexical("/../a") == "/a")
+        #expect(PathKey.lexical("/a/b/") == "/a/b")
+        #expect(PathKey.lexical("/") == "/")
+        #expect(PathKey.lexical("a/b") == "/a/b")
+    }
+
+    @Test("A leading ~ reads as the home given, ~user and a ~ further in do not")
+    func expandingTilde() {
+        #expect(PathKey.expandingTilde("~", home: "/Users/dev/") == "/Users/dev")
+        #expect(PathKey.expandingTilde("~/", home: "/Users/dev") == "/Users/dev/")
+        #expect(PathKey.expandingTilde("~/a/b", home: "/Users/dev/") == "/Users/dev/a/b")
+        #expect(PathKey.expandingTilde("~/a", home: "/") == "/a")
+        #expect(PathKey.expandingTilde("~dev/a", home: "/Users/dev") == "~dev/a")
+        #expect(PathKey.expandingTilde("/a/~/b", home: "/Users/dev") == "/a/~/b")
+        #expect(PathKey.expandingTilde("a", home: "/Users/dev") == "a")
+    }
+
     @Test("Only the folders macOS links into /private lose it")
     func withoutPrivate() {
         #expect(PathKey.withoutPrivate("/private/var/x") == "/var/x")
@@ -54,6 +74,8 @@ struct PathKeyTests {
         #expect(PathKey.real(URL(filePath: "/")) == "/")
         #expect(PathKey.real("/") == "/")
         #expect(PathKey.realIfPresent(link.appending(path: "gone")) == nil)
+        #expect(PathKey.real(standardizing: link.appending(path: "gone/../x")) == realTarget + "/x")
+        #expect(PathKey.real(link.appending(path: "gone/../x")) == realTarget + "/gone/../x")
     }
 
     @Test("A folder under /var and its /private/var spelling share a key, gone or not")

@@ -196,6 +196,15 @@ custom_rules:
       - doccomment
     message: "A path without its trailing slash is PathKey.plain (or standard): a hand trim turns `/` into an empty path"
     severity: error
+  path_real_standard:
+    included: "Sources/.*\\.swift"
+    excluded: "Sources/DrakkarModel/Worktrees/PathKey\\.swift"
+    regex: "PathKey\\.real\\([^\\n]*\\.standardizedFileURL\\)"
+    excluded_match_kinds:
+      - comment
+      - doccomment
+    message: "A real path after `..` is taken out by the text is PathKey.real(standardizing:)"
+    severity: error
   path_private:
     included: "Sources/.*\\.swift"
     excluded: "Sources/DrakkarModel/Worktrees/PathKey\\.swift"

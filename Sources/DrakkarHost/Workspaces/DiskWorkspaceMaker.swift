@@ -375,7 +375,7 @@ package struct DiskWorkspaceMaker: WorkspaceMaker {
     /// root's trash holds: Undo brings each back to its own folder.
     func trashedNames(in workspaces: URL, root: URL) -> Set<String> {
         let trash = root.appending(path: TrashedWorktree.rootTrashFolder, directoryHint: .isDirectory)
-        let rootKey = PathKey.real(root.standardizedFileURL)
+        let rootKey = PathKey.real(standardizing: root)
         var names = Set<String>()
         for record in WorktreeTrash.records(in: trash) {
             // A member of a workspace of several repositories was moved from `<workspaces>/<name>/<project>`.
@@ -383,7 +383,7 @@ package struct DiskWorkspaceMaker: WorkspaceMaker {
             while folder.pathComponents.count > 1 {
                 let parent = folder.deletingLastPathComponent()
                 if parent.lastPathComponent == workspaces.lastPathComponent,
-                    PathKey.real(parent.deletingLastPathComponent().standardizedFileURL) == rootKey
+                    PathKey.real(standardizing: parent.deletingLastPathComponent()) == rootKey
                 {
                     names.insert(folder.lastPathComponent)
                     break
@@ -410,8 +410,8 @@ package struct DiskWorkspaceMaker: WorkspaceMaker {
     func holdsWorktree(at path: URL, on branch: String, in project: URL) async -> Bool {
         guard let listed = try? await git.worktrees(in: project) else { return false }
         // git prints `/private/var` where the path may say `/var`.
-        let key = PathKey.real(path.standardizedFileURL)
-        return listed.contains { PathKey.real($0.path.standardizedFileURL) == key && $0.branch == branch }
+        let key = PathKey.real(standardizing: path)
+        return listed.contains { PathKey.real(standardizing: $0.path) == key && $0.branch == branch }
     }
 
     func gitCall<T>(_ body: () async throws -> T) async throws -> T {

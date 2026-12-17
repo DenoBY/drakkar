@@ -227,9 +227,9 @@ actor WorkspaceLists {
             linked: (project.listed?.entries ?? []).filter { $0.kind != .main }.map(\.worktree.path)
         )
         projects[key]?.filter = ListEventFilter(
-            commonDir: PathKey.real(commonDir.standardizedFileURL),
-            workspaces: PathKey.real(workspaces.standardizedFileURL),
-            listed: Set((project.listed?.entries ?? []).map { PathKey.real($0.worktree.path.standardizedFileURL) }),
+            commonDir: PathKey.real(standardizing: commonDir),
+            workspaces: PathKey.real(standardizing: workspaces),
+            listed: Set((project.listed?.entries ?? []).map { PathKey.real(standardizing: $0.worktree.path) }),
             records: records
         )
         for (folder, watch) in project.watches where wanted[folder] != watch.depth {
@@ -263,15 +263,15 @@ actor WorkspaceLists {
         let worktrees = commonDir.appending(path: "worktrees", directoryHint: .isDirectory)
         var wanted: [String: WatchDepth] = [:]
         if isFolder(worktrees) {
-            wanted[PathKey.real(worktrees.standardizedFileURL)] = .levels(2)
+            wanted[PathKey.real(standardizing: worktrees)] = .levels(2)
         } else {
-            wanted[PathKey.real(commonDir.standardizedFileURL)] = .levels(1)
+            wanted[PathKey.real(standardizing: commonDir)] = .levels(1)
         }
-        let folder = PathKey.real(workspaces.standardizedFileURL)
+        let folder = PathKey.real(standardizing: workspaces)
         let followsFolder = isFolder(workspaces)
         if followsFolder { wanted[folder] = .levels(2) }
         for worktree in linked where isFolder(worktree) {
-            let path = PathKey.real(worktree.standardizedFileURL)
+            let path = PathKey.real(standardizing: worktree)
             // One in the workspaces folder is followed with it.
             if followsFolder, let inner = PathKey.relative(path, to: folder), !inner.isEmpty, !inner.contains("/") {
                 continue
