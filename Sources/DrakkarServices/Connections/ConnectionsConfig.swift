@@ -1109,6 +1109,41 @@ package actor ConnectionsConfig {
         VersionedFile(url: file, versions: MovingVersions.self, stamp: .implied, mode: 0o600)
     }
 
+    /// The connections of a kind this Drakkar does not know that `file` holds, but those `connections` take the name
+    /// of.
+    private func foreignConnections(in file: URL, besides connections: [Connection]) -> [JSONValue] {
+        guard let stored = storedFile(file).read().content else { return [] }
+        let names = Set(connections.map(\.name))
+        return stored.foreign.filter { entry in entry["name"]?.stringValue.map { !names.contains($0) } ?? true }
+    }
+
+    private static func problem(with error: PersistenceError) -> ConnectionConfigError {
+        let fix = "The last allowed config keeps working until it is fixed."
+        switch error {
+        case .invalidData(_, let reason), .readFailed(_, let reason), .writeFailed(_, let reason):
+            return ConnectionConfigError(message: "\(fileName) can't be read: \(reason).", fix: fix)
+        case .unsupportedVersion:
+            return ConnectionConfigError(message: "\(fileName) was written by a newer Drakkar.", fix: fix)
+        }
+    }
+
+    /// The decoder's words for a bad file: it names keys and a place in the text, and quotes at most one character.
+    private static func reason(of error: any Error) -> String {
+        switch error as? DecodingError {
+        case .keyNotFound(let key, _):
+            return "\"\(key.stringValue)\" is missing"
+        case .typeMismatch(_, let context), .valueNotFound(_, let context):
+            return context.debugDescription
+        case .dataCorrupted(let context):
+            let underlying = context.underlyingError.map { $0 as NSError }
+            return underlying?.userInfo[NSDebugDescriptionErrorKey] as? String ?? context.debugDescription
+        default:
+            return "the text does not parse"
+        }
+    }
+}
+
+extension ConnectionsConfig {
     /// 2 from when a connection's name holds its folder.
     private enum LiveVersions: Int, DataFileVersions {
         case v2 = 2
@@ -1143,39 +1178,6 @@ package actor ConnectionsConfig {
             switch self {
             case .v1: nil
             }
-        }
-    }
-
-    /// The connections of a kind this Drakkar does not know that `file` holds, but those `connections` take the name
-    /// of.
-    private func foreignConnections(in file: URL, besides connections: [Connection]) -> [JSONValue] {
-        guard let stored = storedFile(file).read().content else { return [] }
-        let names = Set(connections.map(\.name))
-        return stored.foreign.filter { entry in entry["name"]?.stringValue.map { !names.contains($0) } ?? true }
-    }
-
-    private static func problem(with error: PersistenceError) -> ConnectionConfigError {
-        let fix = "The last allowed config keeps working until it is fixed."
-        switch error {
-        case .invalidData(_, let reason), .readFailed(_, let reason), .writeFailed(_, let reason):
-            return ConnectionConfigError(message: "\(fileName) can't be read: \(reason).", fix: fix)
-        case .unsupportedVersion:
-            return ConnectionConfigError(message: "\(fileName) was written by a newer Drakkar.", fix: fix)
-        }
-    }
-
-    /// The decoder's words for a bad file: it names keys and a place in the text, and quotes at most one character.
-    private static func reason(of error: any Error) -> String {
-        switch error as? DecodingError {
-        case .keyNotFound(let key, _):
-            return "\"\(key.stringValue)\" is missing"
-        case .typeMismatch(_, let context), .valueNotFound(_, let context):
-            return context.debugDescription
-        case .dataCorrupted(let context):
-            let underlying = context.underlyingError.map { $0 as NSError }
-            return underlying?.userInfo[NSDebugDescriptionErrorKey] as? String ?? context.debugDescription
-        default:
-            return "the text does not parse"
         }
     }
 }
