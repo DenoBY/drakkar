@@ -149,7 +149,7 @@ struct ServerFlowToolTests {
 extension HostEngine {
     /// Takes the pane `agentID` for an agent of Scratch, as its clean start in the Scratch folder does.
     func placeInScratch(_ agentID: String) {
-        scratchAgents.insert(agentID)
+        scratchAgents[agentID] = adapters[.claude]?.setup?.scratch.path(percentEncoded: false) ?? NSTemporaryDirectory()
     }
 }
 

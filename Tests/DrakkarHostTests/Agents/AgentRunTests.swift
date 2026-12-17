@@ -122,11 +122,18 @@ struct AgentRunTests {
 
         var kind: AgentKind { .shell }
         var profile: AgentProfile { base.profile }
+        var displayName: String { base.displayName }
+        var productName: String { base.productName }
+        var mark: String { base.mark }
+        var installGuide: URL? { base.installGuide }
+        var signInCommand: String { base.signInCommand }
         var sessionVariables: SessionVariables { base.sessionVariables }
         var flowDialect: (any FlowDialect)? { base.flowDialect }
         var timings: AgentTimings { base.timings }
 
         func usage(statusLine body: Data) throws -> AgentUsage { try base.usage(statusLine: body) }
+
+        func ownsVariable(_ name: String) -> Bool { base.ownsVariable(name) }
 
         func command(for request: AgentCommandRequest) -> AgentCommand { base.command(for: request) }
     }
@@ -155,7 +162,7 @@ struct AgentRunTests {
             _ = try await client.call(.agentRun, Self.params(.new(sessionID: Self.session)))
         }
 
-        await server.engine.useAgentFiles(server.files)
+        await server.engine.useAgentFiles(server.files, for: .claude)
         let launch = try await client.call(.agentRun, Self.params(.request(sessionID: Self.session, prompt: "Hello")))
         guard case .direct(let direct) = launch else {
             Issue.record("Not a direct launch: \(launch)")
@@ -205,21 +212,24 @@ struct AgentRunTests {
         let support = server.root.appending(path: "support", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: support, withIntermediateDirectories: true)
         let user = ClaudeFolders(root: server.root.appending(path: "user", directoryHint: .isDirectory))
-        try await server.engine.useAgentFiles(writing: { env throws(AgentFileFailure) in
-            let written = try ClaudeAgentSupport.write(
-                hookURL: "http://127.0.0.1:4100/hook",
-                in: support,
-                user: user,
-                env: env
-            )
-            return AgentLaunchFiles(
-                hookURL: "http://127.0.0.1:4100/hook",
-                token: "secret-token",
-                settings: written.settings,
-                mcpConfig: written.mcpConfig,
-                cleanSettings: written.cleanSettings
-            )
-        })
+        try await server.engine.useAgentFiles(
+            for: .claude,
+            writing: { env throws(AgentFileFailure) in
+                let written = try ClaudeAgentSupport.write(
+                    hookURL: "http://127.0.0.1:4100/hook",
+                    in: support,
+                    user: user,
+                    env: env
+                )
+                return AgentLaunchFiles(
+                    hookURL: "http://127.0.0.1:4100/hook",
+                    token: "secret-token",
+                    settings: written.settings,
+                    mcpConfig: written.mcpConfig,
+                    cleanSettings: written.cleanSettings
+                )
+            }
+        )
         let client = try await server.client()
         struct Started {
             var environment: [String: String]
@@ -278,7 +288,7 @@ struct AgentRunTests {
     func resumeOfMovedSession() async throws {
         let server = try Server()
         defer { try? FileManager.default.removeItem(at: server.root) }
-        await server.engine.useAgentFiles(server.files)
+        await server.engine.useAgentFiles(server.files, for: .claude)
         let client = try await server.client()
         let id = try #require(Self.workspace.id.flatMap(UUID.init(uuidString:)))
         let folder = server.setup.folders.config.appending(path: "projects/\(ProjectFolderName.workspace(id))")
@@ -303,7 +313,7 @@ struct AgentRunTests {
     func scratch() async throws {
         let server = try Server()
         defer { try? FileManager.default.removeItem(at: server.root) }
-        await server.engine.useAgentFiles(server.files)
+        await server.engine.useAgentFiles(server.files, for: .claude)
         let (client, handshake) = try await server.connected()
         let scratch = server.setup.folders.scratch
         #expect(scratch == server.root.appending(path: "scratch", directoryHint: .isDirectory))
@@ -366,7 +376,7 @@ struct AgentRunTests {
         // Without the settings of a clean start the host would give the regular ones: it refuses.
         var files = server.files
         files.cleanSettings = nil
-        await server.engine.useAgentFiles(files)
+        await server.engine.useAgentFiles(files, for: .claude)
         await #expect(throws: HostError.internal) { _ = try await client.call(.agentRun, params) }
         await client.disconnect()
     }
@@ -375,7 +385,7 @@ struct AgentRunTests {
     func scratchToolsFollowThePane() async throws {
         let server = try Server()
         defer { try? FileManager.default.removeItem(at: server.root) }
-        await server.engine.useAgentFiles(server.files)
+        await server.engine.useAgentFiles(server.files, for: .claude)
         let (client, handshake) = try await server.connected()
         func params(_ agentID: String) throws -> AgentRunParams {
             AgentRunParams(
@@ -393,13 +403,13 @@ struct AgentRunTests {
             .appending(path: scratch.lastPathComponent, directoryHint: .notDirectory)
         #expect(FileManager.default.createFile(atPath: blocker.path(percentEncoded: false), contents: nil))
         await #expect(throws: HostError.internal) { _ = try await client.call(.agentRun, try params("pane-broken")) }
-        #expect(await !server.engine.scratchAgents.contains("pane-broken"))
+        #expect(await !server.engine.scratchAgents.keys.contains("pane-broken"))
 
         try FileManager.default.removeItem(at: blocker)
         _ = try await client.call(.agentRun, try params("pane-scratch"))
-        #expect(await server.engine.scratchAgents.contains("pane-scratch"))
+        #expect(await server.engine.scratchAgents.keys.contains("pane-scratch"))
         await server.engine.agentGone("pane-scratch")
-        #expect(await !server.engine.scratchAgents.contains("pane-scratch"))
+        #expect(await !server.engine.scratchAgents.keys.contains("pane-scratch"))
         await client.disconnect()
     }
 
@@ -407,7 +417,7 @@ struct AgentRunTests {
     func otherKindRefused() async throws {
         let server = try Server(otherKind: true)
         defer { try? FileManager.default.removeItem(at: server.root) }
-        await server.engine.useAgentFiles(server.files)
+        await server.engine.useAgentFiles(server.files, for: .claude)
         let client = try await server.client()
         var params = Self.params(.new(sessionID: Self.session))
         params.agent = .shell

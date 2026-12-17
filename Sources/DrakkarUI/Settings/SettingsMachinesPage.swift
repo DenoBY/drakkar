@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import SwiftUI
 
 /// Sizes of Settings › Machines: the list 300 wide with rows at least 44 tall, the panel `padding: 18px 24px` with
@@ -529,7 +530,11 @@ private struct MachinePane: View {
                     .fixedSize(horizontal: false, vertical: true)
                 }
                 VStack(alignment: .leading, spacing: DesignTokens.Space.s2) {
-                    SettingsSwitch(text: "Sync Claude instructions", isOn: sync.instructions, isEnabled: takesActions) {
+                    SettingsSwitch(
+                        text: "Sync \(AgentKind.serverAgent.displayName) instructions",
+                        isOn: sync.instructions,
+                        isEnabled: takesActions
+                    ) {
                         machines.perform(.setSyncInstructions(machine.name, !sync.instructions))
                     }
                     Text("Your CLAUDE.md, skills, agents and commands on this Mac reach the server.")

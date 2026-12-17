@@ -108,7 +108,8 @@ struct ToolServer {
                 token: "secret-token",
                 settings: root.appending(path: "support/claude-hooks.json"),
                 mcpConfig: nil
-            )
+            ),
+            for: .claude
         )
         client = HostClient(
             identity: HostClient.Identity(

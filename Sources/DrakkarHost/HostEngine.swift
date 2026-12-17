@@ -123,12 +123,8 @@ package actor HostEngine {
     /// Whether the host launches agents of its own (`agent.run`), as a server's does: it keeps the workspaces they
     /// start in, and names their sessions by workspace.
     let startsAgents: Bool
-    /// The files the default agent starts with when `agent.run` launches it, from the daemon once its hooks listen.
-    var agentFiles: AgentLaunchFiles?
-    /// Writes ``agentFiles`` again when the variables their settings carry change; `nil` for files given as they are.
-    var agentFilesWriter: AgentFilesWriter?
-    /// The variables ``agentFiles`` carry in their settings.
-    var agentFilesEnvironment: [String: String] = [:]
+    /// The files each agent starts with when `agent.run` launches it, from the daemon once its hooks listen.
+    var launchFiles: [AgentKind: AgentLaunchFileSource] = [:]
     /// Tells which background shells of an agent serve, `nil` on a machine that cannot.
     let serverProbe: (any ServerProbe)?
     /// The machine's automations, which its agents' automation tools reach; `nil` for a host without them.
@@ -141,8 +137,9 @@ package actor HostEngine {
     var toldConnectionCalls: [String: ConnectionCallRecord] = [:]
     /// The server's sign-ins as the clients were last told them, by connection.
     var toldSignIns: [String: ConnectionSignInState] = [:]
-    /// The panes of the agents of Scratch this host launched: no project, every connection this host keeps.
-    var scratchAgents: Set<String> = []
+    /// The panes of the agents of Scratch this host launched, each with the folder it started in: no project, every
+    /// connection this host keeps.
+    var scratchAgents: [String: String] = [:]
     /// What the agents' session registry tells of their processes, each time it changes.
     let liveSessionUpdates: @Sendable () -> AsyncStream<[AgentPresence]>
 
@@ -1200,7 +1197,7 @@ package actor HostEngine {
             runId: runId,
             home: homeFolder,
             shell: platform.shell,
-            scratch: adapters.defaultAgent.setup?.scratch.path(percentEncoded: false)
+            scratch: adapters.scratch?.path(percentEncoded: false)
         )
     }
 

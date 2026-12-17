@@ -125,7 +125,7 @@ package final class ServerSetter: MachineSetting {
         self.installer = installer
         self.build = build
         self.mac = mac
-        claude = HostAgentSetupClient(client: remote.client, kind: .claude)
+        claude = HostAgentSetupClient(client: remote.client, kind: .serverAgent)
         git = HostGitAccess(client: remote.client)
     }
 

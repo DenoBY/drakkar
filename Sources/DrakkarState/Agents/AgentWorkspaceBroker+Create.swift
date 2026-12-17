@@ -77,11 +77,13 @@ extension AgentWorkspaceBroker {
             return create.children.map { _ in .failed(ChildWorkspaceFailure.parentGone.message) }
         }
         let call = CreationCall(count: create.children.count)
+        // A shell's pane may call the tools too: its children start the default agent.
+        let agent = info.agent.isAgent ? info.agent : .defaultAgent
         // Kept in the markers: the caller waits for its children once its turn is over.
         call.start(
             project: info.project,
             parent: info.workspace,
-            requests: create.children.map(Self.request(from:)),
+            requests: create.children.map { Self.request(from: $0, agent: agent) },
             asker: info.tab,
             requester: AgentRequester(pane: agentID, session: info.pane.sessionID)
         )
@@ -135,14 +137,15 @@ extension AgentWorkspaceBroker {
         }
     }
 
-    private static func request(from task: WorkspaceTaskArguments) -> ChildWorkspaceRequest {
+    private static func request(from task: WorkspaceTaskArguments, agent: AgentKind) -> ChildWorkspaceRequest {
         ChildWorkspaceRequest(
             task: task.task,
             name: task.name,
             type: task.type,
             base: base(task.base),
             projects: task.projects.map { ChildWorkspaceProject(name: $0.name, base: base($0.base)) },
-            backlogTask: task.backlogTask
+            backlogTask: task.backlogTask,
+            agent: agent
         )
     }
 

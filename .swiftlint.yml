@@ -326,12 +326,18 @@ custom_rules:
     excluded_match_kinds: [comment, doccomment]
     message: "Menus, buttons and titles inside the window are in sentence case (New folder…); Title Case is for the menu bar"
     severity: error
-  agent_word:
-    included: "Sources/(DrakkarState|DrakkarUI)/.*\\.swift"
-    excluded: "Sources/(DrakkarState|DrakkarUI)/.*/Claude/.*"
-    regex: "\"[^\"\\n]*\\b[Cc]laude (tabs?|panes?|is working|works|waits)\\b"
+  agent_name_in_text:
+    included: "Sources/(DrakkarHost|DrakkarMachineLink|DrakkarState|DrakkarUI)/.*\\.swift"
+    excluded:
+      # The agent's adapter in each layer.
+      - "Sources/(DrakkarHost|DrakkarState)/Claude/"
+      # Setting up a server and the machine cards install Claude Code and sign it in: one agent's screens until a
+      # second one sets up on a machine (as in claude_outside_adapter).
+      - "Sources/DrakkarMachineLink/(ServerSetter|ServerMachines(\\+(Actions|Cards|Known))?|ServerRequirements|MachineState)\\.swift"
+      - "Sources/DrakkarUI/Machines/(MachineSetupModel|MachineSetupView|MachineSetupTaskView|SetupStepParts|MachineModels|MachineDetail)\\.swift"
+    regex: "\"[^\"\\n]*\\b([Cc]laude (tabs?|panes?|is working|works|waits)|Claude( Code)?)\\b"
     excluded_match_kinds: [comment, doccomment]
-    message: "A line about every agent says agent or agents (2 agent tabs); Claude is named only about itself: its sign-in, program or files"
+    message: "A line about every agent says agent or agents (2 agent tabs); a line about one agent takes its words from its definition: kind.displayName, kind.productName, kind.signInCommand"
     severity: error
   no_design_refs:
     regex: "\\.dc\\.html\\b"
@@ -357,7 +363,7 @@ custom_rules:
       - "Sources/Drakkar/"
       - "Sources/drakkar-host/DrakkarHostCommand\\.swift"
       - "Sources/DrakkarModel/Agents/KnownAgents\\.swift"
-      # The kinds and what each is: AgentKind, its mark and its colour.
+      # The kinds, a case for each agent, and the colour of each kind's mark.
       - "Sources/DrakkarModel/Project/Project\\.swift"
       - "Sources/DrakkarUI/(Components/AgentMark|Theme/Theme)\\.swift"
       # The protocol only grows: agent setup carries Claude's setup values and answers its old `claude` names.

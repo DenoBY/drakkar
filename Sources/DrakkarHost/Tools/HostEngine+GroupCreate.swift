@@ -384,7 +384,7 @@ extension HostEngine {
             ports: prepared.ports,
             markerID: await maker.markerID(of: folder),
             task: plan.task,
-            agent: .defaultAgent,
+            agent: turns[creation.requester]?.kind ?? .defaultAgent,
             requester: creation.requester,
             group: ChildGroup(
                 id: group.id,

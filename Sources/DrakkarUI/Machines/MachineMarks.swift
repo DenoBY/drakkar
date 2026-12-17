@@ -1,3 +1,4 @@
+import DrakkarModel
 import Foundation
 import Observation
 
@@ -76,7 +77,11 @@ package enum PaneLink: Hashable, Sendable {
             )
         case .updating: ("Updating Drakkar on \(machine).", "The \(isAgent ? "agent" : "shell") keeps running.")
         case .lost(let at): ("\(machine) restarted at \(at).", "Its last output is above.")
-        case .signInExpired: ("Claude's sign-in on \(machine) expired.", "The agent waits; nothing is lost.")
+        case .signInExpired:
+            (
+                "\(AgentKind.serverAgent.displayName)'s sign-in on \(machine) expired.",
+                "The agent waits; nothing is lost."
+            )
         }
     }
 
@@ -283,7 +288,8 @@ package final class MachineMarks {
                     MachineProblem(
                         machine: machine.name,
                         kind: .signInExpired,
-                        text: "Claude's sign-in on \(machine.name) expired; its agents wait."
+                        text: "\(AgentKind.serverAgent.displayName)'s sign-in on \(machine.name) expired; "
+                            + "its agents wait."
                     )
                 )
             default: break

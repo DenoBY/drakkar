@@ -89,8 +89,9 @@ package final class SetupProxy {
     /// it.
     package var note: String {
         guard let proxy = same.proxy else { return "" }
-        let from = same.source == .agentSettings ? " · from Claude Code settings" : ""
-        return "`\(proxy.shownAddress)`\(from) · downloading Claude Code and the sign-in go through it"
+        let product = AgentKind.serverAgent.productName
+        let from = same.source == .agentSettings ? " · from \(product) settings" : ""
+        return "`\(proxy.shownAddress)`\(from) · downloading \(product) and the sign-in go through it"
     }
 
     /// The warning when This Mac's proxy listens on its loopback; `nil` for another.

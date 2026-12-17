@@ -153,8 +153,14 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
 
     // MARK: - Before the move
 
-    /// The command that signs this Mac's Claude Code in, as the blocker of a move here shows it.
-    static let signInHere = "claude /login"
+    /// The agent of the workspace's tabs, which the move stops and goes on with on the target; without one open, the
+    /// agent it ran last.
+    private var movedAgent: AgentKind {
+        let kinds =
+            closed.map { $0.map(\.kind) }
+            ?? route.source?.tabs(for: route.workspace).flatMap { $0.orderedPanes.map(\.kind) } ?? []
+        return kinds.first(where: \.isAgent) ?? route.source?.agentToResume(in: route.workspace) ?? .defaultAgent
+    }
 
     /// Starts the look at the target's sign-in again, in place of the one under way.
     func startSignInCheck() {
@@ -183,7 +189,7 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
             guard let model = self.model, model.stage == .review, !Task.isCancelled else { return }
             var facts = model.facts
             if !signedIn {
-                facts.blocker = route.targetIsServer ? .signedOut : .signedOutHere(command: Self.signInHere)
+                facts.blocker = route.targetIsServer ? .signedOut(movedAgent) : .signedOutHere(movedAgent)
             } else if facts.blocker.map(Self.isSignIn) == true {
                 facts.blocker = nil
             }
@@ -304,10 +310,10 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
     }
 
     /// The words of a step of the move, as the corner's row tells it.
-    private static func detail(of progress: MoveProgress) -> String {
+    private static func detail(of progress: MoveProgress, agent: AgentKind) -> String {
         switch progress {
         case .checking: "checking"
-        case .updatingAgent: "updating \(AgentKind.defaultAgent.productName)"
+        case .updatingAgent: "updating \(agent.productName)"
         case .packing: "packing"
         case .sending: "sending"
         case .verifying: "verifying"
@@ -324,7 +330,13 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
         guard let target = await targetPlace(), !cancelled, let model else { return }
         // An update of the target's agent shows the version it starts from.
         let version = try? await targetAgent?.version()
-        relay = MoveSheetRelay(model: model, from: route.from, to: route.to, targetVersion: version?.description)
+        relay = MoveSheetRelay(
+            model: model,
+            agent: movedAgent,
+            from: route.from,
+            to: route.to,
+            targetVersion: version?.description
+        )
         guard let plan = plan(to: target) else { return }
         let outcome = await moveWaitingForAgent(plan)
         // The workspace on the target is the move's outcome even when Cancel came meanwhile: it is not taken back.
@@ -488,15 +500,15 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
 
     /// The agent of the machine the workspace leaves: a server's host's, or this Mac's agents'.
     private var sourceAgent: (any MoveAgent)? {
-        guard route.sourceIsServer else { return places?.app?.thisMacMoveAgent(.defaultAgent) }
-        return HostAgentSetupClient(client: route.sourceClient, kind: .defaultAgent)
+        guard route.sourceIsServer else { return places?.app?.thisMacMoveAgent(movedAgent) }
+        return HostAgentSetupClient(client: route.sourceClient, kind: movedAgent)
     }
 
     /// The agent of the machine it goes to, which the move brings up to the source's version.
     private var targetAgent: (any MoveAgent)? {
         route.targetIsServer
-            ? HostAgentSetupClient(client: route.targetClient, kind: .defaultAgent)
-            : places?.app?.thisMacMoveAgent(.defaultAgent)
+            ? HostAgentSetupClient(client: route.targetClient, kind: movedAgent)
+            : places?.app?.thisMacMoveAgent(movedAgent)
     }
 
     private func report(_ progress: MoveProgress) {
@@ -509,7 +521,7 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
             mark(share: share)
         }
         activity?.update { activity in
-            activity.detail = Self.detail(of: progress)
+            activity.detail = Self.detail(of: progress, agent: movedAgent)
             activity.progress = share.map(ActivityProgress.share)
             // From Switch on the workspace is on the target: nothing is taken back any more.
             if case .switching = progress { activity.cancel = nil }
@@ -523,6 +535,7 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
         hasArrived = true
         let path = result.arrival.workspace.path
         let moved = closed ?? []
+        let agent = movedAgent
         closed = nil
         if await target.waitForWorkspace(at: path) == nil {
             // Its tabs still open there: the folder is the target's, and the list catches up with it.
@@ -539,7 +552,6 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
         )
         guard runsSetup, let setup = model?.facts.setup else { return nil }
         model?.started(.setup)
-        let agent = moved.first(where: { $0.kind.isAgent })?.kind ?? .defaultAgent
         // The workspace moved whatever the setup does: its strip in the window tells the rest, as for any setup.
         let ran = await target.runMovedSetup(at: path, shown: setup, agent: agent)
         if ran == .waits { follow(setupAt: path, in: target) }

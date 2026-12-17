@@ -85,7 +85,7 @@ struct MachineSheetsTests {
 
     @Test func aTargetNotSignedInBlocksTheMoveWithItsWayIn() {
         let recorder = Recorder()
-        let server = MoveWorkspaceModel(facts: facts { $0.blocker = .signedOut }, mover: recorder)
+        let server = MoveWorkspaceModel(facts: facts { $0.blocker = .signedOut(.claude) }, mover: recorder)
         #expect(
             server.sheet.blocker
                 == MoveSheet.Blocker(
@@ -97,7 +97,7 @@ struct MachineSheetsTests {
         let here = MoveWorkspaceModel(
             facts: facts {
                 $0.to = "This Mac"
-                $0.blocker = .signedOutHere(command: "claude /login")
+                $0.blocker = .signedOutHere(.claude)
             },
             mover: recorder
         )

@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarModel
 import Foundation
 import Observation
 
@@ -96,6 +97,15 @@ package enum MachineFailure: Hashable, Sendable {
         case .host(let problem): problem.reason
         case .reinstalled: "new Drakkar install"
         }
+    }
+
+    /// ``signInExpired`` in a title, such as `Claude sign-in expired on dev-1`.
+    ///
+    /// - Parameter end: The machine or the date it ends with; `nil` for none.
+    /// - Returns: The title.
+    package static func signInExpiredTitle(on end: String? = nil) -> String {
+        let title = "\(AgentKind.serverAgent.displayName) sign-in expired"
+        return end.map { "\(title) on \($0)" } ?? title
     }
 }
 

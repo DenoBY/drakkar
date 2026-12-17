@@ -38,7 +38,7 @@ package enum MachineNotice: Sendable, Hashable {
         case .moved(let moved): ("\(moved.workspace) moved to \(moved.machine)", moved.detail)
         case .restarted(let machine, let sessions, let at): ("\(machine) restarted", Self.ended(sessions, at: at))
         case .signInExpired(let machine, let agents):
-            ("Sign in to Claude on \(machine)", Self.waiting(agents))
+            ("Sign in to \(AgentKind.serverAgent.displayName) on \(machine)", Self.waiting(agents))
         case .attention(let concern): (concern.title, concern.text)
         case .away(let summary): (summary.systemNotification.title, summary.systemNotification.body)
         case .linkLost(let machine, let reconnecting):
