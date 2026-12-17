@@ -255,7 +255,7 @@ extension AppStore {
         guard let project = projectOrMember(at: retiring.project) else {
             return await hostDeletes.retired(DeleteRetiredParams(id: retiring.id, kept: nil))
         }
-        var kept: String? = WorkspaceHold.goneFromList.sentence(of: retiring.workspace.lastPathComponent)
+        var kept: String? = AgentDelete.gone(retiring.name)
         if let workspace = project.workspace(at: retiring.workspace) {
             kept = project.keepsMergedChild(workspace, retiring, into: into)
             if kept == nil {

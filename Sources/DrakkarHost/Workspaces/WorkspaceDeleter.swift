@@ -436,7 +436,7 @@ struct WorkspaceDeleter: Sendable {
             let files = unseen.sorted()
             let reason =
                 confirmingOwnWork
-                ? "New uncommitted files: \(files.joined(separator: ", "))"
+                ? RemovalSnapshot.newUncommitted(files)
                 : WorkspaceHold.uncommittedFiles(files).sentence(of: told.name)
             return .failure(DeleteRefusal(reason: reason))
         }

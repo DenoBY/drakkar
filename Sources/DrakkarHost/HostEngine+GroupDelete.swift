@@ -171,6 +171,7 @@ extension HostEngine {
                 id: UUID(),
                 project: group.root,
                 workspace: delete.folder,
+                name: request.told.name,
                 caller: request.caller,
                 folders: folders,
                 batch: batch,

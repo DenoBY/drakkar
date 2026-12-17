@@ -573,6 +573,7 @@ struct DeleteWorkspaceToolTests {
                 id: UUID(),
                 project: fixture.repo,
                 workspace: path,
+                name: "ws-1",
                 caller: "elsewhere",
                 folders: [path],
                 batch: UUID()

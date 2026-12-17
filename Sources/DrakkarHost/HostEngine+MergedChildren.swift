@@ -150,6 +150,7 @@ extension HostEngine {
                 id: UUID(),
                 project: request.project,
                 workspace: request.workspace,
+                name: request.told.name,
                 caller: "",
                 folders: folders,
                 batch: batch,
