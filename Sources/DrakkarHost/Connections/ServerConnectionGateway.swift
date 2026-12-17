@@ -48,6 +48,9 @@ package actor ServerConnectionGateway: ConnectionGateway {
     private let closings = TaskBag()
     /// Whether ``stopAll()`` came: no server starts after it.
     private var isStopped = false
+    /// The servers started and not yet answering `initialize`, which ``stopAll()`` closes too.
+    private var starting: [Int: any HostMCPChannel] = [:]
+    private var nextStart = 0
     /// Where how each call went is kept for the Mac; `nil` keeps it nowhere.
     private let journal: ServerConnectionCalls?
     private let log: DrakkarLog
@@ -177,6 +180,10 @@ package actor ServerConnectionGateway: ConnectionGateway {
             closings.run { await channel.close() }
         }
         sessions = [:]
+        for channel in starting.values {
+            closings.run { await channel.close() }
+        }
+        starting = [:]
         await closings.ended()
     }
 
@@ -435,7 +442,7 @@ package actor ServerConnectionGateway: ConnectionGateway {
             if running.reached == reached.kind { return running }
             await stop(connection)
         }
-        guard !isStopped else { throw ConnectionCallRefusal("drakkar-host is stopping: \(connection) does not start.") }
+        guard !isStopped else { throw Self.stopping(connection) }
         let channel: any HostMCPChannel
         switch reached.kind {
         case .stdio(let server):
@@ -451,6 +458,9 @@ package actor ServerConnectionGateway: ConnectionGateway {
         case .ssh, .secret:
             throw ConnectionCallRefusal("\(connection) is not an MCP server.")
         }
+        let start = nextStart
+        nextStart += 1
+        starting[start] = channel
         do throws(ConnectionCallRefusal) {
             _ = try await withLimit(fix: Self.fix(of: reached.kind)) { () throws(ConnectionCallRefusal) in
                 try await channel.request(
@@ -465,9 +475,12 @@ package actor ServerConnectionGateway: ConnectionGateway {
             }
             try await channel.notify(method: "notifications/initialized")
         } catch {
+            guard starting.removeValue(forKey: start) != nil else { throw Self.stopping(connection) }
             await close(channel)
             throw Self.hiding(error, reached.values, sendsKey: reached.sendsKey)
         }
+        // ``stopAll()`` took it while it started, and closes it.
+        guard starting.removeValue(forKey: start) != nil else { throw Self.stopping(connection) }
         let session = Session(
             reached: reached.kind,
             values: reached.values,
@@ -478,6 +491,10 @@ package actor ServerConnectionGateway: ConnectionGateway {
         sessions[connection] = session
         note(connection)
         return session
+    }
+
+    private static func stopping(_ connection: String) -> ConnectionCallRefusal {
+        ConnectionCallRefusal("drakkar-host is stopping: \(connection) does not start.")
     }
 
     private func note(_ connection: String) {

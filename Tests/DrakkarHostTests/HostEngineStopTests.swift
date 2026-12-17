@@ -42,6 +42,24 @@ struct HostEngineStopTests {
         #expect(server.pid == nil)
     }
 
+    @Test("A server still starting when the engine stops is gone once it stopped")
+    func stopEndsAServerInItsStart() async throws {
+        let temp = try TempFolder()
+        let server = try RecordedServer(in: temp.url, holdsInitialize: true)
+        let store = ConnectionStore(folder: nil, log: DrakkarLog.silent)
+        try await store.put(server.connection)
+        let host = InProcessHost(connections: store)
+        let gateway = try #require(await host.engine.connectionGateway())
+        async let answer = gateway.call(RecordedServer.name, tool: "echo", arguments: [:], for: .agent(.scratch))
+        try await server.initializeAsked()
+        let pid = try #require(server.pid)
+
+        await host.engine.stop()
+        #expect(kill(pid, 0) == -1 && errno == ESRCH)
+        #expect(await answer.isError)
+        #expect(await gateway.running.isEmpty)
+    }
+
     @Test("A stopped engine closes a new connection at once")
     func stoppedEngineTakesNoConnection() async {
         let host = InProcessHost()
