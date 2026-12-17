@@ -31,7 +31,9 @@ extension HostInstallIntegrationTests {
                 )
             },
             makeChecker: { session in HostInstaller(shell: session, binaries: fixture.current) },
-            publicKey: { "" }
+            publicKey: { "" },
+            pickKeyFile: { nil },
+            onKeyFile: { _, _ in }
         )
         let card = ConnectServerModel(
             hosts: [SSHHostChoice(name: InstallServer.host, address: "drakkar@127.0.0.1")],

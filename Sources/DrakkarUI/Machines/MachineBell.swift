@@ -34,8 +34,8 @@ package final class MachineBell {
     ///   - onRowGone: Takes back the notice of a row that went.
     package init(
         machines: MachinesModel,
-        onRowBegan: @escaping (Row) -> UUID? = { _ in nil },
-        onRowGone: @escaping (UUID) -> Void = { _ in }
+        onRowBegan: @escaping (Row) -> UUID?,
+        onRowGone: @escaping (UUID) -> Void
     ) {
         self.machines = machines
         self.onRowBegan = onRowBegan

@@ -253,7 +253,11 @@ struct NotificationsBellTests {
     func awayOutOfTheWindow() async throws {
         let fixture = try await BellFixture()
         defer { fixture.remove() }
-        let bell = MachineBell(machines: MachinesModel(thisMac: MachineSummary(name: "This Mac", address: "Mac")))
+        let bell = MachineBell(
+            machines: MachinesModel(thisMac: MachineSummary(name: "This Mac", address: "Mac")),
+            onRowBegan: { _ in nil },
+            onRowGone: { _ in }
+        )
         fixture.hooks.machineBell = bell
         fixture.app.keyWindowID = fixture.model.id
         fixture.app.settings.notifications[.needsYou].inWindow = false

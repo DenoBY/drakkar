@@ -95,7 +95,9 @@ struct LiveMachineSetupTests {
                 return HomeSession(ssh: ssh, home: home)
             },
             makeChecker: { session in HostInstaller(shell: session, binaries: binaries) },
-            publicKey: { "" }
+            publicKey: { "" },
+            pickKeyFile: { nil },
+            onKeyFile: { _, _ in }
         )
         let card = ConnectServerModel(hosts: [SSHHostChoice(name: "live-setup", address: "")], connector: connector)
         connector.model = card

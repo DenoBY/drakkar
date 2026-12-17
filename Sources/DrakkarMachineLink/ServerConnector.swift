@@ -68,8 +68,8 @@ package final class ServerConnector: ServerConnecting {
         makeSession: @escaping ServerSessionMaker,
         makeChecker: @escaping (any ServerSession) -> any ServerChecking,
         publicKey: @escaping () throws -> String,
-        pickKeyFile: @escaping () async -> String? = { nil },
-        onKeyFile: @escaping (ConnectTarget, String) -> Void = { _, _ in }
+        pickKeyFile: @escaping () async -> String?,
+        onKeyFile: @escaping (ConnectTarget, String) -> Void
     ) {
         self.makeSession = makeSession
         self.makeChecker = makeChecker

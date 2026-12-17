@@ -57,7 +57,7 @@ final class RemoteScreensHarness {
         )
         machines.servers = Self.servers(for: state)
         marks = MachineMarks(machines: machines)
-        bell = MachineBell(machines: machines)
+        bell = MachineBell(machines: machines, onRowBegan: { _ in nil }, onRowGone: { _ in })
         sheets.moveTargets = { project, workspace in
             MoveTarget.targets(
                 of: project.project.name,

@@ -14,6 +14,11 @@ struct MachineMarksTests {
         MachineMarks(machines: MachinesModel(thisMac: Self.thisMac, servers: servers))
     }
 
+    /// A bell that tells no stack.
+    static func bell(_ machines: MachinesModel) -> MachineBell {
+        MachineBell(machines: machines, onRowBegan: { _ in nil }, onRowGone: { _ in })
+    }
+
     @Test func aServersThingHasItsLabelAndThisMacsNone() {
         let marks = marks()
         marks.places[.workspace("/w/ring")] = "dev-1"
@@ -152,7 +157,7 @@ struct MachineMarksTests {
 
     @Test func theBellPinsAFailedMachineAndCountsWhatHappenedWithoutThisMac() {
         let attention = MachineSummary(name: "dev-3", address: "me@dev-3", health: .attention(.noGitAccess))
-        let bell = MachineBell(machines: MachinesModel(thisMac: Self.thisMac, servers: [attention, Self.dev2]))
+        let bell = Self.bell(MachinesModel(thisMac: Self.thisMac, servers: [attention, Self.dev2]))
         #expect(bell.rows.map(\.machine) == ["dev-2", "dev-3"])
         #expect(bell.rows.map(\.kind) == [.problem, .attention])
         #expect(bell.hasProblem)
@@ -185,7 +190,7 @@ struct MachineMarksTests {
             ),
         ]
         let machines = MachinesModel(thisMac: Self.thisMac, servers: servers)
-        let bell = MachineBell(machines: machines)
+        let bell = Self.bell(machines)
         #expect(bell.rows.map(\.machine) == ["d", "a", "b", "c"])
         #expect(
             bell.rows.map(\.title)[1...2] == [
@@ -253,7 +258,7 @@ struct MachineMarksTests {
         var detail = MachineDetail()
         detail.signIn = SignInFacts(method: .token, until: "11 Nov")
         machines.details["dev-3"] = detail
-        #expect(MachineBell(machines: machines).rows.map(\.text) == ["dev-3 · setup-token, until 11 Nov"])
+        #expect(Self.bell(machines).rows.map(\.text) == ["dev-3 · setup-token, until 11 Nov"])
     }
 
     @Test func theAwakeLineSaysWhyThisMacIsKeptAwake() {
