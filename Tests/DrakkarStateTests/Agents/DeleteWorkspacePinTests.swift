@@ -224,7 +224,8 @@ struct DeleteWorkspacePinTests {
     func uncommitted() async throws {
         let fixture = try await fixture()
         try fixture.disk.write("draft.txt", "draft\n", in: fixture.workspace.path)
-        refused(await fixture.deleteByName(), "Uncommitted files: draft.txt.", fixture)
+        let files = WorkspaceHold.uncommittedFiles(["draft.txt"]).sentence(of: fixture.workspace.name)
+        refused(await fixture.deleteByName(), files, fixture)
     }
 
     @Test("A merged workspace whose synced file conflicts with main's keeps it; the conflict shows on its row")

@@ -35,6 +35,10 @@ package enum WorkspaceHold: Sendable, Hashable {
     case needsConfirmation
     /// Its agent works, and a rebase would rewrite the branch under it.
     case agentWorkingBeforeRebase
+    /// It has uncommitted files, at these paths, that a removal would lose.
+    case uncommittedFiles([String])
+    /// The window no longer lists it.
+    case goneFromList
 
     /// Returns the refusal about the workspace `name` as the user and the agent read it.
     package func sentence(of name: String) -> String {  // swiftlint:disable:this cyclomatic_complexity
@@ -59,6 +63,8 @@ package enum WorkspaceHold: Sendable, Hashable {
         case .needsConfirmation: "\(name) holds work Delete would ask about. Delete it from Review."
         case .agentWorkingBeforeRebase:
             "\(name)'s agent is working — a rebase rewrites the branch under it. Try again when it stops."
+        case .uncommittedFiles(let paths): "\(name) has uncommitted files: \(paths.joined(separator: ", "))."
+        case .goneFromList: "\(name) is no longer listed."
         }
     }
 }

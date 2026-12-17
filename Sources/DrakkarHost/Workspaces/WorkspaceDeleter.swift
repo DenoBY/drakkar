@@ -395,7 +395,7 @@ struct WorkspaceDeleter: Sendable {
             let nested = try await nestedCopies(of: request)
             let status = try await git.status(in: request.workspace).excluding(nested: nested)
             let files = status.changes.map(\.path)
-            guard files.isEmpty else { return "Uncommitted files: " + files.sorted().joined(separator: ", ") + "." }
+            guard files.isEmpty else { return WorkspaceHold.uncommittedFiles(files.sorted()).sentence(of: told.name) }
         } catch {
             return ErrorText.of(error)
         }
@@ -433,8 +433,11 @@ struct WorkspaceDeleter: Sendable {
         }
         let unseen = Set(removed.uncommitted).subtracting(agreed)
         if !unseen.isEmpty {
-            let files = unseen.sorted().joined(separator: ", ")
-            let reason = confirmingOwnWork ? "New uncommitted files: \(files)" : "Uncommitted files: \(files)."
+            let files = unseen.sorted()
+            let reason =
+                confirmingOwnWork
+                ? "New uncommitted files: \(files.joined(separator: ", "))"
+                : WorkspaceHold.uncommittedFiles(files).sentence(of: told.name)
             return .failure(DeleteRefusal(reason: reason))
         }
         do {

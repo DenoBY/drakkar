@@ -271,7 +271,8 @@ struct DeleteWorkspaceToolTests {
     func uncommittedRefused() async throws {
         let fixture = try await fixture()
         try fixture.disk.write("draft.txt", "draft\n", in: fixture.workspace.path)
-        expectRefused(await deleteByName(fixture), fixture, "Uncommitted files: draft.txt.")
+        let files = WorkspaceHold.uncommittedFiles(["draft.txt"]).sentence(of: fixture.workspace.name)
+        expectRefused(await deleteByName(fixture), fixture, files)
     }
 
     @Test("Commits not merged into the branch it merges into keep it: the user confirms losing them in Review")
