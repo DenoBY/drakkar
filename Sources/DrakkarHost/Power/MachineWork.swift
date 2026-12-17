@@ -24,7 +24,7 @@ struct MachineWork: Sendable, Hashable {
         if event.subagentID != nil {
             // A subagent's event lists what still runs in the session: the agent works on while anything does.
             guard !working.contains(key), let work = event.work else { return }
-            Self.set(key, in: &background, Self.stillRuns(work))
+            Self.set(key, in: &background, work.holds)
             return
         }
         if event.endsSession {
@@ -40,7 +40,7 @@ struct MachineWork: Sendable, Hashable {
             background.remove(key)
         case .some:
             working.remove(key)
-            Self.set(key, in: &background, event.work.map(Self.stillRuns) ?? false)
+            Self.set(key, in: &background, event.work?.holds ?? false)
         case nil:
             break
         }
@@ -70,11 +70,6 @@ struct MachineWork: Sendable, Hashable {
     /// Counts an automation run from its start to its end.
     mutating func run(_ id: String, running: Bool) {
         Self.set(id, in: &runs, running)
-    }
-
-    /// True when `work` still runs: a subagent, a task, or a task that just ended and wakes the agent.
-    private static func stillRuns(_ work: BackgroundWork) -> Bool {
-        !work.agentsInFlight.isEmpty || !work.tasks.isEmpty || work.wakeExpected
     }
 
     private static func set(_ key: String, in keys: inout Set<String>, _ member: Bool) {
