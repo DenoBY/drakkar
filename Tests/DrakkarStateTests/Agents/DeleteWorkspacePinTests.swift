@@ -148,7 +148,7 @@ struct DeleteWorkspacePinTests {
             return
         }
         let result = await fixture.deleteByName()
-        refused(result, "It is open in Review's Delete dialog.", fixture)
+        refused(result, "\(fixture.workspace.name) is open in Review's Delete dialog.", fixture)
     }
 
     @Test("Another agent at work in its own workspace keeps it from its agent; the caller's own turn does not")
@@ -179,7 +179,7 @@ struct DeleteWorkspacePinTests {
         fixture.project.finishingByUser.insert(key)
         refused(
             await fixture.deleteByName(),
-            "It is being merged or removed right now. Try again when that is done.",
+            "\(fixture.workspace.name) is being merged or removed right now. Try again when that is done.",
             fixture
         )
         fixture.project.finishingByUser.remove(key)
@@ -192,17 +192,21 @@ struct DeleteWorkspacePinTests {
         let project = fixture.project
         let key = PathKey.normalized(fixture.workspace.path)
         project.runningFullSetups[key] = "make full"
-        refused(await fixture.deleteByName(), "A setup or teardown is running in it. Try again once it ends.", fixture)
+        refused(
+            await fixture.deleteByName(),
+            "\(fixture.workspace.name)'s setup or teardown is running. Try again once it ends.",
+            fixture
+        )
         project.runningFullSetups[key] = nil
         #expect(project.markSetupRunning(at: fixture.workspace.path))
         refused(
             await fixture.deleteByName(),
-            "A setup or teardown is running in it. Try again once it ends.",
+            "\(fixture.workspace.name)'s setup or teardown is running. Try again once it ends.",
             fixture
         )
         project.runningSetups[key] = nil
         project.creatingWorkspaces.append(PendingWorkspace(name: fixture.workspace.folderName, agent: .claude))
-        refused(await fixture.deleteByName(), "It is still being created.", fixture)
+        refused(await fixture.deleteByName(), "\(fixture.workspace.name) is still being created.", fixture)
         project.creatingWorkspaces.removeAll()
     }
 
@@ -213,14 +217,15 @@ struct DeleteWorkspacePinTests {
         fixture.review.notesByCopy[key] = [
             LineNote(note: ReviewNote(path: "shared.txt", line: 1, code: "one", text: "Why?"), onRemovedLine: false)
         ]
-        refused(await fixture.deleteByName(), "It has 1 unsent review note.", fixture)
+        refused(await fixture.deleteByName(), "\(fixture.workspace.name) has 1 unsent review note.", fixture)
     }
 
     @Test("Uncommitted files keep it")
     func uncommitted() async throws {
         let fixture = try await fixture()
         try fixture.disk.write("draft.txt", "draft\n", in: fixture.workspace.path)
-        refused(await fixture.deleteByName(), "Uncommitted files: draft.txt.", fixture)
+        let files = WorkspaceHold.uncommittedFiles(["draft.txt"]).sentence(of: fixture.workspace.name)
+        refused(await fixture.deleteByName(), files, fixture)
     }
 
     @Test("A merged workspace whose synced file conflicts with main's keeps it; the conflict shows on its row")
@@ -235,7 +240,7 @@ struct DeleteWorkspacePinTests {
         try disk.write(Self.skill, "one\nworkspace's\nthree\n", in: workspace.path)
         await fixture.project.refreshGit()
         let result = await fixture.deleteByName()
-        refused(result, "synced file conflict: \(Self.skill). Settle it in Review.", fixture)
+        refused(result, WorkspaceHold.syncedFileConflict([Self.skill]).sentence(of: workspace.name), fixture)
         #expect(workspace.agentFileConflicts.map(\.path) == [Self.skill])
     }
 

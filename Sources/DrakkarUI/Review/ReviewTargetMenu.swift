@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 
 /// The list of review targets under the target chip: YOUR BRANCH, then WORKSPACES with each child
@@ -92,7 +93,7 @@ final class ReviewTargetMenu: Surface, OverlayMenu {
             }
             guard cleanLeftOut > 0 else { return }
             let note = TextLabel(
-                "\(cleanLeftOut) clean \(cleanLeftOut == 1 ? "copy" : "copies") not listed",
+                plural(cleanLeftOut, "clean copy", "clean copies") + " not listed",
                 style: DesignTokens.Text.caption,
                 color: Theme.Color.textMuted
             )

@@ -13,7 +13,7 @@ package struct MultiRepoRootRow: Sendable, Hashable {
 
     /// The row's second line: `5 projects · uncommitted`.
     package var note: String {
-        let projects = projectCount == 1 ? "1 project" : "\(projectCount) projects"
+        let projects = plural(projectCount, "project")
         return hasUncommitted ? "\(projects) · uncommitted" : projects
     }
 }

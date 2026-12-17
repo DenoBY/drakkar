@@ -23,21 +23,45 @@ package enum WorkspaceHold: Sendable, Hashable {
     case unsentNotes(Int)
     /// A Review dialog about it is open: `Merge`, `Conflicts` or `Delete`.
     case openDialog(String)
+    /// A tab was opened in it since an agent asked to remove it at the end of its turn.
+    case tabOpenedSinceAsked
+    /// A program runs in a tab of it other than the asking agent's: the names it was found by, maybe none.
+    case programRunning([String])
+    /// The branch it merges into is another than the one a merge or removal read.
+    case targetChanged
+    /// Its synced agent files conflict with the target's, at these paths: SYNCED FILES in its Review settles them.
+    case syncedFileConflict([String])
+    /// A removal would lose work the Delete dialog asks the user about.
+    case needsConfirmation
+    /// Its agent works, and a rebase would rewrite the branch under it.
+    case agentWorkingBeforeRebase
+    /// It has uncommitted files, at these paths, that a removal would lose.
+    case uncommittedFiles([String])
 
-    /// The refusal as the user and the agent read it.
-    package var sentence: String {
+    /// Returns the refusal about the workspace `name` as the user and the agent read it.
+    package func sentence(of name: String) -> String {  // swiftlint:disable:this cyclomatic_complexity
         switch self {
         case .reviewBusy: "Review is running another merge, push or delete. Try again when it is done."
-        case .beingFinished: "It is being merged or removed right now. Try again when that is done."
-        case .addingProject: "A project is being added to it. Try again once that is done."
-        case .beingCreated: "It is still being created."
-        case .beingDeleted: "It is being deleted already."
-        case .setupRunning: "A setup or teardown is running in it. Try again once it ends."
-        case .agentWorking: "An agent in it is working."
-        case .notOnlyIdleAgents: "Something other than an idle agent is open in it."
-        case .unsavedFiles(let count): "It has " + plural(count, "unsaved file", "unsaved files") + "."
-        case .unsentNotes(let count): "It has " + plural(count, "unsent review note", "unsent review notes") + "."
-        case .openDialog(let dialog): "It is open in Review's \(dialog) dialog."
+        case .beingFinished: "\(name) is being merged or removed right now. Try again when that is done."
+        case .addingProject: "\(name) is getting a project added. Try again once that is done."
+        case .beingCreated: "\(name) is still being created."
+        case .beingDeleted: "\(name) is being deleted already."
+        case .setupRunning: "\(name)'s setup or teardown is running. Try again once it ends."
+        case .agentWorking: "\(name)'s agent is still working."
+        case .notOnlyIdleAgents: "\(name) has something other than an idle agent open."
+        case .unsavedFiles(let count): "\(name) has " + plural(count, "unsaved file") + "."
+        case .unsentNotes(let count): "\(name) has " + plural(count, "unsent review note") + "."
+        case .openDialog(let dialog): "\(name) is open in Review's \(dialog) dialog."
+        case .tabOpenedSinceAsked: "\(name) has a tab opened since the agent asked."
+        case .programRunning(let names):
+            "\(name) has a program running" + (names.isEmpty ? "." : ": " + names.joined(separator: ", ") + ".")
+        case .targetChanged: "\(name)'s merge target changed meanwhile."
+        case .syncedFileConflict(let paths):
+            "\(name) has a synced file conflict: \(paths.joined(separator: ", ")). Settle it in Review."
+        case .needsConfirmation: "\(name) holds work Delete would ask about. Delete it from Review."
+        case .agentWorkingBeforeRebase:
+            "\(name)'s agent is working — a rebase rewrites the branch under it. Try again when it stops."
+        case .uncommittedFiles(let paths): "\(name) has uncommitted files: \(paths.joined(separator: ", "))."
         }
     }
 }

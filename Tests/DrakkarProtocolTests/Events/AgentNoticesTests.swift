@@ -66,7 +66,7 @@ struct AgentNoticesTests {
         var troubles: [String] = []
         while told.isEmpty, let delivery = await deliveries.next() {
             if case .notice(.event(let event)) = delivery { told.append(event.paneID ?? "") }
-            if case .trouble(let trouble) = delivery { troubles.append(trouble) }
+            if case .trouble(let trouble, _) = delivery { troubles.append(trouble) }
         }
         #expect(told == ["pane-1"])
         #expect(troubles == ["Following the agents works again."])

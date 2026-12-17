@@ -1549,7 +1549,7 @@ enum ReviewNotesLabel {
         // Seen before Send: these go out with the code they were written on.
         let changed = notes.count(where: \.isOutdated)
         if changed > 0 {
-            label.add(" · \(changed) on changed " + (changed == 1 ? "line" : "lines"), font, Theme.Color.textMuted)
+            label.add(" · " + plural(changed, "on changed line"), font, Theme.Color.textMuted)
         }
         return label.add(draftCount(drafts), font, Theme.Color.textBody).value
     }

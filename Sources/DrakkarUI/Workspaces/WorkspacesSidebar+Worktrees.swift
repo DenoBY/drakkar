@@ -407,10 +407,10 @@ extension WorkspacesSidebar {
         var facts: [String] = []
         if let branch = copy.branch { facts.append("branch \(branch)") }
         if let commits = copy.uniqueCommits, commits > 0 {
-            facts.append(commits == 1 ? "1 commit" : "\(commits) commits")
+            facts.append(plural(commits, "commit"))
         }
         if let files = copy.uncommittedCount, files > 0 {
-            facts.append(files == 1 ? "1 file not committed" : "\(files) files not committed")
+            facts.append(plural(files, "file") + " not committed")
         }
         let details = facts.isEmpty ? "" : " (\(facts.joined(separator: ", ")))"
         let destination = parent.isMain ? "your branch" : "this workspace"

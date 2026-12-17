@@ -141,7 +141,7 @@ extension ReviewStore {
     static func busyNotice(_ workspace: WorkspaceModel, _ outcome: String) -> ReviewNotice {
         .failure(
             title: "\(workspace.name) \(outcome)",
-            detail: WorkspaceHold.beingFinished.sentence
+            detail: WorkspaceHold.beingFinished.sentence(of: workspace.name)
         )
     }
 

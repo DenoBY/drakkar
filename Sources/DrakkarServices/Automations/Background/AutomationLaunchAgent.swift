@@ -179,14 +179,14 @@ package struct AutomationLaunchAgent: Sendable {
         do {
             wanted = try plistData()
         } catch {
-            return .failed(reason: "The job's file could not be made: \(error.localizedDescription)")
+            return .failed(reason: "The job's file could not be made: \(ErrorText.of(error))")
         }
         let isCurrent = (try? Data(contentsOf: plist)) == wanted
         if !isCurrent {
             do throws(PersistenceError) {
                 try WholeFile.write(wanted, to: plist, permissions: 0o644)
             } catch {
-                return .failed(reason: error.sentence)
+                return .failed(reason: ErrorText.of(error))
             }
         }
         if await control.isTurnedOff(plist: plist) { return .turnedOff }

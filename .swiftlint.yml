@@ -248,7 +248,14 @@ custom_rules:
     message: "ERR-2: the message is public and reaches the log file unredacted; log an error with error(_:error:context:)"
     severity: error
   error_text_direct:
-    included: "Sources/(DrakkarUI|DrakkarState|DrakkarMachineLink)/.*\\.swift"
+    included: "Sources/(DrakkarUI|DrakkarState|DrakkarMachineLink|DrakkarHost|DrakkarHostDarwin|DrakkarServices|DrakkarProtocol|DrakkarLocalFiles|DrakkarCore|DrakkarRemote|DrakkarHostLinux)/.*\\.swift"
+    excluded:
+      # fix/review-leftovers changes these; drop after it merges.
+      - "Sources/Drakkar(Host|Services)/Connections/.*"
+      - "Sources/DrakkarHost/Tools/HostEngine\\+ConnectionTools\\.swift"
+      - "Sources/DrakkarServices/Automations/MacAutomationConnections\\.swift"
+      - "Sources/DrakkarProtocol/(Automations/HostAutomations|Claude/HostSessionStore|RPC/HostError\\+Sentence)\\.swift"
+      - "Sources/DrakkarHostLinux/Process/SpawnRunner\\.swift"
     regex: "^(?![^\\n]*(DrakkarLog|[lL]og\\w*\\??\\.(debug|info|notice|warning|error|fault)\\())[^\\n]*?(\\.localizedDescription\\b|\\b(error|failure|err)\\??\\.(description|sentence)\\b(?!\\s*\\()|\\\\\\((String\\(describing: *)?(error|failure|err)\\))"
     excluded_match_kinds:
       - comment
@@ -283,8 +290,11 @@ custom_rules:
     severity: error
   space_step_literal:
     included: "Sources/.*\\.swift"
-    excluded: "Sources/(Drakkar/Debug|DrakkarUI/Theme)/.*"
-    regex: "\\bScale\\.length\\(\\s*(2|3|4|6|8|10|12|14|16|18|20|24|28)(\\.0+)?\\s*\\)"
+    excluded:
+      - "Sources/(Drakkar/Debug|DrakkarUI/Theme)/.*"
+      # Branch fix/review-leftovers moves these onto the 5, 7 and 22 tokens; drop them after it merges.
+      - "Sources/DrakkarUI/Git/(CommitDialog|PushDialogs|UpdateDialog|GitLogFilters)\\.swift"
+    regex: "\\bScale\\.length\\(\\s*(2|3|4|5|6|7|8|10|12|14|16|18|20|22|24|28)(\\.0+)?\\s*\\)"
     excluded_match_kinds: [comment, doccomment]
     message: "A space-* step is DesignTokens.Space.sN, a height or width DesignTokens.Size.sN; Scale.length is only for lengths off both scales"
     severity: error
@@ -363,6 +373,20 @@ custom_rules:
     regex: "\"[^\"\\n]*\\b([Cc]laude (tabs?|panes?|is working|works|waits)|Claude( Code)?)\\b"
     excluded_match_kinds: [comment, doccomment]
     message: "A line about every agent says agent or agents (2 agent tabs); a line about one agent takes its words from its definition: kind.displayName, kind.productName, kind.signInCommand"
+    severity: error
+  hand_made_plural:
+    included: "Sources/.*\\.swift"
+    excluded:
+      # fix/review-leftovers changes these and GitText.count; drop after it merges.
+      - "Sources/DrakkarCore/Automations/ConnectionViews\\.swift"
+      - "Sources/DrakkarState/Automations/ConnectionToolBroker\\.swift"
+      - "Sources/DrakkarState/Git/GitScreenServices\\.swift"
+      - "Sources/DrakkarUI/Git/(CheckoutDialog|GitFeature|GitLogPanel)\\.swift"
+      # Grouped digits, `200,000 rows`: plural writes the count plain.
+      - "Sources/DrakkarUI/Files/FilesStatusFit\\.swift"
+    regex: "== ?1 \\? \"([^\"]*\" : \"e?s[\" ]|[^\"]*\\b1 [a-z][^\"]*\" : \"[^\"]*\\\\\\(|([a-z ]+)\" : \"\\2e?s\"|([a-z ]*)y\" : \"\\3ies\")"
+    excluded_match_kinds: [comment, doccomment]
+    message: "A count with its noun is plural(count, one, many): 1 file, 2 files, 2 copies; only a verb that agrees with it stays a ternary"
     severity: error
   no_design_refs:
     regex: "\\.dc\\.html\\b"

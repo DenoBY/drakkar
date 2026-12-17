@@ -380,7 +380,7 @@ package final class SharedFilesRunner {
                 "Syncing \(line.title) to \(target.isThisMac ? "this Mac" : target.name)",
                 on: target.isThisMac ? .thisMac : .server(target.name),
                 place: tab.project.name,
-                detail: "\(changed) file\(changed == 1 ? "" : "s") changed on \(from.machine.inSentence)",
+                detail: "\(plural(changed, "file")) changed on \(from.machine.inSentence)",
                 by: .automatic,
                 afterQuit: .catchesUpOnLaunch
             )

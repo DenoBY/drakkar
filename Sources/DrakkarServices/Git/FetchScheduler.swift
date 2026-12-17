@@ -77,7 +77,7 @@ package struct FetchScheduler: Sendable {
         } catch {
             return Report(
                 repository: repository,
-                error: .commandFailed(command: "fetch", status: -1, message: error.localizedDescription)
+                error: .commandFailed(command: "fetch", status: -1, message: ErrorText.of(error))
             )
         }
     }

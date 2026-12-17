@@ -56,7 +56,7 @@ extension HostEngine {
         if delete.copy != nil, params.confirmed == nil { return kept("Only the user deletes an agent's copy.") }
         if params.confirmed == nil, let stop = await agentStop(request, delete) { return stop }
         let folder = PathKey.normalized(delete.folder)
-        if let busy = claimGroupRemoval(of: folder) { return kept(busy) }
+        if let hold = claimGroupRemoval(of: folder) { return kept(hold.sentence(of: request.told.name)) }
         defer { deletes.removing.remove(folder) }
         let read: GroupRemovalRead
         switch await readGroup(delete) {
@@ -94,7 +94,7 @@ extension HostEngine {
         let kept = { (reason: String) in GroupDeleteDone(outcome: .kept(DeleteRefusal(reason: reason))) }
         let folder = PathKey.normalized(delete.group.folder)
         let name = request.told.name
-        if let open = dialog(at: folder) { return kept(WorkspaceHold.openDialog(open).sentence) }
+        if let open = dialog(at: folder) { return kept(WorkspaceHold.openDialog(open).sentence(of: name)) }
         let busy = busyStatuses(in: Self.folders(of: delete.group), besides: request.caller)
         if !busy.isEmpty { return kept(AgentStatus.busyRefusal(of: name, statuses: busy)) }
         // Deleting its own folder now would end the call: that Delete waits for the end of its turn.
@@ -162,7 +162,7 @@ extension HostEngine {
         let working = { @Sendable () async -> String? in
             guard byAgent else { return nil }
             let busy = await self.busyStatuses(in: Self.folders(of: group), besides: besides)
-            return busy.isEmpty ? nil : WorkspaceHold.agentWorking.sentence
+            return busy.isEmpty ? nil : WorkspaceHold.agentWorking.sentence(of: request.told.name)
         }
         let retire: @Sendable ([URL], UUID) async -> String? = { folders, batch in
             // Read right before the tabs retire, as a prompt typed since the checks would start a turn there.
@@ -171,6 +171,7 @@ extension HostEngine {
                 id: UUID(),
                 project: group.root,
                 workspace: delete.folder,
+                name: request.told.name,
                 caller: request.caller,
                 folders: folders,
                 batch: batch,
@@ -182,14 +183,14 @@ extension HostEngine {
             if mergedInto != nil, await self.subscribers(of: .workspaces).isEmpty,
                 await !self.onlyIdleAgentsPlaced(in: Set(folders.map(PathKey.normalized) + [folder]))
             {
-                return WorkspaceHold.notOnlyIdleAgents.sentence
+                return WorkspaceHold.notOnlyIdleAgents.sentence(of: request.told.name)
             }
             if let kept = await self.askToRetire(retiring) { return kept }
             // Re-check after await: an agent may have started there, or a dialog opened about it, while the clients
             // answered; the dialog of the user's own Delete closed as it started.
             if let busy = await working() { return busy }
             let open = await self.dialog(at: folder, besides: byAgent ? nil : origin)
-            return open.map { WorkspaceHold.openDialog($0).sentence }
+            return open.map { WorkspaceHold.openDialog($0).sentence(of: request.told.name) }
         }
         let ran = await runRemovals(delete, read: read, plans: plans, choice: choice, undo: undo, retire: retire)
         let done: GroupDeleteDone
@@ -271,11 +272,9 @@ extension HostEngine {
     ///
     /// - Returns: Why it may not go now, `nil` once claimed: a project an agent adds now would go with the folder and
     ///   leave its worktree registered in git.
-    func claimGroupRemoval(of folder: String) -> String? {
-        if childStarts.adding.contains(where: { $0.hasPrefix(folder + "\n") }) {
-            return WorkspaceHold.addingProject.sentence
-        }
-        return claimRemoval(of: folder) ? nil : WorkspaceHold.beingFinished.sentence
+    func claimGroupRemoval(of folder: String) -> WorkspaceHold? {
+        if childStarts.adding.contains(where: { $0.hasPrefix(folder + "\n") }) { return .addingProject }
+        return claimRemoval(of: folder) ? nil : .beingFinished
     }
 
     /// The kind of the event that tells the clients the records of workspaces of several repositories changed.
@@ -317,6 +316,7 @@ extension HostEngine {
             return tellEnd(of: request, asked, gone, delete: nil)
         }
         let group = delete.group
+        let name = request.told.name
         let folder = PathKey.normalized(group.folder)
         let keep = { (reason: String) in
             self.tellEnd(
@@ -327,8 +327,8 @@ extension HostEngine {
             )
         }
         // Re-check after the wait: a dialog may be open about it now.
-        if let open = dialog(at: folder) { return keep(WorkspaceHold.openDialog(open).sentence) }
-        if let busy = claimGroupRemoval(of: folder) { return keep(busy) }
+        if let open = dialog(at: folder) { return keep(WorkspaceHold.openDialog(open).sentence(of: name)) }
+        if let hold = claimGroupRemoval(of: folder) { return keep(hold.sentence(of: name)) }
         defer { deletes.removing.remove(folder) }
         let choice = RemovalChoice(deleteBranch: request.told.branchChoice)
         let read: GroupRemovalRead
@@ -338,7 +338,7 @@ extension HostEngine {
         }
         // The agent's turn is over: it counts like any other agent there, should it work again.
         if !busyStatuses(in: Self.folders(of: group), besides: nil).isEmpty {
-            return keep(WorkspaceHold.agentWorking.sentence)
+            return keep(WorkspaceHold.agentWorking.sentence(of: name))
         }
         if let reason = await deleter.groupAgentRefusal(read, of: group, choice: choice) { return keep(reason) }
         _ = await runGroupDelete(

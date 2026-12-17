@@ -215,6 +215,12 @@ package enum AutomationStoreError: Error, Sendable, Hashable, Codable, UserFacin
         case .writeFailed(let path, let reason): "\(path) can't be written: \(reason)"
         }
     }
+
+    /// The reason in words for an agent, which gets no path of Drakkar's data folder.
+    package var agentSentence: String {
+        if case .writeFailed(_, let reason) = self { return "Drakkar's data can't be written: \(reason)" }
+        return description
+    }
 }
 
 extension AutomationEntry {

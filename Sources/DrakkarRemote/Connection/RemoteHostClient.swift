@@ -702,10 +702,10 @@ package actor RemoteHostClient {
     /// What the problem carries, such as ssh's last lines.
     private static func words(of problem: Problem) -> String {
         switch problem {
-        case .ssh(let failure): "\(failure)"
-        case .refused(let error): "\(error)"
+        case .ssh(let failure): String(describing: failure)
+        case .refused(let error): String(describing: error)
         case .wrongHost(let host): words(of: host.id)
-        case .install(let failure): "\(failure)"
+        case .install(let failure): String(describing: failure)
         }
     }
 }

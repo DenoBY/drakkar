@@ -651,7 +651,7 @@ package actor FileFlowStore: FlowStore {
         } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
             return nil
         } catch {
-            throw FlowFileError(file: FlowFile.manifestName, problem: .unreadable(error.localizedDescription))
+            throw FlowFileError(file: FlowFile.manifestName, problem: .unreadable(ErrorText.of(error)))
         }
         let manifest = versionedManifest(flow)
         switch manifest.settlingOlder(manifest.decode(data)) {
@@ -699,7 +699,7 @@ package actor FileFlowStore: FlowStore {
         do {
             return try Data(contentsOf: file)
         } catch {
-            throw FlowFileError(file: file.lastPathComponent, problem: .unreadable(error.localizedDescription))
+            throw FlowFileError(file: file.lastPathComponent, problem: .unreadable(ErrorText.of(error)))
         }
     }
 
@@ -952,7 +952,7 @@ package actor FileFlowStore: FlowStore {
         do {
             try FlowSkillFolder.write(files, into: item.url)
         } catch {
-            throw .writeFailed(path: item.url.path(percentEncoded: false), reason: error.localizedDescription)
+            throw .writeFailed(path: item.url.path(percentEncoded: false), reason: ErrorText.of(error))
         }
         for file in files where FlowSkillFolder.isSafe(file.path) {
             ownWrites[key(flow, "\(item.path)/\(file.path)")] = file.digest
@@ -1144,7 +1144,7 @@ package actor FileFlowStore: FlowStore {
                 withIntermediateDirectories: true
             )
         } catch {
-            throw .writeFailed(path: target, reason: error.localizedDescription)
+            throw .writeFailed(path: target, reason: ErrorText.of(error))
         }
         guard renamex_np(source, target, UInt32(RENAME_EXCL)) == 0 else {
             throw .writeFailed(path: target, reason: String(cString: strerror(errno)))
@@ -1279,7 +1279,7 @@ package actor FileFlowStore: FlowStore {
         do {
             trashed = try trash(url)
         } catch {
-            throw .writeFailed(path: PathKey.plain(url), reason: error.localizedDescription)
+            throw .writeFailed(path: PathKey.plain(url), reason: ErrorText.of(error))
         }
         defer { refresh() }
         ownWrites[key(flow, change.path(of: path))] = .some(nil)
@@ -1460,7 +1460,7 @@ package actor FileFlowStore: FlowStore {
             do {
                 try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false)
             } catch {
-                throw .writeFailed(path: PathKey.plain(url), reason: error.localizedDescription)
+                throw .writeFailed(path: PathKey.plain(url), reason: ErrorText.of(error))
             }
         }
     }
@@ -1721,7 +1721,7 @@ package actor FileFlowStore: FlowStore {
             try FileManager.default.createDirectory(at: history, withIntermediateDirectories: true)
             try FileManager.default.moveItem(atPath: PathKey.plain(folder), toPath: PathKey.plain(kept))
         } catch {
-            throw .writeFailed(path: folder.path(percentEncoded: false), reason: error.localizedDescription)
+            throw .writeFailed(path: folder.path(percentEncoded: false), reason: ErrorText.of(error))
         }
         known[flow] = nil
     }
@@ -1760,7 +1760,7 @@ package actor FileFlowStore: FlowStore {
         do throws(VersionedFileError) {
             try versionedManifest(flow).keepOlderCopy()
         } catch {
-            throw .writeFailed(path: file.path(percentEncoded: false), reason: error.sentence)
+            throw .writeFailed(path: file.path(percentEncoded: false), reason: ErrorText.of(error))
         }
         try write(FlowFile.serialize(manifest), to: file, key: key(flow, FlowFile.manifestName))
     }
@@ -1983,7 +1983,7 @@ package actor FileFlowStore: FlowStore {
         do {
             try FileManager.default.removeItem(at: file)
         } catch {
-            throw .writeFailed(path: file.path(percentEncoded: false), reason: error.localizedDescription)
+            throw .writeFailed(path: file.path(percentEncoded: false), reason: ErrorText.of(error))
         }
         ownWrites[key] = .some(nil)
     }
@@ -2056,7 +2056,7 @@ package actor FileFlowStore: FlowStore {
             try FileManager.default.createDirectory(at: history, withIntermediateDirectories: true)
             try FileManager.default.moveItem(atPath: PathKey.plain(folder), toPath: PathKey.plain(kept))
         } catch {
-            throw .writeFailed(path: folder.path(percentEncoded: false), reason: error.localizedDescription)
+            throw .writeFailed(path: folder.path(percentEncoded: false), reason: ErrorText.of(error))
         }
         let folders =
             ((try? FileManager.default.contentsOfDirectory(atPath: history.path(percentEncoded: false))) ?? [])

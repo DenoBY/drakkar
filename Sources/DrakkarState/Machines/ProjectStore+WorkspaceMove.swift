@@ -109,7 +109,7 @@ extension ProjectStore {
         tabs(for: workspace).contains(where: \.isBusy)
     }
 
-    /// The Claude tabs of `workspace` whose session goes along, and its other sessions, which go to the history of
+    /// The agent tabs of `workspace` whose session goes along, and its other sessions, which go to the history of
     /// the machine it moves to.
     package func movingSessions(of workspace: WorkspaceModel) async -> (inTabs: Int, inHistory: Int) {
         let open = Set(

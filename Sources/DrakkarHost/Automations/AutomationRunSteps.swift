@@ -196,7 +196,7 @@ struct AutomationRunSteps: Sendable {
         do throws(AutomationConnectionRefusal) {
             try await parts.connections.checkReach(of: automation)
         } catch {
-            throw StepEnd.failed(error.description)
+            throw StepEnd.failed(ErrorText.of(error))
         }
     }
 
@@ -204,7 +204,7 @@ struct AutomationRunSteps: Sendable {
         do throws(AutomationStoreError) {
             return try await catalog.dataFolder(of: context.slug)
         } catch {
-            throw StepEnd.failed(error.description)
+            throw StepEnd.failed(ErrorText.of(error))
         }
     }
 
@@ -286,7 +286,7 @@ struct AutomationRunSteps: Sendable {
         do throws(AutomationConnectionRefusal) {
             return try await parts.connections.secrets(of: automation)
         } catch {
-            throw StepEnd.failed("\(step): \(error.sentence)")
+            throw StepEnd.failed("\(step): \(ErrorText.of(error))")
         }
     }
 
@@ -493,7 +493,7 @@ struct AutomationRunSteps: Sendable {
         do throws(AutomationConnectionRefusal) {
             return try await parts.connections.servers(of: automation, run: run.id)
         } catch {
-            throw StepEnd.failed(error.description)
+            throw StepEnd.failed(ErrorText.of(error))
         }
     }
 

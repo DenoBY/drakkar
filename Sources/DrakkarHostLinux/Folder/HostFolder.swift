@@ -326,7 +326,7 @@ package struct HostFolder: Sendable {
 }
 
 /// The host's folder cannot be used.
-package enum HostFolderError: Error, Hashable, Sendable, CustomStringConvertible {
+package enum HostFolderError: Error, Hashable, Sendable, UserFacingError, CustomStringConvertible {
     /// Neither `$HOME` nor the password database names a home folder.
     case noHome
     /// A folder or file cannot be created or written, or is not the user's own.
@@ -339,7 +339,7 @@ package enum HostFolderError: Error, Hashable, Sendable, CustomStringConvertible
     package var description: String {
         switch self {
         case .noHome: "No home folder: neither $HOME nor the password database names one."
-        case .unwritable(let error), .unreadable(let error): error.description
+        case .unwritable(let error), .unreadable(let error): ErrorText.of(error)
         case .cancelled: "Stopped while waiting for a lock another process holds."
         }
     }

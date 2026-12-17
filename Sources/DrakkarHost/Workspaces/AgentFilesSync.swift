@@ -100,7 +100,7 @@ package struct AgentFilesSync: AgentFilesSyncing {
             do throws(AgentFilesError) {
                 store = try await storeFolder(of: copy)
             } catch {
-                return .failed(reason: error.sentence)
+                return .failed(reason: ErrorText.of(error))
             }
             guard let record = Self.readRecord(in: store) else {
                 // One a newer Drakkar wrote, or a broken one, may stand for edits: unread, not none.

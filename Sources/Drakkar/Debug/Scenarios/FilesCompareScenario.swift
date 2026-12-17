@@ -211,7 +211,7 @@ enum FilesCompareScenario {
             } expect: {
                 let editor = try s.ui.requireDialog("Merge \(file)", in: window)
                 try ScenarioCheckFailure.requireEqual(try s.ui.mergeResult(in: editor), pick.result, "the Result")
-                let summary = pick.left == 1 ? "1 conflict left" : "\(pick.left) conflicts left"
+                let summary = plural(pick.left, "conflict") + " left"
                 _ = try s.ui.label(summary, in: window, inside: editor)
                 // The gutters are made anew with each pick and laid out on the next pass.
                 _ = try gutterButton("Ignore", right: true, in: editor, s: s)

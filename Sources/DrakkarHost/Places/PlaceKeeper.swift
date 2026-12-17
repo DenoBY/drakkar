@@ -294,7 +294,7 @@ package actor PlaceKeeper {
             // A pack cut short, or failed, leaves nothing the size of the repository behind.
             try? FileManager.default.removeItem(at: partial)
             try? FileManager.default.removeItem(at: bundle)
-            if let error = error as? GitError { throw PlaceRefusal.failed(error.sentence) }
+            if let error = error as? GitError { throw PlaceRefusal.failed(ErrorText.of(error)) }
             throw error
         }
     }
@@ -354,7 +354,7 @@ package actor PlaceKeeper {
             try await runShowingProgress(arguments, in: parent, environment: ["LC_ALL": "C"], stream: stream)
             try await git.setOrigin(origin, in: draft)
         } catch {
-            if let error = error as? GitError { throw PlaceRefusal.failed(error.sentence) }
+            if let error = error as? GitError { throw PlaceRefusal.failed(ErrorText.of(error)) }
             throw error
         }
     }
@@ -652,8 +652,8 @@ package actor PlaceKeeper {
             try file.write(book)
             self.book = book
         } catch {
-            platform.log.error("places.json not written", detail: error.sentence)
-            throw PlaceRefusal.failed(error.sentence)
+            platform.log.error("places.json not written", error: error)
+            throw PlaceRefusal.failed(ErrorText.of(error))
         }
     }
 

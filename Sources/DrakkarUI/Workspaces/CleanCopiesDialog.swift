@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 
 /// Sizes of Clean up's confirmation, which removes the clean agent copies.
@@ -27,7 +28,7 @@ struct CleanCopiesDialog {
     /// Builds the dialog for `count` clean copies going, their commits all in `parentBranch`, and the copies
     /// with work that stay.
     init(count: Int, parentBranch: String, staying: [StayingCopy]) {
-        let what = count == 1 ? "1 clean agent worktree" : "\(count) clean agent worktrees"
+        let what = plural(count, "clean agent worktree")
         let none =
             count == 1
             ? "it has no uncommitted changes, all its commits are"
@@ -110,9 +111,9 @@ struct CleanCopiesDialog {
         if deletions > 0 { words.append(("−\(deletions)", Theme.Color.statusError)) }
         guard words.isEmpty else { return words }
         if uncommitted > 0 {
-            return [(uncommitted == 1 ? "1 file" : "\(uncommitted) files", Theme.Color.textMuted)]
+            return [(plural(uncommitted, "file"), Theme.Color.textMuted)]
         }
-        if commits > 0 { return [(commits == 1 ? "1 commit" : "\(commits) commits", Theme.Color.textMuted)] }
+        if commits > 0 { return [(plural(commits, "commit"), Theme.Color.textMuted)] }
         return []
     }
 }

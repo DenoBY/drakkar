@@ -423,7 +423,7 @@ package final class PlaceAdder: PlaceAdding {
         }
         let state =
             repository.uncommitted == 0
-            ? "clean" : "\(repository.uncommitted) uncommitted change\(repository.uncommitted == 1 ? "" : "s")"
+            ? "clean" : plural(repository.uncommitted, "uncommitted change")
         text += " · on \(repository.branch ?? "a detached HEAD"), \(state)"
         return text
     }

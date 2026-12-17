@@ -20,6 +20,7 @@ extension ClaudeAgent {
     package var mark: String { "✻" }
     package var installGuide: URL? { URL(string: "https://docs.claude.com/en/docs/claude-code/setup") }
     package var signInCommand: String { "claude /login" }
+    package var instructionFiles: String { "CLAUDE.md, skills, agents and commands" }
     package var profile: AgentProfile { Self.profile }
     package var sessionVariables: SessionVariables { Self.sessionVariables }
     package var flowDialect: (any FlowDialect)? { ClaudeFlowDialect() }

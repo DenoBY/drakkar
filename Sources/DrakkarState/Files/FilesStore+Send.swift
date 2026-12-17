@@ -88,7 +88,7 @@ package struct FilesSentNotice: Sendable, Hashable {
 package enum FileSendWords {
     /// `4 files`, `1 file`.
     package static func files(_ count: Int) -> String {
-        count == 1 ? "1 file" : "\(count) files"
+        plural(count, "file")
     }
 
     /// The question's title: `Replace 2 files on dev-1?`.
@@ -129,7 +129,7 @@ package enum FileSendWords {
     package static func rest(_ request: FileSendRequest) -> String {
         let added = request.plan.added.count
         let adds =
-            added == 0 ? "" : added == 1 ? "1 new file is added. " : "\(added) new files are added. "
+            added == 0 ? "" : plural(added, "new file") + (added == 1 ? " is" : " are") + " added. "
         let same = request.item.isFolder ? "Files that are the same stay as they are." : ""
         return (adds + same).trimmingCharacters(in: .whitespaces)
     }

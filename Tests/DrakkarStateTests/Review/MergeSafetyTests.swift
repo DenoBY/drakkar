@@ -60,7 +60,7 @@ struct MergeSafetyTests {
             fixture.review.notice
                 == .failure(
                     title: "Nothing merged",
-                    detail: "Its agent is working — a rebase rewrites the branch under it. Try again when it stops."
+                    detail: WorkspaceHold.agentWorkingBeforeRebase.sentence(of: fixture.workspace.name)
                 )
         )
         #expect(dialogStaysOpen(fixture.review))

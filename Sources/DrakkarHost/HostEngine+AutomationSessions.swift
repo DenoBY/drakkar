@@ -86,7 +86,7 @@ extension HostEngine {
             servers = try await parts.connections.servers(of: automation, run: item.runID ?? id)
             secrets = try await parts.connections.secrets(of: automation)
         } catch {
-            throw Self.sessionRefusal(error.description)
+            throw Self.sessionRefusal(ErrorText.of(error))
         }
         let written: (folder: String, files: AgentSessionFiles)
         do throws(AgentHeadlessRefusal) {
@@ -97,7 +97,7 @@ extension HostEngine {
                 into: Self.automationSessionFiles(in: parts, agent: agent)
             )
         } catch {
-            throw Self.sessionRefusal(error.description)
+            throw Self.sessionRefusal(ErrorText.of(error))
         }
         return AutomationSessionLaunch(
             folder: written.folder,

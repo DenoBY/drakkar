@@ -603,7 +603,7 @@ extension WorkspaceMerger {
             let carry = try await agentFiles.carry(.toBase, copy: group.folder, base: base)
             return .carried(CarriedAgentFiles(carry: carry, base: base.folder))
         } catch {
-            return .failed(error.sentence)
+            return .failed(ErrorText.of(error))
         }
     }
 

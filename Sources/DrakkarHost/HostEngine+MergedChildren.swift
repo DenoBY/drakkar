@@ -150,12 +150,13 @@ extension HostEngine {
                 id: UUID(),
                 project: request.project,
                 workspace: request.workspace,
+                name: request.told.name,
                 caller: "",
                 folders: folders,
                 batch: batch,
                 mergedInto: target
             )
-            return await self.mayGo(retiring)
+            return await self.mayGo(retiring, name: request.told.name)
         }
         tellMergedEnd(of: request, ran.outcome, carried, into: target, notRestored: ran.notRestored)
     }
@@ -165,17 +166,19 @@ extension HostEngine {
     ///
     /// With no client, what the engine places there decides.
     ///
-    /// - Returns: Why it stays, `nil` when it goes.
-    private func mayGo(_ retiring: DeleteRetiring) async -> String? {
+    /// - Returns: Why the child `name` stays, `nil` when it goes.
+    private func mayGo(_ retiring: DeleteRetiring, name: String) async -> String? {
         let keys = Set(retiring.folders.map(PathKey.normalized))
         if subscribers(of: .workspaces).isEmpty {
-            return onlyIdleAgentsPlaced(in: keys) ? nil : WorkspaceHold.notOnlyIdleAgents.sentence
+            return onlyIdleAgentsPlaced(in: keys) ? nil : WorkspaceHold.notOnlyIdleAgents.sentence(of: name)
         }
         if let kept = await askToRetire(retiring) { return kept }
         // Re-check after await: a dialog may have opened about it, or an agent another client holds started there, while
         // the clients answered.
-        if !busyStatuses(in: keys, besides: nil).isEmpty { return WorkspaceHold.agentWorking.sentence }
-        return dialog(at: PathKey.normalized(retiring.workspace)).map { WorkspaceHold.openDialog($0).sentence }
+        if !busyStatuses(in: keys, besides: nil).isEmpty { return WorkspaceHold.agentWorking.sentence(of: name) }
+        return dialog(at: PathKey.normalized(retiring.workspace)).map {
+            WorkspaceHold.openDialog($0).sentence(of: name)
+        }
     }
 
     /// True when every pane placed in the folders `keys` is an agent's that neither works nor waits.

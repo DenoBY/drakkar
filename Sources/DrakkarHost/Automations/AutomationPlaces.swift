@@ -239,7 +239,7 @@ enum AutomationDisk {
         do throws(VersionedFileError) {
             try file.write(content)
         } catch {
-            throw .writeFailed(path: file.url.path(percentEncoded: false), reason: error.sentence)
+            throw .writeFailed(path: file.url.path(percentEncoded: false), reason: ErrorText.of(error))
         }
     }
 

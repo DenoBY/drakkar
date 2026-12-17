@@ -485,9 +485,9 @@ extension HostEngine {
                     )
                 )
             } catch {
-                let failure = Self.creationFailure(DiskWorkspaceMaker.worktreeError(error))
+                let words = Self.creationFailure(DiskWorkspaceMaker.worktreeError(error))
                 return AgentToolAnswer(
-                    text: WorkspaceSettingsWords.trialNotMade(name, "\(target.name): \(failure)"),
+                    text: WorkspaceSettingsWords.trialNotMade(name, "\(target.name): \(words)"),
                     isError: true
                 )
             }
@@ -505,7 +505,7 @@ extension HostEngine {
         do throws(GroupCreationError) {
             prepared = try await maker.createGroup(group, events: { _ in })
         } catch {
-            let failure = CreationFailureWords(error, root: project.root, message: error.error.sentence).sentence
+            let failure = CreationFailureWords(error, root: project.root, message: ErrorText.of(error.error)).sentence
             return AgentToolAnswer(text: WorkspaceSettingsWords.trialNotMade(name, failure), isError: true)
         }
         let record = WorkspaceGroup(

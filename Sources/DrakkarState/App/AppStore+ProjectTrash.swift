@@ -255,7 +255,7 @@ extension AppStore {
         }
         let count = facts.workspaces.count
         guard count > 0 else { return ("\(facts.name) moved to the Trash", "") }
-        let with = count == 1 ? "1 workspace with it" : "\(count) workspaces with it"
+        let with = plural(count, "workspace") + " with it"
         let teardown = count == 1 ? "; its teardown runs in 2 minutes." : "; their teardown runs in 2 minutes."
         return ("\(facts.name) moved to the Trash", with + (facts.hasTeardown ? teardown : "."))
     }

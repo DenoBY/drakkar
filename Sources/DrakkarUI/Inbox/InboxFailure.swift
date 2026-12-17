@@ -271,7 +271,7 @@ final class InboxOutputBlock: FlippedView {
     }
 
     private func show() {
-        let events = count == 1 ? "1 event" : "\(count) events"
+        let events = plural(count, "event")
         toggle.title = (isOpen ? "Hide output" : "Show output") + " · " + events
         toggle.icon = isOpen ? .chevronDown : .chevronRight
         toggle.setAccessibilityExpanded(isOpen)
@@ -343,7 +343,7 @@ final class InboxQueueBlock: Surface {
 
     /// Returns why the task waits, such as `Morning logs runs at most 3 tasks at once; …`.
     static func note(automation: String, limit: Int) -> String {
-        let tasks = limit == 1 ? "1 task" : "\(limit) tasks"
+        let tasks = plural(limit, "task")
         return "\(automation) runs at most \(tasks) at once; this one starts when one of them ends."
     }
 

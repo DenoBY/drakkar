@@ -59,7 +59,7 @@ package enum WorkspaceToolFacts {
 
     /// `3 files, +10 -2`: a workspace's changes as `workspace_status` gives them.
     package static func diff(files: Int, additions: Int, deletions: Int) -> String {
-        "\(files == 1 ? "1 file" : "\(files) files"), +\(additions) -\(deletions)"
+        "\(plural(files, "file")), +\(additions) -\(deletions)"
     }
 
     /// `setup`: where a workspace's setup stands.

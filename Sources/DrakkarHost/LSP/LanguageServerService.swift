@@ -146,7 +146,7 @@ struct LanguageServerService: CallService {
                 }
             }
         } catch let error as ProcessError {
-            await runs.noteErrors(Array("could not start: \(error.sentence)".utf8), of: id)
+            await runs.noteErrors(Array("could not start: \(ErrorText.of(error))".utf8), of: id)
         } catch {
             // Stopped, or the connection ended: leaving the iteration stops the program.
         }

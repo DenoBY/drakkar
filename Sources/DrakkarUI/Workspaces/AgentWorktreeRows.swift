@@ -69,7 +69,7 @@ enum CopyStateDisplay: Equatable {
         case .state(.working), .workingWithChanges: "working"
         case .state(.abandoned): "abandoned"
         case .state(.unmerged): "unmerged"
-        case .agentFiles(let count): count == 1 ? "1 synced file" : "\(count) synced files"
+        case .agentFiles(let count): plural(count, "synced file")
         case .state(.noAgentRunning): "no agent running"
         case .state(.merged): "merged"
         case .state(.clean): "clean"
@@ -334,7 +334,7 @@ final class WorktreeGroupRow: Surface, DepthIndented {
     /// merged stays before `28 clean · Clean up`, which stands for those two on its own.
     func show(count: Int, isOpen: Bool, rollup: CopyStateDisplay?, clean: Int?) {
         chevron.icon = isOpen ? .chevronDown : .chevronRight
-        title.stringValue = count == 1 ? "1 agent worktree" : "\(count) agent worktrees"
+        title.stringValue = plural(count, "agent worktree")
         let showsClean = (clean ?? 0) > 0
         cleanCount.isHidden = !showsClean
         cleanUp.isHidden = !showsClean
@@ -384,7 +384,7 @@ final class WorktreeGroupRow: Surface, DepthIndented {
                 cleanUp.toolTip = "Delete the copies that hold nothing their parent lacks; asks first"
             } else {
                 cleanCount.frame = .zero
-                cleanUp.toolTip = clean == 1 ? "1 clean copy can go" : "\(clean) clean copies can go"
+                cleanUp.toolTip = plural(clean, "clean copy", "clean copies") + " can go"
             }
         }
         if !state.isHidden {

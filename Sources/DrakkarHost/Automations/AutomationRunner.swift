@@ -595,7 +595,7 @@ package actor AutomationRunner {
                 parts.log.error("The schedule's file failed", detail: error.description)
                 await settleHere(
                     AutomationRunContext(run: run, slug: entry.slug, name: automation.name, trigger: trigger),
-                    outcome: failed(error.description, automation)
+                    outcome: failed(ErrorText.of(error), automation)
                 )
                 return
             }
@@ -635,14 +635,15 @@ package actor AutomationRunner {
         do throws(AutomationStoreError) {
             try AutomationRunStart.write(context, to: places.runStart(of: id))
         } catch {
-            await settleHere(context, outcome: failed(error.description, automation))
+            await settleHere(context, outcome: failed(ErrorText.of(error), automation))
             return
         }
         do throws(AutomationRunStartFailure) {
             try await processes.start(id)
         } catch {
-            parts.log.error("A run's process did not start", detail: error.description)
-            await settleHere(context, outcome: failed("Drakkar couldn't start this run: \(error.sentence)", automation))
+            parts.log.error("A run's process did not start", error: error)
+            let reason = "Drakkar couldn't start this run: \(ErrorText.of(error))"
+            await settleHere(context, outcome: failed(reason, automation))
             return
         }
         await follow(context.run, of: processes)

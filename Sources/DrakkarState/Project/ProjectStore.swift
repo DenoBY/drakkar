@@ -504,7 +504,7 @@ package final class ProjectStore: Identifiable {
         let verb = String(OperationText.branchState(operation).dropFirst(2).prefix { $0 != " " })
         let conflicts = operation.conflictedPaths.count
         guard conflicts > 0 else { return verb }
-        return "\(verb) · \(conflicts) \(conflicts == 1 ? "conflict" : "conflicts")"
+        return "\(verb) · " + plural(conflicts, "conflict")
     }
 
     /// The second line of a workspace row while it is made, set up or brought to the full setup: `creating…`,

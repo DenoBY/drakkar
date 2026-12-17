@@ -193,7 +193,7 @@ extension ReviewStore {
             group: facts.group.id,
             checking: .running
         ) {
-            notice = .failure(title: "\(workspace.name) not deleted", detail: hold.sentence)
+            notice = .failure(title: "\(workspace.name) not deleted", detail: hold.sentence(of: workspace.name))
             return
         }
         let confirmed = GroupDeleteConfirmation(key: hostKey, read: facts.read, choice: choice)

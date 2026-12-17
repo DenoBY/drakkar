@@ -311,7 +311,7 @@ private final class EmptyResult: NSView {
             )
             return
         }
-        let sessions = searched == 1 ? "1 session" : "\(searched) sessions"
+        let sessions = plural(searched, "session")
         show(
             Shown(
                 icon: .search,

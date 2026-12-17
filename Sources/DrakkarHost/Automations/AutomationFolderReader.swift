@@ -98,21 +98,21 @@ struct AutomationFolderReader: Sendable {
         do throws(AutomationFolderRefusal) {
             contents = try AutomationFolderContents.read(places.automation(slug), hashing: hashing)
         } catch {
-            scan.problem = error.description
+            scan.problem = ErrorText.of(error)
             return scan
         }
         scan.contents = contents
         do throws(AutomationFileError) {
             if let settings = contents.settings { scan.automation = try Automation.parse(settings) }
         } catch {
-            scan.problem = error.description
+            scan.problem = ErrorText.of(error)
         }
         do throws(AutomationFolderRefusal) {
             let parts = try contents.hashParts()
             scan.parts = parts
             scan.hash = SHA256Digest.hex(of: Data(parts.approvalText.utf8))
         } catch {
-            scan.problem = error.description
+            scan.problem = ErrorText.of(error)
         }
         scan.problem = scan.problem ?? contentProblem(contents, automation: scan.automation)
         return scan

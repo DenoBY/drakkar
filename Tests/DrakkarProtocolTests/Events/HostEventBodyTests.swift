@@ -227,6 +227,7 @@ struct HostEventBodyTests {
                         id: Self.first,
                         project: Self.project,
                         workspace: Self.folder,
+                        name: "ws-1",
                         caller: "pane-1",
                         folders: [Self.folder],
                         batch: Self.second
@@ -234,7 +235,7 @@ struct HostEventBodyTests {
                 )
             ),
             json:
-                #"{"at":1700000000123,"hostId":"h1","key":"k","kind":"workspace.delete.retiring","payload":{"retiring":{"_0":{"batch":"22222222-2222-2222-2222-222222222222","caller":"pane-1","folders":["file:///p/w/"],"id":"11111111-1111-1111-1111-111111111111","project":"file:///p/","workspace":"file:///p/w/"}}},"runId":"11111111-1111-1111-1111-111111111111","seq":7,"topic":"workspaces"}"#
+                #"{"at":1700000000123,"hostId":"h1","key":"k","kind":"workspace.delete.retiring","payload":{"retiring":{"_0":{"batch":"22222222-2222-2222-2222-222222222222","caller":"pane-1","folders":["file:///p/w/"],"id":"11111111-1111-1111-1111-111111111111","name":"ws-1","project":"file:///p/","workspace":"file:///p/w/"}}},"runId":"11111111-1111-1111-1111-111111111111","seq":7,"topic":"workspaces"}"#
         ),
         Sample(
             name: "ended",

@@ -292,6 +292,8 @@ package struct DeleteRetiring: Codable, Hashable, Sendable {
     package var id: UUID
     package var project: URL
     package var workspace: URL
+    /// The workspace's name, as Drakkar's tools name it.
+    package var name: String
     /// The pane of the agent whose turn ended.
     package var caller: String
     /// Every folder the Delete removes, the workspace last.
@@ -313,6 +315,7 @@ package struct DeleteRetiring: Codable, Hashable, Sendable {
         id: UUID,
         project: URL,
         workspace: URL,
+        name: String,
         caller: String,
         folders: [URL],
         batch: UUID,
@@ -323,6 +326,7 @@ package struct DeleteRetiring: Codable, Hashable, Sendable {
         self.id = id
         self.project = project
         self.workspace = workspace
+        self.name = name
         self.caller = caller
         self.folders = folders
         self.batch = batch

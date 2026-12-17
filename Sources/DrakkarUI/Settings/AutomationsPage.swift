@@ -466,7 +466,7 @@ package enum AutomationsPage {
     static func resultWords(of run: AutomationRun, tasks: [InboxStartedTask]) -> String {
         if !tasks.isEmpty {
             let queued = tasks.count { $0.status == .queued }
-            let started = "started \(tasks.count) task\(tasks.count == 1 ? "" : "s")"
+            let started = "started " + plural(tasks.count, "task")
             return queued == 0 ? started : "\(started), \(queued) in queue"
         }
         if let summary = run.summary, !summary.isEmpty { return summary }
