@@ -537,8 +537,10 @@ private struct MachinePane: View {
                     ) {
                         machines.perform(.setSyncInstructions(machine.name, !sync.instructions))
                     }
-                    Text("Your CLAUDE.md, skills, agents and commands on this Mac reach the server.")
-                        .font(fonts.small).foregroundStyle(Theme.Color.textMuted.color)
+                    if let files = AgentKind.serverAgent.instructionFiles {
+                        Text("Your \(files) on this Mac reach the server.")
+                            .font(fonts.small).foregroundStyle(Theme.Color.textMuted.color)
+                    }
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)

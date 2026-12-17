@@ -22,6 +22,8 @@ package protocol AgentDefinition: Sendable {
     var installGuide: URL? { get }
     /// What a person runs in a terminal to sign the agent in, such as `claude /login`.
     var signInCommand: String { get }
+    /// The user's own instruction files of the agent in words, such as `CLAUDE.md, skills, agents and commands`.
+    var instructionFiles: String { get }
     /// What general code knows of the agent's files, copies and locks.
     var profile: AgentProfile { get }
     /// The variables the agent's sessions set, which Drakkar drops from what it inherits.

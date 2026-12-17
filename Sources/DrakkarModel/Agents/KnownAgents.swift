@@ -30,6 +30,9 @@ extension AgentKind {
     /// What a person runs in a terminal to sign the agent in; `nil` for a shell.
     package var signInCommand: String? { definition?.signInCommand }
 
+    /// The user's own instruction files of the agent in words; `nil` for a shell.
+    package var instructionFiles: String? { definition?.instructionFiles }
+
     /// Returns whether the program keeps the variable `name` for itself; a shell keeps none.
     package func ownsVariable(_ name: String) -> Bool {
         definition?.ownsVariable(name) ?? false
