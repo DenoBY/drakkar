@@ -13,6 +13,9 @@ import Testing
 #elseif canImport(Musl)
     import Musl
 #endif
+#if canImport(DrakkarHostLinux)
+    import DrakkarHostLinux
+#endif
 
 @Suite("The engine's stop", .hangGuard)
 struct HostEngineStopTests {
@@ -63,7 +66,7 @@ struct HostEngineStopTests {
     @Test("A setup or teardown running when the engine stops is gone once it stopped; one after it does not start")
     func stopEndsTheScripts() async throws {
         let temp = try TempFolder()
-        let host = InProcessHost()
+        let host = InProcessHost(platform: InProcessHost.platform(processes: Self.machineProcesses))
         let maker = await host.engine.maker
         let running = TrashedWorktree.Teardown(
             command: "sleep 600 & echo \"$$ $!\" > pids.new && mv pids.new pids; wait",
@@ -96,6 +99,16 @@ struct HostEngineStopTests {
             Issue.record("A run after the stop started")
             return
         }
+    }
+
+    /// The runner of this machine's host where the tests have it: on Linux the daemon's own, which ends a group that
+    /// outlives SIGTERM with SIGKILL; the tests' runner sends SIGTERM alone.
+    private static var machineProcesses: any ProcessRunner {
+        #if canImport(DrakkarHostLinux)
+            SpawnRunner()
+        #else
+            TestProcesses()
+        #endif
     }
 
     @Test("A stopped engine closes a new connection at once")
