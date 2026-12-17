@@ -299,7 +299,7 @@ extension RPCMethod where Params == TerminalPasteParams, Result == TerminalPaste
 }
 
 extension HostError.RefusalReason {
-    /// An upload is larger than the call takes.
+    /// An upload or an answer is larger than the call takes.
     package static let tooLarge = HostError.RefusalReason(rawValue: "tooLarge")
 }
 

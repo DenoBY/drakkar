@@ -1198,8 +1198,15 @@ check() {
   fi
 }
 
-# Removes the copy check read last, then the branch the hook made for it.
+# Removes the copy check read last, then the branch the hook made for it; keeps it when its HEAD moved
+# since check read it: a commit made meanwhile may hold work its parent lacks.
 remove_checked() {
+  now=$(git -C "$copy" rev-parse --verify --quiet 'HEAD^{commit}') || now=
+  now_branch=$(git -C "$copy" symbolic-ref --short --quiet HEAD) || now_branch=
+  [ "$now" = "$head" ] && [ "$now_branch" = "$branch" ] || {
+    say "kept $copy: its HEAD moved since it was checked"
+    return 1
+  }
   git -C "$main" worktree remove "$copy" >&2 || {
     say "kept $copy: it has changes"
     return 1

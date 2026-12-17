@@ -27,8 +27,8 @@ final class SparkleUpdater: NSObject, AppUpdater {
     private var showing = false
     /// True from the start of a session's download until it unpacks: a failure then is the download's.
     private var downloading = false
-    /// Installs a background download now and relaunches: Sparkle gives it once that download is ready.
-    private var installNow: (() -> Void)?
+    /// A background download Sparkle got ready, held for Restart now until its update cycle ends.
+    private var hold = UpdateHold()
     /// The update a background download fetches, or fetched.
     private var background: UpdateOffer?
     /// True once the user chose to restart: Sparkle's next question about the download is answered at once.
@@ -70,8 +70,8 @@ final class SparkleUpdater: NSObject, AppUpdater {
 
     func check() {
         guard let updater else { return }
-        if let background, installNow != nil {
-            tell(.ready(background), "check: background download is ready")
+        if let ready = hold.ready {
+            tell(.ready(ready), "check: background download is ready")
             return
         }
         if let background, !showing, !updater.canCheckForUpdates {
@@ -108,8 +108,7 @@ final class SparkleUpdater: NSObject, AppUpdater {
     }
 
     func restart() {
-        if let installNow {
-            self.installNow = nil
+        if let installNow = hold.takeInstallation() {
             background = nil
             installNow()
             return
@@ -291,17 +290,22 @@ extension SparkleUpdater: SPUUpdaterDelegate {
     ) -> Bool {
         let offer = Self.offer(item)
         background = offer
-        installNow = immediateInstallHandler
+        hold.hold(offer, installNow: immediateInstallHandler)
         tell(.ready(offer), "background download ready")
         // Drakkar keeps the installation: Restart now runs it; it also installs on quit.
         return true
     }
 
     func updater(_ updater: SPUUpdater, didAbortWithError error: any Error) {
+        if let held = hold.cycleEnded() {
+            Self.log.error("Held update installation failed", error: error, context: held.version)
+            dropHold(held)
+            return
+        }
         let code = (error as NSError).code
         guard code != SUError.noUpdateError.rawValue, code != SUError.installationCanceledError.rawValue else { return }
         // The driver told the failures of what it showed; a background check fails quietly, and tries again tomorrow.
-        guard let offer = background, installNow == nil, !showing else {
+        guard let offer = background, !showing else {
             Self.log.notice("Background update check failed", detail: "\(code)")
             return
         }
@@ -315,7 +319,19 @@ extension SparkleUpdater: SPUUpdaterDelegate {
 
     func updater(_ updater: SPUUpdater, didFinishUpdateCycleFor updateCheck: SPUUpdateCheck, error: (any Error)?) {
         Self.log.debug("Sparkle: update cycle \(updateCheck.rawValue) finished")
+        if let held = hold.cycleEnded() {
+            Self.log.notice("Held update installation ended", detail: held.version)
+            dropHold(held)
+        }
         runPendingCheck()
+    }
+
+    /// Forgets the held update quietly, as its cycle ended without installing: the next check asks Sparkle again.
+    private func dropHold(_ held: UpdateOffer) {
+        background = nil
+        restartWhenReady = false
+        retryQuit = nil
+        tell(.readyWithdrawn(held), "held update dropped: \(held.version)")
     }
 }
 

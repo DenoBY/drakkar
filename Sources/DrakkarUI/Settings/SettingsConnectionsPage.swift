@@ -194,6 +194,12 @@ struct SettingsConnectionsPage: View {
                         .foregroundStyle(Theme.Color.statusError.color)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+                ForEach(store.snapshot.skipped, id: \.self) { skipped in
+                    Text(skipped.sentence)
+                        .font(fonts.small)
+                        .foregroundStyle(Theme.Color.statusWaiting.color)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
             Spacer(minLength: 0)
             if !entries.isEmpty, let source = store.importSource {

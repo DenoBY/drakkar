@@ -44,16 +44,26 @@ package nonisolated enum TerminalSearchDirection: Sendable {
 
 /// Runs libghostty's search for a terminal: sends the needle and the moves, and keeps what comes back.
 ///
-/// libghostty searches on its own thread and reports the total and the current match as they change; a
-/// new needle first reports zero, then the matches as it finds them, and never says it is done. So a zero
-/// counts only after ``settleDelay``, and the first match found becomes current: the newest one at or above
-/// the bottom of the screen (a Drakkar patch to libghostty), so a user scrolled up stays where they read.
+/// libghostty searches on its own thread and reports the total and the current match as they change, each
+/// in its own hop to the main actor; a new needle first reports zero, then the matches as it finds them, and
+/// never says it is done. So a zero counts only after ``settleDelay``, and the first match found becomes
+/// current: the newest one at or above the bottom of the screen (a Drakkar patch to libghostty), so a user
+/// scrolled up stays where they read. Reports of a replaced or ended search still in flight are dropped up to
+/// the boundary libghostty sends after them.
 @MainActor
 final class TerminalSearchDriver {
-    /// Runs a libghostty binding action such as `search:needle`.
-    typealias Perform = (String) -> Void
+    /// Runs a libghostty binding action such as `search:needle`; libghostty's answer whether it did anything.
+    typealias Perform = (String) -> Bool
     /// Runs the closure after the delay, on the main actor.
     typealias Schedule = @MainActor (Duration, @escaping @MainActor () -> Void) -> Void
+
+    /// What libghostty reports once a search's earlier reports are all sent.
+    private enum Boundary {
+        /// The needle changed: a total of zero, then no current match.
+        case replaced
+        /// The search thread ended: no total.
+        case ended
+    }
 
     /// What find shows; `nil` while it is closed.
     private(set) var state: TerminalSearch?
@@ -66,10 +76,16 @@ final class TerminalSearchDriver {
     private var generation = 0
     /// Whether a zero total is final for the current needle.
     private var settled = false
-    /// Whether the first match found should become current.
-    private var awaitingSelection = false
+    /// Whether the first total above zero should make a match current.
+    private var awaitingFirstMatch = false
     /// The last total libghostty reported for the needle sent last.
     private var reportedTotal: Int?
+    /// The needle libghostty's search runs for; `nil` without one.
+    private var searched: String?
+    /// The boundaries libghostty has yet to report, oldest first; reports before the last are stale.
+    private var boundaries: [Boundary] = []
+    /// Whether the last report was the zero total that starts a ``Boundary/replaced``.
+    private var replacedZero = false
 
     /// Needles shorter than this wait for ``shortNeedleDelay``: a letter or two match nearly everything in a
     /// long scrollback, and typing on would replace the search at once.
@@ -77,9 +93,6 @@ final class TerminalSearchDriver {
     static let shortNeedleDelay = Duration.milliseconds(300)
     /// How long a search may report zero matches before the counter believes it.
     static let settleDelay = Duration.milliseconds(300)
-    /// How long the current match may lag behind a total above zero before it is asked for again; both
-    /// come from one report of the search thread.
-    static let selectionGrace = Duration.milliseconds(50)
 
     init(perform: @escaping Perform, schedule: @escaping Schedule = TerminalSearchDriver.sleepThenRun) {
         self.perform = perform
@@ -100,10 +113,10 @@ final class TerminalSearchDriver {
         state = TerminalSearch(needle: needle)
         generation += 1
         settled = false
-        awaitingSelection = false
+        awaitingFirstMatch = false
         reportedTotal = nil
         if needle.isEmpty {
-            perform("search:")
+            stopSearching()
         } else if needle.count < Self.shortNeedle {
             let sent = generation
             schedule(Self.shortNeedleDelay) { [weak self] in self?.send(generation: sent) }
@@ -117,8 +130,7 @@ final class TerminalSearchDriver {
     @discardableResult
     func move(_ direction: TerminalSearchDirection) -> Bool {
         guard let total = state?.total, total > 0 else { return false }
-        awaitingSelection = false
-        perform(direction.binding)
+        _ = perform(direction.binding)
         return true
     }
 
@@ -127,20 +139,25 @@ final class TerminalSearchDriver {
         guard state != nil else { return }
         state = nil
         generation += 1
-        awaitingSelection = false
-        perform("end_search")
+        awaitingFirstMatch = false
+        searched = nil
+        if perform("end_search") { boundaries.append(.ended) }
         onChange?()
     }
 
     /// Takes the total libghostty reported; `nil` when its search ended.
     func received(total: Int?) {
-        guard var state, let total else { return }
+        guard boundaries.isEmpty else { return pass(total: total) }
+        guard var state, state.needle == searched, let total else { return }
         reportedTotal = total
         if total > 0 {
             state.total = total
-            if state.selectedFromNewest == nil, awaitingSelection {
-                let sent = generation
-                schedule(Self.selectionGrace) { [weak self] in self?.selectFirst(generation: sent) }
+            // From no current match libghostty's "next" picks the newest one at or above the bottom of the
+            // screen (patch search-from-viewport). Asked once: the current match comes in a later hop, and a
+            // second "next" would move past it.
+            if awaitingFirstMatch {
+                awaitingFirstMatch = false
+                _ = perform(TerminalSearchDirection.older.binding)
             }
         } else {
             state.total = settled ? 0 : nil
@@ -151,9 +168,9 @@ final class TerminalSearchDriver {
 
     /// Takes the current match libghostty reported, newest first; `nil` when none is.
     func received(selectedFromNewest selected: Int?) {
-        guard var state else { return }
+        guard boundaries.isEmpty else { return pass(selectedFromNewest: selected) }
+        guard var state, state.needle == searched else { return }
         state.selectedFromNewest = selected
-        if selected != nil { awaitingSelection = false }
         update(state)
     }
 
@@ -176,20 +193,41 @@ final class TerminalSearchDriver {
     private func send(generation sent: Int) {
         guard sent == generation, let needle = state?.needle, !needle.isEmpty else { return }
         reportedTotal = nil
-        perform("search:\(needle)")
-        // From no current match libghostty's "next" picks the newest one at or above the bottom of the
-        // screen (patch search-from-viewport); it is queued behind the needle.
-        awaitingSelection = true
-        perform(TerminalSearchDirection.older.binding)
+        if let searched, Self.sameIgnoringASCIICase(searched, needle) { stopSearching() }
+        let replaces = searched != nil
+        guard perform("search:\(needle)") else { return }
+        if replaces { boundaries.append(.replaced) }
+        searched = needle
+        awaitingFirstMatch = true
         schedule(Self.settleDelay) { [weak self] in self?.settle(generation: sent) }
     }
 
-    /// Asks for the first match again when the first ask came before any was found.
-    func selectFirst(generation sent: Int) {
-        guard sent == generation, awaitingSelection, let state, state.selectedFromNewest == nil,
-            (state.total ?? 0) > 0
-        else { return }
-        perform(TerminalSearchDirection.older.binding)
+    /// Ends libghostty's search thread, whose last report is the ``Boundary/ended`` one.
+    private func stopSearching() {
+        searched = nil
+        if perform("search:") { boundaries.append(.ended) }
+    }
+
+    /// Skips a stale total; an end passes every boundary up to its own, so a missed one does not stall find.
+    private func pass(total: Int?) {
+        replacedZero = total == 0 && boundaries.first == .replaced
+        guard total == nil, let ended = boundaries.firstIndex(of: .ended) else { return }
+        boundaries.removeFirst(ended + 1)
+    }
+
+    /// Skips a stale current match; no match right after a zero total passes a ``Boundary/replaced``.
+    private func pass(selectedFromNewest selected: Int?) {
+        defer { replacedZero = false }
+        guard replacedZero, selected == nil else { return }
+        boundaries.removeFirst()
+    }
+
+    /// Whether libghostty sees the needles as one: its search ignores ASCII case, and so does its check
+    /// whether a needle changed, which then reports nothing.
+    private static func sameIgnoringASCIICase(_ first: String, _ second: String) -> Bool {
+        func lowered(_ byte: UInt8) -> UInt8 { (65...90).contains(byte) ? byte + 32 : byte }
+        return first.utf8.count == second.utf8.count
+            && zip(first.utf8, second.utf8).allSatisfy { lowered($0) == lowered($1) }
     }
 
     private static func sleepThenRun(_ delay: Duration, _ work: @escaping @MainActor () -> Void) {

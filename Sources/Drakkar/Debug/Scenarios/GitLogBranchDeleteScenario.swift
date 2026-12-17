@@ -116,9 +116,13 @@ enum GitLogBranchDeleteScenario {
             try ScenarioCheckFailure.requireEqual(try commits(in: window, s: s).map(\.name), filtered, "the commits")
         }
 
-        try await s.step("Right-click \(typo)") {
-            try s.user.rightClick(try treeRow(typo, in: window, s: s))
+        var clicked = NSPoint.zero
+        try await s.step("Right-click \(typo): the menu opens where the click was, not at the pointer") {
+            let row = try treeRow(typo, in: window, s: s)
+            try s.user.rightClick(row)
+            clicked = row.convert(NSPoint(x: row.bounds.midX, y: row.bounds.midY), to: nil)
         } expect: {
+            try requireMenu(at: clicked, in: window, s: s)
             let item = try s.ui.menuItem("Delete 2 branches", in: window)
             let note = texts(in: item)
             try s.check(note.contains("1 kept"), "the note “1 kept”: main stays", got: note.joined(separator: ", "))
@@ -282,6 +286,18 @@ enum GitLogBranchDeleteScenario {
             Set(picked) == names && picked.count == names.count,
             "picked: \(names.sorted().joined(separator: ", "))",
             got: picked.joined(separator: ", ")
+        )
+    }
+
+    /// Fails unless the open menu's top left corner is at `point` of the window: the user's pointer, over another
+    /// window, is elsewhere.
+    private static func requireMenu(at point: NSPoint, in window: NSWindow, s: ScenarioContext) throws {
+        let menu = try s.found(s.ui.views(in: window).lazy.compactMap { $0 as? PopupMenu }.first, "the open menu")
+        let corner = try s.found(menu.superview, "the menu's overlay").convert(point, from: nil)
+        try s.check(
+            abs(menu.frame.minX - corner.x) < 1 && abs(menu.frame.minY - corner.y) < 1,
+            "the menu at the click \(corner)",
+            got: "\(menu.frame.origin)"
         )
     }
 

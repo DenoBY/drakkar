@@ -215,6 +215,10 @@ struct GitService: CallService {
             try await git.removeWorktree(at: path, force: force, in: repository)
             await languageServerIndexes?.removeIndexes(inside: path.path(percentEncoded: false))
             return .value(Empty())
+        case .removeWorktreeAtHead(let path, let head, let repository):
+            try await git.removeWorktree(at: path, ifHeadIs: head, in: repository)
+            await languageServerIndexes?.removeIndexes(inside: path.path(percentEncoded: false))
+            return .value(Empty())
         case .unlockWorktree(let path, let repository):
             try await git.unlockWorktree(at: path, in: repository)
             return .value(Empty())

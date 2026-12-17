@@ -19,6 +19,8 @@ struct GitLogOpenInReviewTests {
         var selected: [String] = []
         var opened: [String] = []
         var menus: [String] = []
+        /// Where in the window each menu was asked for.
+        var menuPoints: [NSPoint] = []
 
         init(_ commits: [Commit], selected shown: Commit?) {
             table.show(commits: commits, graph: [], remotes: [], selected: shown)
@@ -27,7 +29,10 @@ struct GitLogOpenInReviewTests {
             window.contentView?.addSubview(table)
             table.onSelect = { [unowned self] in selected.append($0.hash) }
             table.onOpen = { [unowned self] in opened.append($0.hash) }
-            table.onMenu = { [unowned self] in menus.append($0.hash) }
+            table.onMenu = { [unowned self] commit, point in
+                menus.append(commit.hash)
+                menuPoints.append(point)
+            }
         }
 
         /// A mouse event on the second row.
@@ -60,12 +65,15 @@ struct GitLogOpenInReviewTests {
         #expect(probe.menus.isEmpty)
     }
 
-    @Test("A right click and a ⌃-click select the row and open its menu")
+    @Test("A right click and a ⌃-click select the row and open its menu where the click was")
     func rightClickMenu() throws {
         let probe = Probe(commits, selected: nil)
-        probe.table.rightMouseDown(with: try probe.mouse(.rightMouseDown))
-        probe.table.mouseDown(with: try probe.mouse(.leftMouseDown, flags: .control))
+        let right = try probe.mouse(.rightMouseDown)
+        let control = try probe.mouse(.leftMouseDown, flags: .control)
+        probe.table.rightMouseDown(with: right)
+        probe.table.mouseDown(with: control)
         #expect(probe.menus == [commits[1].hash, commits[1].hash])
+        #expect(probe.menuPoints == [right.locationInWindow, control.locationInWindow])
         #expect(probe.selected == [commits[1].hash, commits[1].hash])
         #expect(probe.opened.isEmpty)
     }

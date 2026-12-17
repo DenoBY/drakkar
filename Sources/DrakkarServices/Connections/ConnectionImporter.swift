@@ -57,7 +57,7 @@ package enum ConnectionImporter {
             do throws(ConnectionConfigError) {
                 result.connections.append(try imported(name: name, value))
             } catch {
-                result.skipped.append(.init(name: serverName, reason: error.description))
+                result.skipped.append(.init(name: serverName, reason: ErrorText.of(error)))
             }
         }
         return result

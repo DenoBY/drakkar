@@ -267,7 +267,7 @@ extension GitLogStore {
             return ref?.name ?? GitText.short(parent)
         }
         let resolved = selectedFiles.count
-        let state = resolved == 0 ? "merged cleanly" : "\(GitText.count(resolved, "file")) resolved by hand"
+        let state = resolved == 0 ? "merged cleanly" : "\(plural(resolved, "file")) resolved by hand"
         return "Merge of \(names.joined(separator: ", ")) · \(state)"
     }
 

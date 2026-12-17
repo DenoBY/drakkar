@@ -1,0 +1,77 @@
+import DrakkarModel
+import DrakkarProtocol
+import DrakkarTestSupport
+import Foundation
+import Testing
+
+@testable import DrakkarState
+
+/// What the app's quit sends a server: what waits to go there goes while it answers, and the quit does not wait for
+/// one known offline.
+@MainActor
+@Suite(.hangGuard)
+struct QuitServerCallsTests {
+    /// A server's place with a change of its preferences waiting to go there, and a removed place waiting for its
+    /// purge; every later call of its client is held until the test lets it go.
+    private func quitting(_ server: PlaceStoresTests.Server) async throws -> (Harness, any ProjectPreferencesStorage) {
+        server.keepsPreferences = true
+        server.preferencesDelay = .seconds(3600)
+        let cut = CallCut()
+        server.cut = cut
+        let harness = Harness(servers: server.parts)
+        let project = await harness.open()
+        let result = try await server.add(to: harness, project: project)
+        server.answers(harness, result)
+        let place = try #require(project.placeStores.first)
+        #expect(await eventually { place.isPlaceLive })
+        await harness.store.readPlacePreferences(of: place)
+        let shown = place.workspaceSettings()
+        #expect(place.saveWorkspaceSettings(setup: "make server", teardown: nil, copy: shown.copy, shown: shown))
+        harness.store.placePurges[UUID()] = (server.client, Task {})
+        let storage = try #require(harness.store.serverPreferences.values.first?.storage)
+        cut.stall()
+        return (harness, storage)
+    }
+
+    @Test func theQuitSkipsTheCallsToAServerKnownOffline() async throws {
+        let server = PlaceStoresTests.Server(workspaces: [])
+        let (harness, storage) = try await quitting(server)
+        let cut = try #require(server.cut)
+        harness.store.machines.noteUnreached(server.name)
+
+        // Every send of its client is held: a quit that called it would not end.
+        await harness.store.shutdown()
+
+        // The change it did not send still waits to go there.
+        cut.heal()
+        await storage.flush()
+        let onServer = HostProjectPreferences(client: server.client, delay: .zero)
+        #expect(await onServer.load()?.first?.setupCommand == "make server")
+        await server.client.disconnect()
+    }
+
+    @Test func theQuitWaitsForTheCallsToAServerThatAnswers() async throws {
+        let server = PlaceStoresTests.Server(workspaces: [])
+        let log = HostCallLog()
+        server.log = log
+        let (harness, _) = try await quitting(server)
+        let cut = try #require(server.cut)
+        let ended = Latch()
+
+        let quit = Task {
+            await harness.store.shutdown()
+            ended.open()
+        }
+        #expect(await eventually { cut.stalledSends > 0 })
+        #expect(!ended.isOpen)
+        cut.heal()
+        await quit.value
+
+        let methods = log.sent.map(\.method)
+        #expect(methods.contains("preferences.change"))
+        #expect(methods.contains("places.purge"))
+        let onServer = HostProjectPreferences(client: server.client, delay: .zero)
+        #expect(await onServer.load()?.first?.setupCommand == "make server")
+        await server.client.disconnect()
+    }
+}

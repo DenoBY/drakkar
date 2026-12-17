@@ -102,11 +102,11 @@ extension OperationText {
         case .commit(let hash, let subject):
             return [.words("commit "), .hash(GitText.short(hash))] + (subject.map { [.words(" " + $0)] } ?? [])
         case .file(let lines?, _):
-            return [.words("file "), .name(name), .words(" · " + GitText.count(lines, "line"))]
+            return [.words("file "), .name(name), .words(" · " + plural(lines, "line"))]
         case .file(nil, let bytes):
             return [.words("file "), .name(name), .words(" · "), .name(size(bytes))]
         case .folder(let files):
-            return [.words("folder "), .name(name + "/"), .words(" · " + GitText.count(files, "file"))]
+            return [.words("folder "), .name(name + "/"), .words(" · " + plural(files, "file"))]
         }
     }
 
@@ -159,7 +159,7 @@ extension OperationText {
         case .whole(let bytes), .file(_, let bytes): size(bytes)
         case .link(let target): "→ \(target)"
         case .commit(let hash, _): "at \(GitText.short(hash))"
-        case .folder(let files): GitText.count(files, "file")
+        case .folder(let files): plural(files, "file")
         }
     }
 
@@ -207,7 +207,7 @@ extension OperationText {
                 title: "Delete folder \(folder)/?",
                 lead: "It holds \(holds). Keep file deletes them with the folder:",
                 files: Array(losses.prefix(listedLosses)),
-                more: rest > 0 ? "and \(GitText.count(rest, "more file"))" : nil,
+                more: rest > 0 ? "and \(plural(rest, "more file"))" : nil,
                 button: "Delete folder"
             )
         default:
@@ -238,10 +238,10 @@ extension OperationText {
         let rest = losses.count - listedLosses
         let title = choiceTitle(.accept(side), names: names)
         return ConflictQuestion(
-            title: "\(title) over \(GitText.count(losses.count, "changed file"))?",
+            title: "\(title) over \(plural(losses.count, "changed file"))?",
             lead: "They were changed \(stopped(operation)). The changes are lost:",
             files: Array(losses.prefix(listedLosses)),
-            more: rest > 0 ? "and \(GitText.count(rest, "more file"))" : nil,
+            more: rest > 0 ? "and \(plural(rest, "more file"))" : nil,
             button: title
         )
     }

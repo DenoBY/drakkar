@@ -115,8 +115,7 @@ package final class GitActions {
     /// Another update waits from the start, the fetch included.
     package func start(_ update: UpdateStore) async -> UpdateStart {
         isUpdating = true
-        let project = update.project
-        let activity = Self.begin("Updating \(project.mainName)", of: project, detail: "fetching")
+        let activity = update.project.flatMap { Self.begin("Updating \($0.mainName)", of: $0, detail: "fetching") }
         switch await update.start() {
         case .failed:
             activity?.end()
@@ -193,7 +192,7 @@ package final class GitActions {
         isUpdatingAll = true
         let repositories = root.rootRepositories
         let activity = Self.begin(
-            "Updating \(GitText.count(repositories.count, "project"))",
+            "Updating \(plural(repositories.count, "project"))",
             of: root,
             detail: repositories.map(\.project.name).joined(separator: ", ")
         )
@@ -307,11 +306,11 @@ package final class GitActions {
     /// - Returns: The activity; `nil` once the project is closed.
     private static func begin(
         _ title: String,
-        of project: ProjectStore,
+        of project: ProjectStore?,
         detail: String,
         isShownElsewhere: Bool = false
     ) -> ActivityHandle? {
-        guard let app = project.app else { return nil }
+        guard let project, let app = project.app else { return nil }
         return app.activities.begin(
             title,
             on: app.activityMachine(of: project),

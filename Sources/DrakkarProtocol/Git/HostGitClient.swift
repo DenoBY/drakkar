@@ -412,6 +412,10 @@ package struct HostGitClient: GitClient, GitDetails {
         _ = try await perform(.removeWorktree(path: path, force: force, repository: repository), as: Empty.self)
     }
 
+    package func removeWorktree(at path: URL, ifHeadIs head: String, in repository: URL) async throws {
+        _ = try await perform(.removeWorktreeAtHead(path: path, head: head, repository: repository), as: Empty.self)
+    }
+
     package func unlockWorktree(at path: URL, in repository: URL) async throws {
         _ = try await perform(.unlockWorktree(path: path, repository: repository), as: Empty.self)
     }

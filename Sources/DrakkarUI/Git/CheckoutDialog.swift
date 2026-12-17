@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 
 /// Sizes of Checkout tag or revision.
@@ -35,7 +36,7 @@ enum CheckoutDialog {
         let checkout = ChromeButton("Checkout", style: .primary)
         checkout.onPress = onCheckout
         let dialog = DialogView(
-            title: store.project.gitTitle("Checkout tag or revision"),
+            title: store.project?.gitTitle("Checkout tag or revision") ?? "Checkout tag or revision",
             width: CheckoutMetrics.width,
             body: body,
             hint: [.keys("↑↓", "select"), .confirm("checkout"), .cancel],
@@ -106,7 +107,7 @@ private final class CheckoutBody: FlippedView, DialogBody, NSTextFieldDelegate {
     private func render() {
         if field.field.stringValue != store.query { field.field.stringValue = store.query }
         field.note.stringValue =
-            store.query.isEmpty ? "" : (store.matchCount == 1 ? "1 match" : "\(store.matchCount) matches")
+            store.query.isEmpty ? "" : plural(store.matchCount, "match", "matches")
         let needle = store.query.trimmingCharacters(in: .whitespaces)
         let groups = store.groups
         var redraw = false
@@ -120,7 +121,9 @@ private final class CheckoutBody: FlippedView, DialogBody, NSTextFieldDelegate {
             painter.needle = needle
             redraw = true
         }
-        let notes = Dictionary(uniqueKeysWithValues: holders.map { ($0, store.project.checkedOutNote(holder: $0)) })
+        let notes = Dictionary(
+            uniqueKeysWithValues: holders.map { ($0, store.project?.checkedOutNote(holder: $0) ?? "in \($0)") }
+        )
         if notes != painter.notes {
             painter.notes = notes
             redraw = true
@@ -172,7 +175,8 @@ private final class CheckoutBody: FlippedView, DialogBody, NSTextFieldDelegate {
             let remote = store.remoteBranch(of: target)
             return "Checks out a new local \(remote.branch) that tracks \(remote.remote)."
         case .inWorkspace(let workspace):
-            return "\(target.name) is checked out \(store.project.checkedOutNote(holder: workspace))."
+            return
+                "\(target.name) is checked out \(store.project?.checkedOutNote(holder: workspace) ?? "in \(workspace)")."
         }
     }
 

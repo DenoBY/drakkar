@@ -75,7 +75,7 @@ package final class DivergedUpdate {
 
     /// `In 2 projects the branch has diverged: api, web`.
     package var text: String {
-        "In \(GitText.count(projects.count, "project")) the branch has diverged: \(projects.joined(separator: ", "))"
+        "In \(plural(projects.count, "project")) the branch has diverged: \(projects.joined(separator: ", "))"
     }
 }
 
@@ -169,7 +169,7 @@ package enum ProjectsUpdate {
     /// `Updated 2 of 5 projects`, `Every project is up to date`, or `No project updated` when the rest failed.
     static func title(of lines: [ProjectsReport.Line]) -> String {
         let updated = lines.filter { $0.outcome != .unchanged && $0.outcome != .failed }.count
-        if updated > 0 { return "Updated \(updated) of \(GitText.count(lines.count, "project"))" }
+        if updated > 0 { return "Updated \(updated) of \(plural(lines.count, "project"))" }
         return lines.contains { $0.outcome == .failed } ? "No project updated" : "Every project is up to date"
     }
 }

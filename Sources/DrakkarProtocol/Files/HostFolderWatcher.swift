@@ -11,12 +11,18 @@ import Synchronization
 ///
 /// A watch outlives the connection: when it drops, the watch opens again once the host is back. Each time it
 /// opens, the first time too, the stream starts with one rescan of the root: what changed before is not told.
+///
+/// The stream holds at most ``bufferedBatchLimit`` batches for a consumer that is behind, and takes no line longer
+/// than ``HostLiveLines/lineByteLimit``: what it leaves out comes as one rescan of the root, as the host does with
+/// the events of a client that does not read.
 package struct HostFolderWatcher: FolderWatcher {
     private let client: HostClient
 
     /// The pause before the watch opens again after a failure, and the longest it grows to.
     static let firstRetryDelay = Duration.milliseconds(100)
     static let longestRetryDelay = Duration.seconds(5)
+    /// The most batches the stream holds for its consumer.
+    static let bufferedBatchLimit = 16
 
     /// Reaches the machine through `client`.
     package init(client: HostClient) {
@@ -24,7 +30,11 @@ package struct HostFolderWatcher: FolderWatcher {
     }
 
     package func changes(under root: URL, latency: Duration) -> AsyncStream<[FileEvent]> {
-        let (events, continuation) = AsyncStream.makeStream(of: [FileEvent].self)
+        let (events, continuation) = AsyncStream.makeStream(
+            of: [FileEvent].self,
+            bufferingPolicy: .bufferingNewest(Self.bufferedBatchLimit)
+        )
+        let rescan = [FileEvent(path: root.path(percentEncoded: false), flags: .mustRescan)]
         let watch = WatchState()
         let client = client
         let call = FilesCall.watch(
@@ -45,8 +55,8 @@ package struct HostFolderWatcher: FolderWatcher {
                         return
                     }
                     // What changed before the watch opened, the first time too, or while it was gone, is not told.
-                    continuation.yield([FileEvent(path: root.path(percentEncoded: false), flags: .mustRescan)])
-                    switch await Self.read(opened.stream, into: continuation) {
+                    Self.tell(rescan, to: continuation, rescan: rescan)
+                    switch await Self.read(opened.stream, into: continuation, rescan: rescan) {
                     case .ended(told: true):
                         // The host ended the watch: the folder can no longer be followed.
                         continuation.finish()
@@ -82,7 +92,7 @@ package struct HostFolderWatcher: FolderWatcher {
     }
 
     /// How the read of a watch's stream ended.
-    private enum ReadEnd {
+    enum ReadEnd: Equatable {
         /// The host ended the stream, after telling a batch or before telling any.
         case ended(told: Bool)
         /// The connection dropped first.
@@ -90,30 +100,59 @@ package struct HostFolderWatcher: FolderWatcher {
     }
 
     /// Reads the batches of a watch's stream, a JSON array a line, into `continuation`.
-    private static func read(_ stream: InboundStream, into continuation: AsyncStream<[FileEvent]>.Continuation) async
-        -> ReadEnd
-    {
+    ///
+    /// - Parameters:
+    ///   - stream: The watch's stream.
+    ///   - continuation: Where the batches go, as ``tell(_:to:rescan:)`` puts them.
+    ///   - rescan: The batch that stands for the events left out: a rescan of the root.
+    ///   - lineLimit: The most bytes a line may have; a longer one comes as `rescan`.
+    /// - Returns: How the read ended.
+    static func read(
+        _ stream: InboundStream,
+        into continuation: AsyncStream<[FileEvent]>.Continuation,
+        rescan: [FileEvent],
+        lineLimit: Int = HostLiveLines.lineByteLimit
+    ) async -> ReadEnd {
         var line: [UInt8] = []
+        var tooLong = false
         var told = false
         do {
             for try await chunk in stream {
                 var start = chunk.bytes.startIndex
                 while let newline = chunk.bytes[start...].firstIndex(of: UInt8(ascii: "\n")) {
-                    line += chunk.bytes[start..<newline]
+                    tooLong = tooLong || line.count + (newline - start) > lineLimit
+                    if !tooLong { line += chunk.bytes[start..<newline] }
                     start = newline + 1
-                    if let batch = try? RPCCoding.decoder.decode([FileEvent].self, from: Data(line)) {
-                        continuation.yield(batch)
+                    if tooLong {
+                        tell(rescan, to: continuation, rescan: rescan)
+                        told = true
+                    } else if let batch = try? RPCCoding.decoder.decode([FileEvent].self, from: Data(line)) {
+                        tell(batch, to: continuation, rescan: rescan)
                         told = true
                     }
                     line = []
+                    tooLong = false
                 }
-                line += chunk.bytes[start...]
+                tooLong = tooLong || line.count + (chunk.bytes.endIndex - start) > lineLimit
+                if tooLong { line = [] } else { line += chunk.bytes[start...] }
                 if chunk.flags.contains(.end) { return .ended(told: told) }
             }
             return .dropped
         } catch {
             return .dropped
         }
+    }
+
+    /// Yields `batch` to `continuation`, which holds the newest batches; when that drops one, `rescan` follows, so
+    /// that the consumer reads everything again after what it missed.
+    static func tell(
+        _ batch: [FileEvent],
+        to continuation: AsyncStream<[FileEvent]>.Continuation,
+        rescan: [FileEvent]
+    ) {
+        guard case .dropped = continuation.yield(batch), batch != rescan else { return }
+        // Its own yield may drop another older batch: the rescan is still the newest.
+        continuation.yield(rescan)
     }
 
     private static func unwatch(_ id: UUID, on client: HostClient) async {

@@ -67,12 +67,15 @@ extension TerminalView {
     }
 
     /// Runs a binding that may do nothing, such as `end_search` without a search, without a warning.
-    func performSearchBinding(_ action: String) {
-        guard let surface else { return }
+    ///
+    /// - Returns: Whether libghostty did anything; false without a surface.
+    @discardableResult
+    func performSearchBinding(_ action: String) -> Bool {
+        guard let surface else { return false }
         if action.hasPrefix("navigate_search") {
             markUserScroll()
             searchJump.moved(at: .now)
         }
-        _ = action.withCString { ghostty_surface_binding_action(surface, $0, UInt(action.utf8.count)) }
+        return action.withCString { ghostty_surface_binding_action(surface, $0, UInt(action.utf8.count)) }
     }
 }

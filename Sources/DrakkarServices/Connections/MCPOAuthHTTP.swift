@@ -103,7 +103,7 @@ struct MCPOAuthHTTP: Sendable {
             throw error
         } catch {
             if Task.isCancelled || (error as? URLError)?.code == .cancelled { throw .cancelled }
-            throw .unreachable(host: host, reason: error.localizedDescription)
+            throw .unreachable(host: host, reason: ErrorText.of(error))
         }
     }
 }

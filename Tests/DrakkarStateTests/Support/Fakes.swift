@@ -388,6 +388,7 @@ final class FakeGit: GitClient, Sendable {
     func worktrees(in repository: URL) async throws -> [Worktree] { [] }
     func addWorktree(at path: URL, newBranch branch: String, base: String, in repository: URL) async throws {}
     func removeWorktree(at path: URL, force: WorktreeRemovalForce, in repository: URL) async throws {}
+    func removeWorktree(at path: URL, ifHeadIs head: String, in repository: URL) async throws {}
     func unlockWorktree(at path: URL, in repository: URL) async throws {}
     func repairWorktree(at path: URL, in repository: URL) async throws {}
     func commonDir(in repository: URL) async throws -> URL { repository.appending(path: ".git") }

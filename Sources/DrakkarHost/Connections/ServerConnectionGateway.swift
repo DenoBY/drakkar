@@ -112,7 +112,7 @@ package actor ServerConnectionGateway: ConnectionGateway {
             try await check(connection, tool: tool, for: caller)
             reached = try await reach(connection).kind
         } catch {
-            return .error(error.description)
+            return .error(ErrorText.of(error))
         }
         let answer: CallAnswer
         switch reached {
@@ -204,7 +204,7 @@ package actor ServerConnectionGateway: ConnectionGateway {
             do throws(AutomationConnectionRefusal) {
                 binding = try await connections.binding(of: connection)
             } catch {
-                throw ConnectionCallRefusal(error.description)
+                throw ConnectionCallRefusal(ErrorText.of(error))
             }
             guard let binding, binding.includes(target, by: SyncedConnection.rootKey) else {
                 throw ConnectionCallTool.notYours(connection, of: caller)
@@ -226,7 +226,7 @@ package actor ServerConnectionGateway: ConnectionGateway {
         do throws(AutomationConnectionRefusal) {
             return try await connections.reached(connection, environment: environment)
         } catch {
-            throw ConnectionCallRefusal(error.description)
+            throw ConnectionCallRefusal(ErrorText.of(error))
         }
     }
 
@@ -262,7 +262,7 @@ package actor ServerConnectionGateway: ConnectionGateway {
                     outcome: await outcome(of: result, on: connection)
                 )
             case .failure(let failure):
-                return CallAnswer(result: .error(failure.description), outcome: Self.outcome(of: failure))
+                return CallAnswer(result: .error(ErrorText.of(failure)), outcome: Self.outcome(of: failure))
             }
         }
     }
@@ -292,7 +292,7 @@ package actor ServerConnectionGateway: ConnectionGateway {
                     outcome: await outcome(of: copied.result, on: connection)
                 )
             case .failure(let failure):
-                return CallAnswer(result: .error(failure.description), outcome: Self.outcome(of: failure))
+                return CallAnswer(result: .error(ErrorText.of(failure)), outcome: Self.outcome(of: failure))
             }
         }
     }
@@ -368,7 +368,7 @@ package actor ServerConnectionGateway: ConnectionGateway {
         do throws(ConnectionCallRefusal) {
             session = try await self.session(of: connection)
         } catch {
-            return CallAnswer(result: .error(error.description), outcome: CallOutcome(error))
+            return CallAnswer(result: .error(ErrorText.of(error)), outcome: CallOutcome(error))
         }
         let id = session.nextID
         session.nextID += 1

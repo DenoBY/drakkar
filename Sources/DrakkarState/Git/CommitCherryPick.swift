@@ -35,7 +35,7 @@ package enum CommitCherryPick {
                 let files = try? await details.numstat(from: "\(head)^", to: head, in: root)
                 let report = GitActionReport(
                     title: "Cherry-picked \(short) into \(current)",
-                    detail: files.map { GitText.count($0.count, "file") } ?? "",
+                    detail: files.map { plural($0.count, "file") } ?? "",
                     showsCommits: true
                 )
                 return .done(report)

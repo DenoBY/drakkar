@@ -52,7 +52,9 @@ package final class TerminalView: NSView {
     private var userScrolledAt: ContinuousClock.Instant?
     /// How long after a scroll key or a find move the screen's move is still the user's.
     private static let userScrollWindow = Duration.milliseconds(500)
-    lazy var searchDriver = TerminalSearchDriver { [weak self] action in self?.performSearchBinding(action) }
+    lazy var searchDriver = TerminalSearchDriver { [weak self] action in
+        self?.performSearchBinding(action) ?? false
+    }
     var searchJump = TerminalSearchJump()
     private var jumpCorrection: Task<Void, Never>?
     /// How far from the top a match find jumps to must stay below, in points: the find card over the text.

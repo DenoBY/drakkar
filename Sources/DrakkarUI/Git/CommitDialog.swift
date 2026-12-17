@@ -31,10 +31,10 @@ private enum CommitMetrics {
     static let gap: CGFloat = DesignTokens.Space.s6
     static let amendRow: CGFloat = DesignTokens.Size.s26
     /// The note under Amend: `margin: -2px 0 0 22px`, a 7-point dot 5 down, 18-point lines.
-    static let noteIndent = Scale.length(22)
+    static let noteIndent: CGFloat = DesignTokens.Space.s22
     static let noteLift: CGFloat = DesignTokens.Space.s2
     static let noteDot: CGFloat = 7
-    static let noteDotTop = Scale.length(5)
+    static let noteDotTop: CGFloat = DesignTokens.Space.s5
     static let errorTop: CGFloat = DesignTokens.Space.s6
 }
 
@@ -122,7 +122,7 @@ enum CommitDialog {
             sizeKey: .commit
         )
         dialog.requiresCommandForDefault = true
-        if !store.isFirstCommit, !store.project.workspaces.isEmpty {
+        if !store.isFirstCommit, store.project?.workspaces.isEmpty == false {
             title.onPick = { [weak title] in
                 guard let title else { return }
                 showCopyMenu(store: store, from: title)
@@ -193,7 +193,7 @@ enum CommitDialog {
         body.onResize = { [weak dialog] in dialog?.bodyDidResize() }
         body.onRender = { [weak dialog] in
             let included = store.included.count
-            let files = GitText.count(included, "file")
+            let files = plural(included, "file")
             let summary = NSMutableAttributedString(
                 attributedString: GitFormat.text(
                     "\(files) · ",
@@ -242,8 +242,7 @@ enum CommitDialog {
 
     /// The copies to commit in, under the branch in the title; picking one reads its changes.
     private static func showCopyMenu(store: CommitStore, from title: BranchTitle) {
-        guard let window = title.window else { return }
-        let project = store.project
+        guard let window = title.window, let project = store.project else { return }
         let entries: [MenuEntry] = store.copies.map { copy in
             var item = MenuItem(copy.isMain ? project.mainName : copy.name, icon: .branch) { [weak store] in
                 guard let store else { return }
@@ -315,7 +314,7 @@ private final class CommitBody: FlippedView, DialogBody, NSTextViewDelegate {
 
     init(store: CommitStore) {
         self.store = store
-        diffView.keymap = { [weak store] in store?.project.app?.settings.keymap ?? [:] }
+        diffView.keymap = { [weak store] in store?.project?.app?.settings.keymap ?? [:] }
         list.inset = CommitMetrics.listInset
         list.onToggle = { [weak store] paths in store?.toggle(paths) }
         list.onSelect = { [weak store] path in store?.select(path) }

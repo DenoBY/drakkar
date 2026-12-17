@@ -88,6 +88,9 @@ final class MemoryKeychain: KeychainStore {
         let needsDialog = Mutex<Set<String>>([])
         let dialogs = Mutex<[String]>([])
         let quietListing = Mutex<Latch?>(nil)
+        /// The gate the next listing with dialogs waits at, then the one it waits at.
+        let nextListing = Mutex<Latch?>(nil)
+        let heldListing = Mutex<Latch?>(nil)
     }
 
     private let state: State
@@ -116,6 +119,23 @@ final class MemoryKeychain: KeychainStore {
         state.quietListing.withLock { $0 = gate }
     }
 
+    /// Holds the next listing of the copy that may show dialogs, as erasing a deleted connection's values makes,
+    /// until ``releaseListing()``.
+    func holdNextListing() {
+        state.nextListing.withLock { $0 = Latch() }
+    }
+
+    /// True while a listing waits.
+    var isHoldingListing: Bool { state.heldListing.withLock { $0 != nil } }
+
+    /// Lets the waiting listing go on.
+    func releaseListing() {
+        state.heldListing.withLock { held in
+            held?.open()
+            held = nil
+        }
+    }
+
     func value(of account: String) async throws(KeychainError) -> String? {
         if state.needsDialog.withLock({ $0.contains(account) }) {
             if refusesDialogs { throw .needsPermission }
@@ -138,6 +158,10 @@ final class MemoryKeychain: KeychainStore {
 
     func accounts() async throws(KeychainError) -> [String] {
         if refusesDialogs, let gate = state.quietListing.withLock({ $0 }) { await gate.wait() }
+        if !refusesDialogs, let gate = state.nextListing.withLock({ $0.take() }) {
+            state.heldListing.withLock { $0 = gate }
+            await gate.wait()
+        }
         return state.items.withLock { Array($0.keys) }
     }
 

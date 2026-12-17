@@ -65,6 +65,35 @@ struct ConnectionsStoreTests {
         store.stop()
     }
 
+    @Test("A connection of a kind this Drakkar doesn't know is shown skipped, kept by saves and its name refused")
+    func skippedKind() async throws {
+        let fixture = try AutomationsFixture()
+        let store = fixture.connections
+        try await store.save(Self.tracker, replacing: nil)
+        let file = fixture.support.file(ConnectionsConfig.fileName)
+        var json = try #require(try JSONDecoder().decode(JSONValue.self, from: Data(contentsOf: file)).objectValue)
+        let pigeon: JSONValue = ["name": "pigeon-post", "kind": "carrier-pigeon", "loft": "roof"]
+        json["connections"] = .array((json["connections"]?.arrayValue ?? []) + [pigeon])
+        try JSONEncoder().encode(JSONValue.object(json)).write(to: file)
+        await store.refresh()
+
+        let skipped = SkippedConnection(name: "pigeon-post", kind: "carrier-pigeon")
+        #expect(store.snapshot.skipped == [skipped])
+        #expect(
+            skipped.sentence
+                == "pigeon-post is skipped: unknown kind “carrier-pigeon”, likely from a newer Drakkar. It stays in "
+                + "the file."
+        )
+        #expect(store.entry(named: "pigeon-post") == nil)
+
+        try await store.save(Self.changed, replacing: Self.tracker)
+        let pigeonAgain = Connection(name: "pigeon-post", kind: .mcpHTTP(MCPHTTPServer(url: "http://127.0.0.1:3/mcp")))
+        await #expect(throws: AutomationActionError.self) { try await store.save(pigeonAgain, replacing: nil) }
+        let written = try JSONDecoder().decode(JSONValue.self, from: Data(contentsOf: file))
+        #expect(written["connections"]?.arrayValue?.contains(pigeon) == true, "\(written)")
+        #expect(store.snapshot.skipped == [skipped])
+    }
+
     /// The automations of ``usedTracker(_:)``.
     private struct TrackerUsers {
         var byTool: UUID

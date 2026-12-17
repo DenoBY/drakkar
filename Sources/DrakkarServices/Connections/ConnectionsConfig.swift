@@ -40,9 +40,9 @@ package enum ConnectionsConfigError: Error, Sendable, Hashable, UserFacingError,
         case .fileUnreadable(let problem):
             problem.description
         case .notSaved(let error):
-            "Couldn't save: \(error.sentence)"
+            "Couldn't save: \(ErrorText.of(error))"
         case .secrets(let error):
-            error.description
+            ErrorText.of(error)
         case .invalidFolderName:
             "A folder needs a name."
         case .folderTaken(let name):
@@ -144,8 +144,21 @@ package actor ConnectionsConfig {
             fileChanged: fileChanged(),
             folders: layout.folders,
             order: layout.order,
-            bindings: allowedBindings()
+            bindings: allowedBindings(),
+            skipped: skippedConnections()
         )
+    }
+
+    /// The connections of a kind this Drakkar does not know in either file, each name once.
+    private func skippedConnections() -> [SkippedConnection] {
+        var names = Set<String>()
+        var skipped: [SkippedConnection] = []
+        for entry in foreignConnections(in: liveFile, besides: []) + foreignConnections(in: allowedFile, besides: []) {
+            let name = entry["name"]?.stringValue
+            if let name, !names.insert(name).inserted { continue }
+            skipped.append(SkippedConnection(name: name, kind: entry["kind"]?.stringValue ?? ""))
+        }
+        return skipped.sorted { ($0.name ?? "") < ($1.name ?? "") }
     }
 
     private func fileChanged() -> Date? {
@@ -224,13 +237,16 @@ package actor ConnectionsConfig {
 
     /// Writes what an agent proposes: only the file, so it waits for Allow.
     ///
-    /// - Parameter connection: The settings, with `${NAME}` for secrets.
-    /// - Throws: `ConnectionsConfigError`; an unreadable file is left for the user to fix.
-    package func propose(_ connection: Connection) throws(ConnectionsConfigError) {
+    /// - Parameters:
+    ///   - connection: The settings, with `${NAME}` for secrets.
+    ///   - asNew: Whether it adds a connection, so one of its name saved since the caller looked is not changed.
+    /// - Throws: `ConnectionsConfigError`, `nameTaken` for a name there is when `asNew`; an unreadable file is left
+    ///   for the user to fix.
+    package func propose(_ connection: Connection, asNew: Bool = false) throws(ConnectionsConfigError) {
         try checkName(of: connection)
         var live = try readableLive()
         let allowed = readableAllowed()
-        if live.named(connection.name) == nil, allowed.named(connection.name) == nil {
+        if asNew || (live.named(connection.name) == nil && allowed.named(connection.name) == nil) {
             try checkNaming(of: connection, live: live, allowed: allowed)
         }
         var proposed = connection
@@ -939,7 +955,11 @@ package actor ConnectionsConfig {
     ) throws(ConnectionsConfigError) {
         let names = Set(live.map(\.name))
         let others = (live + allowed.filter { !names.contains($0.name) }).filter { $0.name != connection.name }
-        if live.named(connection.name) != nil || allowed.named(connection.name) != nil {
+        // A skipped connection would go with the file's next write under a new one of its name.
+        let skipped = skippedConnections().compactMap(\.name)
+        if live.named(connection.name) != nil || allowed.named(connection.name) != nil
+            || skipped.contains(connection.name)
+        {
             throw .nameTaken(connection.name)
         }
         let folders = layout(live: live, allowed: allowed).folders.map(\.name)
@@ -1089,6 +1109,41 @@ package actor ConnectionsConfig {
         VersionedFile(url: file, versions: MovingVersions.self, stamp: .implied, mode: 0o600)
     }
 
+    /// The connections of a kind this Drakkar does not know that `file` holds, but those `connections` take the name
+    /// of.
+    private func foreignConnections(in file: URL, besides connections: [Connection]) -> [JSONValue] {
+        guard let stored = storedFile(file).read().content else { return [] }
+        let names = Set(connections.map(\.name))
+        return stored.foreign.filter { entry in entry["name"]?.stringValue.map { !names.contains($0) } ?? true }
+    }
+
+    private static func problem(with error: PersistenceError) -> ConnectionConfigError {
+        let fix = "The last allowed config keeps working until it is fixed."
+        switch error {
+        case .invalidData(_, let reason), .readFailed(_, let reason), .writeFailed(_, let reason):
+            return ConnectionConfigError(message: "\(fileName) can't be read: \(reason).", fix: fix)
+        case .unsupportedVersion:
+            return ConnectionConfigError(message: "\(fileName) was written by a newer Drakkar.", fix: fix)
+        }
+    }
+
+    /// The decoder's words for a bad file: it names keys and a place in the text, and quotes at most one character.
+    private static func reason(of error: any Error) -> String {
+        switch error as? DecodingError {
+        case .keyNotFound(let key, _):
+            return "\"\(key.stringValue)\" is missing"
+        case .typeMismatch(_, let context), .valueNotFound(_, let context):
+            return context.debugDescription
+        case .dataCorrupted(let context):
+            let underlying = context.underlyingError.map { $0 as NSError }
+            return underlying?.userInfo[NSDebugDescriptionErrorKey] as? String ?? context.debugDescription
+        default:
+            return "the text does not parse"
+        }
+    }
+}
+
+extension ConnectionsConfig {
     /// 2 from when a connection's name holds its folder.
     private enum LiveVersions: Int, DataFileVersions {
         case v2 = 2
@@ -1123,39 +1178,6 @@ package actor ConnectionsConfig {
             switch self {
             case .v1: nil
             }
-        }
-    }
-
-    /// The connections of a kind this Drakkar does not know that `file` holds, but those `connections` take the name
-    /// of.
-    private func foreignConnections(in file: URL, besides connections: [Connection]) -> [JSONValue] {
-        guard let stored = storedFile(file).read().content else { return [] }
-        let names = Set(connections.map(\.name))
-        return stored.foreign.filter { entry in entry["name"]?.stringValue.map { !names.contains($0) } ?? true }
-    }
-
-    private static func problem(with error: PersistenceError) -> ConnectionConfigError {
-        let fix = "The last allowed config keeps working until it is fixed."
-        switch error {
-        case .invalidData(_, let reason), .readFailed(_, let reason), .writeFailed(_, let reason):
-            return ConnectionConfigError(message: "\(fileName) can't be read: \(reason).", fix: fix)
-        case .unsupportedVersion:
-            return ConnectionConfigError(message: "\(fileName) was written by a newer Drakkar.", fix: fix)
-        }
-    }
-
-    /// The decoder's words for a bad file: it names keys and a place in the text, and quotes at most one character.
-    private static func reason(of error: any Error) -> String {
-        switch error as? DecodingError {
-        case .keyNotFound(let key, _):
-            return "\"\(key.stringValue)\" is missing"
-        case .typeMismatch(_, let context), .valueNotFound(_, let context):
-            return context.debugDescription
-        case .dataCorrupted(let context):
-            let underlying = context.underlyingError.map { $0 as NSError }
-            return underlying?.userInfo[NSDebugDescriptionErrorKey] as? String ?? context.debugDescription
-        default:
-            return "the text does not parse"
         }
     }
 }

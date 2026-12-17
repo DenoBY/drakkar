@@ -1,6 +1,7 @@
 #if DEBUG
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 import DrakkarUI
 import Foundation
@@ -120,7 +121,7 @@ enum PushManyScenario {
             )
             // All changes is selected: every file that goes to the remote is in the tree, each one added.
             try requireHeader("All changes", in: dialog, s: s)
-            try requireHeader(GitText.count(outgoing, "file"), in: dialog, s: s)
+            try requireHeader(plural(outgoing, "file"), in: dialog, s: s)
             let files = try fileRows(in: dialog, s: s).map(\.name)
             let expected = (1...outgoing).map { "steps/step-\($0).txt · added" }
             try ScenarioCheckFailure.requireEqual(files.sorted(), expected.sorted(), "the files in the tree")
@@ -256,8 +257,8 @@ enum PushManyScenario {
             try s.user.click(at: try UIProbe.emptySpot(of: row), modifiers: .shift, in: window)
         } expect: {
             let dialog = try s.ui.requireDialog("Push", in: window)
-            try requireHeader(GitText.count(range.count, "commit"), in: dialog, s: s)
-            try requireHeader(GitText.count(range.count, "file"), in: dialog, s: s)
+            try requireHeader(plural(range.count, "commit"), in: dialog, s: s)
+            try requireHeader(plural(range.count, "file"), in: dialog, s: s)
             let files = try fileRows(in: dialog, s: s).map(\.name)
             try ScenarioCheckFailure.requireEqual(files.sorted(), rangeFiles, "the files in the tree")
             try requireCommitsKeyboard(in: window, s: s)

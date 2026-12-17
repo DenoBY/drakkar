@@ -215,8 +215,8 @@ final class GitLogTable: NSView {
     var onSelect: ((Commit) -> Void)?
     /// Open in Review: a double-click on a row, or ↵ on the selected one.
     var onOpen: ((Commit) -> Void)?
-    /// The right click on a row, after it is selected.
-    var onMenu: ((Commit) -> Void)?
+    /// The right click on a row, after it is selected, at its point in the window.
+    var onMenu: ((Commit, NSPoint) -> Void)?
     private var commits: [Commit] = []
     private var graph: [GraphRow] = []
     private var chips: [[ChipForms]] = []
@@ -504,7 +504,7 @@ final class GitLogTable: NSView {
     override func mouseDown(with event: NSEvent) {
         guard let commit = select(at: event) else { return }
         if event.modifierFlags.contains(.control) {
-            onMenu?(commit)
+            onMenu?(commit, event.locationInWindow)
         } else if event.clickCount == 2 {
             onOpen?(commit)
         }
@@ -513,7 +513,7 @@ final class GitLogTable: NSView {
     /// Selects the row, as a click does, and opens its menu.
     override func rightMouseDown(with event: NSEvent) {
         guard let commit = select(at: event) else { return }
-        onMenu?(commit)
+        onMenu?(commit, event.locationInWindow)
     }
 
     /// Takes the keyboard and selects the commit of the row under `event`, `nil` below the last row.

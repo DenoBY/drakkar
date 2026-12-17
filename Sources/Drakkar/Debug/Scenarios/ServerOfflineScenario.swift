@@ -42,7 +42,9 @@ enum ServerOfflineScenario {
             + "a launch while it does not answer shows the place's saved tab waiting for it, and Remove machine with "
             + "Stop drakkar-host keeps it with why after 20 s until Remove without stopping",
         launches: 3,
-        needsServer: true
+        needsServer: true,
+        // The second launch's own steps take about a minute on an idle Mac, half of it waits on the server.
+        timeLimit: .seconds(240)
     ) { s in
         let server = try await s.prepare("Find the run's server") { try ScenarioServer.ofThisRun() }
         s.ui.exposeSwiftUIAccessibility()
@@ -86,10 +88,13 @@ enum ServerOfflineScenario {
         try await s.step("Press ⌘, (Settings…)") {
             try s.user.press(",", .command, in: window)
         } expect: {
-            opened = try s.found(
+            let found = try s.found(
                 NSApp.windows.first { $0.isVisible && $0.windowController is SettingsWindowController },
                 "the Settings window"
             )
+            // Its pages are SwiftUI's, laid out after the window shows.
+            _ = try s.ui.accessibleButton("Machines", in: found)
+            opened = found
         }
         let settings = try s.found(opened, "the Settings window")
         try await s.step("Click Machines", within: .seconds(30)) {
@@ -121,6 +126,7 @@ enum ServerOfflineScenario {
             let saved = try SavedMachines.read(in: s.root).servers.map(\.name)
             try ScenarioCheckFailure.requireEqual(saved, [server.name], "\(server.name) kept in the list")
             _ = try s.ui.accessibleButton("Retry", in: settings)
+            _ = try s.ui.accessibleButton("Remove without stopping", in: settings)
         }
         await s.shot("stop-failed", of: settings)
         try await s.step("Click Remove without stopping", within: .seconds(30)) {
@@ -327,8 +333,11 @@ enum ServerOfflineScenario {
         try await s.step("Type “\(text)”") {
             s.user.type(text, in: window)
         } expect: {
-            let field = UIProbe.subtree(try editor(in: window, s: s)).lazy.compactMap { $0 as? NSTextView }.first
+            let editor = try editor(in: window, s: s)
+            let field = UIProbe.subtree(editor).lazy.compactMap { $0 as? NSTextView }.first
             try ScenarioCheckFailure.requireEqual(field?.string, text, "the note's text")
+            // The editor's buttons get their place on its first layout pass, which may come after the text.
+            _ = try s.ui.button("Save", in: window, inside: editor)
         }
         await s.shot("note-offline", of: window)
         try await s.step("Press Save") {
@@ -413,6 +422,11 @@ enum ServerOfflineScenario {
         // The next launch finds the server not answering from the start.
         try await s.prepare("\(server.name) refuses the app's key again") {
             try await server.goOffline()
+        }
+        // ⌘Q while the app still takes it for online waits for its calls until the link is found dead.
+        try await s.step("Wait for \(server.name) to go offline", within: .seconds(60)) {
+        } expect: {
+            try s.check(store.machines.reached[server.name] == nil, "\(server.name) not answering", got: "answering")
         }
         try await s.quitForNextLaunch(from: window)
     }

@@ -228,8 +228,13 @@ final class AutomationRunnerFixture: Sendable {
     /// The user ticks at the wall clock's moment, before the fixture's clock: a tick stamped with the runner's moment
     /// would come after the firings a test moves the clock around.
     var store: FileAutomationStore {
+        store { Date() }
+    }
+
+    /// The automations' folders with ticks stamped by `now`.
+    func store(now: @escaping @Sendable () -> Date) -> FileAutomationStore {
         var parts = parts()
-        parts.now = { Date() }
+        parts.now = now
         return parts.store()
     }
 

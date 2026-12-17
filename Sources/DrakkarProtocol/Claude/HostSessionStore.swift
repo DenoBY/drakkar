@@ -43,7 +43,7 @@ package struct HostSessionStore: SessionStore {
             stop: SessionsCall.stop(id: id),
             as: [SessionSummary].self,
             on: client,
-            buffering: .bufferingNewest(1)
+            buffering: .latest
         )
     }
 
@@ -68,7 +68,7 @@ package struct HostSessionStore: SessionStore {
             stop: SessionsCall.stop(id: id),
             as: TranscriptLine.self,
             on: client,
-            buffering: .unbounded
+            buffering: .everyLine
         )
         // The lines are laid before the buffer: the consumer gets the latest transcript.
         return AsyncThrowingStream(bufferingPolicy: .bufferingNewest(1)) { continuation in
@@ -108,7 +108,7 @@ package struct HostSessionStore: SessionStore {
             stop: SessionsCall.stop(id: id),
             as: [AgentPresence].self,
             on: client,
-            buffering: .bufferingNewest(1)
+            buffering: .latest
         )
     }
 
@@ -180,7 +180,7 @@ package struct HostSessionStore: SessionStore {
         let reason =
             switch error {
             case .outcomeUnknown: "The result is unknown — check the session."
-            default: error.sentence
+            default: ErrorText.of(error)
             }
         return writing ? .writeFailed(path: path, reason: reason) : .readFailed(path: path, reason: reason)
     }

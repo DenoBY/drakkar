@@ -62,11 +62,13 @@ package struct BranchBase: Sendable, Hashable, Identifiable {
 /// repository of a folder of several.
 @Observable
 package final class NewBranchStore {
-    /// The project whose window shows the form.
-    package let project: ProjectStore
+    /// The project whose window shows the form; weak, so a closed project is freed while the form is still kept.
+    package private(set) weak var project: ProjectStore?
     /// The projects that get the branch, each in its main checkout: ``project`` alone, or every repository
-    /// of a folder of several.
-    package let projects: [ProjectStore]
+    /// of a folder of several; those still open.
+    package var projects: [ProjectStore] {
+        held.compactMap(\.store)
+    }
     /// True for New branch in all projects….
     package let isForAllProjects: Bool
     /// The typed name; the form writes it back as the user types.
@@ -84,8 +86,14 @@ package final class NewBranchStore {
     /// What git printed when it refused, when it printed more than one line.
     package private(set) var errorOutput: [String] = []
 
-    /// Local branch names, each with the first of ``projects`` that has it.
-    @ObservationIgnored private var existing: [String: ProjectStore] = [:]
+    /// Local branch names, each with the repository name of the first of ``projects`` that has it.
+    @ObservationIgnored private var existing: [String: String?] = [:]
+    @ObservationIgnored private let held: [HeldProject]
+
+    /// A project of ``projects``, held weakly as ``project`` is.
+    private struct HeldProject {
+        weak var store: ProjectStore?
+    }
 
     /// Creates the form's model; ``load()`` lists the bases.
     ///
@@ -94,7 +102,7 @@ package final class NewBranchStore {
     ///   - base: Revision to start from instead of the current branch, such as a branch row's.
     package init(project: ProjectStore, base: String? = nil) {
         self.project = project
-        projects = [project]
+        held = [HeldProject(store: project)]
         isForAllProjects = false
         requestedBase = base
     }
@@ -103,7 +111,7 @@ package final class NewBranchStore {
     /// folder of several `root`.
     package init(allProjectsOf root: ProjectStore) {
         project = root
-        projects = root.rootRepositories.map(\.store)
+        held = root.rootRepositories.map { HeldProject(store: $0.store) }
         isForAllProjects = true
         requestedBase = nil
         check = BranchNameCheck(tone: .fine, message: BranchNameCheck.plainBranches)
@@ -119,17 +127,17 @@ package final class NewBranchStore {
     /// Reads the branches and tags to start from.
     package func load() async {
         var lists: [[BranchBase]] = []
-        var existing: [String: ProjectStore] = [:]
+        var existing: [String: String?] = [:]
         for store in projects {
             let refs = await store.branchRefs()
             for ref in refs where ref.kind == .local && existing[ref.name] == nil {
-                existing[ref.name] = store
+                existing.updateValue(store.repositoryName, forKey: ref.name)
             }
             lists.append(Self.bases(from: refs, current: store.main.branch))
         }
         self.existing = existing
         if isForAllProjects {
-            bases = Self.commonBases(lists, current: project.branchSummary)
+            bases = Self.commonBases(lists, current: project?.branchSummary ?? "HEAD")
         } else {
             bases = lists.first ?? []
         }
@@ -169,7 +177,7 @@ package final class NewBranchStore {
         let fine = isForAllProjects ? BranchNameCheck.plainBranches : BranchNameCheck.plainBranch
         check = BranchNameCheck.check(name, existing: Set(existing.keys), fine: fine)
         // One project of several having it already is named: the others do not.
-        if isForAllProjects, check.tone == .error, let holder = existing[name]?.repositoryName {
+        if isForAllProjects, check.tone == .error, let holder = existing[name] ?? nil {
             check.message = "Branch \(name) already exists in \(holder)."
         }
     }
@@ -186,13 +194,14 @@ package final class NewBranchStore {
         errorOutput = []
         guard isForAllProjects else {
             defer { isCreating = false }
-            guard await create(in: project) else { return nil }
+            guard let project, await create(in: project) else { return nil }
             return GitActionReport(
                 title: "Created branch \(name)",
                 detail: (checkout ? "Checked out · from " : "From ") + (base?.name ?? "HEAD")
             )
         }
         var failed: [String] = []
+        let projects = projects
         for store in projects {
             guard !(await create(in: store)) else { continue }
             failed.append("\(store.repositoryName ?? store.project.name): \(error ?? "git refused")")
@@ -208,7 +217,7 @@ package final class NewBranchStore {
         errorOutput = []
         let from = (checkout ? "Checked out · from " : "From ") + (base?.name ?? "HEAD")
         return GitActionReport(
-            title: "Created branch \(name) in \(made) of \(GitText.count(projects.count, "project"))",
+            title: "Created branch \(name) in \(made) of \(plural(projects.count, "project"))",
             detail: failed.isEmpty ? from : "Not in " + failed.joined(separator: "; ")
         )
     }

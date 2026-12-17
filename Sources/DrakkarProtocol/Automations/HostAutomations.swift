@@ -29,7 +29,7 @@ package struct HostAutomations: AutomationStore {
         do throws(AutomationStoreError) {
             return try await call(.check(id: id, slug: slug), as: AutomationCheck.self)
         } catch {
-            return .refused(reason: error.description)
+            return .refused(reason: ErrorText.of(error))
         }
     }
 
@@ -194,7 +194,7 @@ package struct HostAutomations: AutomationStore {
             stop: AutomationCall.stopFollowing(id: id),
             as: AutomationOutputPiece.self,
             on: client,
-            buffering: .unbounded
+            buffering: .everyLine
         )
         return AsyncThrowingStream { continuation in
             let task = Task {
@@ -286,7 +286,7 @@ package struct HostAutomations: AutomationStore {
         if case .automation(let error) = error { return error }
         return switch error {
         case .outcomeUnknown: .refused(reason: "The result is unknown — look again.")
-        default: .refused(reason: error.sentence)
+        default: .refused(reason: ErrorText.of(error))
         }
     }
 

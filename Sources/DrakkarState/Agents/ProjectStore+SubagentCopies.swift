@@ -698,7 +698,8 @@ extension ProjectStore {
     /// branch still holds it.
     ///
     /// Its language servers stop first: the host removes their indexes with the copy, and a running server would
-    /// write them again.
+    /// write them again. The host reads the copy's HEAD in the call that removes it: `worktree remove` refuses
+    /// only uncommitted changes, and a commit the agent made since its work was read would go with the copy.
     ///
     /// - Returns: False when the copy changed meanwhile or git refused the removal; the next refresh tries again.
     @discardableResult
@@ -706,14 +707,16 @@ extension ProjectStore {
         let copy = clean.copy
         await files?.languages.stopLanguageServers(in: copy.path)?.value
         do {
-            // Re-check after await: a tab or an agent may have come back to the copy while its servers stopped, or
-            // the agent committed there since its work was read; `worktree remove` refuses only uncommitted changes.
-            let head = try await services.git.revision("HEAD", in: copy.path)
-            guard head == clean.head, isStillClean(clean) else {
+            // Re-check after await: a tab or an agent may have come back to the copy while its servers stopped.
+            guard isStillClean(clean) else {
                 copy.removalCheckedAt = nil
                 return false
             }
-            try await services.git.removeWorktree(at: copy.path, force: .none, in: project.root)
+            try await services.git.removeWorktree(at: copy.path, ifHeadIs: clean.head, in: project.root)
+        } catch GitError.headMoved {
+            Self.log.info("Kept a subagent's copy: it got new commits", detail: copy.path.path(percentEncoded: false))
+            copy.removalCheckedAt = nil
+            return false
         } catch {
             Self.log.error("Removing a subagent's copy failed", error: error)
             // Git may fail for a moment: the next refresh tries again.

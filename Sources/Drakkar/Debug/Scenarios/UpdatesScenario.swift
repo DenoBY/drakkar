@@ -12,7 +12,8 @@ import Foundation
 /// asks over the busy agents first; Check for Updates… opens the window on the update in hand. Then the manual path in the same window: checking, a check that
 /// failed and Retry, up to date, the update found with its notes and the automatic updates box, the download, hidden
 /// to the corner of the status bar and opened again from its list, a download that failed and Retry, ready with the busy agents listed. With automatic updates off a find is told with
-/// Install…, and a background download that failed with Retry.
+/// Install…, and a background download that failed with Retry. A held installation that ended without installing leaves
+/// Ready quietly, and Check for Updates… asks again.
 ///
 /// The updater is ``PlayedUpdater``: the scenario plays what Sparkle tells, as drakkar.run's answer has no window.
 enum UpdatesScenario {
@@ -33,6 +34,8 @@ enum UpdatesScenario {
             "Sources/DrakkarUI/Dialogs/BusyAgentsDialog.swift",
             "Sources/Drakkar/MainMenu.swift",
             "Sources/Drakkar/Debug/Scenarios/PlayedUpdater.swift",
+            "Sources/Drakkar/SparkleUpdater.swift",
+            "Sources/DrakkarState/App/UpdateHold.swift",
         ),
         summary: "Updates: a background download's notice with What's new and Restart now over busy agents; the "
             + "update window checking, failing, up to date, the update found, downloading, hidden to the status "
@@ -57,6 +60,7 @@ enum UpdatesScenario {
         try await background(updater, window: window, project: project, s: s)
         try await manual(updater, window: window, s: s)
         try await automaticOff(updater, window: window, s: s)
+        try await heldInstallationEnded(updater, window: window, s: s)
     }
 
     // MARK: - The background path
@@ -387,6 +391,47 @@ enum UpdatesScenario {
             try s.check(s.ui.dialog("Checking for updates…", in: window) == nil, "no window", got: "one")
         }
         try await s.prepare("The pointer leaves the notices") { s.app.store.noticeCenter.release(stack.place) }
+    }
+
+    // MARK: - A held installation that ended
+
+    private static func heldInstallationEnded(
+        _ updater: PlayedUpdater,
+        window: NSWindow,
+        s: ScenarioContext
+    ) async throws {
+        try await s.step("Sparkle has 0.1.3 downloaded in the background and holds its installation") {
+            updater.play(.ready(offer))
+        } expect: {
+            _ = try s.notice("Drakkar 0.1.3 is ready", in: window)
+        }
+
+        try await s.step("The held installation ends without installing") {
+            updater.play(.readyWithdrawn(offer))
+        } expect: {
+            try s.check((try? s.notice("Drakkar 0.1.3 is ready", in: window)) == nil, "the notice gone", got: "shown")
+        }
+
+        let checks = updater.checks
+        try await s.step("Choose Drakkar › Check for Updates…: Sparkle is asked again") {
+            try s.user.choose("Drakkar", "Check for Updates…", in: window)
+        } expect: {
+            _ = try s.ui.requireDialog("Checking for updates…", in: window)
+            try s.check(updater.checks == checks + 1, "a check", got: "\(updater.checks - checks) checks")
+        }
+
+        try await s.step("drakkar.run offers 0.1.3 again") {
+            updater.play(.found(offer, downloaded: false, userAsked: true))
+        } expect: {
+            _ = try s.ui.requireDialog("Drakkar 0.1.3 is available", in: window)
+        }
+
+        try await s.step("Click Later") {
+            let dialog = try s.ui.requireDialog("Drakkar 0.1.3 is available", in: window)
+            try s.user.press(try s.ui.button("Later", in: window, inside: dialog))
+        } expect: {
+            try s.check(s.ui.dialog("Drakkar 0.1.3 is available", in: window) == nil, "the window closed", got: "open")
+        }
     }
 }
 #endif

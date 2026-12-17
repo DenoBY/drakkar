@@ -140,6 +140,62 @@ struct GitClientTests {
         #expect(stats == [DiffStat(path: "a.txt", additions: 1, deletions: 0)])
     }
 
+    @Test("Diff of a touched file leaves the index unwritten, in the main checkout and in a worktree")
+    func diffKeepsIndex() async throws {
+        let repo = try await TempRepository()
+        try repo.write("a.txt", "one\n")
+        try await repo.commitAll("init")
+        let worktree = repo.sibling("worktree")
+        try await repo.git("worktree", "add", "--quiet", "-b", "topic", worktree.path(percentEncoded: false))
+        for folder in [repo.url, worktree] {
+            let index = try await repo.git("rev-parse", "--path-format=absolute", "--git-path", "index", in: folder)
+            let touched = folder.appending(path: "a.txt").path(percentEncoded: false)
+            let hourAgo = Date(timeIntervalSinceNow: -3600)
+            try FileManager.default.setAttributes([.modificationDate: hourAgo], ofItemAtPath: touched)
+            let before = try Self.identity(of: index)
+
+            #expect(try await git.diff(.workingTree, paths: [], contextLines: 3, in: folder).isEmpty)
+            #expect(try await git.numstat(.workingTree, paths: [], in: folder).isEmpty)
+            #expect(try await git.changedFiles(.workingTree, in: folder).isEmpty)
+            #expect(try Self.identity(of: index) == before)
+            try await repo.git("diff", in: folder)
+            #expect(try Self.identity(of: index) != before, "git diff of its own rewrites the stale index")
+        }
+    }
+
+    @Test("Diff of the index tells the staged blob of a file edited in place as late as the index was written")
+    func diffOfIndexTellsStagedBlobOfRacyEdit() async throws {
+        let repo = try await TempRepository()
+        try repo.write("a.txt", "one\ntwo\n")
+        try await repo.commitAll("init")
+        // Its stat data matches the entry's but for the change time, which git then ignores.
+        try await repo.git("config", "core.trustctime", "false")
+        let file = repo.url.appending(path: "a.txt")
+        let filePath = file.path(percentEncoded: false)
+        let index = try await repo.git("rev-parse", "--path-format=absolute", "--git-path", "index")
+        let written = Date(timeIntervalSince1970: (Date.now.timeIntervalSince1970 - 3600).rounded(.down))
+        try repo.write("a.txt", "one\ntwo\nthree\n")
+        try FileManager.default.setAttributes([.modificationDate: written], ofItemAtPath: filePath)
+        try await repo.git("add", "a.txt")
+        let handle = try FileHandle(forWritingTo: file)
+        try handle.write(contentsOf: Data("one\nTWO\nthree\n".utf8))
+        try handle.close()
+        for path in [filePath, index] {
+            try FileManager.default.setAttributes([.modificationDate: written], ofItemAtPath: path)
+        }
+
+        let staged = try await git.git(["diff", "--cached"], in: repo.url).stdoutText
+        #expect(staged.contains("\n+three\n") && !staged.contains("TWO"), "\(staged)")
+        let unstaged = try await git.git(["diff"], in: repo.url).stdoutText
+        #expect(unstaged.contains("\n-two\n+TWO\n"), "\(unstaged)")
+    }
+
+    /// The file `path` is and when it was written: git replaces the index by a rename.
+    private static func identity(of path: String) throws -> [String] {
+        let attributes = try FileManager.default.attributesOfItem(atPath: path)
+        return ["\(attributes[.systemFileNumber] ?? "")", "\(attributes[.modificationDate] ?? "")"]
+    }
+
     @Test("Reads a file at a commit and from the index, nil when it is not there")
     func fileContents() async throws {
         let repo = try await TempRepository()

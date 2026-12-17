@@ -16,7 +16,8 @@ package final class CommitStore {
         case committing
     }
 
-    package let project: ProjectStore
+    /// The project; weak, so a closed project is freed while its window or its commit is still kept.
+    package private(set) weak var project: ProjectStore?
     /// The copy committed in: the main checkout or a workspace.
     package private(set) var copy: WorkspaceModel
     package private(set) var phase = Phase.loading
@@ -65,6 +66,7 @@ package final class CommitStore {
     package private(set) var projectCommits: [ProjectCommit] = []
 
     @ObservationIgnored private let services: GitScreenServices
+    @ObservationIgnored private let git: any GitClient
     @ObservationIgnored private var lastCommitMessage = ""
     @ObservationIgnored private var messageBeforeAmend = ""
     @ObservationIgnored private let checkEverything: Bool
@@ -91,6 +93,7 @@ package final class CommitStore {
         self.project = project
         self.copy = copy ?? project.main
         self.services = services
+        git = project.services.git
         checkEverything = allFiles
         self.message = message ?? ""
     }
@@ -99,7 +102,10 @@ package final class CommitStore {
 
     /// The branch the commit goes to; in the main checkout of a folder of several, the branch most projects
     /// are on and how many others.
-    package var branch: String { copy.isMain ? project.branchSummary : copy.branch ?? "HEAD" }
+    package var branch: String {
+        if copy.isMain, let project { return project.branchSummary }
+        return copy.branch ?? "HEAD"
+    }
 
     /// Files in the commit, in list order.
     package var included: [GitFileEntry] {
@@ -119,13 +125,13 @@ package final class CommitStore {
     /// True when the copy's UNVERSIONED group shows its files; it starts closed and the copy keeps it
     /// while Drakkar runs, apart from Review's.
     package var isUnversionedOpen: Bool {
-        project.commitUnversionedFolds.isOpen(in: PathKey.normalized(copy.path))
+        project?.commitUnversionedFolds.isOpen(in: PathKey.normalized(copy.path)) ?? false
     }
 
     /// Opens or closes the copy's UNVERSIONED group.
     package func setUnversionedOpen(_ isOpen: Bool) {
         guard isOpen != isUnversionedOpen else { return }
-        project.commitUnversionedFolds.set(isOpen, in: PathKey.normalized(copy.path))
+        project?.commitUnversionedFolds.set(isOpen, in: PathKey.normalized(copy.path))
     }
 
     /// True when Commit can run: a message, and files or an amended message.
@@ -157,7 +163,8 @@ package final class CommitStore {
 
     /// The copies the window can commit in: the main checkout, then the workspaces.
     package var copies: [WorkspaceModel] {
-        [project.main] + project.workspaces
+        guard let project else { return [copy] }
+        return [project.main] + project.workspaces
     }
 
     /// Commits in another copy: reads its changes and keeps the typed message.
@@ -175,11 +182,14 @@ package final class CommitStore {
 
     /// Reads the changes, the last commit and the first file's diff.
     package func load() async {
+        guard let project else { return }
         let copy = copy
         let places = project.projects(of: copy)
         var read = Snapshot()
         do {
-            read = places.isEmpty ? try await snapshot(of: copy.path) : try await snapshot(of: places, in: copy)
+            read =
+                places.isEmpty
+                ? try await snapshot(of: copy.path) : try await snapshot(of: places, in: copy, project: project)
         } catch {
             read.error = ErrorText.of(error)
         }
@@ -260,8 +270,11 @@ package final class CommitStore {
 
     /// Reads each project of a copy of several, its paths behind its folder; a stopped merge or rebase in one
     /// is named, not finished here.
-    private func snapshot(of places: [CopyProject], in copy: WorkspaceModel) async throws -> Snapshot {
-        let git = project.services.git
+    private func snapshot(
+        of places: [CopyProject],
+        in copy: WorkspaceModel,
+        project: ProjectStore
+    ) async throws -> Snapshot {
         var read = Snapshot()
         for place in places {
             let status = try await project.status(of: place, in: copy, among: places)
@@ -283,7 +296,6 @@ package final class CommitStore {
     }
 
     private func snapshot(of root: URL) async throws -> Snapshot {
-        let git = project.services.git
         var read = Snapshot()
         let status = try await git.status(in: root)
         let stats = try await git.numstat(.workingTree, paths: [], in: root)
@@ -401,7 +413,7 @@ package final class CommitStore {
             let place = CopyProject.project(of: path, in: projects)
             let paths = ([path] + (entry.oldPath.map { [$0] } ?? [])).map { place?.path(of: $0) ?? $0 }
             do {
-                diff = try await project.services.git.diff(
+                diff = try await git.diff(
                     .workingTree,
                     paths: paths,
                     contextLines: Self.contextLines,
@@ -447,7 +459,7 @@ package final class CommitStore {
 
     /// Counts the files changed since the stop that Abort loses besides the resolutions; `nil` when git could not.
     package func changesSinceStop(_ operation: GitOperation) async -> Int? {
-        await project.changesSinceStop(operation, in: copy)
+        await project?.changesSinceStop(operation, in: copy)
     }
 
     /// Undoes the stopped merge or rebase after the user confirmed it, then reads the copy again;
@@ -480,6 +492,7 @@ package final class CommitStore {
         guard phase == .ready, let operation, ConflictMerge.opens(path, of: operation) else { return nil }
         let copy = copy
         do {
+            guard let project else { return nil }
             let merge = try await project.conflictMerge(path, of: operation, in: copy.path)
             // Re-check after await: another copy may have been picked meanwhile.
             return copy === self.copy ? merge : nil
@@ -505,6 +518,7 @@ package final class CommitStore {
         }
         let copy = copy
         do {
+            guard let project else { return nil }
             let pick = try await project.conflictPick(path, of: operation, in: copy.path)
             // Re-check after await: another copy may have been picked meanwhile.
             guard copy === self.copy else { return nil }
@@ -523,7 +537,7 @@ package final class CommitStore {
     }
 
     private func finishOperation(_ run: (ProjectStore, WorkspaceModel) async -> String?) async {
-        guard phase == .ready else { return }
+        guard let project, phase == .ready else { return }
         phase = .committing
         let copy = copy
         let failure = await run(project, copy)
@@ -550,7 +564,7 @@ package final class CommitStore {
         let paths = included.flatMap { [$0.path] + ($0.oldPath.map { [$0] } ?? []) }
         guard projects.isEmpty else { return await commitInProjects(paths) }
         do {
-            _ = try await project.services.git.commit(
+            _ = try await git.commit(
                 message: message,
                 paths: paths,
                 amend: isAmending,
@@ -566,7 +580,7 @@ package final class CommitStore {
             phase = .ready
             return false
         }
-        await project.refreshGit()
+        await project?.refreshGit()
         phase = .ready
         return true
     }
@@ -582,7 +596,7 @@ package final class CommitStore {
         for (place, paths) in groups {
             let files = included.count { CopyProject.project(of: $0.path, in: projects)?.prefix == place.prefix }
             do {
-                let hash = try await project.services.git.commit(
+                let hash = try await git.commit(
                     message: message,
                     paths: paths,
                     amend: false,
@@ -596,7 +610,7 @@ package final class CommitStore {
         }
         projectCommits = results
         for place in groups.map(\.project) {
-            await project.store(of: place)?.refreshGit()
+            await project?.store(of: place)?.refreshGit()
         }
         guard !failures.isEmpty else {
             phase = .ready

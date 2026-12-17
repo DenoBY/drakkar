@@ -30,7 +30,7 @@ package enum ConnectionsSourceError: Error, Sendable, Hashable, UserFacingError,
     package var description: String {
         switch self {
         case .unreadable: "Drakkar couldn't read its allowed connections"
-        case .keychain(let error): "Keychain: \(error.sentence)"
+        case .keychain(let error): "Keychain: \(ErrorText.of(error))"
         case .renaming: "connections are being renamed"
         }
     }

@@ -98,7 +98,7 @@ package actor MacConnectionGateway: ConnectionGateway {
         do throws(ConnectionCallRefusal) {
             allowed = try await reach(connection, tool: tool, for: caller)
         } catch {
-            return .error(error.description)
+            return .error(ErrorText.of(error))
         }
         let answer: CallAnswer
         switch allowed.kind {
@@ -149,7 +149,7 @@ package actor MacConnectionGateway: ConnectionGateway {
         do throws(ConnectionRefusal) {
             allowed = try await config.allowedConnection(named: connection)
         } catch {
-            throw ConnectionCallRefusal(error.description)
+            throw ConnectionCallRefusal(ErrorText.of(error))
         }
         switch allowed.kind {
         case .ssh: return SSHExecTool.tools(of: connection, most: callLimit)
@@ -194,7 +194,7 @@ package actor MacConnectionGateway: ConnectionGateway {
         do throws(ConnectionRefusal) {
             return try await config.allowedConnection(named: connection)
         } catch {
-            throw ConnectionCallRefusal(error.description)
+            throw ConnectionCallRefusal(ErrorText.of(error))
         }
     }
 
@@ -221,7 +221,7 @@ package actor MacConnectionGateway: ConnectionGateway {
                 let result = try await ssh.exec(connection: connection, command: asked.command, timeout: asked.timeout)
                 return CallAnswer(result: SSHExecTool.answer(to: result), outcome: Self.outcome(of: result, on: server))
             } catch {
-                return CallAnswer(result: .error(error.description), outcome: Self.outcome(of: error))
+                return CallAnswer(result: .error(ErrorText.of(error)), outcome: Self.outcome(of: error))
             }
         }
     }
@@ -252,7 +252,7 @@ package actor MacConnectionGateway: ConnectionGateway {
                     outcome: Self.outcome(of: copied.result, on: server)
                 )
             } catch {
-                return CallAnswer(result: .error(error.description), outcome: Self.outcome(of: error))
+                return CallAnswer(result: .error(ErrorText.of(error)), outcome: Self.outcome(of: error))
             }
         }
     }
@@ -373,7 +373,7 @@ package actor MacConnectionGateway: ConnectionGateway {
         do throws(ConnectionRefusal) {
             resolved = try await config.resolved(named: connection)
         } catch {
-            throw .refused(ConnectionCallRefusal(error.description))
+            throw .refused(ConnectionCallRefusal(ErrorText.of(error)))
         }
         if let running = sessions[connection] {
             if running.resolved == resolved { return running }

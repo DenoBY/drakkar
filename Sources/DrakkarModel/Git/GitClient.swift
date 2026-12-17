@@ -555,6 +555,15 @@ package protocol GitClient: Sendable {
     /// Removes a worktree folder; `force` says which safety checks to override.
     func removeWorktree(at path: URL, force: WorktreeRemovalForce, in repository: URL) async throws
 
+    /// Removes the worktree at `path` without force, only while its HEAD is still `head`.
+    ///
+    /// - Parameters:
+    ///   - path: The worktree.
+    ///   - head: The commit its HEAD was seen at: a commit made there since may hold work.
+    ///   - repository: Any worktree of the repository.
+    /// - Throws: `GitError.headMoved` when its HEAD is elsewhere or unreadable; git's error when it refuses.
+    func removeWorktree(at path: URL, ifHeadIs head: String, in repository: URL) async throws
+
     /// Clears the lock of a worktree (`git worktree unlock`).
     func unlockWorktree(at path: URL, in repository: URL) async throws
 

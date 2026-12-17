@@ -11,13 +11,20 @@ import DrakkarState
 @MainActor
 package final class GitFeature {
     private let services: GitScreenServices
+    /// How long a dialog waits for what it reads before it opens still reading.
+    private let dialogGrace: Duration
     private var projects: [ObjectIdentifier: ProjectGit] = [:]
     /// What runs after a commit or pushes a workspace; set by ``install(in:)``.
     weak var hooks: WindowHooks?
 
     /// Creates the feature on the services the stores need beyond the project's `GitClient`.
-    package init(services: GitScreenServices) {
+    ///
+    /// - Parameters:
+    ///   - services: What the stores need beyond the project's `GitClient`.
+    ///   - dialogGrace: How long a dialog that reads what it shows waits for it before it opens still reading.
+    package init(services: GitScreenServices, dialogGrace: Duration = DialogOpening.grace) {
         self.services = services
+        self.dialogGrace = dialogGrace
     }
 
     /// Performs the window's Git actions and draws the tabs of commits' files.
@@ -275,12 +282,12 @@ package final class GitFeature {
     private func showCommits(_ commits: [ProjectCommit], for project: ProjectStore) {
         guard !commits.isEmpty else { return }
         let lines = commits.map { commit in
-            ([commit.project, GitText.count(commit.files, "file")] + (commit.hash.map { [GitText.short($0)] } ?? []))
+            ([commit.project, plural(commit.files, "file")] + (commit.hash.map { [GitText.short($0)] } ?? []))
                 .joined(separator: " · ")
         }
         let message = NoticeMessage(
             .done,
-            title: "Committed in \(GitText.count(commits.count, "project"))",
+            title: "Committed in \(plural(commits.count, "project"))",
             detail: lines.joined(separator: "\n")
         )
         post(.message(message), category: .gitReview, for: project)
@@ -313,7 +320,7 @@ package final class GitFeature {
             updateMode: state.actions.updateMode
         )
         // Made once the commits are read: shown before, it would grow as they came in.
-        await DialogOpening.wait(for: Task { await store.load() })
+        await DialogOpening.wait(for: Task { await store.load() }, upTo: dialogGrace)
         weak var shown: DialogView?
         var closed = false
         // Esc while the push runs closes the window, and the push closes it again when it ends: `onEnd` runs once.
@@ -464,7 +471,7 @@ package final class GitFeature {
 
     /// Loads New branch and shows it over the window of the store's project.
     private func presentNewBranch(_ store: NewBranchStore) async -> NewBranchStore? {
-        let project = store.project
+        guard let project = store.project else { return nil }
         await store.load()
         weak var shown: DialogView?
         let close = { [weak self, weak project] in
@@ -766,7 +773,7 @@ package final class GitFeature {
         delete: @escaping (BranchDeletionPlan) -> Void
     ) -> MenuItem {
         let goes = plan.going.isEmpty ? picked : plan.count
-        let title = picked == 1 ? "Delete" : "Delete \(goes) \(goes == 1 ? "branch" : "branches")"
+        let title = picked == 1 ? "Delete" : "Delete \(plural(goes, "branch", "branches"))"
         var item = MenuItem(title + (!plan.going.isEmpty && plan.asks ? "…" : ""), icon: .trash) { delete(plan) }
         item.isDestructive = true
         item.isEnabled = !plan.going.isEmpty

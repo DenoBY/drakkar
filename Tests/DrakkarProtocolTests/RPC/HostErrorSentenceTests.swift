@@ -19,6 +19,7 @@ struct HostErrorSentenceTests {
             ErrorText.of(HostError.unauthorized) == "The machine's host did not take the call: reconnect and try again."
         )
         #expect(ErrorText.of(HostError.refused(.noGit)) == "The server has no git.")
+        #expect(ErrorText.of(HostError.refused(.tooLarge)) == "It is too large to send between the machines.")
     }
 
     @Test("A failure the host carries says its own words: git's, the files', a setup's")

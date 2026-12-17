@@ -39,7 +39,7 @@ package struct MacAutomationConnections: AutomationConnectionSource {
         do throws(ConnectionRefusal) {
             try await AutomationAgentServers.checkReach(of: automation, connections: connections)
         } catch {
-            throw AutomationConnectionRefusal(error.description)
+            throw AutomationConnectionRefusal(ErrorText.of(error))
         }
     }
 
@@ -59,7 +59,7 @@ package struct MacAutomationConnections: AutomationConnectionSource {
                 program: program
             )
         } catch {
-            throw AutomationConnectionRefusal(error.description)
+            throw AutomationConnectionRefusal(ErrorText.of(error))
         }
     }
 
@@ -86,7 +86,7 @@ package struct MacAutomationConnections: AutomationConnectionSource {
                 secrets.variables[variable] = value
                 secrets.hidden.append(value)
             } catch {
-                throw AutomationConnectionRefusal(error.description)
+                throw AutomationConnectionRefusal(ErrorText.of(error))
             }
         }
         return secrets

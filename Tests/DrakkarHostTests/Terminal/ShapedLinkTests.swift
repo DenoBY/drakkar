@@ -58,12 +58,19 @@
 
             @Test
             func echoDoesNotWaitForARoundTripProbe() async throws {
-                let delay = Duration.milliseconds(50)
                 let link = try await ShapedLink.start(netem: "delay 50ms")
                 defer { Task { await link.remove() } }
                 let client = try await link.connectedClient()
-                // A spinner keeps output in flight, as Claude's does, so the probe of the round trip finds the flight
-                // busy; typing goes on past the first probe, ten seconds after the first round trip.
+                // A screen that never confirms what it got keeps the flight from draining, so a probe of the round
+                // trip, due ten seconds after the first one, holds what it holds for its whole drain limit: twenty
+                // times the link's delay. A spinner keeps output going besides, as Claude's does.
+                let stuckID = try await open(["sh", "-c", "printf stuck; exec cat"], on: client)
+                var stuck = try await unconfirmedChunks(of: stuckID, on: client)
+                var held = 0
+                while held == 0, let chunk = try await stuck.next() {
+                    held += chunk.bytes.count
+                }
+                #expect(held > 0, "the stuck screen got no output")
                 let id = try await open(["sh", "-c", "while :; do printf .; sleep 0.01; done & exec cat"], on: client)
                 let screen = try await TerminalScreen.attach(id, resume: nil, size: Self.size, on: client)
                 #expect(await eventually { screen.text.contains("...") })
@@ -81,13 +88,16 @@
                     echoes.append(ContinuousClock.now - typed)
                     try await Task.sleep(for: .milliseconds(20))
                 }
+                withExtendedLifetime(stuck) {}
                 let slowest = echoes.max() ?? .zero
-                // The way back and room for ssh and Docker; a probe that held the echo added a drain and a round trip.
+                // An echo takes the way back and room for ssh and Docker; one the probe held waits out the hold.
+                let hold = AdaptiveWindow.Configuration().probeDrainLimit
                 if Self.timed {
-                    #expect(slowest <= delay * 2, "the slowest of \(echoes.count) echoes took \(slowest)")
+                    #expect(slowest < hold / 2, "the slowest of \(echoes.count) echoes took \(slowest)")
                 }
                 ShapedLinkReport.record("slowest of \(echoes.count) echoes \(slowest)")
                 _ = try await client.call(.terminalClose, TerminalCloseParams(sessionId: id))
+                _ = try await client.call(.terminalClose, TerminalCloseParams(sessionId: stuckID))
             }
 
             @Test
@@ -102,6 +112,20 @@
                 // Each epoch starts with a snapshot, whose screen shows the last of the output.
                 #expect(screen.text.contains("20000"))
                 _ = try await client.call(.terminalClose, TerminalCloseParams(sessionId: id))
+            }
+
+            /// Attaches to a session and reads its chunks without confirming them: the host keeps them in flight.
+            func unconfirmedChunks(
+                of id: TerminalSessionID,
+                on client: HostClient
+            ) async throws -> InboundStream.Iterator {
+                let (_, streams) = try await client.open { inputStream in
+                    (
+                        RPCMethod.terminalAttach,
+                        TerminalAttachParams(sessionId: id, resume: nil, size: Self.size, inputStream: inputStream)
+                    )
+                }
+                return streams.inbound.confirmedWhenProcessed.makeAsyncIterator()
             }
 
             func open(_ command: [String], on client: HostClient) async throws -> TerminalSessionID {

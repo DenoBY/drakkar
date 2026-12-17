@@ -1,3 +1,4 @@
+import DrakkarHost
 import DrakkarModel
 import DrakkarProtocol
 import DrakkarTestSupport
@@ -102,7 +103,7 @@ struct WorkspaceWorkToldTests {
         let harness = Harness()
         let project = await harness.open()
         let creator = try #require(project.newTab(.claude).agentPane)
-        #expect(await eventually { creator.command != nil })
+        #expect(await eventually { creator.command != nil }, "The creator's agent never started")
         harness.store.handle(
             ClaudeHookEvent(name: .sessionStart, sessionID: creator.hookSession, agentID: creator.agentID)
         )
@@ -123,7 +124,7 @@ struct WorkspaceWorkToldTests {
         #expect(!result.isError, "\(result.text)")
         let workspace = try #require(project.workspaces.first { !earlier.contains($0.path) })
         let child = try #require(project.tabs(for: workspace).first?.agentPane)
-        #expect(await eventually { child.command != nil })
+        #expect(await eventually { child.command != nil }, "The child's agent never started")
         harness.store.handle(
             ClaudeHookEvent(
                 name: .userPromptSubmit,
@@ -134,8 +135,11 @@ struct WorkspaceWorkToldTests {
         )
         harness.store.handle(ClaudeHookEvent(name: .stop, sessionID: creator.hookSession, agentID: creator.agentID))
         let engine = try #require(harness.hooks.engine.withLock { $0 })
-        #expect(await eventually { creator.holdingWorkspaces == 1 })
-        #expect(await eventually { await engine.turn(ofAgent: creator.agentID)?.hold.workspaces == 1 })
+        // The host first, then the window, which only takes the host's counts: a wait that runs out names its side.
+        let hostHeld = await eventually { await engine.turn(ofAgent: creator.agentID)?.hold.workspaces == 1 }
+        if !hostHeld { Issue.record("The host never counted the child: \(await holds(of: creator, in: engine))") }
+        let windowHeld = await eventually { creator.holdingWorkspaces == 1 }
+        if !windowHeld { Issue.record("The window never took the count: \(await holds(of: creator, in: engine))") }
         #expect(await engine.turn(ofAgent: creator.agentID)?.hold.names == creator.holdingNames)
         harness.store.handle(
             ClaudeHookEvent(
@@ -145,9 +149,18 @@ struct WorkspaceWorkToldTests {
                 lastAssistantMessage: "Built."
             )
         )
-        #expect(await eventually { creator.holdingWorkspaces == 0 })
-        #expect(await eventually { await engine.turn(ofAgent: creator.agentID)?.hold.workspaces == 0 })
+        let hostFree = await eventually { await engine.turn(ofAgent: creator.agentID)?.hold.workspaces == 0 }
+        if !hostFree { Issue.record("The host never let the creator go: \(await holds(of: creator, in: engine))") }
+        let windowFree = await eventually { creator.holdingWorkspaces == 0 }
+        if !windowFree { Issue.record("The window never took the release: \(await holds(of: creator, in: engine))") }
         #expect(await engine.turn(ofAgent: creator.agentID)?.displayStatus == creator.displayStatus)
+    }
+
+    /// What holds the agent of `pane` on each side, for the message of a wait that ran out.
+    private func holds(of pane: PaneModel, in engine: HostEngine) async -> String {
+        let host = await engine.turn(ofAgent: pane.agentID)
+        let hostHold = host.map { "\($0.hold.workspaces) \($0.hold.names), \($0.displayStatus)" } ?? "no turn"
+        return "window \(pane.holdingWorkspaces) \(pane.holdingNames), \(pane.displayStatus); host \(hostHold)"
     }
 
     @Test("The flows, whose Always rules the agents' sessions start with, are told to the host")

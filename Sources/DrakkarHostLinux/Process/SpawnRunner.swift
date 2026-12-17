@@ -45,22 +45,28 @@ package struct SpawnRunner: ProcessRunner {
             request.streamedInput?.end()
             return .executableNotFound(request.executable)
         }
-        var scriptFile: String?
+        let scriptFile: String?
         if let script = request.script {
             guard let file = writeScript(script, mode: runsScript ? 0o700 : 0o600) else {
                 request.streamedInput?.end()
                 return .launchFailed(executable: program, reason: "no script file")
             }
             scriptFile = file
+        } else {
+            scriptFile = nil
+        }
+        // Before every `finish`: the consumer that saw the end may look for the file.
+        func removeScript() {
+            if let scriptFile { unlink(scriptFile) }
         }
         let arguments = arguments(of: request, program: program, script: scriptFile)
-        defer { if let scriptFile { unlink(scriptFile) } }
         let stdio: Stdio
         do throws(SystemError) {
             stdio = try Stdio(of: request)
         } catch {
+            removeScript()
             request.streamedInput?.end()
-            return .launchFailed(executable: program, reason: "\(error)")
+            return .launchFailed(executable: program, reason: ErrorText.of(error))
         }
         var options = Spawn.Options()
         options.directory = request.currentDirectory?.path(percentEncoded: false)
@@ -71,8 +77,9 @@ package struct SpawnRunner: ProcessRunner {
             pid = try Spawn.start(arguments, environment: environment(of: request), options: options)
         } catch {
             stdio.closeAll()
+            removeScript()
             request.streamedInput?.end()
-            return .launchFailed(executable: program, reason: "\(error)")
+            return .launchFailed(executable: program, reason: ErrorText.of(error))
         }
         stdio.closeChildEnds()
         if let input = stdio.pipes.input { feed(request, to: input.write) }
@@ -104,6 +111,7 @@ package struct SpawnRunner: ProcessRunner {
             await reader.value
         }
         for (descriptor, _) in stdio.read { POSIX.closeDescriptor(descriptor) }
+        removeScript()
         if await stopper.timedOut {
             return .timedOut(executable: program)
         }

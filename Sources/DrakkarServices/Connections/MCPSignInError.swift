@@ -54,7 +54,7 @@ package enum MCPSignInError: Error, Sendable, Hashable {
         case .unusable(_, .otherResource): return "Check \"url\" in the config: it must be the server's own address."
         case .noSignIn, .unusable: return "Use a key: \(key)"
         case .unreachable: return "Check the network, then sign in again."
-        case .keychain(let error): return error.description
+        case .keychain(let error): return ErrorText.of(error)
         }
     }
 }

@@ -116,7 +116,7 @@ actor MCPHTTPChannel: MCPChannel {
         do throws(KeychainError) {
             return try await read(signIn.signIns, signIn.connection, url.absoluteString)
         } catch {
-            throw .failed("Keychain did not give the sign-in: \(error.description)")
+            throw .failed("Keychain did not give the sign-in: \(ErrorText.of(error))")
         }
     }
 
@@ -148,7 +148,7 @@ actor MCPHTTPChannel: MCPChannel {
         } catch let error as MCPClientError {
             throw error
         } catch {
-            throw .failed("Couldn't reach the server: \(error.localizedDescription)")
+            throw .failed("Couldn't reach the server: \(ErrorText.of(error))")
         }
     }
 
@@ -178,7 +178,7 @@ actor MCPHTTPChannel: MCPChannel {
         } catch let error as MCPClientError {
             throw error
         } catch {
-            throw .failed("The server's answer broke off: \(error.localizedDescription)")
+            throw .failed("The server's answer broke off: \(ErrorText.of(error))")
         }
         guard let answer = Self.answer(in: body, wanted: wanted) else {
             throw .notMCP("The server's answer can't be read.")
@@ -217,7 +217,7 @@ actor MCPHTTPChannel: MCPChannel {
         } catch let error as MCPClientError {
             throw error
         } catch {
-            throw .failed("The server's answer broke off: \(error.localizedDescription)")
+            throw .failed("The server's answer broke off: \(ErrorText.of(error))")
         }
         throw .notMCP("The server closed the stream without answering.")
     }

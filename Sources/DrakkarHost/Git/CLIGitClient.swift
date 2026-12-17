@@ -60,7 +60,16 @@ package struct CLIGitClient: GitClient {
         accepting: Set<Int32> = [0],
         environment: [String: String] = [:]
     ) async throws -> ProcessResult {
-        let request = gitRequest(arguments, in: repository, input: input, timeout: timeout, environment: environment)
+        let indexCopy = Self.refreshesIndex(arguments) ? IndexCopy(of: repository) : nil
+        defer { indexCopy?.remove() }
+        let own = indexCopy.map { ["GIT_INDEX_FILE": $0.file.path(percentEncoded: false)] } ?? [:]
+        let request = gitRequest(
+            arguments,
+            in: repository,
+            input: input,
+            timeout: timeout,
+            environment: own.merging(environment) { _, given in given }
+        )
         let result: ProcessResult
         do {
             result = try await runner.run(request)
@@ -85,6 +94,12 @@ package struct CLIGitClient: GitClient {
         return result
     }
 
+    /// Whether git run with `arguments` may rewrite the index to refresh its stat data despite
+    /// `GIT_OPTIONAL_LOCKS`: porcelain `git diff` does, and runs on an ``IndexCopy``.
+    static func refreshesIndex(_ arguments: [String]) -> Bool {
+        commandName(arguments) == "diff" && !arguments.contains("--no-index")
+    }
+
     /// How many times a command that writes the index runs while another git holds `index.lock`, and the pause
     /// between: two seconds in all.
     static let indexLockTries = 40
@@ -92,9 +107,9 @@ package struct CLIGitClient: GitClient {
 
     /// Runs git that writes the index, again while another git holds `index.lock` for a moment.
     ///
-    /// `git diff` takes the lock to refresh stale stat data, as right after a merge stops, whatever
-    /// `GIT_OPTIONAL_LOCKS` says: Drakkar's own refresh can hold it when a choice needs it. Only for a command
-    /// that takes the lock before it changes anything, so a refused run left nothing to undo.
+    /// The user's git, or an editor's, can hold the lock right when a choice needs it: their `git diff` takes it
+    /// to refresh stale stat data, as right after a merge stops, whatever `GIT_OPTIONAL_LOCKS` says. Only for a
+    /// command that takes the lock before it changes anything, so a refused run left nothing to undo.
     @discardableResult
     func gitWritingIndex(_ arguments: [String], in repository: URL) async throws -> ProcessResult {
         for _ in 1..<Self.indexLockTries {
@@ -148,7 +163,8 @@ package struct CLIGitClient: GitClient {
             "GIT_TERMINAL_PROMPT": "0",
             // Merges and rebases must never wait for an editor.
             "GIT_EDITOR": "true",
-            // Background status calls must not take index.lock from the user's own git.
+            // Background status calls must not take index.lock from the user's own git; `diff` ignores it
+            // and runs on an `IndexCopy`.
             "GIT_OPTIONAL_LOCKS": "0",
         ]
         return ProcessRequest(
@@ -1010,6 +1026,12 @@ package struct CLIGitClient: GitClient {
         try await git(["worktree", "remove"] + flags + [path.path(percentEncoded: false)], in: repository)
     }
 
+    package func removeWorktree(at path: URL, ifHeadIs head: String, in repository: URL) async throws {
+        // Read in the same call as the removal: a caller's own read leaves a call's time for a commit.
+        guard try await revision("HEAD", in: path) == head else { throw GitError.headMoved(folder: path) }
+        try await removeWorktree(at: path, force: .none, in: repository)
+    }
+
     package func unlockWorktree(at path: URL, in repository: URL) async throws {
         try await git(["worktree", "unlock", path.path(percentEncoded: false)], in: repository)
     }
@@ -1060,13 +1082,13 @@ package struct CLIGitClient: GitClient {
         let store = scratch.appending(path: "objects", directoryHint: .isDirectory)
         do {
             try FileManager.default.createDirectory(at: store, withIntermediateDirectories: true)
-            // A copy keeps the index's stat cache, so only files changed since it was written are hashed.
-            // Without an index (no commit yet) git starts an empty one at the path.
-            if FileManager.default.fileExists(atPath: index.path(percentEncoded: false)) {
-                try FileManager.default.copyItem(at: index, to: copy)
-            }
         } catch {
             throw GitError.commandFailed(command: "write-tree", status: -1, message: ErrorText.of(error))
+        }
+        // A copy keeps the index's stat cache, so only files changed since it was written are hashed.
+        // Without an index (no commit yet) git starts an empty one at the path.
+        if FileManager.default.fileExists(atPath: index.path(percentEncoded: false)), !IndexCopy.copy(index, to: copy) {
+            throw GitError.commandFailed(command: "write-tree", status: -1, message: "The index could not be copied.")
         }
         // New objects go to the scratch store; the repository's own are read through the alternate,
         // so nothing is added to `.git/objects`.

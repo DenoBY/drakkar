@@ -455,6 +455,15 @@ struct MCPOAuthTests {
         #expect(await listener.callback(within: .seconds(600)) == .code("c"))
     }
 
+    @Test func aListenerOnATakenPortSaysWhyInTheSystemsWords() async throws {
+        let first = try await MCPOAuthCallbackListener.start(port: nil, state: "first")
+        defer { first.close() }
+
+        await #expect(throws: MCPSignInError.noListener(reason: "Address already in use")) {
+            _ = try await MCPOAuthCallbackListener.start(port: first.port, state: "second")
+        }
+    }
+
     @Test func aServerSignInIsReturnedNotKeptAndReusesTheServersClient() async throws {
         let fixture = try await SignInFixture()
         let first = try await fixture.signIn(on: .server(name: "dev-1", previous: nil))

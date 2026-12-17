@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 
 /// Sizes of Update project.
@@ -10,7 +11,7 @@ private enum UpdateMetrics {
     static let bottom: CGFloat = DesignTokens.Space.s4
     static let gap: CGFloat = DesignTokens.Space.s10
     static let cardGap: CGFloat = DesignTokens.Space.s6
-    static let headRow = Scale.length(22)
+    static let headRow: CGFloat = DesignTokens.Size.s22
     /// A mode card: `padding: 8px 10px`, ring 14 two points down, two 18-point lines.
     static let cardPadding = Scale.size(width: 10, height: 8)
     static let ring: CGFloat = 14
@@ -25,7 +26,7 @@ enum UpdateDialog {
     static func make(store: UpdateStore, onUpdate: @escaping () -> Void, onCancel: @escaping () -> Void) -> DialogView {
         let body = UpdateBody(store: store)
         let (dialog, update) = make(
-            title: store.project.repositoryName.map { "Update \($0)" } ?? "Update project",
+            title: store.project?.repositoryName.map { "Update \($0)" } ?? "Update project",
             body: body,
             onUpdate: onUpdate,
             onCancel: onCancel
@@ -157,7 +158,7 @@ private final class UpdateBody: FlippedView, DialogBody {
             target: upstream,
             summary: GitFormat.text(counts, DesignTokens.Text.monoSmall.nsFont, Theme.Color.textMuted)
         )
-        let mine = GitText.count(store.ahead, "commit")
+        let mine = plural(store.ahead, "commit")
         for card in cards {
             let note =
                 card.mode == .merge
@@ -176,7 +177,7 @@ private final class UpdateBody: FlippedView, DialogBody {
             note.stringValue = error
             note.color = Theme.Color.statusError
         } else if store.uncommitted > 0 {
-            let files = GitText.count(store.uncommitted, "file")
+            let files = plural(store.uncommitted, "file")
             note.stringValue =
                 "Uncommitted changes in \(branch) (\(files)) are stashed first and put back after if the update touches them."
             note.color = Theme.Color.textMuted

@@ -97,27 +97,32 @@ struct AutomationRunnerTests {
         #expect(fixture.agent.requests.isEmpty)
     }
 
-    @Test("A tick set long after the last run moves the schedule forward; the same schedule without it would run")
-    func tickingMovesForward() async throws {
+    @Test(
+        "A tick set long after the last run moves the schedule forward; the same schedule without it would run",
+        arguments: [1800, 3599, 1]
+    )
+    func tickingMovesForward(secondsPastTheHour: Int) async throws {
         let fixture = try AutomationRunnerFixture()
         let entry = try await fixture.make(ticked: false)
         let id = try fixture.id(of: entry)
         let schedule = FileAutomationScheduleStore(places: AutomationPlaces(folder: fixture.support.url))
-        let enabledMoment = Date()
+        let hour = fixture.clock.now
+        // Mid-hour, and a second before and after an hour's firing.
+        let moment = hour.addingTimeInterval(TimeInterval(secondsPastTheHour))
         // The last run was days ago, and an hour's firing has passed since then.
-        try await schedule.recordRun(of: id, at: enabledMoment.addingTimeInterval(-86400 * 3))
+        try await schedule.recordRun(of: id, at: moment.addingTimeInterval(-86400 * 3))
         let runner = fixture.runner()
 
-        try await fixture.store.setEnabled(true, for: id)
+        try await fixture.store { moment }.setEnabled(true, for: id)
         let ticked = try #require(await fixture.catalog.list().first { $0.slug == entry.slug })
-        let moment = try #require(ticked.enabledAt)
-        fixture.clock.set(moment.addingTimeInterval(1))
+        #expect(ticked.enabledAt == moment)
+        fixture.clock.set(moment)
         await runner.tick()
         #expect(await runner.activeRunIDs.isEmpty)
         #expect(fixture.agent.requests.isEmpty)
 
         // The next firing is one the user wants.
-        fixture.clock.set(moment.addingTimeInterval(3601))
+        fixture.clock.set(hour.addingTimeInterval(3601))
         await runner.tick()
         await runner.waitForRuns()
         #expect(fixture.agent.requests.count == 1)
