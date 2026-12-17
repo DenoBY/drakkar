@@ -11,6 +11,7 @@ extension PathKey {
         /// The folders not in `plain`, longest first.
         private var others: [String] = []
 
+        /// Creates the lookup over `folders`, spelled as given.
         package init(_ folders: some Sequence<String>) {
             for folder in folders {
                 ordered.append(folder)

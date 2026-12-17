@@ -408,7 +408,7 @@ package struct ServerAutomationConnections: AutomationConnectionSource {
         }
         defer { try? FileManager.default.removeItem(at: folder) }
         var request = target.request(
-            key: SSHKeyPath.expanded(keyPath, home: home),
+            key: PathKey.expandingTilde(keyPath, home: home),
             knownHosts: hosts.path(percentEncoded: false),
             command: command,
             timeout: timeout
