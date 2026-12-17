@@ -107,7 +107,7 @@ struct FileTreeTests {
                 FileChange(path: "conn.py", kind: .modified),
             ]
         )
-        #expect(FilesStore.marks(snapshot) == ["gone.py": .deleted, "conn.py": .modified])
+        #expect(TreeListings.marks(snapshot) == ["gone.py": .deleted, "conn.py": .modified])
     }
 
     @Test("Excluded folders hide by name whatever git says or their case; ignored ones show")

@@ -17,7 +17,9 @@ struct DocumentServer: Sendable {
     var findsProjectReferences: Bool
 }
 
-// `@MainActor` is spelled out for the isolated deinit, as on `FilesStore`.
+// `@MainActor` on the class is spelled out, not left to the module default: Swift 6.3 with
+// `-enable-testing` in release loses that default when a test target reads the class and then
+// rejects the isolated deinit. Drop it once such a build passes without.
 /// The language servers of a project's file tabs and of the file Review shows: their starts, crashes and
 /// restarts, what they say of the text and the questions of a rename.
 @MainActor
