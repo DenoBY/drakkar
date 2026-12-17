@@ -17,7 +17,7 @@ enum ServerScratchScenario {
             "Sources/DrakkarMachineLink/ScratchMachines.swift",
             "Sources/DrakkarState/Agents/AppStore+ScratchServerAgent.swift",
             "Sources/DrakkarState/Scratch/ScratchStore.swift",
-            "Sources/DrakkarUI/Machines/ScratchMachineModel.swift",
+            "Sources/DrakkarState/MachineScreens/ScratchMachineModel.swift",
             "Sources/DrakkarUI/Scratch/ScratchWindowController.swift",
             "Sources/DrakkarUI/Scratch/ScratchWindowBody.swift",
             "Sources/DrakkarUI/Scratch/ScratchWindowHeader.swift",

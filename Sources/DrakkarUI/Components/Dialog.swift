@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarState
 
 /// Sizes of dialogs: footer `padding: 14px 16px`, body `padding: 14px 16px 0`, margins around the card.
 enum DialogMetrics {

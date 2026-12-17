@@ -21,7 +21,8 @@ enum ServerLinkScenario {
         block: .machines,
         covers: ScenarioPaths(
             "Sources/DrakkarUI/Tabs/PaneView.swift",
-            "Sources/DrakkarUI/Machines/MachineMarks.swift",
+            "Sources/DrakkarState/MachineScreens/MachineMarks.swift",
+            "Sources/DrakkarState/MachineScreens/RoundTrip.swift",
             "Sources/DrakkarUI/Machines/RoundTrip.swift",
             "Sources/DrakkarUI/Workspaces/WorkspacesSidebar+Machines.swift",
             "Sources/DrakkarMachineLink/PlaceMarks.swift",

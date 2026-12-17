@@ -192,7 +192,7 @@ enum Scenarios {
         "Sources/DrakkarUI/App/AppChrome.swift",
         "Sources/DrakkarUI/App/BundledFonts.swift",
         "Sources/DrakkarUI/App/Keymap.swift",
-        "Sources/DrakkarUI/Components/Observe.swift",
+        "Sources/DrakkarState/App/Observe.swift",
         "Sources/DrakkarUI/Components/Surface.swift",
         "Sources/DrakkarUI/Components/Metrics.swift",
         "Sources/DrakkarUI/Components/Icon.swift",

@@ -1,7 +1,6 @@
 import DrakkarModel
 import DrakkarProtocol
 import DrakkarState
-import DrakkarUI
 import Foundation
 
 /// Move to <machine> as the window shows it: the machines a workspace can go to, and its sheet with what goes along,

@@ -1,6 +1,5 @@
 import DrakkarCore
 import DrakkarModel
-import DrakkarState
 import Observation
 
 /// The agents' proxy as Settings › Proxy, the setup of a server and Settings › Machines read and change it: This
@@ -162,18 +161,18 @@ package struct ProxyStatus: Hashable, Sendable {
 /// The words of the agents' proxy on its screens.
 package enum ProxyWords {
     /// The lead of Settings › Proxy.
-    static let lead =
+    package static let lead =
         "The proxy agents start with: in tabs, automations and Scratch on this Mac, and on your servers. Servers use "
         + "This Mac’s unless set here. A running agent takes a change after a restart."
     /// The line under This Mac's name in its panel.
-    static let macHeadline = "Agents in tabs, automations and Scratch on this Mac"
-    static let addressHint = "HTTP or HTTPS proxy, like http://host:port"
-    static let addressPlaceholder = "http://host:port"
-    static let optional = "Optional"
-    static let bypassPlaceholder = "example.internal, 10.0.0.0/8"
-    static let keychain = "Kept in Keychain on this Mac."
+    package static let macHeadline = "Agents in tabs, automations and Scratch on this Mac"
+    package static let addressHint = "HTTP or HTTPS proxy, like http://host:port"
+    package static let addressPlaceholder = "http://host:port"
+    package static let optional = "Optional"
+    package static let bypassPlaceholder = "example.internal, 10.0.0.0/8"
+    package static let keychain = "Kept in Keychain on this Mac."
     /// The note under This Mac's mode the first time the page shows the imported proxy.
-    static let imported = "Imported from `~/.claude/settings.json`"
+    package static let imported = "Imported from `~/.claude/settings.json`"
 
     /// The title of This Mac's mode.
     package static func title(_ mode: MacProxyMode) -> String {
@@ -275,7 +274,7 @@ package enum ProxyWords {
     }
 
     /// The hint under Bypass, `NO_PROXY` in backticks.
-    static let bypassHint =
+    package static let bypassHint =
         "`NO_PROXY`, separated by commas. Drakkar adds 127.0.0.1 and localhost by itself, for its hooks."
 
     /// Why a server's Check is grey while its host is not connected, such as `home-server is offline since 14:02`;
@@ -351,5 +350,54 @@ package enum ProxyWords {
             }
         }
         return row
+    }
+}
+
+/// What Settings › Proxy shows: the machine picked, the fields typed on each, the note of the imported proxy.
+@Observable
+@MainActor
+package final class ProxyPageState {
+    /// The server picked, `nil` for This Mac.
+    package var selected: String?
+    /// Whether This Mac's panel says its proxy came from `~/.claude/settings.json`: this opening of the page only, until
+    /// This Mac's proxy changes.
+    package private(set) var showsImport = false
+    /// This Mac's setting when the page opened with the imported proxy.
+    @ObservationIgnored private var imported: MacProxySetting?
+    @ObservationIgnored private var editors: [ProxyMachine: ProxyEditor] = [:]
+
+    package init() {}
+
+    /// The page opened: an imported proxy is told this once, and not on the next opening.
+    package func appeared(_ source: any AgentProxyEditing) {
+        guard source.mac.imported else {
+            showsImport = false
+            imported = nil
+            return
+        }
+        showsImport = true
+        imported = MacProxySetting(mode: source.mac.mode, fields: source.mac.fields)
+        source.forgetImport()
+    }
+
+    /// The page closed or another one shows: the fields typed are saved, the note goes.
+    package func left() {
+        for editor in editors.values { editor.commit() }
+        showsImport = false
+        imported = nil
+    }
+
+    /// Whether the note of the imported proxy shows under This Mac's mode: until its mode or fields change.
+    package func showsImportNote(_ source: any AgentProxyEditing) -> Bool {
+        guard showsImport, let imported else { return false }
+        return source.mac.mode == .custom && source.mac.mode == imported.mode && source.mac.fields == imported.fields
+    }
+
+    /// The fields of `machine`, made on first use.
+    package func editor(of machine: ProxyMachine, _ source: any AgentProxyEditing) -> ProxyEditor {
+        if let editor = editors[machine] { return editor }
+        let editor = ProxyEditor(machine: machine, source: source)
+        editors[machine] = editor
+        return editor
     }
 }

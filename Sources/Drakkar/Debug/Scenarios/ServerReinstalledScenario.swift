@@ -3,6 +3,7 @@ import AppKit
 import DrakkarCore
 import DrakkarModel
 import DrakkarProtocol
+import DrakkarState
 import DrakkarUI
 import Foundation
 
@@ -20,9 +21,9 @@ enum ServerReinstalledScenario {
             "Sources/DrakkarUI/Settings/UseServerView.swift",
             "Sources/DrakkarUI/Settings/SettingsWindowController.swift",
             "Sources/DrakkarUI/Settings/SettingsMachinesPage.swift",
-            "Sources/DrakkarUI/Machines/MachineDetail.swift",
-            "Sources/DrakkarUI/Machines/MachineModels.swift",
-            "Sources/DrakkarUI/Machines/MachineBell.swift",
+            "Sources/DrakkarState/MachineScreens/MachineDetail.swift",
+            "Sources/DrakkarState/MachineScreens/MachineModels.swift",
+            "Sources/DrakkarState/MachineScreens/MachineBell.swift",
             "Sources/DrakkarMachineLink/MachineState.swift",
             "Sources/DrakkarMachineLink/ServerMachines.swift",
             "Sources/DrakkarMachineLink/ServerMachines+Actions.swift",

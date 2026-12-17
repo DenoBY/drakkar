@@ -3,7 +3,6 @@ import DrakkarModel
 import DrakkarProtocol
 import DrakkarRemote
 import DrakkarState
-import DrakkarUI
 import Foundation
 import Testing
 

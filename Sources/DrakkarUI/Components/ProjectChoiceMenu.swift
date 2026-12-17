@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarState
 
 /// Sizes of ``ProjectChoiceMenu``: rows of the app's menus, the search row of the branch menu.
 private enum ProjectChoiceMetrics {

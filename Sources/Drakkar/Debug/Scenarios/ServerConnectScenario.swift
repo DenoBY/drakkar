@@ -2,6 +2,7 @@
 import AppKit
 import DrakkarCore
 import DrakkarRemote
+import DrakkarState
 import DrakkarUI
 import Foundation
 
@@ -16,22 +17,25 @@ enum ServerConnectScenario {
         block: .machines,
         covers: ScenarioPaths(
             "Sources/Drakkar/ServerWiring.swift",
+            "Sources/Drakkar/MachineLinkWindows.swift",
             "Sources/Drakkar/Debug/Scenarios/ServerProbes.swift",
             "Sources/DrakkarCore/Machines/",
             "Sources/DrakkarServices/Persistence/MachineListStore.swift",
             "Sources/DrakkarServices/Claude/MacSetupFacts.swift",
             "Sources/DrakkarMachineLink/",
             "Sources/DrakkarRemote/",
-            "Sources/DrakkarUI/Machines/ConnectServerModel.swift",
+            "Sources/DrakkarState/MachineScreens/ConnectServerModel.swift",
             "Sources/DrakkarUI/Machines/ConnectServerView.swift",
             "Sources/DrakkarUI/Components/LiteralText.swift",
             "Sources/DrakkarUI/Machines/MachineCard.swift",
-            "Sources/DrakkarUI/Machines/MachineModels.swift",
-            "Sources/DrakkarUI/Machines/MachineDetail.swift",
+            "Sources/DrakkarState/MachineScreens/MachineCardForm.swift",
+            "Sources/DrakkarState/MachineScreens/MachineModels.swift",
+            "Sources/DrakkarState/MachineScreens/MachineDetail.swift",
             "Sources/DrakkarUI/Machines/MachineParts.swift",
-            "Sources/DrakkarUI/Machines/MachineSetupModel.swift",
+            "Sources/DrakkarState/MachineScreens/MachineSetupModel.swift",
             "Sources/DrakkarUI/Machines/MachineSetupView.swift",
-            "Sources/DrakkarUI/Machines/SetupProxy.swift",
+            "Sources/DrakkarState/MachineScreens/SetupProxy.swift",
+            "Sources/DrakkarUI/Machines/SetupProxyChoice.swift",
             "Sources/DrakkarUI/Machines/MachineSheets.swift",
             "Sources/DrakkarUI/Settings/SettingsMachinesPage.swift",
             "Sources/DrakkarUI/Welcome/WelcomeSidebar.swift",

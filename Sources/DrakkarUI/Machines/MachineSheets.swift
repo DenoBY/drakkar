@@ -76,3 +76,17 @@ package final class MachineSheets {
         return card
     }
 }
+
+extension MachineCard: MachineCardShown {
+    /// The card of `form`, set up as the sheet's own `card(of:)` sets it up.
+    package static func of(_ form: MachineCardForm) -> MachineCard {
+        switch form {
+        case .connectServer(let model): connectServer(model)
+        case .setup(let opening): setup(opening)
+        case .move(let model): MachineSheets.card(of: model)
+        case .addTo(let model): MachineSheets.card(of: model)
+        case .removeFrom(let model): MachineSheets.card(of: model)
+        case .remoteFolder(let model): MachineSheets.card(of: model)
+        }
+    }
+}

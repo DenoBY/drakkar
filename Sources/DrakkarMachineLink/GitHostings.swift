@@ -1,6 +1,5 @@
 import DrakkarProtocol
 import DrakkarState
-import DrakkarUI
 import Foundation
 
 /// A project of this Mac and its origin, as the git hostings of a server count them.

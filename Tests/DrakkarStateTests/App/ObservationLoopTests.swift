@@ -2,7 +2,7 @@ import DrakkarTestSupport
 import Observation
 import Testing
 
-@testable import DrakkarUI
+@testable import DrakkarState
 
 @MainActor
 @Observable

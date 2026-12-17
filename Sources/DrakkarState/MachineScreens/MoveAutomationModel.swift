@@ -157,11 +157,11 @@ package final class MoveAutomationModel: MoveSheetModel {
                 }
             }
             if let project = facts.cloneProject {
-                sheet.lines.append(.init("Clone \(project) to \(facts.to)", icon: .update, detail: "from origin"))
+                sheet.lines.append(.init("Clone \(project) to \(facts.to)", icon: .clone, detail: "from origin"))
                 sheet.link = "Other ways to add \(project)…"
             }
             sheet.lines.append(
-                .init(facts.automation, icon: .ring, detail: "\(facts.runs) run\(facts.runs == 1 ? "" : "s")")
+                .init(facts.automation, icon: .automation, detail: "\(facts.runs) run\(facts.runs == 1 ? "" : "s")")
             )
             if case .failed(let reason) = stage {
                 sheet.problem = .init(

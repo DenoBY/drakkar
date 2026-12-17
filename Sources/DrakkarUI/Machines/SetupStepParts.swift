@@ -1,6 +1,7 @@
 import AppKit
 import DrakkarCore
 import DrakkarModel
+import DrakkarState
 import SwiftUI
 
 /// A muted note of the setup's steps and cards, with the `code` spans of ``MachineText``.

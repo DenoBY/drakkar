@@ -1,6 +1,6 @@
 import DrakkarModel
 import DrakkarRemote
-import DrakkarUI
+import DrakkarState
 import Foundation
 
 /// A server Connect a server reached and looked at: what its setup goes on with.

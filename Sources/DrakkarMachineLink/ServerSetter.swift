@@ -1,7 +1,7 @@
 import DrakkarModel
 import DrakkarProtocol
 import DrakkarRemote
-import DrakkarUI
+import DrakkarState
 import Foundation
 
 /// What the setup of a server takes from this Mac.

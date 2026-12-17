@@ -1,5 +1,4 @@
 import DrakkarCore
-import DrakkarState
 import Foundation
 import Observation
 
@@ -116,4 +115,11 @@ package final class NewWorkspaceMachines {
     package func originRef(of branch: String) -> String? {
         originBranches.contains(branch) ? "origin/\(branch)" : nil
     }
+}
+
+/// The places of projects on the machines, which the connection to servers keeps.
+@MainActor
+package protocol ProjectPlaces: AnyObject {
+    /// The machines New workspace offers for `project`; `nil` keeps this Mac alone.
+    func newWorkspaceMachines(for project: ProjectStore) -> NewWorkspaceMachines?
 }
