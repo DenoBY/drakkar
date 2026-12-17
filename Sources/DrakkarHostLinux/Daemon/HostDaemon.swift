@@ -65,6 +65,9 @@ package actor HostDaemon: HostDaemonControl {
 
     /// How long the daemon waits for the one it took over from to end, before it looks at what still runs.
     static let previousEndWait: Duration = .seconds(10)
+    /// How long the end of the daemon given way to may take: it waits for the caller to hang up, then stops the
+    /// services of its end and of its engine one after another, each within its own limit.
+    static let previousStopLimit: Duration = .seconds(90)
     /// How long a daemon that stops with its sessions waits for them after each signal it sends.
     static let sessionEndWait: Duration = .seconds(5)
 
@@ -228,7 +231,7 @@ package actor HostDaemon: HostDaemonControl {
         // The flows' plugins name the hook port too: rebuilt for it before a client meets the daemon.
         if let hooks { await engine.useFlowHookURL(hooks.endpoint.hookURL) }
         // The daemon given way to ends a moment after the handover: until then its version still runs.
-        await previous?.ended(within: Self.previousEndWait)
+        let previousEnded = await previous?.ended(within: Self.previousEndWait) ?? true
         let folder = folder
         let log = log
         await sessions.onEnd { _ = VersionCleanup.run(in: folder, log: log) }
@@ -237,6 +240,10 @@ package actor HostDaemon: HostDaemonControl {
         VersionCleanup.run(in: folder, log: log)
         // Marks the versions in use again while the daemon lives, and removes those other machines let go.
         versionMarks = Task {
+            // One whose engine stops longer than the wait keeps its version until it ended.
+            if !previousEnded, let previous, await previous.ended(within: Self.previousStopLimit) {
+                VersionCleanup.run(in: folder, log: log)
+            }
             while (try? await Task.sleep(for: VersionCleanup.markInterval)) != nil {
                 VersionCleanup.mark(in: folder, log: log)
                 VersionCleanup.run(in: folder, log: log)
