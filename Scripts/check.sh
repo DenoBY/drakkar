@@ -91,6 +91,7 @@ if runs lint; then
     step imports swift Scripts/check_imports.swift
     step kit kit_tokens
     step lint swiftlint lint --strict --quiet
+    step lengths swiftlint lint --strict --quiet --config .swiftlint-length.yml
     step format swift format lint --strict --recursive Package.swift Sources Tests Scripts
 fi
 runs tests || exit 0
