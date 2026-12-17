@@ -54,8 +54,8 @@ extension HostEngine {
         }
         if let origin, let answer = await answerWindowCall(params, origin: origin, agent: agent) { return answer }
         guard let place = toolPlace(of: params.agentID) else {
-            if scratchAgents.contains(params.agentID), Self.scratchToolNames.contains(params.tool) {
-                return await answerScratchTool(params)
+            if let folder = scratchAgents[params.agentID], Self.scratchToolNames.contains(params.tool) {
+                return await answerConnectionTool(params, as: .scratch, folder: folder)
             }
             return AgentToolAnswer(text: Self.unknownPane(params.agentID), isError: true)
         }
@@ -128,7 +128,7 @@ extension HostEngine {
     /// every project.
     func tools(forAgent agentID: String) -> [MCPTool] {
         guard toolPlace(of: agentID) != nil else {
-            return scratchAgents.contains(agentID) ? scratchToolDefinitions() : []
+            return scratchAgents[agentID] != nil ? scratchToolDefinitions() : []
         }
         let branchTypes = flows.macSettings?.branchTypes ?? BranchName.defaultTypes
         return Self.workspaceToolDefinitions(agents: deleter.agents, branchTypes: branchTypes)

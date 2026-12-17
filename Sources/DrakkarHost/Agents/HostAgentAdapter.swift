@@ -129,6 +129,11 @@ package struct HostAgentAdapters: Sendable {
         AgentKind.agents.compactMap { adapters[$0] }
     }
 
+    /// Where Scratch starts the agents the host sets up, which share it; `nil` on a host that sets up none.
+    package var scratch: URL? {
+        all.lazy.compactMap(\.setup).first?.scratch
+    }
+
     /// The adapter that reads the hooks of `kind`: its own, the default agent's for a kind none runs.
     func reading(_ kind: AgentKind) -> any HostAgentAdapter {
         adapters[kind] ?? defaultAgent

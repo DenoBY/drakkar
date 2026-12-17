@@ -34,6 +34,9 @@ extension AgentTimings {
 /// - `session_crons` lists the prompts the session scheduled for itself; they are the agent's own background
 ///   work, listed with its tasks until a list without them. Claude Code submits a due one as if typed, with no
 ///   `source`: a prompt of the main agent that is the text of one listed is its wake, not the user's.
+/// - A background subagent gives its caller its final result with the `SubagentHandback` tool. One that ends its
+///   turn after it while a task it forgot runs, such as a loop that never ends, stays in flight until someone stops
+///   it: from that end until its next event it is ``BackgroundWork/delivered``.
 package struct ClaudeHookTranslator: Sendable {
     /// When a task with a time limit is over at the latest, and its session.
     private struct Deadline: Sendable {
@@ -50,6 +53,18 @@ package struct ClaudeHookTranslator: Sendable {
     private var startedInTurn: [String: Set<String>] = [:]
     /// The session crons of the last list, by session.
     private var crons: [String: [ClaudeHookEvent.SessionCron]] = [:]
+    /// The subagents that gave their final result, by id.
+    private var handbacks: [String: Handback] = [:]
+
+    /// A subagent's final result given to its caller.
+    private struct Handback: Sendable {
+        let session: String
+        /// True once the subagent ended the turn it gave the result in.
+        var ended = false
+    }
+
+    /// The tool a background subagent gives its caller its final result with.
+    private static let handbackTool = "SubagentHandback"
 
     /// How long past its time limit a task still counts as running: Claude Code stops it, and wakes the agent
     /// with the notice, within seconds; that wake, when it comes, ends the wait the usual way.
@@ -92,6 +107,7 @@ package struct ClaudeHookTranslator: Sendable {
         deadlines = deadlines.filter { $0.value.session != session }
         startedInTurn[session] = nil
         crons[session] = nil
+        handbacks = handbacks.filter { $0.value.session != session }
     }
 
     /// Takes the task `event` says was started, and who started it.
@@ -103,6 +119,7 @@ package struct ClaudeHookTranslator: Sendable {
             deadlines[task] = Deadline(session: event.sessionID, at: start + (limit + Self.deadlineMargin).timeInterval)
         }
         owners.note(event)
+        noteHandback(event)
         // A subagent's task wakes that subagent, not the agent.
         if event.subagentID == nil, let task = event.startedTaskID {
             startedInTurn[event.sessionID, default: []].insert(task)
@@ -112,6 +129,19 @@ package struct ClaudeHookTranslator: Sendable {
             crons[event.sessionID] = event.sessionCrons.flatMap { $0.isEmpty ? nil : $0 }
         } else if event.name == .subagentStop, let list = event.sessionCrons {
             crons[event.sessionID] = list.isEmpty ? nil : list
+        }
+    }
+
+    /// Takes a subagent's final result given to its caller, the end of that turn, and its next event, which wakes
+    /// it again, such as when a task it left running ended or a message resumed it.
+    private mutating func noteHandback(_ event: ClaudeHookEvent) {
+        guard let agent = event.subagentID else { return }
+        if event.name == .postToolUse, event.toolName == Self.handbackTool {
+            handbacks[agent] = Handback(session: event.sessionID)
+        } else if event.name == .subagentStop {
+            handbacks[agent]?.ended = true
+        } else if handbacks[agent]?.ended == true {
+            handbacks[agent] = nil
         }
     }
 
@@ -233,6 +263,9 @@ package struct ClaudeHookTranslator: Sendable {
             )
         }
         for cron in crons[session] ?? [] { tasks[Self.cronTaskPrefix + cron.id] = RunningTask(kind: .cron) }
+        let inFlight = (event.backgroundAgents ?? []).union(tasks.values.compactMap(\.owner))
+        handbacks = handbacks.filter { $0.value.session != session || inFlight.contains($0.key) }
+        let delivered = Set(handbacks.filter { $0.value.session == session && $0.value.ended }.keys)
         pendingLog = Self.log(event, tasks: tasks)
         // A failed turn wakes nobody.
         let wakes = event.name == .stop && event.subagentID == nil && event.backgroundTasks != nil
@@ -240,7 +273,8 @@ package struct ClaudeHookTranslator: Sendable {
         return BackgroundWork(
             agents: event.backgroundAgents ?? [],
             tasks: tasks,
-            wakeExpected: !started.isSubset(of: listed.keys)
+            wakeExpected: !started.isSubset(of: listed.keys),
+            delivered: delivered.isEmpty ? nil : delivered
         )
     }
 

@@ -74,7 +74,7 @@ extension HostSuites.HostConformanceTests {
         _ = try await worktrees.workspaces(of: fixture.repository, layout: layout)
         // The workspaces folder is one stream, its workspaces' `.git` in it.
         let followed = await host.engine.followedFolders(of: fixture.repository)
-        #expect(followed[PathKey.real(workspaces.standardizedFileURL)] == .levels(2), "\(followed)")
+        #expect(followed[PathKey.real(standardizing: workspaces)] == .levels(2), "\(followed)")
         #expect(followed.count == 2, "\(followed)")
 
         // Closed in the client's window: the watches stop.

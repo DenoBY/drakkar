@@ -231,7 +231,7 @@ package struct AgentFilesSync: AgentFilesSyncing {
             guard let head, let baseTip else { return nil }
             return try await git.mergeBase(head, baseTip, in: copy)
         }
-        let folder = PathKey.real(base.folder.standardizedFileURL)
+        let folder = PathKey.real(standardizing: base.folder)
         // Without the fork every base commit would look new and be brought into the copy at once.
         guard let fork else { return }
         record.base = folder
@@ -285,7 +285,7 @@ package struct AgentFilesSync: AgentFilesSyncing {
         store: URL,
         record: AgentFilesRecord
     ) async -> AgentFilesCheck {
-        let key = PathKey.real(copy.standardizedFileURL)
+        let key = PathKey.real(standardizing: copy)
         // Git's own files first, read without a process: a refresh where nothing moved spawns none.
         let signal = Self.linkedGitdir(of: copy).flatMap { Self.signal(gitdir: $0, baseRef: base.ref) }
         let quiet = signal.map { Quiet(signal: $0, record: record, mergedTip: mergedTip) }
@@ -319,7 +319,7 @@ package struct AgentFilesSync: AgentFilesSyncing {
             (try await git.revision("HEAD", in: copy), try await git.revision(base.ref, in: base.folder))
         }
         guard let head = read?.0, let baseTip = read?.1 else { return .failed }
-        let key = PathKey.real(copy.standardizedFileURL)
+        let key = PathKey.real(standardizing: copy)
         let seen = Seen(head: head, baseTip: baseTip, record: record, mergedTip: mergedTip)
         if let known = memory.seen.withLock({ $0[key] }), known.0 == seen { return known.1 }
         var record = record
@@ -899,7 +899,7 @@ package struct AgentFilesSync: AgentFilesSyncing {
 
     /// True when `recorded` and `folder` are one folder, links resolved.
     static func samePlace(_ recorded: String, _ folder: URL) -> Bool {
-        PathKey.real(URL(filePath: recorded).standardizedFileURL) == PathKey.real(folder.standardizedFileURL)
+        PathKey.real(standardizing: URL(filePath: recorded)) == PathKey.real(standardizing: folder)
     }
 }
 

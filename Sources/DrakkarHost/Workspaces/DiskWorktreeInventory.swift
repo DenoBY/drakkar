@@ -124,7 +124,7 @@ package struct DiskWorktreeInventory: WorktreeInventory {
             let stored = readLearnedParent(gitdir: gitdir)
             if let live = liveParent(of: entries[index], probe: probe, among: candidates, entries: entries) {
                 entries[index].parent = live
-                if stored.map({ PathKey.real($0.standardizedFileURL) }) != PathKey.real(live.standardizedFileURL) {
+                if stored.map({ PathKey.real(standardizing: $0) }) != PathKey.real(standardizing: live) {
                     writeLearnedParent(live, gitdir: gitdir)
                 }
             } else if let stored,
@@ -149,11 +149,11 @@ package struct DiskWorktreeInventory: WorktreeInventory {
         guard case .agentLock(let lock) = copy.lock, let cwd = probe.holderFolder(of: lock) else {
             return nil
         }
-        let directory = PathKey.real(cwd.standardizedFileURL)
+        let directory = PathKey.real(standardizing: cwd)
         let holder =
             candidates
             .filter { candidate in
-                let folder = PathKey.real(entries[candidate].worktree.path.standardizedFileURL)
+                let folder = PathKey.real(standardizing: entries[candidate].worktree.path)
                 return PathKey.isWithin(directory, folder)
             }
             .max {
@@ -257,7 +257,7 @@ package struct DiskWorktreeInventory: WorktreeInventory {
     }
 
     private static func samePath(_ lhs: URL, _ rhs: URL) -> Bool {
-        PathKey.real(lhs.standardizedFileURL) == PathKey.real(rhs.standardizedFileURL)
+        PathKey.real(standardizing: lhs) == PathKey.real(standardizing: rhs)
     }
 
     private static func exists(_ url: URL) -> Bool {

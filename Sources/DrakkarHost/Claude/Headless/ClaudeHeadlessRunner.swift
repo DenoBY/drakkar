@@ -327,7 +327,7 @@ package struct ClaudeHeadlessRunner: AgentHeadlessRunning, AgentAskRunning {
             folder: PathKey.real(request.folder),
             data: PathKey.real(request.dataFolder),
             files: PathKey.real(request.filesFolder),
-            project: request.project.map(PathKey.real),
+            project: request.project.map(PathKey.real(_:)),
             isFolder: isFolder
         )
     }

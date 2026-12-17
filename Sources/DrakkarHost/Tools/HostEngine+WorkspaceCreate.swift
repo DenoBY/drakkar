@@ -583,7 +583,7 @@ extension HostEngine {
             ports: prepared.ports,
             markerID: markerID,
             task: plan.task,
-            agent: .defaultAgent,
+            agent: turns[creation.requester]?.kind ?? .defaultAgent,
             requester: creation.requester
         )
         await setUp(start)

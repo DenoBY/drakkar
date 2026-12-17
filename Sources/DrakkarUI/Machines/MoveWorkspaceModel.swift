@@ -37,10 +37,10 @@ package enum MoveBlocker: Hashable, Sendable {
     /// The target lacks room, sizes as the user reads them.
     case noSpace(free: String, needed: String)
     case offline(since: String)
-    /// Claude is not signed in on the target: the agent could not go on there.
-    case signedOut
-    /// Claude is not signed in on this Mac, the target: `command` in a terminal signs it in, then Retry.
-    case signedOutHere(command: String)
+    /// The agent is not signed in on the target: it could not go on there.
+    case signedOut(AgentKind)
+    /// The agent is not signed in on this Mac, the target: its sign-in command in a terminal signs it in, then Retry.
+    case signedOutHere(AgentKind)
     /// What moves uses connections, and the target server does not get them: the user turned its sync off.
     case connectionsOff
 
@@ -356,13 +356,16 @@ package final class MoveWorkspaceModel: MoveSheetModel {
         case .noSpace(let free, let needed):
             .init(text: "\(to) has \(free) free; the move needs about \(needed).", link: "Open terminal on \(to)")
         case .offline(let since): .init(text: "\(to) is offline since \(since).", link: "Reconnect")
-        case .signedOut:
-            .init(text: "Claude isn't signed in on \(to): the agent can't go on there.", link: "Sign in again…")
-        case .signedOutHere(let command):
+        case .signedOut(let agent):
             .init(
-                text: "Claude isn't signed in on \(to): the agent can't go on there.",
+                text: "\(agent.displayName) isn't signed in on \(to): the agent can't go on there.",
+                link: "Sign in again…"
+            )
+        case .signedOutHere(let agent):
+            .init(
+                text: "\(agent.displayName) isn't signed in on \(to): the agent can't go on there.",
                 link: "Retry",
-                command: command
+                command: agent.signInCommand
             )
         case .connectionsOff: .init(text: MoveBlocker.connectionsOffText(to), link: "Turn on sync")
         }

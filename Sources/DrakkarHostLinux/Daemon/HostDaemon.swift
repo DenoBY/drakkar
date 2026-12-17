@@ -224,9 +224,10 @@ package actor HostDaemon: HostDaemonControl {
         } catch {
             log.error("The hook endpoint cannot be kept", error: error)
         }
-        if let write = agentSupportWriter(for: engine.adapters.defaultAgent) {
+        for agent in engine.adapters.all where agent.setup != nil {
+            guard let write = agentSupportWriter(for: agent) else { continue }
             do throws(AgentFileFailure) {
-                try await engine.useAgentFiles(writing: write)
+                try await engine.useAgentFiles(for: agent.kind, writing: write)
             } catch {
                 log.error("The agents' settings file cannot be written", error: error)
             }

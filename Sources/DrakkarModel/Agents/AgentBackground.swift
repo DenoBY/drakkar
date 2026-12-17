@@ -20,7 +20,9 @@
 /// A subagent that waits for a shell or monitor it started (``RunningTask/owner``) counts as a running
 /// agent, and its task is not counted on its own, even one that listens on a port: Claude Code gives the
 /// subagent's result only once that task ends, and a run of tests or scenarios that listens a while would
-/// pass for a server. Only the agent's own shells are checked for servers.
+/// pass for a server. Only the agent's own shells are checked for servers. A subagent that gave its final
+/// result (``BackgroundWork/delivered``) no longer holds, nor do the tasks it left running: one forgotten, such
+/// as a loop that never ends, would hold the agent until someone stops the subagent.
 ///
 /// A shell that serves (listens on a TCP port, such as `npm run dev`) never ends on its own: it is not
 /// waited for once found. A server binds within seconds of its start, so a shell that has not bound within
@@ -38,6 +40,8 @@ package struct AgentBackground: Sendable, Hashable {
     package private(set) var servers: Set<String> = []
     /// The subagent that started each task of the last list, by task id, when the agent told.
     package private(set) var taskOwners: [String: String] = [:]
+    /// Subagents of the last list that gave their final result: neither they nor what they left running hold.
+    package private(set) var delivered: Set<String> = []
     /// When each task of the last list with a time limit is over at the latest, by task id.
     package private(set) var deadlines: [String: Date] = [:]
     /// When each shell was first checked for a server.
@@ -62,6 +66,13 @@ package struct AgentBackground: Sendable, Hashable {
     /// Subagent `id` started.
     package mutating func start(_ id: String) {
         running.insert(id)
+        delivered.remove(id)
+    }
+
+    /// Subagent `id` went on after it gave its final result, such as when a task it left running woke it: it holds
+    /// again.
+    package mutating func wentOn(_ id: String) {
+        delivered.remove(id)
     }
 
     /// Subagent `id` stopped.
@@ -84,6 +95,7 @@ package struct AgentBackground: Sendable, Hashable {
         commands = list.compactMapValues(\.command)
         taskOwners = list.compactMapValues(\.owner)
         deadlines = list.compactMapValues(\.deadline)
+        delivered = work.delivered ?? []
         servers.formIntersection(list.keys)
         probeStarts = probeStarts.filter { list[$0.key] != nil }
         listeningSince = listeningSince.filter { list[$0.key] != nil }
@@ -185,9 +197,9 @@ package struct AgentBackground: Sendable, Hashable {
         return fresh
     }
 
-    /// Subagents that run or wait for a running task they started.
+    /// Subagents that run or wait for a running task they started, but for those that gave their final result.
     package var workingAgents: Set<String> {
-        running.union(tasks.keys.compactMap { taskOwners[$0] })
+        running.union(tasks.keys.compactMap { taskOwners[$0] }).subtracting(delivered)
     }
 
     /// True while background subagents or other tasks of the agent run that it waits for.
@@ -221,6 +233,7 @@ package struct AgentBackground: Sendable, Hashable {
     package mutating func ask(_ id: String, over status: AgentStatus, asking ask: AgentAsk?) {
         // It asks, so it runs, even if its start got lost.
         running.insert(id)
+        delivered.remove(id)
         if asking == nil {
             statusUnderAsk = status
             askUnder = status == .needsYou ? ask : nil

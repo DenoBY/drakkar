@@ -198,7 +198,7 @@ package enum ProxyWords {
         guard same.proxy != nil else { return nil }
         switch same.source {
         case .macCustom: return "Custom"
-        case .agentSettings: return "from Claude Code settings"
+        case .agentSettings: return "from \(AgentKind.serverAgent.productName) settings"
         case .serverCustom, .none: return nil
         }
     }

@@ -137,13 +137,16 @@ package final class MoveAutomationModel: MoveSheetModel {
                     )
                 case .offline(let since):
                     sheet.blocker = .init(text: "\(facts.to) is offline since \(since).", link: "Reconnect")
-                case .signedOut:
-                    sheet.blocker = .init(text: "Claude's sign-in on \(facts.to) expired.", link: "Sign in again…")
-                case .signedOutHere(let command):
+                case .signedOut(let agent):
                     sheet.blocker = .init(
-                        text: "Claude isn't signed in on \(facts.to).",
+                        text: "\(agent.displayName)'s sign-in on \(facts.to) expired.",
+                        link: "Sign in again…"
+                    )
+                case .signedOutHere(let agent):
+                    sheet.blocker = .init(
+                        text: "\(agent.displayName) isn't signed in on \(facts.to).",
                         link: "Retry",
-                        command: command
+                        command: agent.signInCommand
                     )
                 case .connectionsOff:
                     sheet.blocker = .init(

@@ -148,6 +148,8 @@ package struct Workspace: Sendable, Hashable, Codable, Identifiable {
 }
 
 /// Program running in a pane: a coding agent or a plain shell.
+///
+/// Only which one: what an agent is comes from its ``AgentDefinition`` (``AgentKind/definition``).
 package enum AgentKind: String, Sendable, Hashable, Codable, CaseIterable {
     case claude
     case shell
@@ -158,51 +160,14 @@ package enum AgentKind: String, Sendable, Hashable, Codable, CaseIterable {
     /// The agent a new tab or workspace starts when nothing chose another.
     package static let defaultAgent = AgentKind.claude
 
+    /// The agent a server's host installs and signs in for its agents (`agentSetup.*`).
+    package static let serverAgent = defaultAgent
+
     /// Whether it is a coding agent, with a session, a status and hooks, rather than a shell.
-    package var isAgent: Bool {
-        switch self {
-        case .claude: true
-        case .shell: false
-        }
-    }
+    package var isAgent: Bool { self != .shell }
 
     /// The name Drakkar's interface gives it: `claude`, `shell`.
     package var name: String { rawValue }
-
-    /// The product's name in sentences, such as `Claude Code`; `shell` for a shell.
-    package var productName: String {
-        switch self {
-        case .claude: "Claude Code"
-        case .shell: "shell"
-        }
-    }
-
-    /// Returns whether the program keeps the variable `name` for itself.
-    ///
-    /// A value of it from elsewhere would change how the program signs in, works or reaches the network. A shell keeps
-    /// none.
-    package func ownsVariable(_ name: String) -> Bool {
-        switch self {
-        case .claude: ClaudeHeadlessEnvironment.isOwn(name)
-        case .shell: false
-        }
-    }
-
-    /// The mark before its name in Drakkar's interface: `✻` for claude, `❯` for a shell.
-    package var mark: String {
-        switch self {
-        case .claude: "✻"
-        case .shell: "❯"
-        }
-    }
-
-    /// The page that tells how to install the agent; `nil` for a shell.
-    package var installGuide: URL? {
-        switch self {
-        case .claude: URL(string: "https://docs.claude.com/en/docs/claude-code/setup")
-        case .shell: nil
-        }
-    }
 }
 
 /// State of an agent as shown by the status dot and word.

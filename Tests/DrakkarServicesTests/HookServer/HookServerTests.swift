@@ -513,6 +513,11 @@ private struct PlainAgent: AgentDefinition {
 
     var kind: AgentKind { base.kind }
     var profile: AgentProfile { base.profile }
+    var displayName: String { base.displayName }
+    var productName: String { base.productName }
+    var mark: String { base.mark }
+    var installGuide: URL? { base.installGuide }
+    var signInCommand: String { base.signInCommand }
     var sessionVariables: SessionVariables { base.sessionVariables }
     var flowDialect: (any FlowDialect)? { base.flowDialect }
     var timings: AgentTimings { base.timings }
@@ -520,6 +525,8 @@ private struct PlainAgent: AgentDefinition {
     func usage(statusLine body: Data) throws -> AgentUsage {
         AgentUsage(model: String(bytes: body, encoding: .utf8))
     }
+
+    func ownsVariable(_ name: String) -> Bool { base.ownsVariable(name) }
 
     func command(for request: AgentCommandRequest) -> AgentCommand { base.command(for: request) }
 }

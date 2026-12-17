@@ -68,6 +68,53 @@ struct PathKeyInsideTests {
         #expect(!PathKey.isWithin("/Users/dev/cafe/a", composed))
     }
 
+    @Test("A plainly spelled folder still meets a path's steps, dot names and longer names at its edge")
+    func plainFolder() {
+        #expect(PathKey.isWithin("/a//b/c", "/a/b"))
+        #expect(PathKey.isWithin("/a/b/./c", "/a/b"))
+        #expect(PathKey.relative("/a/b/./c", to: "/a/b") == "c")
+        #expect(PathKey.isWithin("/a/b/.git/x", "/a/b"))
+        #expect(PathKey.isWithin("/a/.claude/x", "/a/.claude"))
+        #expect(!PathKey.isWithin("/a/.git/x", "/a/.claude"))
+        #expect(!PathKey.isWithin("/a/.b/c", "/a/b"))
+        #expect(!PathKey.isWithin("/a/b.txt", "/a/b"))
+        #expect(!PathKey.isWithin("/a/b/c", "/a/bc"))
+        #expect(!PathKey.isWithin("/a/b", "/a/b/c"))
+        #expect(!PathKey.isWithin("/a/b/..", "/a/b"))
+        #expect(PathKey.isWithin("/a/\u{212A}/x", "/a/K"))
+        #expect(!PathKey.isWithin("/private/var/x", "/var"))
+        #expect(!PathKey.isWithin("/var/x", "/private/var"))
+    }
+
+    @Test("Containment agrees with comparing whole components as text, for every pair of spellings")
+    func agreesWithComponents() {
+        let plain = ["/", "/a", "/a/b", "/a/bc", "/a/b/c", "/a/.b", "/a/b/.c", "/a/b/..c", "a", "a/b"]
+        let steps = ["/a/", "/a//b", "/a/b/", "/a/./b", "/a/b/.", "/a/b/..", "/a/../a/b", "/a/b//c", "./a/b"]
+        let text = ["/a/caf\u{E9}", "/a/cafe\u{301}/x", "/a/K", "/a/\u{212A}"]
+        let spellings = plain + steps + text
+        for path in spellings {
+            for folder in spellings {
+                #expect(PathKey.isWithin(path, folder) == Self.isWithin(path, folder), "\(path) in \(folder)")
+            }
+        }
+    }
+
+    @Test("Folders find the longest one a path lies in, as isWithin does, plain or not")
+    func folders() {
+        let spellings = ["/a", "/a/b", "/a/b/c/", "/a//d", "/a/caf\u{E9}", "/x/K", "/var/x"]
+        let folders = PathKey.Folders(spellings)
+        let paths = [
+            "/a/b/c/d", "/a/b/c", "/a/b", "/a/bc", "/a/d/e", "/a/cafe\u{301}/x", "/x/\u{212A}/y", "/x/K", "/x/Ky",
+            "/private/var/x/y", "/var/x/", "/a/b/../../z", "/z", "a/b",
+        ]
+        for path in paths {
+            let expected = spellings.filter { PathKey.isWithin(path, $0) }.max { $0.count < $1.count }
+            #expect(folders.holding(path) == expected, "\(path)")
+        }
+        #expect(folders.holding("/a/b/c/d") == "/a/b/c/")
+        #expect(PathKey.Folders([]).holding("/a") == nil)
+    }
+
     @Test("A relative path never lies in an absolute folder, nor the other way round")
     func relativeAndAbsolute() {
         #expect(PathKey.isWithin("a/b", "a"))
@@ -104,5 +151,17 @@ struct PathKeyInsideTests {
         #expect(PathKey.tilde("/Users/devops/x", home: "/Users/dev") == "/Users/devops/x")
         #expect(PathKey.tilde("/etc/hosts", home: "/") == "/etc/hosts")
         #expect(PathKey.tilde("/etc/hosts", home: "") == "/etc/hosts")
+    }
+
+    /// The model the checks follow: components without empty ones and `.`, compared as text; `..` anywhere puts
+    /// the path in no folder.
+    private static func isWithin(_ path: String, _ folder: String) -> Bool {
+        guard !path.isEmpty, !folder.isEmpty, path.hasPrefix("/") == folder.hasPrefix("/") else { return false }
+        func parts(_ text: String) -> [String]? {
+            let parts = text.split(separator: "/").map(String.init).filter { $0 != "." }
+            return parts.contains("..") ? nil : parts
+        }
+        guard let inner = parts(path), let outer = parts(folder) else { return false }
+        return inner.count >= outer.count && Array(inner.prefix(outer.count)) == outer
     }
 }

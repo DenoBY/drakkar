@@ -27,9 +27,9 @@ package enum ConnectionBindingWords {
         let automation =
             "An automation of \(ConnectionsStore.sentence(names)) or of no project gets it when it is on in its "
             + "Tools, \(scripts)"
-        guard ConnectionEnv.reachesScratch(env) else {
+        if let owner = ConnectionEnv.owner(of: env) {
             let notScratch =
-                "\(scratch) doesn't get it: it would change how \(AgentKind.defaultAgent.productName) signs in, "
+                "\(scratch) doesn't get it: it would change how \(owner.productName) signs in, "
                 + "works or connects."
             guard !names.isEmpty else {
                 return (
@@ -95,6 +95,13 @@ package enum ConnectionBindingWords {
         return "\(agents(names + [scratch])) call it through Drakkar with \(tool)\(end)"
     }
 
+    /// The programs that keep `variables` for themselves, such as `Claude Code`.
+    private static func owners(of variables: [String]) -> String {
+        var seen = Set<AgentKind>()
+        let owners = variables.compactMap(ConnectionEnv.owner(of:)).filter { seen.insert($0).inserted }
+        return ConnectionsStore.sentence(owners.map(\.productName))
+    }
+
     /// What a folder's binding gives: the line in `text-body` and its quieter end.
     ///
     /// Scratch's agents get everything in it whatever the binding, but a secret whose variable their program keeps for
@@ -111,7 +118,7 @@ package enum ConnectionBindingWords {
             ? nil
             : "\(scratch) doesn't get \(ConnectionsStore.sentence(keptFromScratch)): "
                 + "\(keptFromScratch.count == 1 ? "it" : "they") would change how "
-                + "\(AgentKind.defaultAgent.productName) signs in, works or connects."
+                + "\(owners(of: keptFromScratch)) signs in, works or connects."
         guard !names.isEmpty else {
             return (
                 "Not bound: its connections go to \(scratch)'s agents, to the projects each is bound to itself, and "

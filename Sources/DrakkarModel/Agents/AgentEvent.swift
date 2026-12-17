@@ -237,16 +237,34 @@ package struct BackgroundWork: Sendable, Hashable, Codable {
     /// True when a task the agent started in the turn this event ends is over: the agent wakes with its
     /// result right after.
     package var wakeExpected: Bool
+    /// Subagents that gave their caller their final result and ended their turn since: what they left running
+    /// in the background, themselves too, is not waited for. `nil` when the agent did not tell (optional on the
+    /// wire, as every added field).
+    package var delivered: Set<String>?
 
-    package init(agents: Set<String> = [], tasks: [String: RunningTask] = [:], wakeExpected: Bool = false) {
+    package init(
+        agents: Set<String> = [],
+        tasks: [String: RunningTask] = [:],
+        wakeExpected: Bool = false,
+        delivered: Set<String>? = nil
+    ) {
         self.agents = agents
         self.tasks = tasks
         self.wakeExpected = wakeExpected
+        self.delivered = delivered
     }
 
     /// The subagents in flight: running themselves, or waiting for a running task they started.
     package var agentsInFlight: Set<String> {
         agents.union(tasks.values.compactMap(\.owner))
+    }
+
+    /// True while the work keeps the agent's turn going: a subagent or task in flight, or a task that just ended
+    /// and wakes the agent; a subagent that gave its final result holds nothing, nor does what it left running.
+    package var holds: Bool {
+        let delivered = delivered ?? []
+        return wakeExpected || !agentsInFlight.subtracting(delivered).isEmpty
+            || tasks.values.contains { $0.owner.map { !delivered.contains($0) } ?? true }
     }
 }
 

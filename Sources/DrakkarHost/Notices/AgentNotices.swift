@@ -117,7 +117,7 @@ enum AgentNotices {
         switch event.kind {
         case .turnEnded(_, let work):
             // The agent still waits for its background work: its turn is not over.
-            if let work, !work.agentsInFlight.isEmpty || !work.tasks.isEmpty || work.wakeExpected { return Outcome() }
+            if let work, work.holds { return Outcome() }
             return Outcome(dismissed: [login])
         case .turnFailed(_, _, _, _, let signedOut) where signedOut == true:
             // Not signed in: the machine's trouble, not the agent's.
