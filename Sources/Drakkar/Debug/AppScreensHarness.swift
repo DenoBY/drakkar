@@ -165,7 +165,8 @@ final class AppScreensHarness {
                 createFolder: { try FolderMaker().make(at: $0) },
                 automations: connections?.services ?? automations
             ),
-            thisMac: thisMac
+            thisMac: thisMac,
+            commandShortcut: Keymap.keys(ofNamed:in:)
         )
         welcome = WelcomeStore(app: store, finder: HostProjectFinder(client: thisMac.client))
         let updates = AppUpdates(

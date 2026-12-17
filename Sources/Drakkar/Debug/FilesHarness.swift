@@ -94,7 +94,7 @@ final class FilesHarness {
             leftBehind: HostWorktrees(client: thisMac.client),
             createFolder: { try FolderMaker().make(at: $0) }
         )
-        store = AppStore(services: services, thisMac: thisMac)
+        store = AppStore(services: services, thisMac: thisMac, commandShortcut: Keymap.keys(ofNamed:in:))
         hostClient = thisMac.client
         let pool = TerminalPool(app: terminalApp, store: store, files: LocalMacFiles())
         let locator = LanguageServerLocator.standard()

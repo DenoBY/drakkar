@@ -11,6 +11,11 @@ package enum NamedCommand: String, CaseIterable, Sendable {
 /// The UI makes it: the keymap's defaults live there.
 package typealias CommandKeys = (NamedCommand) -> String?
 
+/// The shortcut a keymap of Settings › Keymap gives a command, as ``CommandKeys`` tells it.
+///
+/// The UI makes it: the keymap's defaults live there.
+package typealias CommandShortcut = (NamedCommand, _ keymap: [String: String]) -> String?
+
 extension NamedCommand {
     /// `name` with the command's shortcut, as `Push… (⇧⌘K)`; `name` alone when it has none.
     func tip(_ name: String, keys: CommandKeys) -> String {

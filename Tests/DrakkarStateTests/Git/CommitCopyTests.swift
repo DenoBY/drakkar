@@ -90,7 +90,8 @@ private final class DiskRepository {
                 leftBehind: MachineProcesses.onThisMac(claude: claudeHome),
                 createFolder: { try FolderMaker().make(at: $0) }
             ),
-            thisMac: .inProcess()
+            thisMac: .inProcess(),
+            commandShortcut: { _, _ in nil }
         )
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         try await git("init", "--quiet", "--initial-branch=main")

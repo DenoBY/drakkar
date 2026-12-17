@@ -1334,7 +1334,7 @@ struct Harness {
         services.machineCache = servers?.cache
         services.connectionsSource = connectionsSource
         services.agentProxy = agentProxy
-        store = AppStore(services: services, thisMac: thisMac)
+        store = AppStore(services: services, thisMac: thisMac, commandShortcut: { _, _ in nil })
         store.playHooks(into: hooks)
         store.now = { clock.date }
         // The tests tick the automations by hand and count what a tick does: under load a test outlasts the

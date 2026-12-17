@@ -86,7 +86,7 @@ struct SharedAskTests {
         var services = benches[0].store.services
         // This Mac's host keeps the preferences, as the app's does: it reads them for workspace_settings.
         services.preferences = HostProjectPreferences(client: thisMac.client, delay: .zero)
-        let app = AppStore(services: services, thisMac: thisMac)
+        let app = AppStore(services: services, thisMac: thisMac, commandShortcut: Keymap.keys(ofNamed:in:))
         for bench in benches { bench.store.app = app }
         let window = WindowModel()
         window.projects = [benches[0].store]

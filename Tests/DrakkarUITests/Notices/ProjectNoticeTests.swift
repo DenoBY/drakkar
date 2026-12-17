@@ -21,7 +21,7 @@ private struct Fixture {
 
     init() throws {
         benches = [try BenchProject(name: "drakkar"), try BenchProject(name: "primrose")]
-        app = AppStore(services: benches[0].store.services, thisMac: .inProcess())
+        app = AppStore(services: benches[0].store.services, thisMac: .inProcess(), commandShortcut: Keymap.keys(ofNamed:in:))
         window = WindowModel()
         window.projects = benches.map(\.store)
         app.windows = [window]

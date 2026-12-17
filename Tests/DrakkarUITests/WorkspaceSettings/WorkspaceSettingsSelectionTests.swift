@@ -191,7 +191,7 @@ struct WorkspaceSettingsSelectionTests {
     func editedCommands() async throws {
         let fixture = try fixture()
         defer { fixture.remove() }
-        let app = AppStore(services: fixture.folder.services, thisMac: .inProcess())
+        let app = AppStore(services: fixture.folder.services, thisMac: .inProcess(), commandShortcut: Keymap.keys(ofNamed:in:))
         for bench in fixture.benches { bench.store.app = app }
         fixture.backend.updatePreferences { entry in
             entry.pendingCommands = PendingWorkspaceCommands(
@@ -236,7 +236,7 @@ struct WorkspaceSettingsSelectionTests {
     func changedScripts() async throws {
         let fixture = try fixture()
         defer { fixture.remove() }
-        let app = AppStore(services: fixture.folder.services, thisMac: .inProcess())
+        let app = AppStore(services: fixture.folder.services, thisMac: .inProcess(), commandShortcut: Keymap.keys(ofNamed:in:))
         for bench in fixture.benches { bench.store.app = app }
         let scripts = fixture.benches[1].root.appending(path: ".drakkar/workspace", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: scripts, withIntermediateDirectories: true)
@@ -277,7 +277,7 @@ struct WorkspaceSettingsSelectionTests {
     func waitingCopy() async throws {
         let fixture = try fixture()
         defer { fixture.remove() }
-        let app = AppStore(services: fixture.folder.services, thisMac: .inProcess())
+        let app = AppStore(services: fixture.folder.services, thisMac: .inProcess(), commandShortcut: Keymap.keys(ofNamed:in:))
         for bench in fixture.benches { bench.store.app = app }
         let bench = fixture.benches[1]
         try await bench.run(["init", "-q", "-b", "main"])

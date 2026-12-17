@@ -17,7 +17,7 @@ struct WelcomeListTests {
     func rowsOffTheScroller() throws {
         let project = try BenchProject(name: "shop")
         defer { project.remove() }
-        let app = AppStore(services: project.store.services, thisMac: .inProcess())
+        let app = AppStore(services: project.store.services, thisMac: .inProcess(), commandShortcut: Keymap.keys(ofNamed:in:))
         app.knownProjects = (0..<30).map {
             Project(root: project.base.appending(path: "p\($0)", directoryHint: .isDirectory))
         }

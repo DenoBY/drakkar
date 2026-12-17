@@ -50,7 +50,7 @@ struct WorkspaceSettingsMachinesTests {
         let thisMac = LocalHost.inProcess()
         // Send goes through this Mac's host, whose calls wait for this first handshake.
         Task { _ = try? await thisMac.client.connect(over: await thisMac.connect()) }
-        let app = AppStore(services: services, thisMac: thisMac)
+        let app = AppStore(services: services, thisMac: thisMac, commandShortcut: Keymap.keys(ofNamed:in:))
         for bench in benches { bench.store.app = app }
         return Fixture(benches: benches, app: app, kept: kept)
     }
