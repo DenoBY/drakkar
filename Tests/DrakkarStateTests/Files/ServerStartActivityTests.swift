@@ -36,7 +36,7 @@ struct ServerStartActivityTests {
             project: project,
             services: FilesServices(files: files, languageServers: { _ in servers }, serverRestartPause: .zero)
         )
-        store.serverStartQuiet = quiet
+        store.languages.serverStartQuiet = quiet
         opened.stores.append(store)
         files.put(project.main.path.appending(path: "a.py"), "x = 1\n")
         let document = store.open("a.py", in: project.main.path)
@@ -173,7 +173,7 @@ struct ServerStartActivityTests {
         send(.starting, key: LanguageServerKey(language: "python", root: "/work/gone/api"))
         send(.starting, key: LanguageServerKey(language: "python", root: "/work/kept"))
         #expect(await eventually { activities.count == 2 })
-        store.stopLanguageServers(in: gone)
+        store.languages.stopLanguageServers(in: gone)
         #expect(activities.count == 1)
     }
 
@@ -186,13 +186,13 @@ struct ServerStartActivityTests {
         #expect(await eventually { activities.count == 1 })
         await project.revokeLanguageServers()
         #expect(activities.isEmpty)
-        store.followServerStart(key, serial: 2, state: .starting)
+        store.languages.followServerStart(key, serial: 2, state: .starting)
         #expect(activities.isEmpty)
 
         project.allowLanguageServers()
         send(.starting, serial: 3)
         #expect(await eventually { activities.count == 1 })
-        await store.stopLanguageServers()
+        await store.languages.stopLanguageServers()
         #expect(activities.isEmpty)
     }
 
@@ -202,27 +202,27 @@ struct ServerStartActivityTests {
         let store = tab.store
         let project = tab.project
         let file = ReviewedFile(copy: project.main.path, path: "b.py", text: "y = 2\n")
-        await store.holdInReview(file)
-        #expect(store.reviewServerStatus == .ready("pyright"))
-        #expect(store.definitionsWait(in: file) == nil)
+        await store.languages.holdInReview(file)
+        #expect(store.languages.reviewServerStatus == .ready("pyright"))
+        #expect(store.languages.definitionsWait(in: file) == nil)
         let reviewKey = RestartingServers.key
 
         send(.starting, key: reviewKey)
-        #expect(await eventually { store.reviewServerStatus == .starting("pyright") })
-        #expect(store.definitionsWait(in: file)?.message == "pyright is still starting")
-        #expect(!store.canAskDefinitions(in: file))
+        #expect(await eventually { store.languages.reviewServerStatus == .starting("pyright") })
+        #expect(store.languages.definitionsWait(in: file)?.message == "pyright is still starting")
+        #expect(!store.languages.canAskDefinitions(in: file))
 
         send(.indexing(percent: 30, title: "Indexing", message: ""), key: reviewKey)
-        #expect(await eventually { store.reviewServerStatus == .indexing("pyright") })
-        #expect(store.definitionsWait(in: file) == DefinitionsWait(server: "pyright", isIndexing: true))
-        #expect(store.definitionsWait(in: file)?.message == "pyright is still indexing")
+        #expect(await eventually { store.languages.reviewServerStatus == .indexing("pyright") })
+        #expect(store.languages.definitionsWait(in: file) == DefinitionsWait(server: "pyright", isIndexing: true))
+        #expect(store.languages.definitionsWait(in: file)?.message == "pyright is still indexing")
 
         let other = ReviewedFile(copy: project.main.path, path: "c.py", text: "")
-        #expect(store.definitionsWait(in: other) == nil)
+        #expect(store.languages.definitionsWait(in: other) == nil)
 
         send(.ready, key: reviewKey)
-        #expect(await eventually { store.reviewServerStatus == .ready("pyright") })
-        #expect(store.definitionsWait(in: file) == nil)
-        #expect(store.canAskDefinitions(in: file))
+        #expect(await eventually { store.languages.reviewServerStatus == .ready("pyright") })
+        #expect(store.languages.definitionsWait(in: file) == nil)
+        #expect(store.languages.canAskDefinitions(in: file))
     }
 }

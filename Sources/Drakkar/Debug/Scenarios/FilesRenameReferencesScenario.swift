@@ -33,7 +33,8 @@ enum FilesRenameReferencesScenario {
             "Sources/DrakkarState/Files/FileNameForm.swift",
             "Sources/DrakkarState/Files/FilesStore+Rename.swift",
             "Sources/DrakkarState/Files/FilesStore+RenameReferences.swift",
-            "Sources/DrakkarState/Files/FilesStore+Language.swift",
+            "Sources/DrakkarState/Files/FileLanguageServers.swift",
+            "Sources/DrakkarState/Files/FileLanguageServers+Rename.swift",
             "Sources/DrakkarServices/LSP/LanguageServer.swift",
         ),
         summary:

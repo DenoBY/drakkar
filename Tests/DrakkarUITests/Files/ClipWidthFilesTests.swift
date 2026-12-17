@@ -102,7 +102,7 @@ struct ClipWidthFilesTests {
         listing.files = (0..<40).map { "src/order\($0).php" } + ["README.md"]
         listing.isLoaded = true
         listing.isListed = true
-        files.listings[files.copyPath] = listing
+        files.treeListings.listings[files.copyPath] = listing
         let window = Bench.window(with: FlippedView(), size: NSSize(width: 1000, height: 800))
         defer { window.close() }
         let actions = NoFilesActions()

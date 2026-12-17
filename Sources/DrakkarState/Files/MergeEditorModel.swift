@@ -358,6 +358,19 @@ package struct MergeEditorModel: Sendable, Hashable {
         currentConflict = openConflicts.first
     }
 
+    /// Starts the result as the base, from texts that break lines with line feeds.
+    ///
+    /// - Parameters:
+    ///   - base: The version both sides grew from.
+    ///   - left: The left version.
+    ///   - right: The right version.
+    ///   - takingNonConflicting: Whether the changes only one side made are taken at once, so only the conflicts
+    ///     wait.
+    package init(base: String, left: String, right: String, takingNonConflicting: Bool) {
+        self.init(base: Self.lines(base), left: Self.lines(left), right: Self.lines(right))
+        if takingNonConflicting { applyNonConflicting(.both) }
+    }
+
     /// The result as one text, lines joined by line feeds.
     package var resultText: String { result.joined(separator: "\n") }
 
@@ -622,6 +635,12 @@ package struct MergeEditorModel: Sendable, Hashable {
         } else {
             currentConflict = open.last
         }
+    }
+
+    /// Where the current conflict's lines start in ``resultText``, in UTF-16 units; `nil` with no current conflict.
+    package var currentConflictOffset: Int? {
+        guard let index = currentConflict else { return nil }
+        return result.prefix(changes[index].resultRange.lowerBound).reduce(0) { $0 + $1.utf16.count + 1 }
     }
 
     // MARK: - Folding

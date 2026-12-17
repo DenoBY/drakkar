@@ -415,7 +415,7 @@ struct StoppedServerTests {
         let (store, document) = await openReady()
         await servers.evict()
         #expect(await eventually { document.languageStatus == .stoppedByPool("pyright") })
-        let list = await store.completions(
+        let list = await store.languages.completions(
             for: document,
             at: BufferPosition(line: 0, column: 0),
             trigger: .invoked,
@@ -437,7 +437,7 @@ struct StoppedServerTests {
         #expect(document.buffer == "x = 2\n")
         // The editor hands the reloaded text back, as its text view reports every change.
         store.edited(document, text: "x = 2\n")
-        try? await Task.sleep(for: FilesStore.syncDelay * 3)
+        try? await Task.sleep(for: FileLanguageServers.syncDelay * 3)
         #expect(servers.sessions.withLock { $0.count } == 1)
         store.edited(document, text: "x = 3\n")
         #expect(await eventually { servers.sessions.withLock { $0.count } == 2 })
@@ -448,7 +448,7 @@ struct StoppedServerTests {
         let (store, document) = await openReady()
         await servers.evict()
         #expect(await eventually { document.languageStatus == .stoppedByPool("pyright") })
-        await store.startServer(of: document)
+        await store.languages.startServer(of: document)
         #expect(servers.sessions.withLock { $0.count } == 2)
         #expect(document.languageStatus == .ready("pyright"))
     }
@@ -457,7 +457,7 @@ struct StoppedServerTests {
     func requestsMarkUse() async {
         let (store, document) = await openReady()
         let before = servers.used.withLock { $0 }
-        _ = await store.completions(
+        _ = await store.languages.completions(
             for: document,
             at: BufferPosition(line: 0, column: 0),
             trigger: .invoked,
@@ -491,10 +491,10 @@ struct StoppedServerTests {
         // Typing and showing the tab leave it alone; only the click on the status starts it.
         store.edited(document, text: "x = 2\n")
         store.activate(document)
-        try? await Task.sleep(for: FilesStore.syncDelay * 3)
+        try? await Task.sleep(for: FileLanguageServers.syncDelay * 3)
         #expect(servers.sessions.withLock { $0.count } == RestartPolicy.limit)
 
-        await store.startServer(of: document)
+        await store.languages.startServer(of: document)
         #expect(servers.sessions.withLock { $0.count } == RestartPolicy.limit + 1)
         #expect(document.languageStatus == .ready("pyright"))
         await servers.crash()
@@ -513,8 +513,8 @@ struct StoppedServerTests {
         #expect(await eventually { second.languageStatus == .starting("pyright") })
         store.edited(second, text: "y = 2\n")
         store.activate(first)
-        await store.goToDefinition(in: first, at: BufferPosition(line: 0, column: 0), quietly: true)
-        try await Task.sleep(for: FilesStore.syncDelay * 3)
+        await store.languages.goToDefinition(in: first, at: BufferPosition(line: 0, column: 0), quietly: true)
+        try await Task.sleep(for: FileLanguageServers.syncDelay * 3)
         #expect(servers.sessions.withLock { $0.count } == 1)
         #expect(await eventually { servers.sessions.withLock { $0.count } == 2 })
         #expect(await eventually { first.languageStatus == .ready("pyright") })
@@ -559,7 +559,7 @@ struct StoppedServerTests {
     private func crashAndRestart(_ store: FilesStore, pauses: HeldPauses) async throws {
         await servers.crash()
         #expect(await eventually { pauses.requested.count == 1 })
-        let restart = try #require(store.serverRestarts[RestartingServers.key])
+        let restart = try #require(store.languages.serverRestarts[RestartingServers.key])
         pauses.release()
         await restart.value
     }
@@ -606,7 +606,7 @@ struct StoppedServerTests {
         let (store, document) = await openReady(restartPause: .seconds(600))
         let first = try #require(servers.current)
         await first.stop()
-        let list = await store.completions(
+        let list = await store.languages.completions(
             for: document,
             at: BufferPosition(line: 0, column: 0),
             trigger: .invoked,
@@ -623,7 +623,7 @@ struct StoppedServerTests {
 
         await servers.crash()
         #expect(await eventually { document.languageStatus == .starting("pyright") })
-        await store.stopLanguageServers()
+        await store.languages.stopLanguageServers()
     }
 
     @Test("A request while a click starts the server starts no second one")
@@ -633,7 +633,7 @@ struct StoppedServerTests {
         #expect(await eventually { document.languageStatus == .stoppedByPool("pyright") })
         servers.duringStart.withLock {
             $0 = {
-                _ = await store.completions(
+                _ = await store.languages.completions(
                     for: document,
                     at: BufferPosition(line: 0, column: 0),
                     trigger: .invoked,
@@ -641,7 +641,7 @@ struct StoppedServerTests {
                 )
             }
         }
-        await store.startServer(of: document)
+        await store.languages.startServer(of: document)
         // One start to open the file, one for the click.
         #expect(servers.starts.withLock { $0 } == 2)
         #expect(document.languageStatus == .ready("pyright"))
@@ -652,7 +652,7 @@ struct StoppedServerTests {
         let (store, document) = await openReady(restartPause: .milliseconds(300))
         await servers.crash()
         #expect(await eventually { document.languageStatus == .starting("pyright") })
-        await store.stopLanguageServers()
+        await store.languages.stopLanguageServers()
         try? await Task.sleep(for: .milliseconds(600))
         #expect(servers.sessions.withLock { $0.count } == 1)
     }

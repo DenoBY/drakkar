@@ -66,8 +66,8 @@ struct FilesTreeButtonsTests {
         for path in listing.files + [".venv/pyvenv.cfg"] { files.put(copy.appending(path: path), "x\n") }
         var listing = listing
         listing.isLoaded = true
-        store.listings[copy] = listing
-        await store.readFolders([""], in: copy)
+        store.treeListings.listings[copy] = listing
+        await store.treeListings.readFolders([""], in: copy)
         return (store, project)
     }
 
@@ -115,7 +115,7 @@ struct FilesTreeButtonsTests {
         let ignored = [".claude/skills/feature/SKILL.md", ".claude/settings.json", "node_modules/pkg/index.js"]
         for path in ignored { files.put(copy.appending(path: path), "x\n") }
         files.ignoredList.withLock { $0 = ignored }
-        await store.readFolders([""], in: copy)
+        await store.treeListings.readFolders([""], in: copy)
         store.toggleExcludedShown()
         #expect(store.rows.first { $0.id == ".claude/" }?.opensWithExpandAll == true)
         store.expandAll()

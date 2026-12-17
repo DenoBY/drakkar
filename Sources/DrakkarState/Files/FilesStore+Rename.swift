@@ -87,7 +87,9 @@ extension FilesStore {
     private func show(_ form: FileNameForm) {
         if let shown = fileNameForm { cancel(shown) }
         form.names = listedNames(in: form.folder, of: form.copy)
-        if form.offersReferences, !serversAllowed { form.referencesUnavailable = Self.serversNotStarted }
+        if form.offersReferences, !languages.serversAllowed {
+            form.referencesUnavailable = FileLanguageServers.serversNotStarted
+        }
         fileNameForm = form
         form.reading = Task { [weak self] in
             await self?.readNames(of: form)
@@ -120,7 +122,7 @@ extension FilesStore {
     private func readReferenceSupport(of form: FileNameForm) async {
         guard form.offersReferences else { return }
         let plan = RenamePlan(form)
-        guard case .unavailable(let reason) = await referenceServers(of: plan) else { return }
+        guard case .unavailable(let reason) = await languages.referenceServers(of: plan) else { return }
         // Re-check after await: the form may be gone.
         if fileNameForm === form { form.referencesUnavailable = reason }
     }
@@ -177,10 +179,10 @@ extension FilesStore {
         guard form.check.isValid else { return refuse(form) }
         let plan = RenamePlan(form)
         var asked: [AskedServer] = []
-        if form.updatesReferences, case .servers(let servers) = await referenceServers(of: plan) {
+        if form.updatesReferences, case .servers(let servers) = await languages.referenceServers(of: plan) {
             // Re-check after await: Esc asks nobody.
             guard !Task.isCancelled, fileNameForm === form else { return }
-            asked = await ask(servers, about: plan, form: form)
+            asked = await languages.ask(servers, about: plan, form: form)
         }
         // Re-check after await: Esc leaves the file as it was.
         guard !Task.isCancelled, fileNameForm === form else { return }
@@ -214,9 +216,9 @@ extension FilesStore {
     ///   - moved: Runs once the file moved, when nothing can be refused any more.
     /// - Throws: Why the file did not move; nothing changed then.
     private func carryOut(_ plan: RenamePlan, asked: [AskedServer], moved: () -> Void) async throws {
-        let running = await runningSessions(of: plan)
+        let running = await languages.runningSessions(of: plan)
         // Re-check after await: Revoke takes the servers' answers back with them.
-        let counted = serversAllowed ? asked : []
+        let counted = languages.serversAllowed ? asked : []
         // Links are resolved before anything moves: afterwards the old paths no longer lead anywhere.
         let edits = counted.compactMap { server in server.edit.map { prepared($0, of: plan) } }
         var moves = RenameMoves()
@@ -224,8 +226,8 @@ extension FilesStore {
         moved()
         var updates = ReferenceUpdates(notes: counted.compactMap(\.note))
         await applyEdits(edits, of: plan, moves: &moves, updates: &updates)
-        await followRenames(moves)
-        await tellServers(running + counted.compactMap(\.session) + moves.sessions, about: moves)
+        await languages.followRenames(moves)
+        await languages.tellServers(running + counted.compactMap(\.session) + moves.sessions, about: moves)
         if let outcome = updates.outcome(of: plan) { project?.notice = .fileRename(outcome) }
         await refresh(plan.copy, change: .folders(moves.folders))
     }
@@ -270,18 +272,18 @@ extension FilesStore {
     ) async throws {
         let moving = tabs(under: path, in: copy)
         for document in moving { document.syncTask?.cancel() }
-        let closed = await closeOnServers(moving, moves: &moves)
+        let closed = await languages.closeOnServers(moving, moves: &moves)
         let source = copy.appending(path: path)
         let destination = copy.appending(path: target)
         do {
             try await filesServices.files.move(source, to: destination)
         } catch {
-            await openOnServers(closed)
+            await languages.openOnServers(closed)
             throw error
         }
         // Re-check after await: tabs may have changed while the file moved.
         for document in tabs(under: path, in: copy) {
-            let oldPath = Self.serverPath(of: document)
+            let oldPath = FileLanguageServers.serverPath(of: document)
             let old = document.readsAs
             document.path = target + document.path.dropFirst(path.count)
             let language = SyntaxLanguage.forPath(document.path)
@@ -301,110 +303,6 @@ extension FilesStore {
         let rename = FileRename(oldPath: oldPath, newPath: destination.path(percentEncoded: false))
         moves.items.append(RenameMoves.Item(rename: rename, oldPath: oldPath, isFolder: isFolder))
         moves.folders.formUnion([(path as NSString).deletingLastPathComponent, target])
-    }
-
-    /// Closes the old paths of tabs on their running servers; two tabs of one file close it once.
-    private func closeOnServers(_ documents: [EditorDocument], moves: inout RenameMoves) async -> [EditorDocument] {
-        var closed: [EditorDocument] = []
-        var paths = Set<String>()
-        for document in documents {
-            guard let server = await runningServer(of: document) else { continue }
-            let path = Self.serverPath(of: document)
-            guard paths.insert(path).inserted else { continue }
-            try? await server.session.close(path: path)
-            moves.sessions.append(server.session)
-            closed.append(document)
-        }
-        return closed
-    }
-
-    private func openOnServers(_ documents: [EditorDocument]) async {
-        for document in documents {
-            guard let server = await runningServer(of: document) else { continue }
-            try? await server.session.synchronize(path: Self.serverPath(of: document), text: document.buffer)
-        }
-    }
-
-    /// Puts moved tabs on their servers under the new paths: the same server while the language stays, another
-    /// once it changed or the server's root moved away.
-    private func followRenames(_ moves: RenameMoves) async {
-        let movedFolders = moves.items.filter(\.isFolder).map(\.oldPath)
-        for document in tabs {
-            guard let tab = moves.tabs[document.id], !tab.readsAgain else { continue }
-            let path = Self.serverPath(of: document)
-            let firstLine = String(document.buffer.prefix { $0 != "\n" })
-            let before = await servers.language(forFile: tab.oldPath, firstLine: firstLine)
-            let after = await servers.language(forFile: path, firstLine: firstLine)
-            // Re-check after await: the tab may be gone.
-            guard tabs.contains(where: { $0 === document }) else { continue }
-            let root = document.server?.key.root
-            let rootMoved = root.map { root in movedFolders.contains { PathKey.isWithin(root, $0) } }
-            if before == after, rootMoved != true {
-                guard let server = await runningServer(of: document) else { continue }
-                try? await server.session.synchronize(path: path, text: document.buffer)
-                Task { await refreshSemanticTokens(of: document, on: server) }
-            } else {
-                await reopenLanguageServer(of: document)
-            }
-        }
-    }
-
-    /// Takes a moved tab off its server and puts it on the one of its new path.
-    func reopenLanguageServer(of document: EditorDocument) async {
-        await closeLanguageServer(of: document)
-        document.diagnostics = []
-        document.semanticTokens = []
-        forgetUnusedMembers(of: document)
-        document.languageStatus = .none
-        // Not awaited: a server that takes long to start must not hold back the outcome.
-        Task { await openLanguageServer(for: document) }
-    }
-
-    /// Tells each running server, once, about what moved that it wants to hear of.
-    private func tellServers(_ sessions: [any LanguageServerSession], about moves: RenameMoves) async {
-        var told = Set<LanguageServerKey>()
-        for session in sessions {
-            guard await session.isAlive(), told.insert(session.key).inserted else { continue }
-            let filters = await session.capabilities().didRenameFilters
-            let items = moves.items.filter { item in
-                filters.contains { $0.matches(path: item.oldPath, isFolder: item.isFolder) }
-            }
-            guard !items.isEmpty else { continue }
-            try? await session.didRenameFiles(items.map(\.rename))
-        }
-    }
-
-    /// The running servers that know of what is renamed, never a new one.
-    private func runningSessions(of plan: RenamePlan) async -> [any LanguageServerSession] {
-        guard serversAllowed else { return [] }
-        if plan.isFolder { return await runningTabServers(in: plan.copy).map(\.session) }
-        let firstLine = await firstLine(of: plan)
-        return await servers.runningSession(forFile: plan.oldPath, in: plan.serverCopy, firstLine: firstLine).map {
-            [$0]
-        } ?? []
-    }
-
-    /// The running servers of a copy's tabs, one per key.
-    func runningTabServers(in copy: URL) async -> [DocumentServer] {
-        var found: [DocumentServer] = []
-        for document in tabs where document.copy == copy {
-            guard let server = document.server, !found.contains(where: { $0.key == server.key }),
-                await server.session.isAlive()
-            else { continue }
-            found.append(server)
-        }
-        return found
-    }
-
-    /// The first line of what is renamed, which picks a file's language when its name does not.
-    func firstLine(of plan: RenamePlan) async -> String {
-        if let document = tabs.first(where: { $0.copy == plan.copy && $0.path == plan.path }) {
-            return String(document.buffer.prefix { $0 != "\n" })
-        }
-        let file = plan.copy.appending(path: plan.path)
-        let snapshot = try? await filesServices.files.snapshot(file, readingAtMost: TextFormat.maximumBytes)
-        guard case .bytes(let data)? = snapshot else { return "" }
-        return String(bytes: data.prefix { $0 != UInt8(ascii: "\n") }, encoding: .utf8) ?? ""
     }
 
     func isFolder(_ path: String, in copy: URL) async throws -> Bool {

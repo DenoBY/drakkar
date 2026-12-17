@@ -106,7 +106,7 @@ package final class FilesSidebarView: FlippedView, SidebarPaddedContent {
         filter.setDisabledReason(store.isRepository ? nil : "Not a git repository: nothing to compare with", at: 1)
         let rows = store.rows
         controls.update(store.folds(of: rows), canLocate: store.active != nil, hidesExcluded: !store.showsExcluded)
-        let loading = store.loadingFolders[store.copyPath] ?? []
+        let loading = store.treeListings.loadingFolders[store.copyPath] ?? []
         let next: [TreeItem] = rows.flatMap { row -> [TreeItem] in
             guard row.isFolder, row.isExpanded else { return [.row(row)] }
             if row.isUnreadable { return [.row(row), .unreadable(depth: row.depth + 1)] }

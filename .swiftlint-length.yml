@@ -1,0 +1,39 @@
+# Lengths are a second SwiftLint run (Scripts/check.sh): built-in rules take no per-file exclusions, and the files
+# below, still to be split, must keep every rule of .swiftlint.yml. A split file leaves this list.
+only_rules:
+  - file_length
+  - type_body_length
+  - function_body_length
+
+included:
+  - Sources
+excluded:
+  - Sources/DrakkarCore/Design/DesignTokens+Generated.swift
+  # Scenarios and harnesses are tests: long by their steps.
+  - Sources/Drakkar/Debug
+  - Sources/Drakkar/AppDelegate.swift
+  - Sources/Drakkar/MainMenu.swift
+  - Sources/DrakkarHost/Git/CLIGitClient.swift
+  - Sources/DrakkarHost/HostEngine.swift
+  - Sources/DrakkarHost/Workspaces/AgentFileCopies.swift
+  - Sources/DrakkarMachineLink/ServerMachines.swift
+  - Sources/DrakkarModel/MCP/AutomationMCPTools.swift
+  - Sources/DrakkarModel/MCP/WorkspaceSettingsMCPTools.swift
+  - Sources/DrakkarState/Agents/WorkspaceSettingsToolBroker.swift
+  - Sources/DrakkarState/AppStore.swift
+  - Sources/DrakkarState/Automations/ConnectionsStore.swift
+  - Sources/DrakkarUI/Components/PopupMenu.swift
+  - Sources/DrakkarUI/Files/CodeTextView.swift
+  - Sources/DrakkarUI/Git/GitLogPanel.swift
+  - Sources/DrakkarUI/Review/ReviewView.swift
+  - Sources/DrakkarUI/Window/TitleBarView.swift
+  - Sources/DrakkarUI/WorkspaceSettings/WorkspaceSettingsView.swift
+  - Sources/DrakkarUI/Workspaces/WorkspacesSidebar.swift
+
+file_length:
+  warning: 1000
+  ignore_comment_only_lines: true
+type_body_length:
+  warning: 800
+function_body_length:
+  warning: 120

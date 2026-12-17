@@ -109,7 +109,7 @@ extension ProjectStore {
         portsAsked.remove(key)
         let approvals = setupApprovals.compactMap { $0.without(key) }
         if approvals != setupApprovals { setupApprovals = approvals }
-        if stoppingServers { files?.stopLanguageServers(in: path) }
+        if stoppingServers { files?.languages.stopLanguageServers(in: path) }
         askStore?.copyGone(path)
     }
 

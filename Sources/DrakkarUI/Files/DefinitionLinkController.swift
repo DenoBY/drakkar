@@ -18,7 +18,7 @@ final class DefinitionLinkController {
     /// Only a ready server that finds definitions is asked; otherwise nothing becomes a link.
     private var canAsk: Bool {
         guard let pane, case .ready = pane.document.languageStatus else { return false }
-        return pane.store.languageFeatures(of: pane.document)?.hasDefinition == true
+        return pane.store.languages.languageFeatures(of: pane.document)?.hasDefinition == true
     }
 
     private func word(at offset: Int?) -> Range<Int>? {
@@ -61,7 +61,7 @@ final class DefinitionLinkController {
                 try? await Task.sleep(for: Self.delay)
                 guard !Task.isCancelled, let pane = self?.pane else { return }
                 let position = pane.lineIndex.position(of: asked.word.lowerBound)
-                let hasTarget = await pane.store.hasDefinition(in: pane.document, at: position)
+                let hasTarget = await pane.store.languages.hasDefinition(in: pane.document, at: position)
                 // Re-check after await: ⌘ may be up, the mouse elsewhere or the text changed.
                 guard !Task.isCancelled, let self else { return }
                 if self.link.answered(asked, hasTarget: hasTarget) { self.show() }

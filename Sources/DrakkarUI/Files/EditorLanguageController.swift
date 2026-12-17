@@ -24,7 +24,7 @@ final class EditorLanguageController {
     private lazy var rowResolver = CompletionRowResolver(
         ask: { [weak self] item in
             guard let store = self?.store, let document = self?.document else { return item }
-            return await store.resolve(item, for: document)
+            return await store.languages.resolve(item, for: document)
         },
         onAnswer: { [weak self] row, item in self?.showAnswer(row: row, item: item) }
     )
@@ -120,7 +120,7 @@ final class EditorLanguageController {
     func textChanged() {
         definitionLink.textChanged()
         guard !applying, let pane, let store, let document,
-            let features = store.languageFeatures(of: document)
+            let features = store.languages.languageFeatures(of: document)
         else { return }
         let caret = pane.codeView.selectedRange().location
         let text = pane.codeView.string as NSString
@@ -179,7 +179,12 @@ final class EditorLanguageController {
             // A short pause: fast typing asks once for the word, not per letter.
             if trigger == .invoked, character == nil { try? await Task.sleep(for: .milliseconds(60)) }
             guard !Task.isCancelled else { return }
-            let list = await store.completions(for: document, at: position, trigger: trigger, character: character)
+            let list = await store.languages.completions(
+                for: document,
+                at: position,
+                trigger: trigger,
+                character: character
+            )
             guard !Task.isCancelled, let self, let list, let pane = self.pane else { return }
             // Re-check after await: the caret may have left the line.
             guard pane.caret.line == position.line else { return }
@@ -187,7 +192,7 @@ final class EditorLanguageController {
             self.items = list.items
             self.asked = line
             self.askedLine = position.line
-            let encoding = store.languageFeatures(of: document)?.encoding ?? .utf16
+            let encoding = store.languages.languageFeatures(of: document)?.encoding ?? .utf16
             self.wordStart =
                 list.items.first?.startColumn(in: line.text, caret: line.caret, encoding: encoding)
                 ?? BufferWords.wordStart(in: line.text, caret: line.caret)
@@ -227,10 +232,11 @@ final class EditorLanguageController {
 
     private func showList() {
         guard let pane, let store, let document else { return }
-        if ranked.indices.contains(selected), store.languageFeatures(of: document)?.resolvesCompletion == true {
+        if ranked.indices.contains(selected), store.languages.languageFeatures(of: document)?.resolvesCompletion == true
+        {
             rowResolver.select(row: ranked[selected].index, item: ranked[selected].item)
         }
-        popup.show(ranked, selected: selected, server: store.languageFeatures(of: document)?.name ?? "")
+        popup.show(ranked, selected: selected, server: store.languages.languageFeatures(of: document)?.name ?? "")
         let size = popup.fittingSize
         // Sized before the caret's place is looked up: a popup left at an older list's height
         // shows a gap where rows used to be.
@@ -275,7 +281,7 @@ final class EditorLanguageController {
     /// Puts an item into the text: its edit on the caret line and its auto-imports, one undo step.
     private func insert(_ item: CompletionItem, asked: CaretLine) {
         guard let pane, let store, let document, let storage = pane.codeView.textStorage else { return }
-        let features = store.languageFeatures(of: document)
+        let features = store.languages.languageFeatures(of: document)
         let encoding = features?.encoding ?? .utf16
         let current = currentLine()
         let caret = pane.caret
@@ -362,7 +368,7 @@ final class EditorLanguageController {
         }
         hintParen = paren
         signatureTask = Task { [weak self] in
-            let signature = await store.signature(
+            let signature = await store.languages.signature(
                 for: document,
                 at: position,
                 trigger: .triggerCharacter,
@@ -404,7 +410,7 @@ final class EditorLanguageController {
     func goToDefinition(at position: BufferPosition, quietly: Bool = false) {
         guard let store, let document else { return }
         closePopups()
-        Task { await store.goToDefinition(in: document, at: position, quietly: quietly) }
+        Task { await store.languages.goToDefinition(in: document, at: position, quietly: quietly) }
     }
 }
 

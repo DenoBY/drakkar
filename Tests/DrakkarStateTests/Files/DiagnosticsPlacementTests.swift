@@ -15,8 +15,8 @@ struct DiagnosticsPlacementTests {
     }
 
     private func placed(_ items: [LSPDiagnostic], server: String, buffer: String) -> [EditorDiagnostic] {
-        FilesStore.diagnostics(
-            FilesStore.diagnostics(items, in: server, encoding: .utf16),
+        FileLanguageServers.diagnostics(
+            FileLanguageServers.diagnostics(items, in: server, encoding: .utf16),
             from: server,
             to: buffer
         )
@@ -44,17 +44,21 @@ struct DiagnosticsPlacementTests {
         let first = "        $tabqwdle->x();\n"
         let second = "        $tabqwdle->y();\n"
         let text = Self.head + first + second
-        let items = FilesStore.diagnostics([undefined(line: 2), undefined(line: 3)], in: text, encoding: .utf16)
+        let items = FileLanguageServers.diagnostics(
+            [undefined(line: 2), undefined(line: 3)],
+            in: text,
+            encoding: .utf16
+        )
         // The first flagged line duplicated: the copy is new and has no squiggle yet.
         let duplicated = Self.head + first + first + second
-        let moved = FilesStore.diagnostics(items, from: text, to: duplicated)
+        let moved = FileLanguageServers.diagnostics(items, from: text, to: duplicated)
         #expect(moved.map(\.start.line) == [2, 4])
         // A name typed into stretches its squiggle; one cut into loses it.
         let typed = Self.head + "        $tabqXwdle->x();\n" + first + second
-        let stretched = FilesStore.diagnostics(moved, from: duplicated, to: typed)
+        let stretched = FileLanguageServers.diagnostics(moved, from: duplicated, to: typed)
         #expect(stretched.map(\.end) == [BufferPosition(line: 2, column: 18), BufferPosition(line: 4, column: 17)])
         let cut = typed.replacingOccurrences(of: "qwdle->y", with: "Q")
-        let left = FilesStore.diagnostics(stretched, from: typed, to: cut)
+        let left = FileLanguageServers.diagnostics(stretched, from: typed, to: cut)
         #expect(left.map(\.start.line) == [2])
     }
 
@@ -73,7 +77,7 @@ struct DiagnosticsPlacementTests {
             item.tags = tags
             return item
         }
-        let placed = FilesStore.diagnostics(
+        let placed = FileLanguageServers.diagnostics(
             [
                 diagnostic(line: 1, .hint, [.unnecessary]),
                 diagnostic(line: 2, .hint, [.deprecated]),

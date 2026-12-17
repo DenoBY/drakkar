@@ -60,6 +60,13 @@ enum FilesCompareScenario {
         covers: ScenarioPaths(
             "Sources/DrakkarUI/Files/FilesWorkArea.swift",
             "Sources/DrakkarUI/Files/MergeEditor.swift",
+            "Sources/DrakkarUI/Files/MergeEditorBody.swift",
+            "Sources/DrakkarUI/Files/MergeEditorCanvas.swift",
+            "Sources/DrakkarUI/Files/MergeEditorCanvas+Drawing.swift",
+            "Sources/DrakkarUI/Files/MergeEditorToolbar.swift",
+            "Sources/DrakkarUI/Files/MergeEditorHeader.swift",
+            "Sources/DrakkarState/Files/MergeEditorModel+Ribbons.swift",
+            "Sources/DrakkarState/Files/SharedEnds.swift",
             "Sources/DrakkarUI/Files/MergeControls.swift",
             "Sources/DrakkarUI/Files/FilesBars.swift",
             "Sources/DrakkarUI/Files/FilesControls.swift",

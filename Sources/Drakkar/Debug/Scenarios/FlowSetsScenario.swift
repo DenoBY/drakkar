@@ -86,7 +86,7 @@ enum FlowSetsScenario {
             "Sources/DrakkarUI/Settings/SettingsControls.swift",
             "Sources/DrakkarUI/Settings/SettingsMenu.swift",
             "Sources/DrakkarState/Flows/",
-            "Sources/DrakkarServices/Flows/FlowStore.swift",
+            "Sources/DrakkarServices/Flows/",
             "Sources/DrakkarUI/Welcome/",
         ).adding(Scenarios.notices),
         summary: "Settings › Flows: Allow a check, one with a command taller than the window, move it into the set "

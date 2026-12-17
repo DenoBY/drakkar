@@ -114,7 +114,7 @@ struct FileRenameTests {
                 files: files,
                 languageServers: { _ in servers },
                 waitDuringRename: { pause in
-                    await (pause == FilesStore.referencesBudget ? budget : indicator).wait(pause)
+                    await (pause == FileLanguageServers.referencesBudget ? budget : indicator).wait(pause)
                 }
             )
         )
@@ -414,7 +414,7 @@ struct FileRenameTests {
         let fixture = try await imported()
         let (store, project, session) = (fixture.store, fixture.project, fixture.session)
         await session.stop()
-        store.serverRestarts[session.key] = Task {}
+        store.languages.serverRestarts[session.key] = Task {}
         let starts = servers.starts.withLock { $0 }
         try await renamed(store, "b.py", to: "c.py")
         #expect(servers.starts.withLock { $0 } == starts)
