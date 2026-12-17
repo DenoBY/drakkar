@@ -130,8 +130,8 @@ package enum NoticeEffect: Sendable, Hashable {
     case banner(Notice, sound: NotificationSound)
 }
 
-/// The app state the center reads but does not own: unsolved problems and whether an action still has
-/// something to act on.
+/// The app around the center: the unsolved problems and whether an action still has something to act on, which it
+/// reads; the sounds, banners and answers, which it hands over.
 @MainActor
 package protocol NoticeDomain: AnyObject {
     /// The problems unsolved now, read from the app's state, so they go once solved.

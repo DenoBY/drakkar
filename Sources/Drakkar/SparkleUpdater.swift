@@ -6,7 +6,8 @@ import Sparkle
 
 /// The app's updater on Sparkle: it checks drakkar.run's appcast, downloads and installs.
 ///
-/// It shows no window of its own. It is Sparkle's user driver, and passes what Sparkle would show on to Drakkar's update window as events.
+/// It shows no window of its own. It is Sparkle's user driver, and passes what Sparkle would show on to Drakkar's
+/// update window as events.
 ///
 /// With automatic updates on, Sparkle downloads in the background without telling the driver; the finished download
 /// comes to the delegate, which keeps it for Restart now and lets it install on quit.

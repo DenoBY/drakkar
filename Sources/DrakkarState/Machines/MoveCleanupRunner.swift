@@ -23,8 +23,8 @@ package protocol MoveCleanupExclusions: AnyObject {
 /// (``MoveCleanup``): at the start and whenever a server answers anew, over every machine that answers.
 ///
 /// One cleanup runs at a time; a change that comes during one starts another after it. The moves this window runs
-/// are left alone (``MoveCleanupExclusions``), read once the journals are listed: a move that starts after that is in no
-/// list.
+/// are left alone (``MoveCleanupExclusions``), read once the journals are listed: a move that starts after that is in
+/// no list.
 @MainActor
 package final class MoveCleanupRunner {
     /// Told of the moves that stayed and of those every machine listed.

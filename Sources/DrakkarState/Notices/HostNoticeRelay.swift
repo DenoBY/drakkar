@@ -17,8 +17,9 @@ package protocol HostNoticeRelayDelegate: AnyObject {
 ///
 /// An agent's notice its host posts while this Mac looks shows as the window showed its own: in the stack, a banner,
 /// or the history, by the same settings and with the pane's words. What a server posted while this Mac was away is
-/// told as one summary (``HostNoticeRelayDelegate/cameBack(host:_:)``). A notice the user answers here, by closing it, acting on it or opening its tab,
-/// is dismissed on its host, so every other client drops it too; one dismissed there leaves the window here.
+/// told as one summary (``HostNoticeRelayDelegate/cameBack(host:_:)``). A notice the user answers here, by closing it,
+/// acting on it or opening its tab, is dismissed on its host, so every other client drops it too; one dismissed there
+/// leaves the window here.
 package final class HostNoticeRelay {
     /// A notice of a machine: its host and its id there.
     struct Key: Hashable {
