@@ -19,7 +19,7 @@ private enum FilterMetrics {
     static let popoverPadding: CGFloat = DesignTokens.Space.s6
     static let popoverOffset = Scale.length(30)
     static let searchRow: CGFloat = DesignTokens.Size.s30
-    static let labelRow = Scale.length(22)
+    static let labelRow: CGFloat = DesignTokens.Size.s22
     static let optionRow: CGFloat = DesignTokens.Size.s28
     static let checkRow: CGFloat = DesignTokens.Size.s26
     static let dividerMargin: CGFloat = DesignTokens.Space.s4

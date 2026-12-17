@@ -516,7 +516,7 @@ private final class PushListRow: ClickableSurface {
     private let meta: TextLabel
 
     /// Lines of a row: title 18 tall, meta 16, inside `padding: 4px 8px`.
-    private static let titleTop = Scale.length(5)
+    private static let titleTop: CGFloat = DesignTokens.Space.s5
     private static let titleHeight: CGFloat = DesignTokens.Size.s18
     private static let metaHeight: CGFloat = DesignTokens.Size.s16
 

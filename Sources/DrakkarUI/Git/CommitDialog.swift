@@ -31,10 +31,10 @@ private enum CommitMetrics {
     static let gap: CGFloat = DesignTokens.Space.s6
     static let amendRow: CGFloat = DesignTokens.Size.s26
     /// The note under Amend: `margin: -2px 0 0 22px`, a 7-point dot 5 down, 18-point lines.
-    static let noteIndent = Scale.length(22)
+    static let noteIndent: CGFloat = DesignTokens.Space.s22
     static let noteLift: CGFloat = DesignTokens.Space.s2
     static let noteDot: CGFloat = 7
-    static let noteDotTop = Scale.length(5)
+    static let noteDotTop: CGFloat = DesignTokens.Space.s5
     static let errorTop: CGFloat = DesignTokens.Space.s6
 }
 

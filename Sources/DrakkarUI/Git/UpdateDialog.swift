@@ -10,7 +10,7 @@ private enum UpdateMetrics {
     static let bottom: CGFloat = DesignTokens.Space.s4
     static let gap: CGFloat = DesignTokens.Space.s10
     static let cardGap: CGFloat = DesignTokens.Space.s6
-    static let headRow = Scale.length(22)
+    static let headRow: CGFloat = DesignTokens.Size.s22
     /// A mode card: `padding: 8px 10px`, ring 14 two points down, two 18-point lines.
     static let cardPadding = Scale.size(width: 10, height: 8)
     static let ring: CGFloat = 14

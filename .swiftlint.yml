@@ -286,8 +286,6 @@ custom_rules:
     included: "Sources/.*\\.swift"
     excluded:
       - "Sources/(Drakkar/Debug|DrakkarUI/Theme)/.*"
-      # Branch fix/review-leftovers moves these onto the 5, 7 and 22 tokens; drop them after it merges.
-      - "Sources/DrakkarUI/Git/(CommitDialog|PushDialogs|UpdateDialog|GitLogFilters)\\.swift"
     regex: "\\bScale\\.length\\(\\s*(2|3|4|5|6|7|8|10|12|14|16|18|20|22|24|28)(\\.0+)?\\s*\\)"
     excluded_match_kinds: [comment, doccomment]
     message: "A space-* step is DesignTokens.Space.sN, a height or width DesignTokens.Size.sN; Scale.length is only for lengths off both scales"
