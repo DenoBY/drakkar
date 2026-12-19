@@ -257,6 +257,23 @@ extension ConnectionFailure {
     /// How a server that asks to be signed in to reads to an agent, who can't sign in itself.
     package static let needsSignInWords = "The server needs sign-in: ask the user to sign in in Settings › Connections."
 
+    /// A server whose config sends a key of its own (``MCPHTTPServer/sendsKey``) that answered 401.
+    package static let keyNotAccepted = ConnectionFailure(
+        .keyNotAccepted,
+        detail: "The server answered 401: it did not take the key.",
+        fix: "The key may be wrong or expired: set a new one."
+    )
+
+    /// How a server that did not take its key reads to an agent, who can't set a key itself.
+    package static let keyNotAcceptedWords =
+        "The server did not take its key: ask the user to set a new one in Settings › Connections."
+
+    /// Returns the failure as a server's config means it: a 401 of a server that sends a key of its own says the key
+    /// was refused, whatever the sign-in; one that sends none asks for a sign-in.
+    package func keyRefused(sendsKey: Bool) -> ConnectionFailure {
+        cause == .needsSignIn && sendsKey ? .keyNotAccepted : self
+    }
+
     /// An MCP server that said nothing within `seconds`.
     package static func noAnswer(seconds: Int, fix: String = "") -> ConnectionFailure {
         ConnectionFailure(

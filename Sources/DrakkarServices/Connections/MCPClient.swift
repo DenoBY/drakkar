@@ -77,6 +77,12 @@ enum MCPClientError: Error, Sendable, Hashable {
         }
     }
 
+    /// Returns the failure a test or a call of `server` shows, its values taken out of what the server wrote; a 401
+    /// of a server that sends a key of its own says the key was refused.
+    func failure(of server: ResolvedConnection) -> ConnectionFailure {
+        failure(of: server.connection.kind, hiding: server.secrets).keyRefused(sendsKey: server.sendsKey)
+    }
+
     private static func fix(for kind: ConnectionKind) -> String {
         switch kind {
         case .mcpHTTP: ConnectionFailure.httpServerFix
@@ -162,7 +168,7 @@ package struct MCPClient: Sendable {
     /// - Parameter server: The config with values in: the last allowed one, or what a form holds.
     /// - Returns: The tools, or why the server did not give them.
     package func test(_ server: ResolvedConnection) async -> Result<[MCPTool], ConnectionFailure> {
-        await converse(with: server).mapError { $0.failure(of: server.connection.kind, hiding: server.secrets) }
+        await converse(with: server).mapError { $0.failure(of: server) }
     }
 
     private func converse(with server: ResolvedConnection) async -> Result<[MCPTool], MCPClientError> {

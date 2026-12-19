@@ -291,7 +291,7 @@ package actor MacConnectionGateway: ConnectionGateway {
             switch self {
             case .refused(let refusal): refusal
             case .failed(let error, let resolved):
-                ConnectionCallRefusal(MacConnectionGateway.words(of: error, hiding: resolved.secrets))
+                ConnectionCallRefusal(MacConnectionGateway.words(of: error, of: resolved))
             }
         }
     }
@@ -318,7 +318,7 @@ package actor MacConnectionGateway: ConnectionGateway {
             return tools
         } catch {
             await stop(connection)
-            throw ConnectionCallRefusal(Self.words(of: error, hiding: session.resolved.secrets))
+            throw ConnectionCallRefusal(Self.words(of: error, of: session.resolved))
         }
     }
 
@@ -337,8 +337,8 @@ package actor MacConnectionGateway: ConnectionGateway {
                 return CallAnswer(result: .error(refusal.description), outcome: .notTried)
             case .failed(let failure, let resolved):
                 return CallAnswer(
-                    result: .error(Self.words(of: failure, hiding: resolved.secrets)),
-                    outcome: .failed(failure.failure(of: resolved.connection.kind, hiding: resolved.secrets))
+                    result: .error(Self.words(of: failure, of: resolved)),
+                    outcome: .failed(failure.failure(of: resolved))
                 )
             }
         }
@@ -361,8 +361,8 @@ package actor MacConnectionGateway: ConnectionGateway {
             await stop(connection)
             let resolved = session.resolved
             return CallAnswer(
-                result: .error(Self.words(of: error, hiding: resolved.secrets)),
-                outcome: .failed(error.failure(of: resolved.connection.kind, hiding: resolved.secrets))
+                result: .error(Self.words(of: error, of: resolved)),
+                outcome: .failed(error.failure(of: resolved))
             )
         }
     }
@@ -440,11 +440,13 @@ package actor MacConnectionGateway: ConnectionGateway {
         return try result.get()
     }
 
-    /// The words an agent gets for `error`, the connection's values hidden in what the server wrote.
-    fileprivate static func words(of error: MCPClientError, hiding secrets: ConnectionSecretSet) -> String {
+    /// The words an agent gets for `error`, the connection's values hidden in what the server wrote; a 401 of a
+    /// server that sends a key of its own says the key was refused.
+    fileprivate static func words(of error: MCPClientError, of resolved: ResolvedConnection) -> String {
         switch error {
+        case .needsSignIn where resolved.sendsKey: ConnectionFailure.keyNotAcceptedWords
         case .needsSignIn: ConnectionFailure.needsSignInWords
-        default: secrets.hiding(in: error.text)
+        default: resolved.secrets.hiding(in: error.text)
         }
     }
 

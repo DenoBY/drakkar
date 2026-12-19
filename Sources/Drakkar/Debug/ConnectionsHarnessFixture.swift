@@ -315,16 +315,7 @@ final class ConnectionsHarnessFixture {
             store.show(.failed(ConnectionFailure(.needsSignIn, detail: "The server asks you to sign in.")), of: "chats")
         }
         if variant == "failed" {
-            store.show(
-                .failed(
-                    ConnectionFailure(
-                        .keyNotAccepted,
-                        detail: "The server answered 401: it did not take the key.",
-                        fix: "The key may be wrong or expired: set a new one."
-                    )
-                ),
-                of: "tracker"
-            )
+            store.show(.failed(.keyNotAccepted), of: "tracker")
         }
         if variant == "editfail" {
             store.show(

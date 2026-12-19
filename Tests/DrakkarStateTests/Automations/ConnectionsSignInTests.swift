@@ -248,8 +248,8 @@ struct ConnectionsSignInTests {
             name: "keyed",
             kind: .mcpHTTP(MCPHTTPServer(url: Self.url, headers: ["X-Api-Key": "${API_KEY}"]))
         )
-        #expect(ConnectionsStore.keyFailure(asks, of: org).cause == .needsSignIn)
-        #expect(ConnectionsStore.keyFailure(asks, of: keyed).cause == .keyNotAccepted)
+        #expect(asks.keyRefused(sendsKey: org.sendsKey).cause == .needsSignIn)
+        #expect(asks.keyRefused(sendsKey: keyed.sendsKey).cause == .keyNotAccepted)
 
         try await connections.save(org, replacing: nil)
         try await connections.save(keyed, replacing: nil)

@@ -572,7 +572,7 @@ package final class ConnectionsStore {
             note(.connected(tools: listed), of: name)
             await finish(name, .passed(.started(tools: listed.count)))
         case .failure(let failure):
-            await finish(name, .failed(Self.keyFailure(failure, of: connection)))
+            await finish(name, .failed(failure))
         }
     }
 
@@ -639,16 +639,6 @@ package final class ConnectionsStore {
         return ConnectionFailure(.other(words), detail: text)
     }
 
-    /// A 401 of a server that sends a key says the key was refused; one that sends none asks for a sign-in.
-    static func keyFailure(_ failure: ConnectionFailure, of connection: Connection) -> ConnectionFailure {
-        guard failure.cause == .needsSignIn, connection.sendsKey else { return failure }
-        return ConnectionFailure(
-            .keyNotAccepted,
-            detail: "The server answered 401: it did not take the key.",
-            fix: "The key may be wrong or expired: set a new one."
-        )
-    }
-
     // MARK: - Testing a form
 
     /// What Add connection tests, nothing of it saved yet.
@@ -708,7 +698,7 @@ package final class ConnectionsStore {
                 case .success(let tools):
                     count += tools.count
                 case .failure(let failure):
-                    var shown = Self.keyFailure(failure, of: server)
+                    var shown = failure
                     // A server without a key of its own is signed in to on its card, once added.
                     if shown.cause == .needsSignIn {
                         asksSignIn = true
