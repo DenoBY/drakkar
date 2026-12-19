@@ -192,6 +192,31 @@ struct AgentNoticesTests {
         #expect(await deliveries.next() == .snapshot(records))
     }
 
+    @Test("A record carries the hold of the agent's turn; one of a host that tells no hold reads, with none")
+    func recordHold() throws {
+        var hold = AgentHold()
+        hold.workspaces = 2
+        hold.names = ["ws-1", "ws-2"]
+        hold.wakeOpen = true
+        hold.awaitedWake = UUID()
+        hold.childLimitInTurn = UsageLimit(resetsAt: Date(timeIntervalSince1970: 1_800_000_000))
+        let record = AgentRecord(
+            agentID: "pane-1",
+            sessionID: session,
+            status: .done,
+            hold: hold,
+            usage: nil,
+            at: Date(timeIntervalSince1970: 1_800_000_000)
+        )
+        let json = try JSONValue(encoding: record)
+        #expect(try json.decode(AgentRecord.self) == record)
+        var older = try #require(json.objectValue)
+        #expect(older.removeValue(forKey: "hold") != nil)
+        let read = try JSONValue.object(older).decode(AgentRecord.self)
+        #expect(read.hold == nil)
+        #expect(read.status == .done)
+    }
+
     @Test("A follower that fell behind a small backlog goes on where it stopped and loses no notice")
     func laggedFollowerLosesNothing() async throws {
         var configuration = HostClient.Configuration()

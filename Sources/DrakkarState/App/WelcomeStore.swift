@@ -115,7 +115,7 @@ package final class WelcomeStore {
         app.knownProjects.isEmpty
     }
 
-    /// Where the agent keeps its sessions, as the first run names it, such as `~/.claude/projects`; empty
+    /// Where the agent keeps its sessions, as the first run names it (``AgentProgram/sessionsFolder``); empty
     /// when its adapter does not tell.
     package var sessionsFolder: String {
         app.agents[agent]?.program?.sessionsFolder ?? ""

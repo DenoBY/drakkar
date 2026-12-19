@@ -53,9 +53,8 @@ enum MachinesHarnessFixture {
     static func machines(for state: String, projects: URL) -> MachinesModel {
         var servers = state.hasSuffix("-none") || state.hasSuffix("-empty") ? [] : [dev1, home, dev2, dev3]
         if state == "settings-machines-dev4" { servers.insert(dev4, at: 1) }
-        let model = MachinesModel(thisMac: thisMac, servers: servers, details: details(for: state)) { action in
-            Self.logger.info("machine action: \(String(describing: action))")
-        }
+        let model = MachinesModel(thisMac: thisMac, servers: servers, details: details(for: state))
+        model.delegate = LoggedMachineActions.shared
         if !servers.isEmpty {
             let folder = { (name: String) in projects.appending(path: name, directoryHint: .isDirectory) }
             model.places = [
@@ -211,7 +210,7 @@ enum MachinesHarnessFixture {
             jump
             ? ConnectTarget(name: "dev-5", address: "deno@10.0.4.15", configHost: "dev-5")
             : ConnectTarget(name: "dev-1", address: "deploy@10.0.4.12", configHost: "dev-1")
-        let model = ConnectServerModel(reconnecting: target, jump: jump ? "jump" : nil, connector: connector)
+        let model = ConnectServerModel(reconnecting: target, jump: jump ? "jump" : nil, connector: connector) {}
         switch stage {
         case "code": model.asks("(deploy@10.0.4.12) Verification code:")
         case "jump":
@@ -246,7 +245,7 @@ enum MachinesHarnessFixture {
                 SSHHostChoice(name: "dev-4", address: "deploy@dev-4.example.net"),
                 SSHHostChoice(name: "dev-5", address: "deno@10.0.4.15", jump: "jump"),
             ]
-        let model = ConnectServerModel(hosts: hosts, connector: connector)
+        let model = ConnectServerModel(hosts: hosts, connector: connector, connected: { _ in }, closed: {})
         if stage == "pick" {
             model.query = "dev"
             model.queryChanged()
@@ -293,7 +292,11 @@ enum MachinesHarnessFixture {
 
     /// The setup's card of `dev-4` up before its setup came: loading, or failed with `-failed`.
     static func opening(for state: String) -> MachineSetupOpening {
-        let opening = MachineSetupOpening(machine: "dev-4", subtitle: "deploy@dev-4.example.net")
+        let opening = MachineSetupOpening(
+            machine: "dev-4",
+            subtitle: "deploy@dev-4.example.net",
+            delegate: QuietSetupOpening.shared
+        )
         if state.hasSuffix("-failed") {
             opening.failed("ssh: connect to host dev-4.example.net port 22: Connection refused")
         }
@@ -518,6 +521,26 @@ final class SampleConnector: ServerConnecting {
     func useAnotherKey() {}
     func checkPublicKey() {}
     func cancel() {}
+}
+
+/// The actions of the sample machines, which the log keeps and nothing runs.
+@MainActor
+private final class LoggedMachineActions: MachineActing {
+    static let shared = LoggedMachineActions()
+    private static let logger = DrakkarLog(.app)
+
+    func perform(_ action: MachineAction) {
+        Self.logger.info("machine action: \(String(describing: action))")
+    }
+}
+
+/// A setup's card before its setup came that stays up: the harness shows it as it is.
+@MainActor
+private final class QuietSetupOpening: MachineSetupOpeningDelegate {
+    static let shared = QuietSetupOpening()
+
+    func close(_ opening: MachineSetupOpening) {}
+    func retry(_ opening: MachineSetupOpening) {}
 }
 
 /// A setup that does nothing: the harness moves the steps itself.

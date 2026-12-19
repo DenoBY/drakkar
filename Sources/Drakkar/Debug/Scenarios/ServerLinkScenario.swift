@@ -32,7 +32,8 @@ enum ServerLinkScenario {
             + "server, while the server does not answer: the pane shows the grey strip naming the server under its "
             + "last screen, the header no word of it and no round trip, the row of main says it; Reconnect takes the "
             + "strip away, the round trip comes back and the agent answers; a launch while the server does not answer "
-            + "shows the strip on the place's tab until Reconnect",
+            + "shows the strip on the place's tab until Reconnect; Remove machine without Stop and Delete, then "
+            + "Connect a server… of the same server, keeps the tab, and its agent answers through the new link",
         launches: 3,
         needsServer: true
     ) { s in
@@ -126,6 +127,7 @@ enum ServerLinkScenario {
         try await requireRoundTrip(to: server.name, in: window, s: s)
         try await answers("again", pane: pane, in: window, s: s)
         await s.shot("back", of: window)
+        try await removeAndConnectAgain(server, place: place, pane: pane, in: window, s: s)
         // The next launch finds the server not answering from the start.
         try await s.prepare("\(server.name) refuses the app's key again") {
             try await server.goOffline()
@@ -216,6 +218,103 @@ enum ServerLinkScenario {
             let note = texts(of: try ServerPlaceScenario.mainRow(on: server.name, in: window))
             try s.check(!note.contains { $0.hasPrefix("was ") }, "the row of main plain again", got: "\(note)")
         }
+    }
+
+    /// Remove machine… of Settings › Machines without Stop and Delete, then Connect a server… of the same server: the
+    /// place's open tab goes on through the new link, and its agent answers what is typed.
+    private static func removeAndConnectAgain(
+        _ server: ScenarioServer,
+        place: ProjectStore,
+        pane: PaneModel,
+        in window: NSWindow,
+        s: ScenarioContext
+    ) async throws {
+        let store = s.app.store
+        let hostId = try s.found(store.machines.reached[server.name]?.hostId, "the host id of \(server.name)")
+        var shown: NSWindow?
+        try await s.step("Press ⌘, (Settings…)") {
+            try s.user.press(",", .command, in: window)
+        } expect: {
+            shown = try s.found(
+                NSApp.windows.first { $0.isVisible && $0.windowController is SettingsWindowController },
+                "the Settings window"
+            )
+        }
+        let settings = try s.found(shown, "the Settings window")
+        try await s.prepare("Settings has the keyboard") { store.isSettingsInFront = true }
+        try await s.step("Click Machines", within: .seconds(45)) {
+            try s.user.press(try s.ui.accessibleButton("Machines", in: settings))
+        } expect: {
+            _ = try s.ui.accessibleButton(server.name, in: settings)
+            _ = try ServerPlaceScenario.machineRowMenu(server.name, in: settings, s: s)
+        }
+        try await s.step("Right-click \(server.name) in the list") {
+            try s.user.showMenu(of: try ServerPlaceScenario.machineRowMenu(server.name, in: settings, s: s))
+        } expect: {
+            _ = try s.ui.accessibleButton("Remove machine…", in: settings)
+        }
+        try await s.step("Choose Remove machine…") {
+            try s.user.press(try s.ui.accessibleButton("Remove machine…", in: settings))
+        } expect: {
+            try s.check(s.ui.showsText("Remove \(server.name)?", in: settings), "the Remove sheet", got: "not up")
+            let boxes = try ServerPlaceScenario.boxes(in: settings, s: s).map(\.value)
+            try s.check(boxes == ["off", "off"], "Stop and Delete, both off", got: "\(boxes)")
+        }
+        try await s.step("Click Remove", within: .seconds(30)) {
+            try s.user.press(try s.ui.accessibleButton("Remove", in: settings))
+        } expect: {
+            let saved = try SavedMachines.read(in: s.root).servers
+            try s.check(saved.isEmpty, "\(server.name) gone from the machine list", got: "\(saved.map(\.name))")
+            let project = try s.found(store.projects.first, "sundial")
+            try s.check(project.placeStores.first === place, "the place's store kept", got: "another")
+            try s.check(place.tabs.first?.orderedPanes.first === pane, "the agent's tab kept", got: "gone")
+        }
+        try await s.step("Click Connect a server…", within: .seconds(30)) {
+            try s.user.press(try s.ui.accessibleButton("Connect a server…", in: settings))
+        } expect: {
+            try s.check(s.ui.showsText("SSH HOSTS", in: settings), "the hosts of the ssh config", got: "no list")
+            let connect = try s.ui.accessibleButton("Connect", in: settings)
+            try s.check(connect.isEnabled, "Connect enabled for the host picked", got: "disabled")
+        }
+        // The host key is known since the first launch: the setup comes up at once.
+        try await s.step("Click Connect", within: .seconds(60)) {
+            try s.user.press(try s.ui.accessibleButton("Connect", in: settings))
+        } expect: {
+            try s.check(
+                s.ui.showsText("Set up server", in: settings),
+                "the setup",
+                got: s.ui.buttonSummary(in: settings)
+            )
+            let install = try s.found(s.ui.accessibleButtons("Install", in: settings).last, "Install")
+            try s.check(install.isEnabled, "Install enabled", got: "disabled")
+        }
+        try await s.step("Click Install", within: .seconds(90)) {
+            try s.user.press(try s.found(s.ui.accessibleButtons("Install", in: settings).last, "Install"))
+        } expect: {
+            // Drakkar there goes on as it was; the setup goes on past it, to Claude Code planted there.
+            let reach = try s.found(store.machines.reached[server.name], "\(server.name) answering")
+            try ScenarioCheckFailure.requireEqual(reach.hostId.rawValue, hostId.rawValue, "the host answering")
+            let saved = try SavedMachines.read(in: s.root).servers
+            try s.check(saved.map(\.name) == [server.name], "\(server.name) saved again", got: "\(saved.map(\.name))")
+            try ScenarioCheckFailure.requireEqual(saved[0].hostId ?? "", hostId.rawValue, "the same host")
+        }
+        try await s.step("Press Esc") {
+            s.user.postKey("\u{1b}", [], in: settings)
+        } expect: {
+            try s.check(!s.ui.showsText("Set up server", in: settings), "the setup closed", got: "still up")
+        }
+        try await s.step("Wait for the agent's pane on the new link", within: .seconds(60)) {
+        } expect: {
+            let client = try s.found(store.machines.link(of: server.name)?.client, "the new link's client")
+            try s.check(pane.serverSession?.client === client, "the pane's session on it", got: "the old one")
+        }
+        try await s.step("Close Settings") {
+            settings.performClose(nil)
+        } expect: {
+            try s.check(!settings.isVisible, "Settings closed", got: "still up")
+        }
+        try await answers("readded", pane: pane, in: window, s: s)
+        await s.shot("readded", of: window)
     }
 
     /// The Reconnect link of the window, shown.

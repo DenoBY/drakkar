@@ -247,6 +247,12 @@ package final class GitFeature {
         )
         // Opened once read, so it never shows empty lists that fill a moment later.
         await store.load()
+        // Re-check after await: a commit, push or dialog that started meanwhile keeps the project; taking
+        // `actions.commit` from a running commit would let the next git action race it.
+        guard !state(of: project).isBusy else {
+            request.completion(false)
+            return nil
+        }
         state(of: project).actions.commit = store
         guard !store.hasNothingToCommit else {
             request.completion(false)

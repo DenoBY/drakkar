@@ -73,14 +73,11 @@ extension PlaceSheets {
             ),
             places: self
         ) { [weak self] in self?.moves[workspace.path] = nil }
-        let model = MoveWorkspaceModel(facts: facts, mover: runner)
-        runner.model = model
-        let started = model.onClose
-        model.onClose = { [weak self, weak runner] in
-            started()
+        let model = MoveWorkspaceModel(facts: facts, mover: runner) { [weak self, weak runner] in
             // A sheet closed before the move started, or after it ended, holds nothing open.
             if runner?.holdsMove != true { self?.moves[workspace.path] = nil }
         }
+        runner.model = model
         moves[workspace.path] = (model, runner)
         Task { [weak model, weak runner] in
             guard let model, let runner else { return }

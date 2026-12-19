@@ -30,8 +30,8 @@ struct ProjectTrashDialog {
     /// - Parameters:
     ///   - facts: What goes and what would be lost; the sizes may come later (``update(_:)``).
     ///   - programs: The command lines running in front of the project's shells.
-    ///   - agent: The agent whose sessions stay, by name: `Claude`.
-    ///   - sessionsFolder: Where they stay: `~/.claude/projects`.
+    ///   - agent: The agent whose sessions stay, by name (``AgentKind/displayName``).
+    ///   - sessionsFolder: Where they stay (``AgentProgram/sessionsFolder``).
     init(_ facts: ProjectTrashFacts, programs: [String], agent: String, sessionsFolder: String) {
         body = TrashBody(facts, programs: programs, agent: agent, sessionsFolder: sessionsFolder)
         let action = facts.server == nil ? "Move to Trash" : "Delete"

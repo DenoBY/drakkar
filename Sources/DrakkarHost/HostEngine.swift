@@ -321,20 +321,23 @@ package actor HostEngine {
                 )
         )
         moveNotes = moves.notes
-        let mover = WorkspaceMover(
-            maker: maker,
-            platform: platform,
-            folders: moves,
-            home: PathKey.plain(home)
-        )
+        let moveGates = MoveGates()
         let sessions = adapters.defaultAgent.sessions(
             on: AgentSessionsMachine(
                 platform: platform,
                 index: storage.folder.map { SessionIndexFile.inside($0, build: identity.build) },
                 byWorkspaceID: role.indexesSessionsByWorkspace,
                 moves: moves,
-                gates: mover.gates
+                gates: moveGates
             )
+        )
+        let mover = WorkspaceMover(
+            maker: maker,
+            platform: platform,
+            folders: moves,
+            sessions: sessions.mover,
+            gates: moveGates,
+            home: PathKey.plain(home)
         )
         let sessionStore = sessions.store
         sessionIndex = sessionStore
@@ -1123,7 +1126,8 @@ package actor HostEngine {
             placed.workspace = record.agentID.flatMap(places.workspace(of:))
             // The turn the engine follows knows what the last event does not: a wake that lapsed, a deadline.
             if let turn = record.agentID.flatMap({ turns[$0]?.turn }), turn.sessionID == record.sessionID {
-                placed.status = turn.status.holding(workspaces: turn.hold.wakesForReports ? turn.hold.workspaces : 0)
+                placed.status = turn.status
+                placed.hold = turn.hold
             }
             return placed
         }

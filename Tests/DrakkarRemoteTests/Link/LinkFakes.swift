@@ -1,6 +1,7 @@
 import DrakkarMachineLink
 import DrakkarModel
 import DrakkarProtocol
+import DrakkarTestSupport
 import Foundation
 
 @testable import DrakkarRemote
@@ -16,6 +17,8 @@ actor ScriptedHost {
     private var connections: [FrameConnection] = []
     /// The home folder the handshake tells; `nil` tells none, so the store never notes the server reached.
     private var home: String?
+    /// The methods whose calls are answered only once their latch opens.
+    private var held: [String: Latch] = [:]
 
     func tell(home: String?) {
         self.home = home
@@ -23,6 +26,11 @@ actor ScriptedHost {
 
     func answer<Result: Encodable>(_ method: String, with results: Result...) throws {
         answers[method] = try results.map { try JSONValue(encoding: $0) }
+    }
+
+    /// Holds the answer of each call of `method` until `latch` opens.
+    func hold(_ method: String, until latch: Latch) {
+        held[method] = latch
     }
 
     /// Takes back the answers of `method`: its calls fail from now on.
@@ -82,7 +90,16 @@ actor ScriptedHost {
         } else {
             reply = try? RPCCoding.encode(RPCFailure(id: id, error: RPCErrorObject(.notFound)))
         }
-        if let reply { try? connection.sendRPC(reply) }
+        guard let reply else { return }
+        guard let latch = held[method] else { return send(reply, on: connection) }
+        Task {
+            await latch.wait()
+            self.send(reply, on: connection)
+        }
+    }
+
+    private func send(_ reply: [UInt8], on connection: FrameConnection) {
+        try? connection.sendRPC(reply)
     }
 }
 

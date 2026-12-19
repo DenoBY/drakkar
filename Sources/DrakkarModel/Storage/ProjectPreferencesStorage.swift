@@ -27,6 +27,10 @@ package protocol ProjectPreferencesStorage: Sendable {
     /// Returns the roots of the projects whose entry another client changed, as the host tells them: `nil` when
     /// the host cannot tell which, as when the subscription starts, so any may have changed.
     func changes() -> AsyncStream<URL?>
+
+    /// Gives `next`, which takes this storage's place, the changes that did not reach the machine yet: they go out
+    /// through it, and this one sends nothing more of them.
+    func handOver(to next: any ProjectPreferencesStorage)
 }
 
 extension ProjectPreferencesStorage {
@@ -34,6 +38,9 @@ extension ProjectPreferencesStorage {
     package func changes() -> AsyncStream<URL?> {
         AsyncStream { $0.finish() }
     }
+
+    /// A storage that keeps each change as it is made holds none to hand over.
+    package func handOver(to next: any ProjectPreferencesStorage) {}
 }
 
 /// The settings of one project's entry one client changed: the host lays them over its own entry, so the

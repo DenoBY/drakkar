@@ -390,6 +390,24 @@ extension ProjectStore {
 
     /// Local and remote branches and tags, for the branch menu and the New workspace form.
     package func branchRefs() async -> [BranchRef] {
+        let revision = refsRevision
+        let refs = await readBranchRefs()
+        // A read that began before another one's finished last: the other's refs are as new or newer.
+        if revision >= lastRefsRead?.revision ?? .min { lastRefsRead = (revision, refs) }
+        return refs
+    }
+
+    /// The branches ``branchRefs()`` read last; none before its first read.
+    package var lastBranchRefs: [BranchRef] {
+        lastRefsRead?.refs ?? []
+    }
+
+    /// Whether the refs moved since ``branchRefs()`` began its last read, or it never read them.
+    package var branchRefsAreStale: Bool {
+        lastRefsRead?.revision != refsRevision
+    }
+
+    private func readBranchRefs() async -> [BranchRef] {
         guard repository.isGit else { return [] }
         async let defaultBranchRead: Void = refreshDefaultBranch()
         do {

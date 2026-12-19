@@ -87,7 +87,7 @@ extension ReviewStore {
         let name = project?.toolName(of: workspace) ?? workspace.name
         guard let project, let app = project.app else {
             let report = AgentMerge(
-                outcome: .refused(AgentDelete.gone(name)),
+                outcome: .refused(WorkspaceHold.gone.sentence(of: name)),
                 workspace: name,
                 target: "",
                 folder: workspace.path
@@ -163,7 +163,7 @@ extension ReviewStore {
         }
         // Re-check after await: the workspace may have been deleted meanwhile.
         guard isCurrent(workspace), let app = project?.app else {
-            facts.hold = .kept(AgentDelete.gone(workspace.name))
+            facts.hold = .held(.gone)
             return facts
         }
         let undo = HostWorkspaceDeletes.seconds(of: app.trash.undo)
@@ -182,8 +182,11 @@ extension ReviewStore {
         switch done.outcome {
         case .stopped(let stop):
             // The merge's own checks right before git said why: nothing merged.
-            let title = stop.rightBeforeGit ? "Nothing merged" : "\(call.name) not merged"
-            notice = .failure(title: title, detail: stop.sentence)
+            if stop.rightBeforeGit {
+                notice = .failure(title: "Nothing merged", detail: stop.sentence)
+            } else {
+                notice = .failure(title: "\(call.name) not merged", detail: stop.notice)
+            }
         case .failed(let failure):
             notice = .failure(title: "Merge failed", detail: ErrorText.of(failure))
             await project?.refreshGit()
@@ -354,24 +357,18 @@ extension ReviewStore {
     ///   - workspace: The workspace that goes.
     ///   - asked: Its tabs at the ask: one opened since is the user's new work.
     ///   - paneID: The pane whose turn ended (Stop).
-    /// - Returns: One sentence; `nil` when the workspace may go.
-    func keepsAfterTurn(_ workspace: WorkspaceModel, tabs asked: Set<UUID>, paneID: String) -> String? {
+    /// - Returns: What keeps it; `nil` when the workspace may go.
+    func keepsAfterTurn(_ workspace: WorkspaceModel, tabs asked: Set<UUID>, paneID: String) -> WorkspaceHold? {
         guard let project else { return nil }
-        if let open = openDialogName(of: workspace) {
-            return WorkspaceHold.openDialog(open).sentence(of: workspace.name)
-        }
-        if hasWorkingAgent(in: workspace, besides: nil) {
-            return WorkspaceHold.agentWorking.sentence(of: workspace.name)
-        }
+        if let open = openDialogName(of: workspace) { return .openDialog(open) }
+        if hasWorkingAgent(in: workspace, besides: nil) { return .agentWorking }
         let tabs = project.tabs(for: workspace)
-        if tabs.contains(where: { !asked.contains($0.id) }) {
-            return WorkspaceHold.tabOpenedSinceAsked.sentence(of: workspace.name)
-        }
+        if tabs.contains(where: { !asked.contains($0.id) }) { return .tabOpenedSinceAsked }
         let others = tabs.filter { tab in !tab.orderedPanes.contains { $0.agentID == paneID } }
         let foregrounds = center?.delegate?.foregrounds(in: others) ?? [:]
         let programs = others.compactMap { project.runningPrograms(in: $0, foregrounds: foregrounds) }
         guard !programs.isEmpty else { return nil }
-        return WorkspaceHold.programRunning(programs.flatMap(\.names)).sentence(of: workspace.name)
+        return .programRunning(programs.flatMap(\.names))
     }
 
     /// Forgets the deletion this Mac's host keeps for the end of the turn of `paneID` once its pane closed: the host

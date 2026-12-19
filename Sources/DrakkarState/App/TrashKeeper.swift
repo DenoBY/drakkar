@@ -11,6 +11,8 @@ protocol TrashKeeperDelegate: AnyObject {
     func notePurge(_ result: PurgeResult)
     /// Takes a Delete whose Undo is over: its batch was purged.
     func batchGone(_ batch: UUID)
+    /// Takes the folders of the Deletes a purge ended: nothing kept by their paths belongs to them any more.
+    func foldersPurged(_ folders: [URL])
 }
 
 /// Knows what Deletes put in the trash of this Mac while Undo is offered, as its host keeps it: the host's keeper of
@@ -41,6 +43,11 @@ final class TrashKeeper {
         var undoEnds: ContinuousClock.Instant?
         /// The host of the server whose Delete it is, which keeps it there; `nil` for this Mac's.
         var server: HostWorkspaceDeletes?
+
+        /// The folders Undo brings back: the trashed worktrees and the folder of a workspace of several repositories.
+        var folders: [URL] {
+            records.map(\.original) + (group.map { [$0.folder] } ?? [])
+        }
     }
 
     static let log = DrakkarLog(.workspaces)
@@ -147,6 +154,13 @@ final class TrashKeeper {
         batches[batch] != nil
     }
 
+    /// Returns true while Undo of `batch` would bring back `folder`: it is, or lies in, a folder the batch trashed.
+    func bringsBack(_ folder: URL, of batch: UUID) -> Bool {
+        guard let kept = batches[batch], !kept.isBusy else { return false }
+        let key = PathKey.normalized(folder)
+        return kept.folders.contains { PathKey.isWithin(key, PathKey.normalized($0)) }
+    }
+
     /// Returns true while a Delete of the workspace at the normalized `path` is kept here, its Undo running or not.
     func keepsWorkspace(at path: String) -> Bool {
         let held = { (record: TrashedWorktree) in
@@ -191,13 +205,16 @@ final class TrashKeeper {
 
     /// Takes what a purge the host started by itself did: its Deletes are gone.
     func took(_ purge: TrashPurge) {
+        var folders: [URL] = []
         for batch in purge.batches {
             batches[batch]?.timer?.cancel()
+            folders += batches[batch]?.folders ?? []
             batches[batch] = nil
         }
         note(purge.result)
         delegate?.notePurge(purge.result)
         for batch in purge.batches { delegate?.batchGone(batch) }
+        delegate?.foldersPurged(folders)
     }
 
     /// Starts the Undo of a batch: returns it, kept busy until ``finishUndo(_:)``; `nil` when it is purged or
@@ -250,6 +267,7 @@ final class TrashKeeper {
             note(result)
             delegate?.notePurge(result)
             delegate?.batchGone(batch)
+            delegate?.foldersPurged(kept.folders)
         }
     }
 

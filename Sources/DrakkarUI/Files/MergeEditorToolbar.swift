@@ -55,23 +55,18 @@ final class MergeEditorToolbar: Surface {
         fatalError("init(coder:) is not supported")
     }
 
-    func show(_ model: MergeEditorModel) {
-        let fromLeft = model.openNonConflicting(.left)
-        let fromRight = model.openNonConflicting(.right)
-        left.isEnabled = fromLeft > 0
-        right.isEnabled = fromRight > 0
-        all.isEnabled = fromLeft + fromRight > 0
-        resolveSimple.isEnabled = model.simpleConflictCount > 0
-        let hasConflict = model.openConflictCount > 0
-        previous.isEnabled = hasConflict
-        next.isEnabled = hasConflict
-        // The icon shows what a click does, as Expand all and Collapse all of a tree.
-        fold.icon = model.isCollapsed ? .expandAll : .collapseAll
-        fold.setAccessibilityLabel(model.isCollapsed ? "Expand unchanged" : "Collapse unchanged")
-        let isDone = !model.hasUnaccepted
-        dot.style = isDone ? .done : .waiting
-        summary.stringValue = model.summary
-        summary.color = isDone ? Theme.Color.textBody : Theme.Color.statusWaiting
+    func show(_ toolbar: MergeEditorModel.Toolbar) {
+        left.isEnabled = toolbar.appliesLeft
+        right.isEnabled = toolbar.appliesRight
+        all.isEnabled = toolbar.appliesBoth
+        resolveSimple.isEnabled = toolbar.resolvesSimple
+        previous.isEnabled = toolbar.movesBetweenConflicts
+        next.isEnabled = toolbar.movesBetweenConflicts
+        fold.icon = toolbar.foldExpands ? .expandAll : .collapseAll
+        fold.setAccessibilityLabel(toolbar.foldExpands ? "Expand unchanged" : "Collapse unchanged")
+        dot.style = toolbar.isDone ? .done : .waiting
+        summary.stringValue = toolbar.summary
+        summary.color = toolbar.isDone ? Theme.Color.textBody : Theme.Color.statusWaiting
         needsLayout = true
     }
 

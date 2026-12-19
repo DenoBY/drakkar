@@ -1306,7 +1306,7 @@ enum SiteShotCrop {
         do {
             try png.write(to: target)
         } catch {
-            return "not written: \(error.localizedDescription)"
+            return "not written: \(ErrorText.of(error))"
         }
         return nil
     }

@@ -51,7 +51,7 @@ enum AutomationAssembly {
             isFromApp: job.isFromApp,
             usesStandardFolder: job.usesStandardFolder,
             agentChanges: AgentChangeLog(folder: folder),
-            toldChanges: AutomationChangeLog(folder: folder),
+            toldChanges: folder.automationToldLog,
             sessionFolder: AutomationSessionFolder(folder: folder),
             home: home,
             openInBrowser: openInBrowser

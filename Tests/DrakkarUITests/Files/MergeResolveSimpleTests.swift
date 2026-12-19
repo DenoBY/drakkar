@@ -50,10 +50,7 @@ struct MergeResolveSimpleTests {
     }
 
     private func color(of view: NSView, at point: NSPoint) throws -> NSColor {
-        let rect = NSRect(x: point.x.rounded(.down), y: point.y.rounded(.down), width: 1, height: 1)
-        let rep = try #require(view.bitmapImageRepForCachingDisplay(in: rect))
-        view.cacheDisplay(in: rect, to: rep)
-        return try #require(rep.colorAt(x: 0, y: 0)?.usingColorSpace(.sRGB))
+        try view.color(at: point, scale: 2)
     }
 
     /// Whether `color` is the purple of `merge-marker-merged`, not the blue, green or red of the other markers and

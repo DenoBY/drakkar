@@ -352,7 +352,7 @@ extension FlowsPage {
         }
     }
 
-    /// When a plugin's entry acts, in plain words: `the agent loads it`, `after Edit, Write`.
+    /// When a plugin's entry acts, in plain words: `the agent loads it`, or `after` and a hook's tools.
     package static func when(of entry: FlowPluginEntry, dialect: any FlowDialect) -> String {
         switch entry.kind {
         case .skill: "the agent loads it"
@@ -369,7 +369,7 @@ extension FlowsPage {
         }
     }
 
-    /// The tools of a tool check for the tree: `plan approval`, `Edit, Write`, the first two then `…`;
+    /// The tools of a tool check for the tree: `plan approval`, or their names, the first two then `…`;
     /// `any tool` for none.
     private static func toolPhrase(_ tools: String, dialect: any FlowDialect) -> String {
         let names = tools.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
@@ -383,7 +383,7 @@ extension FlowsPage {
         return "before finishing · hands to \(roleTitle(role, in: flow))"
     }
 
-    /// A plugin hook's moment: a tool hook with a matcher names its tools, `after Edit, Write`.
+    /// A plugin hook's moment: a tool hook with a matcher names its tools after the moment.
     private static func hookWhen(_ hook: FlowPluginHook, dialect: any FlowDialect) -> String {
         let tools = hook.matcher.split(separator: "|").map { $0.trimmingCharacters(in: .whitespaces) }
             .filter { !$0.isEmpty }.joined(separator: ", ")

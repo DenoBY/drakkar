@@ -83,14 +83,10 @@ package final class SettingsModel {
     package var connectionsSync: ConnectionsSyncFacts?
     /// The sign-ins of Settings › Connections in place of the app's, for a harness; `nil` shows the app's.
     package var connectionSignIns: (any ConnectionSignInsEditing)?
-    /// Looks at a path on a server as an SSH connection's key there: why it can't be one, `nil` when it can.
-    @ObservationIgnored package var checkMachineKey: (_ machine: String, _ path: String) async -> String? = { _, _ in
-        nil
-    }
-    /// Choose… of Key on <machine>: the picker of that server's files, from the folder of the path typed, which hands
-    /// the file chosen back; `nil` shows no Choose….
-    @ObservationIgnored package var chooseMachineFile:
-        ((_ machine: String, _ typed: String, _ chosen: @escaping (String) -> Void) -> Void)?
+    /// Looks at a path on a server as an SSH connection's key there; `nil` takes any path.
+    @ObservationIgnored package weak var machineKeys: (any MachineKeyChecking)?
+    /// Choose… of Key on <machine>: the picker of that server's files; `nil` shows no Choose….
+    @ObservationIgnored package weak var machineFiles: (any MachineFilePicking)?
     /// The machines automations run on: Where to run, the labels in the tree, Move; `nil` keeps them on this Mac.
     package var automationMachines: AutomationMachines?
     /// Text in the search field over the page list.

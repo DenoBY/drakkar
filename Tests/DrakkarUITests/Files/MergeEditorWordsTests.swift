@@ -13,10 +13,7 @@ struct MergeEditorWordsTests {
 
     /// The colour drawn at `point` of `view`.
     private func color(of view: NSView, at point: NSPoint) throws -> NSColor {
-        let rect = NSRect(x: point.x.rounded(.down), y: point.y.rounded(.down), width: 1, height: 1)
-        let rep = try #require(view.bitmapImageRepForCachingDisplay(in: rect))
-        view.cacheDisplay(in: rect, to: rep)
-        return try #require(rep.colorAt(x: 0, y: 0)?.usingColorSpace(.sRGB))
+        try view.color(at: point, scale: 2)
     }
 
     private func isSame(_ one: NSColor, _ other: NSColor) -> Bool {

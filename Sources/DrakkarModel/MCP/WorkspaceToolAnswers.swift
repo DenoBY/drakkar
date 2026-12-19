@@ -373,11 +373,6 @@ extension AgentDelete {
     /// Why an agent's merge or Delete does not run before the Mac's Review is ready.
     package static let reviewNotReady = "Drakkar's Review is not ready yet. Try again in a few seconds."
 
-    /// Why `name`, gone from the window's list meanwhile, is not deleted.
-    package static func gone(_ name: String) -> String {
-        "\(name) is gone."
-    }
-
     /// A program a Delete stopped first, as answers and dialogs name it: `ugrep (pid 812)`.
     package static func label(of name: String, pid: Int32) -> String {
         "\(name) (pid \(pid))"

@@ -101,6 +101,8 @@ struct PlaceAdderTests {
         #expect(RemoteFolders.resolved("~/", home: home) == home)
         #expect(RemoteFolders.resolved("/srv/", home: home).path(percentEncoded: false) == "/srv/")
         #expect(RemoteFolders.resolved("", home: home).path(percentEncoded: false) == "/")
+        #expect(RemoteFolders.resolved(" ~/a ", home: home).path(percentEncoded: false) == "/home/dev/a/")
+        #expect(RemoteFolders.resolved("~", home: URL(filePath: "/")).path(percentEncoded: false) == "/")
     }
 
     @Test

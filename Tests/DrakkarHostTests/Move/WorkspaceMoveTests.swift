@@ -18,6 +18,7 @@ struct WorkspaceMoveTests {
     /// first on `platform`.
     func withTwoHosts(
         first platform: any HostPlatform = InProcessHost.systemPlatform,
+        second: any HostPlatform = InProcessHost.systemPlatform,
         _ body: (MoveSide, MoveSide) async throws -> Void
     ) async throws {
         let disk = LocalDisk()
@@ -28,7 +29,7 @@ struct WorkspaceMoveTests {
             let claude = folder.appending(path: "claude", directoryHint: .isDirectory)
             try disk.makeFolders(claude)
             let host = InProcessHost(
-                platform: index == 0 ? platform : InProcessHost.systemPlatform,
+                platform: index == 0 ? platform : second,
                 storage: .inFolder(folder.appending(path: "data", directoryHint: .isDirectory), log: DrakkarLog.silent),
                 claude: ClaudeFolders(root: claude)
             )
@@ -358,6 +359,78 @@ struct WorkspaceMoveTests {
             )
             #expect(try await HostWorkspaceMove(client: server.client).list().isEmpty)
             #expect(try await MovedState.read(moving.workspace, on: mac) == before)
+        }
+    }
+
+    @Test
+    func workDoneInThePlacedDraftWhileItsTakeBackReadsGitStaysAndTheMoveGoesOn() async throws {
+        let commands = CommandHooks()
+        try await withTwoHosts(second: InProcessHost.platform(processes: commands)) { mac, server in
+            let moving = try await MoveWorkspace.make(on: mac)
+            let place = try await moving.place(on: server)
+            let marker = place.project.appending(
+                path: ".git/worktrees/ws-1/\(DrakkarWorktreeMarker.fileName)",
+                directoryHint: .isDirectory
+            )
+            let placed = place.layout.workspacesFolder(project: place.project).appending(path: "ws-1")
+            // The take-back read the copy unchanged; the agent writes in it before git unlocks it for the removal.
+            commands.before(["worktree", "unlock", placed.path(percentEncoded: false)]) {
+                try? Data("done on dev-1\n".utf8).write(to: placed.appending(path: "work.txt"))
+                try? FileManager.default.removeItem(at: marker)
+            }
+            let result = try await WorkspaceMove(
+                source: mac.client,
+                target: server.client,
+                sourceAgent: nil,
+                targetAgent: nil
+            )
+            .run(Self.plan(moving, to: place)) { progress in
+                guard progress == .switching else { return }
+                try? FileManager.default.createDirectory(at: marker, withIntermediateDirectories: false)
+                try? Data().write(to: marker.appending(path: "held"))
+            }
+            #expect(commands.fired)
+            #expect(PathKey.normalized(result.arrival.workspace.path) == PathKey.normalized(placed))
+            #expect(try await server.disk.read(placed.appending(path: "work.txt")) == Data("done on dev-1\n".utf8))
+            #expect(try await !mac.disk.exists(moving.workspace))
+            #expect(try await HostWorkspaceMove(client: server.client).list().isEmpty)
+        }
+    }
+
+    @Test
+    func sessionWrittenAsItsCutShortCommitIsTakenBackStays() async throws {
+        let commands = CommandHooks()
+        try await withTwoHosts(second: InProcessHost.platform(processes: commands)) { mac, server in
+            let moving = try await MoveWorkspace.make(on: mac)
+            let place = try await moving.place(on: server)
+            let marker = place.project.appending(
+                path: ".git/worktrees/ws-1/\(DrakkarWorktreeMarker.fileName)",
+                directoryHint: .isDirectory
+            )
+            let placed = place.layout.workspacesFolder(project: place.project).appending(path: "ws-1")
+            let transcript = Mutex<URL?>(nil)
+            // The copy goes unchanged; the agent resumed in it writes to its session as git removes the copy.
+            commands.before(["worktree", "remove", "--force", "--force", placed.path(percentEncoded: false)]) {
+                let file = server.sessionsFolder(of: placed, id: moving.id)
+                    .appending(path: "\(MoveWorkspace.session).jsonl")
+                guard let handle = try? FileHandle(forWritingTo: file) else { return }
+                defer { try? handle.close() }
+                _ = try? handle.seekToEnd()
+                try? handle.write(contentsOf: Data("{\"type\":\"user\"}\n".utf8))
+                transcript.withLock { $0 = file }
+            }
+            await #expect(throws: MoveFailure.self) {
+                try await WorkspaceMove(source: mac.client, target: server.client, sourceAgent: nil, targetAgent: nil)
+                    .run(Self.plan(moving, to: place)) { progress in
+                        guard progress == .switching else { return }
+                        try? FileManager.default.createDirectory(at: marker, withIntermediateDirectories: false)
+                        try? Data().write(to: marker.appending(path: "held"))
+                    }
+            }
+            let file = try #require(transcript.withLock { $0 })
+            #expect(try await server.disk.text(of: file).hasSuffix("{\"type\":\"user\"}\n"))
+            #expect(try await !server.disk.exists(placed))
+            #expect(try await mac.disk.exists(moving.workspace))
         }
     }
 

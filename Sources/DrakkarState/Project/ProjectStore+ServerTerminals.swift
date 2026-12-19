@@ -115,6 +115,18 @@ package nonisolated struct ServerSession: Sendable {
     }
 }
 
+extension PaneModel {
+    /// Shows the pane's session on a server through `client` in place of `old`, the server's client before it.
+    ///
+    /// The surface stays and attaches through the new client. A pane whose session is not through `old` stays as it is.
+    func moveSession(from old: HostClient, to client: HostClient, terminals: (any ServerTerminals)?) {
+        guard serverSession?.client === old else { return }
+        serverSession?.client = client
+        let id = id
+        Task { await terminals?.move(pane: id, to: client) }
+    }
+}
+
 extension AppStore {
     /// Ends the sessions on servers `panes` showed: they closed or run another process.
     func endServerSessions(of panes: [PaneModel]) {

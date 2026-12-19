@@ -33,7 +33,7 @@ struct AgentToolCatalog: Sendable {
     ///   - branchTypes: The branch types the Mac's Settings offer, which `create_workspaces` takes.
     ///   - agent: The pane's agent.
     func projectTools(branchTypes: [String], agent: AgentKind) -> [MCPTool] {
-        DrakkarMCPTools.definitions(branchTypes: branchTypes, agents: agents) + FlowMCPTools.definitions()
+        DrakkarMCPTools.definitions(branchTypes: branchTypes, agents: agents) + FlowMCPTools.definitions(for: agent)
             + WorkspaceSettingsMCPTools.definitions(agents: agents) + BacklogMCPTools.definitions()
             + automationTools(inScratch: false, automations: hasAutomations)
     }
@@ -42,7 +42,7 @@ struct AgentToolCatalog: Sendable {
     func scratchTools(agent: AgentKind) -> [MCPTool] {
         let projects =
             scratchHasProjectTools
-            ? FlowMCPTools.definitions(inScratch: true) + BacklogMCPTools.definitions(inScratch: true) : []
+            ? FlowMCPTools.definitions(for: agent, inScratch: true) + BacklogMCPTools.definitions(inScratch: true) : []
         return projects + automationTools(inScratch: true, automations: hasAutomations && scratchHasAutomationTools)
     }
 

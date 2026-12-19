@@ -21,10 +21,11 @@ final class StoreChanges<Call: Codable & Sendable, Answer: Codable & Sendable>: 
     /// Told of what the host answered to the change of a key.
     typealias Answered = @Sendable (_ key: String, _ answer: Answer) -> Void
 
-    private struct Change: Sendable {
+    /// A change not confirmed yet, with what a repeat must carry for the host to run it once.
+    struct Change: Sendable {
         var key: String
         var call: Call
-        let requestKey = UUID()
+        var requestKey = UUID()
         /// When it was first tried.
         var tried: ContinuousClock.Instant?
         /// The run of the host it went out to; `nil` while it never went out.
@@ -80,6 +81,22 @@ final class StoreChanges<Call: Codable & Sendable, Answer: Codable & Sendable>: 
     func unconfirmed(of key: String?) -> [Call] {
         let changes = unconfirmed.withLock { $0.filter { key == nil || $0.key == key } }
         return changes.map { prepare($0.call, $0.key) }
+    }
+
+    /// Takes the unconfirmed changes out, in their order, for another client's store to send
+    /// (``send(taken:)``): none goes out here again.
+    func takeUnconfirmed() -> [Change] {
+        unconfirmed.withLock { changes in
+            defer { changes = [] }
+            return changes
+        }
+    }
+
+    /// Sends the changes another client's store of the same host took out, after those here, under their own
+    /// `requestKey`: one the host ran already is answered from its memory, not run over a later change.
+    func send(taken: [Change]) async {
+        unconfirmed.withLock { $0 += taken }
+        await sendUnconfirmed()
     }
 
     /// Reads a value of the store from the host's stream.

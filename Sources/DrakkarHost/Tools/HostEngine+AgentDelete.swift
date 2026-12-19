@@ -44,18 +44,17 @@ extension HostEngine {
         if let group = target.group { return await agentGroupDelete(target, record: group, ask) }
         let own = places.workspace(of: ask.agentID).map { PathKey.normalized(URL(filePath: $0.folder)) } == target.key
         var report = AgentDelete(outcome: .refused(""), workspace: target.name)
-        let refuse = { (reason: String) -> AgentToolAnswer in
-            report.outcome = .refused(reason)
-            let refusal = DeleteRefusal(reason: reason)
+        let refuse = { (refusal: DeleteRefusal) -> AgentToolAnswer in
+            report.outcome = .refused(refusal.reason)
             let change: WorkspaceToolChange =
                 own ? .deferred(.refused(refusal)) : .deleted(DeleteDone(outcome: .kept(refusal)))
             return AgentToolAnswer(text: report.answer(undo: EngineTrash.undoWindow), isError: true, change: change)
         }
-        guard target.isWorkspace else { return refuse(AgentDelete.notWorkspace(target.name)) }
-        if let reason = await stop(target, folders: [target.key], ask) { return refuse(reason) }
+        guard target.isWorkspace else { return refuse(DeleteRefusal(reason: AgentDelete.notWorkspace(target.name))) }
+        if let refusal = await stop(target, folders: [target.key], ask) { return refuse(refusal) }
         guard ask.facts.workspace == target.key, case .workspace(let params)? = ask.facts.delete,
             PathKey.normalized(params.request.workspace) == target.key, params.request.caller == ask.agentID
-        else { return refuse(ask.missing) }
+        else { return refuse(DeleteRefusal(reason: ask.missing)) }
         // Deleting its own folder now would end the call: it goes once the caller's turn ends.
         if own {
             let answer = await delete(params.request)
@@ -86,18 +85,18 @@ extension HostEngine {
     private func agentGroupDelete(_ target: AgentDeleteTarget, record: WorkspaceGroup, _ ask: AgentDeleteAsk) async
         -> AgentToolAnswer
     {
-        let refuse = { (reason: String) -> AgentToolAnswer in
-            let report = AgentGroupDelete(outcome: .refused(reason), workspace: target.name)
+        let refuse = { (refusal: DeleteRefusal) -> AgentToolAnswer in
+            let report = AgentGroupDelete(outcome: .refused(refusal.reason), workspace: target.name)
             return AgentToolAnswer(
                 text: report.answer(undo: EngineTrash.undoWindow),
                 isError: true,
-                change: .groupDeleted(GroupDeleteDone(outcome: .kept(DeleteRefusal(reason: reason))))
+                change: .groupDeleted(GroupDeleteDone(outcome: .kept(refusal)))
             )
         }
-        if let reason = await stop(target, folders: Self.folders(of: record), ask) { return refuse(reason) }
+        if let refusal = await stop(target, folders: Self.folders(of: record), ask) { return refuse(refusal) }
         guard ask.facts.workspace == target.key, case .group(let params)? = ask.facts.delete,
             params.request.group == record.id, params.request.caller == ask.agentID, params.request.copy == nil
-        else { return refuse(ask.missing) }
+        else { return refuse(DeleteRefusal(reason: ask.missing)) }
         let done = await groupDelete(params, origin: ask.origin)
         let report = Self.report(of: done, named: target.name)
         return AgentToolAnswer(
@@ -114,17 +113,19 @@ extension HostEngine {
     ///   - target: The workspace.
     ///   - folders: Its folder, with its projects' worktrees for a workspace of several repositories.
     ///   - ask: How the agent asks; its own turn keeps nothing.
-    /// - Returns: The refusal in the agent's words.
-    private func stop(_ target: AgentDeleteTarget, folders: Set<String>, _ ask: AgentDeleteAsk) async -> String? {
+    /// - Returns: The refusal, in the agent's words.
+    private func stop(_ target: AgentDeleteTarget, folders: Set<String>, _ ask: AgentDeleteAsk) async
+        -> DeleteRefusal?
+    {
         let name = target.name
         let hold = ask.facts.hold
-        if let open = dialog(at: target.key) { return WorkspaceHold.openDialog(open).sentence(of: name) }
+        if let open = dialog(at: target.key) { return DeleteRefusal(.openDialog(open), of: name) }
         let busy = busyStatuses(in: folders, besides: ask.agentID)
-        if !busy.isEmpty { return AgentStatus.busyRefusal(of: name, statuses: busy) }
+        if !busy.isEmpty { return DeleteRefusal(.busy(busy), of: name) }
         // Review busy keeps a workspace of several repositories before what runs in it, as the window always did.
-        if target.group != nil, hold == .reviewBusy { return WorkspaceHold.reviewBusy.sentence(of: name) }
-        if let running = await running(in: target, rows: ask.rows) { return running.sentence(of: name) }
-        return hold?.reason(of: name)
+        if target.group != nil, hold == .reviewBusy { return DeleteRefusal(.reviewBusy, of: name) }
+        if let running = await running(in: target, rows: ask.rows) { return DeleteRefusal(running, of: name) }
+        return hold?.refusal(of: name)
     }
 
     /// What runs in `target` that keeps a Delete from it: as the window's rows show it being made or deleted, else as

@@ -360,3 +360,44 @@ final class FakeClaude: MoveAgent {
         if let failure { throw MoveUpdateFailure(failure) }
     }
 }
+
+/// ``TestProcesses`` that runs a test's step right before the first program whose arguments end with the ones it
+/// was given: what happens on the machine in the middle of a host's action.
+final class CommandHooks: ProcessRunner {
+    private let inner = TestProcesses()
+    private let hook = Mutex<(arguments: [String], step: @Sendable () -> Void)?>(nil)
+    private let ran = Mutex(false)
+
+    /// Runs `step` once, before the first program run with arguments that end with `arguments`.
+    func before(_ arguments: [String], _ step: @escaping @Sendable () -> Void) {
+        hook.withLock { $0 = (arguments, step) }
+    }
+
+    /// True once the step ran.
+    var fired: Bool { ran.withLock { $0 } }
+
+    func run(_ request: ProcessRequest) async throws -> ProcessResult {
+        fire(for: request)
+        return try await inner.run(request)
+    }
+
+    func stream(_ request: ProcessRequest) -> AsyncThrowingStream<ProcessEvent, any Error> {
+        fire(for: request)
+        return inner.stream(request)
+    }
+
+    private func fire(for request: ProcessRequest) {
+        let step = hook.withLock { hook -> (@Sendable () -> Void)? in
+            // A folder's path is the same with or without its last slash.
+            let trimmed = { (argument: String) in argument.hasSuffix("/") ? String(argument.dropLast()) : argument }
+            guard let armed = hook,
+                request.arguments.suffix(armed.arguments.count).map(trimmed) == armed.arguments.map(trimmed)
+            else { return nil }
+            hook = nil
+            return armed.step
+        }
+        guard let step else { return }
+        step()
+        ran.withLock { $0 = true }
+    }
+}

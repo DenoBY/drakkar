@@ -85,7 +85,7 @@ package struct AutomationStateFile<Value: Codable & Sendable>: Sendable {
 ///
 /// The scheduler writes its own file and banners only while no window is there; the window's side writes its own and
 /// tells while it is there.
-package struct AutomationChangeLog: Sendable {
+package struct AutomationChangeLog: AutomationToldLog {
     private let program: AutomationStateFile<AutomationChangeNotices>
     private let app: AutomationStateFile<AutomationChangeNotices>
     private let log: DrakkarLog

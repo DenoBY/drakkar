@@ -34,7 +34,7 @@ package struct AutomationServices: Sendable {
     /// Who saved connections and automations through Drakkar's tools.
     package var agentChanges: AgentChangeLog
     /// Which version of each automation the user was already told changed.
-    package var toldChanges: AutomationChangeLog
+    package var toldChanges: any AutomationToldLog
     /// The host keys SSH connections trust.
     package var knownHosts: SSHKnownHosts
     /// Signs in to SSH connections' hosts, for their tests.
@@ -57,7 +57,7 @@ package struct AutomationServices: Sendable {
         isFromApp: Bool,
         usesStandardFolder: Bool,
         agentChanges: AgentChangeLog,
-        toldChanges: AutomationChangeLog,
+        toldChanges: any AutomationToldLog,
         sessionFolder: AutomationSessionFolder,
         home: URL,
         openInBrowser: @escaping @Sendable (URL) async -> Bool = { _ in false },

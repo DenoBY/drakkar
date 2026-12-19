@@ -286,13 +286,13 @@ extension HostSuites.HostConformanceTests {
                 Issue.record("expected the ask before the folders go, got \(String(describing: asked))")
                 return
             }
-            let opened = WorkspaceHold.tabOpenedSinceAsked.sentence(of: workspace.lastPathComponent)
-            await deletes.retired(DeleteRetiredParams(id: retiring.id, kept: opened))
+            let opened = DeleteRefusal(.tabOpenedSinceAsked, of: workspace.lastPathComponent)
+            await deletes.retired(DeleteRetiredParams(id: retiring.id, refusal: opened))
             guard case .ended(let ended)? = try await Self.nextDelete(&news) else {
                 Issue.record("expected the end")
                 return
             }
-            #expect(ended.outcome == .kept(DeleteRefusal(reason: opened)))
+            #expect(ended.outcome == .kept(opened))
             #expect(try await host.disk.size(of: workspace.appending(path: "README.md")) != nil)
             await client.disconnect()
             // The repository goes with its fixture.
@@ -326,8 +326,7 @@ extension HostSuites.HostConformanceTests {
                 Issue.record("expected the end")
                 return
             }
-            let changed = WorkspaceHold.targetChanged.sentence(of: workspace.lastPathComponent)
-            #expect(ended.outcome == .kept(DeleteRefusal(reason: changed)))
+            #expect(ended.outcome == .kept(DeleteRefusal(.targetChanged, of: workspace.lastPathComponent)))
             #expect(try await host.disk.size(of: workspace.appending(path: "README.md")) != nil)
             await client.disconnect()
             withExtendedLifetime(fixture) {}

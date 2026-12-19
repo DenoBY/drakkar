@@ -182,8 +182,9 @@ final class ServerReconnector: ServerConnecting {
     }
 
     private func bringUp() -> ConnectServerModel {
-        let model = ConnectServerModel(reconnecting: target, jump: jump, connector: self)
-        model.onClose = { [weak self] in self?.close() }
+        let model = ConnectServerModel(reconnecting: target, jump: jump, connector: self) { [weak self] in
+            self?.close()
+        }
         self.model = model
         card = show(.connectServer(model))
         return model

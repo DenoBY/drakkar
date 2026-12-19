@@ -674,16 +674,18 @@ package actor PlaceKeeper {
         }
     }
 
-    /// The folder the user's `text` names: absolute, or under the home with `~/`.
+    /// Returns ``resolve(_:home:)`` with the machine's home.
+    private func resolve(_ text: String) throws -> URL {
+        try Self.resolve(text, home: home)
+    }
+
+    /// Returns the folder the user's `text` names: absolute, or under `home` with `~/`.
     ///
     /// - Throws: `PlaceRefusal.invalidPath` for any other text.
-    private func resolve(_ text: String) throws -> URL {
-        if text == "~" { return Self.folder(home) }
-        if text.hasPrefix("~/") {
-            return Self.folder(home.appending(path: String(text.dropFirst(2)), directoryHint: .isDirectory))
-        }
-        guard text.hasPrefix("/"), !text.contains("\0") else { throw PlaceRefusal.invalidPath }
-        return Self.folder(URL(filePath: text, directoryHint: .isDirectory))
+    static func resolve(_ text: String, home: URL) throws -> URL {
+        let path = PathKey.expandingTilde(text, home: PathKey.plain(home))
+        guard path.hasPrefix("/"), !path.contains("\0") else { throw PlaceRefusal.invalidPath }
+        return folder(URL(filePath: path, directoryHint: .isDirectory))
     }
 
     /// `path` as a folder.

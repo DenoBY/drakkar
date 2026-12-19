@@ -210,17 +210,19 @@ extension ProjectStore {
 
     /// Why the window keeps an agent's merged child when the host asks before its folders go; `nil` when it may go:
     /// it is still listed on the same target, its tabs hold only idle agents, and no setup, Merge or Delete runs there.
-    func keepsMergedChild(_ workspace: WorkspaceModel, _ retiring: DeleteRetiring, into: MergeTarget) -> String? {
+    func keepsMergedChild(_ workspace: WorkspaceModel, _ retiring: DeleteRetiring, into: MergeTarget)
+        -> DeleteRefusal?
+    {
         if retiring.group == nil, mergeTarget(of: workspace).branch != into.branch {
-            return WorkspaceHold.targetChanged.sentence(of: workspace.name)
+            return DeleteRefusal(.targetChanged, of: workspace.name)
         }
         return removalHold(
             of: workspace,
             folders: retiring.folders,
             group: retiring.group,
             checking: [.reviewBusy, .finishing, .running, .onlyIdleAgents, .unsaved]
-        )?
-        .sentence(of: workspace.name)
+        )
+        .map { DeleteRefusal($0, of: workspace.name) }
     }
 
     /// Undo on the notice of a merged child Drakkar removed, or of Clean up: brings the folders back.
@@ -255,7 +257,7 @@ extension AppStore {
         guard let project = projectOrMember(at: retiring.project) else {
             return await hostDeletes.retired(DeleteRetiredParams(id: retiring.id, kept: nil))
         }
-        var kept: String? = AgentDelete.gone(retiring.name)
+        var kept: DeleteRefusal? = DeleteRefusal(.gone, of: retiring.name)
         if let workspace = project.workspace(at: retiring.workspace) {
             kept = project.keepsMergedChild(workspace, retiring, into: into)
             if kept == nil {
@@ -279,7 +281,7 @@ extension AppStore {
                 }
             }
         }
-        await hostDeletes.retired(DeleteRetiredParams(id: retiring.id, kept: kept))
+        await hostDeletes.retired(DeleteRetiredParams(id: retiring.id, refusal: kept))
     }
 
     /// Shows how the host's removal of a merged child ended, once the window retired its tabs: the notice with Undo,
@@ -307,6 +309,8 @@ extension AppStore {
             trash.keepElsewhere(result.trashed, batch: batch)
             project.noteWorkspaceDeleted(at: key, batch: trash.keeps(batch) ? batch : nil, wasMerged: true)
             project.review?.forgetRemoved(result)
+            // Nothing in the trash: no Undo or purge of the batch ever comes for the agents' tabs it closed.
+            if !trash.keeps(batch) { forgetRetiredTabs(of: batch) }
         }
         await project.refreshGit()
         guard result.stopped else {

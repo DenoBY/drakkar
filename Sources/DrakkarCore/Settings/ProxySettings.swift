@@ -5,8 +5,8 @@ import Foundation
 package struct MacProxySetting: Codable, Hashable, Sendable {
     package var mode: MacProxyMode
     package var fields: AgentProxyFields
-    /// Whether the fields came from `~/.claude/settings.json` on the first start and the user changed nothing since:
-    /// the page says so under the mode.
+    /// Whether the fields came from the agent's settings file (``AgentProgram/settingsFile``) on the first start and the
+    /// user changed nothing since: the page says so under the mode.
     package var imported: Bool
 
     package init(mode: MacProxyMode = .none, fields: AgentProxyFields = AgentProxyFields(), imported: Bool = false) {

@@ -85,7 +85,8 @@ package struct ClaudeAgent: AgentDefinition {
         program: AgentProgram(
             resumeCommand: "claude --resume",
             sessionsFolder: "~/.claude/projects",
-            folderRules: "CLAUDE.md and .claude/skills"
+            folderRules: "CLAUDE.md and .claude/skills",
+            settingsFile: "~/.claude/settings.json"
         )
     )
 

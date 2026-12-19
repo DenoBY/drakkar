@@ -106,7 +106,8 @@ package final class RemoteFolderModel {
     package private(set) var refusal: String?
     /// True from Open until the folder opened or why it did not came back.
     package private(set) var isOpening = false
-    @ObservationIgnored package var onClose: () -> Void = {}
+    /// The card that shows the picker, which closing takes down.
+    @ObservationIgnored package weak var card: (any MachineCardShown)?
     @ObservationIgnored private let browser: any RemoteFolderBrowsing
     /// Takes the folder picked in place of opening it: Choose… of Add to; `nil` for Open folder on a server.
     @ObservationIgnored private let choose: ((String) -> Void)?
@@ -144,6 +145,11 @@ package final class RemoteFolderModel {
         self.picksFile = picksFile && choose != nil
         self.choosesPlace = choosesPlace && !picksFile && choose != nil
         self.choose = choose
+    }
+
+    /// Takes the card down: Cancel, Esc, Open or Choose.
+    package func onClose() {
+        card?.close()
     }
 
     /// The card's title: `Choose a file on <machine>` for a picker of a file, `Choose a folder on <machine>` for

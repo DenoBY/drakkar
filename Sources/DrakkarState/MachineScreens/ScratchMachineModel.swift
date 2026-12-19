@@ -9,6 +9,12 @@ package enum ScratchMachineRequest: Hashable, Sendable {
     case signIn(String)
 }
 
+/// What the machine button of the Scratch window asks of the machines.
+@MainActor
+package protocol ScratchMachineDelegate: AnyObject {
+    func perform(_ request: ScratchMachineRequest)
+}
+
 /// The machine of the Scratch window: the button after its name, the confirmation before another machine, the
 /// start that failed there.
 ///
@@ -28,14 +34,19 @@ package final class ScratchMachineModel {
     /// How the window reaches its agent on a server, when not plainly: the strip under its terminal and the word in
     /// its header; `nil` on this Mac and while the server answers.
     package var link: PaneLink?
+    /// Runs what the button asks: a start on another machine, a sign-in.
+    @ObservationIgnored package weak var delegate: (any ScratchMachineDelegate)?
     /// True while a conversation runs in the window.
-    @ObservationIgnored package var isTalking: () -> Bool = { false }
-    @ObservationIgnored package var perform: (ScratchMachineRequest) -> Void
+    @ObservationIgnored private let isTalking: () -> Bool
 
-    package init(machines: MachinesModel, current: String? = nil, perform: @escaping (ScratchMachineRequest) -> Void) {
+    /// - Parameters:
+    ///   - machines: The machines to pick from.
+    ///   - current: The machine the window's session runs on; this Mac for `nil`.
+    ///   - isTalking: True while a conversation runs in the window.
+    package init(machines: MachinesModel, current: String? = nil, isTalking: @escaping () -> Bool) {
         self.machines = machines
         self.current = current ?? machines.thisMac.name
-        self.perform = perform
+        self.isTalking = isTalking
     }
 
     /// The button shows only while there is a server to pick.
@@ -70,7 +81,7 @@ package final class ScratchMachineModel {
     private func start(on name: String) {
         current = name
         startProblem = nil
-        perform(.start(on: name))
+        delegate?.perform(.start(on: name))
     }
 
     /// The server named `old` is named `new` now: the button and the history stay on it.
@@ -99,7 +110,7 @@ package final class ScratchMachineModel {
 
     /// Sign in again… on the machine where claude did not start.
     package func signIn() {
-        perform(.signIn(current))
+        delegate?.perform(.signIn(current))
     }
 
     /// The server of a history session, `nil` for this Mac's.

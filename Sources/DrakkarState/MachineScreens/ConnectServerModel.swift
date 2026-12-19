@@ -143,23 +143,35 @@ package final class ConnectServerModel {
     /// The `~/.ssh/config` file, as the list's heading shows it.
     package let configPath: String
     /// Runs once the server is connected and checked: the setup takes over.
-    @ObservationIgnored package var onConnected: ((ConnectTarget) -> Void)?
+    @ObservationIgnored private let onConnected: (ConnectTarget) -> Void
     /// Runs when the card should close.
-    @ObservationIgnored package var onClose: (() -> Void)?
+    @ObservationIgnored private let onClose: () -> Void
     /// The names of the machines in the list, this Mac's among them: the new server takes none of them.
     package let machineNames: [String]
     /// Held by whoever shows the card, so a closed card does not keep the connection.
     @ObservationIgnored private weak var connector: (any ServerConnecting)?
 
+    /// - Parameters:
+    ///   - hosts: The hosts of the user's ssh config.
+    ///   - connector: Signs in and hands over the answers.
+    ///   - publicKey: This Mac's public key.
+    ///   - configPath: The `~/.ssh/config` file, as the list's heading shows it.
+    ///   - machineNames: The names of the machines in the list, which the new server takes none of.
+    ///   - connected: Runs once the server is connected and checked: the setup takes over.
+    ///   - closed: Runs when the card should close.
     package init(
         hosts: [SSHHostChoice],
         connector: any ServerConnecting,
         publicKey: String = "~/.ssh/id_ed25519.pub",
         configPath: String = "~/.ssh/config",
-        machineNames: [String] = []
+        machineNames: [String] = [],
+        connected: @escaping (ConnectTarget) -> Void,
+        closed: @escaping () -> Void
     ) {
         self.hosts = hosts
         self.connector = connector
+        onConnected = connected
+        onClose = closed
         self.publicKey = publicKey
         self.configPath = configPath
         self.machineNames = machineNames
@@ -183,9 +195,17 @@ package final class ConnectServerModel {
     ///   - target: The server.
     ///   - jump: The jump host of `ssh -G`, `nil` for none.
     ///   - connector: Signs in and hands over the answers.
-    package init(reconnecting target: ConnectTarget, jump: String?, connector: any ServerConnecting) {
+    ///   - closed: Runs when the card should close.
+    package init(
+        reconnecting target: ConnectTarget,
+        jump: String?,
+        connector: any ServerConnecting,
+        closed: @escaping () -> Void
+    ) {
         hosts = []
         self.connector = connector
+        onConnected = { _ in }
+        onClose = closed
         publicKey = ""
         configPath = ""
         machineNames = []
@@ -396,7 +416,7 @@ package final class ConnectServerModel {
     /// Esc and Cancel: stops what runs and closes.
     package func cancel() {
         if case .pick = stage {} else { connector?.cancel() }
-        onClose?()
+        onClose()
     }
 
     /// Show commands and Hide commands under the missing key.
@@ -497,6 +517,6 @@ package final class ConnectServerModel {
     package func connected() {
         guard let target else { return }
         stage = .connecting(.setUp)
-        onConnected?(target)
+        onConnected(target)
     }
 }

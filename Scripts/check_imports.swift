@@ -1,7 +1,8 @@
 // Checks every target's imports: a module of this package or of its dependencies only as a direct dependency the
 // manifest declares (the compiler's --explicit-target-dependency-import-check passes one that comes through another
-// dependency), and, for each target under Sources, only the modules the «Импорт» column of the module table in
-// .claude/skills/architecture/SKILL.md allows. Prints one line per violation and fails if there is any.
+// dependency; a product's modules are the ones its package's `swift package describe` lists), and, for each target
+// under Sources, only the modules the «Импорт» column of the module table in .claude/skills/architecture/SKILL.md
+// allows. Prints one line per violation and fails if there is any.
 // .claude is not in git: under CI (GitHub's runners, the checkout copy of Scripts/check_shared_linux.sh) a checkout
 // without it gets the manifest check alone; anywhere else it fails.
 // Run: swift Scripts/check_imports.swift
@@ -20,32 +21,123 @@ func fail(_ message: String) -> Never {
 
 struct Target {
     let name: String
+    /// The name its files import it by.
+    let module: String
     let path: String
-    let dependencies: Set<String>
+    let targetDependencies: [String]
+    let productDependencies: [String]
+}
+
+/// What a pipe carried, read to its end on a queue of its own.
+final class Drained: @unchecked Sendable {
+    private var data = Data()
+    private let done = DispatchSemaphore(value: 0)
+
+    init(_ handle: FileHandle) {
+        DispatchQueue.global().async {
+            self.data = handle.readDataToEndOfFile()
+            self.done.signal()
+        }
+    }
+
+    /// Waits for the pipe's end.
+    func all() -> Data {
+        done.wait()
+        return data
+    }
+}
+
+/// A run of `swift package describe --type json` on the package in a folder.
+struct Description {
+    let folder: String
+    let process = Process()
+    let output = Pipe()
+    let errors = Pipe()
+    /// Its stderr, read while its stdout is: SwiftPM held on a full stderr would never close its stdout.
+    let said: Drained
+
+    /// Starts describing the package in `folder`.
+    ///
+    /// A dependency's checkout is described with a `scratch` folder of its own, so SwiftPM writes nothing into it.
+    init(_ folder: String, scratch: URL? = nil) {
+        self.folder = folder
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+        process.arguments =
+            ["swift", "package"] + (scratch.map { ["--scratch-path", $0.path] } ?? []) + ["describe", "--type", "json"]
+        process.currentDirectoryURL = root.appendingPathComponent(folder)
+        process.standardOutput = output
+        process.standardError = errors
+        said = Drained(errors.fileHandleForReading)
+        do { try process.run() } catch { fail("Cannot run swift package describe in \(folder): \(error)") }
+    }
+
+    /// The package as SwiftPM describes it; the check fails with SwiftPM's words when it cannot.
+    func package() -> [String: Any] {
+        let data = output.fileHandleForReading.readDataToEndOfFile()
+        let said = self.said.all()
+        process.waitUntilExit()
+        if process.terminationStatus == 0,
+            let package = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        {
+            return package
+        }
+        let words = (String(bytes: said, encoding: .utf8) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let place = folder.isEmpty ? "the package" : folder
+        fail("swift package describe failed in \(place)" + (words.isEmpty ? "" : ":\n\(words)"))
+    }
+}
+
+/// The module each target of a described package is imported by, by the target's name.
+func modules(of package: [String: Any]) -> [String: String] {
+    let targets = package["targets"] as? [[String: Any]] ?? []
+    return Dictionary(
+        targets.compactMap { target in
+            guard let name = target["name"] as? String else { return nil }
+            return (name, target["c99name"] as? String ?? name)
+        },
+        uniquingKeysWith: { first, _ in first }
+    )
 }
 
 func describePackage() -> [Target] {
-    let process = Process()
-    process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-    process.arguments = ["swift", "package", "describe", "--type", "json"]
-    process.currentDirectoryURL = root
-    let output = Pipe()
-    process.standardOutput = output
-    do { try process.run() } catch { fail("Cannot run swift package describe: \(error)") }
-    let data = output.fileHandleForReading.readDataToEndOfFile()
-    process.waitUntilExit()
-    guard process.terminationStatus == 0,
-        let package = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-        let targets = package["targets"] as? [[String: Any]]
-    else { fail("swift package describe failed") }
+    let package = Description("").package()
+    guard let targets = package["targets"] as? [[String: Any]] else { fail("swift package describe listed no targets") }
     return targets.compactMap { target in
         guard let name = target["name"] as? String, let path = target["path"] as? String,
             let type = target["type"] as? String, type != "binary"
         else { return nil }
-        let dependencies =
-            (target["target_dependencies"] as? [String] ?? []) + (target["product_dependencies"] as? [String] ?? [])
-        return Target(name: name, path: path, dependencies: Set(dependencies))
+        return Target(
+            name: name,
+            module: target["c99name"] as? String ?? name,
+            path: path,
+            targetDependencies: target["target_dependencies"] as? [String] ?? [],
+            productDependencies: target["product_dependencies"] as? [String] ?? []
+        )
     }
+}
+
+/// The modules of the dependencies' checkouts: every one, and those each product holds, by the product's name.
+func describeCheckouts() -> (all: Set<String>, byProduct: [String: Set<String>]) {
+    let folders = subfolders(".build/checkouts").sorted()
+    guard !folders.isEmpty else { return ([], [:]) }
+    let scratch = FileManager.default.temporaryDirectory.appendingPathComponent("check-imports-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: scratch) }
+    let runs = folders.map { folder in
+        Description(".build/checkouts/\(folder)", scratch: scratch.appendingPathComponent(folder))
+    }
+    var all: Set<String> = []
+    var byProduct: [String: Set<String>] = [:]
+    for run in runs {
+        let package = run.package()
+        let module = modules(of: package)
+        all.formUnion(module.values)
+        for product in package["products"] as? [[String: Any]] ?? [] {
+            guard let name = product["name"] as? String else { continue }
+            let targets = product["targets"] as? [String] ?? []
+            byProduct[name, default: []].formUnion(targets.map { module[$0] ?? $0 })
+        }
+    }
+    return (all, byProduct)
 }
 
 func subfolders(_ path: String) -> [String] {
@@ -140,8 +232,24 @@ let described = describePackage()
 // Targets the manifest leaves out on this platform, the Linux host's on macOS: only the table checks them here, and an
 // import of one is under an `#if` of the other platform, whose run checks it.
 let undescribed = subfolders("Sources").filter { folder in !described.contains { $0.path == "Sources/\(folder)" } }
-let checkouts = subfolders(".build/checkouts").flatMap { subfolders(".build/checkouts/\($0)/Sources") }
-let packageModules = Set(described.map(\.name) + checkouts + described.flatMap(\.dependencies))
+let checkouts = describeCheckouts()
+let moduleByTarget = Dictionary(described.map { ($0.name, $0.module) }, uniquingKeysWith: { first, _ in first })
+// Before the first resolve (a fresh clone, CI) there are no checkouts to tell a product's modules: it is read as one
+// module of its own name, as nearly every product is, and said so.
+let unresolved = Set(described.flatMap(\.productDependencies)).subtracting(checkouts.byProduct.keys).sorted()
+if !unresolved.isEmpty {
+    print("No checkout describes \(unresolved.joined(separator: ", ")): each is read as a module of its name.")
+}
+/// The modules a target may import as its direct dependencies.
+func dependencies(of target: Target) -> Set<String> {
+    Set(target.targetDependencies.map { moduleByTarget[$0] ?? $0 })
+        .union(target.productDependencies.flatMap { checkouts.byProduct[$0] ?? [$0] })
+}
+let dependenciesByTarget = Dictionary(
+    described.map { ($0.name, dependencies(of: $0)) },
+    uniquingKeysWith: { first, _ in first }
+)
+let packageModules = Set(described.map(\.module)).union(checkouts.all).union(dependenciesByTarget.values.joined())
 let table = declaredOnly ? [:] : moduleTable(packageModules: packageModules.union(undescribed))
 if declaredOnly { print("No \(skill.path) under CI: the manifest's dependencies alone are checked.") }
 
@@ -149,8 +257,8 @@ if declaredOnly { print("No \(skill.path) under CI: the manifest's dependencies 
 var violations: [String: [String]] = [:]
 for target in described where !target.path.hasPrefix("ThirdParty/") {
     for file in swiftFiles(in: target.path) {
-        for module in imports(of: file) where module != target.name && packageModules.contains(module) {
-            if !target.dependencies.contains(module) {
+        for module in imports(of: file) where module != target.module && packageModules.contains(module) {
+            if dependenciesByTarget[target.name]?.contains(module) != true {
                 violations["\(target.name): import \(module) not declared", default: []].append(file)
             }
         }

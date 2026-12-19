@@ -155,7 +155,7 @@ enum BackgroundCommands {
         } catch let refusal {
             error = refusal
         }
-        FileHandle.standardError.write(Data("\(error)\n".utf8))
+        FileHandle.standardError.write(Data((ErrorText.of(error) + "\n").utf8))
         return 1
     }
 
@@ -170,7 +170,7 @@ enum BackgroundCommands {
             FileHandle.standardError.write(result.stderr)
             return result.status
         } catch {
-            FileHandle.standardError.write(Data("\(error)\n".utf8))
+            FileHandle.standardError.write(Data((ErrorText.of(error) + "\n").utf8))
             return 255
         }
     }

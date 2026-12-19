@@ -4,6 +4,16 @@ import DrakkarServices
 import Foundation
 import Observation
 
+/// How a file opens.
+package enum FileOpenMode: Sendable {
+    /// In its tab if one is open, else in a new tab.
+    case tab
+    /// Always a new tab, even when one is open.
+    case newTab
+    /// In its tab if one is open, else in place of the active tab.
+    case replacingActive
+}
+
 /// The files of one project: the tree of the Files panel, the file tabs of the strip, Open file and Find in files.
 ///
 /// A copy is the project's own checkout or a workspace worktree. The tree shows one copy at a
@@ -12,28 +22,7 @@ import Observation
 @MainActor
 @Observable
 package final class FilesStore {
-    /// What the tree knows about one copy.
-    package struct Listing: Sendable, Hashable {
-        /// Files git lists, tracked and new; Open file, Changes and Expand all work from them.
-        package var files: [String] = []
-        /// Ignored entries; a folder ends with `/`.
-        package var ignored: [String] = []
-        package var marks: [String: GitMark] = [:]
-        /// The lines each deleted file had, by path, for its `−N` in Changes.
-        package var deletions: [String: Int] = [:]
-        /// The commit checked out, from git's status; `nil` before the first commit or the first status.
-        package var head: String?
-        /// The commit checked out in each project of a folder of several, by the project's prefix (`web/`).
-        package var projectHeads: [String: String] = [:]
-        /// The merge or rebase stopped in the copy with files git could not merge; `nil` otherwise.
-        package var operation: GitOperation?
-        /// Folders read from disk for Project, by path without the trailing `/`; `""` is the root.
-        package var contents: [String: FolderRead] = [:]
-        /// False until git's listing arrived.
-        package var isLoaded = false
-        /// False until ``files`` and ``ignored`` arrived: a listing that failed leaves them empty.
-        package var isListed = false
-    }
+    package typealias Listing = TreeListings.Listing
 
     /// The project the store belongs to; the store does not keep it alive.
     package private(set) weak var project: ProjectStore?
@@ -85,8 +74,8 @@ package final class FilesStore {
     /// Column widths dragged in each CSV or TSV file's table, by column, while Drakkar runs.
     @ObservationIgnored package internal(set) var tableWidths: [MarkdownModeKey: [Int: Double]] = [:]
 
-    @ObservationIgnored let services: StoreServices
-    @ObservationIgnored let filesServices: FilesServices
+    @ObservationIgnored private(set) var services: StoreServices
+    @ObservationIgnored private(set) var filesServices: FilesServices
     /// How long a write runs before the file counts as saving; a quick write would only flicker.
     @ObservationIgnored var savingIndicatorDelay = Duration.milliseconds(500)
 
@@ -100,13 +89,25 @@ package final class FilesStore {
         self.services = project.services
         filesServices = services
         copyPath = project.activeTab.map(project.workspace(of:))?.path ?? project.main.path
-        search = FileSearch(files: services.files)
-        languages = FileLanguageServers(services: services)
-        treeListings = TreeListings(services: project.services, files: services.files)
-        search.store = self
-        languages.store = self
-        treeListings.store = self
+        search = FileSearch(files: services.files, project: project)
+        languages = FileLanguageServers(services: services, project: project)
+        treeListings = TreeListings(project: project, files: services.files)
+        search.delegate = self
+        languages.delegate = self
+        treeListings.delegate = self
         project.files = self
+    }
+
+    /// Goes on over the services of `project`, its place's over the new client of its server
+    /// (``ProjectStore/take(_:)``): reads, saves, the tree and the language servers go through it.
+    func takeServices(of project: ProjectStore) {
+        guard let files = project.placeScreens?.files else { return }
+        services = project.services
+        filesServices = files
+        search.files = files.files
+        treeListings.take(project.services, files: files.files)
+        let languages = languages
+        Task { await languages.take(files) }
     }
 
     // MARK: - Copies
@@ -255,16 +256,6 @@ package final class FilesStore {
         tabs.first { $0.id == activeID }
     }
 
-    /// How a file opens.
-    package enum OpenMode: Sendable {
-        /// In its tab if one is open, else in a new tab.
-        case tab
-        /// Always a new tab, even when one is open.
-        case newTab
-        /// In its tab if one is open, else in place of the active tab.
-        case replacingActive
-    }
-
     /// Opens a file of a copy in an editor tab and shows its copy in the tree.
     ///
     /// - Parameters:
@@ -278,7 +269,7 @@ package final class FilesStore {
         _ path: String,
         in copy: URL,
         at place: TextReveal.Place? = nil,
-        mode: OpenMode = .tab
+        mode: FileOpenMode = .tab
     ) -> EditorDocument {
         let existing = tabs.first { $0.copy == copy && $0.path == path }
         let wasShown = mode != .newTab && existing != nil && existing === active && copyPath == copy
@@ -472,4 +463,10 @@ package struct DeleteRequest: Sendable, Hashable {
     package var closesTabs: Bool
     /// Files the tree lists inside the folder; 0 for a file.
     package var fileCount = 0
+}
+
+extension FilesStore: FileSearchDelegate, FileLanguageServersDelegate, TreeListingsDelegate {
+    func diskChanged(_ events: [FileEvent]) {
+        languages.projectFilesChanged(events)
+    }
 }

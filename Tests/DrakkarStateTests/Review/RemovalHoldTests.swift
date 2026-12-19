@@ -89,15 +89,39 @@ struct RemovalHoldTests {
         #expect(project.removalHold(of: workspace, folders: folders, checking: .workingAgent) == nil)
     }
 
-    @Test("Each hold reads as one sentence that names the workspace, the same for the user and the agent")
+    @Test("Each hold reads as one sentence: naming the workspace to the agent, not under a notice that names it")
     func sentences() {
         #expect(WorkspaceHold.beingCreated.sentence(of: "ws-3") == "ws-3 is still being created.")
+        #expect(WorkspaceHold.beingCreated.notice == "It is still being created.")
         #expect(
             WorkspaceHold.setupRunning.sentence(of: "ws-3")
                 == "ws-3's setup or teardown is running. Try again once it ends."
         )
+        #expect(WorkspaceHold.setupRunning.notice == "Its setup or teardown is running. Try again once it ends.")
         #expect(WorkspaceHold.unsavedFiles(1).sentence(of: "ws-3") == "ws-3 has 1 unsaved file.")
+        #expect(WorkspaceHold.unsavedFiles(1).notice == "It has 1 unsaved file.")
         #expect(WorkspaceHold.unsentNotes(2).sentence(of: "ws-3") == "ws-3 has 2 unsent review notes.")
         #expect(WorkspaceHold.openDialog("Merge").sentence(of: "ws-3") == "ws-3 is open in Review's Merge dialog.")
+        #expect(WorkspaceHold.openDialog("Merge").notice == "It is open in Review's Merge dialog.")
+        #expect(WorkspaceHold.reviewBusy.notice == WorkspaceHold.reviewBusy.sentence(of: "ws-3"))
+        #expect(WorkspaceHold.gone.sentence(of: "ws-3") == "ws-3 is gone.")
+        #expect(WorkspaceHold.gone.notice == "It is gone.")
+    }
+
+    @Test("A refusal from a hold words the notice without the name; one without a hold words it as the agent reads it")
+    func refusalNotice() {
+        let held = DeleteRefusal(.agentWaitsForWorkspaces(2), of: "ws-3")
+        #expect(held.reason == "ws-3's agent is waiting for 2 workspaces.")
+        #expect(held.notice == "Its agent is waiting for 2 workspaces.")
+        let plain = DeleteRefusal(reason: "ws-3 has no branch checked out.")
+        #expect(plain.notice == plain.reason)
+    }
+
+    @Test("A refusal written without a hold reads back without one; one with a hold reads back with it")
+    func refusalCoding() throws {
+        let old = try JSONDecoder().decode(DeleteRefusal.self, from: Data(#"{"reason":"ws-3 is gone."}"#.utf8))
+        #expect(old == DeleteRefusal(reason: "ws-3 is gone."))
+        let held = DeleteRefusal(.uncommittedFiles(["a.txt"]), of: "ws-3")
+        #expect(try JSONDecoder().decode(DeleteRefusal.self, from: JSONEncoder().encode(held)) == held)
     }
 }

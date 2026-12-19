@@ -7,7 +7,8 @@ import Foundation
 /// ⌘W on a shell pane that runs a program, answered both ways.
 ///
 /// The shell lives under the scenario's root, and a claude typed there is the stand-in. Close the pane?
-/// asks; Cancel keeps the pane and the program, Close removes the pane and ends the program.
+/// asks; Cancel keeps the pane and the program, its header dragged onto claude swaps the two, and Close removes the pane
+/// and ends the program.
 enum SplitCloseScenario {
     static let scenario = Scenario(
         block: .workspaces,
@@ -21,10 +22,14 @@ enum SplitCloseScenario {
             "Sources/DrakkarServices/Process/ShellIntegration.swift",
             "Sources/DrakkarHost/Claude/AgentFiles/ClaudeShim.swift",
             "Sources/Drakkar/ThisMacHost.swift",
+            "Sources/DrakkarUI/Tabs/PaneMoving.swift",
+            "Sources/DrakkarUI/Tabs/PaneDropOverlay.swift",
+            "Sources/DrakkarUI/Panes/PaneDropZone.swift",
         ).adding(Scenarios.tabs),
         summary:
             "Split a claude tab with a shell; claude typed there is the stand-in; with sleep 300 running ⌘W asks "
-            + "Close the pane?, Cancel keeps it, Close ends it"
+            + "Close the pane?, Cancel keeps it; its header dragged over claude lights Swap and the drop trades their "
+            + "places, sleep still running; Close ends it"
     ) { s in
         let repo = try await s.prepare("Make the repository shop on main") {
             try await s.disk.makeRepository("shop")
@@ -146,6 +151,8 @@ enum SplitCloseScenario {
             try s.check(s.disk.isRunning(pid), "sleep still running", got: "it ended")
         }
 
+        try await swapByHeader(shellPane, tab: splitTab, pid: pid, in: window, s: s)
+
         try await s.step("Press ⌘W again") {
             try s.user.press("w", .command, in: window)
         } expect: {
@@ -174,6 +181,59 @@ enum SplitCloseScenario {
                 got: after.map(\.description) ?? "no file"
             )
         }
+    }
+
+    /// Drags the shell's header onto the middle of claude: Swap lights there while it is held, and the drop puts the
+    /// shell first with its program still running.
+    private static func swapByHeader(
+        _ shell: PaneModel,
+        tab: TabModel,
+        pid: Int32,
+        in window: NSWindow,
+        s: ScenarioContext
+    ) async throws {
+        let claude = try s.found(tab.orderedPanes.first { $0 !== shell }, "the claude pane")
+        var swapShown = false
+        try await s.step("Drag the shell's header onto claude and let go") {
+            let from = try paneView(of: shell, s: s)
+            let to = try paneView(of: claude, s: s)
+            let header = try s.found(
+                from.subviews.first { String(describing: type(of: $0)) == "PaneHeader" && !$0.isHidden },
+                "the shell's header"
+            )
+            let target = to.convert(to.bounds, to: nil)
+            try s.user.dragTracked(
+                header,
+                from: header.convert(NSPoint(x: header.bounds.midX, y: header.bounds.midY), to: nil),
+                to: NSPoint(x: target.midX, y: target.midY),
+                in: window
+            ) {
+                swapShown = UIProbe.subtree(window.contentView ?? NSView()).contains { view in
+                    guard (view as? NSTextField)?.stringValue == "Swap", !view.isHiddenOrHasHiddenAncestor else {
+                        return false
+                    }
+                    return target.contains(view.convert(NSPoint(x: view.bounds.midX, y: view.bounds.midY), to: nil))
+                }
+            }
+        } expect: {
+            try s.check(swapShown, "Swap lit over claude while the header was held", got: "nothing lit")
+            try s.check(
+                tab.orderedPanes.first === shell,
+                "the shell first, claude after it",
+                got: "the order as before"
+            )
+            try ScenarioCheckFailure.requireEqual(tab.orderedPanes.count, 2, "the panes of the tab")
+            try s.check(tab.focusedPane === shell, "the shell still focused", got: "another pane")
+            try s.check(s.disk.isRunning(pid), "sleep still running", got: "it ended")
+        }
+        await s.shot("swapped", of: window)
+    }
+
+    /// The view of `pane`: the pane view that holds its terminal.
+    private static func paneView(of pane: PaneModel, s: ScenarioContext) throws -> NSView {
+        var view: NSView? = try s.ui.terminal(of: pane)
+        while let current = view, String(describing: type(of: current)) != "PaneView" { view = current.superview }
+        return try s.found(view, "the view of the \(pane.kind) pane")
     }
 
     private static func requireCloseQuestion(project: ProjectStore, window: NSWindow, s: ScenarioContext) throws {

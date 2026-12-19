@@ -1,4 +1,5 @@
 import DrakkarModel
+import DrakkarProtocol
 import DrakkarServices
 import DrakkarTestSupport
 import Foundation
@@ -246,6 +247,52 @@ struct RetiredTabsTests {
         await fixture.review.undoDelete(undo)
         #expect(fixture.disk.exists(fixture.workspace.path))
         #expect(!project.tabs.flatMap(\.orderedPanes).contains { $0.id == fixture.agent.id })
+    }
+
+    @Test("A removal that put nothing in the trash keeps no tab for an Undo it does not offer")
+    func removalWithoutTrashKeepsNoTabs() async throws {
+        let fixture = try await fixture()
+        let project = fixture.project
+        let batch = UUID()
+        let folder = fixture.workspace.path
+        project.retireTabs(at: [PathKey.normalized(folder)], batch: batch)
+        #expect(project.retiredTabs[batch] != nil)
+        _ = try await fixture.disk.git("worktree", "remove", "--force", folder.path, in: fixture.disk.repo())
+        #expect(!fixture.disk.exists(folder))
+
+        await fixture.disk.app.restoreRetiredTabs(batch: batch, in: [folder])
+        #expect(project.retiredTabs.isEmpty)
+    }
+
+    @Test("A merged child the host removed without the trash keeps no tab for an Undo it does not offer")
+    func mergedChildWithoutTrashKeepsNoTabs() async throws {
+        let fixture = try await fixture()
+        let project = fixture.project
+        let app = fixture.disk.app
+        let batch = UUID()
+        let folder = fixture.workspace.path
+        let key = PathKey.normalized(folder)
+        project.removingMerged[key] = RemovingMerged(
+            name: fixture.workspace.name,
+            into: project.mainName,
+            batch: batch,
+            folders: [folder]
+        )
+        project.retireTabs(at: [key], batch: batch)
+        #expect(project.retiredTabs[batch] != nil)
+        _ = try await fixture.disk.git("worktree", "remove", "--force", folder.path, in: fixture.disk.repo())
+
+        await app.takeMerged(
+            DeleteEnded(
+                project: project.project.root,
+                workspace: folder,
+                name: fixture.workspace.name,
+                caller: fixture.agent.agentID,
+                folders: [folder],
+                outcome: .removed(result: RemovalResult(), batch: batch)
+            )
+        )
+        #expect(project.retiredTabs.isEmpty)
     }
 
     // MARK: - Server places

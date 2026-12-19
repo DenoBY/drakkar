@@ -39,17 +39,9 @@ package enum WorktreeLocation {
     ///   - home: The user's home folder.
     /// - Returns: `nil` for a relative path: workspaces then stay in that folder of the repository.
     package static func root(setting: String, home: URL) -> URL? {
-        let path = setting.trimming(.whitespaces)
-        if path == "~" {
-            return home
-        }
-        if path.hasPrefix("~/") {
-            return home.appending(path: String(path.dropFirst(2)), directoryHint: .isDirectory).standardizedFileURL
-        }
-        if path.hasPrefix("/") {
-            return URL(filePath: path, directoryHint: .isDirectory).standardizedFileURL
-        }
-        return nil
+        let path = PathKey.expandingTilde(setting.trimming(.whitespaces), home: PathKey.plain(home))
+        guard path.hasPrefix("/") else { return nil }
+        return URL(filePath: path, directoryHint: .isDirectory).standardizedFileURL
     }
 
     /// Returns the folder inside the repository that holds in-repository workspaces.

@@ -128,8 +128,7 @@ extension HostSuites.HostConformanceTests {
         let late = request.workspace.appending(path: "late.txt")
         try await host.disk.write([(file: late, data: Data("late\n".utf8))])
         let agents = await deleteAfter(merged)
-        let lost = WorkspaceHold.uncommittedFiles(["late.txt"]).sentence(of: request.told.name)
-        #expect(agents.outcome == .kept(DeleteRefusal(reason: lost)))
+        #expect(agents.outcome == .kept(DeleteRefusal(.uncommittedFiles(["late.txt"]), of: request.told.name)))
         // The user merged it in the Merge dialog, which listed no such file: it is new to them too.
         var byUser = merged
         byUser.byUser = true
@@ -143,8 +142,7 @@ extension HostSuites.HostConformanceTests {
         var elsewhere = merged
         elsewhere.target = "release"
         let moved = await deleteAfter(elsewhere)
-        let changed = WorkspaceHold.targetChanged.sentence(of: request.told.name)
-        #expect(moved.outcome == .kept(DeleteRefusal(reason: changed)))
+        #expect(moved.outcome == .kept(DeleteRefusal(.targetChanged, of: request.told.name)))
         #expect(try await host.disk.size(of: request.workspace.appending(path: "work.txt")) != nil)
         await client.disconnect()
         withExtendedLifetime(fixture) {}

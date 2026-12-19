@@ -15,7 +15,7 @@ extension TreeListings {
     /// A folder never read before that takes longer than ``loadingDelay`` shows Loading…; a folder read
     /// again keeps its rows meanwhile. A folder asked for while it is being read is read once more after.
     func readFolders(_ folders: Set<String>, in copy: URL) async {
-        guard let store else { return }
+        guard let delegate else { return }
         let busy = readingFolders[copy] ?? []
         let later = folders.intersection(busy)
         if !later.isEmpty { pendingFolders[copy, default: []].formUnion(later) }
@@ -37,8 +37,8 @@ extension TreeListings {
         var listing = listings[copy] ?? Listing()
         for (folder, read) in results { listing.contents[folder] = read }
         if listings[copy] != listing { listings[copy] = listing }
-        await store.openChains(Set(results.keys), in: copy)
-        if let again = pendingFolders.removeValue(forKey: copy)?.intersection(store.shownFolders(in: copy)),
+        await delegate.openChains(Set(results.keys), in: copy)
+        if let again = pendingFolders.removeValue(forKey: copy)?.intersection(delegate.shownFolders(in: copy)),
             !again.isEmpty
         {
             await readFolders(again, in: copy)

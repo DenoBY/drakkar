@@ -10,7 +10,8 @@ extension PlaceSheets {
         PlaceAdder.Actions(
             setUpGitAccess: { [weak self] in self?.showGitAccess(of: server) },
             initializeGit: { [weak self] in self?.initializeGit(ofProjectAt: root) },
-            chooseFolder: { [weak self] in self?.chooseFolder(on: server) }
+            chooseFolder: { [weak self] in self?.chooseFolder(on: server) },
+            closed: { [weak self] in self?.open = nil }
         )
     }
 
@@ -34,12 +35,6 @@ extension PlaceSheets {
         }
         browser.model = picker
         _ = machines.kit.show(.remoteFolder(picker))
-        // The card holds the picker, the picker its browser.
-        let close = picker.onClose
-        picker.onClose = { [browser] in
-            close()
-            _ = browser
-        }
         picker.load()
     }
 

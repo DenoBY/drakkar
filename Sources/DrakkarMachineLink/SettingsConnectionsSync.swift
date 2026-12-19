@@ -7,7 +7,7 @@ import Foundation
 /// Tells Settings › Connections where the connections go: every server with Sync connections on, the offline ones
 /// marked, and the last sync that failed with its reason.
 @MainActor
-package final class SettingsConnectionsSync {
+package final class SettingsConnectionsSync: MachineKeyChecking {
     private weak var machines: ServerMachines?
     private weak var runner: ConnectionsSyncRunner?
     private weak var settings: (any MachineSettings)?
@@ -34,13 +34,13 @@ package final class SettingsConnectionsSync {
 
     /// Tells Settings now, and again whenever a server, its consent or a sync changes.
     package func start() {
-        settings?.checkMachineKey = { [weak self] machine, path in await self?.checkKey(at: path, on: machine) }
+        settings?.machineKeys = self
         loop = ObservationLoop { [weak self] in self?.tell() }
     }
 
     /// Why the file at `path` on the server `machine` can't be an SSH connection's key there, `nil` when it can; its
     /// host looks at it and reads nothing of it.
-    private func checkKey(at path: String, on machine: String) async -> String? {
+    package func checkKey(at path: String, on machine: String) async -> String? {
         guard let client = machines?.store.link(of: machine)?.client else { return Self.noAnswer(machine) }
         do throws(HostError) {
             switch try await HostConnections(client: client).checkKey(path) {

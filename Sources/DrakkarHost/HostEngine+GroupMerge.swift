@@ -49,17 +49,14 @@ extension HostEngine {
         case .success(let (found, read)): (group, parts) = (found, read)
         }
         let folder = PathKey.normalized(group.folder)
+        let held = { (hold: WorkspaceHold) in GroupMergeDone(refusal: hold.sentence(of: name), hold: hold) }
         if !request.byUser {
             // The asking client checks its own dialogs as they are now: what it told may be a moment old.
-            if let open = dialog(at: folder, besides: origin) {
-                return refused(WorkspaceHold.openDialog(open).sentence(of: name))
-            }
+            if let open = dialog(at: folder, besides: origin) { return held(.openDialog(open)) }
             let busy = busyStatuses(in: Self.folders(of: group), besides: request.caller)
-            if !busy.isEmpty { return refused(AgentStatus.busyRefusal(of: name, statuses: busy)) }
+            if !busy.isEmpty { return held(.busy(busy)) }
         }
-        guard claimRemoval(of: folder) else {
-            return refused(WorkspaceHold.beingFinished.sentence(of: name))
-        }
+        guard claimRemoval(of: folder) else { return held(.beingFinished) }
         var done = await mergeGroupClaimed(params, group: group, parts: parts)
         deletes.removing.remove(folder)
         if done.isMerged {
@@ -149,7 +146,9 @@ extension HostEngine {
         let byAgent = !params.request.byUser
         if byAgent, delete.copy != nil { return ended(kept("Only the user deletes an agent's copy.")) }
         if byAgent, let stop = await agentStop(request, delete) { return ended(stop) }
-        if let hold = claimGroupRemoval(of: folder) { return ended(kept(hold.sentence(of: request.told.name))) }
+        if let hold = claimGroupRemoval(of: folder) {
+            return ended(GroupDeleteDone(outcome: .kept(DeleteRefusal(hold, of: request.told.name))))
+        }
         defer { deletes.removing.remove(folder) }
         let read: GroupRemovalRead
         switch await deleter.groupRead(delete, agents: deleteAgents) {
@@ -157,13 +156,14 @@ extension HostEngine {
         case .failure(let refusal): return ended(GroupDeleteDone(outcome: .kept(refusal)))
         }
         let choice = RemovalChoice(deleteBranch: request.told.branchChoice)
-        let refusal: String?
+        let refusal: DeleteRefusal?
         if byAgent {
-            refusal = await deleter.groupAgentRefusal(read, of: delete.group, choice: choice)
+            let reason = await deleter.groupAgentRefusal(read, of: delete.group, choice: choice)
+            refusal = reason.map { DeleteRefusal(reason: $0) }
         } else {
             refusal = Self.userRefusal(read, choice: choice, name: request.told.name)
         }
-        if let refusal { return ended(kept(refusal)) }
+        if let refusal { return ended(GroupDeleteDone(outcome: .kept(refusal))) }
         return await runGroupDelete(
             delete,
             request: request,
@@ -193,11 +193,11 @@ extension HostEngine {
 
     /// Why the user's Delete after a merge keeps the workspace by what was read: what the Delete dialog would ask
     /// about; `nil` when it goes.
-    private static func userRefusal(_ read: GroupRemovalRead, choice: RemovalChoice, name: String) -> String? {
+    private static func userRefusal(_ read: GroupRemovalRead, choice: RemovalChoice, name: String) -> DeleteRefusal? {
         switch read.outcome(choice) {
         case .ready: nil
-        case .blocked(let reason): reason
-        case .needsConfirmation: WorkspaceHold.needsConfirmation.sentence(of: name)
+        case .blocked(let reason): DeleteRefusal(reason: reason)
+        case .needsConfirmation: DeleteRefusal(.needsConfirmation, of: name)
         }
     }
 }

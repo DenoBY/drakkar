@@ -39,6 +39,25 @@ package enum SearchScope: Sendable, Hashable {
     case folder(String)
 }
 
+/// What Find in files needs of the files it searches.
+protocol FileSearchDelegate: AnyObject {
+    var tabs: [EditorDocument] { get }
+    /// The file tab in front.
+    var active: EditorDocument? { get }
+    /// Root of the copy the tree shows.
+    var copyPath: URL { get }
+    var excludedFolders: ExcludedFolders { get }
+    func tree(of copy: URL) -> FileTree?
+    /// Folders of a copy the tree and Open file leave out: the worktrees nested in it.
+    func hiddenPaths(of copy: URL) -> Set<String>
+    func repositories(of copy: URL) -> [CopyRepository]
+    /// Where the repositories nested in a copy start: `web/`.
+    func nestedRoots(of copy: URL) -> [String]
+    /// Opens a file of a copy in an editor tab.
+    @discardableResult
+    func open(_ path: String, in copy: URL, at place: TextReveal.Place?, mode: FileOpenMode) -> EditorDocument
+}
+
 /// Find in files (⇧⌘F): the query, where it looks and what it found, in the active copy.
 @Observable
 package final class FileSearch {
@@ -80,8 +99,10 @@ package final class FileSearch {
     /// decide what they find.
     @ObservationIgnored package var timeLimit = TextQuery.timeLimit
 
-    @ObservationIgnored weak var store: FilesStore?
-    @ObservationIgnored let files: any ProjectFiles
+    @ObservationIgnored weak var delegate: (any FileSearchDelegate)?
+    /// The project searched; the search does not keep it alive.
+    @ObservationIgnored private(set) weak var project: ProjectStore?
+    @ObservationIgnored var files: any ProjectFiles
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var loadingTask: Task<Void, Never>?
     /// Counts searches started, so a slower earlier one never shows its hits over a later one.
@@ -90,13 +111,14 @@ package final class FileSearch {
     /// Lines git returns at most; a search past it is too broad to read anyway.
     static let lineLimit = 2000
 
-    init(files: any ProjectFiles) {
+    init(files: any ProjectFiles, project: ProjectStore) {
         self.files = files
+        self.project = project
     }
 
     /// The copy the search runs in: the active tab's, else the tree's.
     package var searchedCopy: URL? {
-        store.map { $0.active?.copy ?? $0.copyPath }
+        delegate.map { $0.active?.copy ?? $0.copyPath }
     }
 
     /// The pause after a keystroke before the search runs: a search of an ordinary project takes about as long, and
@@ -126,7 +148,7 @@ package final class FileSearch {
     package func run() async {
         runs += 1
         let current = runs
-        guard let store, let copy = searchedCopy else { return }
+        guard let delegate, let copy = searchedCopy else { return }
         let query = query
         guard !query.text.isEmpty else {
             clear(copy, for: query)
@@ -154,9 +176,9 @@ package final class FileSearch {
             self.error = FilesStore.describe(error)
             return
         }
-        let ignored = store.tree(of: copy)?.ignored ?? IgnoredPaths([])
+        let ignored = delegate.tree(of: copy)?.ignored ?? IgnoredPaths([])
         // The file in the editor, whose neighbours come first in each kind of file.
-        let near = store.active.flatMap { $0.copy == copy ? $0.path : nil }
+        let near = delegate.active.flatMap { $0.copy == copy ? $0.path : nil }
         let found = await Self.hits(in: lines, query: query, ignored: ignored, near: near, within: timeLimit)
         // Re-check after await: a newer search may have started, for other text, scope, mask or copy.
         guard !Task.isCancelled, current == runs else { return }
@@ -206,7 +228,7 @@ package final class FileSearch {
     /// Runs the second pass, over the files git ignores, and adds its hits under the others, `lines` being what the
     /// first found; in a big project git reads those files for seconds, and the others show by then.
     private func addIgnored(_ run: SearchRun, after lines: [GrepLine]) async {
-        guard !isTruncated, store != nil else { return }
+        guard !isTruncated, delegate != nil else { return }
         pass = .ignored
         var request = run.request
         request.pass = .ignored
@@ -273,7 +295,7 @@ package final class FileSearch {
 
     /// The folders the project leaves out, which the search skips unless ``searchesExcluded``.
     package var excludedFolders: ExcludedFolders {
-        store?.excludedFolders ?? .standard
+        delegate?.excludedFolders ?? .standard
     }
 
     /// True when the search also reads the excluded folders: the box is ticked, or the scope is an excluded
@@ -282,7 +304,7 @@ package final class FileSearch {
         guard !includesExcluded else { return true }
         guard case .folder(let folder) = scope else { return false }
         // Each project of a folder of several is searched with exclusions from its own root: `web/build`.
-        let roots = searchedCopy.flatMap { copy in store?.nestedRoots(of: copy) } ?? []
+        let roots = searchedCopy.flatMap { copy in delegate?.nestedRoots(of: copy) } ?? []
         return excludedFolders.isExcluded(folder + "/", roots: roots)
     }
 
@@ -402,8 +424,8 @@ package final class FileSearch {
     /// - Returns: Every line of the file, uncoloured; the hit's own line alone, numbered as in the file, when the
     ///   file is larger than the editor opens, cannot be read, or no longer reaches the hit's line.
     package func preview(of hit: SearchHit) async -> SearchPreview {
-        guard let copy, let store else { return SearchPreview(first: hit.line, lines: [hit.text]) }
-        if let open = store.tabs.first(where: { $0.copy == copy && $0.path == hit.path }), open.content == .text {
+        guard let copy, let delegate else { return SearchPreview(first: hit.line, lines: [hit.text]) }
+        if let open = delegate.tabs.first(where: { $0.copy == copy && $0.path == hit.path }), open.content == .text {
             return await Self.file(of: hit, in: open.buffer)
         }
         // A hit in a dump larger than the editor opens shows its own line, without reading the dump.
@@ -485,8 +507,8 @@ package final class FileSearch {
 
     /// Opens a hit in the editor: ↵ in its tab or in place of the active one, ⌘↵ in a new tab.
     package func open(_ hit: SearchHit, newTab: Bool) {
-        guard let store, let copy else { return }
-        store.open(
+        guard let delegate, let copy else { return }
+        delegate.open(
             hit.path,
             in: copy,
             at: .line(hit.line, column: hit.range.location, length: hit.range.length),

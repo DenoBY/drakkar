@@ -111,9 +111,12 @@ extension InboxStore {
         // A change made here, such as a task's card, is in the files before they are read.
         await writesEnded()
         guard let client = serverInboxes[host]?.client else { return }
+        let changes = localChanges
         guard let read = await HostInbox(client: client).all() else { return }
         // Re-check after await: the server may have gone, or stopped answering, meanwhile.
         guard var source = serverInboxes[host], source.client === client else { return }
+        // A change made meanwhile may not be in this read.
+        guard changes == localChanges else { return await reloadServer(host) }
         let sorted = read.sorted(by: InboxStore.isNewer)
         let isFirst = !source.isRead
         let news = isFirst ? [] : sorted.filter { !source.known.contains($0.id) }

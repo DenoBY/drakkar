@@ -88,13 +88,36 @@ struct AgentTurnsTests {
 
     /// The status the host's snapshot of `agents` gives the agent of `pane-1`.
     private func snapshotStatus(of host: InProcessHost) async throws -> AgentStatus? {
+        try await snapshotRecord(of: host)?.status
+    }
+
+    /// The record the host's snapshot of `agents` gives the agent of `pane-1`.
+    private func snapshotRecord(of host: InProcessHost) async throws -> AgentRecord? {
         let client = try await client(of: host)
         var deliveries = await client.events([.agents]).makeAsyncIterator()
         let first = try await deliveries.next()
         await client.disconnect()
         guard case .snapshot(_, let snapshots) = first else { return nil }
         let records = try #require(snapshots.first?.payload).decode([AgentRecord].self)
-        return records.first { $0.agentID == "pane-1" }?.status
+        return records.first { $0.agentID == "pane-1" }
+    }
+
+    @Test("The snapshot tells an agent's own status and its hold apart: a client's own hold may be let go since")
+    func snapshotHoldApart() async throws {
+        let host = InProcessHost()
+        await hook("UserPromptSubmit", #","prompt":"split it""#, on: host)
+        await hook("Stop", #","last_assistant_message":"Created.""#, on: host)
+        // The engine's own count, which finds no such workspace, waits until the snapshot is read.
+        let (gate, open) = AsyncStream.makeStream(of: Void.self)
+        defer { open.finish() }
+        _ = host.engine.hookOrder.enqueue { for await _ in gate {} }
+        let children = ChildHolds(workspaces: 1, names: ["ws-1"], holding: ["ws-1"])
+        await host.engine.take(.children(children), of: "pane-1", origin: nil)
+        #expect(await host.engine.turns["pane-1"]?.turn.displayStatus == .waiting(agents: 0, workspaces: 1))
+        let record = try #require(try await snapshotRecord(of: host))
+        #expect(record.status == .done)
+        #expect(record.hold?.workspaces == 1)
+        #expect(record.hold?.names == ["ws-1"])
     }
 
     @Test("An agent that does not wake once its background work ended is done, and the host tells why")

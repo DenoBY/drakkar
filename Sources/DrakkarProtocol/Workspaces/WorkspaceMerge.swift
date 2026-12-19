@@ -275,6 +275,8 @@ package struct MergeStop: Codable, Hashable, Sendable {
     package var rightBeforeGit: Bool
     /// True for a stop its asker asked for (`workspace.merge.stop`), which no longer waits for it: nothing tells of it.
     package var byAsker: Bool
+    /// What keeps the workspace, when a hold does.
+    package var hold: WorkspaceHold?
 
     package init(
         reason: String,
@@ -283,7 +285,8 @@ package struct MergeStop: Codable, Hashable, Sendable {
         uncommittedInTarget: Int? = nil,
         closesDialog: Bool = false,
         rightBeforeGit: Bool = false,
-        byAsker: Bool = false
+        byAsker: Bool = false,
+        hold: WorkspaceHold? = nil
     ) {
         self.reason = reason
         self.git = git
@@ -292,11 +295,22 @@ package struct MergeStop: Codable, Hashable, Sendable {
         self.closesDialog = closesDialog
         self.rightBeforeGit = rightBeforeGit
         self.byAsker = byAsker
+        self.hold = hold
+    }
+
+    /// The stop for the refusal of a Delete about the workspace, with its hold.
+    package init(_ refusal: DeleteRefusal) {
+        self.init(reason: refusal.reason, hold: refusal.hold)
     }
 
     /// Why it did not run in the client's words: git's error as ``ErrorText`` words it, else the host's sentence.
     package var sentence: String {
         git.map(ErrorText.of) ?? reason
+    }
+
+    /// ``sentence`` under a notice whose title names the workspace: a hold's without the name.
+    package var notice: String {
+        git.map(ErrorText.of) ?? hold?.notice ?? reason
     }
 }
 

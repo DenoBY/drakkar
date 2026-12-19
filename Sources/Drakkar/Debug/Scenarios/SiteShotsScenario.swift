@@ -529,6 +529,12 @@ enum SiteShotsScenario {
             "Scripts/replay-claude.py",
             "Scripts/replay/site.py",
             "Sources/Drakkar/Debug/Scenarios/DemoFolders.swift",
+            "Sources/Drakkar/Debug/Scenarios/SiteShotsScenario+Ask.swift",
+            "Sources/Drakkar/Debug/Scenarios/SiteShotsScenario+Docs.swift",
+            "Sources/Drakkar/Debug/Scenarios/SiteShotsScenario+DocsPages.swift",
+            "Sources/Drakkar/Debug/Scenarios/SiteShotsScenario+Features.swift",
+            "Sources/Drakkar/Debug/Scenarios/SiteShotsScenario+Inbox.swift",
+            "Sources/Drakkar/Debug/Scenarios/SiteShotsScenario+Welcome.swift",
         ),
         summary: "Pictures and films for the website and the docs: three real Claude Code agents in workspaces, "
             + "Review with notes sent to the agent, Sessions, the Git log, Files, the Backlog, the Inbox, a server, "

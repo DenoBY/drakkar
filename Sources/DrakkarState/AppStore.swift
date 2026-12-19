@@ -290,6 +290,8 @@ package final class AppStore {
     /// Processes of agents whose panes Drakkar closed, with the session each ran, while the registry still lists
     /// them: a pid that comes back on another session is another process.
     @ObservationIgnored var stoppedAgents: [Int32: String] = [:]
+    /// How a resume waits for the processes of ``stoppedAgents`` on its session to be gone.
+    @ObservationIgnored var stoppedAgentWait = StoppedAgentWait()
     /// This Mac's host keeping the Mac awake while its own agents and automation runs work.
     @ObservationIgnored package let thisMacAwake: ThisMacAwake
     /// Deleted worktrees waiting for Undo or the purge.
@@ -1051,7 +1053,7 @@ package final class AppStore {
         pane.isQuietAfterRestore = false
     }
 
-    /// Takes the status and usage the host last knew of each agent in a pane, for the notices its journal no
+    /// Takes the status, hold and usage the host last knew of each agent in a pane, for the notices its journal no
     /// longer holds: an agent whose status changed meanwhile would otherwise stay as it was.
     ///
     /// A record of a session the pane no longer runs, or of a pane whose process ended, changes no status.
@@ -1062,9 +1064,12 @@ package final class AppStore {
             // A record of the pane's last session, or of an agent that exited since, is not this one's.
             guard pane.exit == nil, pane.sessionID == record.sessionID else { continue }
             if let usage = record.usage { noteUsage(usage, ofAgent: agentID) }
-            guard let status = record.status, pane.status != status else { continue }
+            guard let status = record.status else { continue }
+            let hold = record.hold ?? pane.turn.hold
+            guard pane.status != status || pane.turn.hold != hold else { continue }
             let before = pane.displayStatus
             pane.status = status
+            pane.changeTurn { $0.hold = hold }
             statusChanged(of: agent, from: before)
         }
     }
@@ -1874,6 +1879,20 @@ extension AppStore: TrashKeeperDelegate {
         noteBatchPurgedInBacklogs(batch)
         inbox.record(.batchPurged(batch))
         forgetRetiredTabs(of: batch)
+    }
+
+    /// Forgets the names the user gave the workspaces at `folders`: a workspace a typed name makes in one of them
+    /// before the next listing would take the name.
+    func foldersPurged(_ folders: [URL]) {
+        let purged = Set(folders.map(PathKey.normalized))
+        var seen: Set<ObjectIdentifier> = []
+        for store in allStores + placeStores where seen.insert(ObjectIdentifier(store)).inserted {
+            store.forgetGoneNames(
+                preferences(for: store.project.root).workspaceNames,
+                keeping: Set(store.workspaces.map { PathKey.normalized($0.path) }),
+                purged: purged
+            )
+        }
     }
 }
 

@@ -9,7 +9,7 @@ import Observation
 /// before installing, and installs again when a failed download's proxy changes.
 @Observable
 @MainActor
-package final class SetupProxy {
+package final class SetupProxy: ProxyEditorDelegate {
     /// The server set up.
     package let server: String
     /// The server's own fields.
@@ -28,7 +28,7 @@ package final class SetupProxy {
         self.source = source
         self.server = server
         editor = ProxyEditor(machine: .server(server), source: source)
-        editor.onCommit = { [weak self] in self?.typed() }
+        editor.delegate = self
         if isNew, mode == .same, source.sameAsMac.proxy?.isLoopback == true { source.setServerMode(server, .none) }
     }
 
@@ -78,7 +78,7 @@ package final class SetupProxy {
     }
 
     /// The fields were saved: an address that can be used makes the server's own proxy the one, as on Install.
-    private func typed() {
+    package func proxyEditorSaved(_ editor: ProxyEditor) {
         guard isOpen, mode != .custom, editor.value.problem == nil else { return }
         source.setServerMode(server, .custom)
     }

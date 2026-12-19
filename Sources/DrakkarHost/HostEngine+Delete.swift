@@ -47,8 +47,8 @@ struct EngineDeletes {
         /// The clients whose answer it waits for.
         var waiting: Set<String>
         /// Why a client keeps the workspace, once one said so.
-        var kept: String?
-        var answered: CheckedContinuation<String?, Never>
+        var kept: DeleteRefusal?
+        var answered: CheckedContinuation<DeleteRefusal?, Never>
     }
 }
 
@@ -72,12 +72,10 @@ extension HostEngine {
             return .refused(DeleteRefusal(reason: "Only the agent of \(request.told.name) defers its Delete here."))
         }
         if let open = dialog(at: key) {
-            return .refused(DeleteRefusal(reason: WorkspaceHold.openDialog(open).sentence(of: name)))
+            return .refused(DeleteRefusal(.openDialog(open), of: name))
         }
         let busy = busyStatuses(in: [key], besides: request.caller)
-        if !busy.isEmpty {
-            return .refused(DeleteRefusal(reason: AgentStatus.busyRefusal(of: request.told.name, statuses: busy)))
-        }
+        if !busy.isEmpty { return .refused(DeleteRefusal(.busy(busy), of: name)) }
         switch await deleter.check(request, agents: deleteAgents) {
         case .success(let checked):
             // Re-check after await: the agent may have asked again or gone meanwhile.
@@ -108,19 +106,17 @@ extension HostEngine {
         let request = params.request
         let name = request.told.name
         let key = PathKey.normalized(request.workspace)
-        let refused = { (reason: String) in DeleteDone(outcome: .kept(DeleteRefusal(reason: reason))) }
+        let refused = { (refusal: DeleteRefusal) in DeleteDone(outcome: .kept(refusal)) }
         // Deleting its own folder now would end the call: that Delete waits for the end of its turn.
         if let own = places.workspace(of: request.caller).map({ PathKey.normalized(URL(filePath: $0.folder)) }),
             PathKey.isWithin(own, key)
         {
-            return refused("\(name) is the asking agent's own workspace: it goes once the agent's turn ends.")
+            return refused(DeleteRefusal(.askersOwn, of: name))
         }
-        if let open = dialog(at: key) { return refused(WorkspaceHold.openDialog(open).sentence(of: name)) }
+        if let open = dialog(at: key) { return refused(DeleteRefusal(.openDialog(open), of: name)) }
         let busy = busyStatuses(in: [key], besides: request.caller)
-        if !busy.isEmpty { return refused(AgentStatus.busyRefusal(of: name, statuses: busy)) }
-        guard claimRemoval(of: key) else {
-            return refused(WorkspaceHold.beingFinished.sentence(of: name))
-        }
+        if !busy.isEmpty { return refused(DeleteRefusal(.busy(busy), of: name)) }
+        guard claimRemoval(of: key) else { return refused(DeleteRefusal(.beingFinished, of: name)) }
         defer { deletes.removing.remove(key) }
         let undo = params.undoSeconds.map(EngineTrash.clientUndo(seconds:))
         let done = await deleter.deleteNow(request, agents: deleteAgents, undo: undo) { folders, batch in
@@ -128,7 +124,7 @@ extension HostEngine {
                 return kept
             }
             // Re-check after await: a dialog may have opened about it while the clients answered.
-            return await self.dialog(at: key).map { WorkspaceHold.openDialog($0).sentence(of: name) }
+            return await self.dialog(at: key).map { DeleteRefusal(.openDialog($0), of: name) }
         }
         // The other clients learn of it too, and the one that asked once its answer is lost with its connection.
         tellEnd(of: request, done.outcome, carried: done.carried, target: done.target, delete: params.id)
@@ -157,7 +153,7 @@ extension HostEngine {
         let name = request.told.name
         let key = PathKey.normalized(request.workspace)
         guard claimRemoval(of: key) else {
-            return DeleteDone(outcome: .kept(DeleteRefusal(reason: WorkspaceHold.beingFinished.sentence(of: name))))
+            return DeleteDone(outcome: .kept(DeleteRefusal(.beingFinished, of: name)))
         }
         defer { deletes.removing.remove(key) }
         let undo = params.undoSeconds.map(EngineTrash.clientUndo(seconds:))
@@ -168,7 +164,7 @@ extension HostEngine {
             }
             // Re-check after await: another client's dialog may have opened about it while the clients answered; the
             // asking client's closes as its Delete starts.
-            return await self.dialog(at: key, besides: origin).map { WorkspaceHold.openDialog($0).sentence(of: name) }
+            return await self.dialog(at: key, besides: origin).map { DeleteRefusal(.openDialog($0), of: name) }
         }
         tellEnd(of: request, done.outcome, carried: done.carried, target: done.target, delete: params.id)
         return done
@@ -186,8 +182,8 @@ extension HostEngine {
         let name = request.told.name
         let key = PathKey.normalized(request.workspace)
         // Its end is told with its id, kept before it ran too: the client that asked forgets it then.
-        let refused = { (reason: String) in
-            let done = DeleteDone(outcome: .kept(DeleteRefusal(reason: reason)))
+        let refused = { (refusal: DeleteRefusal) in
+            let done = DeleteDone(outcome: .kept(refusal))
             self.tellEnd(of: request, done.outcome, carried: nil, target: nil, delete: params.id)
             return done
         }
@@ -195,16 +191,12 @@ extension HostEngine {
         if let own = places.workspace(of: request.caller).map({ PathKey.normalized(URL(filePath: $0.folder)) }),
             PathKey.isWithin(own, key)
         {
-            return refused("\(request.told.name) is the asking agent's own workspace: it goes once its turn ends.")
+            return refused(DeleteRefusal(.askersOwn, of: name))
         }
         // The user's Merge dialog closes as its merge went in.
         let besides = merged.byUser ? origin : nil
-        if let open = dialog(at: key, besides: besides) {
-            return refused(WorkspaceHold.openDialog(open).sentence(of: name))
-        }
-        guard claimRemoval(of: key) else {
-            return refused(WorkspaceHold.beingFinished.sentence(of: name))
-        }
+        if let open = dialog(at: key, besides: besides) { return refused(DeleteRefusal(.openDialog(open), of: name)) }
+        guard claimRemoval(of: key) else { return refused(DeleteRefusal(.beingFinished, of: name)) }
         defer { deletes.removing.remove(key) }
         let undo = params.undoSeconds.map(EngineTrash.clientUndo(seconds:))
         let done = await deleter.deleteAfterMerge(request, merged, agents: deleteAgents, undo: undo) { folders, batch in
@@ -212,7 +204,7 @@ extension HostEngine {
                 return kept
             }
             // Re-check after await: a dialog may have opened about it while the clients answered.
-            return await self.dialog(at: key, besides: besides).map { WorkspaceHold.openDialog($0).sentence(of: name) }
+            return await self.dialog(at: key, besides: besides).map { DeleteRefusal(.openDialog($0), of: name) }
         }
         tellEnd(of: request, done.outcome, carried: done.carried, target: done.target, delete: params.id)
         return done
@@ -256,18 +248,18 @@ extension HostEngine {
         let key = PathKey.normalized(request.workspace)
         // Re-check after the wait: a dialog may be open about it now, the agent may work again.
         if let open = dialog(at: key) {
-            tellEnd(of: deferred, .kept(DeleteRefusal(reason: WorkspaceHold.openDialog(open).sentence(of: name))))
+            tellEnd(of: deferred, .kept(DeleteRefusal(.openDialog(open), of: name)))
             return
         }
         guard claimRemoval(of: key) else {
-            tellEnd(of: deferred, .kept(DeleteRefusal(reason: WorkspaceHold.beingFinished.sentence(of: name))))
+            tellEnd(of: deferred, .kept(DeleteRefusal(.beingFinished, of: name)))
             return
         }
         defer { deletes.removing.remove(key) }
         let ran = await deleter.run(deferred, agents: deleteAgents) { folders, batch in
             if let kept = await self.askToRetire(request, folders: folders, batch: batch) { return kept }
             // Re-check after await: a dialog may have opened about it while the clients answered.
-            return await self.dialog(at: key).map { WorkspaceHold.openDialog($0).sentence(of: name) }
+            return await self.dialog(at: key).map { DeleteRefusal(.openDialog($0), of: name) }
         }
         tellEnd(of: deferred, ran.outcome, carried: ran.carried, target: ran.target)
     }
@@ -278,7 +270,7 @@ extension HostEngine {
     /// - Returns: Why a client keeps the workspace, one that did not answer in time too (its tabs may stay open there);
     ///   `nil` once they retired the tabs, or when no client follows.
     private func askToRetire(_ request: WorkspaceDeleteRequest, folders: [URL], batch: UUID, delete: UUID? = nil)
-        async -> String?
+        async -> DeleteRefusal?
     {
         let retiring = DeleteRetiring(
             id: UUID(),
@@ -298,7 +290,7 @@ extension HostEngine {
     ///
     /// - Returns: Why a client keeps the workspace, one that did not answer in time too; `nil` once they retired the
     ///   tabs, or when no client follows.
-    func askToRetire(_ retiring: DeleteRetiring) async -> String? {
+    func askToRetire(_ retiring: DeleteRetiring) async -> DeleteRefusal? {
         let waiting = subscribers(of: .workspaces)
         guard !waiting.isEmpty else { return nil }
         let id = retiring.id
@@ -316,7 +308,7 @@ extension HostEngine {
     func retired(_ params: DeleteRetiredParams, by origin: String) {
         guard var ask = deletes.asks[params.id] else { return }
         ask.waiting.remove(origin)
-        ask.kept = ask.kept ?? params.kept
+        ask.kept = ask.kept ?? params.refusal
         deletes.asks[params.id] = ask
         if ask.waiting.isEmpty || ask.kept != nil { endAsk(params.id) }
     }
@@ -392,7 +384,8 @@ extension HostEngine {
     /// Ends the ask `id`; `unanswered` is the reason it keeps the workspace when a client has not answered yet.
     private func endAsk(_ id: UUID, unanswered: String? = nil) {
         guard let ask = deletes.asks.removeValue(forKey: id) else { return }
-        ask.answered.resume(returning: ask.kept ?? (ask.waiting.isEmpty ? nil : unanswered))
+        let silent = ask.waiting.isEmpty ? nil : unanswered.map { DeleteRefusal(reason: $0) }
+        ask.answered.resume(returning: ask.kept ?? silent)
     }
 
     /// Tells the clients how a deferred Delete ended, and what it carried of the workspace's agent files.

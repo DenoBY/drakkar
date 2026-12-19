@@ -36,13 +36,13 @@ package struct AgentFilesSync: AgentFilesSyncing {
     /// Tries, 100 ms apart, to take the lock another Drakkar holds: a removal waits for the check.
     static let lockTries = 20
 
-    private let git: any GitClient
+    let git: any GitClient
     /// The agents whose files a record names.
-    private let agents: AgentRegistry
+    let agents: AgentRegistry
     /// Copies one file as the machine copies: a clone where its disk can.
     private let copyFile: AgentFileTree.FileCopy
     /// Reads and writes the files, hashing them as the machine hashes.
-    private let tree: AgentFileTree
+    let tree: AgentFileTree
     private let log: DrakkarLog
     /// One carry or check at a time on this host.
     private let gate = TurnGate()
@@ -852,7 +852,7 @@ package struct AgentFilesSync: AgentFilesSyncing {
         }
     }
 
-    private func gitCall<T>(_ body: () async throws -> T) async throws(AgentFilesError) -> T {
+    func gitCall<T>(_ body: () async throws -> T) async throws(AgentFilesError) -> T {
         do {
             return try await body()
         } catch {
@@ -897,11 +897,10 @@ package struct AgentFilesSync: AgentFilesSyncing {
     }
 
     /// The files a copy syncs: the roots its record took, whatever the project's list says now, with what
-    /// its agent never carries.
+    /// the agents never carry (``AgentRegistry/fileSet(syncing:)``), whichever agent the record names.
     static func fileSet(of record: AgentFilesRecord, agents: AgentRegistry) -> AgentFileSet {
-        // A record of an agent this build lacks keeps to the default agent's rules of what never goes.
-        let set = agents.fileSet(agent: record.agent) ?? agents[.defaultAgent]?.files
-        return (set ?? AgentFileSet(agent: record.agent, reader: record.agent, roots: [], neverCarried: []))
+        (agents.fileSet(syncing: record.roots)
+            ?? AgentFileSet(agent: record.agent, reader: record.agent, roots: [], neverCarried: []))
             .with(roots: record.roots)
     }
 

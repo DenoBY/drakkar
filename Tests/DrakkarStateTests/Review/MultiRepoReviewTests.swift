@@ -303,6 +303,31 @@ struct MultiRepoReviewTests {
         #expect(review.compareLabel == ReviewCompareLabel(branch: "feature/login", base: "main", opensBaseList: false))
     }
 
+    @Test("A project's picture renamed unchanged shows as pictures vs develop, not as text without changes")
+    func renamedPictureInProject() async throws {
+        let (disk, root) = try await plainRoot(["backend", "frontend"])
+        let backendRoot = disk.repo("ivroshe/backend")
+        let picture = "png\u{0}finished"
+        try await disk.git("switch", "--quiet", "-c", "develop", in: backendRoot)
+        try disk.write("public/email/game-finished.png", picture, in: backendRoot)
+        try await disk.commitAll("Add the picture", in: backendRoot)
+        for member in root.members { await member.refreshGit() }
+        let model = try await workspace(disk, root, ["backend", "frontend"], bases: ["backend": "develop"])
+        let backend = model.path.appending(path: "backend")
+        try await disk.git("mv", "public/email/game-finished.png", "public/email/mini-app-finished.png", in: backend)
+        let path = "backend/public/email/mini-app-finished.png"
+        let review = disk.center.store(for: root)
+
+        review.review(model)
+        #expect(await loaded(review, files: 1))
+        #expect(review.comparison == .sinceBase)
+        review.select(path)
+
+        #expect(await eventually { review.selection?.file.path == path })
+        #expect(review.selection?.diff.unreadable == .binary)
+        #expect(review.selection?.pictures?.before == .bytes(Data(picture.utf8)))
+    }
+
     @Test("Diff with a project's branch shows the folder's Review of your branch on that project")
     func reviewAgainstProjectBranch() async throws {
         let (disk, root) = try await plainRoot(["api", "web"])

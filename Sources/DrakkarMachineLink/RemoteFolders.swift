@@ -224,12 +224,8 @@ final class RemoteFolders: RemoteFolderBrowsing {
 
     /// `~/projects/` with the server's home for `~`; an absolute path as it is.
     static func resolved(_ path: String, home: URL) -> URL {
-        let trimmed = path.trimmingCharacters(in: .whitespaces)
-        if trimmed == "~" || trimmed.hasPrefix("~/") {
-            let rest = trimmed.dropFirst(trimmed == "~" ? 1 : 2)
-            return rest.isEmpty ? home : home.appending(path: String(rest), directoryHint: .isDirectory)
-        }
-        return URL(filePath: trimmed.isEmpty ? "/" : trimmed, directoryHint: .isDirectory)
+        let expanded = PathKey.expandingTilde(path.trimmingCharacters(in: .whitespaces), home: PathKey.plain(home))
+        return URL(filePath: expanded.isEmpty ? "/" : expanded, directoryHint: .isDirectory)
     }
 
     /// What the picker says of the folders of the machine `hostId` that are projects this Mac knows, by the

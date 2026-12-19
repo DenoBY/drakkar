@@ -193,7 +193,7 @@ extension ReviewStore {
             group: facts.group.id,
             checking: .running
         ) {
-            notice = .failure(title: "\(workspace.name) not deleted", detail: hold.sentence(of: workspace.name))
+            notice = .failure(title: "\(workspace.name) not deleted", detail: hold.notice)
             return
         }
         let confirmed = GroupDeleteConfirmation(key: hostKey, read: facts.read, choice: choice)
@@ -230,7 +230,7 @@ extension ReviewStore {
         }
         // Re-check after await: the workspace may have gone meanwhile.
         guard isCurrent(workspace) else {
-            notice = .failure(title: "\(workspace.name) not deleted", detail: "\(workspace.name) is gone.")
+            notice = .failure(title: "\(workspace.name) not deleted", detail: WorkspaceHold.gone.notice)
             return .notAsked
         }
         let id = UUID()
@@ -264,7 +264,7 @@ extension ReviewStore {
             if let approval = done.approval {
                 notice = .failure(title: "\(workspace.name) not deleted: it changed", detail: approval.change)
             } else {
-                notice = .failure(title: "\(workspace.name) not deleted", detail: refusal.reason)
+                notice = .failure(title: "\(workspace.name) not deleted", detail: refusal.notice)
             }
         case .removed(let removal):
             await show(removal, of: workspace, group: group, retired: retired?.folders)

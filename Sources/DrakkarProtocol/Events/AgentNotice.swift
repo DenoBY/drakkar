@@ -32,6 +32,9 @@ package struct AgentRecord: Codable, Hashable, Sendable {
     /// The status of its turn as the host follows it (``AgentTurn/status``, not as it shows) for an agent in a pane,
     /// else the status its last event put it in; `nil` before one did.
     package var status: AgentStatus?
+    /// What the workspaces the agent created hold of the turn the host follows, `nil` for an agent it follows none
+    /// of, and from a host that tells only ``status`` with its hold in it.
+    package var hold: AgentHold?
     /// The last its status line reported.
     package var usage: AgentUsage?
     /// When the host last heard of it.
@@ -43,6 +46,7 @@ package struct AgentRecord: Codable, Hashable, Sendable {
         agentID: String?,
         sessionID: String,
         status: AgentStatus?,
+        hold: AgentHold? = nil,
         usage: AgentUsage?,
         at: Date,
         workspace: AgentWorkspace? = nil
@@ -50,6 +54,7 @@ package struct AgentRecord: Codable, Hashable, Sendable {
         self.agentID = agentID
         self.sessionID = sessionID
         self.status = status
+        self.hold = hold
         self.usage = usage
         self.at = at
         self.workspace = workspace

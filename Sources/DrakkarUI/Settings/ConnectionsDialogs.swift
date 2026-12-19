@@ -155,7 +155,7 @@ final class ConnectionsDialogs {
             label: "Path on \(machine)"
         )
         let problem = TextLabel("", font: Typography.row, color: Theme.Color.statusError).wraps()
-        let choose = model.chooseMachineFile == nil ? nil : ChromeButton("Choose…", style: .secondary)
+        let choose = model.machineFiles == nil ? nil : ChromeButton("Choose…", style: .secondary)
         let body = TextDialogBody(
             [
                 label, ConnectionFieldPart(box, trailing: choose),
@@ -189,7 +189,7 @@ final class ConnectionsDialogs {
             isRunning = true
             Task { [weak self] in
                 guard let self else { return }
-                if !path.isEmpty, let refused = await self.model.checkMachineKey(machine, path) {
+                if !path.isEmpty, let refused = await self.model.machineKeys?.checkKey(at: path, on: machine) {
                     isRunning = false
                     problem?.stringValue = refused
                     view?.needsLayout = true
@@ -212,14 +212,12 @@ final class ConnectionsDialogs {
             action?.isEnabled = path.isEmpty || SSHServer.isKeyPath(path)
         }
         let delegate = ConnectionFieldDelegate(onChange: pathChanged, onReturn: confirm, onCancel: dismiss)
-        if let pick = model.chooseMachineFile {
-            choose?.onPress = { [weak box, weak problem] in
-                guard let box else { return }
-                pick(machine, box.field.stringValue) { [weak box, weak problem] path in
-                    box?.field.stringValue = path
-                    problem?.stringValue = ""
-                    pathChanged()
-                }
+        choose?.onPress = { [weak self, weak box, weak problem] in
+            guard let box, let files = self?.model.machineFiles else { return }
+            files.chooseFile(on: machine, from: box.field.stringValue) { [weak box, weak problem] path in
+                box?.field.stringValue = path
+                problem?.stringValue = ""
+                pathChanged()
             }
         }
         box.field.delegate = delegate

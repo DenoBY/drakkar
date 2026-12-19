@@ -44,7 +44,9 @@ extension ReviewStore {
     /// - Returns: What the agent reads.
     func deleteForAgent(_ workspace: WorkspaceModel, caller: String, ask: HostChangeAsk) async -> MCPToolResult {
         let name = project?.toolName(of: workspace) ?? workspace.name
-        guard let project, let app = project.app else { return Self.notDeleted(AgentDelete.gone(name), name: name) }
+        guard let project, let app = project.app else {
+            return Self.notDeleted(WorkspaceHold.gone.sentence(of: name), name: name)
+        }
         let key = PathKey.normalized(workspace.path)
         let holds = !isRunning && project.finishingByUser.insert(key).inserted
         var facts = WorkspaceChangeFacts(workspace: key)
@@ -95,7 +97,7 @@ extension ReviewStore {
         }
         // Re-check after await: the workspace may have been deleted meanwhile.
         guard isCurrent(workspace), let app = project?.app else {
-            facts.hold = .kept(AgentDelete.gone(workspace.name))
+            facts.hold = .held(.gone)
             return facts
         }
         let undo = HostWorkspaceDeletes.seconds(of: app.trash.undo)
@@ -375,9 +377,9 @@ extension ReviewStore {
         let title = Self.keptTitle(name, merged: merged)
         if let files = refusal.agentFiles {
             let folder = listedPath(of: files.worktree)
-            notice = .keptAgentFiles(title: title, detail: refusal.reason, workspace: folder, file: files.file)
+            notice = .keptAgentFiles(title: title, detail: refusal.notice, workspace: folder, file: files.file)
         } else {
-            notice = .failure(title: title, detail: refusal.reason)
+            notice = .failure(title: title, detail: refusal.notice)
         }
     }
 

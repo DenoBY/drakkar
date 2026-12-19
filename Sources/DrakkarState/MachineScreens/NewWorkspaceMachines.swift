@@ -58,7 +58,7 @@ package final class NewWorkspaceMachines {
     package var addable: [String]
     /// The branches origin has, for Use origin/<branch>.
     package var originBranches: Set<String>
-    @ObservationIgnored package var perform: (NewWorkspaceMachineAction) -> Void
+    @ObservationIgnored package let perform: (NewWorkspaceMachineAction) -> Void
 
     /// Creates the row of `project` on `places`, this Mac first.
     ///

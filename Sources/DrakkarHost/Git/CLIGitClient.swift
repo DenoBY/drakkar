@@ -314,7 +314,23 @@ package struct CLIGitClient: GitClient {
         in repository: URL
     ) async throws -> [FileDiff] {
         let format = GitOutput.unifiedDiffArguments(contextLines: contextLines)
-        return GitParser.unifiedDiff(try await diffOutput(target, format: format, paths: paths, in: repository))
+        var diffs = GitParser.unifiedDiff(try await diffOutput(target, format: format, paths: paths, in: repository))
+        try await markBinariesWithoutPatch(&diffs, of: target, in: repository)
+        return diffs
+    }
+
+    /// Marks binary the files git printed no patch for: a binary renamed or copied unchanged, or with only its mode
+    /// changed, has no `Binary files` line, and only numstat tells it from text.
+    private func markBinariesWithoutPatch(_ diffs: inout [FileDiff], of target: DiffTarget, in repository: URL)
+        async throws
+    {
+        let unsure = diffs.indices.filter { diffs[$0].hunks.isEmpty && diffs[$0].unreadable == nil }
+        guard !unsure.isEmpty else { return }
+        // Both sides of a rename: numstat finds it only with both in the pathspec.
+        let paths = Set(unsure.flatMap { [diffs[$0].change.path] + (diffs[$0].change.oldPath.map { [$0] } ?? []) })
+        let stats = try await numstat(target, paths: Array(paths), in: repository)
+        let binary = Set(stats.filter(\.isBinary).map(\.path))
+        for index in unsure where binary.contains(diffs[index].change.path) { diffs[index].unreadable = .binary }
     }
 
     package func numstat(_ target: DiffTarget, paths: [String], in repository: URL) async throws -> [DiffStat] {

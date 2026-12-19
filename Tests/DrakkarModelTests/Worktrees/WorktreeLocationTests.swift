@@ -17,6 +17,9 @@ struct WorktreeLocationTests {
                 == "/Volumes/fast/wt/"
         )
         #expect(WorktreeLocation.root(setting: "~", home: home) == home)
+        #expect(WorktreeLocation.root(setting: "~/", home: home) == home)
+        #expect(WorktreeLocation.root(setting: "~/a/../wt", home: home)?.path(percentEncoded: false) == "/Users/me/wt/")
+        #expect(WorktreeLocation.root(setting: "~me/wt", home: home) == nil)
         #expect(WorktreeLocation.root(setting: ".worktrees", home: home) == nil)
         #expect(WorktreeLocation.root(setting: "", home: home) == nil)
     }
